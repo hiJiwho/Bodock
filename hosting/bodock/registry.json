@@ -187,8 +187,8 @@
         "sys.ipc"
       ],
       "bundle": "mod-assessment-1.0.0.bodock",
-      "sha256": "4c572cb6d5e4afc084d65db444329e2fe3cc34439b8db0b6bfbb2f27c491116f",
-      "size": 1671,
+      "sha256": "36e307d7fcc1a62258bdbfa7fc8a4f17f7a8d2fb389f51ed202839e25f2d75c9",
+      "size": 2330,
       "updatedAt": "2026-12-05T04:33:04.889Z",
       "downloadUrl": "https://bdo.web.app/modules/mod-assessment-1.0.0.bodock"
     },
@@ -213,8 +213,8 @@
         "sys.os"
       ],
       "bundle": "mod-board-tools-1.0.0.bodock",
-      "sha256": "19dfde9ee32e58bb9350ed8bb07c4faced58744651a824f16300324c3793193f",
-      "size": 1787,
+      "sha256": "4ff8eacd3633c3d37ba30d027781c5ae760a0d7385193a4d3fca9739921aee34",
+      "size": 2438,
       "updatedAt": "2026-12-05T04:33:04.918Z",
       "downloadUrl": "https://bdo.web.app/modules/mod-board-tools-1.0.0.bodock"
     },
@@ -238,8 +238,8 @@
         "sys.fs"
       ],
       "bundle": "mod-clock-1.0.0.bodock",
-      "sha256": "f9e1248c80ae2e16467a3885e79efa48d87e01d67aff2ea18428cd143958c2df",
-      "size": 2046,
+      "sha256": "8aef02d7cd3e050386fd642aeae5516ebb466cbf61dba533c5913fcd6b4a9f28",
+      "size": 2613,
       "updatedAt": "2026-12-05T04:33:04.946Z",
       "downloadUrl": "https://bdo.web.app/modules/mod-clock-1.0.0.bodock"
     },
@@ -264,8 +264,8 @@
         "sys.ipc"
       ],
       "bundle": "mod-cloud-1.0.0.bodock",
-      "sha256": "76f0b22911007804fc2219703a28c008448a9dc2d5cc1f3e1954f674682bb2b0",
-      "size": 1914,
+      "sha256": "312ffd16fa2f91de727b88483fb9bc1ccf40d03a581e17704146eb2256bbc149",
+      "size": 2779,
       "updatedAt": "2026-12-05T04:33:04.975Z",
       "downloadUrl": "https://bdo.web.app/modules/mod-cloud-1.0.0.bodock"
     },
@@ -290,8 +290,8 @@
         "sys.ipc"
       ],
       "bundle": "mod-meal-1.0.0.bodock",
-      "sha256": "98e6b49d4c894de32412708b433f52c0c45234f2dee0b8c97f46efd5e308851c",
-      "size": 2022,
+      "sha256": "c103c4f786d377d4b4efa919b6eae7f55ebd76651d3589efcd91295448befc96",
+      "size": 2691,
       "updatedAt": "2026-12-05T04:33:05.003Z",
       "downloadUrl": "https://bdo.web.app/modules/mod-meal-1.0.0.bodock"
     },
@@ -316,8 +316,8 @@
         "sys.ipc"
       ],
       "bundle": "mod-student-1.0.0.bodock",
-      "sha256": "80966795e71f295c7b415d6d6f02315ac4e2d400e49118b14dccf65f2f3b075c",
-      "size": 1652,
+      "sha256": "c079beeba1467d2c5d7bc53ddf505c9289ea66ba68cdd7d91d8fcf056ddb7a98",
+      "size": 2529,
       "updatedAt": "2026-12-05T04:33:05.038Z",
       "downloadUrl": "https://bdo.web.app/modules/mod-student-1.0.0.bodock"
     },
@@ -342,8 +342,8 @@
         "sys.ipc"
       ],
       "bundle": "mod-teacher-1.0.0.bodock",
-      "sha256": "e3e1f95b707c287632c5c77a6d4e91d80d1c5f4d4b81ab5447996c0c9ea96e3b",
-      "size": 2159,
+      "sha256": "458535ea3458d9878fd8b60771eafe2542f77d4f67309be9b86a98df910e511d",
+      "size": 2803,
       "updatedAt": "2026-12-05T04:33:05.067Z",
       "downloadUrl": "https://bdo.web.app/modules/mod-teacher-1.0.0.bodock"
     },
@@ -368,8 +368,8 @@
         "sys.ipc"
       ],
       "bundle": "mod-timetable-1.0.0.bodock",
-      "sha256": "d697185c8fafecc5a938998513102ba36e17047731477ee9ab47944bd097149f",
-      "size": 1918,
+      "sha256": "93c2781269af7a0d9a892911ce63c1353e30860271ef19176dc37f16debf2581",
+      "size": 2517,
       "updatedAt": "2026-12-05T04:33:05.095Z",
       "downloadUrl": "https://bdo.web.app/modules/mod-timetable-1.0.0.bodock"
     },

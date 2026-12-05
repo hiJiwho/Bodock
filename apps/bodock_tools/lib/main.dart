@@ -217,23 +217,53 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
               onModuleInstalled: _onModuleInstalled,
             )
           : _buildInstalledHub(),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _navIndex,
-        onDestinationSelected: (i) => setState(() => _navIndex = i),
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.storefront_outlined),
-            selectedIcon: Icon(Icons.storefront),
-            label: '모듈 스토어',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.apps_outlined),
-            selectedIcon: Icon(Icons.apps),
-            label: '설치된 모듈',
-          ),
-        ],
+      bottomNavigationBar: AnimatedBuilder(
+        animation: _manager,
+        builder: (context, _) {
+          final updates = _manager.availableUpdates;
+          final hasUpdates = updates.isNotEmpty;
+          final badgeLabel = Text('${updates.length}');
+          return NavigationBar(
+            selectedIndex: _navIndex,
+            onDestinationSelected: (i) => setState(() => _navIndex = i),
+            destinations: [
+              NavigationDestination(
+                icon: Badge(
+                  isLabelVisible: hasUpdates,
+                  label: badgeLabel,
+                  child: const Icon(Icons.storefront_outlined),
+                ),
+                selectedIcon: Badge(
+                  isLabelVisible: hasUpdates,
+                  label: badgeLabel,
+                  child: const Icon(Icons.storefront),
+                ),
+                label: '모듈 스토어',
+              ),
+              const NavigationDestination(
+                icon: Icon(Icons.apps_outlined),
+                selectedIcon: Icon(Icons.apps),
+                label: '설치된 모듈',
+              ),
+            ],
+          );
+        },
       ),
     );
+  }
+
+  IconData _iconForModule(String moduleId) {
+    return switch (moduleId) {
+      'mod-clock' => Icons.schedule,
+      'mod-timetable' => Icons.calendar_view_week,
+      'mod-meal' => Icons.restaurant,
+      'mod-cloud' => Icons.cloud,
+      'mod-assessment' => Icons.assignment,
+      'mod-teacher' => Icons.school,
+      'mod-student' => Icons.backpack,
+      'mod-board-tools' => Icons.draw,
+      _ => Icons.extension,
+    };
   }
 
   Widget _buildInstalledHub() {
@@ -281,10 +311,13 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const CircleAvatar(
+                      CircleAvatar(
                         radius: 26,
-                        backgroundColor: Color(0xFF00C2A8),
-                        child: Icon(Icons.extension, color: Colors.white),
+                        backgroundColor: const Color(0xFF00C2A8),
+                        child: Icon(
+                          _iconForModule(mod.id),
+                          color: Colors.white,
+                        ),
                       ),
                       const SizedBox(height: 10),
                       Text(

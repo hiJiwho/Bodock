@@ -91,6 +91,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   bool _externalHoverAppInfo = false;
 
   bool _allAppsAutoFocusSearch = false;
+  bool _isHomeOptionsPopupOpen = false;
   double _homeVerticalDragDelta = 0.0;
 
   final Map<int, GlobalKey> _gridKeys = {};
@@ -840,18 +841,30 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       setState(() => _resizingItemId = null);
       return;
     }
-    final action = await showHomeOptionsPopup(context, globalPos, _settings);
-    if (!mounted || action == null) return;
-    switch (action) {
-      case HomeOptionAction.bodockSettings:
-        widget.onOpenBodockSettings?.call();
-      case HomeOptionAction.wallpaperAndStyle:
-        _openWallpaperStyleSheet();
-      case HomeOptionAction.widgets:
-        _openWidgetsPickerSheet();
-      case HomeOptionAction.homeSettings:
-        _openHomeSettingsScreen();
+    if (_isHomeOptionsPopupOpen) return;
+    _isHomeOptionsPopupOpen = true;
+    HomeOptionAction? action;
+    try {
+      action = await showHomeOptionsPopup(context, globalPos, _settings);
+    } finally {
+      _isHomeOptionsPopupOpen = false;
     }
+    if (!mounted || action == null) return;
+    final selected = action;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      switch (selected) {
+        case HomeOptionAction.bodockSettings:
+          widget.onOpenBodockSettings?.call();
+        case HomeOptionAction.wallpaperAndStyle:
+          _openWallpaperStyleSheet();
+        case HomeOptionAction.widgets:
+          _openWidgetsPickerSheet();
+        case HomeOptionAction.homeSettings:
+          _openHomeSettingsScreen();
+      }
+    });
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   Future<void> _handleItemContextMenu(
@@ -1285,45 +1298,98 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     );
   }
 
-  /// Authentic AOSP PageIndicatorDots (`height=24dp`, `6dp` dots, `12dp` gap,
-  /// active dot morphs to pill over `150ms`, inactive alpha `0.5`).
+  /// Authentic AOSP PageIndicatorDots + tappable All Apps Drawer handle pill
+  /// so desktop mouse users can open `[전체 | Bo-dock 모듈 | 시스템 앱]` with
+  /// a single click while touch swipe-up remains active.
   Widget _buildPageIndicatorDots(
     int pageCount, {
     required bool isTablet,
     required double displayScale,
   }) {
     final s = displayScale;
-    return SizedBox(
-      height: AospThemeTokens.pageIndicatorHeight * s,
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          for (var i = 0; i < pageCount; i++)
-            GestureDetector(
-              onTap: () {
-                if (_pageController.positions.length == 1) {
-                  _pageController.animateToPage(
-                    i,
-                    duration: Duration(milliseconds: isTablet ? 420 : 300),
+    final indicatorHeight = (AospThemeTokens.pageIndicatorHeight + 8.0) * s;
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: _openAllAppsDrawer,
+      child: SizedBox(
+        height: indicatorHeight,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (pageCount > 1) ...[
+              for (var i = 0; i < pageCount; i++)
+                GestureDetector(
+                  onTap: () {
+                    if (_pageController.positions.length == 1) {
+                      _pageController.animateToPage(
+                        i,
+                        duration: Duration(milliseconds: isTablet ? 420 : 300),
+                        curve: Curves.easeOutCubic,
+                      );
+                    }
+                  },
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 150),
                     curve: Curves.easeOutCubic,
-                  );
-                }
-              },
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 150),
-                curve: Curves.easeOutCubic,
-                width: (i == _currentPageIndex ? 14.0 : 6.0) * s,
-                height: 6.0 * s,
-                margin: EdgeInsets.symmetric(horizontal: 6.0 * s),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(3.0 * s),
-                  color: i == _currentPageIndex
-                      ? Colors.white
-                      : Colors.white.withValues(alpha: 0.5),
+                    width: (i == _currentPageIndex ? 14.0 : 6.0) * s,
+                    height: 6.0 * s,
+                    margin: EdgeInsets.symmetric(horizontal: 5.0 * s),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(3.0 * s),
+                      color: i == _currentPageIndex
+                          ? Colors.white
+                          : Colors.white.withValues(alpha: 0.5),
+                    ),
+                  ),
+                ),
+              SizedBox(width: 10.0 * s),
+            ],
+            Tooltip(
+              message: '앱 서랍 열기 (전체 · Bo-dock 모듈 · 시스템 앱)',
+              child: Material(
+                color: Colors.white.withValues(alpha: 0.14),
+                shape: StadiumBorder(
+                  side: BorderSide(
+                    color: Colors.white.withValues(alpha: 0.24),
+                    width: 1.0,
+                  ),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  key: const Key('all_apps_drawer_handle'),
+                  onTap: _openAllAppsDrawer,
+                  mouseCursor: SystemMouseCursors.click,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: 12.0 * s,
+                      vertical: 4.0 * s,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.keyboard_arrow_up_rounded,
+                          size: 16.0 * s,
+                          color: Colors.white.withValues(alpha: 0.92),
+                        ),
+                        SizedBox(width: 4.0 * s),
+                        Text(
+                          '앱 서랍',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.92),
+                            fontSize: 12.0 * s,
+                            fontWeight: FontWeight.w500,
+                            height: 1.1,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
-        ],
+          ],
+        ),
       ),
     );
   }
