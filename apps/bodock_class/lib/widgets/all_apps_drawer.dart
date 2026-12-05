@@ -57,6 +57,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
   final ScrollController _scrollController = ScrollController();
 
   String _query = '';
+  int _drawerCategory = 0; // 0=전체, 1=Bo-dock 모듈, 2=시스템 앱
   bool _isScrubbingFastScroll = false;
   bool _showFastScrollPopup = false;
   String? _scrubLetter;
@@ -99,11 +100,18 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
   }
 
   List<LauncherItem> _filterApps() {
+    final base = widget.apps.where((item) {
+      final isBodock = (item.url?.startsWith('bodock://') ?? false) ||
+          (item.packageName?.startsWith('bodock.module.') ?? false);
+      if (_drawerCategory == 1) return isBodock;
+      if (_drawerCategory == 2) return !isBodock;
+      return true;
+    }).toList();
     final normalized = _query.trim().toLowerCase();
     if (normalized.isEmpty) {
-      return widget.apps;
+      return base;
     }
-    return widget.apps.where((item) {
+    return base.where((item) {
       return item.title.toLowerCase().contains(normalized) ||
           (item.packageName?.toLowerCase().contains(normalized) ?? false) ||
           (item.url?.toLowerCase().contains(normalized) ?? false);
@@ -363,6 +371,18 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
                           ),
                         ),
                       ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                    child: SegmentedButton<int>(
+                      segments: const [
+                        ButtonSegment(value: 0, label: Text('전체')),
+                        ButtonSegment(value: 1, label: Text('Bo-dock 모듈')),
+                        ButtonSegment(value: 2, label: Text('시스템 앱')),
+                      ],
+                      selected: {_drawerCategory},
+                      onSelectionChanged: (sel) => setState(() => _drawerCategory = sel.first),
                     ),
                   ),
                   // Main scrollable app grid + right-edge AOSP Fast Scroller

@@ -112,6 +112,13 @@ class LauncherEngineClient {
     return _fallback.handle(request, _backend);
   }
 
+  Future<EngineWorkspaceState?> restoreSavedLayout(Map<String, dynamic> saved) async {
+    if (_backend == EngineBackend.standaloneFallback) {
+      return _fallback.restoreFromMap(saved, _backend);
+    }
+    return null;
+  }
+
   Future<EngineWorkspaceState> getState() async {
     final res = await _callRpc({'method': 'getState'});
     return EngineWorkspaceState.fromJson(res, _backend);
@@ -358,199 +365,69 @@ class _FallbackWorkspaceMirror {
   int _nextId = 30;
 
   final List<LauncherItem> _items = [
-    // Row 0: Clean AOSP Clock & Weather widget placeholder (4x1)
     const LauncherItem(
       id: 1,
-      title: 'Clock & Weather',
-      itemType: AospFavorites.itemTypeAppWidget,
-      packageName: 'widget.clock_weather',
-      url: 'widget://clock_weather',
-      colorValue: 0xFF1A73E8,
+      title: 'Bo-dock 큰 시계',
+      itemType: AospFavorites.itemTypeCustomAppWidget,
+      container: AospFavorites.containerDesktop,
+      screenId: 0,
       cellX: 0,
       cellY: 0,
       spanX: 4,
-      spanY: 1,
+      spanY: 2,
       minSpanX: 2,
       minSpanY: 1,
-    ),
-    // Row 3: Google Folder (4 items -> 2x2 ClippedFolderIconLayoutRule preview)
-    const LauncherItem(
-      id: 2,
-      title: 'Google',
-      itemType: AospFavorites.itemTypeFolder,
-      colorValue: 0xFF4285F4,
-      cellX: 0,
-      cellY: 3,
-      folderCountX: 2,
-      folderCountY: 2,
-      previewItemIds: [3, 4, 5, 6],
-      folderItems: [
-        LauncherItem(
-          id: 3,
-          title: 'Gmail',
-          itemType: AospFavorites.itemTypeApplication,
-          container: 2,
-          packageName: 'com.google.android.gm',
-          url: 'https://mail.google.com',
-          colorValue: 0xFFEA4335,
-          cellX: 0,
-          cellY: 0,
-          rank: 0,
-        ),
-        LauncherItem(
-          id: 4,
-          title: 'Maps',
-          itemType: AospFavorites.itemTypeApplication,
-          container: 2,
-          packageName: 'com.google.android.apps.maps',
-          url: 'https://maps.google.com',
-          colorValue: 0xFF34A853,
-          cellX: 1,
-          cellY: 0,
-          rank: 1,
-        ),
-        LauncherItem(
-          id: 5,
-          title: 'YouTube',
-          itemType: AospFavorites.itemTypeApplication,
-          container: 2,
-          packageName: 'com.google.android.youtube',
-          url: 'https://www.youtube.com',
-          colorValue: 0xFFFF0000,
-          cellX: 0,
-          cellY: 1,
-          rank: 2,
-        ),
-        LauncherItem(
-          id: 6,
-          title: 'Calendar',
-          itemType: AospFavorites.itemTypeApplication,
-          container: 2,
-          packageName: 'com.google.android.calendar',
-          url: 'https://calendar.google.com',
-          colorValue: 0xFF1A73E8,
-          cellX: 1,
-          cellY: 1,
-          rank: 3,
-        ),
-      ],
-    ),
-    const LauncherItem(
-      id: 7,
-      title: 'Photos',
-      itemType: AospFavorites.itemTypeApplication,
-      packageName: 'com.google.android.apps.photos',
-      url: 'https://photos.google.com',
-      colorValue: 0xFF34A853,
-      cellX: 1,
-      cellY: 3,
-    ),
-    const LauncherItem(
-      id: 8,
-      title: 'Play Store',
-      itemType: AospFavorites.itemTypeApplication,
-      packageName: 'com.android.vending',
-      url: 'https://play.google.com',
-      colorValue: 0xFF01875F,
-      cellX: 2,
-      cellY: 3,
-    ),
-    const LauncherItem(
-      id: 9,
-      title: 'Settings',
-      itemType: AospFavorites.itemTypeApplication,
-      packageName: 'com.android.settings',
-      colorValue: 0xFF5F6368,
-      cellX: 3,
-      cellY: 3,
-    ),
-    // Row 4: Core AOSP utilities
-    const LauncherItem(
-      id: 10,
-      title: 'Clock',
-      itemType: AospFavorites.itemTypeApplication,
-      packageName: 'com.android.deskclock',
-      colorValue: 0xFF1A73E8,
-      cellX: 0,
-      cellY: 4,
-    ),
-    const LauncherItem(
-      id: 11,
-      title: 'Calculator',
-      itemType: AospFavorites.itemTypeApplication,
-      packageName: 'com.android.calculator2',
-      colorValue: 0xFF00796B,
-      cellX: 1,
-      cellY: 4,
-    ),
-    const LauncherItem(
-      id: 12,
-      title: 'Contacts',
-      itemType: AospFavorites.itemTypeApplication,
-      packageName: 'com.android.contacts',
-      colorValue: 0xFF1967D2,
-      cellX: 2,
-      cellY: 4,
-    ),
-    const LauncherItem(
-      id: 13,
-      title: 'Files',
-      itemType: AospFavorites.itemTypeApplication,
-      packageName: 'com.android.documentsui',
-      colorValue: 0xFF1E88E5,
-      cellX: 3,
-      cellY: 4,
+      url: 'widget://bodock_big_clock',
+      colorValue: 0xFF00C2A8,
     ),
   ];
 
-  // Hotseat dock (AOSP default: Phone, Messages, Chrome, Camera)
+  // Clean Bo-dock Hotseat dock (zero fake dummy apps — starts with Bo-dock Store only)
   final List<LauncherItem> _hotseat = [
     const LauncherItem(
       id: 14,
-      title: 'Phone',
+      title: 'Bo-dock 스토어',
       itemType: AospFavorites.itemTypeApplication,
       container: AospFavorites.containerHotseat,
-      packageName: 'com.android.dialer',
-      colorValue: 0xFF1A73E8,
-      cellX: 0,
       screenId: 0,
+      cellX: 0,
+      cellY: 0,
       rank: 0,
-    ),
-    const LauncherItem(
-      id: 15,
-      title: 'Messages',
-      itemType: AospFavorites.itemTypeApplication,
-      container: AospFavorites.containerHotseat,
-      packageName: 'com.google.android.apps.messaging',
-      colorValue: 0xFF1A73E8,
-      cellX: 1,
-      screenId: 1,
-      rank: 1,
-    ),
-    const LauncherItem(
-      id: 16,
-      title: 'Chrome',
-      itemType: AospFavorites.itemTypeApplication,
-      container: AospFavorites.containerHotseat,
-      packageName: 'com.android.chrome',
-      url: 'https://www.google.com',
-      colorValue: 0xFF4285F4,
-      cellX: 2,
-      screenId: 2,
-      rank: 2,
-    ),
-    const LauncherItem(
-      id: 17,
-      title: 'Camera',
-      itemType: AospFavorites.itemTypeApplication,
-      container: AospFavorites.containerHotseat,
-      packageName: 'com.android.camera2',
-      colorValue: 0xFF5F6368,
-      cellX: 3,
-      screenId: 3,
-      rank: 3,
+      packageName: 'bodock.module.sys-store',
+      url: 'bodock://sys-store',
+      colorValue: 0xFF00C2A8,
     ),
   ];
+
+  EngineWorkspaceState restoreFromMap(Map<String, dynamic> saved, EngineBackend backend) {
+    final rawScreens = saved['screenOrder'] as List<dynamic>?;
+    if (rawScreens != null && rawScreens.isNotEmpty) {
+      _screenOrder
+        ..clear()
+        ..addAll(rawScreens.map((e) => (e as num).toInt()));
+    }
+    final rawItems = saved['items'] as List<dynamic>?;
+    if (rawItems != null) {
+      _items
+        ..clear()
+        ..addAll(rawItems.whereType<Map>().map((e) => LauncherItem.fromJson(Map<String, dynamic>.from(e))));
+    }
+    final rawHotseat = saved['hotseat'] as List<dynamic>?;
+    if (rawHotseat != null) {
+      _hotseat
+        ..clear()
+        ..addAll(rawHotseat.whereType<Map>().map((e) => LauncherItem.fromJson(Map<String, dynamic>.from(e))));
+    }
+    int maxId = _nextId;
+    for (final it in [..._items, ..._hotseat]) {
+      if (it.id >= maxId) maxId = it.id + 1;
+      for (final f in it.folderItems) {
+        if (f.id >= maxId) maxId = f.id + 1;
+      }
+    }
+    _nextId = maxId;
+    return state(backend);
+  }
 
   EngineWorkspaceState state(EngineBackend backend) {
     return EngineWorkspaceState(
@@ -762,24 +639,7 @@ class _FallbackWorkspaceMirror {
   /// - Vertical: `cellX = 0, cellY = numHotseat - rank - 1, screenId = numHotseat - cellY - 1 == rank`
   ///   (rank 0 at bottom, rank numHotseat-1 at top).
   void _syncHotseatCount(int targetHotseatCount, bool hasVerticalHotseat) {
-    if (targetHotseatCount >= 5) {
-      _ensureHotseatApp(
-        title: 'Maps',
-        packageName: 'com.google.android.apps.maps',
-        url: 'https://maps.google.com',
-        colorValue: 0xFF34A853,
-        preferredIndex: 2,
-      );
-    }
-    if (targetHotseatCount >= 6) {
-      _ensureHotseatApp(
-        title: 'Gmail',
-        packageName: 'com.google.android.gm',
-        url: 'https://mail.google.com',
-        colorValue: 0xFFEA4335,
-        preferredIndex: 2,
-      );
-    }
+    // No fake Gmail/Photos auto-injection in Bo-dock.
 
     if (targetHotseatCount < 6 && _hotseat.length > targetHotseatCount) {
       _hotseat.removeWhere((i) => i.packageName == 'com.google.android.gm');
@@ -808,28 +668,6 @@ class _FallbackWorkspaceMirror {
     }
   }
 
-  void _ensureHotseatApp({
-    required String title,
-    required String packageName,
-    required String? url,
-    required int colorValue,
-    required int preferredIndex,
-  }) {
-    if (_hotseat.any((i) => i.packageName == packageName)) {
-      return;
-    }
-    final app = LauncherItem(
-      id: _nextId++,
-      title: title,
-      itemType: AospFavorites.itemTypeApplication,
-      container: AospFavorites.containerHotseat,
-      packageName: packageName,
-      url: url,
-      colorValue: colorValue,
-    );
-    final insertAt = math.min(preferredIndex, _hotseat.length);
-    _hotseat.insert(insertAt, app);
-  }
 
   void _addItem(Map<String, dynamic> req) {
     final requestedScreen =

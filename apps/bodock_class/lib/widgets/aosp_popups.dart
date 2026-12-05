@@ -5,6 +5,7 @@ import '../theme/aosp_theme.dart';
 
 /// Exact AOSP `res/layout/longpress_options_menu.xml` (`OptionsPopupView`) actions.
 enum HomeOptionAction {
+  bodockSettings,
   wallpaperAndStyle,
   widgets,
   homeSettings,
@@ -47,6 +48,13 @@ Future<HomeOptionAction?> showHomeOptionsPopup(
       Offset.zero & overlay.size,
     ),
     items: [
+      _aospPopupItem(
+        key: const Key('home_option_bodock_settings'),
+        value: HomeOptionAction.bodockSettings,
+        icon: Icons.tune_rounded,
+        label: 'Bo-dock 설정',
+        settings: settings,
+      ),
       _aospPopupItem(
         key: const Key('home_option_wallpaper_style'),
         value: HomeOptionAction.wallpaperAndStyle,

@@ -147,52 +147,21 @@ public class LauncherEngine {
      * res/xml/default_workspace_4x4.xml conventions.
      */
     private void seedDefaultWorkspace() {
-        // Row 0: Clean AOSP Clock & Weather widget placeholder (4x1)
-        ItemInfo clockWeatherWidget = new ItemInfo();
-        clockWeatherWidget.title = "Clock & Weather";
-        clockWeatherWidget.itemType = Favorites.ITEM_TYPE_APPWIDGET;
-        clockWeatherWidget.packageName = "widget.clock_weather";
-        clockWeatherWidget.url = "widget://clock_weather";
-        clockWeatherWidget.colorValue = 0xFF1A73E8;
-        clockWeatherWidget.spanX = 4;
-        clockWeatherWidget.spanY = 1;
-        clockWeatherWidget.minSpanX = 2;
-        clockWeatherWidget.minSpanY = 1;
-        addDesktopItem(clockWeatherWidget, 0, 0, 0);
+        // Row 0: Bo-dock Big Clock widget (4x2) — zero fake dummy apps
+        ItemInfo bigClock = new ItemInfo();
+        bigClock.title = "Bo-dock 큰 시계";
+        bigClock.itemType = Favorites.ITEM_TYPE_CUSTOM_APPWIDGET;
+        bigClock.packageName = "widget.bodock_big_clock";
+        bigClock.url = "widget://bodock_big_clock";
+        bigClock.colorValue = 0xFF00C2A8;
+        bigClock.spanX = 4;
+        bigClock.spanY = 2;
+        bigClock.minSpanX = 2;
+        bigClock.minSpanY = 1;
+        addDesktopItem(bigClock, 0, 0, 0);
 
-        // Row 3: Google Folder (4 items -> 2x2 ClippedFolderIconLayoutRule preview) + Android apps
-        FolderInfo googleFolder = new FolderInfo();
-        googleFolder.title = "Google";
-        googleFolder.colorValue = 0xFF4285F4;
-        addDesktopItem(googleFolder, 0, 0, 3);
-        addChildToFolderInternal(
-                googleFolder,
-                makeApp("Gmail", "com.google.android.gm", "https://mail.google.com", 0xFFEA4335));
-        addChildToFolderInternal(
-                googleFolder,
-                makeApp("Maps", "com.google.android.apps.maps", "https://maps.google.com", 0xFF34A853));
-        addChildToFolderInternal(
-                googleFolder,
-                makeApp("YouTube", "com.google.android.youtube", "https://www.youtube.com", 0xFFFF0000));
-        addChildToFolderInternal(
-                googleFolder,
-                makeApp("Calendar", "com.google.android.calendar", "https://calendar.google.com", 0xFF1A73E8));
-
-        addApp("Photos", "com.google.android.apps.photos", "https://photos.google.com", 0xFF34A853, 0, 1, 3);
-        addApp("Play Store", "com.android.vending", "https://play.google.com", 0xFF01875F, 0, 2, 3);
-        addApp("Settings", "com.android.settings", null, 0xFF5F6368, 0, 3, 3);
-
-        // Row 4: Core AOSP system utilities
-        addApp("Clock", "com.android.deskclock", null, 0xFF1A73E8, 0, 0, 4);
-        addApp("Calculator", "com.android.calculator2", null, 0xFF00796B, 0, 1, 4);
-        addApp("Contacts", "com.android.contacts", null, 0xFF1967D2, 0, 2, 4);
-        addApp("Files", "com.android.documentsui", null, 0xFF1E88E5, 0, 3, 4);
-
-        // Hotseat dock (AOSP default: Phone, Messages, Chrome, Camera) mapped via CellPosMapper
-        addHotseatApp("Phone", "com.android.dialer", null, 0xFF1A73E8, 0);
-        addHotseatApp("Messages", "com.google.android.apps.messaging", null, 0xFF1A73E8, 1);
-        addHotseatApp("Chrome", "com.android.chrome", "https://www.google.com", 0xFF4285F4, 2);
-        addHotseatApp("Camera", "com.android.camera2", null, 0xFF5F6368, 3);
+        // Hotseat dock: Bo-dock Store
+        addHotseatApp("Bo-dock 스토어", "bodock.module.sys-store", "bodock://sys-store", 0xFF00C2A8, 0);
     }
 
     private ItemInfo makeApp(String title, String packageName, String url, int colorValue) {
@@ -239,29 +208,7 @@ public class LauncherEngine {
      * and maps each slot via verbatim AOSP CellPosMapper(hasVerticalHotseat, numHotseat).
      */
     private void syncHotseatCount(int targetHotseatCount) {
-        if (targetHotseatCount >= 5) {
-            ensureHotseatApp(
-                    "Maps",
-                    "com.google.android.apps.maps",
-                    "https://maps.google.com",
-                    0xFF34A853,
-                    2);
-        }
-        if (targetHotseatCount >= 6) {
-            ensureHotseatApp(
-                    "Gmail",
-                    "com.google.android.gm",
-                    "https://mail.google.com",
-                    0xFFEA4335,
-                    2);
-        }
-
-        if (targetHotseatCount < 6 && mHotseatItems.size() > targetHotseatCount) {
-            removeHotseatAppByPackage("com.google.android.gm");
-        }
-        if (targetHotseatCount < 5 && mHotseatItems.size() > targetHotseatCount) {
-            removeHotseatAppByPackage("com.google.android.apps.maps");
-        }
+        // No fake Gmail/Maps auto-injection in Bo-dock.
         while (mHotseatItems.size() > targetHotseatCount) {
             ItemInfo removed = mHotseatItems.remove(mHotseatItems.size() - 1);
             mItemsById.remove(removed.id);

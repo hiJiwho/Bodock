@@ -6,6 +6,7 @@ import '../models/launcher_item.dart';
 import '../models/launcher_preferences.dart';
 import '../services/launcher_engine_client.dart';
 import '../services/platform_launcher_service.dart';
+import '../services/workspace_persistence_service.dart';
 import '../theme/aosp_theme.dart';
 import '../widgets/all_apps_drawer.dart';
 import '../widgets/aosp_popups.dart';
@@ -35,6 +36,10 @@ class HomeScreen extends StatefulWidget {
     this.initialSettings = const LauncherVisualSettings(),
     this.initialPreferences = const LauncherPreferences(),
     this.fixedClock,
+    this.bodockModuleItems = const [],
+    this.onOpenBodockSettings,
+    this.onOpenBodockStore,
+    this.onOpenBodockModule,
   });
 
   final PlatformLauncherService? launcherService;
@@ -42,6 +47,10 @@ class HomeScreen extends StatefulWidget {
   final LauncherVisualSettings initialSettings;
   final LauncherPreferences initialPreferences;
   final DateTime? fixedClock;
+  final List<LauncherItem> bodockModuleItems;
+  final VoidCallback? onOpenBodockSettings;
+  final VoidCallback? onOpenBodockStore;
+  final ValueChanged<String>? onOpenBodockModule;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -143,6 +152,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   Future<void> _bootstrap() async {
     var state = await _engine.connect();
+    final savedLayout = await WorkspacePersistenceService.loadRawLayout();
+    if (savedLayout != null) {
+      final restored = await _engine.restoreSavedLayout(savedLayout);
+      if (restored != null) state = restored;
+    }
     final apps = await _service.getInstalledApps();
     final sortedApps = await _sortAppsWithAospComparator(apps);
     if (!mounted) return;
@@ -220,7 +234,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     if (!mounted || _pendingVerticalBar != verticalBar) return;
 
     setState(() {
-      _workspaceState = next;
+      _workspaceState = next; WorkspacePersistenceService.saveState(next);
       _isVerticalBarLayout = verticalBar;
       _deviceProfileSynced = true;
       _settings = _settings.copyWith(
@@ -437,7 +451,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         onRemoveChild: (child) async {
           final next = await _engine.removeItem(child.id);
           if (mounted) {
-            setState(() => _workspaceState = next);
+            setState(() => _workspaceState = next); WorkspacePersistenceService.saveState(next);
           }
         },
         onRenameFolder: (newTitle) async {
@@ -446,7 +460,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             title: newTitle,
           );
           if (mounted) {
-            setState(() => _workspaceState = next);
+            setState(() => _workspaceState = next); WorkspacePersistenceService.saveState(next);
           }
         },
       ),
@@ -485,7 +499,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     final next = await _engine.removeItem(item.id);
     if (!mounted) return;
     setState(() {
-      _workspaceState = next;
+      _workspaceState = next; WorkspacePersistenceService.saveState(next);
       _activeDraggedId = null;
       _previewResult = null;
       if (_resizingItemId == item.id) {
@@ -512,7 +526,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       spanY: nextSpanY,
     );
     if (mounted) {
-      setState(() => _workspaceState = next);
+      setState(() => _workspaceState = next); WorkspacePersistenceService.saveState(next);
     }
   }
 
@@ -555,7 +569,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     );
     if (!mounted) return;
     setState(() {
-      _workspaceState = next;
+      _workspaceState = next; WorkspacePersistenceService.saveState(next);
       _activeDraggedId = null;
       _previewResult = null;
     });
@@ -572,7 +586,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     );
     if (!mounted) return;
     setState(() {
-      _workspaceState = next;
+      _workspaceState = next; WorkspacePersistenceService.saveState(next);
       _activeDraggedId = null;
       _previewResult = null;
     });
@@ -711,7 +725,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           itemType: dragged.itemType,
           colorValue: dragged.colorValue,
         );
-        if (mounted) setState(() => _workspaceState = next);
+        if (mounted) setState(() => _workspaceState = next); WorkspacePersistenceService.saveState(next);
         return;
       }
       if (target != null && !target.isWidget) {
@@ -761,7 +775,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         iconBase64: dragged.iconBase64,
         colorValue: dragged.colorValue,
       );
-      if (mounted) setState(() => _workspaceState = next);
+      if (mounted) setState(() => _workspaceState = next); WorkspacePersistenceService.saveState(next);
     }
   }
 
@@ -789,6 +803,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     final action = await showHomeOptionsPopup(context, globalPos, _settings);
     if (!mounted || action == null) return;
     switch (action) {
+      case HomeOptionAction.bodockSettings:
+        widget.onOpenBodockSettings?.call();
       case HomeOptionAction.wallpaperAndStyle:
         _openWallpaperStyleSheet();
       case HomeOptionAction.widgets:
@@ -859,7 +875,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               _settings =
                   _settings.copyWith(gridColumns: cols, gridRows: rows);
               _preferences = _preferences.copyWith(gridOption: chosen);
-              _workspaceState = next;
+              _workspaceState = next; WorkspacePersistenceService.saveState(next);
               if (_currentPageIndex >= next.screenOrder.length) {
                 _currentPageIndex = 0;
               }
@@ -1464,7 +1480,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                     child: ConstrainedBox(
                       constraints: BoxConstraints(maxWidth: sheetMaxWidth),
                       child: AllAppsDrawer(
-                        apps: _installedApps,
+                        apps: [...widget.bodockModuleItems, ..._installedApps],
                         predictedApps: predicted,
                         settings: settings,
                         showSuggestions: _preferences.suggestionsInAllApps,
@@ -1485,7 +1501,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                             colorValue: item.colorValue,
                           );
                           if (!mounted) return;
-                          setState(() => _workspaceState = next);
+                          setState(() => _workspaceState = next); WorkspacePersistenceService.saveState(next);
                           _closeAllAppsDrawer();
                         },
                         onStartDragToHome: _startExternalDrag,
@@ -1569,7 +1585,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                             colorValue: colorValue,
                           );
                           if (mounted) {
-                            setState(() => _workspaceState = next);
+                            setState(() => _workspaceState = next); WorkspacePersistenceService.saveState(next);
                           }
                         },
                         onStartDragWidgetToHome: ({
