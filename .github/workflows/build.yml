@@ -92,7 +92,9 @@ jobs:
         run: flutter pub get && flutter build macos --release --no-tree-shake-icons
       - name: Build Bo-dock Tools macOS
         working-directory: apps/bodock_tools
-        run: flutter pub get && flutter build macos --release --no-tree-shake-icons
+        run: |
+          if [ ! -d macos ]; then flutter create --platforms=macos .; fi
+          flutter pub get && flutter build macos --release --no-tree-shake-icons
       - name: Package macOS ZIPs
         run: |
           mkdir -p release-assets

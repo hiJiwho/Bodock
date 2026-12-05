@@ -1,106 +1,380 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="ko">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Bo-dock — 차세대 스마트 스쿨 마이크로커널 런처 &amp; 모듈 OS</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <title>Bo-dock — 스마트 스쿨 마이크로커널 런처 &amp; 다운로드 센터</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Noto+Sans+KR:wght@300;400;500;700;900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">
   <style>
-    :root { --bg:#090d16; --card:#111827; --border:#1f2937; --accent:#00f5d4; --accent2:#7f5af0; --text:#f8fafc; --muted:#94a3b8; }
-    * { box-sizing:border-box; margin:0; padding:0; }
-    body { font-family:-apple-system,BlinkMacSystemFont,'Pretendard','Segoe UI',sans-serif; background:var(--bg); color:var(--text); line-height:1.6; }
-    .wrap { max-width:1080px; margin:0 auto; padding:44px 20px 80px; }
-    nav { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px; margin-bottom:48px; }
-    .brand { display:flex; align-items:center; gap:12px; font-weight:800; font-size:22px; }
-    .logo { width:40px; height:40px; border-radius:12px; background:linear-gradient(135deg,var(--accent),var(--accent2)); display:grid; place-items:center; color:#090d16; font-weight:900; }
-    .links { display:flex; gap:10px; flex-wrap:wrap; }
-    .links a { padding:8px 14px; border-radius:999px; border:1px solid var(--border); background:var(--card); color:var(--text); text-decoration:none; font-size:13px; }
-    .hero { text-align:center; padding:24px 16px 40px; }
-    .hero h1 { font-size:clamp(32px,5vw,52px); font-weight:900; letter-spacing:-0.03em; margin-bottom:14px; }
-    .hero h1 span { background:linear-gradient(90deg,var(--accent),var(--accent2)); -webkit-background-clip:text; -webkit-text-fill-color:transparent; }
-    .hero p { max-width:680px; margin:0 auto 28px; color:var(--muted); font-size:16px; }
-    .os-tabs { display:inline-flex; gap:8px; padding:6px; border-radius:16px; background:var(--card); border:1px solid var(--border); margin-bottom:28px; }
-    .os-btn { padding:10px 22px; border-radius:12px; border:0; background:transparent; color:var(--muted); font-weight:700; font-size:14px; cursor:pointer; transition:.15s; }
-    .os-btn.active { background:var(--accent); color:#090d16; }
-    .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(310px,1fr)); gap:18px; }
-    .card { background:var(--card); border:1px solid var(--border); border-radius:20px; padding:28px; display:flex; flex-direction:column; gap:12px; }
-    .card h2 { font-size:22px; }
-    .card p { color:var(--muted); font-size:14px; flex:1; }
-    .tag { font-size:11px; font-weight:700; padding:4px 10px; border-radius:999px; width:fit-content; background:#042f2e; color:#5eead4; }
-    .btn { display:block; text-align:center; padding:13px 20px; border-radius:12px; font-weight:800; font-size:14px; text-decoration:none; }
-    .btn.primary { background:var(--accent); color:#090d16; }
-    .btn.secondary { background:#1e293b; color:var(--text); border:1px solid #334155; }
-    .file-meta { font-size:12px; color:#64748b; text-align:center; }
-    footer { margin-top:64px; text-align:center; color:#64748b; font-size:12px; }
+    :root {
+      --bg-color: #0B0F19;
+      --card-bg: rgba(18, 24, 38, 0.78);
+      --card-border: rgba(255, 255, 255, 0.08);
+      --primary: #3B82F6;
+      --teal: #10B981;
+      --mint: #00F5D4;
+      --purple: #8B5CF6;
+      --amber: #F59E0B;
+      --text-main: #F9FAFB;
+      --text-muted: #9CA3AF;
+      --code-bg: #030712;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: "Noto Sans KR", -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--bg-color);
+      color: var(--text-main);
+      min-height: 100vh;
+      line-height: 1.6;
+      overflow-x: hidden;
+      position: relative;
+    }
+    .bg-glow-top {
+      position: absolute; top: -220px; left: 50%; transform: translateX(-50%);
+      width: 920px; height: 540px;
+      background: radial-gradient(ellipse at center, rgba(59,130,246,0.20) 0%, rgba(139,92,246,0.12) 40%, rgba(11,15,25,0) 70%);
+      pointer-events: none; z-index: 0;
+    }
+    .bg-glow-bottom {
+      position: absolute; bottom: -160px; right: -100px;
+      width: 650px; height: 650px;
+      background: radial-gradient(circle, rgba(16,185,129,0.12) 0%, rgba(11,15,25,0) 70%);
+      pointer-events: none; z-index: 0;
+    }
+    .container { max-width: 1080px; margin: 0 auto; padding: 32px 24px 84px; position: relative; z-index: 1; }
+
+    /* Header */
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 40px; padding-bottom: 18px;
+      border-bottom: 1px solid rgba(255,255,255,0.07);
+      flex-wrap: wrap; gap: 16px;
+    }
+    .brand { display: flex; align-items: center; gap: 14px; text-decoration: none; color: inherit; }
+    .brand-icon {
+      width: 44px; height: 44px; border-radius: 13px;
+      background: linear-gradient(135deg, var(--mint), var(--primary) 55%, var(--purple));
+      display: grid; place-items: center; color: #0B0F19; font-weight: 900; font-size: 1.4rem;
+      box-shadow: 0 4px 18px rgba(59,130,246,0.35);
+    }
+    .brand-title {
+      font-size: 1.38rem; font-weight: 900; letter-spacing: -0.02em;
+      background: linear-gradient(135deg, #FFFFFF 40%, #93C5FD);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .brand-subtitle { font-size: 0.76rem; color: var(--text-muted); font-weight: 500; }
+    .nav-links { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .nav-link {
+      color: var(--text-muted); text-decoration: none; font-size: 0.86rem; font-weight: 500;
+      padding: 7px 13px; border-radius: 9px; transition: all 0.2s;
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .nav-link:hover { color: var(--text-main); background: rgba(255,255,255,0.06); }
+    .nav-link.accent {
+      background: rgba(139,92,246,0.16); border: 1px solid rgba(139,92,246,0.38);
+      color: #C4B5FD; font-weight: 700;
+    }
+    .nav-link.accent:hover { background: rgba(139,92,246,0.28); color: #FFF; }
+
+    /* Hero */
+    .hero { text-align: center; margin-bottom: 42px; }
+    .badge-pill {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 6px 16px; border-radius: 9999px;
+      background: rgba(59,130,246,0.12); border: 1px solid rgba(59,130,246,0.32);
+      color: #60A5FA; font-size: 0.82rem; font-weight: 700; margin-bottom: 18px;
+    }
+    .badge-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--mint); box-shadow: 0 0 10px var(--mint); }
+    .hero-title {
+      font-size: clamp(2rem, 4.8vw, 3rem); font-weight: 900; line-height: 1.24;
+      margin-bottom: 14px; letter-spacing: -0.03em;
+      background: linear-gradient(135deg, #FFFFFF 30%, #BAE6FD 70%, #C4B5FD 100%);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .hero-desc { font-size: 1.04rem; color: var(--text-muted); max-width: 700px; margin: 0 auto; }
+
+    /* Step Label */
+    .step-label {
+      text-align: center; font-size: 0.96rem; font-weight: 700; color: var(--text-muted);
+      margin-bottom: 16px; display: flex; align-items: center; justify-content: center; gap: 8px;
+    }
+    .step-num {
+      width: 24px; height: 24px; border-radius: 999px; background: rgba(59,130,246,0.2);
+      color: #60A5FA; display: grid; place-items: center; font-size: 0.78rem; font-weight: 800;
+    }
+
+    /* Product Selector (Boardest welcome_web style) */
+    .product-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 18px; margin-bottom: 32px; }
+    .product-card {
+      background: var(--card-bg); border: 1.5px solid var(--card-border); border-radius: 20px;
+      padding: 24px; cursor: pointer; transition: all 0.22s; backdrop-filter: blur(12px);
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .product-card:hover { transform: translateY(-2px); border-color: rgba(255,255,255,0.2); }
+    .product-card.active-class { border-color: var(--primary); box-shadow: 0 0 28px rgba(59,130,246,0.22); }
+    .product-card.active-tools { border-color: var(--purple); box-shadow: 0 0 28px rgba(139,92,246,0.24); }
+    .product-top { display: flex; align-items: center; justify-content: space-between; }
+    .product-icon {
+      width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center;
+      font-size: 24px;
+    }
+    .product-tag { font-size: 0.75rem; font-weight: 700; padding: 4px 10px; border-radius: 999px; }
+    .product-card h2 { font-size: 1.25rem; font-weight: 800; }
+    .product-card p { font-size: 0.88rem; color: var(--text-muted); }
+
+    /* Download Panel */
+    .download-panel {
+      background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 22px;
+      padding: 28px; margin-bottom: 44px; backdrop-filter: blur(12px);
+    }
+    .os-bar { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; margin-bottom: 24px; }
+    .os-tab {
+      padding: 10px 22px; border-radius: 12px; border: 1px solid var(--card-border);
+      background: rgba(255,255,255,0.03); color: var(--text-muted);
+      font-weight: 700; font-size: 0.92rem; cursor: pointer; display: inline-flex; align-items: center; gap: 8px;
+      transition: all 0.2s;
+    }
+    .os-tab.active {
+      background: linear-gradient(135deg, var(--primary), var(--purple));
+      border-color: transparent; color: #FFF; box-shadow: 0 4px 18px rgba(59,130,246,0.35);
+    }
+    .dl-box {
+      display: grid; grid-template-columns: 1fr auto; gap: 20px; align-items: center;
+      background: rgba(3,7,18,0.65); border: 1px solid rgba(255,255,255,0.07);
+      border-radius: 16px; padding: 22px 24px;
+    }
+    .dl-title { font-size: 1.15rem; font-weight: 800; margin-bottom: 4px; }
+    .dl-meta { font-family: "JetBrains Mono", monospace; font-size: 0.8rem; color: var(--mint); }
+    .dl-note { font-size: 0.85rem; color: var(--text-muted); margin-top: 8px; }
+    .dl-btn {
+      padding: 14px 26px; border-radius: 14px; font-weight: 800; font-size: 0.96rem;
+      background: linear-gradient(135deg, var(--mint), var(--teal)); color: #030712;
+      text-decoration: none; display: inline-flex; align-items: center; gap: 8px;
+      box-shadow: 0 6px 24px rgba(16,185,129,0.32); transition: transform 0.15s;
+    }
+    .dl-btn:hover { transform: translateY(-2px); }
+
+    /* Sections */
+    .section-head { margin-bottom: 18px; }
+    .section-head h3 { font-size: 1.3rem; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+    .section-head p { color: var(--text-muted); font-size: 0.9rem; margin-top: 4px; }
+
+    .feature-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; margin-bottom: 44px; }
+    .feature-card {
+      background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 16px; padding: 20px;
+    }
+    .feature-card .material-icons-round { color: var(--mint); font-size: 26px; margin-bottom: 10px; }
+    .feature-card h4 { font-size: 0.98rem; font-weight: 700; margin-bottom: 6px; }
+    .feature-card p { font-size: 0.83rem; color: var(--text-muted); }
+
+    /* Widget Showcase */
+    .widget-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 12px; margin-bottom: 44px; }
+    .w-pill {
+      background: rgba(18,24,38,0.9); border: 1px solid var(--card-border); border-radius: 14px;
+      padding: 14px 16px; display: flex; align-items: center; gap: 12px;
+    }
+    .w-pill .material-icons-round { font-size: 22px; }
+    .w-pill strong { display: block; font-size: 0.9rem; }
+    .w-pill span { font-size: 0.76rem; color: var(--text-muted); }
+
+    /* Layer Arch */
+    .layers { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; margin-bottom: 44px; }
+    .layer-box {
+      background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 16px; padding: 18px;
+    }
+    .layer-code { font-family: "JetBrains Mono", monospace; font-size: 0.74rem; color: var(--mint); font-weight: 700; }
+    .layer-box h4 { margin: 6px 0; font-size: 1rem; }
+    .layer-box p { font-size: 0.82rem; color: var(--text-muted); }
+
+    footer {
+      border-top: 1px solid rgba(255,255,255,0.07); padding-top: 24px;
+      display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+      color: var(--text-muted); font-size: 0.82rem;
+    }
+    footer a { color: #93C5FD; text-decoration: none; }
+    @media (max-width: 680px) { .dl-box { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <nav>
-      <div class="brand"><div class="logo">B</div>Bo-dock</div>
-      <div class="links">
-        <a href="https://hijiwho.github.io/Bodock-store/">모듈 업로드 가이드 &amp; 스토어</a>
-        <a href="https://bdo.web.app">bdo.web.app</a>
-        <a href="https://github.com/hiJiwho/Bodock">GitHub</a>
-      </div>
-    </nav>
+  <div class="bg-glow-top"></div>
+  <div class="bg-glow-bottom"></div>
+
+  <div class="container">
+    <header>
+      <a class="brand" href="/">
+        <div class="brand-icon">B</div>
+        <div>
+          <div class="brand-title">Bo-dock</div>
+          <div class="brand-subtitle">Smart School Microkernel OS · Boardest Next-Gen</div>
+        </div>
+      </a>
+      <nav class="nav-links">
+        <a class="nav-link" href="https://hijiwho.github.io/Bodock-store/">
+          <span class="material-icons-round" style="font-size:18px">storefront</span>모듈 업로드 &amp; 스토어
+        </a>
+        <a class="nav-link" href="https://bdo.web.app">
+          <span class="material-icons-round" style="font-size:18px">bolt</span>bdo.web.app
+        </a>
+        <a class="nav-link accent" href="https://github.com/hiJiwho/Bodock">
+          <span class="material-icons-round" style="font-size:18px">code</span>GitHub
+        </a>
+      </nav>
+    </header>
 
     <section class="hero">
-      <h1>런처는 동결,<br/><span>모듈만 무음 핫스왑</span></h1>
-      <p>운영체제를 선택하면 <strong>Bo-dock Class</strong>(교실 전자칠판 런처)와 <strong>Bo-dock Tools</strong>(교사·학생 허브) 설치 파일이 바로 다운로드됩니다.</p>
-      <div class="os-tabs" id="osTabs">
-        <button class="os-btn" data-os="windows">Windows</button>
-        <button class="os-btn" data-os="macos">macOS</button>
-        <button class="os-btn" data-os="android">Android</button>
+      <div class="badge-pill">
+        <span class="badge-dot"></span>
+        AOSP Launcher3 엔진 · Windows · macOS · Android
+      </div>
+      <h1 class="hero-title">런처는 한 번만 설치,<br>모듈은 무음 핫스왑으로 무한 확장</h1>
+      <p class="hero-desc">
+        기존 <strong>Boardest</strong>의 모든 교실·교사·학생 기능을 마이크로커널 모듈로 분리했습니다.
+        앱을 매번 재설치할 필요 없이, 필요한 기능만 Bo-dock 내장 스토어에서 즉시 설치하고 자동 업데이트하세요.
+      </p>
+    </section>
+
+    <div class="step-label"><span class="step-num">1</span>사용 환경에 맞는 Bo-dock 에디션을 선택하세요</div>
+    <section class="product-grid">
+      <div class="product-card active-class" id="cardClass" onclick="selectProduct('class')">
+        <div class="product-top">
+          <div class="product-icon" style="background:rgba(59,130,246,0.18);color:#60A5FA">
+            <span class="material-icons-round">tv</span>
+          </div>
+          <span class="product-tag" style="background:rgba(59,130,246,0.16);color:#93C5FD">교실 전자칠판 · 교탁 PC</span>
+        </div>
+        <h2>Bo-dock Class</h2>
+        <p>원본 AOSP Launcher3 엔진 기반 교실 전용 런처. Android 홈 화면 앱 등록, Windows 부팅 바탕화면 장악, 시스템 앱·모듈 구분 서랍, 홈 위젯 드래그·리사이즈 및 사진 커스텀을 지원합니다.</p>
+      </div>
+
+      <div class="product-card" id="cardTools" onclick="selectProduct('tools')">
+        <div class="product-top">
+          <div class="product-icon" style="background:rgba(139,92,246,0.18);color:#C4B5FD">
+            <span class="material-icons-round">apps</span>
+          </div>
+          <span class="product-tag" style="background:rgba(139,92,246,0.16);color:#DDD6FE">교사 · 학생 개인 기기</span>
+        </div>
+        <h2>Bo-dock Tools</h2>
+        <p>개인 기기의 홈 화면을 건드리지 않고 내장 스토어 허브로 동작합니다. 모듈을 설치할 때마다 기기에 단독 앱 바로가기(Android 홈 핀 / Windows .lnk / macOS)를 생성해 독립 앱처럼 씁니다.</p>
       </div>
     </section>
 
-    <section class="cards">
-      <article class="card">
-        <span class="tag">교실 전자칠판 · AOSP 런처</span>
-        <h2>Bo-dock Class</h2>
-        <p>원본 AOSP Launcher3 엔진 기반 교실 런처. Android 홈 화면 앱 등록, Windows 부팅 바탕화면 장악, 앱·위젯 사진 커스텀, Bo-dock 모듈 / 시스템 앱 구분 서랍을 제공합니다.</p>
-        <a class="btn primary" id="dlClass" href="#">바로 다운로드</a>
-        <div class="file-meta" id="metaClass"></div>
-      </article>
+    <div class="step-label"><span class="step-num">2</span>운영체제를 고르면 설치 파일이 바로 다운로드됩니다</div>
+    <section class="download-panel">
+      <div class="os-bar">
+        <button class="os-tab" data-os="windows" onclick="selectOs('windows')">
+          <span class="material-icons-round" style="font-size:18px">desktop_windows</span>Windows
+        </button>
+        <button class="os-tab" data-os="macos" onclick="selectOs('macos')">
+          <span class="material-icons-round" style="font-size:18px">laptop_mac</span>macOS
+        </button>
+        <button class="os-tab" data-os="android" onclick="selectOs('android')">
+          <span class="material-icons-round" style="font-size:18px">android</span>Android
+        </button>
+      </div>
 
-      <article class="card">
-        <span class="tag" style="background:#2e1065;color:#c4b5fd">교사 · 학생 개인 기기용</span>
-        <h2>Bo-dock Tools</h2>
-        <p>런처를 건드리지 않고 내장 Bo-dock 스토어에서 원하는 모듈만 설치해 단독 앱 바로가기(Android 핀 / Windows .lnk / macOS)로 실행합니다.</p>
-        <a class="btn secondary" id="dlTools" href="#">바로 다운로드</a>
-        <div class="file-meta" id="metaTools"></div>
-      </article>
+      <div class="dl-box">
+        <div>
+          <div class="dl-title" id="dlTitle">Bo-dock Class · Windows</div>
+          <div class="dl-meta" id="dlMeta">bodock-class-windows.zip · latest release</div>
+          <div class="dl-note" id="dlNote">압축을 풀고 bodock_class.exe를 실행하세요. 시스템 모듈과 추천 퍼스트파티 모듈이 자동 구성됩니다.</div>
+        </div>
+        <a class="dl-btn" id="dlBtn" href="#">
+          <span class="material-icons-round">download</span>즉시 다운로드
+        </a>
+      </div>
     </section>
 
-    <footer>Copyright © 2026 hiJiwho · Bo-dock Microkernel OS · Android · Windows · macOS</footer>
+    <div class="section-head">
+      <h3><span class="material-icons-round" style="color:var(--mint)">widgets</span>홈 화면 자유 배치 Bo-dock 위젯 7종</h3>
+      <p>AOSP ReorderAlgorithm 기반으로 어느 페이지·어느 위치든 드래그 배치 및 4면 리사이즈, 커스텀 사진 위젯 추가가 가능합니다.</p>
+    </div>
+    <section class="widget-strip">
+      <div class="w-pill"><span class="material-icons-round" style="color:#818CF8">calendar_view_week</span><div><strong>일간 시간표</strong><span>1~7교시 실시간</span></div></div>
+      <div class="w-pill"><span class="material-icons-round" style="color:#A78BFA">co_present</span><div><strong>지금 수업</strong><span>현재 교시 · 교사</span></div></div>
+      <div class="w-pill"><span class="material-icons-round" style="color:#00F5D4">schedule</span><div><strong>큰 시계</strong><span>전자칠판 초대형</span></div></div>
+      <div class="w-pill"><span class="material-icons-round" style="color:#34D399">hourglass_bottom</span><div><strong>남은 시간</strong><span>종료 카운트다운</span></div></div>
+      <div class="w-pill"><span class="material-icons-round" style="color:#FBBF24">restaurant</span><div><strong>오늘 급식</strong><span>NEIS · 급식 호출</span></div></div>
+      <div class="w-pill"><span class="material-icons-round" style="color:#FB923C">event_note</span><div><strong>내일 급식</strong><span>메뉴 미리보기</span></div></div>
+      <div class="w-pill"><span class="material-icons-round" style="color:#60A5FA">cloud_queue</span><div><strong>Cloud 저장소</strong><span>bst-save · bst-pen</span></div></div>
+    </section>
+
+    <div class="section-head">
+      <h3><span class="material-icons-round" style="color:#60A5FA">layers</span>Bo-dock 3계층 마이크로커널 구조</h3>
+      <p>Boardest의 모든 기능(시간표 · 급식 · 수행평가 · 교사 제어 · 6자리 OTP · Drive 교안 · PDF 판서)을 계층별 모듈로 분리했습니다.</p>
+    </div>
+    <section class="layers">
+      <div class="layer-box">
+        <div class="layer-code">LAYER 0 · FROZEN KERNEL</div>
+        <h4>Bo-dock 커널 &amp; AOSP</h4>
+        <p>RFW 네이티브 렌더러 + 원시 Syscall 4종(net·fs·os·ipc) + AOSP Launcher3 엔진. 최초 1회 설치 후 동결됩니다.</p>
+      </div>
+      <div class="layer-box">
+        <div class="layer-code">LAYER 1A · SYSTEM (필수)</div>
+        <h4>Bodock-sysmod</h4>
+        <p><code>sys-store</code> · <code>sys-auth</code>(QR/OTP) · <code>sys-rtdb</code>(Zero-Waste) · <code>sys-drive</code> · <code>sys-neis</code> · <code>second-layer</code> 웹뷰 호스트 자동 탑재.</p>
+      </div>
+      <div class="layer-box">
+        <div class="layer-code">LAYER 1B · FIRST-PARTY</div>
+        <h4>Bodock-firstmod (RFW+JS)</h4>
+        <p>시계 · 시간표 · 급식 · 수행평가 · 교사 제어 · 학생 포털 · 교안 클라우드 · 판서 도구. 초기 설치 시 권장 선택 가능.</p>
+      </div>
+      <div class="layer-box">
+        <div class="layer-code">LAYER 2 · COMMUNITY PR</div>
+        <h4>Bodock-store (HTML / URL)</h4>
+        <p>누구나 PR로 HTML 앱 또는 URL(NW.js 스타일) 모듈을 제출하면 자동 심사 봇이 검증 후 즉시 스토어에 반영합니다.</p>
+      </div>
+    </section>
+
+    <footer>
+      <div>Copyright © 2026 <strong>hiJiwho · Bo-dock Platform</strong></div>
+      <div style="display:flex;gap:14px;flex-wrap:wrap">
+        <a href="https://hijiwho.github.io/Bodock-store/">모듈 업로드 가이드</a>
+        <a href="https://hijiwho.github.io/Bodock-store/registry.json">스토어 레지스트리</a>
+        <a href="https://bdo.web.app/pdf-pen/">PDF·판서 뷰어</a>
+      </div>
+    </footer>
   </div>
+
   <script>
-    const BASE = 'https://github.com/hiJiwho/Bodock/releases/download/latest';
-    const FILES = {
-      windows: { label: 'Windows (x64 ZIP)', cls: 'bodock-class-windows.zip', tls: 'bodock-tools-windows.zip' },
-      macos:   { label: 'macOS (Universal .app ZIP)', cls: 'bodock-class-macos.zip', tls: 'bodock-tools-macos.zip' },
-      android: { label: 'Android (Release APK)', cls: 'bodock-class-android.apk', tls: 'bodock-tools-android.apk' },
+    const RELEASE_BASE = 'https://github.com/hiJiwho/Bodock/releases/download/latest';
+    const NOTES = {
+      windows: 'ZIP 압축 해제 후 실행하세요. Bo-dock Class는 설정에서 Windows 부팅 시 바탕화면 장악 모드를 켤 수 있습니다.',
+      macos: 'ZIP 압축 해제 후 Applications 폴더로 옮겨 실행하세요.',
+      android: 'APK 설치 후 Bo-dock Class는 기본 홈 화면 앱으로 지정할 수 있으며, Tools는 모듈 설치마다 홈 바로가기를 생성합니다.',
     };
+    const EXT = { windows: 'zip', macos: 'zip', android: 'apk' };
+    const OS_LABEL = { windows: 'Windows (x64 ZIP)', macos: 'macOS (.app ZIP)', android: 'Android (Release APK)' };
+
+    let currentProduct = 'class';
+    let currentOs = detectOs();
+
     function detectOs() {
       const ua = navigator.userAgent.toLowerCase();
       if (ua.includes('android')) return 'android';
       if (ua.includes('mac')) return 'macos';
       return 'windows';
     }
-    function selectOs(os) {
-      const info = FILES[os] || FILES.windows;
-      document.querySelectorAll('.os-btn').forEach(b => b.classList.toggle('active', b.dataset.os === os));
-      const dlC = document.getElementById('dlClass');
-      const dlT = document.getElementById('dlTools');
-      dlC.href = `${BASE}/${info.cls}`;
-      dlC.textContent = `Bo-dock Class 다운로드 (${os.toUpperCase()})`;
-      document.getElementById('metaClass').textContent = `${info.label} · ${info.cls}`;
-      dlT.href = `${BASE}/${info.tls}`;
-      dlT.textContent = `Bo-dock Tools 다운로드 (${os.toUpperCase()})`;
-      document.getElementById('metaTools').textContent = `${info.label} · ${info.tls}`;
+
+    function renderDownload() {
+      document.getElementById('cardClass').className = 'product-card' + (currentProduct === 'class' ? ' active-class' : '');
+      document.getElementById('cardTools').className = 'product-card' + (currentProduct === 'tools' ? ' active-tools' : '');
+      document.querySelectorAll('.os-tab').forEach(b => b.classList.toggle('active', b.dataset.os === currentOs));
+
+      const prodName = currentProduct === 'class' ? 'Bo-dock Class' : 'Bo-dock Tools';
+      const file = `bodock-${currentProduct}-${currentOs}.${EXT[currentOs]}`;
+      document.getElementById('dlTitle').textContent = `${prodName} · ${OS_LABEL[currentOs]}`;
+      document.getElementById('dlMeta').textContent = `${file} · Direct Download`;
+      document.getElementById('dlNote').textContent = NOTES[currentOs];
+      document.getElementById('dlBtn').href = `${RELEASE_BASE}/${file}`;
     }
-    document.querySelectorAll('.os-btn').forEach(b => b.onclick = () => selectOs(b.dataset.os));
-    selectOs(detectOs());
+
+    function selectProduct(p) { currentProduct = p; renderDownload(); }
+    function selectOs(o) { currentOs = o; renderDownload(); }
+    renderDownload();
   </script>
 </body>
 </html>
