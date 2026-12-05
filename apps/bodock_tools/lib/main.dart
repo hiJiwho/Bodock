@@ -1,0 +1,251 @@
+import 'package:bodock_kernel/bodock_kernel.dart';
+import 'package:flutter/material.dart';
+
+import 'services/module_shortcut_service.dart';
+
+String? _parseModuleArg(List<String> args) {
+  for (final arg in args) {
+    if (arg.startsWith('--module=')) {
+      return arg.substring('--module='.length).trim();
+    }
+  }
+  return null;
+}
+
+void main(List<String> args) {
+  runApp(BodockToolsApp(initialModuleId: _parseModuleArg(args)));
+}
+
+class BodockToolsApp extends StatelessWidget {
+  const BodockToolsApp({super.key, this.initialModuleId});
+
+  final String? initialModuleId;
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Bo-dock Tools',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        useMaterial3: true,
+        brightness: Brightness.dark,
+        colorSchemeSeed: const Color(0xFF00F5D4),
+        scaffoldBackgroundColor: const Color(0xFF090D16),
+      ),
+      home: BodockToolsHome(initialModuleId: initialModuleId),
+    );
+  }
+}
+
+class BodockToolsHome extends StatefulWidget {
+  const BodockToolsHome({super.key, this.initialModuleId});
+
+  final String? initialModuleId;
+
+  @override
+  State<BodockToolsHome> createState() => _BodockToolsHomeState();
+}
+
+class _BodockToolsHomeState extends State<BodockToolsHome> {
+  late final BodockModuleManager _manager;
+  bool _ready = false;
+  String _preset = 'teacher';
+  String? _launchTargetId;
+  int _navIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _launchTargetId = widget.initialModuleId;
+    _manager = BodockModuleManager(
+      syscalls: BodockSyscalls(onOpenModule: _openModuleById),
+    );
+    _checkDeepLink();
+  }
+
+  Future<void> _checkDeepLink() async {
+    final fromAndroid = await ModuleShortcutService.getInitialModuleDeepLink();
+    if (fromAndroid != null && fromAndroid.isNotEmpty && mounted) {
+      setState(() => _launchTargetId = fromAndroid);
+    }
+  }
+
+  Future<void> _openModuleById(
+    String moduleId,
+    Map<String, dynamic> params,
+  ) async {
+    final mod = _manager.getInstalled(moduleId);
+    if (mod == null || !mounted) return;
+    _openModule(mod, params: params);
+  }
+
+  void _openModule(
+    BodockModuleManifest module, {
+    Map<String, dynamic> params = const {},
+  }) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => BodockRfwView(
+          manager: _manager,
+          module: module,
+          isWidgetMode: false,
+          initialParams: params,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _onModuleInstalled(BodockModuleManifest module) async {
+    if (module.isService) return;
+    await ModuleShortcutService.createModuleShortcut(
+      moduleId: module.id,
+      label: module.name,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_ready) {
+      return BodockBootstrapScreen(
+        manager: _manager,
+        presetId: _preset,
+        title: 'Bo-dock Tools',
+        onReady: () {
+          setState(() => _ready = true);
+          if (_launchTargetId != null) {
+            final target = _manager.getInstalled(_launchTargetId!);
+            if (target != null) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) _openModule(target);
+              });
+            }
+          }
+        },
+      );
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Bo-dock Tools'),
+        actions: [
+          DropdownButtonHideUnderline(
+            child: DropdownButton<String>(
+              value: _preset,
+              items: const [
+                DropdownMenuItem(value: 'teacher', child: Text('교사용 프리셋')),
+                DropdownMenuItem(value: 'student', child: Text('학생용 프리셋')),
+                DropdownMenuItem(value: 'class', child: Text('교실용 프리셋')),
+              ],
+              onChanged: (v) {
+                if (v == null) return;
+                setState(() {
+                  _preset = v;
+                  _ready = false;
+                });
+              },
+            ),
+          ),
+          const SizedBox(width: 12),
+        ],
+      ),
+      body: _navIndex == 0
+          ? BodockStoreView(
+              manager: _manager,
+              onOpenModule: _openModule,
+              onModuleInstalled: _onModuleInstalled,
+            )
+          : _buildInstalledHub(),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _navIndex,
+        onDestinationSelected: (i) => setState(() => _navIndex = i),
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.storefront_outlined),
+            selectedIcon: Icon(Icons.storefront),
+            label: '모듈 스토어',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.apps_outlined),
+            selectedIcon: Icon(Icons.apps),
+            label: '설치된 모듈',
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInstalledHub() {
+    return AnimatedBuilder(
+      animation: _manager,
+      builder: (context, _) {
+        final apps = _manager.installedFirstPartyApps;
+        if (apps.isEmpty) {
+          return const Center(child: Text('설치된 모듈이 없습니다. 스토어에서 설치해 주세요.'));
+        }
+        return GridView.builder(
+          padding: const EdgeInsets.all(16),
+          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: 180,
+            mainAxisSpacing: 12,
+            crossAxisSpacing: 12,
+            childAspectRatio: 1.0,
+          ),
+          itemCount: apps.length,
+          itemBuilder: (context, index) {
+            final mod = apps[index];
+            return Card(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => _openModule(mod),
+                onLongPress: () async {
+                  final ok = await ModuleShortcutService.createModuleShortcut(
+                    moduleId: mod.id,
+                    label: mod.name,
+                  );
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          ok
+                              ? '${mod.name} 바로가기가 생성되었습니다.'
+                              : '이 플랫폼에서는 바로가기 생성을 지원하지 않습니다.',
+                        ),
+                      ),
+                    );
+                  }
+                },
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const CircleAvatar(
+                        radius: 26,
+                        backgroundColor: Color(0xFF00C2A8),
+                        child: Icon(Icons.extension, color: Colors.white),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        mod.name,
+                        maxLines: 2,
+                        textAlign: TextAlign.center,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'v${mod.version}',
+                        style: const TextStyle(
+                            fontSize: 11, color: Colors.white54),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}

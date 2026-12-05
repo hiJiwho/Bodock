@@ -1,0 +1,1660 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../models/launcher_item.dart';
+import '../models/launcher_preferences.dart';
+import '../services/launcher_engine_client.dart';
+import '../services/platform_launcher_service.dart';
+import '../theme/aosp_theme.dart';
+import '../widgets/all_apps_drawer.dart';
+import '../widgets/aosp_popups.dart';
+import '../widgets/aosp_wallpaper.dart';
+import '../widgets/drop_target_bar.dart';
+import '../widgets/folder_dialog.dart';
+import '../widgets/launcher_icon.dart';
+import '../widgets/web_widget_card.dart';
+import '../widgets/widgets_picker_sheet.dart';
+import '../widgets/workspace_grid.dart';
+import 'home_settings_screen.dart';
+
+/// Authentic AOSP Launcher3 screen hierarchy (`res/layout/launcher.xml`):
+/// - Portrait / Phone: Wallpaper -> Workspace PageView -> PageIndicatorDots ->
+///   Bottom Hotseat -> QSB Search Pill -> DropTargetBar overlay ->
+///   ScrimView + AllAppsDrawer / WidgetsPickerSheet.
+/// - Landscape / Tablet (`width > height && width >= 600dp`, AOSP
+///   `DeviceProfile.isVerticalBarLayout()`):
+///   Left full-width Workspace (`6×5` wide grid + Row 0 QSB + bottom
+///   PageIndicatorDots + top DropTargetBar) + Right-Edge Vertical Hotseat
+///   (`1 × N`, rank 0 at bottom -> rank N-1 at top per `CellPosMapper`).
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({
+    super.key,
+    this.launcherService,
+    this.engineClient,
+    this.initialSettings = const LauncherVisualSettings(),
+    this.initialPreferences = const LauncherPreferences(),
+    this.fixedClock,
+  });
+
+  final PlatformLauncherService? launcherService;
+  final LauncherEngineClient? engineClient;
+  final LauncherVisualSettings initialSettings;
+  final LauncherPreferences initialPreferences;
+  final DateTime? fixedClock;
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
+  late final PlatformLauncherService _service;
+  late final LauncherEngineClient _engine;
+  late final PageController _pageController;
+  late final AnimationController _allAppsController;
+  late final AnimationController _widgetsSheetController;
+
+  late LauncherVisualSettings _settings;
+  late LauncherPreferences _preferences;
+  EngineWorkspaceState? _workspaceState;
+  List<LauncherItem> _installedApps = [];
+  int _currentPageIndex = 0;
+
+  // Responsive AOSP DeviceProfile tracking (portrait <-> vertical-bar landscape)
+  bool _isVerticalBarLayout = false;
+  bool? _pendingVerticalBar;
+  bool _deviceProfileSynced = false;
+  LauncherGridOption _portraitGridOption = LauncherGridOption.grid4x5;
+  LauncherGridOption _landscapeGridOption = LauncherGridOption.defaultLandscape;
+
+  // Workspace internal drag state
+  int? _activeDraggedId;
+  int? _resizingItemId;
+  ReorderPreviewResult? _previewResult;
+  DateTime _lastPreviewAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  // External drag-to-Home state (from All Apps or Widgets Picker)
+  LauncherItem? _externalDragItem;
+  Offset? _externalDragPos;
+  ({int cellX, int cellY, int spanX, int spanY})? _externalHoverCell;
+  int? _externalHoverTargetId;
+  bool _externalHoverCancel = false;
+  bool _externalHoverAppInfo = false;
+
+  bool _allAppsAutoFocusSearch = false;
+  double _homeVerticalDragDelta = 0.0;
+
+  final Map<int, GlobalKey> _gridKeys = {};
+  final GlobalKey _removeTargetKey = GlobalKey();
+  final GlobalKey _appInfoTargetKey = GlobalKey();
+
+  late DateTime _now;
+  Timer? _clockTimer;
+
+  static bool _shouldUseVerticalBar(Size size) {
+    return size.width > size.height && size.width >= 600.0;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _service = widget.launcherService ?? PlatformLauncherService();
+    _engine = widget.engineClient ?? LauncherEngineClient();
+    _pageController = PageController();
+    _allAppsController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 280),
+      reverseDuration: const Duration(milliseconds: 200),
+    );
+    _widgetsSheetController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 280),
+      reverseDuration: const Duration(milliseconds: 200),
+    );
+    _settings = widget.initialSettings;
+    _preferences = widget.initialPreferences;
+    if (!_preferences.gridOption.isLandscapeProfile) {
+      _portraitGridOption = _preferences.gridOption;
+    } else {
+      _landscapeGridOption = _preferences.gridOption;
+    }
+    _now = widget.fixedClock ?? DateTime.now();
+    if (widget.fixedClock == null) {
+      _clockTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+        if (mounted) {
+          setState(() => _now = DateTime.now());
+        }
+      });
+    }
+    _bootstrap();
+  }
+
+  @override
+  void dispose() {
+    _clockTimer?.cancel();
+    _pageController.dispose();
+    _allAppsController.dispose();
+    _widgetsSheetController.dispose();
+    if (widget.engineClient == null) {
+      _engine.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _bootstrap() async {
+    var state = await _engine.connect();
+    final apps = await _service.getInstalledApps();
+    final sortedApps = await _sortAppsWithAospComparator(apps);
+    if (!mounted) return;
+
+    final viewportSize = MediaQuery.sizeOf(context);
+    final wantsVerticalBar = _shouldUseVerticalBar(viewportSize);
+    if (wantsVerticalBar &&
+        (!state.hasVerticalHotseat ||
+            state.countX != _landscapeGridOption.columns ||
+            state.countY != _landscapeGridOption.rows)) {
+      state = await _engine.initGrid(
+        countX: _landscapeGridOption.columns,
+        countY: _landscapeGridOption.rows,
+        cellWidth: 120,
+        cellHeight: 104,
+        hotseatCount: _landscapeGridOption.hotseatCount,
+        hasVerticalHotseat: true,
+      );
+      if (!mounted) return;
+    }
+
+    final gridOption =
+        LauncherGridOption.fromDimensions(state.countX, state.countY);
+    setState(() {
+      _workspaceState = state;
+      _installedApps = sortedApps;
+      _isVerticalBarLayout = wantsVerticalBar;
+      _pendingVerticalBar = wantsVerticalBar;
+      _deviceProfileSynced = true;
+      _preferences = _preferences.copyWith(gridOption: gridOption);
+      _settings = _settings.copyWith(
+        gridColumns: state.countX,
+        gridRows: state.countY,
+      );
+    });
+  }
+
+  void _scheduleDeviceProfileSync(bool wantsVerticalBar) {
+    if (_workspaceState == null) return;
+    if (_deviceProfileSynced && _pendingVerticalBar == wantsVerticalBar) {
+      return;
+    }
+    _pendingVerticalBar = wantsVerticalBar;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _applyDeviceProfile(wantsVerticalBar);
+    });
+  }
+
+  Future<void> _applyDeviceProfile(bool verticalBar) async {
+    final current = _workspaceState;
+    if (!mounted || current == null) return;
+    if (_pendingVerticalBar != verticalBar) return;
+
+    final target = verticalBar ? _landscapeGridOption : _portraitGridOption;
+    if (current.hasVerticalHotseat == verticalBar &&
+        current.countX == target.columns &&
+        current.countY == target.rows) {
+      if (_isVerticalBarLayout != verticalBar || !_deviceProfileSynced) {
+        setState(() {
+          _isVerticalBarLayout = verticalBar;
+          _deviceProfileSynced = true;
+        });
+      }
+      return;
+    }
+
+    final next = await _engine.initGrid(
+      countX: target.columns,
+      countY: target.rows,
+      cellWidth: verticalBar ? 120 : 96,
+      cellHeight: verticalBar ? 104 : 110,
+      hotseatCount: target.hotseatCount,
+      hasVerticalHotseat: verticalBar,
+    );
+    if (!mounted || _pendingVerticalBar != verticalBar) return;
+
+    setState(() {
+      _workspaceState = next;
+      _isVerticalBarLayout = verticalBar;
+      _deviceProfileSynced = true;
+      _settings = _settings.copyWith(
+        gridColumns: next.countX,
+        gridRows: next.countY,
+      );
+      _preferences = _preferences.copyWith(
+        gridOption: LauncherGridOption.fromDimensions(next.countX, next.countY),
+      );
+      if (_currentPageIndex >= next.screenOrder.length) {
+        _currentPageIndex = 0;
+      }
+    });
+  }
+
+  Future<List<LauncherItem>> _sortAppsWithAospComparator(
+    List<LauncherItem> apps,
+  ) async {
+    if (apps.length <= 1) return apps;
+    try {
+      final sortedLabels =
+          await _engine.sortLabels(apps.map((a) => a.title).toList());
+      final byTitle = <String, List<LauncherItem>>{};
+      for (final app in apps) {
+        byTitle.putIfAbsent(app.title, () => []).add(app);
+      }
+      final result = <LauncherItem>[];
+      for (final label in sortedLabels) {
+        final bucket = byTitle[label];
+        if (bucket != null && bucket.isNotEmpty) {
+          result.add(bucket.removeAt(0));
+        }
+      }
+      for (final leftover in byTitle.values) {
+        result.addAll(leftover);
+      }
+      return result;
+    } catch (_) {
+      return apps;
+    }
+  }
+
+  int get _activeScreenId {
+    final screens = _workspaceState?.screenOrder ?? const [0];
+    if (_currentPageIndex >= 0 && _currentPageIndex < screens.length) {
+      return screens[_currentPageIndex];
+    }
+    return screens.first;
+  }
+
+  bool get _isDragging =>
+      _activeDraggedId != null || _externalDragItem != null;
+
+  LauncherItem? get _currentDraggedItem {
+    if (_externalDragItem != null) return _externalDragItem;
+    if (_activeDraggedId != null) {
+      return _workspaceState?.findItemById(_activeDraggedId!);
+    }
+    return null;
+  }
+
+  GlobalKey _gridKeyForScreen(int screenId) {
+    return _gridKeys.putIfAbsent(screenId, () => GlobalKey());
+  }
+
+  // ---------------------------------------------------------------------------
+  // Sheet open / close controls (AOSP All Apps & WidgetsFullSheet)
+  // ---------------------------------------------------------------------------
+
+  void _openAllAppsDrawer({bool autoFocusSearch = false}) {
+    if (_resizingItemId != null) {
+      setState(() => _resizingItemId = null);
+    }
+    if (_widgetsSheetController.value > 0) {
+      _widgetsSheetController.reverse();
+    }
+    setState(() => _allAppsAutoFocusSearch = autoFocusSearch);
+    _allAppsController.forward();
+  }
+
+  void _closeAllAppsDrawer() {
+    FocusScope.of(context).unfocus();
+    _allAppsController.reverse();
+  }
+
+  void _openWidgetsPickerSheet() {
+    if (_resizingItemId != null) {
+      setState(() => _resizingItemId = null);
+    }
+    if (_allAppsController.value > 0) {
+      _allAppsController.reverse();
+    }
+    _widgetsSheetController.forward();
+  }
+
+  void _closeWidgetsPickerSheet() {
+    FocusScope.of(context).unfocus();
+    _widgetsSheetController.reverse();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Item interactions: Launch, Folder (from icon origin), App Info, Remove, Resize
+  // ---------------------------------------------------------------------------
+
+  Future<void> _handleTapItem(LauncherItem item, {Rect? originRect}) async {
+    if (_resizingItemId != null) {
+      setState(() => _resizingItemId = null);
+      return;
+    }
+    if (item.isFolder) {
+      await _openFolderDialog(item, originRect: originRect);
+      return;
+    }
+    final launched = await _service.launchItem(item);
+    if (!mounted || launched) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(item.title),
+        duration: const Duration(milliseconds: 1400),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _handleAppInfo(LauncherItem item) async {
+    final opened = await _service.openAppInfo(item.packageName);
+    if (!mounted || opened) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: _settings.folderBackground,
+        shape: RoundedRectangleBorder(
+          borderRadius:
+              BorderRadius.circular(AospThemeTokens.dialogCornerRadius),
+        ),
+        title: Row(
+          children: [
+            LauncherIcon(
+              item: item,
+              showLabel: false,
+              iconSize: 40,
+              isDarkSurface: _settings.isDarkSurface,
+              onTap: () {},
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                item.title,
+                style: TextStyle(
+                  color: _settings.onSurface,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'App info',
+              style: TextStyle(
+                color: _settings.primaryColor,
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              item.packageName ?? item.url ?? 'com.android.launcher3',
+              style: TextStyle(
+                color: _settings.onSurfaceVariant,
+                fontSize: 13,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  LauncherVisualSettings _effectiveSettingsFor(Size mediaSize) {
+    final scale = AospThemeTokens.computeDisplayScale(mediaSize);
+    if (scale == _settings.displayScale) return _settings;
+    return _settings.copyWith(displayScale: scale);
+  }
+
+  /// Opens `FolderDialog` using AOSP `FolderAnimationManager.java` transition
+  /// (`200ms` scale + translate directly from the tapped `FolderIcon`'s rect).
+  Future<void> _openFolderDialog(
+    LauncherItem folder, {
+    Rect? originRect,
+  }) async {
+    final effectiveSettings = _effectiveSettingsFor(MediaQuery.sizeOf(context));
+    await showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Dismiss folder',
+      barrierColor: Colors.black54,
+      transitionDuration: AospThemeTokens.folderExpandDuration,
+      pageBuilder: (dialogContext, _, _) => FolderDialog(
+        folder: folder,
+        settings: effectiveSettings,
+        showNotificationDots: _preferences.notificationDots,
+        onLaunchItem: _handleTapItem,
+        onRemoveChild: (child) async {
+          final next = await _engine.removeItem(child.id);
+          if (mounted) {
+            setState(() => _workspaceState = next);
+          }
+        },
+        onRenameFolder: (newTitle) async {
+          final next = await _engine.renameFolder(
+            folderId: folder.id,
+            title: newTitle,
+          );
+          if (mounted) {
+            setState(() => _workspaceState = next);
+          }
+        },
+      ),
+      transitionBuilder:
+          (dialogContext, animation, secondaryAnimation, child) {
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeInCubic,
+        );
+        final screenSize = MediaQuery.sizeOf(dialogContext);
+        final screenCenter =
+            Offset(screenSize.width / 2, screenSize.height / 2);
+        final startOffset = originRect != null
+            ? (originRect.center - screenCenter)
+            : Offset.zero;
+        final t = curved.value;
+        final dx = startOffset.dx * (1.0 - t);
+        final dy = startOffset.dy * (1.0 - t);
+        final scale = 0.28 + 0.72 * t;
+        return Opacity(
+          opacity: t.clamp(0.0, 1.0),
+          child: Transform.translate(
+            offset: Offset(dx, dy),
+            child: Transform.scale(
+              scale: scale,
+              child: child,
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _removeItem(LauncherItem item) async {
+    final next = await _engine.removeItem(item.id);
+    if (!mounted) return;
+    setState(() {
+      _workspaceState = next;
+      _activeDraggedId = null;
+      _previewResult = null;
+      if (_resizingItemId == item.id) {
+        _resizingItemId = null;
+      }
+    });
+  }
+
+  Future<void> _resizeWidgetByDelta(
+    LauncherItem item,
+    int deltaX,
+    int deltaY,
+  ) async {
+    final state = _workspaceState;
+    if (state == null) return;
+    final nextSpanX = (item.spanX + deltaX).clamp(item.minSpanX, state.countX);
+    final nextSpanY = (item.spanY + deltaY).clamp(item.minSpanY, state.countY);
+    if (nextSpanX == item.spanX && nextSpanY == item.spanY) {
+      return;
+    }
+    final next = await _engine.resizeItem(
+      itemId: item.id,
+      spanX: nextSpanX,
+      spanY: nextSpanY,
+    );
+    if (mounted) {
+      setState(() => _workspaceState = next);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Workspace drag-to-reorder & drag-to-folder
+  // ---------------------------------------------------------------------------
+
+  Future<void> _handleDragPreview(
+    LauncherItem item,
+    int screenId,
+    int pixelX,
+    int pixelY,
+  ) async {
+    final now = DateTime.now();
+    if (now.difference(_lastPreviewAt).inMilliseconds < 40) {
+      return;
+    }
+    _lastPreviewAt = now;
+    final preview = await _engine.previewReorder(
+      itemId: item.id,
+      targetScreenId: screenId,
+      pixelX: pixelX,
+      pixelY: pixelY,
+    );
+    if (!mounted || _activeDraggedId != item.id) return;
+    setState(() => _previewResult = preview);
+  }
+
+  Future<void> _handleDragCommit(
+    LauncherItem item,
+    int screenId,
+    int pixelX,
+    int pixelY,
+  ) async {
+    final next = await _engine.commitReorder(
+      itemId: item.id,
+      targetScreenId: screenId,
+      pixelX: pixelX,
+      pixelY: pixelY,
+    );
+    if (!mounted) return;
+    setState(() {
+      _workspaceState = next;
+      _activeDraggedId = null;
+      _previewResult = null;
+    });
+  }
+
+  Future<void> _handleDropOnItem(
+    LauncherItem targetItem,
+    LauncherItem draggedItem,
+  ) async {
+    final next = await _engine.dropOnItem(
+      targetItemId: targetItem.id,
+      draggedItemId: draggedItem.id,
+      title: targetItem.isFolder ? targetItem.title : 'Folder',
+    );
+    if (!mounted) return;
+    setState(() {
+      _workspaceState = next;
+      _activeDraggedId = null;
+      _previewResult = null;
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // External Drag-to-Home (All Apps / Widgets Picker -> Workspace cell)
+  // Mirrors AOSP Workspace.beginDragShared (ALL_APPS -> SPRING_LOADED).
+  // ---------------------------------------------------------------------------
+
+  void _startExternalDrag(LauncherItem item, Offset globalPos) {
+    FocusScope.of(context).unfocus();
+    _allAppsController.animateBack(
+      0.0,
+      duration: const Duration(milliseconds: 150),
+      curve: Curves.easeOutCubic,
+    );
+    _widgetsSheetController.animateBack(
+      0.0,
+      duration: const Duration(milliseconds: 150),
+      curve: Curves.easeOutCubic,
+    );
+
+    setState(() {
+      _resizingItemId = null;
+      _externalDragItem = item;
+      _externalDragPos = globalPos;
+      _externalHoverCancel = false;
+      _externalHoverAppInfo = false;
+    });
+    _updateExternalDragHover(globalPos);
+  }
+
+  bool _isPointInsideKey(GlobalKey key, Offset globalPos) {
+    final box = key.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return false;
+    final topLeft = box.localToGlobal(Offset.zero);
+    final rect = (topLeft & box.size).inflate(12);
+    return rect.contains(globalPos);
+  }
+
+  void _updateExternalDragHover(Offset globalPos) {
+    final dragged = _externalDragItem;
+    final state = _workspaceState;
+    if (dragged == null || state == null) return;
+
+    final overCancel = _isPointInsideKey(_removeTargetKey, globalPos);
+    final overAppInfo =
+        !dragged.isWidget && _isPointInsideKey(_appInfoTargetKey, globalPos);
+
+    ({int cellX, int cellY, int spanX, int spanY})? hoverCell;
+    int? hoverTargetId;
+
+    if (!overCancel && !overAppInfo) {
+      final screenId = _activeScreenId;
+      final gridBox =
+          _gridKeyForScreen(screenId).currentContext?.findRenderObject()
+              as RenderBox?;
+      if (gridBox != null && gridBox.hasSize) {
+        final local = gridBox.globalToLocal(globalPos);
+        final rect = Offset.zero & gridBox.size;
+        if (rect.inflate(16).contains(local)) {
+          final countX = state.countX;
+          final countY = state.countY;
+          final spanX = dragged.spanX.clamp(1, countX);
+          final spanY = dragged.spanY.clamp(1, countY);
+          final cellW = gridBox.size.width / countX;
+          final cellH = gridBox.size.height / countY;
+
+          final rawX = (local.dx / cellW).floor().clamp(0, countX - spanX);
+          final rawY = (local.dy / cellH).floor().clamp(0, countY - spanY);
+          hoverCell = (cellX: rawX, cellY: rawY, spanX: spanX, spanY: spanY);
+
+          if (!dragged.isWidget && !dragged.isFolder) {
+            for (final candidate in state.itemsForScreen(screenId)) {
+              if (candidate.isWidget) continue;
+              if (candidate.cellX == rawX && candidate.cellY == rawY) {
+                final cx = (candidate.cellX + 0.5) * cellW;
+                final cy = (candidate.cellY + 0.5) * cellH;
+                if ((local.dx - cx).abs() <= cellW * 0.36 &&
+                    (local.dy - cy).abs() <= cellH * 0.36) {
+                  hoverTargetId = candidate.id;
+                }
+                break;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    setState(() {
+      _externalDragPos = globalPos;
+      _externalHoverCancel = overCancel;
+      _externalHoverAppInfo = overAppInfo;
+      _externalHoverCell = hoverCell;
+      _externalHoverTargetId = hoverTargetId;
+    });
+  }
+
+  Future<void> _finishExternalDrag(Offset globalPos) async {
+    final dragged = _externalDragItem;
+    if (dragged == null) return;
+
+    _updateExternalDragHover(globalPos);
+    final cancel = _externalHoverCancel;
+    final openInfo = _externalHoverAppInfo;
+    final targetId = _externalHoverTargetId;
+    final cell = _externalHoverCell;
+    final screenId = _activeScreenId;
+
+    setState(() {
+      _externalDragItem = null;
+      _externalDragPos = null;
+      _externalHoverCell = null;
+      _externalHoverTargetId = null;
+      _externalHoverCancel = false;
+      _externalHoverAppInfo = false;
+    });
+
+    if (cancel) return;
+    if (openInfo) {
+      await _handleAppInfo(dragged);
+      return;
+    }
+
+    if (targetId != null) {
+      final target = _workspaceState?.findItemById(targetId);
+      if (target != null && target.isFolder) {
+        final next = await _engine.addToFolder(
+          folderId: target.id,
+          title: dragged.title,
+          packageName: dragged.packageName,
+          url: dragged.url,
+          iconBase64: dragged.iconBase64,
+          itemType: dragged.itemType,
+          colorValue: dragged.colorValue,
+        );
+        if (mounted) setState(() => _workspaceState = next);
+        return;
+      }
+      if (target != null && !target.isWidget) {
+        final prevIds =
+            (_workspaceState?.items ?? const []).map((e) => e.id).toSet();
+        final addedState = await _engine.addItem(
+          title: dragged.title,
+          itemType: dragged.itemType,
+          screenId: screenId,
+          packageName: dragged.packageName,
+          url: dragged.url,
+          iconBase64: dragged.iconBase64,
+          colorValue: dragged.colorValue,
+        );
+        final created = addedState.items
+            .where((e) => !prevIds.contains(e.id))
+            .fold<LauncherItem?>(
+              null,
+              (best, item) =>
+                  best == null || item.id > best.id ? item : best,
+            );
+        if (created != null) {
+          final folderState = await _engine.dropOnItem(
+            targetItemId: target.id,
+            draggedItemId: created.id,
+            title: 'Folder',
+          );
+          if (mounted) setState(() => _workspaceState = folderState);
+          return;
+        }
+        if (mounted) setState(() => _workspaceState = addedState);
+        return;
+      }
+    }
+
+    if (cell != null) {
+      final next = await _engine.addItemAtCell(
+        title: dragged.title,
+        itemType: dragged.itemType,
+        screenId: screenId,
+        cellX: cell.cellX,
+        cellY: cell.cellY,
+        spanX: cell.spanX,
+        spanY: cell.spanY,
+        packageName: dragged.packageName,
+        url: dragged.url,
+        iconBase64: dragged.iconBase64,
+        colorValue: dragged.colorValue,
+      );
+      if (mounted) setState(() => _workspaceState = next);
+    }
+  }
+
+  void _cancelExternalDrag() {
+    if (_externalDragItem == null) return;
+    setState(() {
+      _externalDragItem = null;
+      _externalDragPos = null;
+      _externalHoverCell = null;
+      _externalHoverTargetId = null;
+      _externalHoverCancel = false;
+      _externalHoverAppInfo = false;
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Popups & Navigation (OptionsPopupView, PopupContainerWithArrow, Settings)
+  // ---------------------------------------------------------------------------
+
+  Future<void> _handleEmptySpaceMenu(Offset globalPos) async {
+    if (_resizingItemId != null) {
+      setState(() => _resizingItemId = null);
+      return;
+    }
+    final action = await showHomeOptionsPopup(context, globalPos, _settings);
+    if (!mounted || action == null) return;
+    switch (action) {
+      case HomeOptionAction.wallpaperAndStyle:
+        _openWallpaperStyleSheet();
+      case HomeOptionAction.widgets:
+        _openWidgetsPickerSheet();
+      case HomeOptionAction.homeSettings:
+        _openHomeSettingsScreen();
+    }
+  }
+
+  Future<void> _handleItemContextMenu(
+    LauncherItem item,
+    Offset globalPos,
+  ) async {
+    final action =
+        await showItemContextPopup(context, globalPos, item, _settings);
+    if (!mounted || action == null) return;
+    switch (action) {
+      case ItemOptionAction.appInfo:
+        await _handleAppInfo(item);
+      case ItemOptionAction.resize:
+        setState(() => _resizingItemId = item.id);
+      case ItemOptionAction.remove:
+        await _removeItem(item);
+    }
+  }
+
+  void _openWallpaperStyleSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (context) => WallpaperStyleSheet(
+        settings: _settings,
+        onSettingsChanged: (updated) => setState(() => _settings = updated),
+      ),
+    );
+  }
+
+  Future<void> _openHomeSettingsScreen() async {
+    final backend = _workspaceState?.backend ?? EngineBackend.standaloneFallback;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (routeContext) => HomeSettingsScreen(
+          settings: _settings,
+          preferences: _preferences,
+          backend: backend,
+          onPreferencesChanged: (updated) {
+            if (mounted) {
+              setState(() => _preferences = updated);
+            }
+          },
+          onGridChanged: (cols, rows) async {
+            final chosen = LauncherGridOption.fromDimensions(cols, rows);
+            if (_isVerticalBarLayout) {
+              _landscapeGridOption = chosen;
+            } else {
+              _portraitGridOption = chosen;
+            }
+            final next = await _engine.initGrid(
+              countX: cols,
+              countY: rows,
+              cellWidth: _isVerticalBarLayout ? 120 : 96,
+              cellHeight: _isVerticalBarLayout ? 104 : 110,
+              hotseatCount: chosen.hotseatCount,
+              hasVerticalHotseat: _isVerticalBarLayout,
+            );
+            if (!mounted) return;
+            setState(() {
+              _settings =
+                  _settings.copyWith(gridColumns: cols, gridRows: rows);
+              _preferences = _preferences.copyWith(gridOption: chosen);
+              _workspaceState = next;
+              if (_currentPageIndex >= next.screenOrder.length) {
+                _currentPageIndex = 0;
+              }
+            });
+          },
+          onOpenWallpaperStyle: () {
+            Navigator.of(routeContext).pop();
+            _openWallpaperStyleSheet();
+          },
+        ),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Build (exact AOSP launcher.xml Z-order + responsive DeviceProfile)
+  // ---------------------------------------------------------------------------
+
+  @override
+  Widget build(BuildContext context) {
+    final mediaSize = MediaQuery.sizeOf(context);
+    final wantsVerticalBar = _shouldUseVerticalBar(mediaSize);
+    _scheduleDeviceProfileSync(wantsVerticalBar);
+
+    final state = _workspaceState;
+    final effectiveSettings = _effectiveSettingsFor(mediaSize);
+    final draggedItem = _currentDraggedItem;
+    final showAppInfoTarget =
+        draggedItem != null && !draggedItem.isWidget && !draggedItem.isFolder;
+    final isVerticalBar = wantsVerticalBar;
+
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerMove: (event) {
+        if (_externalDragItem != null) {
+          _updateExternalDragHover(event.position);
+        }
+      },
+      onPointerUp: (event) {
+        if (_externalDragItem != null) {
+          _finishExternalDrag(event.position);
+        }
+      },
+      onPointerCancel: (_) {
+        if (_externalDragItem != null) {
+          _cancelExternalDrag();
+        }
+      },
+      child: Scaffold(
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            // 1. Full-bleed AOSP Material You Wallpaper
+            AospWallpaper(preset: effectiveSettings.wallpaper),
+
+            // 2. Home surface (scales subtly to 0.97x behind All Apps / Widgets
+            //    sheet per AOSP AllAppsState.workspace_content_scale)
+            AnimatedBuilder(
+              animation: Listenable.merge([
+                _allAppsController,
+                _widgetsSheetController,
+              ]),
+              builder: (context, child) {
+                final maxSheet = _allAppsController.value >
+                        _widgetsSheetController.value
+                    ? _allAppsController.value
+                    : _widgetsSheetController.value;
+                final bgScale = 1.0 -
+                    (1.0 - AospThemeTokens.allAppsWorkspaceScale) * maxSheet;
+                return Transform.scale(
+                  scale: bgScale,
+                  child: child,
+                );
+              },
+              child: SafeArea(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onVerticalDragStart: (_) {
+                    _homeVerticalDragDelta = 0.0;
+                  },
+                  onVerticalDragUpdate: (details) {
+                    if (_isDragging) return;
+                    _homeVerticalDragDelta += details.delta.dy;
+                  },
+                  onVerticalDragEnd: (details) {
+                    final delta = _homeVerticalDragDelta;
+                    _homeVerticalDragDelta = 0.0;
+                    if (_isDragging) return;
+                    final velocity = details.primaryVelocity ?? 0.0;
+                    if (velocity < -260 || delta < -56) {
+                      _openAllAppsDrawer();
+                    }
+                  },
+                  onVerticalDragCancel: () {
+                    _homeVerticalDragDelta = 0.0;
+                  },
+                  child: isVerticalBar
+                      ? _buildVerticalBarHome(
+                          state: state,
+                          settings: effectiveSettings,
+                          mediaSize: mediaSize,
+                          showAppInfoTarget: showAppInfoTarget,
+                        )
+                      : _buildPortraitHome(
+                          state: state,
+                          settings: effectiveSettings,
+                          showAppInfoTarget: showAppInfoTarget,
+                          mediaWidth: mediaSize.width,
+                        ),
+                ),
+              ),
+            ),
+
+            // 3. ScrimView + AllAppsDrawer (floating sheet on tablet/FHD/4K, full on phone)
+            _buildAllAppsOverlay(mediaSize, isVerticalBar, effectiveSettings),
+
+            // 4. ScrimView + WidgetsPickerSheet (two-pane floating sheet on tablet/FHD/4K)
+            _buildWidgetsSheetOverlay(
+              mediaSize,
+              isVerticalBar,
+              effectiveSettings,
+            ),
+
+            // 5. Floating DragView under finger/cursor during external Drag-to-Home
+            if (_externalDragItem != null && _externalDragPos != null)
+              _buildExternalDragOverlay(
+                _externalDragItem!,
+                _externalDragPos!,
+                effectiveSettings,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Landscape / Tablet / Desktop FHD & 4K Vertical-Bar Layout
+  /// (`DeviceProfile.isVerticalBarLayout()`):
+  /// Left full-width Workspace (`6×5` wide grid + PageIndicatorDots + top DropTargetBar)
+  /// + Right-Edge Vertical Hotseat (`96dp * scale`, `1 × N`, rank 0 at bottom -> rank N-1 at top).
+  Widget _buildVerticalBarHome({
+    required EngineWorkspaceState? state,
+    required LauncherVisualSettings settings,
+    required Size mediaSize,
+    required bool showAppInfoTarget,
+  }) {
+    final s = settings.displayScale;
+    final leftMargin = (mediaSize.width >= 1600.0 ? 40.0 : 24.0) * s;
+    final rightMargin = (mediaSize.width >= 1600.0 ? 12.0 : 0.0) * s;
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              leftMargin,
+              6 * s,
+              rightMargin,
+              10 * s,
+            ),
+            child: Stack(
+              children: [
+                Column(
+                  children: [
+                    Expanded(
+                      child: _buildWorkspacePageView(
+                        state,
+                        settings: settings,
+                        mediaSize: mediaSize,
+                        isVerticalBar: true,
+                      ),
+                    ),
+                    // PageIndicatorDots scoped strictly to Workspace horizontal bounds
+                    Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 8 * s),
+                      child: _buildPageIndicatorDots(
+                        state?.screenOrder.length ?? 1,
+                        isTablet: true,
+                        displayScale: s,
+                      ),
+                    ),
+                  ],
+                ),
+                // DropTargetBar centered across Workspace horizontal bounds ONLY
+                Positioned(
+                  top: 6 * s,
+                  left: 0,
+                  right: 0,
+                  child: _buildDropTargetBar(showAppInfoTarget, settings),
+                ),
+              ],
+            ),
+          ),
+        ),
+        // Right-edge Vertical Hotseat (Hotseat stays scale 1.0 during drag)
+        _buildVerticalHotseat(state, settings),
+      ],
+    );
+  }
+
+  /// Portrait / Phone Layout (exact AOSP phone `launcher.xml`, unchanged).
+  Widget _buildPortraitHome({
+    required EngineWorkspaceState? state,
+    required LauncherVisualSettings settings,
+    required bool showAppInfoTarget,
+    required double mediaWidth,
+  }) {
+    final maxWidth = mediaWidth >= 600.0
+        ? AospThemeTokens.tabletAllAppsMaxWidthPortrait
+        : AospThemeTokens.desktopWorkspaceMaxWidth;
+
+    return Center(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: Stack(
+          children: [
+            Column(
+              children: [
+                const SizedBox(height: 12),
+                Expanded(
+                  child: _buildWorkspacePageView(
+                    state,
+                    settings: settings,
+                    mediaSize: Size(mediaWidth, 915),
+                    isVerticalBar: false,
+                  ),
+                ),
+                _buildPageIndicatorDots(
+                  state?.screenOrder.length ?? 1,
+                  isTablet: mediaWidth >= 600.0,
+                  displayScale: settings.displayScale,
+                ),
+                _buildBottomHotseatAndQsb(state, settings),
+              ],
+            ),
+            Positioned(
+              top: AospThemeTokens.dropTargetTopMargin,
+              left: 0,
+              right: 0,
+              child: _buildDropTargetBar(showAppInfoTarget, settings),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDropTargetBar(
+    bool showAppInfoTarget,
+    LauncherVisualSettings settings,
+  ) {
+    return DropTargetBar(
+      visible: _isDragging,
+      isNewDrag: _externalDragItem != null,
+      showAppInfo: showAppInfoTarget,
+      settings: settings,
+      removeTargetKey: _removeTargetKey,
+      appInfoTargetKey: _appInfoTargetKey,
+      forceRemoveHovered: _externalHoverCancel,
+      forceAppInfoHovered: _externalHoverAppInfo,
+      onRemoveDrop: _removeItem,
+      onAppInfoDrop: (item) {
+        setState(() {
+          _activeDraggedId = null;
+          _previewResult = null;
+        });
+        _handleAppInfo(item);
+      },
+    );
+  }
+
+  /// Workspace PageView with smooth AOSP page-turn depth transition.
+  Widget _buildWorkspacePageView(
+    EngineWorkspaceState? state, {
+    required LauncherVisualSettings settings,
+    required Size mediaSize,
+    required bool isVerticalBar,
+  }) {
+    if (state == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    final s = settings.displayScale;
+
+    return PageView.builder(
+      controller: _pageController,
+      onPageChanged: (index) => setState(() {
+        _currentPageIndex = index;
+        _resizingItemId = null;
+      }),
+      itemCount: state.screenOrder.length,
+      itemBuilder: (context, index) {
+        final screenId = state.screenOrder[index];
+        final isCurrent = index == _currentPageIndex;
+        final grid = Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: (isVerticalBar ? 4.0 : 8.0) * s,
+            vertical: 4.0 * s,
+          ),
+          child: WorkspaceGrid(
+            screenId: screenId,
+            countX: state.countX,
+            countY: state.countY,
+            engineCellWidth: state.cellWidth,
+            engineCellHeight: state.cellHeight,
+            items: state.itemsForScreen(screenId),
+            settings: settings,
+            activeDraggedId: _activeDraggedId,
+            resizingItemId: _resizingItemId,
+            previewResult: isCurrent ? _previewResult : null,
+            isVerticalBarLayout: isVerticalBar,
+            landscapeQsbTrailing: isVerticalBar && screenId == 0
+                ? _buildQsbPill(
+                    settings,
+                    maxWidth: (mediaSize.width * 0.26)
+                        .clamp(200.0 * s, 340.0 * s),
+                  )
+                : null,
+            isSpringLoaded: _isDragging,
+            showNotificationDots: _preferences.notificationDots,
+            now: _now,
+            gridKey: _gridKeyForScreen(screenId),
+            externalHoverCell: isCurrent ? _externalHoverCell : null,
+            externalHoverTargetId: isCurrent ? _externalHoverTargetId : null,
+            onTapItem: _handleTapItem,
+            onTapFolderWithRect: (folder, rect) =>
+                _handleTapItem(folder, originRect: rect),
+            onItemSecondaryTap: _handleItemContextMenu,
+            onResizeDelta: _resizeWidgetByDelta,
+            onExitResize: () => setState(() => _resizingItemId = null),
+            onEmptySpaceMenu: _handleEmptySpaceMenu,
+            onDragStart: (item) => setState(() {
+              _activeDraggedId = item.id;
+              _resizingItemId = null;
+              _previewResult = null;
+            }),
+            onDragPreview: _handleDragPreview,
+            onDragCommit: _handleDragCommit,
+            onDropOnItem: _handleDropOnItem,
+            onDragEnd: () => setState(() {
+              _activeDraggedId = null;
+              _previewResult = null;
+            }),
+          ),
+        );
+
+        return AnimatedBuilder(
+          animation: _pageController,
+          builder: (context, child) {
+            var dist = 0.0;
+            if (_pageController.positions.length == 1 &&
+                _pageController.position.hasContentDimensions) {
+              final page = _pageController.page ?? _currentPageIndex.toDouble();
+              dist = (page - index).abs().clamp(0.0, 1.0);
+            }
+            if (dist < 0.001) return child!;
+            final scale = 1.0 - 0.04 * dist;
+            final opacity = (1.0 - 0.25 * dist).clamp(0.0, 1.0);
+            return Opacity(
+              opacity: opacity,
+              child: Transform.scale(scale: scale, child: child),
+            );
+          },
+          child: grid,
+        );
+      },
+    );
+  }
+
+  /// Authentic AOSP PageIndicatorDots (`height=24dp`, `6dp` dots, `12dp` gap,
+  /// active dot morphs to pill over `150ms`, inactive alpha `0.5`).
+  Widget _buildPageIndicatorDots(
+    int pageCount, {
+    required bool isTablet,
+    required double displayScale,
+  }) {
+    final s = displayScale;
+    return SizedBox(
+      height: AospThemeTokens.pageIndicatorHeight * s,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          for (var i = 0; i < pageCount; i++)
+            GestureDetector(
+              onTap: () {
+                if (_pageController.positions.length == 1) {
+                  _pageController.animateToPage(
+                    i,
+                    duration: Duration(milliseconds: isTablet ? 420 : 300),
+                    curve: Curves.easeOutCubic,
+                  );
+                }
+              },
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                curve: Curves.easeOutCubic,
+                width: (i == _currentPageIndex ? 14.0 : 6.0) * s,
+                height: 6.0 * s,
+                margin: EdgeInsets.symmetric(horizontal: 6.0 * s),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(3.0 * s),
+                  color: i == _currentPageIndex
+                      ? Colors.white
+                      : Colors.white.withValues(alpha: 0.5),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// Authentic AOSP Vertical Hotseat (`Hotseat.java` `Gravity.RIGHT`,
+  /// `1 col × N rows`, `cellY = N - (rank + 1)` -> rank 0 at BOTTOM,
+  /// rank N-1 at TOP, width `~96dp * displayScale`, NO QSB in vertical dock).
+  Widget _buildVerticalHotseat(
+    EngineWorkspaceState? state,
+    LauncherVisualSettings settings,
+  ) {
+    final hotseat = state?.orderedHotseatItems ?? const <LauncherItem>[];
+    final s = settings.displayScale;
+
+    return SizedBox(
+      key: const Key('vertical_hotseat'),
+      width: AospThemeTokens.verticalHotseatWidth * s,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          AospThemeTokens.verticalHotseatSidePadding * s,
+          20 * s,
+          AospThemeTokens.verticalHotseatEdgePadding * s,
+          20 * s,
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          children: [
+            for (final item in hotseat)
+              Expanded(
+                child: Center(
+                  child: LauncherIcon(
+                    item: item,
+                    showLabel: false,
+                    iconSize: settings.scaledIconSize,
+                    showNotificationDots: _preferences.notificationDots,
+                    isDarkSurface: settings.isDarkSurface,
+                    onTap: () => _handleTapItem(item),
+                    onSecondaryTap: (details) =>
+                        _handleItemContextMenu(item, details.globalPosition),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Authentic AOSP Bottom Hotseat (`hotseat.xml`, icons only) + QSB Search Pill.
+  Widget _buildBottomHotseatAndQsb(
+    EngineWorkspaceState? state,
+    LauncherVisualSettings settings,
+  ) {
+    final hotseat = (state?.orderedHotseatItems ?? const <LauncherItem>[])
+        .take(_preferences.hotseatCount)
+        .toList();
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            key: const Key('horizontal_hotseat'),
+            height: 66,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                for (final item in hotseat)
+                  Expanded(
+                    child: Center(
+                      child: LauncherIcon(
+                        item: item,
+                        showLabel: false,
+                        iconSize: settings.scaledIconSize,
+                        showNotificationDots: _preferences.notificationDots,
+                        isDarkSurface: settings.isDarkSurface,
+                        onTap: () => _handleTapItem(item),
+                        onSecondaryTap: (details) =>
+                            _handleItemContextMenu(item, details.globalPosition),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          _buildQsbPill(settings),
+        ],
+      ),
+    );
+  }
+
+  /// Exact AOSP QSB Pill (`qsb_default_view.xml` / `search_container_workspace.xml`).
+  Widget _buildQsbPill(LauncherVisualSettings settings, {double? maxWidth}) {
+    final s = settings.displayScale;
+    final radius = 24.0 * s;
+    final pill = Material(
+      color: settings.surfaceContainerHigh.withValues(alpha: 0.94),
+      borderRadius: BorderRadius.circular(radius),
+      elevation: 2,
+      shadowColor: Colors.black38,
+      child: InkWell(
+        key: const Key('qsb_search_bar'),
+        onTap: () => _openAllAppsDrawer(autoFocusSearch: true),
+        borderRadius: BorderRadius.circular(radius),
+        child: SizedBox(
+          height: AospThemeTokens.qsbBarHeight * s,
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16 * s),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.search_rounded,
+                  color: settings.primaryColor,
+                  size: 22 * s,
+                ),
+                SizedBox(width: 12 * s),
+                Expanded(
+                  child: Text(
+                    'Search',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: settings.onSurfaceVariant,
+                      fontSize: 16 * s,
+                      fontWeight: FontWeight.w400,
+                    ),
+                  ),
+                ),
+                Icon(
+                  Icons.mic_none_rounded,
+                  color: settings.onSurfaceVariant,
+                  size: 20 * s,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (maxWidth != null) {
+      return SizedBox(width: maxWidth, child: pill);
+    }
+    return pill;
+  }
+
+  Widget _buildAllAppsOverlay(
+    Size mediaSize,
+    bool isVerticalBar,
+    LauncherVisualSettings settings,
+  ) {
+    final predicted = PlatformLauncherService.defaultPredictedApps();
+    final isWide = mediaSize.width >= 600.0;
+    final s = settings.displayScale;
+    final sheetMaxWidth = isVerticalBar
+        ? (AospThemeTokens.tabletAllAppsMaxWidthLandscape * s)
+            .clamp(600.0, mediaSize.width - 48.0)
+        : (isWide
+            ? AospThemeTokens.tabletAllAppsMaxWidthPortrait
+            : double.infinity);
+
+    return AnimatedBuilder(
+      animation: _allAppsController,
+      builder: (context, child) {
+        final t = CurvedAnimation(
+          parent: _allAppsController,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeInCubic,
+        ).value;
+        if (t <= 0.001) return const SizedBox.shrink();
+
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            GestureDetector(
+              onTap: _closeAllAppsDrawer,
+              child: Container(
+                color: isWide
+                    ? AospThemeTokens.tabletScrimColor
+                        .withValues(alpha: 0.32 * t)
+                    : Colors.black.withValues(alpha: 0.42 * t),
+              ),
+            ),
+            Align(
+              alignment: Alignment.bottomCenter,
+              child: FractionalTranslation(
+                translation: Offset(0, 1.0 - t),
+                child: FractionallySizedBox(
+                  heightFactor: isWide ? 0.90 : 0.94,
+                  widthFactor: 1.0,
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: sheetMaxWidth),
+                      child: AllAppsDrawer(
+                        apps: _installedApps,
+                        predictedApps: predicted,
+                        settings: settings,
+                        showSuggestions: _preferences.suggestionsInAllApps,
+                        showNotificationDots: _preferences.notificationDots,
+                        autoFocusSearch: _allAppsAutoFocusSearch,
+                        onLaunch: (item) {
+                          _closeAllAppsDrawer();
+                          _handleTapItem(item);
+                        },
+                        onPinToHome: (item) async {
+                          final next = await _engine.addItem(
+                            title: item.title,
+                            itemType: item.itemType,
+                            screenId: _activeScreenId,
+                            packageName: item.packageName,
+                            url: item.url,
+                            iconBase64: item.iconBase64,
+                            colorValue: item.colorValue,
+                          );
+                          if (!mounted) return;
+                          setState(() => _workspaceState = next);
+                          _closeAllAppsDrawer();
+                        },
+                        onStartDragToHome: _startExternalDrag,
+                        onAppInfo: _handleAppInfo,
+                        onClose: _closeAllAppsDrawer,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildWidgetsSheetOverlay(
+    Size mediaSize,
+    bool isVerticalBar,
+    LauncherVisualSettings settings,
+  ) {
+    final isWide = mediaSize.width >= 600.0;
+    final s = settings.displayScale;
+    final sheetMaxWidth = isVerticalBar
+        ? (AospThemeTokens.tabletAllAppsMaxWidthLandscape * s)
+            .clamp(600.0, mediaSize.width - 48.0)
+        : (isWide
+            ? AospThemeTokens.tabletAllAppsMaxWidthPortrait
+            : double.infinity);
+
+    return AnimatedBuilder(
+      animation: _widgetsSheetController,
+      builder: (context, child) {
+        final t = CurvedAnimation(
+          parent: _widgetsSheetController,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeInCubic,
+        ).value;
+        if (t <= 0.001) return const SizedBox.shrink();
+
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            GestureDetector(
+              onTap: _closeWidgetsPickerSheet,
+              child: Container(
+                color: isWide
+                    ? AospThemeTokens.tabletScrimColor
+                        .withValues(alpha: 0.32 * t)
+                    : Colors.black.withValues(alpha: 0.45 * t),
+              ),
+            ),
+            Align(
+              alignment: Alignment.bottomCenter,
+              child: FractionalTranslation(
+                translation: Offset(0, 1.0 - t),
+                child: FractionallySizedBox(
+                  heightFactor: 0.88,
+                  widthFactor: 1.0,
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: sheetMaxWidth),
+                      child: WidgetsPickerSheet(
+                        settings: settings,
+                        onClose: _closeWidgetsPickerSheet,
+                        onAddWidget: ({
+                          required String title,
+                          required String url,
+                          required int spanX,
+                          required int spanY,
+                          required int colorValue,
+                        }) async {
+                          final next = await _engine.addItem(
+                            title: title,
+                            itemType: AospFavorites.itemTypeCustomAppWidget,
+                            screenId: _activeScreenId,
+                            spanX: spanX,
+                            spanY: spanY,
+                            url: url,
+                            colorValue: colorValue,
+                          );
+                          if (mounted) {
+                            setState(() => _workspaceState = next);
+                          }
+                        },
+                        onStartDragWidgetToHome: ({
+                          required String title,
+                          required String url,
+                          required int spanX,
+                          required int spanY,
+                          required int colorValue,
+                          required Offset globalPosition,
+                        }) {
+                          final previewItem = LauncherItem(
+                            id: -999,
+                            title: title,
+                            itemType: AospFavorites.itemTypeCustomAppWidget,
+                            spanX: spanX,
+                            spanY: spanY,
+                            url: url,
+                            colorValue: colorValue,
+                          );
+                          _startExternalDrag(previewItem, globalPosition);
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildExternalDragOverlay(
+    LauncherItem item,
+    Offset globalPos,
+    LauncherVisualSettings settings,
+  ) {
+    final isWidget = item.isWidget;
+    final s = settings.displayScale;
+    final iconSize = settings.scaledIconSize;
+    final width = isWidget
+        ? (item.spanX * 72.0 * s).clamp(120.0 * s, 320.0 * s)
+        : iconSize + 16.0 * s;
+    final height = isWidget
+        ? (item.spanY * 68.0 * s).clamp(68.0 * s, 180.0 * s)
+        : iconSize + 16.0 * s;
+
+    return Positioned(
+      left: globalPos.dx - width / 2,
+      top: globalPos.dy - height / 2,
+      width: width,
+      height: height,
+      child: IgnorePointer(
+        child: Material(
+          color: Colors.transparent,
+          child: Transform.scale(
+            scale: isWidget ? 1.04 : 1.10,
+            child: Opacity(
+              opacity: 0.94,
+              child: isWidget
+                  ? WebWidgetCard(
+                      item: item,
+                      settings: settings,
+                      isResizing: false,
+                      onOpen: () {},
+                      onSecondaryTap: null,
+                      onResizeDelta: (_, _) {},
+                      onExitResize: () {},
+                      now: _now,
+                    )
+                  : Center(
+                      child: LauncherIcon(
+                        item: item,
+                        showLabel: false,
+                        iconSize: iconSize,
+                        showNotificationDots: false,
+                        isDarkSurface: settings.isDarkSurface,
+                        onTap: () {},
+                      ),
+                    ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

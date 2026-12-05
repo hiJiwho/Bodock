@@ -1,0 +1,31 @@
+{
+  "hosting": [
+    {
+      "target": "bodock",
+      "public": "hosting/bodock",
+      "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+      "headers": [
+        {
+          "source": "/registry.json",
+          "headers": [
+            { "key": "Access-Control-Allow-Origin", "value": "*" },
+            { "key": "Cache-Control", "value": "public, max-age=60" }
+          ]
+        }
+      ]
+    },
+    {
+      "target": "bdo",
+      "public": "hosting/bdo",
+      "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+      "headers": [
+        {
+          "source": "**",
+          "headers": [
+            { "key": "Access-Control-Allow-Origin", "value": "*" }
+          ]
+        }
+      ]
+    }
+  ]
+}

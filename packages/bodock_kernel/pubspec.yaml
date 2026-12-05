@@ -1,0 +1,22 @@
+name: bodock_kernel
+description: Bo-dock Layer 0 Microkernel — RFW renderer, Syscalls (net/fs/os/ipc), Hot-swap Module Manager, and Store UI.
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: ^3.10.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  rfw: ^1.0.32
+  archive: ^4.0.4
+  http: ^1.3.0
+  crypto: ^3.0.6
+  path_provider: ^2.1.5
+  shared_preferences: ^2.5.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0

@@ -1,0 +1,129 @@
+import 'dart:math' as math;
+
+import 'package:material_ui/material_ui.dart';
+
+import '../theme/aosp_theme.dart';
+
+/// Paints a Material You organic tonal wallpaper reminiscent of Android 15 / Pixel Launcher3.
+class AospWallpaper extends StatelessWidget {
+  const AospWallpaper({
+    super.key,
+    required this.preset,
+    this.dimAmount = 0.0,
+  });
+
+  final AospWallpaperPreset preset;
+  final double dimAmount;
+
+  @override
+  Widget build(BuildContext context) {
+    return RepaintBoundary(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          CustomPaint(
+            painter: _MaterialYouWallpaperPainter(preset: preset),
+          ),
+          if (dimAmount > 0)
+            Container(
+              color: Colors.black.withValues(alpha: dimAmount.clamp(0.0, 0.85)),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MaterialYouWallpaperPainter extends CustomPainter {
+  _MaterialYouWallpaperPainter({required this.preset});
+
+  final AospWallpaperPreset preset;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final bgPaint = Paint()
+      ..shader = LinearGradient(
+        colors: [
+          preset.baseColor,
+          Color.lerp(preset.baseColor, preset.blobA, 0.28)!,
+          preset.baseColor,
+        ],
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+      ).createShader(rect);
+    canvas.drawRect(rect, bgPaint);
+
+    final shortest = math.min(size.width, size.height);
+    final longest = math.max(size.width, size.height);
+
+    // Primary organic radial bloom (upper-right)
+    _drawGlow(
+      canvas,
+      Offset(size.width * 0.78, size.height * 0.24),
+      longest * 0.62,
+      preset.blobA.withValues(alpha: 0.56),
+    );
+
+    // Secondary tonal bloom (lower-left)
+    _drawGlow(
+      canvas,
+      Offset(size.width * 0.2, size.height * 0.76),
+      longest * 0.58,
+      preset.blobB.withValues(alpha: 0.48),
+    );
+
+    // Tertiary soft contour (center-top)
+    _drawGlow(
+      canvas,
+      Offset(size.width * 0.36, size.height * 0.34),
+      shortest * 0.85,
+      preset.blobC.withValues(alpha: 0.34),
+    );
+
+    // Subtle Material You curved ribbon band
+    final ribbonPath = Path()
+      ..moveTo(-size.width * 0.1, size.height * 0.62)
+      ..cubicTo(
+        size.width * 0.28,
+        size.height * 0.42,
+        size.width * 0.65,
+        size.height * 0.74,
+        size.width * 1.12,
+        size.height * 0.38,
+      )
+      ..lineTo(size.width * 1.12, size.height * 1.1)
+      ..lineTo(-size.width * 0.1, size.height * 1.1)
+      ..close();
+
+    final ribbonPaint = Paint()
+      ..shader = LinearGradient(
+        colors: [
+          preset.accent.withValues(alpha: 0.12),
+          preset.blobB.withValues(alpha: 0.16),
+          Colors.transparent,
+        ],
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+      ).createShader(rect);
+    canvas.drawPath(ribbonPath, ribbonPaint);
+  }
+
+  void _drawGlow(Canvas canvas, Offset center, double radius, Color color) {
+    final paint = Paint()
+      ..shader = RadialGradient(
+        colors: [
+          color,
+          color.withValues(alpha: color.a * 0.35),
+          color.withValues(alpha: 0.0),
+        ],
+        stops: const [0.0, 0.52, 1.0],
+      ).createShader(Rect.fromCircle(center: center, radius: radius));
+    canvas.drawCircle(center, radius, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _MaterialYouWallpaperPainter oldDelegate) {
+    return oldDelegate.preset != preset;
+  }
+}
