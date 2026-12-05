@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../runtime/bodock_module_manager.dart';
+import '../theme/bodock_design_system.dart';
 
 enum _PenTool { pen, highlighter, laser, shape, eraser }
 
@@ -105,27 +106,64 @@ class _PenPageData {
   }
 }
 
-/// Boardest Pen App, Random Presenter Picker & Overlay Launcher view.
+/// Dedicated PenDock (`mod-pendock`) native canvas view.
+class BodockPenView extends StatelessWidget {
+  const BodockPenView({super.key, required this.manager});
+
+  final BodockModuleManager manager;
+
+  @override
+  Widget build(BuildContext context) {
+    return BoardestBoardToolsView(
+      manager: manager,
+      initialTab: 0,
+      lockedMode: true,
+    );
+  }
+}
+
+/// Dedicated RandomDock (`mod-randomdock`) presenter picker & dice view.
+class BodockRandomView extends StatelessWidget {
+  const BodockRandomView({super.key, required this.manager});
+
+  final BodockModuleManager manager;
+
+  @override
+  Widget build(BuildContext context) {
+    return BoardestBoardToolsView(
+      manager: manager,
+      initialTab: 1,
+      lockedMode: true,
+    );
+  }
+}
+
+/// Backwards-compatible PenDock / RandomDock host view.
+/// Defaults to PenDock when invoked via legacy `mod-board-tools`.
 class BoardestBoardToolsView extends StatefulWidget {
   const BoardestBoardToolsView({
     super.key,
     required this.manager,
+    this.initialTab = 0,
+    this.lockedMode = false,
   });
 
   final BodockModuleManager manager;
+  final int initialTab;
+  final bool lockedMode;
 
   @override
   State<BoardestBoardToolsView> createState() => _BoardestBoardToolsViewState();
 }
 
 class _BoardestBoardToolsViewState extends State<BoardestBoardToolsView> {
-  static const Color _bgDark = Color(0xFF0F0E17);
-  static const Color _surfaceDark = Color(0xFF16161A);
-  static const Color _cardDark = Color(0xFF1E2030);
-  static const Color _cyan = Color(0xFF00F5D4);
-  static const Color _purple = Color(0xFF7F5AF0);
-  static const Color _orange = Color(0xFFFF8906);
-  static const Color _green = Color(0xFF2CB67D);
+  static const Color _bgDark = BodockColors.background;
+  static const Color _surfaceDark = BodockColors.surface;
+  static const Color _cardDark = BodockColors.card;
+  static const Color _cyan = BodockColors.cyan;
+  static const Color _purple = BodockColors.indigo;
+  static const Color _orange = BodockColors.warning;
+  static const Color _green = BodockColors.success;
   static const Color _yellow = Color(0xFFFFD166);
   static const Color _coral = Color(0xFFFF6B6B);
   static const Color _inkBlack = Color(0xFF111827);
@@ -180,6 +218,7 @@ class _BoardestBoardToolsViewState extends State<BoardestBoardToolsView> {
   @override
   void initState() {
     super.initState();
+    _selectedTab = widget.initialTab.clamp(0, 2);
     _loadSavedPages(silent: true);
   }
 
@@ -612,13 +651,37 @@ class _BoardestBoardToolsViewState extends State<BoardestBoardToolsView> {
 
   @override
   Widget build(BuildContext context) {
+    final activeModuleId = _selectedTab == 1
+        ? 'mod-randomdock'
+        : _selectedTab == 2
+            ? 'mod-filesdock'
+            : 'mod-pendock';
+    final activeTitle = _selectedTab == 1
+        ? 'RandomDock'
+        : _selectedTab == 2
+            ? 'FilesDock 오버레이'
+            : 'PenDock';
+    final activeSubtitle = _selectedTab == 1
+        ? '랜덤 발표자 뽑기 · 중복 방지 추첨 & 수업 주사위'
+        : _selectedTab == 2
+            ? 'PDF · TBP · PPT · HWP 오버레이 실행'
+            : 'Bo-dock 전자칠판 판서 캔버스 · 도형 · 레이저 포인터';
+
     return Container(
       color: _bgDark,
       padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _buildTabSelector(),
+          BodockModuleHeader(
+            moduleId: activeModuleId,
+            title: activeTitle,
+            subtitle: activeSubtitle,
+          ),
+          if (!widget.lockedMode) ...[
+            const SizedBox(height: 12),
+            _buildTabSelector(),
+          ],
           const SizedBox(height: 14),
           Expanded(
             child: IndexedStack(
@@ -637,8 +700,8 @@ class _BoardestBoardToolsViewState extends State<BoardestBoardToolsView> {
 
   Widget _buildTabSelector() {
     const tabs = [
-      (label: 'Boardest Pen 판서 앱', icon: Icons.draw_rounded),
-      (label: '랜덤 발표자 뽑기 & 주사위', icon: Icons.casino_rounded),
+      (label: 'PenDock 판서 캔버스', icon: Icons.draw_rounded),
+      (label: 'RandomDock 뽑기 & 주사위', icon: Icons.casino_rounded),
       (label: 'PDF · TBP · PPT 오버레이', icon: Icons.layers_rounded),
     ];
 

@@ -31,8 +31,8 @@ class BodockToolsApp extends StatelessWidget {
       theme: ThemeData(
         useMaterial3: true,
         brightness: Brightness.dark,
-        colorSchemeSeed: const Color(0xFF00F5D4),
-        scaffoldBackgroundColor: const Color(0xFF090D16),
+        colorSchemeSeed: const Color(0xFF3B82F6),
+        scaffoldBackgroundColor: const Color(0xFF0A0D14),
       ),
       home: BodockToolsHome(initialModuleId: initialModuleId),
     );
@@ -104,13 +104,13 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
                     progress > 0
                         ? '다운로드 중 ${(progress * 100).round()}%...'
                         : '업데이트 패키지 준비 중...',
-                    style: const TextStyle(fontSize: 12, color: Colors.tealAccent),
+                    style: const TextStyle(fontSize: 12, color: Color(0xFF22D3EE)),
                   ),
                 ] else ...[
                   const SizedBox(height: 12),
                   SelectableText(
                     '다운로드: ${info.downloadUrl}',
-                    style: const TextStyle(fontSize: 12, color: Colors.tealAccent),
+                    style: const TextStyle(fontSize: 12, color: Color(0xFF22D3EE)),
                   ),
                 ],
               ],
@@ -232,7 +232,7 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
     if (module.isService) return;
     await ModuleShortcutService.createModuleShortcut(
       moduleId: module.id,
-      label: module.name,
+      label: bodockDisplayName(module.id, fallback: module.name),
     );
   }
 
@@ -276,16 +276,16 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
                     vertical: 5,
                   ),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF00F5D4).withAlpha(28),
+                    color: const Color(0xFF3B82F6).withAlpha(36),
                     borderRadius: BorderRadius.circular(20),
                     border: Border.all(
-                      color: const Color(0xFF00F5D4).withAlpha(110),
+                      color: const Color(0xFF22D3EE).withAlpha(140),
                     ),
                   ),
                   child: Text(
                     label,
                     style: const TextStyle(
-                      color: Color(0xFF00F5D4),
+                      color: Color(0xFF22D3EE),
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
@@ -354,22 +354,6 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
     );
   }
 
-  IconData _iconForModule(BodockModuleManifest mod) {
-    if (mod.id == 'second-youtube') return Icons.play_circle_outline;
-    if (mod.isUrlOnly) return Icons.public;
-    return switch (mod.id) {
-      'mod-clock' => Icons.schedule,
-      'mod-timetable' => Icons.calendar_view_week,
-      'mod-meal' => Icons.restaurant,
-      'mod-cloud' => Icons.cloud,
-      'mod-assessment' => Icons.assignment,
-      'mod-teacher' => Icons.school,
-      'mod-student' => Icons.backpack,
-      'mod-board-tools' => Icons.draw,
-      _ => Icons.extension,
-    };
-  }
-
   Widget _buildInstalledHub() {
     return AnimatedBuilder(
       animation: _manager,
@@ -389,21 +373,31 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
           itemCount: apps.length,
           itemBuilder: (context, index) {
             final mod = apps[index];
+            final displayName =
+                bodockDisplayName(mod.id, fallback: mod.name);
             return Card(
+              color: const Color(0xFF111622),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: BorderSide(
+                  color: const Color(0xFF3B82F6).withValues(alpha: 0.24),
+                  width: 1.0,
+                ),
+              ),
               child: InkWell(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(18),
                 onTap: () => _openModule(mod),
                 onLongPress: () async {
                   final ok = await ModuleShortcutService.createModuleShortcut(
                     moduleId: mod.id,
-                    label: mod.name,
+                    label: displayName,
                   );
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         content: Text(
                           ok
-                              ? '${mod.name} 바로가기가 생성되었습니다.'
+                              ? '$displayName 바로가기가 생성되었습니다.'
                               : '이 플랫폼에서는 바로가기 생성을 지원하지 않습니다.',
                         ),
                       ),
@@ -415,23 +409,17 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      CircleAvatar(
-                        radius: 26,
-                        backgroundColor: mod.isUrlOnly
-                            ? const Color(0xFF0EA5E9)
-                            : const Color(0xFF00C2A8),
-                        child: Icon(
-                          _iconForModule(mod),
-                          color: Colors.white,
-                        ),
+                      BodockPluginLogo(
+                        moduleId: mod.id,
+                        size: 54,
                       ),
                       const SizedBox(height: 10),
                       Text(
-                        mod.name,
+                        displayName,
                         maxLines: 2,
                         textAlign: TextAlign.center,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w600),
+                        style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                       const SizedBox(height: 4),
                       Text(
@@ -450,3 +438,4 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
     );
   }
 }
+

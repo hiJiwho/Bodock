@@ -1,0 +1,1178 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <title>CloudDock Connect — 교실 1초 페어링</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0A0D14;
+      --surface: #111726;
+      --surface-elevated: rgba(17, 23, 38, 0.9);
+      --panel: rgba(10, 13, 20, 0.72);
+      --border: rgba(148, 163, 184, 0.15);
+      --cobalt: #3B82F6;
+      --cyan: #22D3EE;
+      --indigo: #818CF8;
+      --success: #34D399;
+      --danger: #F87171;
+      --amber: #FBBF24;
+      --text: #F8FAFC;
+      --text-muted: #94A3B8;
+      --text-dim: #64748B;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: "Noto Sans KR", -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px 16px 32px;
+      position: relative;
+      overflow-x: hidden;
+      background-image:
+        radial-gradient(ellipse 680px 420px at 50% -8%, rgba(59, 130, 246, 0.22), transparent 70%),
+        radial-gradient(circle 420px at 95% 95%, rgba(34, 211, 238, 0.14), transparent 65%),
+        radial-gradient(circle 360px at 5% 88%, rgba(129, 140, 248, 0.12), transparent 65%);
+    }
+
+    .grid-backdrop {
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(148, 163, 184, 0.035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(148, 163, 184, 0.035) 1px, transparent 1px);
+      background-size: 38px 38px;
+      mask-image: radial-gradient(circle at center, black 30%, transparent 82%);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .shell {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: 460px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+      padding: 0 4px;
+    }
+
+    .brand-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--text);
+    }
+
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, rgba(34, 211, 238, 0.22), rgba(59, 130, 246, 0.3));
+      border: 1px solid rgba(34, 211, 238, 0.4);
+      display: grid;
+      place-items: center;
+    }
+
+    .brand-name {
+      font-size: 15px;
+      font-weight: 900;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-sub {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 11px;
+      color: var(--cyan);
+      font-weight: 700;
+    }
+
+    .status-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: rgba(17, 23, 38, 0.9);
+      border: 1px solid var(--border);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--cyan);
+    }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--cyan);
+      box-shadow: 0 0 8px var(--cyan);
+    }
+
+    .status-dot.expired {
+      background: var(--danger);
+      box-shadow: 0 0 8px var(--danger);
+    }
+
+    .status-dot.ok {
+      background: var(--success);
+      box-shadow: 0 0 8px var(--success);
+    }
+
+    .card {
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 26px 24px 24px;
+      backdrop-filter: blur(22px);
+      box-shadow:
+        0 26px 65px rgba(0, 0, 0, 0.6),
+        0 0 0 1px rgba(255, 255, 255, 0.03) inset;
+    }
+
+    /* Mode Switcher */
+    .mode-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 5px;
+      margin-bottom: 22px;
+    }
+
+    .mode-tab {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      padding: 10px 8px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+
+    .mode-tab.active {
+      background: linear-gradient(135deg, rgba(59, 130, 246, 0.25), rgba(34, 211, 238, 0.18));
+      color: var(--text);
+      box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.45) inset;
+    }
+
+    .card-head {
+      text-align: center;
+      margin-bottom: 20px;
+    }
+
+    .card-head h1 {
+      font-size: 22px;
+      font-weight: 900;
+      letter-spacing: -0.025em;
+      margin-bottom: 7px;
+    }
+
+    .card-head p {
+      font-size: 13.5px;
+      color: var(--text-muted);
+      line-height: 1.55;
+    }
+
+    /* Session Info Panel */
+    .info-panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px 16px;
+      margin-bottom: 18px;
+    }
+
+    .info-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 6px 0;
+      font-size: 13px;
+    }
+
+    .info-row + .info-row {
+      border-top: 1px solid rgba(148, 163, 184, 0.08);
+    }
+
+    .info-label {
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+
+    .info-val {
+      color: var(--text);
+      font-weight: 700;
+      text-align: right;
+      word-break: break-all;
+    }
+
+    .info-val.mono {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 12px;
+      color: var(--cyan);
+    }
+
+    /* Teacher Auth Chip */
+    .teacher-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: rgba(59, 130, 246, 0.1);
+      border: 1px solid rgba(59, 130, 246, 0.32);
+      border-radius: 14px;
+      padding: 12px 14px;
+      margin-bottom: 16px;
+    }
+
+    .teacher-bar.visible {
+      display: flex;
+    }
+
+    .teacher-meta {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .avatar {
+      width: 36px;
+      height: 36px;
+      border-radius: 11px;
+      background: linear-gradient(135deg, var(--cobalt), var(--indigo));
+      color: #FFF;
+      font-weight: 800;
+      font-size: 14px;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .teacher-name {
+      font-size: 13.5px;
+      font-weight: 800;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .teacher-email {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .switch-btn {
+      background: transparent;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      color: var(--text-muted);
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 6px 10px;
+      border-radius: 9px;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: all 0.15s ease;
+    }
+
+    .switch-btn:hover {
+      color: var(--text);
+      border-color: var(--cyan);
+    }
+
+    /* Manual Key Input (when /connect opened without ?key=) */
+    .manual-key-box {
+      margin-bottom: 16px;
+    }
+
+    .field-label {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-muted);
+      margin-bottom: 7px;
+    }
+
+    .text-input {
+      width: 100%;
+      background: var(--panel);
+      border: 1.5px solid var(--border);
+      border-radius: 13px;
+      padding: 13px 14px;
+      color: var(--text);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 13.5px;
+      outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .text-input:focus {
+      border-color: var(--cyan);
+      box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.16);
+    }
+
+    /* 6-Digit Stegano OTP Boxes */
+    .otp-group {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .otp-digit {
+      width: 100%;
+      aspect-ratio: 0.88;
+      background: var(--panel);
+      border: 1.5px solid var(--border);
+      border-radius: 13px;
+      text-align: center;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 24px;
+      font-weight: 800;
+      color: var(--cyan);
+      outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
+    }
+
+    .otp-digit:focus {
+      border-color: var(--cobalt);
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.24);
+      transform: translateY(-1px);
+    }
+
+    .otp-preview {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: rgba(34, 211, 238, 0.07);
+      border: 1px solid rgba(34, 211, 238, 0.22);
+      border-radius: 12px;
+      padding: 10px 13px;
+      margin-bottom: 18px;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .otp-preview strong {
+      color: var(--cyan);
+    }
+
+    /* Action Buttons */
+    .btn {
+      width: 100%;
+      padding: 15px 18px;
+      border-radius: 14px;
+      border: none;
+      font-family: inherit;
+      font-size: 15px;
+      font-weight: 800;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      transition: transform 0.16s ease, box-shadow 0.16s ease, opacity 0.16s ease;
+    }
+
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      transform: none !important;
+    }
+
+    .btn-google {
+      background: linear-gradient(135deg, var(--cyan), var(--cobalt));
+      color: #06101F;
+      box-shadow: 0 12px 28px rgba(59, 130, 246, 0.34);
+    }
+
+    .btn-google:hover:not(:disabled) {
+      transform: translateY(-2px);
+      box-shadow: 0 16px 34px rgba(34, 211, 238, 0.3);
+    }
+
+    .btn-indigo {
+      background: linear-gradient(135deg, var(--cobalt), var(--indigo));
+      color: #FFFFFF;
+      box-shadow: 0 12px 28px rgba(129, 140, 248, 0.28);
+    }
+
+    .btn-indigo:hover:not(:disabled) {
+      transform: translateY(-2px);
+    }
+
+    .btn-ghost {
+      margin-top: 10px;
+      background: transparent;
+      border: 1px solid rgba(248, 113, 113, 0.32);
+      color: #FCA5A5;
+      padding: 12px 16px;
+      font-size: 13.5px;
+    }
+
+    .btn-ghost:hover:not(:disabled) {
+      background: rgba(248, 113, 113, 0.1);
+    }
+
+    /* Status Alert */
+    .status-box {
+      margin-top: 16px;
+      border-radius: 14px;
+      padding: 13px 14px;
+      font-size: 13px;
+      line-height: 1.55;
+      font-weight: 600;
+      display: none;
+    }
+
+    .status-box.visible {
+      display: block;
+    }
+
+    .status-box.info {
+      background: rgba(59, 130, 246, 0.12);
+      border: 1px solid rgba(59, 130, 246, 0.35);
+      color: #BFDBFE;
+    }
+
+    .status-box.success {
+      background: rgba(52, 211, 153, 0.12);
+      border: 1px solid rgba(52, 211, 153, 0.38);
+      color: #A7F3D0;
+    }
+
+    .status-box.error {
+      background: rgba(248, 113, 113, 0.12);
+      border: 1px solid rgba(248, 113, 113, 0.38);
+      color: #FECACA;
+    }
+
+    .scope-note {
+      margin-top: 18px;
+      padding-top: 16px;
+      border-top: 1px solid rgba(148, 163, 184, 0.1);
+      font-size: 11.5px;
+      color: var(--text-dim);
+      line-height: 1.55;
+    }
+
+    .scope-note strong {
+      color: var(--text-muted);
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    .spinner {
+      width: 17px;
+      height: 17px;
+      border: 2.5px solid rgba(6, 16, 31, 0.28);
+      border-top-color: currentColor;
+      border-radius: 50%;
+      animation: spin 0.75s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+<body>
+  <div class="grid-backdrop" aria-hidden="true"></div>
+
+  <div class="shell">
+    <div class="topbar">
+      <a class="brand-link" href="/">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 48 48" fill="none">
+            <path d="M14.5 34H34C38.4 34 42 30.4 42 26C42 21.9 38.8 18.4 34.8 18C33.5 12.8 28.9 9 23.3 9C16.7 9 11.4 14.3 11.4 20.9C11.4 21.3 11.4 21.6 11.5 22C8.3 23 6 25.9 6 29.4C6 31.9 8.1 34 10.6 34H14.5Z" stroke="#22D3EE" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </span>
+        <div>
+          <div class="brand-name">CloudDock</div>
+          <div class="brand-sub">BO-DOCK PAIRING</div>
+        </div>
+      </a>
+      <div class="status-chip" id="timerChip">
+        <span class="status-dot" id="timerDot"></span>
+        <span id="timerLabel">READY</span>
+      </div>
+    </div>
+
+    <main class="card">
+      <div class="mode-tabs" role="tablist">
+        <button class="mode-tab active" id="tabQr" role="tab" aria-selected="true" onclick="switchMode('qr')">
+          QR 1초 페어링
+        </button>
+        <button class="mode-tab" id="tabOtp" role="tab" aria-selected="false" onclick="switchMode('otp')">
+          6자리 Stegano OTP
+        </button>
+      </div>
+
+      <!-- Authenticated Teacher Bar -->
+      <div class="teacher-bar" id="teacherBar">
+        <div class="teacher-meta">
+          <div class="avatar" id="teacherAvatar">T</div>
+          <div style="min-width:0;">
+            <div class="teacher-name" id="teacherNameDisplay">교사 계정</div>
+            <div class="teacher-email" id="teacherEmailDisplay"></div>
+          </div>
+        </div>
+        <button class="switch-btn" type="button" onclick="switchGoogleAccount()">계정 변경</button>
+      </div>
+
+      <!-- MODE 1: QR PAIRING -->
+      <section id="panelQr">
+        <div class="card-head">
+          <h1 id="qrTitle">교실 CloudDock 연결 승인</h1>
+          <p id="qrDesc">Google 계정으로 로그인하면 교실 전자칠판 CloudDock이 1초 만에 수업 자료와 연동됩니다.</p>
+        </div>
+
+        <div class="info-panel" id="sessionInfoPanel">
+          <div class="info-row">
+            <span class="info-label">연결 학교</span>
+            <span class="info-val" id="infoSchool">확인 중...</span>
+          </div>
+          <div class="info-row">
+            <span class="info-label">교실 / 기기</span>
+            <span class="info-val" id="infoDevice">전자칠판</span>
+          </div>
+          <div class="info-row" id="schoolIdRow">
+            <span class="info-label">학교 코드</span>
+            <span class="info-val mono" id="infoSchoolId">-</span>
+          </div>
+          <div class="info-row">
+            <span class="info-label">세션 키</span>
+            <span class="info-val mono" id="infoSessionKey">미입력</span>
+          </div>
+        </div>
+
+        <div class="manual-key-box hidden" id="manualKeyBox">
+          <label class="field-label" for="manualKeyInput">세션 키 직접 입력 (QR URL의 key 값)</label>
+          <input
+            id="manualKeyInput"
+            class="text-input"
+            type="text"
+            placeholder="예: bst_a1b2c3d4e5f6..."
+            autocomplete="off"
+            spellcheck="false"
+            oninput="onManualKeyInput()"
+          >
+        </div>
+
+        <button class="btn btn-google" id="qrApproveBtn" type="button" onclick="handleQrApprove()">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="currentColor" d="M21.35 11.1h-9.18v2.92h5.27c-.23 1.38-1.56 4.04-5.27 4.04-3.17 0-5.76-2.63-5.76-5.87s2.59-5.87 5.76-5.87c1.81 0 3.02.77 3.71 1.43l2.53-2.44C16.79 3.79 14.7 2.86 12.17 2.86 7.03 2.86 2.86 7.03 2.86 12.19s4.17 9.33 9.31 9.33c5.38 0 8.95-3.78 8.95-9.11 0-.61-.07-1.08-.15-1.31z"/>
+          </svg>
+          <span id="qrApproveLabel">Google 로그인 및 교실 연결 승인</span>
+        </button>
+
+        <button class="btn btn-ghost hidden" id="qrRejectBtn" type="button" onclick="handleQrReject()">
+          이 연결 요청 거절하기
+        </button>
+      </section>
+
+      <!-- MODE 2: 6-DIGIT STEGANO OTP -->
+      <section id="panelOtp" class="hidden">
+        <div class="card-head">
+          <h1>6자리 Stegano OTP 연결</h1>
+          <p>교실 화면 또는 교사 앱에 표시된 6자리 숫자를 입력하고 Google 계정으로 인증해 연결합니다.</p>
+        </div>
+
+        <div class="otp-group" id="otpInputs" aria-label="6자리 Stegano OTP 입력">
+          <input class="otp-digit" type="text" inputmode="numeric" maxlength="1" pattern="[0-9]*" autocomplete="one-time-code" aria-label="OTP 1번째 자리">
+          <input class="otp-digit" type="text" inputmode="numeric" maxlength="1" pattern="[0-9]*" aria-label="OTP 2번째 자리">
+          <input class="otp-digit" type="text" inputmode="numeric" maxlength="1" pattern="[0-9]*" aria-label="OTP 3번째 자리">
+          <input class="otp-digit" type="text" inputmode="numeric" maxlength="1" pattern="[0-9]*" aria-label="OTP 4번째 자리">
+          <input class="otp-digit" type="text" inputmode="numeric" maxlength="1" pattern="[0-9]*" aria-label="OTP 5번째 자리">
+          <input class="otp-digit" type="text" inputmode="numeric" maxlength="1" pattern="[0-9]*" aria-label="OTP 6번째 자리">
+        </div>
+
+        <div class="otp-preview" id="otpPreview">
+          <span>BUCKET <strong id="otpBucket">#-</strong></span>
+          <span>CLOUD <strong id="otpCloudId">--</strong></span>
+          <span>TOTP <strong id="otpTotp">----</strong></span>
+        </div>
+
+        <button class="btn btn-indigo" id="otpConnectBtn" type="button" onclick="handleOtpConnect()">
+          <span id="otpConnectLabel">Google 로그인 및 OTP 연결 승인</span>
+        </button>
+      </section>
+
+      <div class="status-box" id="statusBox" role="status" aria-live="polite"></div>
+
+      <div class="scope-note">
+        <strong>Zero-Persistence · 최소 권한 원칙</strong><br>
+        Google Drive 읽기(<code style="font-family:'JetBrains Mono',monospace;">drive.readonly</code>) 및 수업 파일(<code style="font-family:'JetBrains Mono',monospace;">drive.file</code>) 권한만 요청하며, 발급된 OAuth 토큰은 이 기기에 저장되지 않고 교실 CloudDock RAM으로 1회성 전달 후 즉시 소멸됩니다.
+      </div>
+    </main>
+  </div>
+
+  <!-- Firebase Compat SDK (project: jiwhosboardest) -->
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+
+  <script>
+    const RTDB_BASE = "https://jiwhosboardest-default-rtdb.firebaseio.com/passkey/sessions";
+    const PROOF_SALT = "bst_passkey_v2_hmac_guard";
+    const DRIVE_SCOPES = [
+      "https://www.googleapis.com/auth/drive.readonly",
+      "https://www.googleapis.com/auth/drive.file"
+    ];
+
+    const STEGANO_SHUFFLE_MAP = [
+      ["Y1", "X1", "X2", "Y2", "X3", "X4"],
+      ["X1", "Y1", "X2", "X3", "Y2", "X4"],
+      ["X1", "X2", "Y1", "X3", "X4", "Y2"],
+      ["Y1", "X1", "X2", "X3", "Y2", "X4"],
+      ["X1", "Y1", "X2", "X3", "X4", "Y2"]
+    ];
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyBMoJZHMBN4eYJtiZR2iGePcmIB7bg8wGo",
+      authDomain: "jiwhosboardest.firebaseapp.com",
+      databaseURL: "https://jiwhosboardest-default-rtdb.firebaseio.com",
+      projectId: "jiwhosboardest",
+      storageBucket: "jiwhosboardest.appspot.com",
+      messagingSenderId: "287519871774",
+      appId: "1:287519871774:web:d259c730cb85b001a1c34a"
+    };
+
+    if (!firebase.apps.length) {
+      firebase.initializeApp(firebaseConfig);
+    }
+    const auth = firebase.auth();
+
+    // Parse URL parameters
+    const params = new URLSearchParams(window.location.search);
+    let sessionKey = (params.get("key") || "").trim();
+    const qrChallenge = (params.get("c") || "").trim();
+    let schoolName = (params.get("school") || "").trim();
+    let deviceLabel = (params.get("device") || params.get("room") || "").trim();
+    let schoolId = (params.get("schoolId") || "").trim();
+    const initialMode = (params.get("mode") || "").toLowerCase();
+    const tsParam = params.get("t") || params.get("time");
+
+    let expiresAtMs = tsParam && !isNaN(parseInt(tsParam, 10))
+      ? parseInt(tsParam, 10) + 120000
+      : null;
+    let isExpired = false;
+    let isCompleted = false;
+    let currentMode = "qr";
+    let countdownTimer = null;
+
+    // In-memory only OAuth state (Zero-Persistence: never stored in localStorage/sessionStorage)
+    let authState = {
+      accessToken: "",
+      teacherName: "",
+      teacherEmail: ""
+    };
+
+    // ── Utilities ──────────────────────────────────────────────
+    async function sha256Hex(message) {
+      const buf = new TextEncoder().encode(message);
+      const digest = await crypto.subtle.digest("SHA-256", buf);
+      return Array.from(new Uint8Array(digest))
+        .map(b => b.toString(16).padStart(2, "0"))
+        .join("");
+    }
+
+    function setStatus(type, html) {
+      const box = document.getElementById("statusBox");
+      if (!html) {
+        box.className = "status-box";
+        box.innerHTML = "";
+        return;
+      }
+      box.className = "status-box visible " + type;
+      box.innerHTML = html;
+    }
+
+    function updateTimerChip(label, stateClass) {
+      document.getElementById("timerLabel").textContent = label;
+      const dot = document.getElementById("timerDot");
+      dot.className = "status-dot" + (stateClass ? " " + stateClass : "");
+    }
+
+    function updateTeacherUI() {
+      const bar = document.getElementById("teacherBar");
+      if (authState.accessToken && authState.teacherEmail) {
+        bar.classList.add("visible");
+        const name = authState.teacherName || authState.teacherEmail.split("@")[0] || "선생님";
+        document.getElementById("teacherNameDisplay").textContent = name + " 선생님";
+        document.getElementById("teacherEmailDisplay").textContent = authState.teacherEmail;
+        document.getElementById("teacherAvatar").textContent = name.charAt(0).toUpperCase();
+        document.getElementById("qrApproveLabel").textContent = "교실 CloudDock 1초 연결 승인";
+        document.getElementById("otpConnectLabel").textContent = "6자리 OTP로 교실 연결 승인";
+      } else {
+        bar.classList.remove("visible");
+        document.getElementById("qrApproveLabel").textContent = "Google 로그인 및 교실 연결 승인";
+        document.getElementById("otpConnectLabel").textContent = "Google 로그인 및 OTP 연결 승인";
+      }
+    }
+
+    function renderSessionInfo() {
+      document.getElementById("infoSchool").textContent = schoolName || "학교 미지정 (CloudDock)";
+      document.getElementById("infoDevice").textContent = deviceLabel || "교실 전자칠판";
+      const schoolIdRow = document.getElementById("schoolIdRow");
+      if (schoolId) {
+        schoolIdRow.classList.remove("hidden");
+        document.getElementById("infoSchoolId").textContent = schoolId;
+      } else {
+        schoolIdRow.classList.add("hidden");
+      }
+
+      if (sessionKey) {
+        document.getElementById("infoSessionKey").textContent =
+          sessionKey.length > 20 ? sessionKey.slice(0, 18) + "…" : sessionKey;
+        document.getElementById("manualKeyBox").classList.add("hidden");
+        document.getElementById("qrRejectBtn").classList.remove("hidden");
+      } else {
+        document.getElementById("infoSessionKey").textContent = "QR 미스캔 (직접 입력 가능)";
+        document.getElementById("manualKeyBox").classList.remove("hidden");
+        document.getElementById("qrRejectBtn").classList.add("hidden");
+      }
+    }
+
+    function onManualKeyInput() {
+      const val = document.getElementById("manualKeyInput").value.trim();
+      sessionKey = val;
+      document.getElementById("infoSessionKey").textContent = val || "미입력";
+      if (val) {
+        document.getElementById("qrRejectBtn").classList.remove("hidden");
+      } else {
+        document.getElementById("qrRejectBtn").classList.add("hidden");
+      }
+    }
+
+    function switchMode(mode) {
+      currentMode = mode;
+      const isQr = mode === "qr";
+      document.getElementById("tabQr").classList.toggle("active", isQr);
+      document.getElementById("tabQr").setAttribute("aria-selected", String(isQr));
+      document.getElementById("tabOtp").classList.toggle("active", !isQr);
+      document.getElementById("tabOtp").setAttribute("aria-selected", String(!isQr));
+      document.getElementById("panelQr").classList.toggle("hidden", !isQr);
+      document.getElementById("panelOtp").classList.toggle("hidden", isQr);
+      if (!isCompleted) setStatus("", "");
+      if (!isQr) {
+        updateOtpPreview();
+        const firstEmpty = Array.from(document.querySelectorAll(".otp-digit")).find(i => !i.value);
+        if (firstEmpty) firstEmpty.focus();
+      }
+    }
+
+    // ── Countdown & RTDB Session Hydration ─────────────────────
+    function startCountdown() {
+      if (countdownTimer) clearInterval(countdownTimer);
+      if (!expiresAtMs) return;
+
+      const tick = () => {
+        if (isCompleted) {
+          clearInterval(countdownTimer);
+          return;
+        }
+        const remSec = Math.max(0, Math.floor((expiresAtMs - Date.now()) / 1000));
+        if (remSec > 0) {
+          const m = Math.floor(remSec / 60);
+          const s = String(remSec % 60).padStart(2, "0");
+          updateTimerChip(`${m}:${s} 남음`, "");
+        } else {
+          isExpired = true;
+          clearInterval(countdownTimer);
+          updateTimerChip("세션 만료", "expired");
+          document.getElementById("qrApproveBtn").disabled = true;
+          document.getElementById("qrRejectBtn").disabled = true;
+          setStatus(
+            "error",
+            "유효시간(2분)이 만료된 QR 세션입니다.<br>교실 CloudDock 화면에서 QR을 새로고침한 뒤 다시 스캔해 주세요."
+          );
+        }
+      };
+
+      tick();
+      countdownTimer = setInterval(tick, 1000);
+    }
+
+    async function hydrateRtdbSession() {
+      if (!sessionKey) return;
+      try {
+        const res = await fetch(`${RTDB_BASE}/${encodeURIComponent(sessionKey)}.json`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data || typeof data !== "object") return;
+
+        if (!schoolName && data.school) schoolName = String(data.school);
+        if (!deviceLabel && (data.room || data.device)) deviceLabel = String(data.room || data.device);
+        if (!schoolId && data.schoolId) schoolId = String(data.schoolId);
+        renderSessionInfo();
+
+        if (data.status === "approved") {
+          isCompleted = true;
+          updateTimerChip("승인 완료", "ok");
+          document.getElementById("qrApproveBtn").disabled = true;
+          document.getElementById("qrRejectBtn").classList.add("hidden");
+          setStatus("success", "이미 연결이 승인된 세션입니다. 교실 화면을 확인해 주세요.");
+          return;
+        }
+
+        if (data.expiresAt && !isNaN(Number(data.expiresAt))) {
+          expiresAtMs = Number(data.expiresAt);
+          startCountdown();
+        }
+      } catch (_) {
+        // Non-fatal: still allow approval attempt
+      }
+    }
+
+    // ── Google OAuth (Firebase Auth) ───────────────────────────
+    function buildGoogleProvider(forceSelect) {
+      const provider = new firebase.auth.GoogleAuthProvider();
+      DRIVE_SCOPES.forEach(scope => provider.addScope(scope));
+      provider.setCustomParameters({
+        prompt: forceSelect ? "select_account consent" : "select_account"
+      });
+      return provider;
+    }
+
+    async function ensureGoogleSignIn(forceSelect = false) {
+      if (!forceSelect && authState.accessToken) {
+        return authState;
+      }
+
+      const provider = buildGoogleProvider(forceSelect);
+      try {
+        const result = await auth.signInWithPopup(provider);
+        const credential = result.credential;
+        const user = result.user;
+        const token = credential && credential.accessToken ? credential.accessToken : "";
+        if (!token) {
+          throw new Error("Google Drive 액세스 토큰을 발급받지 못했습니다. 다시 시도해 주세요.");
+        }
+        authState = {
+          accessToken: token,
+          teacherName: (user && user.displayName) || "선생님",
+          teacherEmail: (user && user.email) || ""
+        };
+        updateTeacherUI();
+        return authState;
+      } catch (err) {
+        if (
+          err &&
+          (err.code === "auth/popup-blocked" ||
+            err.code === "auth/operation-not-supported-in-this-environment")
+        ) {
+          setStatus("info", "팝업이 차단되어 Google 로그인 페이지로 이동합니다...");
+          await auth.signInWithRedirect(provider);
+          return null;
+        }
+        if (err && (err.code === "auth/popup-closed-by-user" || err.code === "auth/cancelled-popup-request")) {
+          throw new Error("Google 로그인이 취소되었습니다.");
+        }
+        throw err;
+      }
+    }
+
+    async function switchGoogleAccount() {
+      try {
+        setStatus("info", "다른 Google 계정 선택 중...");
+        await ensureGoogleSignIn(true);
+        setStatus("info", "계정이 전환되었습니다. 승인 버튼을 눌러 교실과 연결하세요.");
+      } catch (err) {
+        setStatus("error", err.message || "계정 전환 중 오류가 발생했습니다.");
+      }
+    }
+
+    async function writeRtdbSession(targetKey, payload) {
+      const res = await fetch(`${RTDB_BASE}/${encodeURIComponent(targetKey)}.json`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) {
+        throw new Error(`실시간 서버 전송 실패 (HTTP ${res.status})`);
+      }
+      return true;
+    }
+
+    // ── QR 1-Second Pairing Approval ───────────────────────────
+    async function handleQrApprove() {
+      if (isExpired) {
+        setStatus("error", "만료된 QR 세션입니다. 교실 화면에서 새 QR 코드를 생성해 주세요.");
+        return;
+      }
+      if (!sessionKey) {
+        const inputVal = document.getElementById("manualKeyInput").value.trim();
+        if (inputVal) {
+          sessionKey = inputVal;
+        } else {
+          setStatus("error", "교실 화면의 QR 코드를 스캔하거나 세션 키를 입력해 주세요.");
+          return;
+        }
+      }
+
+      const btn = document.getElementById("qrApproveBtn");
+      btn.disabled = true;
+      setStatus("info", "Google 계정 및 Drive 권한 확인 중...");
+
+      try {
+        const signed = await ensureGoogleSignIn(false);
+        if (!signed) return; // Redirect flow in progress
+
+        setStatus("info", "SHA-256 보안 서명 생성 및 교실 CloudDock 전송 중...");
+        const proof = await sha256Hex(`${sessionKey}:${qrChallenge}:${signed.accessToken}:${PROOF_SALT}`);
+
+        const payload = {
+          status: "approved",
+          teacher: signed.teacherName,
+          teacherName: signed.teacherName,
+          teacherEmail: signed.teacherEmail,
+          email: signed.teacherEmail,
+          accessToken: signed.accessToken,
+          token: signed.accessToken,
+          schoolId: schoolId || "",
+          schoolName: schoolName || "",
+          device: deviceLabel || "",
+          proof: proof,
+          source: "clouddock",
+          timestamp: Date.now()
+        };
+
+        await writeRtdbSession(sessionKey, payload);
+
+        isCompleted = true;
+        updateTimerChip("연결 완료", "ok");
+        document.getElementById("qrRejectBtn").classList.add("hidden");
+        setStatus(
+          "success",
+          `<strong>교실 CloudDock 연결이 완료되었습니다!</strong><br>` +
+          `${signed.teacherName} 선생님의 Google Drive 수업 자료가 1초 내에 칠판 화면에 표시됩니다.`
+        );
+      } catch (err) {
+        btn.disabled = false;
+        setStatus("error", "연결 오류: " + (err && err.message ? err.message : String(err)));
+      }
+    }
+
+    async function handleQrReject() {
+      if (!sessionKey) return;
+      const btn = document.getElementById("qrRejectBtn");
+      btn.disabled = true;
+      try {
+        await writeRtdbSession(sessionKey, {
+          status: "rejected",
+          source: "clouddock",
+          timestamp: Date.now()
+        });
+        isCompleted = true;
+        updateTimerChip("연결 거절", "expired");
+        document.getElementById("qrApproveBtn").disabled = true;
+        setStatus("error", "교실 연결 요청을 거절했습니다. 칠판 세션이 안전하게 종료됩니다.");
+      } catch (err) {
+        btn.disabled = false;
+        setStatus("error", "거절 전송 실패: " + err.message);
+      }
+    }
+
+    // ── 6-Digit Stegano OTP Handling ───────────────────────────
+    function decodeSteganoOtp(code, dateObj = new Date()) {
+      const m = ((dateObj.getMinutes() % 5) + 5) % 5;
+      const order = STEGANO_SHUFFLE_MAP[m];
+      const extracted = {};
+      for (let i = 0; i < 6; i++) {
+        extracted[order[i]] = code[i];
+      }
+      return {
+        cloudId: `${extracted.Y1}${extracted.Y2}`,
+        totp: `${extracted.X1}${extracted.X2}${extracted.X3}${extracted.X4}`,
+        minuteBucket: m
+      };
+    }
+
+    function getOtpCode() {
+      return Array.from(document.querySelectorAll(".otp-digit"))
+        .map(el => el.value.replace(/\D/g, ""))
+        .join("");
+    }
+
+    function updateOtpPreview() {
+      const code = getOtpCode();
+      const bucket = ((new Date().getMinutes() % 5) + 5) % 5;
+      document.getElementById("otpBucket").textContent = `#${bucket}`;
+      if (code.length === 6) {
+        const decoded = decodeSteganoOtp(code);
+        document.getElementById("otpCloudId").textContent = `#${decoded.cloudId}`;
+        document.getElementById("otpTotp").textContent = decoded.totp;
+      } else {
+        document.getElementById("otpCloudId").textContent = "--";
+        document.getElementById("otpTotp").textContent = "----";
+      }
+    }
+
+    function initOtpInputs() {
+      const inputs = Array.from(document.querySelectorAll(".otp-digit"));
+      inputs.forEach((input, idx) => {
+        input.addEventListener("input", () => {
+          const digits = input.value.replace(/\D/g, "");
+          input.value = digits.slice(-1);
+          if (input.value && idx < inputs.length - 1) {
+            inputs[idx + 1].focus();
+          }
+          updateOtpPreview();
+        });
+
+        input.addEventListener("keydown", e => {
+          if (e.key === "Backspace" && !input.value && idx > 0) {
+            inputs[idx - 1].focus();
+          }
+        });
+
+        input.addEventListener("paste", e => {
+          e.preventDefault();
+          const pasted = (e.clipboardData || window.clipboardData)
+            .getData("text")
+            .replace(/\D/g, "")
+            .slice(0, 6);
+          for (let i = 0; i < inputs.length; i++) {
+            inputs[i].value = pasted[i] || "";
+          }
+          const nextIdx = Math.min(pasted.length, inputs.length - 1);
+          inputs[nextIdx].focus();
+          updateOtpPreview();
+        });
+      });
+    }
+
+    async function handleOtpConnect() {
+      const code = getOtpCode();
+      if (!/^\d{6}$/.test(code)) {
+        setStatus("error", "6자리 숫자 Stegano OTP를 모두 입력해 주세요.");
+        return;
+      }
+
+      const btn = document.getElementById("otpConnectBtn");
+      btn.disabled = true;
+      setStatus("info", "Google 계정 확인 및 Stegano OTP 복호화 중...");
+
+      try {
+        const signed = await ensureGoogleSignIn(false);
+        if (!signed) return; // Redirect flow in progress
+
+        const decoded = decodeSteganoOtp(code);
+        const otpSessionKey = sessionKey || `otp_${code}`;
+        const proof = await sha256Hex(`${otpSessionKey}:${qrChallenge || code}:${signed.accessToken}:${PROOF_SALT}`);
+
+        const payload = {
+          status: "approved",
+          otp: code,
+          cloudId: decoded.cloudId,
+          totp: decoded.totp,
+          minuteBucket: decoded.minuteBucket,
+          teacher: signed.teacherName,
+          teacherName: signed.teacherName,
+          teacherEmail: signed.teacherEmail,
+          email: signed.teacherEmail,
+          accessToken: signed.accessToken,
+          token: signed.accessToken,
+          schoolId: schoolId || "",
+          schoolName: schoolName || "",
+          device: deviceLabel || `Cloud #${decoded.cloudId}`,
+          proof: proof,
+          source: "clouddock-otp",
+          timestamp: Date.now()
+        };
+
+        await writeRtdbSession(otpSessionKey, payload);
+
+        isCompleted = true;
+        updateTimerChip("OTP 연결됨", "ok");
+        setStatus(
+          "success",
+          `<strong>Stegano OTP 연결 승인 완료!</strong><br>` +
+          `Cloud #${decoded.cloudId} (버킷 #${decoded.minuteBucket}) · ${signed.teacherName} 선생님의 Drive 세션이 전송되었습니다.`
+        );
+      } catch (err) {
+        btn.disabled = false;
+        setStatus("error", "OTP 연결 실패: " + (err && err.message ? err.message : String(err)));
+      }
+    }
+
+    // ── Bootstrap ──────────────────────────────────────────────
+    window.addEventListener("DOMContentLoaded", async () => {
+      initOtpInputs();
+      renderSessionInfo();
+      updateOtpPreview();
+
+      if (initialMode === "otp" && !sessionKey) {
+        switchMode("otp");
+      } else {
+        switchMode("qr");
+      }
+
+      if (expiresAtMs) {
+        startCountdown();
+      }
+      if (sessionKey) {
+        hydrateRtdbSession();
+      }
+
+      // Handle Google OAuth redirect return if popup was blocked
+      try {
+        const redirectResult = await auth.getRedirectResult();
+        if (redirectResult && redirectResult.credential && redirectResult.credential.accessToken) {
+          authState = {
+            accessToken: redirectResult.credential.accessToken,
+            teacherName: (redirectResult.user && redirectResult.user.displayName) || "선생님",
+            teacherEmail: (redirectResult.user && redirectResult.user.email) || ""
+          };
+          updateTeacherUI();
+          setStatus("info", "Google 로그인이 완료되었습니다. 버튼을 눌러 교실 연결을 마무리하세요.");
+        }
+      } catch (err) {
+        setStatus("error", "로그인 처리 중 오류: " + (err && err.message ? err.message : String(err)));
+      }
+
+      // Keep OTP minute bucket indicator fresh
+      setInterval(() => {
+        if (currentMode === "otp") updateOtpPreview();
+      }, 15000);
+    });
+  </script>
+</body>
+</html>

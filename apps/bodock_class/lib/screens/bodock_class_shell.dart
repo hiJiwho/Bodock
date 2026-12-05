@@ -127,13 +127,13 @@ class _BodockClassShellState extends State<BodockClassShell> {
                     progress > 0
                         ? '다운로드 중 ${(progress * 100).round()}%...'
                         : '업데이트 패키지 준비 중...',
-                    style: const TextStyle(fontSize: 12, color: Colors.tealAccent),
+                    style: const TextStyle(fontSize: 12, color: Color(0xFF22D3EE)),
                   ),
                 ] else ...[
                   const SizedBox(height: 12),
                   SelectableText(
                     '다운로드: ${info.downloadUrl}',
-                    style: const TextStyle(fontSize: 12, color: Colors.tealAccent),
+                    style: const TextStyle(fontSize: 12, color: Color(0xFF22D3EE)),
                   ),
                 ],
               ],
@@ -269,8 +269,16 @@ class _BodockClassShellState extends State<BodockClassShell> {
   void _openStore() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => Scaffold(
-          appBar: AppBar(title: const Text('Bo-dock 스토어')),
+        builder: (storeCtx) => Scaffold(
+          appBar: AppBar(
+            leading: IconButton(
+              key: const Key('bodock_store_back_button'),
+              tooltip: '뒤로가기',
+              icon: const Icon(Icons.arrow_back_rounded),
+              onPressed: () => Navigator.of(storeCtx).pop(),
+            ),
+            title: const Text('Bo-dock 스토어'),
+          ),
           body: BodockStoreView(
             manager: _manager,
             onOpenModule: _openModule,
@@ -309,7 +317,7 @@ class _BodockClassShellState extends State<BodockClassShell> {
     final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('학교 · 학급 설정 (Boardest 연동)'),
+        title: const Text('학교 · 학급 설정 (NEIS · 학사 연동)'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -521,7 +529,23 @@ class _BodockClassShellState extends State<BodockClassShell> {
                   ? '현재: ${currentWallpaper.split(RegExp(r'[/\\]')).last}'
                   : '내 기기의 원하는 사진으로 자유롭게 배경화면 변경';
           return AlertDialog(
-            title: const Text('Bo-dock 설정'),
+            title: Row(
+              children: [
+                IconButton(
+                  key: const Key('bodock_settings_back_button'),
+                  tooltip: '뒤로가기',
+                  icon: const Icon(
+                    Icons.arrow_back_rounded,
+                    color: Color(0xFF22D3EE),
+                  ),
+                  onPressed: () => Navigator.pop(ctx),
+                ),
+                const SizedBox(width: 4),
+                const Expanded(
+                  child: Text('Bo-dock 설정'),
+                ),
+              ],
+            ),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -530,7 +554,7 @@ class _BodockClassShellState extends State<BodockClassShell> {
                   ListTile(
                     leading: const Icon(
                       Icons.badge_outlined,
-                      color: Color(0xFF00F5D4),
+                      color: Color(0xFF22D3EE),
                     ),
                     title: const Text('역할 · 학교 다시 설정 (OOBE)'),
                     subtitle: Text(
@@ -545,9 +569,9 @@ class _BodockClassShellState extends State<BodockClassShell> {
                     },
                   ),
                   ListTile(
-                    leading: const Icon(Icons.school, color: Color(0xFF6366F1)),
+                    leading: const Icon(Icons.school, color: Color(0xFF818CF8)),
                     title: const Text('학교 · 학급 설정 (NEIS · 시간표 · 급식)'),
-                    subtitle: const Text('Boardest와 동일하게 학교명·학년·반을 영구 저장'),
+                    subtitle: const Text('학교명·학년·반을 저장하여 시간표·급식 위젯과 연동'),
                     onTap: () {
                       Navigator.pop(ctx);
                       _openSchoolProfileDialog();
@@ -555,7 +579,7 @@ class _BodockClassShellState extends State<BodockClassShell> {
                   ),
                   ListTile(
                     leading:
-                        const Icon(Icons.storefront, color: Color(0xFF00F5D4)),
+                        const Icon(Icons.storefront, color: Color(0xFF22D3EE)),
                     title: const Text('Bo-dock 스토어 열기'),
                     subtitle: const Text('퍼스트·세컨드파티 모듈 설치 및 관리'),
                     onTap: () {
@@ -607,7 +631,7 @@ class _BodockClassShellState extends State<BodockClassShell> {
                   if (isAndroid)
                     ListTile(
                       leading: const Icon(Icons.home_rounded,
-                          color: Color(0xFF34D399)),
+                          color: Color(0xFF3B82F6)),
                       title: const Text('기본 홈 화면 앱으로 설정'),
                       subtitle: const Text('Android 기본 홈 앱 설정 열기'),
                       onTap: () async {
@@ -662,21 +686,20 @@ class _BodockClassShellState extends State<BodockClassShell> {
         packageName: 'bodock.module.sys-store',
         url: 'bodock://sys-store',
         iconData: Icons.storefront_rounded,
-        colorValue: 0xFF00C2A8,
+        colorValue: 0xFF3B82F6,
       ),
     ];
     for (final mod in _manager.installedAppsForCurrentRole) {
+      final brand = BodockPluginBrand.of(mod.id, fallbackName: mod.name);
       items.add(
         LauncherItem(
           id: id--,
-          title: mod.name,
+          title: bodockDisplayName(mod.id, fallback: mod.name),
           itemType: AospFavorites.itemTypeApplication,
           packageName: 'bodock.module.${mod.id}',
           url: 'bodock://${mod.id}',
-          iconData: mod.isUrlOnly
-              ? Icons.public_rounded
-              : Icons.extension_rounded,
-          colorValue: mod.isUrlOnly ? 0xFF0EA5E9 : 0xFF6366F1,
+          iconData: brand.icon,
+          colorValue: brand.gradientStart.toARGB32(),
         ),
       );
     }

@@ -2,18 +2,19 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../runtime/bodock_module_manager.dart';
+import '../theme/bodock_design_system.dart';
 
 /// Boardest Dark Slate / Emerald Glassmorphism Palette
-const Color _kBgDark = Color(0xFF0B0C10);
-const Color _kPanelEmerald = Color(0xFF081714);
-const Color _kClockCardBg = Color(0xFF0D1322);
-const Color _kLessonCardBg = Color(0xFF0A0F1D);
-const Color _kTileEmerald = Color(0xFF0F2622);
-const Color _kActiveEmerald = Color(0xFF004D40);
-const Color _kAccentCyan = Color(0xFF00F5D4);
-const Color _kAccentTeal = Color(0xFF2EC4B6);
-const Color _kAccentCoral = Color(0xFFFF5470);
-const Color _kAccentAmber = Color(0xFFFFB703);
+const Color _kBgDark = BodockColors.background;
+const Color _kPanelEmerald = BodockColors.surface;
+const Color _kClockCardBg = BodockColors.card;
+const Color _kLessonCardBg = BodockColors.elevated;
+const Color _kTileEmerald = BodockColors.elevated;
+const Color _kActiveEmerald = Color(0xFF1D3566);
+const Color _kAccentCyan = BodockColors.cyan;
+const Color _kAccentTeal = BodockColors.primary;
+const Color _kAccentCoral = BodockColors.danger;
+const Color _kAccentAmber = BodockColors.warning;
 
 class _SchoolPeriodSlot {
   const _SchoolPeriodSlot({
@@ -364,7 +365,7 @@ class _BoardestClockViewState extends State<BoardestClockView>
         ? widget.manager.schoolName
         : (widget.manager.schoolId.isNotEmpty
             ? widget.manager.schoolId
-            : 'Boardest 교실');
+            : 'Bo-dock 교실');
 
     return Scaffold(
       backgroundColor: _kBgDark,
@@ -372,26 +373,31 @@ class _BoardestClockViewState extends State<BoardestClockView>
         backgroundColor: _kPanelEmerald,
         foregroundColor: Colors.white,
         elevation: 0,
+        leading: IconButton(
+          tooltip: '뒤로가기',
+          onPressed: () => Navigator.of(context).maybePop(),
+          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 19),
+        ),
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
           child: Container(
             height: 1,
-            color: _kAccentCyan.withValues(alpha: 0.14),
+            color: _kAccentCyan.withValues(alpha: 0.18),
           ),
         ),
         title: const Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.access_time_filled_rounded, color: _kAccentCyan, size: 22),
+            BodockPluginLogo(moduleId: 'mod-clock', size: 32, showBadge: false),
             SizedBox(width: 10),
             Flexible(
               child: Text(
-                'Boardest 시계 · 수업 정보',
+                'ClockDock · 실시간 시계',
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w800,
-                  color: Colors.white,
+                  color: BodockColors.textPrimary,
                   letterSpacing: -0.3,
                 ),
               ),

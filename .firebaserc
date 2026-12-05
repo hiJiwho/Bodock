@@ -6,7 +6,8 @@
     "jiwhosboardest": {
       "hosting": {
         "bodock": ["bodock"],
-        "bdo": ["bdo"]
+        "bdo": ["bdo"],
+        "clouddock": ["clouddock"]
       }
     }
   }

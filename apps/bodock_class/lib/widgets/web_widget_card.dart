@@ -27,6 +27,7 @@ class WebWidgetCard extends StatelessWidget {
     this.cellHeight = 96.0,
     this.manager,
     this.wallpaperStyle,
+    this.onOpenModule,
   });
 
   final LauncherItem item;
@@ -41,6 +42,7 @@ class WebWidgetCard extends StatelessWidget {
   final double cellHeight;
   final BodockModuleManager? manager;
   final WallpaperAdaptiveStyle? wallpaperStyle;
+  final ValueChanged<String>? onOpenModule;
 
   WallpaperAdaptiveStyle get _style =>
       wallpaperStyle ?? WallpaperAdaptiveStyle.darkDefault;
@@ -566,11 +568,15 @@ class WebWidgetCard extends StatelessWidget {
     String title = item.title;
     String? trailingBadge;
 
+    final maxH = constraints.maxHeight;
+    final maxW = constraints.maxWidth;
+    final veryCompact = maxH < 76 || maxW < 96;
+
     switch (kind) {
       case 'bodock_big_clock':
-        accent = style.accentColor;
+        accent = const Color(0xFF22D3EE);
         badgeIcon = Icons.schedule_rounded;
-        title = dateStr;
+        title = veryCompact ? 'ClockDock' : 'ClockDock · $dateStr';
         trailingBadge = schedule.schoolName.isNotEmpty
             ? schedule.schoolName
             : (schedule.activePeriod != null
@@ -578,25 +584,25 @@ class WebWidgetCard extends StatelessWidget {
                 : 'Bo-dock');
         break;
       case 'bodock_remaining_time':
-        accent = const Color(0xFF34D399);
+        accent = const Color(0xFF38BDF8);
         badgeIcon = Icons.timer_rounded;
-        title = '남은 시간';
+        title = veryCompact ? 'ClockDock' : 'ClockDock · 남은 시간';
         trailingBadge = schedule.activePeriod != null
             ? '${schedule.activePeriod}교시'
             : null;
         break;
       case 'bodock_daily_timetable':
-        accent = style.accentColor;
-        badgeIcon = Icons.view_agenda_rounded;
-        title = '오늘 시간표';
+        accent = const Color(0xFF818CF8);
+        badgeIcon = Icons.calendar_view_week_rounded;
+        title = 'TimetableDock';
         trailingBadge = schedule.classBadge.isNotEmpty
             ? schedule.classBadge
             : (schedule.schoolName.isNotEmpty ? schedule.schoolName : null);
         break;
       case 'bodock_current_class':
-        accent = const Color(0xFFA78BFA);
+        accent = const Color(0xFF3B82F6);
         badgeIcon = Icons.school_rounded;
-        title = '지금 수업';
+        title = veryCompact ? 'TimetableDock' : 'TimetableDock · 지금 수업';
         trailingBadge = schedule.shortRemainText.isNotEmpty
             ? schedule.shortRemainText
             : null;
@@ -604,23 +610,19 @@ class WebWidgetCard extends StatelessWidget {
       case 'bodock_meal_today':
         accent = const Color(0xFFFBBF24);
         badgeIcon = Icons.restaurant_rounded;
-        title = '오늘 급식';
+        title = veryCompact ? 'EatDock' : 'EatDock · 오늘 급식';
         break;
       case 'bodock_meal_tomorrow':
         accent = const Color(0xFFFB923C);
         badgeIcon = Icons.restaurant_menu_rounded;
-        title = '내일 급식';
+        title = veryCompact ? 'EatDock' : 'EatDock · 내일 급식';
         break;
       case 'bodock_cloud_storage':
         accent = const Color(0xFF38BDF8);
-        badgeIcon = Icons.cloud_queue_rounded;
-        title = 'Cloud 저장소';
+        badgeIcon = Icons.cloud_done_rounded;
+        title = 'CloudDock';
         break;
     }
-
-    final maxH = constraints.maxHeight;
-    final maxW = constraints.maxWidth;
-    final veryCompact = maxH < 76 || maxW < 96;
     final compact = maxH < 116 || maxW < 136;
     final spacious = maxH >= 142 && maxW >= 164;
     final radius = veryCompact ? 14.0 : 22.0;
@@ -1210,11 +1212,11 @@ class WebWidgetCard extends StatelessWidget {
     required double maxW,
   }) {
     final rowBg = isCurrent
-        ? const Color(0xFF004D40).withValues(alpha: 0.72)
+        ? const Color(0xFF1E3A8A).withValues(alpha: 0.74)
         : (isNextInBreak
-            ? const Color(0xFF0A3029).withValues(alpha: 0.56)
-            : Colors.black.withValues(
-                alpha: style.isLightWallpaper ? 0.30 : 0.24,
+            ? const Color(0xFF0F172A).withValues(alpha: 0.62)
+            : const Color(0xFF0A0D14).withValues(
+                alpha: style.isLightWallpaper ? 0.34 : 0.28,
               ));
     final borderColor = isCurrent
         ? accent
@@ -1265,7 +1267,7 @@ class WebWidgetCard extends StatelessWidget {
                   child: Text(
                     showPeriodSuffix ? '${entry.period}교시' : '${entry.period}',
                     style: TextStyle(
-                      color: isCurrent ? const Color(0xFF04221D) : style.primaryTextColor,
+                      color: isCurrent ? const Color(0xFF0A0D14) : style.primaryTextColor,
                       fontSize: veryCompact ? 8.5 : (compact ? 10.0 : 11.5),
                       fontWeight: FontWeight.w800,
                       fontFeatures: const [FontFeature.tabularFigures()],
@@ -1354,7 +1356,6 @@ class WebWidgetCard extends StatelessWidget {
     required double maxH,
     required double maxW,
   }) {
-    final showCover = maxW >= 78;
     final showPeriodBadge = maxH >= 74;
     final showSubStatus = maxH >= 110 && maxW >= 148;
     final current = schedule.currentEntry;
@@ -1386,16 +1387,28 @@ class WebWidgetCard extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        if (showCover) ...[
-          LayoutBuilder(
-            builder: (context, coverConstraints) {
-              final availH = coverConstraints.maxHeight.isFinite
-                  ? coverConstraints.maxHeight
-                  : (maxH * 0.62);
-              final maxCoverW = (maxW * 0.34).clamp(20.0, 128.0);
-              final coverH =
-                  math.min(availH, maxCoverW * 1.45).clamp(24.0, 190.0);
-              return SizedBox(
+        LayoutBuilder(
+          builder: (context, coverConstraints) {
+            final availH = coverConstraints.maxHeight.isFinite
+                ? coverConstraints.maxHeight
+                : (maxH * 0.62);
+            final maxCoverW = (maxW * 0.32).clamp(14.0, 128.0);
+            final targetH = math.min(availH, maxCoverW * 1.45);
+            final coverH = targetH.clamp(12.0, 190.0);
+            return GestureDetector(
+              key: const Key('bodock_current_class_textbook_cover'),
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                final openMod = onOpenModule;
+                if (openMod != null) {
+                  final hasFilesDock =
+                      manager?.getInstalled('mod-filesdock') != null;
+                  openMod(hasFilesDock ? 'mod-filesdock' : 'mod-cloud');
+                } else {
+                  onOpen();
+                }
+              },
+              child: SizedBox(
                 height: coverH,
                 child: AspectRatio(
                   aspectRatio: 1 / 1.45,
@@ -1406,16 +1419,16 @@ class WebWidgetCard extends StatelessWidget {
                         end: Alignment.bottomRight,
                         colors: [visual.$2, visual.$3],
                       ),
-                      borderRadius: BorderRadius.circular(veryCompact ? 6 : 11),
+                      borderRadius: BorderRadius.circular(veryCompact ? 5 : 11),
                       border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.32),
-                        width: 1.2,
+                        color: Colors.white.withValues(alpha: 0.34),
+                        width: veryCompact ? 0.8 : 1.2,
                       ),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.42),
-                          blurRadius: 10,
-                          offset: const Offset(2, 4),
+                          color: Colors.black.withValues(alpha: 0.44),
+                          blurRadius: veryCompact ? 4 : 10,
+                          offset: const Offset(2, 3),
                         ),
                       ],
                     ),
@@ -1428,17 +1441,17 @@ class WebWidgetCard extends StatelessWidget {
                           left: 0,
                           top: 0,
                           bottom: 0,
-                          width: veryCompact ? 3.5 : 5.5,
+                          width: veryCompact ? 2.5 : 5.5,
                           child: Container(
-                            color: Colors.white.withValues(alpha: 0.35),
+                            color: Colors.white.withValues(alpha: 0.36),
                           ),
                         ),
                         Padding(
                           padding: EdgeInsets.fromLTRB(
-                            veryCompact ? 5 : 8,
-                            veryCompact ? 4 : 7,
-                            veryCompact ? 3 : 5,
-                            veryCompact ? 4 : 7,
+                            veryCompact ? 3 : 8,
+                            veryCompact ? 2 : 7,
+                            veryCompact ? 2 : 5,
+                            veryCompact ? 2 : 7,
                           ),
                           child: FittedBox(
                             fit: BoxFit.scaleDown,
@@ -1448,15 +1461,15 @@ class WebWidgetCard extends StatelessWidget {
                                 Icon(
                                   visual.$1,
                                   color: Colors.white,
-                                  size: veryCompact ? 16 : 26,
+                                  size: veryCompact ? 14 : 26,
                                 ),
-                                const SizedBox(height: 4),
+                                const SizedBox(height: 3),
                                 Text(
                                   subjectName,
                                   maxLines: 1,
                                   style: TextStyle(
-                                    color: Colors.white.withValues(alpha: 0.94),
-                                    fontSize: veryCompact ? 8.0 : 10.5,
+                                    color: Colors.white.withValues(alpha: 0.96),
+                                    fontSize: veryCompact ? 7.5 : 10.5,
                                     fontWeight: FontWeight.w800,
                                   ),
                                 ),
@@ -1464,8 +1477,8 @@ class WebWidgetCard extends StatelessWidget {
                                   '교과서',
                                   maxLines: 1,
                                   style: TextStyle(
-                                    color: Colors.white.withValues(alpha: 0.68),
-                                    fontSize: veryCompact ? 7.0 : 8.5,
+                                    color: Colors.white.withValues(alpha: 0.72),
+                                    fontSize: veryCompact ? 6.5 : 8.5,
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
@@ -1477,11 +1490,11 @@ class WebWidgetCard extends StatelessWidget {
                     ),
                   ),
                 ),
-              );
-            },
-          ),
-          SizedBox(width: veryCompact ? 7 : (compact ? 10 : 16)),
-        ],
+              ),
+            );
+          },
+        ),
+        SizedBox(width: veryCompact ? 5 : (compact ? 10 : 16)),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

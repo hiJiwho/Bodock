@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/bodock_module.dart';
 import '../runtime/bodock_module_manager.dart';
+import '../theme/bodock_design_system.dart';
 
 enum _BootstrapStep {
   loadingSystem,
@@ -76,8 +77,10 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
   @override
   void initState() {
     super.initState();
-    if (BodockModuleManager.validRoles.contains(widget.presetId)) {
+    if (BodockModuleManager.activeRoles.contains(widget.presetId)) {
       _selectedRole = widget.presetId;
+    } else {
+      _selectedRole = 'class';
     }
     _initSystemAndCatalog();
   }
@@ -163,9 +166,13 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
           _progress = 0.80;
         });
       }
-      final reg = await widget.manager.fetchRegistry(force: true);
-      final firstMods = reg.modules
-          .where((m) => m.layer == BodockLayer.firstmod)
+      await widget.manager.fetchRegistry(force: true);
+      final firstMods = widget.manager.allCatalogModules
+          .where(
+            (m) =>
+                m.layer == BodockLayer.firstmod &&
+                !BodockModuleManager.hiddenStudentModuleIds.contains(m.id),
+          )
           .toList();
 
       if (!mounted) return;
@@ -537,7 +544,8 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
             title: role.title,
             subtitle: role.subtitle,
             icon: role.icon,
-            selected: _selectedRole == role.id,
+            selected: role.id != 'student' && _selectedRole == role.id,
+            disabled: role.id == 'student',
           ),
           const SizedBox(height: 12),
         ],
@@ -571,77 +579,114 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
     required String subtitle,
     required IconData icon,
     required bool selected,
+    bool disabled = false,
   }) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(16),
-      onTap: () => setState(() => _selectedRole = id),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: selected ? const Color(0xFF0F2937) : const Color(0xFF111827),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: selected
-                ? const Color(0xFF00F5D4)
-                : const Color(0xFF1F2937),
-            width: selected ? 2 : 1,
+    final isSelected = selected && !disabled;
+    return Opacity(
+      opacity: disabled ? 0.48 : 1.0,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: disabled ? null : () => setState(() => _selectedRole = id),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: isSelected
+                ? BodockColors.elevated
+                : BodockColors.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: isSelected
+                  ? BodockColors.cyan
+                  : BodockColors.border,
+              width: isSelected ? 2 : 1,
+            ),
           ),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: selected
-                    ? const Color(0xFF00F5D4).withAlpha(38)
-                    : const Color(0xFF1E293B),
-                borderRadius: BorderRadius.circular(12),
+          child: Row(
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: isSelected
+                      ? BodockColors.primary.withValues(alpha: 0.25)
+                      : BodockColors.card,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  icon,
+                  color: isSelected
+                      ? BodockColors.cyan
+                      : BodockColors.textSecondary,
+                  size: 26,
+                ),
               ),
-              child: Icon(
-                icon,
-                color: selected
-                    ? const Color(0xFF00F5D4)
-                    : const Color(0xFF94A3B8),
-                size: 26,
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 15,
-                      fontWeight: FontWeight.bold,
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            title,
+                            style: const TextStyle(
+                              color: BodockColors.textPrimary,
+                              fontSize: 15,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        if (disabled) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: BodockColors.card,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: BodockColors.border),
+                            ),
+                            child: const Text(
+                              '준비 중 · 비활성화',
+                              style: TextStyle(
+                                color: BodockColors.textSecondary,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    subtitle,
-                    style: const TextStyle(
-                      color: Color(0xFF94A3B8),
-                      fontSize: 12,
-                      height: 1.35,
+                    const SizedBox(height: 4),
+                    Text(
+                      subtitle,
+                      style: const TextStyle(
+                        color: BodockColors.textSecondary,
+                        fontSize: 12,
+                        height: 1.35,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(width: 8),
-            Icon(
-              selected
-                  ? Icons.check_circle_rounded
-                  : Icons.radio_button_unchecked_rounded,
-              color: selected
-                  ? const Color(0xFF00F5D4)
-                  : const Color(0xFF475569),
-            ),
-          ],
+              const SizedBox(width: 8),
+              Icon(
+                disabled
+                    ? Icons.lock_outline_rounded
+                    : (isSelected
+                        ? Icons.check_circle_rounded
+                        : Icons.radio_button_unchecked_rounded),
+                color: disabled
+                    ? BodockColors.textSecondary
+                    : (isSelected ? BodockColors.cyan : BodockColors.border),
+              ),
+            ],
+          ),
         ),
       ),
     );

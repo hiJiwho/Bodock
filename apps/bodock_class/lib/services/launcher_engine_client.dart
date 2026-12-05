@@ -481,7 +481,7 @@ class _FallbackWorkspaceMirror {
   final List<LauncherItem> _items = [
     const LauncherItem(
       id: 1,
-      title: 'Bo-dock 큰 시계',
+      title: 'ClockDock',
       itemType: AospFavorites.itemTypeCustomAppWidget,
       container: AospFavorites.containerDesktop,
       screenId: 0,
@@ -489,10 +489,10 @@ class _FallbackWorkspaceMirror {
       cellY: 0,
       spanX: 4,
       spanY: 2,
-      minSpanX: 2,
+      minSpanX: 1,
       minSpanY: 1,
       url: 'widget://bodock_big_clock',
-      colorValue: 0xFF00C2A8,
+      colorValue: 0xFF22D3EE,
     ),
   ];
 
@@ -509,7 +509,7 @@ class _FallbackWorkspaceMirror {
       rank: 0,
       packageName: 'bodock.module.sys-store',
       url: 'bodock://sys-store',
-      colorValue: 0xFF00C2A8,
+      colorValue: 0xFF3B82F6,
     ),
   ];
 
@@ -927,8 +927,8 @@ class _FallbackWorkspaceMirror {
     if (idx < 0) return;
     final current = _items[idx];
     if (current.isPinnedSmartspace) return;
-    final clampedX = spanX.clamp(current.minSpanX, _countX);
-    final clampedY = spanY.clamp(current.minSpanY, _countY);
+    final clampedX = spanX.clamp(1, _countX);
+    final clampedY = spanY.clamp(1, _countY);
     final safeX = current.cellX.clamp(0, _countX - clampedX);
     final safeY = current.cellY.clamp(0, _countY - clampedY);
 

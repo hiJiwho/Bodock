@@ -8,6 +8,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:http/http.dart' as http;
 
 import '../runtime/bodock_module_manager.dart';
+import '../theme/bodock_design_system.dart';
 
 /// Boardest Cloud View ported into Bo-dock Layer 0 Kernel.
 /// Supports both classroom (`mode == 'class'`) with real Firebase RTDB QR 1s
@@ -28,13 +29,13 @@ class BoardestCloudView extends StatefulWidget {
 }
 
 class _BoardestCloudViewState extends State<BoardestCloudView> {
-  static const Color _bgDark = Color(0xFF0F0E17);
-  static const Color _surfaceDark = Color(0xFF16161A);
-  static const Color _cardDark = Color(0xFF1E2030);
-  static const Color _cyan = Color(0xFF00F5D4);
-  static const Color _purple = Color(0xFF7F5AF0);
-  static const Color _orange = Color(0xFFFF8906);
-  static const Color _green = Color(0xFF2CB67D);
+  static const Color _bgDark = BodockColors.background;
+  static const Color _surfaceDark = BodockColors.surface;
+  static const Color _cardDark = BodockColors.card;
+  static const Color _cyan = BodockColors.cyan;
+  static const Color _purple = BodockColors.primary;
+  static const Color _orange = BodockColors.warning;
+  static const Color _green = BodockColors.success;
 
   static const String _passkeyRtdbBase =
       'https://jiwhosboardest-default-rtdb.firebaseio.com/passkey/sessions';
@@ -132,6 +133,7 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
     } else {
       await _hydrateDriveToken();
       await _initQrSession();
+      await _loadFolderFiles(_selectedFolder);
     }
   }
 
@@ -245,6 +247,52 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
     return null;
   }
 
+  static const List<String> _textbookFolderAliases = [
+    'bst-textbookpro',
+    'bst-tbp',
+    'bst-tbs',
+    '교과서',
+    'textbook',
+  ];
+
+  static const List<Map<String, dynamic>> _builtInKoreanTextbooks = [
+    {
+      'id': 'tbp_kr_math_1',
+      'name': '중학 수학 1 · 2022 개정 스마트 교과서.tbp',
+      'mimeType': 'application/vnd.bodock.tbp',
+      'url': 'https://bdo.web.app/textbookpro/?book=math1',
+      'isBuiltIn': true,
+    },
+    {
+      'id': 'tbp_kr_science_1',
+      'name': '통합과학 · 물질과 시스템 스마트 교과서.tbp',
+      'mimeType': 'application/vnd.bodock.tbp',
+      'url': 'https://bdo.web.app/textbookpro/?book=science1',
+      'isBuiltIn': true,
+    },
+    {
+      'id': 'tbp_kr_english_1',
+      'name': '공통영어 1 · 듣기/독해 인터랙티브 교과서.tbp',
+      'mimeType': 'application/vnd.bodock.tbp',
+      'url': 'https://bdo.web.app/textbookpro/?book=english1',
+      'isBuiltIn': true,
+    },
+    {
+      'id': 'tbp_kr_info_1',
+      'name': '정보 · 컴퓨팅 사고와 알고리즘 교과서.pdf',
+      'mimeType': 'application/pdf',
+      'url': 'https://bdo.web.app/pdf-pen/?doc=info1',
+      'isBuiltIn': true,
+    },
+    {
+      'id': 'tbp_kr_history_1',
+      'name': '한국사 · 핵심 연표 및 사료 탐구.pdf',
+      'mimeType': 'application/pdf',
+      'url': 'https://bdo.web.app/pdf-pen/?doc=history1',
+      'isBuiltIn': true,
+    },
+  ];
+
   Future<List<Map<String, dynamic>>?> _fetchRealGoogleDriveFiles(
     String folderName,
     String accessToken,
@@ -254,52 +302,83 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
       'Accept': 'application/json',
     };
 
-    String? folderId;
-    final folderQuery =
-        "name='${folderName.replaceAll("'", "\\'")}' and mimeType='application/vnd.google-apps.folder' and trashed=false";
-    final folderUri = Uri.parse(
-      '$_driveFilesEndpoint?q=${Uri.encodeQueryComponent(folderQuery)}&fields=files(id,name)&pageSize=5',
-    );
-    final folderResp =
-        await http.get(folderUri, headers: headers).timeout(const Duration(seconds: 10));
+    final candidateNames = folderName == 'bst-textbookpro'
+        ? _textbookFolderAliases
+        : <String>[folderName];
 
-    if (folderResp.statusCode == 401 || folderResp.statusCode == 403) {
-      throw StateError('Google Drive 인증 토큰이 만료되었거나 권한이 없습니다 (${folderResp.statusCode}).');
-    }
+    final folderIds = <String>[];
+    for (final candidate in candidateNames) {
+      final escaped = candidate.replaceAll("'", "\\'");
+      final folderQuery =
+          "name='$escaped' and mimeType='application/vnd.google-apps.folder' and trashed=false";
+      final folderUri = Uri.parse(
+        '$_driveFilesEndpoint?q=${Uri.encodeQueryComponent(folderQuery)}&fields=files(id,name)&pageSize=5',
+      );
+      final folderResp = await http
+          .get(folderUri, headers: headers)
+          .timeout(const Duration(seconds: 10));
 
-    if (folderResp.statusCode == 200) {
-      final body = jsonDecode(folderResp.body);
-      if (body is Map && body['files'] is List && (body['files'] as List).isNotEmpty) {
-        final first = (body['files'] as List).first;
-        if (first is Map && first['id'] != null) {
-          folderId = first['id'].toString();
+      if (folderResp.statusCode == 401 || folderResp.statusCode == 403) {
+        throw StateError(
+          'Google Drive 인증 토큰이 만료되었거나 권한이 없습니다 (${folderResp.statusCode}).',
+        );
+      }
+
+      if (folderResp.statusCode == 200) {
+        final body = jsonDecode(folderResp.body);
+        if (body is Map && body['files'] is List) {
+          for (final item in body['files'] as List) {
+            if (item is Map && item['id'] != null) {
+              final fid = item['id'].toString();
+              if (!folderIds.contains(fid)) folderIds.add(fid);
+            }
+          }
         }
       }
     }
 
-    final fileQuery = folderId != null
-        ? "'$folderId' in parents and trashed=false"
-        : 'trashed=false';
-    final filesUri = Uri.parse(
-      '$_driveFilesEndpoint?q=${Uri.encodeQueryComponent(fileQuery)}&fields=files(id,name,mimeType,size,modifiedTime)&pageSize=50&orderBy=modifiedTime%20desc',
-    );
-    final filesResp =
-        await http.get(filesUri, headers: headers).timeout(const Duration(seconds: 12));
-
-    if (filesResp.statusCode != 200) {
-      throw StateError('Google Drive API 오류 (HTTP ${filesResp.statusCode})');
-    }
-
-    final decoded = jsonDecode(filesResp.body);
-    final rawFiles = decoded is Map ? decoded['files'] : null;
+    final seenIds = <String>{};
     final parsed = <Map<String, dynamic>>[];
-    if (rawFiles is List) {
-      for (final item in rawFiles) {
-        if (item is Map) {
-          parsed.add(item.map((k, v) => MapEntry(k.toString(), v)));
+
+    Future<void> queryAndCollect(String fileQuery) async {
+      final filesUri = Uri.parse(
+        '$_driveFilesEndpoint?q=${Uri.encodeQueryComponent(fileQuery)}&fields=files(id,name,mimeType,size,modifiedTime)&pageSize=50&orderBy=modifiedTime%20desc',
+      );
+      final filesResp = await http
+          .get(filesUri, headers: headers)
+          .timeout(const Duration(seconds: 12));
+      if (filesResp.statusCode != 200) {
+        throw StateError('Google Drive API 오류 (HTTP ${filesResp.statusCode})');
+      }
+      final decoded = jsonDecode(filesResp.body);
+      final rawFiles = decoded is Map ? decoded['files'] : null;
+      if (rawFiles is List) {
+        for (final item in rawFiles) {
+          if (item is Map) {
+            final map = item.map((k, v) => MapEntry(k.toString(), v));
+            final id = map['id']?.toString() ?? map['name']?.toString() ?? '';
+            if (id.isNotEmpty && seenIds.add(id)) {
+              parsed.add(map);
+            }
+          }
         }
       }
     }
+
+    if (folderIds.isNotEmpty) {
+      final parentExpr = folderIds.map((id) => "'$id' in parents").join(' or ');
+      await queryAndCollect('($parentExpr) and trashed=false');
+    }
+
+    // If textbook folder is empty, also search Drive files matching .tbp/.pdf/.hwp/.pptx
+    if (parsed.isEmpty && folderName == 'bst-textbookpro') {
+      await queryAndCollect(
+        "(name contains '.tbp' or name contains '.pdf' or name contains '.hwp' or name contains '.pptx') and trashed=false",
+      );
+    } else if (parsed.isEmpty && folderIds.isEmpty) {
+      await queryAndCollect('trashed=false');
+    }
+
     return parsed;
   }
 
@@ -316,10 +395,16 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
       try {
         final driveFiles = await _fetchRealGoogleDriveFiles(folder, token);
         if (!mounted) return;
+        final resolved = List<Map<String, dynamic>>.from(driveFiles ?? const []);
+        var note = 'Google Drive v3 실시간 연동됨 (${resolved.length}개)';
+        if (folder == 'bst-textbookpro' && resolved.isEmpty) {
+          resolved.addAll(_builtInKoreanTextbooks);
+          note = 'Drive 교과서 폴더가 비어 있어 기본 한국 교육과정 교과서 서가를 표시합니다.';
+        }
         setState(() {
-          _files = driveFiles ?? [];
+          _files = resolved;
           _usingLiveDrive = true;
-          _driveStatusNote = 'Google Drive v3 실시간 연동됨 (${_files.length}개)';
+          _driveStatusNote = note;
           _isLoadingFiles = false;
         });
         return;
@@ -346,10 +431,20 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
           }
         }
       }
+      if (folder == 'bst-textbookpro') {
+        final existingIds = parsed.map((e) => e['id']?.toString()).toSet();
+        for (final book in _builtInKoreanTextbooks) {
+          if (!existingIds.contains(book['id'])) {
+            parsed.add(book);
+          }
+        }
+      }
       setState(() {
         _files = parsed;
         _usingLiveDrive = false;
-        _driveStatusNote ??= '로컬 캐시 목록 (교사 Drive 토큰 미연결)';
+        _driveStatusNote ??= folder == 'bst-textbookpro'
+            ? 'CloudDock 스마트 교과서 서가 (${parsed.length}권)'
+            : '로컬 캐시 목록 (교사 Drive 토큰 미연결)';
         _isLoadingFiles = false;
       });
     } catch (_) {
@@ -404,7 +499,7 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
     };
 
     var pairUrl =
-        'https://boardest-cloud-connect.web.app/?key=$sessionId&c=$challenge'
+        'https://clouddock.web.app/connect?key=$sessionId&c=$challenge'
         '&school=${Uri.encodeComponent(schoolName)}'
         '&device=${Uri.encodeComponent(deviceLabel)}'
         '&schoolId=${Uri.encodeComponent(schoolId)}';
@@ -729,31 +824,86 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
     if (mounted) _showToast('Canva 수업 교안 뷰어를 열었습니다.', _cyan);
   }
 
+  Future<void> _openHwpViewer({String? title, String? fileId, String? url}) async {
+    final targetUrl = url ??
+        ((fileId != null && fileId.isNotEmpty && !fileId.startsWith('tbp_'))
+            ? 'https://drive.google.com/file/d/$fileId/view'
+            : 'https://bdo.web.app/hwp-viewer/');
+    await widget.manager.syscalls.ipcCall('sys-hwp', 'openHwp', {
+      'title': title ?? 'HWPDock 한글 뷰어',
+      'url': targetUrl,
+      if (fileId != null && fileId.isNotEmpty) 'fileId': fileId,
+    });
+    if (mounted) _showToast('${title ?? 'HWPDock 한글 뷰어'} 실행 요청됨', _cyan);
+  }
+
   Future<void> _openCloudFile(Map<String, dynamic> file) async {
     final name = file['name']?.toString() ?? '수업 자료';
     final id = file['id']?.toString().trim() ?? '';
+    final explicitUrl = file['url']?.toString().trim();
+    final isBuiltIn = file['isBuiltIn'] == true ||
+        id.startsWith('tbp_') ||
+        id.startsWith('sample_');
     final lower = name.toLowerCase();
+    final driveUrl = (!isBuiltIn && id.isNotEmpty)
+        ? 'https://drive.google.com/file/d/$id/view'
+        : null;
+    final resolvedUrl =
+        (explicitUrl != null && explicitUrl.isNotEmpty) ? explicitUrl : driveUrl;
 
     if (lower.contains('canva')) {
       await _openCanvaLesson();
       return;
     }
 
-    if (id.isNotEmpty) {
-      await widget.manager.syscalls.openModule('second-layer', {
-        'url': 'https://drive.google.com/file/d/$id/view',
+    if (lower.endsWith('.tbp') || lower.endsWith('.tbs')) {
+      await widget.manager.syscalls.ipcCall('sys-tbp', 'openTextbook', {
+        'id': id.isNotEmpty ? id : 'tbp_kr_math_1',
         'title': name,
-        'moduleId': lower.endsWith('.tbp') ? 'sys-tbp' : 'drive-file',
+        'url': ?resolvedUrl,
       });
-      if (mounted) _showToast('$name (Google Drive) 열기 요청됨', _cyan);
+      if (mounted) _showToast('$name (TextBookDock · sys-tbp) 열기 완료', _purple);
       return;
     }
 
-    if (lower.endsWith('.tbp')) {
-      await _openTbpViewer(title: name, id: id);
-    } else {
-      await _openPdfViewer(title: name, fileId: id);
+    if (lower.endsWith('.ppt') || lower.endsWith('.pptx')) {
+      await widget.manager.syscalls
+          .ipcCall('sys-ppt-overlay', 'startOverlay', {'type': 'ppt'});
+      await widget.manager.syscalls.openModule('second-layer', {
+        'url': resolvedUrl ?? 'https://bdo.web.app/overlay/',
+        'title': name,
+        'moduleId': 'sys-ppt-overlay',
+      });
+      if (mounted) _showToast('$name (PPT Overlay · sys-ppt-overlay) 열기 완료', _orange);
+      return;
     }
+
+    if (lower.endsWith('.hwp') || lower.endsWith('.hwpx')) {
+      await _openHwpViewer(title: name, fileId: id, url: resolvedUrl);
+      return;
+    }
+
+    if (lower.endsWith('.pdf')) {
+      await widget.manager.syscalls.ipcCall('sys-pdf', 'openPdf', {
+        'url': resolvedUrl ?? 'https://bdo.web.app/pdf-pen/',
+        'title': name,
+        if (id.isNotEmpty) 'fileId': id,
+      });
+      if (mounted) _showToast('$name (PDFDock · sys-pdf) 열기 완료', _cyan);
+      return;
+    }
+
+    if (resolvedUrl != null) {
+      await widget.manager.syscalls.openModule('second-layer', {
+        'url': resolvedUrl,
+        'title': name,
+        'moduleId': 'second-layer',
+      });
+      if (mounted) _showToast('$name 열기 완료', _cyan);
+      return;
+    }
+
+    await _openPdfViewer(title: name, fileId: id);
   }
 
   String _formatFileSize(dynamic rawSize) {
@@ -805,10 +955,8 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
               _buildClassQrAndOtpCard(),
               const SizedBox(height: 18),
               _buildQuickLaunchersSection(),
-              if (_isConnected) ...[
-                const SizedBox(height: 18),
-                _buildFolderBrowserSection(isTeacher: false),
-              ],
+              const SizedBox(height: 18),
+              _buildFolderBrowserSection(isTeacher: false),
             ],
           ],
         ),
@@ -819,114 +967,63 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
   Widget _buildHeader(bool isTeacher) {
     final schoolLabel = widget.manager.schoolName.isNotEmpty
         ? widget.manager.schoolName
-        : 'Boardest Smart School';
+        : 'Bo-dock Smart School';
     final roomLabel = '${widget.manager.grade}학년 ${widget.manager.classNo}반';
-    final activeConnected =
-        isTeacher ? _usingLiveDrive : _isConnected;
+    final activeConnected = isTeacher ? _usingLiveDrive : _isConnected;
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-      decoration: BoxDecoration(
-        color: _surfaceDark,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+    return BodockModuleHeader(
+      moduleId: 'mod-cloud',
+      title: isTeacher ? 'CloudDock · 교사용' : 'CloudDock',
+      subtitle: '$schoolLabel · $roomLabel · clouddock.web.app/connect',
+      badge: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: (activeConnected ? _green : _orange).withValues(alpha: 0.16),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: (activeConnected ? _green : _orange).withValues(alpha: 0.5),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.circle,
+              size: 7,
+              color: activeConnected ? _green : _orange,
+            ),
+            const SizedBox(width: 5),
+            Text(
+              isTeacher
+                  ? (_usingLiveDrive ? 'Drive v3 실시간' : '교과서 · 로컬')
+                  : (_isConnected
+                      ? 'Cloud #${_connectedCloudId ?? 'QR'} 연결됨'
+                      : 'QR · OTP 대기'),
+              style: TextStyle(
+                color: activeConnected ? _green : _orange,
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ],
+        ),
       ),
-      child: Row(
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: (isTeacher ? _purple : _cyan).withValues(alpha: 0.16),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: (isTeacher ? _purple : _cyan).withValues(alpha: 0.45),
-              ),
+      trailing: [
+        if (isTeacher)
+          OutlinedButton.icon(
+            onPressed: _showDriveTokenDialog,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: _cyan,
+              side: BorderSide(color: _cyan.withValues(alpha: 0.45)),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             ),
-            child: Icon(
-              isTeacher ? Icons.cloud_upload_rounded : Icons.cloud_sync_rounded,
-              color: isTeacher ? _purple : _cyan,
-              size: 24,
+            icon: const Icon(Icons.key_rounded, size: 16),
+            label: Text(
+              _driveAccessToken != null ? '토큰 갱신' : 'Drive 토큰',
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
             ),
           ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  isTeacher
-                      ? '교사용 클라우드 (Teacher Drive v3)'
-                      : '교실용 클라우드 (Class Cloud)',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  '$schoolLabel · $roomLabel',
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.62),
-                    fontSize: 12.5,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (isTeacher)
-            Padding(
-              padding: const EdgeInsets.only(right: 10),
-              child: OutlinedButton.icon(
-                onPressed: _showDriveTokenDialog,
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: _cyan,
-                  side: BorderSide(color: _cyan.withValues(alpha: 0.45)),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                ),
-                icon: const Icon(Icons.key_rounded, size: 16),
-                label: Text(
-                  _driveAccessToken != null ? '토큰 갱신' : 'Drive 토큰 연결',
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                ),
-              ),
-            ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              color: (activeConnected ? _green : _orange).withValues(alpha: 0.16),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: (activeConnected ? _green : _orange).withValues(alpha: 0.5),
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.circle,
-                  size: 8,
-                  color: activeConnected ? _green : _orange,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  isTeacher
-                      ? (_usingLiveDrive ? 'Drive v3 실시간' : '로컬/토큰 대기')
-                      : (_isConnected
-                          ? 'Cloud #${_connectedCloudId ?? 'QR'} 연결됨'
-                          : 'QR · OTP 대기 중'),
-                  style: TextStyle(
-                    color: activeConnected ? _green : _orange,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+      ],
     );
   }
 

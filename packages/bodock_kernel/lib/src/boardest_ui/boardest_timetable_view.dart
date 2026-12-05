@@ -3,18 +3,19 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../runtime/bodock_module_manager.dart';
+import '../theme/bodock_design_system.dart';
 
 /// Boardest Dark Slate / Emerald Glassmorphism Palette
-const Color _kBgDark = Color(0xFF0B0C10);
-const Color _kPanelEmerald = Color(0xFF081714);
-const Color _kTileEmerald = Color(0xFF0F2622);
-const Color _kNextEmerald = Color(0xFF0A3029);
-const Color _kActiveEmerald = Color(0xFF004D40);
-const Color _kAccentCyan = Color(0xFF00F5D4);
-const Color _kAccentTeal = Color(0xFF2EC4B6);
-const Color _kAccentMint = Color(0xFF74F8E5);
-const Color _kAccentAmber = Color(0xFFFFB703);
-const Color _kAccentCoral = Color(0xFFEF4565);
+const Color _kBgDark = BodockColors.background;
+const Color _kPanelEmerald = BodockColors.surface;
+const Color _kTileEmerald = BodockColors.card;
+const Color _kNextEmerald = BodockColors.elevated;
+const Color _kActiveEmerald = Color(0xFF1D3566);
+const Color _kAccentCyan = BodockColors.cyan;
+const Color _kAccentTeal = BodockColors.primary;
+const Color _kAccentMint = BodockColors.indigo;
+const Color _kAccentAmber = BodockColors.warning;
+const Color _kAccentCoral = BodockColors.danger;
 
 class _TimetableEntry {
   const _TimetableEntry({
@@ -780,32 +781,35 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
         backgroundColor: _kPanelEmerald,
         foregroundColor: Colors.white,
         elevation: 0,
+        leading: IconButton(
+          tooltip: '뒤로가기',
+          onPressed: () => Navigator.of(context).maybePop(),
+          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 19),
+        ),
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
           child: Container(
             height: 1,
-            color: _kAccentCyan.withValues(alpha: 0.14),
+            color: _kAccentCyan.withValues(alpha: 0.18),
           ),
         ),
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              _showTodayPanel
-                  ? Icons.view_agenda_rounded
-                  : Icons.grid_view_rounded,
-              color: _kAccentCyan,
-              size: 21,
+            const BodockPluginLogo(
+              moduleId: 'mod-timetable',
+              size: 32,
+              showBadge: false,
             ),
             const SizedBox(width: 10),
             Flexible(
               child: Text(
-                _modeTitle,
+                'TimetableDock · $_modeTitle',
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
-                  fontSize: 18,
+                  fontSize: 17.5,
                   fontWeight: FontWeight.w800,
-                  color: Colors.white,
+                  color: BodockColors.textPrimary,
                   letterSpacing: -0.3,
                 ),
               ),

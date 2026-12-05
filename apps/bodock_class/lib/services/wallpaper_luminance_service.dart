@@ -32,11 +32,11 @@ class WallpaperAdaptiveStyle {
   static const WallpaperAdaptiveStyle darkDefault = WallpaperAdaptiveStyle(
     isLightWallpaper: false,
     luminance: 0.18,
-    glassFill: Color.fromRGBO(8, 23, 20, 0.36),
-    glassBorder: Color.fromRGBO(0, 245, 212, 0.24),
+    glassFill: Color.fromRGBO(10, 13, 20, 0.42),
+    glassBorder: Color.fromRGBO(34, 211, 238, 0.28),
     primaryTextColor: Colors.white,
-    secondaryTextColor: Color.fromRGBO(255, 255, 255, 0.78),
-    accentColor: Color(0xFF00F5D4),
+    secondaryTextColor: Color.fromRGBO(255, 255, 255, 0.80),
+    accentColor: Color(0xFF22D3EE),
     textShadows: [
       Shadow(
         color: Color(0x73000000),
@@ -51,11 +51,11 @@ class WallpaperAdaptiveStyle {
   static const WallpaperAdaptiveStyle lightDefault = WallpaperAdaptiveStyle(
     isLightWallpaper: true,
     luminance: 0.76,
-    glassFill: Color.fromRGBO(10, 18, 22, 0.62),
-    glassBorder: Color.fromRGBO(255, 255, 255, 0.28),
+    glassFill: Color.fromRGBO(10, 13, 20, 0.64),
+    glassBorder: Color.fromRGBO(59, 130, 246, 0.34),
     primaryTextColor: Colors.white,
-    secondaryTextColor: Color.fromRGBO(255, 255, 255, 0.86),
-    accentColor: Color(0xFF5EEAD4),
+    secondaryTextColor: Color.fromRGBO(255, 255, 255, 0.88),
+    accentColor: Color(0xFF38BDF8),
     textShadows: [
       Shadow(
         color: Color(0xA6000000),
@@ -84,11 +84,11 @@ class WallpaperAdaptiveStyle {
       return WallpaperAdaptiveStyle(
         isLightWallpaper: true,
         luminance: lum,
-        glassFill: Color.fromRGBO(10, 18, 22, fillAlpha),
-        glassBorder: Color.fromRGBO(255, 255, 255, 0.24 + (0.08 * t)),
+        glassFill: Color.fromRGBO(10, 13, 20, fillAlpha),
+        glassBorder: Color.fromRGBO(59, 130, 246, 0.26 + (0.10 * t)),
         primaryTextColor: Colors.white,
-        secondaryTextColor: const Color.fromRGBO(255, 255, 255, 0.86),
-        accentColor: const Color(0xFF5EEAD4),
+        secondaryTextColor: const Color.fromRGBO(255, 255, 255, 0.88),
+        accentColor: const Color(0xFF38BDF8),
         textShadows: lightDefault.textShadows,
       );
     }
@@ -100,11 +100,11 @@ class WallpaperAdaptiveStyle {
     return WallpaperAdaptiveStyle(
       isLightWallpaper: false,
       luminance: lum,
-      glassFill: Color.fromRGBO(8, 23, 20, fillAlpha),
-      glassBorder: Color.fromRGBO(0, 245, 212, 0.22 + (0.08 * (1.0 - t))),
+      glassFill: Color.fromRGBO(10, 13, 20, fillAlpha),
+      glassBorder: Color.fromRGBO(34, 211, 238, 0.24 + (0.08 * (1.0 - t))),
       primaryTextColor: Colors.white,
-      secondaryTextColor: const Color.fromRGBO(255, 255, 255, 0.78),
-      accentColor: const Color(0xFF00F5D4),
+      secondaryTextColor: const Color.fromRGBO(255, 255, 255, 0.80),
+      accentColor: const Color(0xFF22D3EE),
       textShadows: darkDefault.textShadows,
     );
   }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/bodock_module.dart';
 import '../runtime/bodock_module_manager.dart';
+import '../theme/bodock_design_system.dart';
 
 /// Bo-dock Module Store & Central Update Manager — shared by Bo-dock Class and Bo-dock Tools.
 /// Manages System (Layer 1A), First-Party (Layer 1B), and Second-Party (Layer 2) modules:
@@ -132,14 +133,9 @@ class _BodockStoreViewState extends State<BodockStoreView> {
 
   Widget _wrapMaterialHost(BuildContext context, Widget child) {
     final themed = Theme(
-      data: ThemeData(
-        useMaterial3: true,
-        brightness: Brightness.dark,
-        colorSchemeSeed: const Color(0xFF00F5D4),
-        scaffoldBackgroundColor: const Color(0xFF090D16),
-      ),
+      data: bodockThemeData(),
       child: Material(
-        color: const Color(0xFF090D16),
+        color: BodockColors.background,
         child: child,
       ),
     );
@@ -174,6 +170,24 @@ class _BodockStoreViewState extends State<BodockStoreView> {
 
           return Column(
             children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+                child: BodockModuleHeader(
+                  moduleId: 'sys-store',
+                  title: 'Bo-dock Store',
+                  subtitle: '모듈 설치 · 플러그인 관리 · 실시간 업데이트 ($roleAudience)',
+                  trailing: [
+                    IconButton(
+                      tooltip: '스토어 및 업데이트 새로고침',
+                      icon: const Icon(
+                        Icons.refresh_rounded,
+                        color: BodockColors.cyan,
+                      ),
+                      onPressed: _loading || _updatingAll ? null : _refresh,
+                    ),
+                  ],
+                ),
+              ),
               if (updates.isNotEmpty) _buildUpdateBanner(updates),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
@@ -246,9 +260,9 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                             color: Color(0xFF00F5D4),
                           ),
                         ),
-                        backgroundColor: const Color(0xFF0F2937),
+                        backgroundColor: BodockColors.surface,
                         side: BorderSide(
-                          color: const Color(0xFF00F5D4).withAlpha(90),
+                          color: BodockColors.cyan.withAlpha(90),
                         ),
                         visualDensity: VisualDensity.compact,
                       ),
@@ -297,9 +311,9 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        color: const Color(0xFF0F2937),
+        color: BodockColors.surface,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFF00F5D4).withAlpha(120)),
+        border: Border.all(color: BodockColors.cyan.withAlpha(120)),
       ),
       child: Row(
         children: [
@@ -337,8 +351,8 @@ class _BodockStoreViewState extends State<BodockStoreView> {
           const SizedBox(width: 12),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFF00F5D4),
-              foregroundColor: const Color(0xFF090D16),
+              backgroundColor: BodockColors.cyan,
+              foregroundColor: BodockColors.background,
             ),
             onPressed: _updatingAll ? null : _updateAll,
             child: _updatingAll
@@ -363,6 +377,9 @@ class _BodockStoreViewState extends State<BodockStoreView> {
   Widget _buildCatalogList(List<BodockModuleManifest> allCatalog) {
     final currentRole = widget.manager.userRole;
     final filtered = allCatalog.where((m) {
+      if (BodockModuleManager.hiddenStudentModuleIds.contains(m.id)) {
+        return false;
+      }
       if (_filter != 'all' && m.layer.name != _filter) {
         return false;
       }
@@ -482,24 +499,22 @@ class _BodockStoreViewState extends State<BodockStoreView> {
             : 'v${installed.version}')
         : 'v${mod.version}';
 
+    final displayName = bodockDisplayName(mod.id, fallback: mod.name);
     return Card(
+      color: BodockColors.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: const BorderSide(color: BodockColors.border),
+      ),
       child: ListTile(
-        leading: CircleAvatar(
-          backgroundColor: mod.isService
-              ? Colors.indigo
-              : mod.layer == BodockLayer.secondmod
-                  ? Colors.deepPurple
-                  : const Color(0xFF00C2A8),
-          child: Icon(
-            mod.isService
-                ? Icons.settings_suggest
-                : mod.layer == BodockLayer.secondmod
-                    ? Icons.public
-                    : Icons.extension,
-            color: Colors.white,
+        leading: BodockPluginLogo(moduleId: mod.id, size: 42),
+        title: Text(
+          '$displayName  ($versionLabel)',
+          style: const TextStyle(
+            color: BodockColors.textPrimary,
+            fontWeight: FontWeight.w700,
           ),
         ),
-        title: Text('${mod.name}  ($versionLabel)'),
         subtitle: Text(
           forceSystemStatus && isInstalled && !hasUpdate
               ? '최신 버전 유지 중 · ${mod.description}'

@@ -1,18 +1,19 @@
 import 'package:flutter/material.dart';
 
 import '../runtime/bodock_module_manager.dart';
+import '../theme/bodock_design_system.dart';
 
 /// Boardest Dark Slate / Emerald Glassmorphism Palette
-const Color _kBgDark = Color(0xFF0B0C10);
-const Color _kPanelEmerald = Color(0xFF081714);
-const Color _kMealCardBg = Color(0xFF101726);
-const Color _kTileEmerald = Color(0xFF0F2622);
-const Color _kActiveEmerald = Color(0xFF004D40);
-const Color _kAccentCyan = Color(0xFF00F5D4);
-const Color _kAccentTeal = Color(0xFF2EC4B6);
-const Color _kAccentAmber = Color(0xFFFFB703);
-const Color _kAccentHighlight = Color(0xFFFFD166);
-const Color _kAccentOrange = Color(0xFFFF8906);
+const Color _kBgDark = BodockColors.background;
+const Color _kPanelEmerald = BodockColors.surface;
+const Color _kMealCardBg = BodockColors.card;
+const Color _kTileEmerald = BodockColors.elevated;
+const Color _kActiveEmerald = Color(0xFF1D3566);
+const Color _kAccentCyan = BodockColors.cyan;
+const Color _kAccentTeal = BodockColors.primary;
+const Color _kAccentAmber = BodockColors.warning;
+const Color _kAccentHighlight = Color(0xFFFBBF24);
+const Color _kAccentOrange = BodockColors.orange;
 
 const Map<int, String> _kAllergyFilterChips = {
   1: '1.난류',
@@ -611,25 +612,33 @@ class _BoardestMealViewState extends State<BoardestMealView> {
         backgroundColor: _kPanelEmerald,
         foregroundColor: Colors.white,
         elevation: 0,
+        leading: IconButton(
+          tooltip: '뒤로가기',
+          onPressed: () => Navigator.of(context).maybePop(),
+          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 19),
+        ),
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
           child: Container(
             height: 1,
-            color: _kAccentCyan.withValues(alpha: 0.14),
+            color: _kAccentCyan.withValues(alpha: 0.18),
           ),
         ),
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.restaurant_menu_rounded,
-                color: _kAccentCyan, size: 21),
-            const SizedBox(width: 8),
+            const BodockPluginLogo(
+              moduleId: 'mod-meal',
+              size: 32,
+              showBadge: false,
+            ),
+            const SizedBox(width: 10),
             const Text(
-              '급식 식단표',
+              'EatDock · 급식',
               style: TextStyle(
                 fontSize: 17.5,
                 fontWeight: FontWeight.w800,
-                color: Colors.white,
+                color: BodockColors.textPrimary,
                 letterSpacing: -0.3,
               ),
             ),

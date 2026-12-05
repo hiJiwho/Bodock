@@ -285,26 +285,90 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
               bottom: true,
               child: Column(
                 children: [
-                  // Top drag handle with swipe-down dismissal
+                  // Top drag handle + explicit Back button bar
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
-                    onTap: _dismissDrawer,
                     onVerticalDragEnd: (details) {
                       if ((details.primaryVelocity ?? 0) > 260) {
                         _dismissDrawer();
                       }
                     },
-                    child: Container(
-                      width: double.infinity,
-                      padding: EdgeInsets.symmetric(vertical: 14 * s),
-                      alignment: Alignment.center,
-                      child: Container(
-                        width: AospThemeTokens.sheetHandleWidth * s,
-                        height: AospThemeTokens.sheetHandleHeight * s,
-                        decoration: BoxDecoration(
-                          color: handleColor,
-                          borderRadius: BorderRadius.circular(2 * s),
-                        ),
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        horizontalPad * 0.75,
+                        8 * s,
+                        horizontalPad * 0.75,
+                        4 * s,
+                      ),
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Tooltip(
+                              message: '뒤로가기',
+                              child: Material(
+                                color: widget.settings.popupColorPrimary
+                                    .withValues(alpha: 0.72),
+                                shape: StadiumBorder(
+                                  side: BorderSide(
+                                    color: const Color(0xFF22D3EE)
+                                        .withValues(alpha: 0.35),
+                                    width: 1.0,
+                                  ),
+                                ),
+                                clipBehavior: Clip.antiAlias,
+                                child: InkWell(
+                                  key: const Key('all_apps_back_button'),
+                                  onTap: _dismissDrawer,
+                                  child: Padding(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: 10 * s,
+                                      vertical: 6 * s,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.arrow_back_rounded,
+                                          size: 18 * s,
+                                          color: const Color(0xFF22D3EE),
+                                        ),
+                                        SizedBox(width: 4 * s),
+                                        Text(
+                                          '뒤로가기',
+                                          style: TextStyle(
+                                            color: widget.settings.onSurface,
+                                            fontSize: 12.5 * s,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: _dismissDrawer,
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: 20 * s,
+                                vertical: 10 * s,
+                              ),
+                              child: Container(
+                                width: AospThemeTokens.sheetHandleWidth * s,
+                                height: AospThemeTokens.sheetHandleHeight * s,
+                                decoration: BoxDecoration(
+                                  color: handleColor,
+                                  borderRadius: BorderRadius.circular(2 * s),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),

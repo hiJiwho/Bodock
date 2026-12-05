@@ -1,4 +1,5 @@
 import 'package:bodock_kernel/bodock_kernel.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -25,7 +26,7 @@ void main() {
   });
 
   group('Required Layer 1A system modules & built-in IPC services', () {
-    test('defines all 10 required Layer 1A system modules', () {
+    test('defines all 11 required Layer 1A system modules including sys-hwp', () {
       expect(
         BodockModuleManager.requiredSystemModuleIds,
         containsAll([
@@ -38,13 +39,14 @@ void main() {
           'sys-pdf',
           'sys-tbp',
           'sys-ppt-overlay',
+          'sys-hwp',
           'second-layer',
         ]),
       );
-      expect(BodockModuleManager.requiredSystemModuleIds.length, 10);
+      expect(BodockModuleManager.requiredSystemModuleIds.length, 11);
     });
 
-    test('registers all 9 system IPC services immediately on construction', () async {
+    test('registers all 10 system IPC services including sys-hwp immediately', () async {
       final opened = <String>[];
       final manager = BodockModuleManager(
         syscalls: BodockSyscalls(
@@ -63,6 +65,7 @@ void main() {
         'sys-pdf',
         'sys-tbp',
         'sys-ppt-overlay',
+        'sys-hwp',
         'sys-store',
       ];
 
@@ -100,6 +103,9 @@ void main() {
       expect(pdf['ok'], isTrue);
       expect(opened, contains('second-layer'));
 
+      final hwp = await manager.syscalls.ipcCall('sys-hwp', 'openHwp');
+      expect(hwp['ok'], isTrue);
+
       final tbp = await manager.syscalls.ipcCall('sys-tbp', 'listTextbooks');
       expect(tbp['files'], isA<List>());
 
@@ -113,6 +119,75 @@ void main() {
       final installed =
           await manager.syscalls.ipcCall('sys-store', 'listInstalled');
       expect(installed, isA<List>());
+    });
+
+    test('disables student role and registers split & teacher RTDB sync modules', () {
+      final manager = BodockModuleManager();
+      expect(BodockModuleManager.activeRoles, ['teacher', 'class']);
+      expect(BodockModuleManager.validRoles, isNot(contains('student')));
+
+      final ids = manager.allCatalogModules.map((m) => m.id).toSet();
+      expect(ids, isNot(contains('mod-student')));
+      expect(ids, isNot(contains('mod-timetable-student')));
+      expect(
+        ids,
+        containsAll([
+          'mod-clock',
+          'mod-timetable',
+          'mod-meal',
+          'mod-cloud',
+          'mod-assessment',
+          'mod-pendock',
+          'mod-randomdock',
+          'mod-filesdock',
+          'mod-teacher',
+          'mod-mealcall-teacher',
+          'mod-msgdock-teacher',
+          'mod-assessment-teacher',
+          'sys-hwp',
+        ]),
+      );
+
+      expect(bodockDisplayName('mod-clock'), 'ClockDock');
+      expect(bodockDisplayName('mod-meal'), 'EatDock');
+      expect(bodockDisplayName('mod-cloud'), 'CloudDock');
+      expect(bodockDisplayName('mod-assessment'), 'TaskDock');
+      expect(bodockDisplayName('mod-pendock'), 'PenDock');
+      expect(bodockDisplayName('mod-randomdock'), 'RandomDock');
+      expect(bodockDisplayName('mod-filesdock'), 'FilesDock');
+      expect(bodockDisplayName('mod-mealcall-teacher'), 'MealCallDock');
+      expect(bodockDisplayName('mod-msgdock-teacher'), 'MsgDock');
+    });
+
+    testWidgets('second-layer renders gracefully in widget test without external browser crash',
+        (tester) async {
+      final manager = BodockModuleManager();
+      const mod = BodockModuleManifest(
+        id: 'second-layer',
+        name: 'WebDock',
+        version: '2.0.0',
+        layer: BodockLayer.sysmod,
+        entry: 'logic.js',
+        url: 'https://clouddock.web.app/connect',
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BodockRfwView(
+              manager: manager,
+              module: mod,
+              initialParams: const {
+                'url': 'https://clouddock.web.app/connect',
+                'title': 'CloudDock Web',
+                'moduleId': 'second-layer',
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('뒤로가기'), findsOneWidget);
+      expect(find.text('CloudDock Web'), findsOneWidget);
     });
   });
 }

@@ -81,6 +81,29 @@
       "downloadUrl": "https://bdo.web.app/sysmod/sys-drive-1.0.0.bodock"
     },
     {
+      "id": "sys-hwp",
+      "name": "HWP · HWPX 문서 뷰어 시스템 툴",
+      "version": "1.0.0",
+      "layer": "sysmod",
+      "description": "교실 전자칠판 HWP/HWPX 문서 열람, 텍스트·표 렌더링 및 투명 판서 연동 시스템 뷰어 엔진",
+      "entry": "logic.js",
+      "permissions": [
+        "sys.fs",
+        "sys.ipc",
+        "sys.os"
+      ],
+      "provides": [
+        "sys-hwp"
+      ],
+      "autoStart": true,
+      "required": true,
+      "bundle": "sys-hwp-1.0.0.bodock",
+      "sha256": "f71a9a1cb2dfaf0bd0a288a88c696253ed77e59635144cbb58d9298507cb1d84",
+      "size": 1615,
+      "updatedAt": "2026-12-05T14:04:48.668Z",
+      "downloadUrl": "https://bdo.web.app/sysmod/sys-hwp-1.0.0.bodock"
+    },
+    {
       "id": "sys-neis",
       "name": "Bo-dock 학교 정보(NEIS·컴시간) 서비스",
       "version": "1.0.0",
@@ -175,7 +198,7 @@
       "name": "학교 정보 관리 서비스",
       "version": "1.0.0",
       "layer": "sysmod",
-      "description": "학교·학급·전용교실 프로필, 교시 종소리 시간표, NEIS·컴시간 설정 및 절전 스케줄러 관리",
+      "description": "TeacherDock 학교 관리 플러그인 — 학교·학급·전용교실 프로필, 교시 종소리 시간표, NEIS·컴시간 설정 및 절전 스케줄러 관리",
       "entry": "service.js",
       "permissions": [
         "sys.net",
@@ -188,9 +211,9 @@
       "autoStart": true,
       "required": true,
       "bundle": "sys-school-1.0.0.bodock",
-      "sha256": "bbc977e30ee06759b05c4ff7e720e640008fa76a168cb80b71553eef8c6d7a2f",
-      "size": 1707,
-      "updatedAt": "2026-12-05T06:47:19.433Z",
+      "sha256": "4649b4ef08eed25e18abce91008e56f7ff8dfa83ed90bbd31286c57ccc38672e",
+      "size": 1736,
+      "updatedAt": "2026-12-05T14:04:48.668Z",
       "downloadUrl": "https://bdo.web.app/sysmod/sys-school-1.0.0.bodock"
     },
     {

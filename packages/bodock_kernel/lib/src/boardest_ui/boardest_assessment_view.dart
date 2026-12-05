@@ -1,6 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 
 import '../runtime/bodock_module_manager.dart';
+import '../theme/bodock_design_system.dart';
 
 /// Boardest Assessments & Class Notices View with KV persistence and D-Day badges.
 class BoardestAssessmentView extends StatefulWidget {
@@ -22,13 +26,13 @@ class _BoardestAssessmentViewState extends State<BoardestAssessmentView> {
   static const String _itemsKey = 'items';
   static const String _noticesKey = 'notices';
 
-  static const Color _bgDark = Color(0xFF0F0E17);
-  static const Color _surfaceDark = Color(0xFF16161A);
-  static const Color _cardDark = Color(0xFF1E2030);
-  static const Color _cyan = Color(0xFF00F5D4);
-  static const Color _purple = Color(0xFF7F5AF0);
-  static const Color _orange = Color(0xFFFF8906);
-  static const Color _green = Color(0xFF2CB67D);
+  static const Color _bgDark = BodockColors.background;
+  static const Color _surfaceDark = BodockColors.surface;
+  static const Color _cardDark = BodockColors.card;
+  static const Color _cyan = BodockColors.cyan;
+  static const Color _purple = BodockColors.primary;
+  static const Color _orange = BodockColors.warning;
+  static const Color _green = BodockColors.success;
 
   final TextEditingController _subjectCtrl = TextEditingController(text: '정보');
   final TextEditingController _titleCtrl = TextEditingController();
@@ -117,6 +121,32 @@ class _BoardestAssessmentViewState extends State<BoardestAssessmentView> {
             .kvSet(_kvNamespace, _noticesKey, parsedNotices);
       }
 
+      try {
+        final resp = await http
+            .get(_assessmentsRtdbUri())
+            .timeout(const Duration(seconds: 5));
+        if (resp.statusCode == 200 &&
+            resp.body.isNotEmpty &&
+            resp.body != 'null') {
+          final decoded = jsonDecode(resp.body);
+          final remoteList = decoded is Map ? decoded['items'] : decoded;
+          if (remoteList is List && remoteList.isNotEmpty) {
+            final existingIds =
+                parsedItems.map((e) => e['id']?.toString()).toSet();
+            for (final entry in remoteList) {
+              if (entry is Map) {
+                final mapped =
+                    entry.map((k, v) => MapEntry(k.toString(), v));
+                final id = mapped['id']?.toString();
+                if (id == null || !existingIds.contains(id)) {
+                  parsedItems.insert(0, mapped);
+                }
+              }
+            }
+          }
+        }
+      } catch (_) {}
+
       if (!mounted) return;
       setState(() {
         _items = parsedItems;
@@ -129,8 +159,40 @@ class _BoardestAssessmentViewState extends State<BoardestAssessmentView> {
     }
   }
 
+  static const String _rtdbBase =
+      'https://jiwhosboardest-default-rtdb.firebaseio.com';
+
+  String get _effectiveSchoolId =>
+      widget.manager.schoolId.trim().isNotEmpty
+          ? widget.manager.schoolId.trim().toLowerCase()
+          : 'demo';
+
+  Uri _assessmentsRtdbUri() {
+    final classKey = '${widget.manager.grade}_${widget.manager.classNo}';
+    return Uri.parse(
+      '$_rtdbBase/assessments/${Uri.encodeComponent(_effectiveSchoolId)}/$classKey.json',
+    );
+  }
+
   Future<void> _saveItems() async {
     await widget.manager.syscalls.kvSet(_kvNamespace, _itemsKey, _items);
+    if (widget.mode == 'teacher') {
+      try {
+        await http
+            .put(
+              _assessmentsRtdbUri(),
+              headers: const {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'items': _items,
+                'updatedAt': DateTime.now().millisecondsSinceEpoch,
+                'schoolId': _effectiveSchoolId,
+                'grade': widget.manager.grade,
+                'classNo': widget.manager.classNo,
+              }),
+            )
+            .timeout(const Duration(seconds: 6));
+      } catch (_) {}
+    }
   }
 
   Future<void> _saveNotices() async {
@@ -290,69 +352,31 @@ class _BoardestAssessmentViewState extends State<BoardestAssessmentView> {
 
   Widget _buildHeader(int completedCount) {
     final isTeacher = widget.mode == 'teacher';
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
-      decoration: BoxDecoration(
-        color: _surfaceDark,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: _cyan.withValues(alpha: 0.16),
+    return BodockModuleHeader(
+      moduleId: 'mod-assessment',
+      title: isTeacher ? 'TaskDock · 교사 관리' : 'TaskDock',
+      subtitle:
+          '${widget.manager.grade}학년 ${widget.manager.classNo}반 · 수행평가 D-Day & 알림장 (완료 $completedCount/${_items.length})',
+      trailing: [
+        ElevatedButton.icon(
+          onPressed: () => setState(() => _showForms = !_showForms),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: _showForms ? _purple : _cyan,
+            foregroundColor: _showForms ? Colors.white : Colors.black,
+            shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(12),
             ),
-            child: const Icon(Icons.assignment_turned_in_rounded,
-                color: _cyan, size: 22),
           ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  isTeacher ? '수행평가 · 알림장 관리 (교사)' : '수행평가 D-Day & 학급 알림장',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 17,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '${widget.manager.grade}학년 ${widget.manager.classNo}반 · 완료 $completedCount/${_items.length}',
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.62),
-                    fontSize: 12.5,
-                  ),
-                ),
-              ],
-            ),
+          icon: Icon(
+            _showForms ? Icons.expand_less_rounded : Icons.add_rounded,
+            size: 18,
           ),
-          ElevatedButton.icon(
-            onPressed: () => setState(() => _showForms = !_showForms),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: _showForms ? _purple : _cyan,
-              foregroundColor: _showForms ? Colors.white : Colors.black,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            icon: Icon(
-              _showForms ? Icons.expand_less_rounded : Icons.add_rounded,
-              size: 18,
-            ),
-            label: Text(
-              _showForms ? '작성 폼 접기' : '추가 · 알림장',
-              style: const TextStyle(fontWeight: FontWeight.w800),
-            ),
+          label: Text(
+            _showForms ? '작성 폼 접기' : '추가 · 알림장',
+            style: const TextStyle(fontWeight: FontWeight.w800),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 

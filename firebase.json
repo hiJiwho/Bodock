@@ -26,6 +26,27 @@
           ]
         }
       ]
+    },
+    {
+      "target": "clouddock",
+      "public": "hosting/clouddock",
+      "cleanUrls": true,
+      "trailingSlash": false,
+      "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+      "rewrites": [
+        {
+          "source": "/connect{,/**}",
+          "destination": "/connect/index.html"
+        }
+      ],
+      "headers": [
+        {
+          "source": "**",
+          "headers": [
+            { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }
+          ]
+        }
+      ]
     }
   ]
 }

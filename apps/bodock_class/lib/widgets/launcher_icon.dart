@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/launcher_item.dart';
 import '../theme/aosp_theme.dart';
+import 'package:bodock_kernel/bodock_kernel.dart';
 
 /// Authentic AOSP Launcher3 adaptive circular icon (IconShape.Circle) &
 /// ClippedFolderIconLayoutRule circular folder icon + BubbleTextView label.
@@ -161,7 +162,30 @@ class LauncherIcon extends StatelessWidget {
     return _buildAppCircle(item, size);
   }
 
+  static String? _extractBodockModuleId(LauncherItem item) {
+    final url = item.url?.trim() ?? '';
+    if (url.startsWith('bodock://')) {
+      final id = url.substring('bodock://'.length).trim();
+      if (id.isNotEmpty) return id;
+    }
+    final pkg = item.packageName?.trim() ?? '';
+    if (pkg.startsWith('bodock.module.')) {
+      final id = pkg.substring('bodock.module.'.length).trim();
+      if (id.isNotEmpty) return id;
+    }
+    return null;
+  }
+
   Widget _buildAppCircle(LauncherItem target, double size) {
+    final bodockModId = _extractBodockModuleId(target);
+    if (bodockModId != null) {
+      return BodockPluginLogo(
+        moduleId: bodockModId,
+        size: size,
+        showBadge: size >= 32,
+      );
+    }
+
     final decodedBytes = _decodeBase64(target.iconBase64);
     if (decodedBytes != null) {
       return SizedBox(

@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <title>CloudDock — Bo-dock 교실 클라우드 페어링 허브</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0A0D14;
+      --surface: #111726;
+      --surface-soft: rgba(17, 23, 38, 0.86);
+      --border: rgba(148, 163, 184, 0.14);
+      --border-strong: rgba(59, 130, 246, 0.35);
+      --cobalt: #3B82F6;
+      --cyan: #22D3EE;
+      --indigo: #818CF8;
+      --text: #F8FAFC;
+      --text-muted: #94A3B8;
+      --text-dim: #64748B;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: "Noto Sans KR", -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 18px;
+      position: relative;
+      overflow-x: hidden;
+      background-image:
+        radial-gradient(ellipse 680px 420px at 50% -10%, rgba(59, 130, 246, 0.22), transparent 70%),
+        radial-gradient(circle 420px at 92% 95%, rgba(34, 211, 238, 0.14), transparent 65%),
+        radial-gradient(circle 360px at 8% 88%, rgba(129, 140, 248, 0.12), transparent 65%);
+    }
+
+    .grid-backdrop {
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(148, 163, 184, 0.035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(148, 163, 184, 0.035) 1px, transparent 1px);
+      background-size: 40px 40px;
+      mask-image: radial-gradient(circle at center, black 35%, transparent 85%);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .landing-card {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: 480px;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: 26px;
+      padding: 36px 28px 30px;
+      backdrop-filter: blur(22px);
+      box-shadow:
+        0 28px 70px rgba(0, 0, 0, 0.62),
+        0 0 0 1px rgba(255, 255, 255, 0.03) inset;
+      text-align: center;
+    }
+
+    .top-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(59, 130, 246, 0.12);
+      border: 1px solid rgba(59, 130, 246, 0.3);
+      color: #93C5FD;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      margin-bottom: 24px;
+    }
+
+    .pulse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--cyan);
+      box-shadow: 0 0 10px var(--cyan);
+    }
+
+    .brand-emblem {
+      width: 76px;
+      height: 76px;
+      margin: 0 auto 20px;
+      border-radius: 22px;
+      background: linear-gradient(135deg, rgba(34, 211, 238, 0.18), rgba(59, 130, 246, 0.24) 55%, rgba(129, 140, 248, 0.22));
+      border: 1px solid rgba(34, 211, 238, 0.35);
+      display: grid;
+      place-items: center;
+      box-shadow: 0 12px 32px rgba(59, 130, 246, 0.22);
+    }
+
+    .brand-emblem svg {
+      width: 40px;
+      height: 40px;
+    }
+
+    h1 {
+      font-size: 30px;
+      font-weight: 900;
+      letter-spacing: -0.03em;
+      margin-bottom: 10px;
+      background: linear-gradient(135deg, #FFFFFF 35%, #BAE6FD 72%, #A5B4FC 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .subtitle {
+      font-size: 14.5px;
+      color: var(--text-muted);
+      line-height: 1.6;
+      margin-bottom: 26px;
+    }
+
+    .feature-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 26px;
+      text-align: left;
+    }
+
+    .feature-item {
+      background: rgba(10, 13, 20, 0.65);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 13px 14px;
+    }
+
+    .feature-label {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--cyan);
+      margin-bottom: 4px;
+      letter-spacing: 0.03em;
+    }
+
+    .feature-text {
+      font-size: 12.5px;
+      color: var(--text);
+      font-weight: 600;
+      line-height: 1.4;
+    }
+
+    .cta-btn {
+      width: 100%;
+      padding: 16px 20px;
+      border-radius: 15px;
+      border: none;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      font-size: 15.5px;
+      font-weight: 800;
+      color: #06101F;
+      background: linear-gradient(135deg, var(--cyan), var(--cobalt));
+      box-shadow: 0 12px 30px rgba(59, 130, 246, 0.34);
+      transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+    }
+
+    .cta-btn:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 16px 36px rgba(34, 211, 238, 0.32);
+      filter: brightness(1.06);
+    }
+
+    .cta-code {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 12px;
+      font-weight: 700;
+      background: rgba(6, 16, 31, 0.18);
+      padding: 3px 8px;
+      border-radius: 7px;
+    }
+
+    .secondary-row {
+      margin-top: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      font-size: 12.5px;
+    }
+
+    .secondary-link {
+      color: var(--text-muted);
+      text-decoration: none;
+      transition: color 0.15s ease;
+    }
+
+    .secondary-link:hover {
+      color: var(--cyan);
+    }
+
+    .divider-dot {
+      color: var(--text-dim);
+    }
+
+    .security-footer {
+      margin-top: 24px;
+      padding-top: 18px;
+      border-top: 1px solid rgba(148, 163, 184, 0.1);
+      font-size: 11.5px;
+      color: var(--text-dim);
+      line-height: 1.5;
+    }
+
+    .security-footer strong {
+      color: var(--text-muted);
+    }
+
+    @media (max-width: 420px) {
+      .landing-card {
+        padding: 28px 20px 24px;
+      }
+      .feature-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="grid-backdrop" aria-hidden="true"></div>
+
+  <main class="landing-card">
+    <div class="top-pill">
+      <span class="pulse-dot"></span>
+      <span>Bo-dock Ecosystem · CloudDock</span>
+    </div>
+
+    <div class="brand-emblem" aria-hidden="true">
+      <svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M14.5 34H34C38.4183 34 42 30.4183 42 26C42 21.8559 38.8477 18.4488 34.8104 18.0408C33.5435 12.8473 28.8617 9 23.2857 9C16.7376 9 11.4286 14.309 11.4286 20.8571C11.4286 21.2528 11.448 21.644 11.4858 22.0295C8.32924 22.978 6 25.9073 6 29.375C6 31.9293 8.07068 34 10.625 34H14.5Z" stroke="url(#cd_grad)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M24 20V31M24 20L19.5 24.5M24 20L28.5 24.5" stroke="#22D3EE" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+        <defs>
+          <linearGradient id="cd_grad" x1="6" y1="9" x2="42" y2="34" gradientUnits="userSpaceOnUse">
+            <stop stop-color="#22D3EE"/>
+            <stop offset="0.55" stop-color="#3B82F6"/>
+            <stop offset="1" stop-color="#818CF8"/>
+          </linearGradient>
+        </defs>
+      </svg>
+    </div>
+
+    <h1>CloudDock</h1>
+    <p class="subtitle">
+      교실 전자칠판과 선생님의 Google Drive 수업 자료를<br>
+      QR 스캔 또는 6자리 Stegano OTP로 <strong>1초 만에</strong> 안전하게 연결합니다.
+    </p>
+
+    <div class="feature-grid">
+      <div class="feature-item">
+        <div class="feature-label">QR 1s PAIRING</div>
+        <div class="feature-text">교실 화면 QR 스캔으로 즉시 세션 승인</div>
+      </div>
+      <div class="feature-item">
+        <div class="feature-label">STEGANO OTP</div>
+        <div class="feature-text">6자리 일회용 코드 수동 입력 연결</div>
+      </div>
+      <div class="feature-item">
+        <div class="feature-label">DRIVE v3</div>
+        <div class="feature-text">수업 교안·판서·교과서 실시간 연동</div>
+      </div>
+      <div class="feature-item">
+        <div class="feature-label">ZERO-PERSIST</div>
+        <div class="feature-text">브라우저 미저장 · 칠판 RAM 1회성 전달</div>
+      </div>
+    </div>
+
+    <a class="cta-btn" href="/connect">
+      <span>교실 연결하기</span>
+      <span class="cta-code">/connect</span>
+    </a>
+
+    <div class="secondary-row">
+      <a class="secondary-link" href="https://bodock.web.app" target="_blank" rel="noopener">Bo-dock 런처 홈</a>
+      <span class="divider-dot">·</span>
+      <a class="secondary-link" href="/connect?mode=otp">6자리 OTP 직접 입력</a>
+    </div>
+
+    <div class="security-footer">
+      <strong>Zero-Persistence 보안 원칙</strong><br>
+      CloudDock은 교사의 OAuth 토큰을 브라우저에 저장하지 않으며,<br>
+      SHA-256 챌린지 서명 검증 후 교실 세션으로만 1회성 전달합니다.
+    </div>
+  </main>
+</body>
+</html>

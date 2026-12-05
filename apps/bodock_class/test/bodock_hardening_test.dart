@@ -107,9 +107,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Bo-dock 시간표 · 수업'), findsOneWidget);
-    expect(find.text('Bo-dock 시계 · 타이머'), findsOneWidget);
-    expect(find.text('Bo-dock 급식'), findsOneWidget);
+    expect(find.text('TimetableDock'), findsAtLeastNWidgets(1));
+    expect(find.text('ClockDock'), findsAtLeastNWidgets(1));
+    expect(find.text('EatDock'), findsAtLeastNWidgets(1));
+    expect(find.text('CloudDock'), findsAtLeastNWidgets(1));
   });
 
   test('WorkspacePersistenceService saves and restores Bo-dock widgets & icons',

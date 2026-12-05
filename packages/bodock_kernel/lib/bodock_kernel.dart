@@ -1,10 +1,13 @@
 /// Bo-dock Layer 0 Microkernel public barrel exports:
+/// - Bo-dock Design System, Colors, Branded Plugin Logos ([BodockColors], [BodockPluginLogo])
 /// - Module models, syscalls, hot-swap manager, Boardest/NEIS/Comcigan & Teacher OAuth
 /// - Windows proxy/UA [BodockHttpOverrides] & [installBodockHttpOverrides]
 /// - L0 Kernel Auto-Updater ([BodockKernelUpdateService])
 /// - RFW view, Store UI, and Bootstrap OOBE screen
+/// - Native Dock Views (PenDock, RandomDock, FilesDock, CloudDock, ClockDock, TimetableDock, EatDock, TaskDock, TeacherDock, StudentDock)
 library;
 
+export 'src/theme/bodock_design_system.dart';
 export 'src/models/bodock_module.dart';
 export 'src/syscalls/bodock_syscalls.dart';
 export 'src/runtime/bodock_module_manager.dart';
@@ -12,3 +15,12 @@ export 'src/runtime/bodock_kernel_update_service.dart';
 export 'src/runtime/bodock_rfw_view.dart';
 export 'src/ui/bodock_store_view.dart';
 export 'src/ui/bodock_bootstrap_screen.dart';
+export 'src/boardest_ui/boardest_board_tools_view.dart';
+export 'src/boardest_ui/bodock_files_view.dart';
+export 'src/boardest_ui/boardest_cloud_view.dart';
+export 'src/boardest_ui/boardest_clock_view.dart';
+export 'src/boardest_ui/boardest_timetable_view.dart';
+export 'src/boardest_ui/boardest_meal_view.dart';
+export 'src/boardest_ui/boardest_assessment_view.dart';
+export 'src/boardest_ui/boardest_portal_views.dart';
+export 'src/boardest_ui/bodock_teacher_sync_views.dart';

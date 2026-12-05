@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/launcher_item.dart';
 import '../theme/aosp_theme.dart';
+import 'package:bodock_kernel/bodock_kernel.dart';
 import 'web_widget_card.dart';
 
 typedef AddWebWidgetCallback = void Function({
@@ -66,6 +67,7 @@ class _AospWidgetAppGroup {
     required this.icon,
     required this.accentColor,
     required this.widgets,
+    this.moduleId,
   });
 
   final String id;
@@ -73,6 +75,7 @@ class _AospWidgetAppGroup {
   final IconData icon;
   final Color accentColor;
   final List<_AospWidgetTemplate> widgets;
+  final String? moduleId;
 }
 
 /// Authentic AOSP `WidgetsFullSheet` (`res/layout/widgets_full_sheet.xml`,
@@ -108,65 +111,68 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
   static const List<_AospWidgetAppGroup> _groups = [
     _AospWidgetAppGroup(
       id: 'bodock_timetable',
-      appTitle: 'Bo-dock 시간표 · 수업',
+      moduleId: 'mod-timetable',
+      appTitle: 'TimetableDock',
       icon: Icons.calendar_view_week_rounded,
-      accentColor: Color(0xFF6366F1),
+      accentColor: Color(0xFF818CF8),
       widgets: [
         _AospWidgetTemplate(
           id: 'bodock_daily_timetable',
-          title: '일간 시간표',
+          title: 'TimetableDock · 일간 시간표',
           url: 'widget://bodock_daily_timetable',
           spanX: 2,
           spanY: 3,
-          colorValue: 0xFF00F5D4,
-          description: 'Boardest 세로형 1~7교시 시간표 · 현재 교시 하이라이트',
+          colorValue: 0xFF818CF8,
+          description: 'Bo-dock 세로형 1~7교시 시간표 · 현재 교시 코발트 하이라이트',
         ),
         _AospWidgetTemplate(
           id: 'bodock_current_class',
-          title: '지금 수업',
+          title: 'TimetableDock · 지금 수업',
           url: 'widget://bodock_current_class',
           spanX: 4,
           spanY: 2,
-          colorValue: 0xFF7F5AF0,
-          description: '교과서 표지 · 초대형 과목명 · 현재 교시 상태',
+          colorValue: 0xFF3B82F6,
+          description: '교과서 표지(FilesDock/CloudDock 바로 열기) · 초대형 과목명',
         ),
       ],
     ),
     _AospWidgetAppGroup(
       id: 'bodock_clock',
-      appTitle: 'Bo-dock 시계 · 타이머',
-      icon: Icons.timer_rounded,
-      accentColor: Color(0xFF00C2A8),
+      moduleId: 'mod-clock',
+      appTitle: 'ClockDock',
+      icon: Icons.schedule_rounded,
+      accentColor: Color(0xFF22D3EE),
       widgets: [
         _AospWidgetTemplate(
           id: 'bodock_big_clock',
-          title: '큰 시계 · 남은 수업',
+          title: 'ClockDock · 큰 시계',
           url: 'widget://bodock_big_clock',
           spanX: 4,
           spanY: 2,
-          colorValue: 0xFF00C2A8,
-          description: 'Boardest 초대형 디지털 시계 · 날짜 · 남은 수업 카운트다운 & 진행률 바',
+          colorValue: 0xFF22D3EE,
+          description: 'Bo-dock 초대형 디지털 시계 · 날짜 · 남은 수업 카운트다운 & 진행률 바',
         ),
       ],
     ),
     _AospWidgetAppGroup(
       id: 'bodock_meal',
-      appTitle: 'Bo-dock 급식',
+      moduleId: 'mod-meal',
+      appTitle: 'EatDock',
       icon: Icons.restaurant_rounded,
       accentColor: Color(0xFFF59E0B),
       widgets: [
         _AospWidgetTemplate(
           id: 'bodock_meal_today',
-          title: '오늘 급식',
+          title: 'EatDock · 오늘 급식',
           url: 'widget://bodock_meal_today',
           spanX: 2,
           spanY: 2,
           colorValue: 0xFFF59E0B,
-          description: 'NEIS 오늘 급식 메뉴 · 알레르기 · 급식 호출 상태',
+          description: 'NEIS 오늘 급식 메뉴 · 알레르기 · 칼로리 표시',
         ),
         _AospWidgetTemplate(
           id: 'bodock_meal_tomorrow',
-          title: '내일 급식',
+          title: 'EatDock · 내일 급식',
           url: 'widget://bodock_meal_tomorrow',
           spanX: 2,
           spanY: 2,
@@ -177,18 +183,19 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
     ),
     _AospWidgetAppGroup(
       id: 'bodock_cloud',
-      appTitle: 'Bo-dock Cloud 저장소',
-      icon: Icons.cloud_queue_rounded,
-      accentColor: Color(0xFF3B82F6),
+      moduleId: 'mod-cloud',
+      appTitle: 'CloudDock',
+      icon: Icons.cloud_done_rounded,
+      accentColor: Color(0xFF38BDF8),
       widgets: [
         _AospWidgetTemplate(
           id: 'bodock_cloud_storage',
-          title: 'Cloud 저장소',
+          title: 'CloudDock · 저장소',
           url: 'widget://bodock_cloud_storage',
           spanX: 2,
           spanY: 2,
-          colorValue: 0xFF3B82F6,
-          description: 'Google Drive bst-save · bst-pen · TBP 바로 열기',
+          colorValue: 0xFF38BDF8,
+          description: 'Google Drive 수업 자료 · TBP 스마트 교과서 바로 열기',
         ),
       ],
     ),
@@ -405,6 +412,7 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
         matched.add(
           _AospWidgetAppGroup(
             id: group.id,
+            moduleId: group.moduleId,
             appTitle: group.appTitle,
             icon: group.icon,
             accentColor: group.accentColor,
@@ -547,13 +555,25 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
             borderRadius: BorderRadius.circular(2),
           ),
         ),
-        const SizedBox(height: 14),
-        Text(
-          'Widgets',
-          style: TextStyle(
-            color: widget.settings.widgetPickerTitle,
-            fontSize: 24,
-            fontWeight: FontWeight.w400,
+        const SizedBox(height: 10),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: _buildBackPill(scale: 1.0),
+              ),
+              Text(
+                'Widgets',
+                style: TextStyle(
+                  color: widget.settings.widgetPickerTitle,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
           ),
         ),
         const SizedBox(height: 16),
@@ -654,17 +674,26 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
             ),
           ),
         ),
-        SizedBox(height: 16 * s),
+        SizedBox(height: 12 * s),
         Padding(
           padding: EdgeInsets.symmetric(horizontal: 24 * s),
-          child: Text(
-            'Widgets',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: widget.settings.widgetPickerTitle,
-              fontSize: 24 * s,
-              fontWeight: FontWeight.w400,
-            ),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: _buildBackPill(scale: s),
+              ),
+              Text(
+                'Widgets',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: widget.settings.widgetPickerTitle,
+                  fontSize: 22 * s,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
           ),
         ),
         SizedBox(height: 18 * s),
@@ -736,6 +765,7 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
                                   subtitle: countLabel,
                                   icon: group.icon,
                                   accentColor: group.accentColor,
+                                  moduleId: group.moduleId,
                                   isSelected: isSelected,
                                   selectedHeaderBg: selectedHeaderBg,
                                   selectedHeaderTitle: selectedHeaderTitle,
@@ -810,12 +840,58 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
     );
   }
 
+  Widget _buildBackPill({required double scale}) {
+    return Tooltip(
+      message: '뒤로가기',
+      child: Material(
+        color: widget.settings.widgetPickerSecondarySurface,
+        shape: StadiumBorder(
+          side: BorderSide(
+            color: const Color(0xFF22D3EE).withValues(alpha: 0.42),
+            width: 1.0,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: const Key('widgets_picker_back_button'),
+          onTap: _dismissSheet,
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: 10 * scale,
+              vertical: 6 * scale,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.arrow_back_rounded,
+                  size: 18 * scale,
+                  color: const Color(0xFF22D3EE),
+                ),
+                SizedBox(width: 4 * scale),
+                Text(
+                  '뒤로가기',
+                  style: TextStyle(
+                    color: widget.settings.widgetPickerTitle,
+                    fontSize: 12.5 * scale,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildTwoPaneLeftItem({
     required Key key,
     required String title,
     required String subtitle,
     required IconData icon,
     required Color accentColor,
+    String? moduleId,
     required bool isSelected,
     required Color selectedHeaderBg,
     required Color selectedHeaderTitle,
@@ -836,19 +912,25 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
           ),
           child: Row(
             children: [
-              Container(
-                width: 48 * scale,
-                height: 48 * scale,
-                decoration: BoxDecoration(
-                  color: accentColor,
-                  shape: BoxShape.circle,
+              if (moduleId != null)
+                BodockPluginLogo(
+                  moduleId: moduleId,
+                  size: 48 * scale,
+                )
+              else
+                Container(
+                  width: 48 * scale,
+                  height: 48 * scale,
+                  decoration: BoxDecoration(
+                    color: accentColor,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    icon,
+                    color: Colors.white,
+                    size: 24 * scale,
+                  ),
                 ),
-                child: Icon(
-                  icon,
-                  color: Colors.white,
-                  size: 24 * scale,
-                ),
-              ),
               SizedBox(width: 14 * scale),
               Expanded(
                 child: Column(
@@ -1272,19 +1354,25 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
               child: Row(
                 children: [
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: group.accentColor,
-                      shape: BoxShape.circle,
+                  if (group.moduleId != null)
+                    BodockPluginLogo(
+                      moduleId: group.moduleId!,
+                      size: 48,
+                    )
+                  else
+                    Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: group.accentColor,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        group.icon,
+                        color: Colors.white,
+                        size: 24,
+                      ),
                     ),
-                    child: Icon(
-                      group.icon,
-                      color: Colors.white,
-                      size: 24,
-                    ),
-                  ),
                   const SizedBox(width: 16),
                   Expanded(
                     child: Column(

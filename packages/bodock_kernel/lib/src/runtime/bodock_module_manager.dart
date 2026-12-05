@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/bodock_module.dart';
+import '../theme/bodock_design_system.dart';
 import '../syscalls/bodock_syscalls.dart';
 import 'bodock_kernel_update_service.dart';
 
@@ -123,7 +124,12 @@ class BodockModuleManager extends ChangeNotifier {
       'https://boardest-teacher-oauth.web.app';
   static const String _driveApiBase = 'https://www.googleapis.com/drive/v3';
 
-  static const List<String> validRoles = ['teacher', 'student', 'class'];
+  static const List<String> validRoles = ['teacher', 'class'];
+  static const List<String> activeRoles = ['teacher', 'class'];
+  static const Set<String> hiddenStudentModuleIds = {
+    'mod-student',
+    'mod-timetable-student',
+  };
 
   /// Mandatory Layer 1A System Modules downloaded automatically on first boot.
   static const List<String> requiredSystemModuleIds = [
@@ -136,7 +142,182 @@ class BodockModuleManager extends ChangeNotifier {
     'sys-pdf',
     'sys-tbp',
     'sys-ppt-overlay',
+    'sys-hwp',
     'second-layer',
+  ];
+
+  /// Built-in Bo-dock first-party & system module catalog ensuring split modules
+  /// (ClockDock, TimetableDock, EatDock, CloudDock, TaskDock, PenDock, RandomDock,
+  /// FilesDock, TeacherDock, StudentDock, sys-hwp) are always registered.
+  static const List<BodockModuleManifest> builtInCatalogModules = [
+    BodockModuleManifest(
+      id: 'mod-clock',
+      name: 'ClockDock',
+      version: '2.0.0',
+      layer: BodockLayer.firstmod,
+      entry: 'logic.js',
+      category: 'classroom',
+      description: '실시간 시계 · 교시 진행률 · 카운트다운 타이머 & 스톱워치',
+      ui: BodockUiSpec(widgetFile: 'widget.rfwtxt', appFile: 'app.rfwtxt'),
+      icon: 'schedule',
+      accentColor: '#3B82F6',
+      roles: ['class', 'teacher'],
+    ),
+    BodockModuleManifest(
+      id: 'mod-timetable',
+      name: 'TimetableDock',
+      version: '2.0.0',
+      layer: BodockLayer.firstmod,
+      entry: 'logic.js',
+      category: 'classroom',
+      description: '컴시간 · 나이스 실시간 주간/오늘 시간표',
+      ui: BodockUiSpec(widgetFile: 'widget.rfwtxt', appFile: 'app.rfwtxt'),
+      icon: 'view_week',
+      accentColor: '#6366F1',
+      roles: ['class', 'teacher'],
+    ),
+    BodockModuleManifest(
+      id: 'mod-meal',
+      name: 'EatDock',
+      version: '2.0.0',
+      layer: BodockLayer.firstmod,
+      entry: 'logic.js',
+      category: 'classroom',
+      description: '오늘·내일 NEIS 급식 식단, 칼로리, 알레르기 필터 & 급식 호출',
+      ui: BodockUiSpec(widgetFile: 'widget.rfwtxt', appFile: 'app.rfwtxt'),
+      icon: 'restaurant',
+      accentColor: '#F59E0B',
+      roles: ['class', 'teacher'],
+    ),
+    BodockModuleManifest(
+      id: 'mod-cloud',
+      name: 'CloudDock',
+      version: '2.0.0',
+      layer: BodockLayer.firstmod,
+      entry: 'logic.js',
+      category: 'cloud',
+      description: 'clouddock.web.app QR 1초 페어링, Stegano OTP, 교과서 & 수업 자료',
+      ui: BodockUiSpec(widgetFile: 'widget.rfwtxt', appFile: 'app.rfwtxt'),
+      icon: 'cloud_done',
+      accentColor: '#2563EB',
+      roles: ['class', 'teacher'],
+    ),
+    BodockModuleManifest(
+      id: 'mod-assessment',
+      name: 'TaskDock',
+      version: '2.0.0',
+      layer: BodockLayer.firstmod,
+      entry: 'logic.js',
+      category: 'study',
+      description: '수행평가 D-Day 보드 & 학급 알림장 실시간 동기화',
+      ui: BodockUiSpec(widgetFile: 'widget.rfwtxt', appFile: 'app.rfwtxt'),
+      icon: 'task_alt',
+      accentColor: '#EC4899',
+      roles: ['class', 'teacher'],
+    ),
+    BodockModuleManifest(
+      id: 'mod-pendock',
+      name: 'PenDock',
+      version: '2.0.0',
+      layer: BodockLayer.firstmod,
+      entry: 'logic.js',
+      category: 'tools',
+      description: '전용 전자칠판 판서 캔버스 · 형광펜 · 도형 · 레이저 포인터',
+      ui: BodockUiSpec(widgetFile: 'widget.rfwtxt', appFile: 'app.rfwtxt'),
+      icon: 'draw',
+      accentColor: '#10B981',
+      roles: ['class', 'teacher'],
+    ),
+    BodockModuleManifest(
+      id: 'mod-randomdock',
+      name: 'RandomDock',
+      version: '2.0.0',
+      layer: BodockLayer.firstmod,
+      entry: 'logic.js',
+      category: 'tools',
+      description: '랜덤 발표자 뽑기 · 중복 방지 추첨 & 수업 주사위',
+      ui: BodockUiSpec(widgetFile: 'widget.rfwtxt', appFile: 'app.rfwtxt'),
+      icon: 'casino',
+      accentColor: '#A855F7',
+      roles: ['class', 'teacher'],
+    ),
+    BodockModuleManifest(
+      id: 'mod-filesdock',
+      name: 'FilesDock',
+      version: '2.0.0',
+      layer: BodockLayer.firstmod,
+      entry: 'logic.js',
+      category: 'files',
+      description: 'PDF · TBP 교과서 · PPT 오버레이 · HWP 통합 문서 허브',
+      ui: BodockUiSpec(widgetFile: 'widget.rfwtxt', appFile: 'app.rfwtxt'),
+      icon: 'folder_open',
+      accentColor: '#0EA5E9',
+      roles: ['class', 'teacher'],
+    ),
+    BodockModuleManifest(
+      id: 'mod-teacher',
+      name: 'TeacherDock',
+      version: '2.0.0',
+      layer: BodockLayer.firstmod,
+      entry: 'logic.js',
+      category: 'portal',
+      description: '교사 컨트롤 센터 & 학교 관리 도구(시정표·학교 ID·급식 호출)',
+      ui: BodockUiSpec(widgetFile: 'widget.rfwtxt', appFile: 'app.rfwtxt'),
+      icon: 'school',
+      accentColor: '#3B82F6',
+      roles: ['teacher'],
+    ),
+    BodockModuleManifest(
+      id: 'mod-mealcall-teacher',
+      name: 'MealCallDock',
+      version: '2.0.0',
+      layer: BodockLayer.firstmod,
+      entry: 'logic.js',
+      category: 'portal',
+      description: '교사용 실시간 급식 호출 · RTDB EatDock 즉시 연동',
+      ui: BodockUiSpec(widgetFile: 'widget.rfwtxt', appFile: 'app.rfwtxt'),
+      icon: 'campaign',
+      accentColor: '#F97316',
+      roles: ['teacher'],
+    ),
+    BodockModuleManifest(
+      id: 'mod-msgdock-teacher',
+      name: 'MsgDock',
+      version: '2.0.0',
+      layer: BodockLayer.firstmod,
+      entry: 'logic.js',
+      category: 'portal',
+      description: '교사용 교실 쪽지 · 긴급/일반 알림 실시간 전송 및 내역',
+      ui: BodockUiSpec(widgetFile: 'widget.rfwtxt', appFile: 'app.rfwtxt'),
+      icon: 'mark_chat_unread',
+      accentColor: '#3B82F6',
+      roles: ['teacher'],
+    ),
+    BodockModuleManifest(
+      id: 'mod-assessment-teacher',
+      name: 'TaskDock · 교사',
+      version: '2.0.0',
+      layer: BodockLayer.firstmod,
+      entry: 'logic.js',
+      category: 'study',
+      description: '교사용 수행평가 출제 · 학급 TaskDock RTDB 실시간 동기화',
+      ui: BodockUiSpec(widgetFile: 'widget.rfwtxt', appFile: 'app.rfwtxt'),
+      icon: 'assignment_add',
+      accentColor: '#EC4899',
+      roles: ['teacher'],
+    ),
+    BodockModuleManifest(
+      id: 'sys-hwp',
+      name: 'HWP Viewer Plugin',
+      version: '1.0.0',
+      layer: BodockLayer.sysmod,
+      entry: 'logic.js',
+      category: 'system',
+      description: '한글(HWP / HWPX) 문서 뷰어 시스템 플러그인',
+      icon: 'description',
+      accentColor: '#0EA5E9',
+      roles: ['class', 'teacher'],
+    ),
   ];
 
   final String registryUrl;
@@ -237,7 +418,12 @@ class BodockModuleManager extends ChangeNotifier {
 
   /// Installed non-service modules (First-Party & Second-Party) matching [userRole].
   List<BodockModuleManifest> get installedAppsForCurrentRole => _installed.values
-      .where((m) => !m.isService && m.supportsRole(_userRole))
+      .where(
+        (m) =>
+            !m.isService &&
+            !hiddenStudentModuleIds.contains(m.id) &&
+            m.supportsRole(_userRole),
+      )
       .toList()
     ..sort((a, b) => a.name.compareTo(b.name));
 
@@ -253,18 +439,47 @@ class BodockModuleManager extends ChangeNotifier {
   BodockModuleManifest? getAvailableUpdate(String id) => _availableUpdates[id];
 
   /// Combined deduplicated catalog of both public store and system registries.
+  BodockModuleManifest _withBodockBrandName(BodockModuleManifest m) {
+    final brandedName = bodockDisplayName(m.id, fallback: m.name);
+    if (brandedName == m.name) return m;
+    return BodockModuleManifest(
+      id: m.id,
+      name: brandedName,
+      version: m.version,
+      layer: m.layer,
+      entry: m.entry,
+      category: m.category,
+      description: m.description,
+      ui: m.ui,
+      icon: m.icon,
+      accentColor: m.accentColor,
+      permissions: m.permissions,
+      roles: m.roles,
+      url: m.url,
+      downloadUrl: m.downloadUrl,
+      sha256: m.sha256,
+      size: m.size,
+      localPath: m.localPath,
+    );
+  }
+
   List<BodockModuleManifest> get allCatalogModules {
     final map = <String, BodockModuleManifest>{};
-    for (final m
-        in _sysmodRegistry?.modules ?? const <BodockModuleManifest>[]) {
+    for (final m in builtInCatalogModules) {
       map[m.id] = m;
     }
+    for (final m
+        in _sysmodRegistry?.modules ?? const <BodockModuleManifest>[]) {
+      map[m.id] = _withBodockBrandName(m);
+    }
     for (final m in _registry?.modules ?? const <BodockModuleManifest>[]) {
-      final existing = map[m.id];
-      if (existing == null || isNewerVersion(m.version, existing.version)) {
-        map[m.id] = m;
+      final branded = _withBodockBrandName(m);
+      final existing = map[branded.id];
+      if (existing == null || isNewerVersion(branded.version, existing.version)) {
+        map[branded.id] = branded;
       }
     }
+    map.removeWhere((id, _) => hiddenStudentModuleIds.contains(id));
     final list = map.values.toList()..sort((a, b) => a.id.compareTo(b.id));
     return list;
   }
@@ -1541,6 +1756,31 @@ class BodockModuleManager extends ChangeNotifier {
           };
       }
     });
+
+    // 10. sys-hwp (HWP / HWPX document viewer plugin)
+    syscalls.registerService('sys-hwp', (method, params) async {
+      switch (method) {
+        case 'openHwp':
+          final url =
+              params['url']?.toString() ?? 'https://bdo.web.app/hwp-viewer/';
+          final title = params['title']?.toString() ?? 'HWPDock 한글 뷰어';
+          await syscalls.openModule('second-layer', {
+            'url': url,
+            'title': title,
+            'moduleId': 'sys-hwp',
+            if (params['fileId'] != null) 'fileId': params['fileId'],
+          });
+          return {'ok': true, 'engine': 'sys-hwp', 'url': url};
+        case 'listHwpFiles':
+          return await syscalls.ipcCall(
+            'sys-drive',
+            'listFiles',
+            {'folder': 'bst-save'},
+          );
+        default:
+          return {'ok': true, 'ready': true, 'engine': 'sys-hwp'};
+      }
+    });
   }
 
   static String _koreanWeekday(int weekday) {
@@ -2520,15 +2760,20 @@ class BodockModuleManager extends ChangeNotifier {
     final hasDownloadUrl = downloadUrl != null && downloadUrl.isNotEmpty;
     final hasWebUrl = manifest.url != null && manifest.url!.isNotEmpty;
 
+    final isBuiltIn =
+        builtInCatalogModules.any((b) => b.id == manifest.id) ||
+        manifest.id == 'mod-board-tools';
+
     if (!hasDownloadUrl || hasWebUrl) {
-      if (!hasWebUrl && !hasDownloadUrl) {
+      if (!hasWebUrl && !hasDownloadUrl && !isBuiltIn) {
         throw StateError('Module ${manifest.id} has no downloadUrl or url');
       }
-      _installed[manifest.id] = manifest;
-      _availableUpdates.remove(manifest.id);
+      final branded = _withBodockBrandName(manifest);
+      _installed[branded.id] = branded;
+      _availableUpdates.remove(branded.id);
       await _persistInstalled();
       notifyListeners();
-      return manifest;
+      return branded;
     }
 
     final resp = await bodockHttpGet(
@@ -2653,12 +2898,107 @@ class BodockModuleManager extends ChangeNotifier {
     }
   }
 
+  static String? builtInRfwSource(String moduleId) {
+    switch (moduleId) {
+      case 'mod-clock':
+        return '''
+import core.widgets;
+import bodock.core;
+widget root = BoardestClockView();
+''';
+      case 'mod-timetable':
+        return '''
+import core.widgets;
+import bodock.core;
+widget root = BoardestTimetableView();
+''';
+      case 'mod-meal':
+        return '''
+import core.widgets;
+import bodock.core;
+widget root = BoardestMealView();
+''';
+      case 'mod-cloud':
+        return '''
+import core.widgets;
+import bodock.core;
+widget root = BoardestCloudView();
+''';
+      case 'mod-assessment':
+        return '''
+import core.widgets;
+import bodock.core;
+widget root = BoardestAssessmentView();
+''';
+      case 'mod-pendock':
+      case 'mod-board-tools':
+        return '''
+import core.widgets;
+import bodock.core;
+widget root = BodockPenView();
+''';
+      case 'mod-randomdock':
+        return '''
+import core.widgets;
+import bodock.core;
+widget root = BodockRandomView();
+''';
+      case 'mod-filesdock':
+        return '''
+import core.widgets;
+import bodock.core;
+widget root = BodockFilesView();
+''';
+      case 'mod-teacher':
+        return '''
+import core.widgets;
+import bodock.core;
+widget root = BoardestTeacherView();
+''';
+      case 'mod-mealcall-teacher':
+        return '''
+import core.widgets;
+import bodock.core;
+widget root = BodockMealCallTeacherView();
+''';
+      case 'mod-msgdock-teacher':
+        return '''
+import core.widgets;
+import bodock.core;
+widget root = BodockMsgDockTeacherView();
+''';
+      case 'mod-assessment-teacher':
+        return '''
+import core.widgets;
+import bodock.core;
+widget root = BoardestAssessmentView(mode: "teacher");
+''';
+      case 'mod-student':
+        return '''
+import core.widgets;
+import bodock.core;
+widget root = BoardestStudentView();
+''';
+      case 'second-layer':
+        return '''
+import core.widgets;
+import bodock.core;
+widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
+''';
+      default:
+        return null;
+    }
+  }
+
   Future<String?> readModuleFile(String moduleId, String relativePath) async {
     final mod = _installed[moduleId];
-    if (mod?.localPath == null) return null;
-    final f = File('${mod!.localPath}${Platform.pathSeparator}$relativePath');
-    if (!await f.exists()) return null;
-    return f.readAsString();
+    if (mod?.localPath != null) {
+      final f = File('${mod!.localPath}${Platform.pathSeparator}$relativePath');
+      if (await f.exists()) {
+        return f.readAsString();
+      }
+    }
+    return builtInRfwSource(moduleId);
   }
 
   Future<void> _persistInstalled() async {

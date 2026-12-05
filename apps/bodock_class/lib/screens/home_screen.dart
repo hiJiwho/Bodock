@@ -104,6 +104,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   bool _allAppsAutoFocusSearch = false;
   bool _isHomeOptionsPopupOpen = false;
+  bool _isFolderOpen = false;
   double _homeVerticalDragDelta = 0.0;
 
   final Map<int, GlobalKey> _gridKeys = {};
@@ -604,8 +605,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       MediaQuery.sizeOf(context),
       MediaQuery.devicePixelRatioOf(context),
     );
-    await showGeneralDialog<void>(
-      context: context,
+    _isFolderOpen = true;
+    try {
+      await showGeneralDialog<void>(
+        context: context,
       barrierDismissible: true,
       barrierLabel: 'Dismiss folder',
       barrierColor: Colors.black54,
@@ -659,7 +662,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           ),
         );
       },
-    );
+      );
+    } finally {
+      _isFolderOpen = false;
+    }
   }
 
   Future<void> _removeItem(LauncherItem item) async {
@@ -691,8 +697,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   ) async {
     final state = _workspaceState;
     if (state == null) return;
-    final nextSpanX = (item.spanX + deltaX).clamp(item.minSpanX, state.countX);
-    final nextSpanY = (item.spanY + deltaY).clamp(item.minSpanY, state.countY);
+    final nextSpanX = (item.spanX + deltaX).clamp(1, state.countX);
+    final nextSpanY = (item.spanY + deltaY).clamp(1, state.countY);
     if (nextSpanX == item.spanX && nextSpanY == item.spanY) {
       return;
     }
@@ -1163,6 +1169,96 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     WorkspacePersistenceService.saveState(next);
   }
 
+  /// Unified launcher Back handler for Android system Back (`PopScope`) and
+  /// floating Back button:
+  /// (1) exits widget resize mode if active,
+  /// (2) closes All Apps Drawer (or Widgets Picker) if open,
+  /// (3) closes any open folder,
+  /// (4) returns to workspace page 0 — never quitting the launcher.
+  void _handleSystemBack() {
+    if (_resizingItemId != null) {
+      setState(() => _resizingItemId = null);
+      return;
+    }
+    if (_allAppsController.value > 0.01) {
+      _closeAllAppsDrawer();
+      return;
+    }
+    if (_widgetsSheetController.value > 0.01) {
+      _closeWidgetsPickerSheet();
+      return;
+    }
+    if (_isFolderOpen && Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+      return;
+    }
+    if (_currentPageIndex > 0) {
+      if (_pageController.hasClients) {
+        _pageController.animateToPage(
+          0,
+          duration: const Duration(milliseconds: 280),
+          curve: Curves.easeOutCubic,
+        );
+      } else {
+        setState(() => _currentPageIndex = 0);
+      }
+    }
+  }
+
+  Widget _buildFloatingBackButton(LauncherVisualSettings settings) {
+    final s = settings.displayScale;
+    final label = _resizingItemId != null ? '뒤로가기 · 크기 조절 종료' : '뒤로가기';
+    return Positioned(
+      top: 12 * s,
+      left: 16 * s,
+      child: SafeArea(
+        child: Material(
+          color: const Color(0xFF0A0D14).withValues(alpha: 0.88),
+          elevation: 6,
+          shadowColor: const Color(0xFF3B82F6).withValues(alpha: 0.45),
+          shape: StadiumBorder(
+            side: BorderSide(
+              color: const Color(0xFF22D3EE).withValues(alpha: 0.65),
+              width: 1.2,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: const Key('home_floating_back_button'),
+            onTap: _handleSystemBack,
+            mouseCursor: SystemMouseCursors.click,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: 12 * s,
+                vertical: 7 * s,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.arrow_back_rounded,
+                    size: 16 * s,
+                    color: const Color(0xFF22D3EE),
+                  ),
+                  SizedBox(width: 6 * s),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 12.5 * s,
+                      fontWeight: FontWeight.w700,
+                      height: 1.1,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // Build (exact AOSP launcher.xml Z-order + responsive DeviceProfile)
   // ---------------------------------------------------------------------------
@@ -1182,7 +1278,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         draggedItem != null && !draggedItem.isWidget && !draggedItem.isFolder;
     final isVerticalBar = wantsVerticalBar;
 
-    return Listener(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          _handleSystemBack();
+        }
+      },
+      child: Listener(
       behavior: HitTestBehavior.translucent,
       onPointerMove: (event) {
         if (_externalDragItem != null) {
@@ -1270,6 +1373,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               ),
             ),
 
+            // 2.5 Compact Floating Back button when on page > 0 or in resize mode
+            if (_currentPageIndex > 0 || _resizingItemId != null)
+              _buildFloatingBackButton(effectiveSettings),
+
             // 3. ScrimView + AllAppsDrawer (floating sheet on tablet/FHD/4K, full on phone)
             _buildAllAppsOverlay(mediaSize, isVerticalBar, effectiveSettings),
 
@@ -1289,6 +1396,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -1466,6 +1574,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             settings: settings,
             manager: widget.bodockManager,
             wallpaperStyle: widget.wallpaperStyle,
+            onOpenBodockModule: widget.onOpenBodockModule,
             activeDraggedId: _activeDraggedId,
             resizingItemId: _resizingItemId,
             previewResult: isCurrent ? _previewResult : null,

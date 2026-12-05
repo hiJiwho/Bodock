@@ -1,13 +1,14 @@
 import 'dart:async';
-import 'dart:io' show Platform, Process;
+import 'dart:io' show Platform;
 import 'dart:math';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart'
-    show Clipboard, ClipboardData, MethodChannel;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:rfw/formats.dart' show parseLibraryFile;
 import 'package:rfw/rfw.dart';
+import 'package:webview_flutter/webview_flutter.dart' as wf;
+import 'package:webview_windows/webview_windows.dart' as ww;
 
 import '../boardest_ui/boardest_assessment_view.dart';
 import '../boardest_ui/boardest_board_tools_view.dart';
@@ -16,7 +17,10 @@ import '../boardest_ui/boardest_cloud_view.dart';
 import '../boardest_ui/boardest_meal_view.dart';
 import '../boardest_ui/boardest_portal_views.dart';
 import '../boardest_ui/boardest_timetable_view.dart';
+import '../boardest_ui/bodock_files_view.dart';
+import '../boardest_ui/bodock_teacher_sync_views.dart';
 import '../models/bodock_module.dart';
+import '../theme/bodock_design_system.dart';
 import 'bodock_module_manager.dart';
 
 /// Native Flutter RFW (Remote Flutter Widgets) renderer for Layer 1B Bo-dock modules.
@@ -202,8 +206,23 @@ class _BodockRfwViewState extends State<BodockRfwView> {
       'BoardestStudentView': (BuildContext context, DataSource source) {
         return BoardestStudentView(manager: widget.manager);
       },
+      'BodockPenView': (BuildContext context, DataSource source) {
+        return BodockPenView(manager: widget.manager);
+      },
+      'BodockRandomView': (BuildContext context, DataSource source) {
+        return BodockRandomView(manager: widget.manager);
+      },
+      'BodockFilesView': (BuildContext context, DataSource source) {
+        return BodockFilesView(manager: widget.manager);
+      },
+      'BodockMealCallTeacherView': (BuildContext context, DataSource source) {
+        return BodockMealCallTeacherView(manager: widget.manager);
+      },
+      'BodockMsgDockTeacherView': (BuildContext context, DataSource source) {
+        return BodockMsgDockTeacherView(manager: widget.manager);
+      },
       'BoardestBoardToolsView': (BuildContext context, DataSource source) {
-        return BoardestBoardToolsView(manager: widget.manager);
+        return BodockPenView(manager: widget.manager);
       },
       'BodockWebView': (BuildContext context, DataSource source) {
         final url =
@@ -215,6 +234,7 @@ class _BodockRfwViewState extends State<BodockRfwView> {
         return _BodockNativeWebContainer(
           url: url,
           moduleId: modId,
+          title: widget.initialParams['title']?.toString(),
         );
       },
     });
@@ -620,12 +640,7 @@ class _BodockRfwViewState extends State<BodockRfwView> {
 
   Widget _wrapMaterialHost(BuildContext context, Widget child) {
     final themed = Theme(
-      data: ThemeData(
-        useMaterial3: true,
-        brightness: Brightness.dark,
-        colorSchemeSeed: const Color(0xFF00F5D4),
-        scaffoldBackgroundColor: const Color(0xFF090D16),
-      ),
+      data: bodockThemeData(),
       child: child,
     );
     if (Localizations.of<MaterialLocalizations>(
@@ -643,45 +658,170 @@ class _BodockRfwViewState extends State<BodockRfwView> {
     );
   }
 
+  Widget? _resolveDirectNativeModuleView() {
+    if (widget.isWidgetMode) return null;
+    switch (widget.module.id) {
+      case 'mod-pendock':
+      case 'mod-board-tools':
+        return BodockPenView(manager: widget.manager);
+      case 'mod-randomdock':
+        return BodockRandomView(manager: widget.manager);
+      case 'mod-filesdock':
+        return BodockFilesView(manager: widget.manager);
+      case 'mod-mealcall-teacher':
+        return BodockMealCallTeacherView(manager: widget.manager);
+      case 'mod-msgdock-teacher':
+        return BodockMsgDockTeacherView(manager: widget.manager);
+      case 'mod-assessment-teacher':
+        return BoardestAssessmentView(
+          manager: widget.manager,
+          mode: 'teacher',
+        );
+      case 'second-layer':
+        final url = widget.initialParams['url']?.toString() ??
+            widget.module.url ??
+            'https://bodock.web.app';
+        final modId =
+            widget.initialParams['moduleId']?.toString() ?? 'second-layer';
+        if (widget.onOpenWebView != null) {
+          return widget.onOpenWebView!(url, modId);
+        }
+        return _BodockNativeWebContainer(
+          url: url,
+          moduleId: modId,
+          title: widget.initialParams['title']?.toString(),
+        );
+      default:
+        return null;
+    }
+  }
+
+  static const Set<String> _modulesWithOwnHeader = {
+    'mod-clock',
+    'mod-timetable',
+    'mod-meal',
+    'mod-cloud',
+    'mod-assessment',
+    'mod-pendock',
+    'mod-board-tools',
+    'mod-randomdock',
+    'mod-filesdock',
+    'mod-teacher',
+    'mod-mealcall-teacher',
+    'mod-msgdock-teacher',
+    'mod-assessment-teacher',
+    'mod-student',
+    'second-layer',
+  };
+
   @override
   Widget build(BuildContext context) {
+    final directView = _resolveDirectNativeModuleView();
+    if (directView != null) {
+      return _wrapMaterialHost(context, directView);
+    }
+
     if (_error != null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Text(_error!, style: const TextStyle(fontSize: 12)),
+      return _wrapMaterialHost(
+        context,
+        Container(
+          color: BodockColors.background,
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!widget.isWidgetMode)
+                BodockModuleHeader(
+                  moduleId: widget.module.id,
+                  title: bodockDisplayName(
+                    widget.module.id,
+                    fallback: widget.module.name,
+                  ),
+                  subtitle: widget.module.description,
+                ),
+              Expanded(
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(
+                      _error!,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: BodockColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       );
     }
     if (!_loaded) {
-      return const Center(child: CircularProgressIndicator(strokeWidth: 2));
+      return const Center(
+        child: CircularProgressIndicator(
+          strokeWidth: 2,
+          color: BodockColors.cyan,
+        ),
+      );
     }
+
+    final remote = RemoteWidget(
+      runtime: _runtime,
+      data: _data,
+      widget: const FullyQualifiedWidgetName(_mainLib, 'root'),
+      onEvent: (String name, DynamicMap arguments) {
+        _handleEvent(name, arguments);
+      },
+    );
+
+    if (widget.isWidgetMode || _modulesWithOwnHeader.contains(widget.module.id)) {
+      return _wrapMaterialHost(context, remote);
+    }
+
     return _wrapMaterialHost(
       context,
-      RemoteWidget(
-        runtime: _runtime,
-        data: _data,
-        widget: const FullyQualifiedWidgetName(_mainLib, 'root'),
-        onEvent: (String name, DynamicMap arguments) {
-          _handleEvent(name, arguments);
-        },
+      Container(
+        color: BodockColors.background,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+              child: BodockModuleHeader(
+                moduleId: widget.module.id,
+                title: bodockDisplayName(
+                  widget.module.id,
+                  fallback: widget.module.name,
+                ),
+                subtitle: widget.module.description,
+              ),
+            ),
+            Expanded(child: remote),
+          ],
+        ),
       ),
     );
   }
 }
 
-/// Native OS Second-Layer Browser Container.
-/// Automatically launches the target URL in the host OS browser engine
-/// (Windows Edge App Window, macOS Safari, Android Firefox/OS browser via
-/// MethodChannel, or Linux xdg-open) and provides a "다시 열기" action.
+/// Real Embedded In-App WebView Container for Second-Layer modules.
+/// - Android / macOS / iOS: `WebViewWidget` (`webview_flutter`)
+/// - Windows: real Edge WebView2 (`webview_windows`)
+/// - Linux / Web / `flutter test`: graceful in-app Bo-dock container card (never crashes,
+///   and NEVER auto-launches external browsers like msedge/Safari/Firefox).
 class _BodockNativeWebContainer extends StatefulWidget {
   const _BodockNativeWebContainer({
     required this.url,
     required this.moduleId,
+    this.title,
   });
 
   final String url;
   final String moduleId;
+  final String? title;
 
   @override
   State<_BodockNativeWebContainer> createState() =>
@@ -689,111 +829,247 @@ class _BodockNativeWebContainer extends StatefulWidget {
 }
 
 class _BodockNativeWebContainerState extends State<_BodockNativeWebContainer> {
-  static const MethodChannel _androidBridge =
-      MethodChannel('com.launcher3.flutter/bridge');
+  wf.WebViewController? _flutterController;
+  ww.WebviewController? _windowsController;
+  final List<StreamSubscription<dynamic>> _winSubs = [];
 
-  static const Color _bgDark = Color(0xFF090D16);
-  static const Color _cardDark = Color(0xFF151929);
-  static const Color _cyan = Color(0xFF00F5D4);
-  static const Color _orange = Color(0xFFFF8906);
-  static const Color _green = Color(0xFF2CB67D);
+  String _currentUrl = '';
+  double _progress = 0.0;
+  bool _isLoading = true;
+  bool _canGoBack = false;
+  bool _canGoForward = false;
+  bool _windowsReady = false;
+  String? _engineError;
 
-  bool _isLaunching = false;
-  String _statusMessage = '네이티브 OS 브라우저 컨테이너 실행 준비 중...';
-  String? _errorMessage;
-  int _launchCount = 0;
+  bool get _isFlutterWebViewPlatform =>
+      !kIsWeb && (Platform.isAndroid || Platform.isIOS || Platform.isMacOS);
+
+  bool get _isWindowsWebViewPlatform => !kIsWeb && Platform.isWindows;
+
+  String get _effectiveInitialUrl => widget.url.trim().isNotEmpty
+      ? widget.url.trim()
+      : 'https://bodock.web.app';
 
   @override
   void initState() {
     super.initState();
-    _launchNativeBrowser();
+    _currentUrl = _effectiveInitialUrl;
+    _initEmbeddedEngine();
   }
 
   @override
   void didUpdateWidget(covariant _BodockNativeWebContainer oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.url != widget.url) {
-      _launchNativeBrowser();
+      _currentUrl = _effectiveInitialUrl;
+      _loadUrl(_currentUrl);
     }
   }
 
-  String get _engineLabel {
-    if (kIsWeb) return 'Web Browser';
-    if (Platform.isWindows) return 'Windows Edge App (msedge --app)';
-    if (Platform.isMacOS) return 'macOS Safari';
-    if (Platform.isAndroid) return 'Android Firefox / OS Browser';
-    if (Platform.isLinux) return 'Linux Native Browser (xdg-open)';
-    return 'Native OS Browser';
+  @override
+  void dispose() {
+    for (final sub in _winSubs) {
+      sub.cancel();
+    }
+    _winSubs.clear();
+    final winCtrl = _windowsController;
+    _windowsController = null;
+    if (winCtrl != null) {
+      unawaited(winCtrl.dispose());
+    }
+    super.dispose();
   }
 
-  Future<void> _launchNativeBrowser() async {
-    final targetUrl = widget.url.trim().isNotEmpty
-        ? widget.url.trim()
-        : 'https://bodock.web.app';
+  Future<void> _initEmbeddedEngine() async {
+    final target = _effectiveInitialUrl;
+    if (_isFlutterWebViewPlatform) {
+      try {
+        final ctrl = wf.WebViewController()
+          ..setJavaScriptMode(wf.JavaScriptMode.unrestricted)
+          ..setBackgroundColor(BodockColors.background)
+          ..setNavigationDelegate(
+            wf.NavigationDelegate(
+              onProgress: (int progress) {
+                if (!mounted) return;
+                setState(() {
+                  _progress = (progress / 100.0).clamp(0.0, 1.0);
+                  _isLoading = progress < 100;
+                });
+              },
+              onPageStarted: (String url) {
+                if (!mounted) return;
+                setState(() {
+                  _currentUrl = url;
+                  _isLoading = true;
+                  _engineError = null;
+                });
+              },
+              onPageFinished: (String url) async {
+                if (!mounted) return;
+                final back = await _flutterController?.canGoBack() ?? false;
+                final fwd = await _flutterController?.canGoForward() ?? false;
+                if (!mounted) return;
+                setState(() {
+                  _currentUrl = url;
+                  _isLoading = false;
+                  _progress = 1.0;
+                  _canGoBack = back;
+                  _canGoForward = fwd;
+                });
+              },
+              onUrlChange: (wf.UrlChange change) {
+                if (!mounted || change.url == null) return;
+                setState(() => _currentUrl = change.url!);
+              },
+              onWebResourceError: (wf.WebResourceError error) {
+                if (!mounted) return;
+                if (error.isForMainFrame ?? true) {
+                  setState(() {
+                    _isLoading = false;
+                    _engineError = error.description;
+                  });
+                }
+              },
+            ),
+          );
+        await ctrl.loadRequest(Uri.parse(target));
+        if (!mounted) return;
+        setState(() {
+          _flutterController = ctrl;
+          _engineError = null;
+        });
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _flutterController = null;
+          _isLoading = false;
+          _engineError = '임베디드 WebView 초기화 대기: $e';
+        });
+      }
+      return;
+    }
+
+    if (_isWindowsWebViewPlatform) {
+      try {
+        final ctrl = ww.WebviewController();
+        await ctrl.initialize();
+        await ctrl.setBackgroundColor(BodockColors.background);
+        await ctrl.setPopupWindowPolicy(ww.WebviewPopupWindowPolicy.sameWindow);
+        _winSubs.add(
+          ctrl.url.listen((url) {
+            if (!mounted) return;
+            setState(() => _currentUrl = url);
+          }),
+        );
+        _winSubs.add(
+          ctrl.loadingState.listen((state) {
+            if (!mounted) return;
+            setState(() {
+              _isLoading = state == ww.LoadingState.loading;
+              _progress = _isLoading ? 0.55 : 1.0;
+            });
+          }),
+        );
+        _winSubs.add(
+          ctrl.historyChanged.listen((history) {
+            if (!mounted) return;
+            setState(() {
+              _canGoBack = history.canGoBack;
+              _canGoForward = history.canGoForward;
+            });
+          }),
+        );
+        await ctrl.loadUrl(target);
+        if (!mounted) return;
+        setState(() {
+          _windowsController = ctrl;
+          _windowsReady = true;
+          _isLoading = false;
+          _engineError = null;
+        });
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _windowsReady = false;
+          _isLoading = false;
+          _engineError = 'Windows WebView2 초기화 오류: $e';
+        });
+      }
+      return;
+    }
+
+    // Linux / Web / Test graceful in-app container
     if (mounted) {
       setState(() {
-        _isLaunching = true;
-        _errorMessage = null;
-        _statusMessage = '$_engineLabel 실행 중...';
+        _isLoading = false;
+        _progress = 1.0;
       });
     }
+  }
 
+  Future<void> _loadUrl(String url) async {
+    setState(() {
+      _isLoading = true;
+      _engineError = null;
+    });
     try {
-      if (kIsWeb) {
-        if (mounted) {
-          setState(() {
-            _isLaunching = false;
-            _statusMessage = '웹 환경에서는 아래 URL을 새 탭에서 열어 주세요.';
-          });
-        }
-        return;
-      }
-
-      if (Platform.isWindows) {
-        try {
-          await Process.start(
-            'cmd',
-            ['/c', 'start', '', 'msedge', '--app=$targetUrl'],
-            runInShell: true,
-          );
-        } catch (_) {
-          await Process.start(
-            'cmd',
-            ['/c', 'start', '', targetUrl],
-            runInShell: true,
-          );
-        }
-      } else if (Platform.isMacOS) {
-        await Process.start('open', ['-a', 'Safari', targetUrl]);
-      } else if (Platform.isAndroid) {
-        await _androidBridge.invokeMethod<dynamic>(
-          'openSecondLayerUrl',
-          <String, dynamic>{'url': targetUrl},
-        );
-      } else if (Platform.isLinux) {
-        await Process.start('xdg-open', [targetUrl]);
+      if (_flutterController != null) {
+        await _flutterController!.loadRequest(Uri.parse(url));
+      } else if (_windowsController != null && _windowsReady) {
+        await _windowsController!.loadUrl(url);
       } else {
-        throw UnsupportedError('지원하지 않는 OS 플랫폼입니다.');
+        setState(() => _isLoading = false);
       }
-
-      if (!mounted) return;
-      setState(() {
-        _isLaunching = false;
-        _launchCount++;
-        _statusMessage = '$_engineLabel 컨테이너가 실행되었습니다.';
-      });
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _isLaunching = false;
-        _errorMessage = '브라우저 실행 오류: $e';
-        _statusMessage = '자동 실행에 실패했습니다. 아래 버튼으로 다시 시도해 주세요.';
+        _isLoading = false;
+        _engineError = '페이지 로드 오류: $e';
       });
+    }
+  }
+
+  Future<void> _goBack() async {
+    if (_flutterController != null) {
+      if (await _flutterController!.canGoBack()) {
+        await _flutterController!.goBack();
+        return;
+      }
+    } else if (_windowsController != null && _windowsReady && _canGoBack) {
+      await _windowsController!.goBack();
+      return;
+    }
+    if (mounted) {
+      await Navigator.of(context).maybePop();
+    }
+  }
+
+  Future<void> _goForward() async {
+    if (_flutterController != null) {
+      if (await _flutterController!.canGoForward()) {
+        await _flutterController!.goForward();
+      }
+    } else if (_windowsController != null && _windowsReady && _canGoForward) {
+      await _windowsController!.goForward();
+    }
+  }
+
+  Future<void> _reload() async {
+    setState(() {
+      _isLoading = true;
+      _engineError = null;
+    });
+    if (_flutterController != null) {
+      await _flutterController!.reload();
+    } else if (_windowsController != null && _windowsReady) {
+      await _windowsController!.reload();
+    } else {
+      await _initEmbeddedEngine();
     }
   }
 
   Future<void> _copyUrl() async {
-    await Clipboard.setData(ClipboardData(text: widget.url));
+    await Clipboard.setData(ClipboardData(text: _currentUrl));
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
@@ -801,170 +1077,307 @@ class _BodockNativeWebContainerState extends State<_BodockNativeWebContainer> {
           'URL이 클립보드에 복사되었습니다.',
           style: TextStyle(color: Colors.black, fontWeight: FontWeight.w700),
         ),
-        backgroundColor: _cyan,
+        backgroundColor: BodockColors.cyan,
         behavior: SnackBarBehavior.floating,
         duration: Duration(seconds: 2),
       ),
     );
   }
 
+  String get _engineBadgeLabel {
+    if (_flutterController != null) {
+      return Platform.isMacOS
+          ? 'macOS WKWebView'
+          : Platform.isIOS
+              ? 'iOS WKWebView'
+              : 'Android WebView';
+    }
+    if (_windowsReady && _windowsController != null) {
+      return 'Windows Edge WebView2';
+    }
+    if (kIsWeb) return 'In-App Web Container';
+    return 'In-App Container (${Platform.operatingSystem})';
+  }
+
   @override
   Widget build(BuildContext context) {
-    final hasError = _errorMessage != null;
-    final statusColor = hasError ? _orange : (_launchCount > 0 ? _green : _cyan);
+    final displayTitle = (widget.title != null && widget.title!.trim().isNotEmpty)
+        ? widget.title!.trim()
+        : bodockDisplayName(widget.moduleId, fallback: 'WebDock');
 
     return Container(
-      color: _bgDark,
-      alignment: Alignment.center,
-      padding: const EdgeInsets.all(24),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
-        child: Container(
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: _cardDark,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: _cyan.withValues(alpha: 0.32)),
+      color: BodockColors.background,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildToolbar(displayTitle),
+          if (_isLoading)
+            LinearProgressIndicator(
+              value: _progress > 0 && _progress < 1 ? _progress : null,
+              minHeight: 2.5,
+              backgroundColor: BodockColors.surface,
+              valueColor:
+                  const AlwaysStoppedAnimation<Color>(BodockColors.cyan),
+            ),
+          Expanded(
+            child: _buildWebBody(displayTitle),
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 56,
-                height: 56,
+        ],
+      ),
+    );
+  }
+
+  Widget _buildToolbar(String displayTitle) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: const BoxDecoration(
+        color: BodockColors.surface,
+        border: Border(
+          bottom: BorderSide(color: BodockColors.border),
+        ),
+      ),
+      child: Row(
+        children: [
+          Tooltip(
+            message: '뒤로가기',
+            child: InkWell(
+              onTap: _goBack,
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                height: 36,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
                 decoration: BoxDecoration(
-                  color: _cyan.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: _cyan.withValues(alpha: 0.45)),
+                  color: BodockColors.elevated,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: BodockColors.border),
                 ),
-                child: const Icon(
-                  Icons.open_in_browser_rounded,
-                  size: 32,
-                  color: _cyan,
-                ),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                'Second-Layer Native OS Container (${widget.moduleId})',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                decoration: BoxDecoration(
-                  color: statusColor.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: statusColor.withValues(alpha: 0.5)),
-                ),
-                child: Text(
-                  _engineLabel,
-                  style: TextStyle(
-                    color: statusColor,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                  ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.arrow_back_ios_new_rounded,
+                      size: 15,
+                      color: BodockColors.textPrimary,
+                    ),
+                    SizedBox(width: 4),
+                    Text(
+                      '뒤로가기',
+                      style: TextStyle(
+                        color: BodockColors.textPrimary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 12),
-              Text(
-                _statusMessage,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.8),
-                  fontSize: 13.5,
-                ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          IconButton(
+            tooltip: '앞으로',
+            onPressed: _canGoForward ? _goForward : null,
+            visualDensity: VisualDensity.compact,
+            icon: Icon(
+              Icons.arrow_forward_ios_rounded,
+              size: 15,
+              color: _canGoForward
+                  ? BodockColors.textPrimary
+                  : BodockColors.textSecondary.withValues(alpha: 0.4),
+            ),
+          ),
+          IconButton(
+            tooltip: '새로고침',
+            onPressed: _reload,
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(
+              Icons.refresh_rounded,
+              size: 18,
+              color: BodockColors.cyan,
+            ),
+          ),
+          const SizedBox(width: 6),
+          BodockPluginLogo(moduleId: widget.moduleId, size: 30),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              decoration: BoxDecoration(
+                color: BodockColors.background,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: BodockColors.border),
               ),
-              if (_errorMessage != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  _errorMessage!,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: _orange, fontSize: 12),
-                ),
-              ],
-              const SizedBox(height: 14),
-              Container(
-                width: double.infinity,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                decoration: BoxDecoration(
-                  color: _bgDark,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.1),
-                  ),
-                ),
-                child: SelectableText(
-                  widget.url,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: _cyan,
-                    fontSize: 12.5,
-                    fontFamily: 'monospace',
-                  ),
-                ),
-              ),
-              const SizedBox(height: 18),
-              Wrap(
-                spacing: 12,
-                runSpacing: 10,
-                alignment: WrapAlignment.center,
+              child: Row(
                 children: [
-                  ElevatedButton.icon(
-                    onPressed: _isLaunching ? null : _launchNativeBrowser,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: _cyan,
-                      foregroundColor: Colors.black,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 12,
+                  const Icon(
+                    Icons.lock_outline_rounded,
+                    size: 14,
+                    color: BodockColors.cyan,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      '$displayTitle · $_currentUrl',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: BodockColors.textPrimary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
                       ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    icon: _isLaunching
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.black,
-                            ),
-                          )
-                        : const Icon(Icons.refresh_rounded, size: 18),
-                    label: const Text(
-                      '다시 열기',
-                      style: TextStyle(fontWeight: FontWeight.w800),
                     ),
                   ),
-                  OutlinedButton.icon(
-                    onPressed: _copyUrl,
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      side: BorderSide(
-                        color: Colors.white.withValues(alpha: 0.25),
-                      ),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 12,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+                  InkWell(
+                    onTap: _copyUrl,
+                    child: const Padding(
+                      padding: EdgeInsets.only(left: 8),
+                      child: Icon(
+                        Icons.copy_rounded,
+                        size: 14,
+                        color: BodockColors.textSecondary,
                       ),
                     ),
-                    icon: const Icon(Icons.copy_rounded, size: 17),
-                    label: const Text('URL 복사'),
                   ),
                 ],
               ),
-            ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Tooltip(
+            message: '닫기',
+            child: IconButton(
+              onPressed: () => Navigator.of(context).maybePop(),
+              visualDensity: VisualDensity.compact,
+              style: IconButton.styleFrom(
+                backgroundColor: BodockColors.elevated,
+                foregroundColor: BodockColors.textPrimary,
+              ),
+              icon: const Icon(Icons.close_rounded, size: 18),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildWebBody(String displayTitle) {
+    if (_flutterController != null) {
+      return wf.WebViewWidget(controller: _flutterController!);
+    }
+    if (_windowsReady && _windowsController != null) {
+      return ww.Webview(_windowsController!);
+    }
+
+    // Graceful in-app container card for Linux / Web / headless widget tests
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Container(
+            padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(
+              color: BodockColors.card,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: BodockColors.primary.withValues(alpha: 0.45),
+              ),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                BodockPluginLogo(moduleId: widget.moduleId, size: 58),
+                const SizedBox(height: 14),
+                Text(
+                  displayTitle,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: BodockColors.textPrimary,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: BodockColors.primary.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: BodockColors.cyan.withValues(alpha: 0.5),
+                    ),
+                  ),
+                  child: Text(
+                    _engineBadgeLabel,
+                    style: const TextStyle(
+                      color: BodockColors.cyan,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  _engineError ??
+                      'Bo-dock 인앱 웹 컨테이너가 활성 상태입니다. (Android · macOS · iOS · Windows에서 네이티브 임베디드 WebView로 렌더링됩니다)',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: BodockColors.textSecondary,
+                    fontSize: 13,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  width: double.infinity,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: BodockColors.background,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: BodockColors.border),
+                  ),
+                  child: SelectableText(
+                    _currentUrl,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: BodockColors.cyan,
+                      fontSize: 12.5,
+                      fontFamily: 'monospace',
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    FilledButton.icon(
+                      onPressed: _reload,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: BodockColors.primary,
+                        foregroundColor: Colors.white,
+                      ),
+                      icon: const Icon(Icons.refresh_rounded, size: 17),
+                      label: const Text(
+                        '새로고침',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _copyUrl,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: BodockColors.textPrimary,
+                        side: const BorderSide(color: BodockColors.border),
+                      ),
+                      icon: const Icon(Icons.copy_rounded, size: 16),
+                      label: const Text('URL 복사'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),

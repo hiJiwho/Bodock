@@ -64,6 +64,7 @@ class WorkspaceGrid extends StatefulWidget {
     this.externalHoverTargetId,
     this.manager,
     this.wallpaperStyle,
+    this.onOpenBodockModule,
   });
 
   final int screenId;
@@ -98,6 +99,7 @@ class WorkspaceGrid extends StatefulWidget {
   final int? externalHoverTargetId;
   final BodockModuleManager? manager;
   final WallpaperAdaptiveStyle? wallpaperStyle;
+  final ValueChanged<String>? onOpenBodockModule;
 
   @override
   State<WorkspaceGrid> createState() => _WorkspaceGridState();
@@ -502,6 +504,10 @@ class _WorkspaceGridState extends State<WorkspaceGrid> {
               cellWidth: cellW,
               cellHeight: cellH,
               scale: scale,
+              spanX: item.spanX,
+              spanY: item.spanY,
+              maxSpanX: widget.countX,
+              maxSpanY: widget.countY,
               onResizeDelta: (dx, dy) => widget.onResizeDelta(item, dx, dy),
               onExitResize: widget.onExitResize,
             ),
@@ -612,6 +618,7 @@ class _WorkspaceGridState extends State<WorkspaceGrid> {
         cellHeight: cellH,
         manager: widget.manager,
         wallpaperStyle: widget.wallpaperStyle,
+        onOpenModule: widget.onOpenBodockModule,
       );
       if (item.isPinnedSmartspace &&
           widget.isVerticalBarLayout &&
@@ -728,14 +735,20 @@ class _WorkspaceGridState extends State<WorkspaceGrid> {
   }
 }
 
-/// Interactive glowing `#00F5D4` 4-edge widget resize frame with smooth
-/// per-cell drag accumulation on left, right, top, and bottom handles plus
-/// a compact "완료" button.
+/// Ultra-Free 8-Point Widget Resize Overlay (Bo-dock Obsidian Carbon +
+/// Electric Cobalt/Cyan):
+/// - 4 edge handles + 4 corner handles with smooth per-cell pan accumulation
+/// - Compact floating pill bar with `가로 -/+`, `세로 -/+`, and `완료` buttons
+/// - Resizable freely from `1×1` up to full grid `countX × countY`
 class _WorkspaceResizeOverlay extends StatefulWidget {
   const _WorkspaceResizeOverlay({
     required this.cellWidth,
     required this.cellHeight,
     required this.scale,
+    required this.spanX,
+    required this.spanY,
+    required this.maxSpanX,
+    required this.maxSpanY,
     required this.onResizeDelta,
     required this.onExitResize,
   });
@@ -743,6 +756,10 @@ class _WorkspaceResizeOverlay extends StatefulWidget {
   final double cellWidth;
   final double cellHeight;
   final double scale;
+  final int spanX;
+  final int spanY;
+  final int maxSpanX;
+  final int maxSpanY;
   final void Function(int deltaX, int deltaY) onResizeDelta;
   final VoidCallback onExitResize;
 
@@ -752,34 +769,48 @@ class _WorkspaceResizeOverlay extends StatefulWidget {
 }
 
 class _WorkspaceResizeOverlayState extends State<_WorkspaceResizeOverlay> {
-  static const Color _glowAccent = Color(0xFF00F5D4);
-  static const Color _darkRing = Color(0xFF04241F);
+  static const Color _obsidianBg = Color(0xFF0A0D14);
+  static const Color _cobaltAccent = Color(0xFF3B82F6);
+  static const Color _cyanAccent = Color(0xFF22D3EE);
 
   double _accumX = 0.0;
   double _accumY = 0.0;
 
-  void _onEdgeDragUpdate(
+  void _onDragUpdate(
     Offset delta, {
-    required bool horizontal,
-    required int sign,
+    int signX = 0,
+    int signY = 0,
   }) {
-    if (horizontal) {
-      _accumX += delta.dx * sign;
-      final stepThreshold = (widget.cellWidth * 0.55).clamp(28.0, 140.0);
-      while (_accumX.abs() >= stepThreshold) {
+    var stepX = 0;
+    var stepY = 0;
+
+    if (signX != 0) {
+      _accumX += delta.dx * signX;
+      final thresholdX = (widget.cellWidth * 0.52).clamp(26.0, 140.0);
+      while (_accumX.abs() >= thresholdX) {
         final step = _accumX > 0 ? 1 : -1;
-        _accumX -= step * stepThreshold;
-        widget.onResizeDelta(step, 0);
-      }
-    } else {
-      _accumY += delta.dy * sign;
-      final stepThreshold = (widget.cellHeight * 0.55).clamp(28.0, 140.0);
-      while (_accumY.abs() >= stepThreshold) {
-        final step = _accumY > 0 ? 1 : -1;
-        _accumY -= step * stepThreshold;
-        widget.onResizeDelta(0, step);
+        _accumX -= step * thresholdX;
+        stepX += step;
       }
     }
+    if (signY != 0) {
+      _accumY += delta.dy * signY;
+      final thresholdY = (widget.cellHeight * 0.52).clamp(26.0, 140.0);
+      while (_accumY.abs() >= thresholdY) {
+        final step = _accumY > 0 ? 1 : -1;
+        _accumY -= step * thresholdY;
+        stepY += step;
+      }
+    }
+
+    if (stepX != 0 || stepY != 0) {
+      widget.onResizeDelta(stepX, stepY);
+    }
+  }
+
+  void _resetAccum() {
+    _accumX = 0.0;
+    _accumY = 0.0;
   }
 
   @override
@@ -790,26 +821,27 @@ class _WorkspaceResizeOverlayState extends State<_WorkspaceResizeOverlay> {
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          // Glowing #00F5D4 border frame
+          // Glowing Electric Cobalt/Cyan border frame
           IgnorePointer(
             child: Container(
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(22 * s),
                 border: Border.all(
-                  color: _glowAccent,
+                  color: _cyanAccent,
                   width: 2.2 * s,
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: _glowAccent.withValues(alpha: 0.44),
-                    blurRadius: 14 * s,
-                    spreadRadius: 1 * s,
+                    color: _cobaltAccent.withValues(alpha: 0.48),
+                    blurRadius: 16 * s,
+                    spreadRadius: 1.5 * s,
                   ),
                 ],
               ),
             ),
           ),
-          // Right edge handle
+
+          // 4 Edge Handles
           Align(
             alignment: Alignment.centerRight,
             child: Transform.translate(
@@ -819,13 +851,11 @@ class _WorkspaceResizeOverlayState extends State<_WorkspaceResizeOverlay> {
                 scale: s,
                 horizontal: true,
                 onTap: () => widget.onResizeDelta(1, 0),
-                onPanUpdate: (d) =>
-                    _onEdgeDragUpdate(d.delta, horizontal: true, sign: 1),
-                onPanEnd: () => _accumX = 0.0,
+                onPanUpdate: (d) => _onDragUpdate(d.delta, signX: 1),
+                onPanEnd: _resetAccum,
               ),
             ),
           ),
-          // Left edge handle
           Align(
             alignment: Alignment.centerLeft,
             child: Transform.translate(
@@ -835,13 +865,11 @@ class _WorkspaceResizeOverlayState extends State<_WorkspaceResizeOverlay> {
                 scale: s,
                 horizontal: true,
                 onTap: () => widget.onResizeDelta(-1, 0),
-                onPanUpdate: (d) =>
-                    _onEdgeDragUpdate(d.delta, horizontal: true, sign: -1),
-                onPanEnd: () => _accumX = 0.0,
+                onPanUpdate: (d) => _onDragUpdate(d.delta, signX: -1),
+                onPanEnd: _resetAccum,
               ),
             ),
           ),
-          // Bottom edge handle
           Align(
             alignment: Alignment.bottomCenter,
             child: Transform.translate(
@@ -851,13 +879,11 @@ class _WorkspaceResizeOverlayState extends State<_WorkspaceResizeOverlay> {
                 scale: s,
                 horizontal: false,
                 onTap: () => widget.onResizeDelta(0, 1),
-                onPanUpdate: (d) =>
-                    _onEdgeDragUpdate(d.delta, horizontal: false, sign: 1),
-                onPanEnd: () => _accumY = 0.0,
+                onPanUpdate: (d) => _onDragUpdate(d.delta, signY: 1),
+                onPanEnd: _resetAccum,
               ),
             ),
           ),
-          // Top edge handle
           Align(
             alignment: Alignment.topCenter,
             child: Transform.translate(
@@ -867,54 +893,255 @@ class _WorkspaceResizeOverlayState extends State<_WorkspaceResizeOverlay> {
                 scale: s,
                 horizontal: false,
                 onTap: () => widget.onResizeDelta(0, -1),
-                onPanUpdate: (d) =>
-                    _onEdgeDragUpdate(d.delta, horizontal: false, sign: -1),
-                onPanEnd: () => _accumY = 0.0,
+                onPanUpdate: (d) => _onDragUpdate(d.delta, signY: -1),
+                onPanEnd: _resetAccum,
               ),
             ),
           ),
-          // Compact "완료" button
+
+          // 4 Corner Handles
+          Align(
+            alignment: Alignment.topLeft,
+            child: Transform.translate(
+              offset: Offset(-10 * s, -10 * s),
+              child: _buildCornerHandle(
+                key: const Key('workspace_resize_handle_top_left'),
+                scale: s,
+                onTap: () => widget.onResizeDelta(-1, -1),
+                onPanUpdate: (d) =>
+                    _onDragUpdate(d.delta, signX: -1, signY: -1),
+                onPanEnd: _resetAccum,
+              ),
+            ),
+          ),
+          Align(
+            alignment: Alignment.topRight,
+            child: Transform.translate(
+              offset: Offset(10 * s, -10 * s),
+              child: _buildCornerHandle(
+                key: const Key('workspace_resize_handle_top_right'),
+                scale: s,
+                onTap: () => widget.onResizeDelta(1, -1),
+                onPanUpdate: (d) =>
+                    _onDragUpdate(d.delta, signX: 1, signY: -1),
+                onPanEnd: _resetAccum,
+              ),
+            ),
+          ),
+          Align(
+            alignment: Alignment.bottomLeft,
+            child: Transform.translate(
+              offset: Offset(-10 * s, 10 * s),
+              child: _buildCornerHandle(
+                key: const Key('workspace_resize_handle_bottom_left'),
+                scale: s,
+                onTap: () => widget.onResizeDelta(-1, 1),
+                onPanUpdate: (d) =>
+                    _onDragUpdate(d.delta, signX: -1, signY: 1),
+                onPanEnd: _resetAccum,
+              ),
+            ),
+          ),
+          Align(
+            alignment: Alignment.bottomRight,
+            child: Transform.translate(
+              offset: Offset(10 * s, 10 * s),
+              child: _buildCornerHandle(
+                key: const Key('workspace_resize_handle_bottom_right'),
+                scale: s,
+                onTap: () => widget.onResizeDelta(1, 1),
+                onPanUpdate: (d) =>
+                    _onDragUpdate(d.delta, signX: 1, signY: 1),
+                onPanEnd: _resetAccum,
+              ),
+            ),
+          ),
+
+          // Compact Floating Step Pill Bar: 가로 -/+ | 세로 -/+ | 완료
           Positioned(
-            top: -15 * s,
-            right: 8 * s,
-            child: Material(
-              color: _glowAccent,
-              elevation: 5,
-              shadowColor: _glowAccent.withValues(alpha: 0.6),
-              borderRadius: BorderRadius.circular(999),
-              child: InkWell(
-                key: const Key('workspace_resize_done_button'),
-                onTap: widget.onExitResize,
-                borderRadius: BorderRadius.circular(999),
-                child: Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: 11 * s,
-                    vertical: 4.5 * s,
+            top: -22 * s,
+            left: -4 * s,
+            right: -4 * s,
+            child: Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Material(
+                  color: _obsidianBg.withValues(alpha: 0.94),
+                  elevation: 8,
+                  shadowColor: _cobaltAccent.withValues(alpha: 0.55),
+                  shape: StadiumBorder(
+                    side: BorderSide(
+                      color: _cyanAccent.withValues(alpha: 0.65),
+                      width: 1.2 * s,
+                    ),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.check_rounded,
-                        size: 13.5 * s,
-                        color: _darkRing,
-                      ),
-                      SizedBox(width: 3 * s),
-                      Text(
-                        '완료',
-                        style: TextStyle(
-                          color: _darkRing,
-                          fontSize: 11.5 * s,
-                          fontWeight: FontWeight.w800,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: 8 * s,
+                      vertical: 4 * s,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _buildStepGroup(
+                          label: '가로',
+                          minusKey: const Key('workspace_resize_w_minus'),
+                          plusKey: const Key('workspace_resize_w_plus'),
+                          canMinus: widget.spanX > 1,
+                          canPlus: widget.spanX < widget.maxSpanX,
+                          onMinus: () => widget.onResizeDelta(-1, 0),
+                          onPlus: () => widget.onResizeDelta(1, 0),
+                          scale: s,
                         ),
-                      ),
-                    ],
+                        Container(
+                          width: 1,
+                          height: 16 * s,
+                          margin: EdgeInsets.symmetric(horizontal: 6 * s),
+                          color: Colors.white.withValues(alpha: 0.16),
+                        ),
+                        _buildStepGroup(
+                          label: '세로',
+                          minusKey: const Key('workspace_resize_h_minus'),
+                          plusKey: const Key('workspace_resize_h_plus'),
+                          canMinus: widget.spanY > 1,
+                          canPlus: widget.spanY < widget.maxSpanY,
+                          onMinus: () => widget.onResizeDelta(0, -1),
+                          onPlus: () => widget.onResizeDelta(0, 1),
+                          scale: s,
+                        ),
+                        SizedBox(width: 6 * s),
+                        Container(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 6 * s,
+                            vertical: 2 * s,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _cobaltAccent.withValues(alpha: 0.22),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            '${widget.spanX}×${widget.spanY}',
+                            style: TextStyle(
+                              color: _cyanAccent,
+                              fontSize: 10.5 * s,
+                              fontWeight: FontWeight.w800,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ),
+                        SizedBox(width: 6 * s),
+                        Material(
+                          color: _cobaltAccent,
+                          borderRadius: BorderRadius.circular(999),
+                          child: InkWell(
+                            key: const Key('workspace_resize_done_button'),
+                            onTap: widget.onExitResize,
+                            borderRadius: BorderRadius.circular(999),
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: 10 * s,
+                                vertical: 4 * s,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.check_rounded,
+                                    size: 13 * s,
+                                    color: Colors.white,
+                                  ),
+                                  SizedBox(width: 3 * s),
+                                  Text(
+                                    '완료',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 11 * s,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildStepGroup({
+    required String label,
+    required Key minusKey,
+    required Key plusKey,
+    required bool canMinus,
+    required bool canPlus,
+    required VoidCallback onMinus,
+    required VoidCallback onPlus,
+    required double scale,
+  }) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            color: Colors.white.withValues(alpha: 0.78),
+            fontSize: 10.5 * scale,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        SizedBox(width: 4 * scale),
+        _buildStepButton(
+          key: minusKey,
+          icon: Icons.remove_rounded,
+          enabled: canMinus,
+          onTap: onMinus,
+          scale: scale,
+        ),
+        SizedBox(width: 3 * scale),
+        _buildStepButton(
+          key: plusKey,
+          icon: Icons.add_rounded,
+          enabled: canPlus,
+          onTap: onPlus,
+          scale: scale,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStepButton({
+    required Key key,
+    required IconData icon,
+    required bool enabled,
+    required VoidCallback onTap,
+    required double scale,
+  }) {
+    return Material(
+      color: enabled
+          ? Colors.white.withValues(alpha: 0.14)
+          : Colors.white.withValues(alpha: 0.05),
+      shape: const CircleBorder(),
+      child: InkWell(
+        key: key,
+        onTap: enabled ? onTap : null,
+        customBorder: const CircleBorder(),
+        child: SizedBox(
+          width: 22 * scale,
+          height: 22 * scale,
+          child: Icon(
+            icon,
+            size: 14 * scale,
+            color: enabled ? _cyanAccent : Colors.white.withValues(alpha: 0.25),
+          ),
+        ),
       ),
     );
   }
@@ -927,8 +1154,8 @@ class _WorkspaceResizeOverlayState extends State<_WorkspaceResizeOverlay> {
     required GestureDragUpdateCallback onPanUpdate,
     required VoidCallback onPanEnd,
   }) {
-    final pillW = (horizontal ? 12.0 : 28.0) * scale;
-    final pillH = (horizontal ? 28.0 : 12.0) * scale;
+    final pillW = (horizontal ? 11.0 : 28.0) * scale;
+    final pillH = (horizontal ? 28.0 : 11.0) * scale;
     return GestureDetector(
       key: key,
       behavior: HitTestBehavior.opaque,
@@ -944,21 +1171,69 @@ class _WorkspaceResizeOverlayState extends State<_WorkspaceResizeOverlay> {
             width: pillW,
             height: pillH,
             decoration: BoxDecoration(
-              color: _glowAccent,
+              gradient: const LinearGradient(
+                colors: [_cyanAccent, _cobaltAccent],
+              ),
               borderRadius: BorderRadius.circular(999),
               border: Border.all(
-                color: _darkRing,
+                color: _obsidianBg,
                 width: 1.8 * scale,
               ),
               boxShadow: [
                 BoxShadow(
-                  color: _glowAccent.withValues(alpha: 0.65),
+                  color: _cyanAccent.withValues(alpha: 0.65),
                   blurRadius: 8 * scale,
                 ),
                 const BoxShadow(
                   color: Colors.black45,
                   blurRadius: 4,
                   offset: Offset(0, 1),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCornerHandle({
+    required Key key,
+    required double scale,
+    required VoidCallback onTap,
+    required GestureDragUpdateCallback onPanUpdate,
+    required VoidCallback onPanEnd,
+  }) {
+    final dotSize = 15.0 * scale;
+    return GestureDetector(
+      key: key,
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      onPanUpdate: onPanUpdate,
+      onPanEnd: (_) => onPanEnd(),
+      onPanCancel: onPanEnd,
+      child: SizedBox(
+        width: 38 * scale,
+        height: 38 * scale,
+        child: Center(
+          child: Container(
+            width: dotSize,
+            height: dotSize,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [_cyanAccent, _cobaltAccent],
+              ),
+              border: Border.all(
+                color: _obsidianBg,
+                width: 2.0 * scale,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: _cobaltAccent.withValues(alpha: 0.72),
+                  blurRadius: 8 * scale,
                 ),
               ],
             ),
