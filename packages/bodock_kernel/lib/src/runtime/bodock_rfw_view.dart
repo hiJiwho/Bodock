@@ -84,6 +84,7 @@ class _BodockRfwViewState extends State<BodockRfwView> {
 
       _runtime.update(_mainLib, parseLibraryFile(rfwSource));
       _seedInitialData();
+      await _hydratePersistedData();
       _startClockTicker();
       if (mounted) {
         setState(() => _loaded = true);
@@ -229,6 +230,39 @@ class _BodockRfwViewState extends State<BodockRfwView> {
     };
 
     defaults.forEach((k, v) => _data.update(k, v));
+  }
+
+  Future<void> _hydratePersistedData() async {
+    final syscalls = widget.manager.syscalls;
+    try {
+      final profile = await syscalls.ipcCall('sys-school', 'getProfile', {});
+      if (profile is Map) {
+        final school = (profile['schoolName'] ?? '').toString().trim();
+        final grade = (profile['grade'] ?? '1').toString();
+        final cls = (profile['classNo'] ?? '1').toString();
+        final label = school.isNotEmpty ? '$school $grade-$cls' : '$grade-$cls';
+        _data.update('header', '오늘의 시간표 ($label)');
+      }
+      final savedAssess = await syscalls.kvGet('mod-assessment', 'items');
+      if (savedAssess is List && savedAssess.isNotEmpty) {
+        _assessments
+          ..clear()
+          ..addAll(savedAssess.map((e) => e.toString()));
+        _data.update('nextAssessment', _assessments.join(' · '));
+      }
+      final savedNotice = await syscalls.kvGet('mod-assessment', 'noticeChecked');
+      if (savedNotice is bool) {
+        _noticeExpanded = savedNotice;
+        _data.update(
+          'noticePreview',
+          _noticeExpanded
+              ? '[확인 완료] 알림장: 내일 3교시 체육복 지참, 과학 실험 보고서 제출'
+              : '알림장: 내일 3교시 체육복 지참, 과학 실험 보고서 제출',
+        );
+      }
+    } catch (_) {
+      // Keep default seeded data cleanly if offline or first run
+    }
   }
 
   Future<void> _handleEvent(String name, DynamicMap arguments) async {

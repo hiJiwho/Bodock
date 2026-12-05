@@ -131,6 +131,71 @@ class _BodockClassShellState extends State<BodockClassShell> {
     );
   }
 
+  Future<void> _openSchoolProfileDialog() async {
+    final existing = await _manager.syscalls.ipcCall('sys-school', 'getProfile', {});
+    final map = existing is Map ? existing : const <String, dynamic>{};
+    final schoolCtrl = TextEditingController(text: (map['schoolName'] ?? '').toString());
+    final codeCtrl = TextEditingController(text: (map['schoolCode'] ?? '').toString());
+    final gradeCtrl = TextEditingController(text: (map['grade'] ?? '1').toString());
+    final classCtrl = TextEditingController(text: (map['classNo'] ?? '1').toString());
+    if (!mounted) return;
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('학교 · 학급 설정 (Boardest 연동)'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: schoolCtrl,
+              decoration: const InputDecoration(labelText: '학교명 (예: 서울고등학교)'),
+            ),
+            TextField(
+              controller: codeCtrl,
+              decoration: const InputDecoration(labelText: 'NEIS 학교코드 (선택)'),
+            ),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: gradeCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: '학년'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextField(
+                    controller: classCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: '반'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('취소')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('저장')),
+        ],
+      ),
+    );
+    if (saved == true) {
+      await _manager.syscalls.ipcCall('sys-school', 'setProfile', {
+        'schoolName': schoolCtrl.text.trim(),
+        'schoolCode': codeCtrl.text.trim(),
+        'grade': int.tryParse(gradeCtrl.text.trim()) ?? 1,
+        'classNo': int.tryParse(classCtrl.text.trim()) ?? 1,
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('학교 · 학급 설정이 저장되었습니다.')),
+        );
+      }
+    }
+  }
+
   Future<void> _openCustomPhotoWidgetDialog() async {
     final ctrl = TextEditingController();
     final added = await showDialog<bool>(
@@ -171,6 +236,15 @@ class _BodockClassShellState extends State<BodockClassShell> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              ListTile(
+                leading: const Icon(Icons.school, color: Color(0xFF6366F1)),
+                title: const Text('학교 · 학급 설정 (NEIS · 시간표 · 급식)'),
+                subtitle: const Text('Boardest와 동일하게 학교명·학년·반을 영구 저장'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _openSchoolProfileDialog();
+                },
+              ),
               ListTile(
                 leading: const Icon(Icons.storefront, color: Color(0xFF00F5D4)),
                 title: const Text('Bo-dock 스토어 열기'),
