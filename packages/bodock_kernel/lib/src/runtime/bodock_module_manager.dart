@@ -17,7 +17,8 @@ import '../syscalls/bodock_syscalls.dart';
 /// without reinstalling the launcher or tools binary.
 class BodockModuleManager extends ChangeNotifier {
   BodockModuleManager({
-    this.registryUrl = 'https://bodock.web.app/registry.json',
+    this.registryUrl = 'https://hijiwho.github.io/Bodock-store/registry.json',
+    this.sysmodRegistryUrl = 'https://bdo.web.app/sysmod/registry.json',
     BodockSyscalls? syscalls,
   }) : syscalls = syscalls ?? BodockSyscalls();
 
@@ -25,6 +26,7 @@ class BodockModuleManager extends ChangeNotifier {
   static const String _customIconsPrefKey = 'bodock_custom_icons_v1';
 
   final String registryUrl;
+  final String sysmodRegistryUrl;
   final BodockSyscalls syscalls;
 
   BodockRegistry? _registry;

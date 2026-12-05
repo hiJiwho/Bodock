@@ -3,111 +3,78 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Bo-dock — Smart School Microkernel OS & Module Store</title>
+  <title>Bo-dock — 차세대 스마트 스쿨 마이크로커널 런처 &amp; 모듈 OS</title>
   <style>
     :root { --bg:#090d16; --card:#111827; --border:#1f2937; --accent:#00f5d4; --accent2:#7f5af0; --text:#f8fafc; --muted:#94a3b8; }
     * { box-sizing:border-box; margin:0; padding:0; }
-    body { font-family:-apple-system,BlinkMacSystemFont,'Pretendard','Segoe UI',sans-serif; background:var(--bg); color:var(--text); line-height:1.5; }
-    .wrap { max-width:1100px; margin:0 auto; padding:40px 20px 80px; }
-    header { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:16px; margin-bottom:36px; }
-    .brand { display:flex; align-items:center; gap:12px; }
-    .logo { width:44px; height:44px; border-radius:12px; background:linear-gradient(135deg,var(--accent),var(--accent2)); display:grid; place-items:center; font-weight:900; color:#090d16; font-size:20px; }
-    h1 { font-size:28px; font-weight:800; letter-spacing:-0.02em; }
-    .sub { color:var(--muted); font-size:14px; }
-    .pills { display:flex; gap:8px; flex-wrap:wrap; }
-    .pill { padding:8px 14px; border-radius:999px; border:1px solid var(--border); background:var(--card); color:var(--text); font-size:13px; cursor:pointer; text-decoration:none; }
-    .pill.active { border-color:var(--accent); color:var(--accent); }
-    .hero { background:linear-gradient(135deg,#111827,#172038); border:1px solid var(--border); border-radius:20px; padding:28px; margin-bottom:28px; display:grid; grid-template-columns:1fr auto; gap:20px; align-items:center; }
-    .hero h2 { font-size:22px; margin-bottom:8px; }
-    .hero p { color:var(--muted); font-size:14px; max-width:660px; }
-    .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(290px,1fr)); gap:16px; }
-    .card { background:var(--card); border:1px solid var(--border); border-radius:16px; padding:20px; display:flex; flex-direction:column; gap:10px; transition:transform .15s,border-color .15s; }
-    .card:hover { transform:translateY(-2px); border-color:#334155; }
-    .badge { display:inline-block; font-size:11px; font-weight:700; padding:3px 9px; border-radius:999px; width:fit-content; }
-    .badge.sysmod { background:#1e1b4b; color:#a5b4fc; }
-    .badge.firstmod { background:#042f2e; color:#5eead4; }
-    .badge.secondmod { background:#0c4a6e; color:#7dd3fc; }
-    .card h3 { font-size:17px; }
-    .card p { color:var(--muted); font-size:13px; flex:1; }
-    .meta { display:flex; justify-content:space-between; align-items:center; font-size:12px; color:#64748b; padding-top:8px; border-top:1px solid #1e293b; }
-    .btn { display:inline-block; padding:7px 12px; border-radius:10px; background:var(--accent); color:#090d16; font-weight:700; font-size:12px; text-decoration:none; }
-    .btn.sec { background:#1e293b; color:var(--text); }
-    @media (max-width:720px){ .hero { grid-template-columns:1fr; } }
+    body { font-family:-apple-system,BlinkMacSystemFont,'Pretendard','Segoe UI',sans-serif; background:var(--bg); color:var(--text); line-height:1.6; }
+    .wrap { max-width:1080px; margin:0 auto; padding:44px 20px 80px; }
+    nav { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px; margin-bottom:56px; }
+    .brand { display:flex; align-items:center; gap:12px; font-weight:800; font-size:22px; }
+    .logo { width:40px; height:40px; border-radius:12px; background:linear-gradient(135deg,var(--accent),var(--accent2)); display:grid; place-items:center; color:#090d16; font-weight:900; }
+    .links { display:flex; gap:10px; flex-wrap:wrap; }
+    .links a { padding:8px 14px; border-radius:999px; border:1px solid var(--border); background:var(--card); color:var(--text); text-decoration:none; font-size:13px; }
+    .hero { text-align:center; padding:40px 16px 56px; }
+    .hero h1 { font-size:clamp(32px,5vw,52px); font-weight:900; letter-spacing:-0.03em; margin-bottom:16px; }
+    .hero h1 span { background:linear-gradient(90deg,var(--accent),var(--accent2)); -webkit-background-clip:text; -webkit-text-fill-color:transparent; }
+    .hero p { max-width:680px; margin:0 auto 28px; color:var(--muted); font-size:16px; }
+    .cta { display:flex; justify-content:center; gap:12px; flex-wrap:wrap; }
+    .btn { padding:13px 22px; border-radius:12px; font-weight:800; font-size:14px; text-decoration:none; }
+    .btn.primary { background:var(--accent); color:#090d16; }
+    .btn.secondary { background:#1e293b; color:var(--text); border:1px solid #334155; }
+    .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(290px,1fr)); gap:18px; margin-top:24px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:20px; padding:26px; display:flex; flex-direction:column; gap:12px; }
+    .card h2 { font-size:20px; }
+    .card p { color:var(--muted); font-size:14px; flex:1; }
+    .tag { font-size:11px; font-weight:700; padding:4px 10px; border-radius:999px; width:fit-content; background:#042f2e; color:#5eead4; }
+    footer { margin-top:64px; text-align:center; color:#64748b; font-size:12px; }
   </style>
 </head>
 <body>
   <div class="wrap">
-    <header>
-      <div class="brand">
-        <div class="logo">B</div>
-        <div>
-          <h1>Bo-dock</h1>
-          <div class="sub">Smart School Microkernel OS · Module Store &amp; Registry</div>
-        </div>
+    <nav>
+      <div class="brand"><div class="logo">B</div>Bo-dock</div>
+      <div class="links">
+        <a href="https://hijiwho.github.io/Bodock-store/">Bo-dock 스토어</a>
+        <a href="https://bdo.web.app">bdo.web.app</a>
+        <a href="https://github.com/hiJiwho/Bodock/blob/main/docs/MODULE_DEV_GUIDE.md">모듈 개발 가이드</a>
+        <a href="https://github.com/hiJiwho/Bodock">GitHub</a>
       </div>
-      <div class="pills">
-        <a class="pill" href="https://bdo.web.app">bdo.web.app (CDN)</a>
-        <a class="pill" href="/registry.json">registry.json</a>
-        <a class="pill" href="https://github.com/hiJiwho/Bodock">GitHub</a>
-      </div>
-    </header>
+    </nav>
 
     <section class="hero">
-      <div>
-        <h2>런처는 동결, 모듈만 무음 핫스왑</h2>
-        <p><strong>Bo-dock Class</strong>(교실 전자칠판 런처)와 <strong>Bo-dock Tools</strong>(교사·학생 스토어 허브)에서 바로 설치할 수 있는 공식 시스템 서비스(Layer 1A) · 퍼스트파티 RFW+JS(Layer 1B) · 웹 모듈(Layer 2) 카탈로그입니다.</p>
-      </div>
-      <div class="pills">
-        <a class="btn" href="https://bdo.web.app/pdf-pen/">PDF·판서 웹 모듈 열기</a>
+      <h1>런처는 동결,<br/><span>모듈만 무음 핫스왑</span></h1>
+      <p><strong>Bo-dock</strong>은 교실 전자칠판부터 교사·학생 개인 기기까지 하나의 마이크로커널 OS로 연결합니다. 앱을 매번 다시 설치할 필요 없이 필요한 모듈만 즉시 추가하고 자동 업데이트하세요.</p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/hiJiwho/Bodock/actions">최신 빌드 다운로드 (APK · Windows)</a>
+        <a class="btn secondary" href="https://hijiwho.github.io/Bodock-store/">Bo-dock 스토어 열기</a>
       </div>
     </section>
 
-    <div class="pills" style="margin-bottom:20px" id="filters">
-      <button class="pill active" data-layer="all">전체 모듈</button>
-      <button class="pill" data-layer="sysmod">Layer 1A · 시스템 서비스</button>
-      <button class="pill" data-layer="firstmod">Layer 1B · 퍼스트파티 (RFW+JS)</button>
-    </div>
+    <section class="cards">
+      <article class="card">
+        <span class="tag">교실 전자칠판용</span>
+        <h2>Bo-dock Class</h2>
+        <p>AOSP Launcher3 엔진 기반 풀 런처. Android 홈 화면 앱 등록, Windows 부팅 시 바탕화면 장악, 시스템 앱 + Bo-dock 모듈 구분 서랍, 앱·위젯 사진 커스텀을 지원합니다.</p>
+        <a class="btn primary" style="text-align:center" href="https://github.com/hiJiwho/Bodock/actions">Class 다운로드 (Android / Windows)</a>
+      </article>
 
-    <div class="grid" id="grid">불러오는 중...</div>
+      <article class="card">
+        <span class="tag" style="background:#2e1065;color:#c4b5fd">교사 · 학생 개인 기기용</span>
+        <h2>Bo-dock Tools</h2>
+        <p>개인 스마트폰·노트북의 홈 화면을 건드리지 않고 모듈 스토어 허브로 동작합니다. 모듈을 설치할 때마다 기기에 단독 앱 바로가기(Android 핀 / Windows .lnk)를 자동 생성합니다.</p>
+        <a class="btn secondary" style="text-align:center" href="https://github.com/hiJiwho/Bodock/actions">Tools 다운로드 (Android / Windows)</a>
+      </article>
+
+      <article class="card">
+        <span class="tag" style="background:#0c4a6e;color:#7dd3fc">커뮤니티 PR 오픈 생태계</span>
+        <h2>Bo-dock Store</h2>
+        <p>누구나 HTML 또는 URL(NW.js 스타일) <code>manifest.json</code>을 PR로 제출하면 자동 심사 봇이 검증 후 즉시 스토어에 등록합니다.</p>
+        <a class="btn secondary" style="text-align:center" href="https://hijiwho.github.io/Bodock-store/">스토어 구경하기</a>
+      </article>
+    </section>
+
+    <footer>Copyright © 2026 hiJiwho · Bo-dock Microkernel OS</footer>
   </div>
-  <script>
-    let allModules = [];
-    let currentLayer = 'all';
-
-    function render() {
-      const grid = document.getElementById('grid');
-      const items = currentLayer === 'all' ? allModules : allModules.filter(m => m.layer === currentLayer);
-      grid.innerHTML = items.map(m => `
-        <article class="card">
-          <span class="badge ${m.layer}">${m.layer === 'sysmod' ? 'Layer 1A · SYS' : 'Layer 1B · FIRST'} · v${m.version}</span>
-          <h3>${m.name} <span style="font-size:12px;color:#64748b;font-weight:500">${m.id}</span></h3>
-          <p>${m.description || ''}</p>
-          <div class="meta">
-            <span>${(m.size / 1024).toFixed(1)} KB</span>
-            <div style="display:flex;gap:6px">
-              <a class="btn sec" href="${m.downloadUrl}">.bodock 받기</a>
-              <a class="btn" href="bodocktools://install/${m.id}">Bo-dock 설치</a>
-            </div>
-          </div>
-        </article>
-      `).join('');
-    }
-
-    document.querySelectorAll('#filters button').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('#filters button').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        currentLayer = btn.dataset.layer;
-        render();
-      });
-    });
-
-    fetch('/registry.json').then(r => r.json()).then(reg => {
-      allModules = reg.modules || [];
-      render();
-    }).catch(e => {
-      document.getElementById('grid').textContent = '레지스트리를 불러오지 못했습니다: ' + e.message;
-    });
-  </script>
 </body>
 </html>

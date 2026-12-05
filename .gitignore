@@ -8,5 +8,4 @@ firebase-debug.log
 node_modules/
 *.iml
 .idea/
-.github/
-**/.github/
+**/
