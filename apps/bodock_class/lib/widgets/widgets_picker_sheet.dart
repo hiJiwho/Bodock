@@ -308,7 +308,7 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
   final TextEditingController _searchController = TextEditingController();
   final Set<String> _expandedGroupIds = {'bodock_timetable', 'bodock_clock', 'bodock_meal'};
   String _selectedTwoPaneGroupId = 'bodock_timetable';
-  String? _selectedWidgetId = 'analog_clock';
+  String? _selectedWidgetId = 'bodock_daily_timetable';
   String _query = '';
 
   @override

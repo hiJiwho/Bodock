@@ -25,6 +25,10 @@ class BodockSyscalls {
     _ipcServices[serviceId] = handler;
   }
 
+  bool hasService(String serviceId) => _ipcServices.containsKey(serviceId);
+
+  List<String> get registeredServices => _ipcServices.keys.toList()..sort();
+
   Future<dynamic> ipcCall(
     String serviceId,
     String method, [

@@ -358,6 +358,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       }
       return;
     }
+    final pkg = item.packageName;
+    if (pkg != null && pkg.startsWith('bodock.module.')) {
+      final modId = pkg.substring('bodock.module.'.length);
+      if (modId == 'sys-store') {
+        widget.onOpenBodockStore?.call();
+      } else {
+        widget.onOpenBodockModule?.call(modId);
+      }
+      return;
+    }
     final wk = item.widgetKind;
     if (wk != null && wk.startsWith('bodock_')) {
       final targetMod = switch (wk) {
@@ -777,10 +787,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             draggedItemId: created.id,
             title: 'Folder',
           );
-          if (mounted) setState(() => _workspaceState = folderState);
+          if (mounted) {
+            setState(() => _workspaceState = folderState);
+            WorkspacePersistenceService.saveState(folderState);
+          }
           return;
         }
-        if (mounted) setState(() => _workspaceState = addedState);
+        if (mounted) {
+          setState(() => _workspaceState = addedState);
+          WorkspacePersistenceService.saveState(addedState);
+        }
         return;
       }
     }

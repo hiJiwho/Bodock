@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -8,7 +9,8 @@ import '../models/bodock_module.dart';
 import 'bodock_module_manager.dart';
 
 /// Native Flutter RFW (Remote Flutter Widgets) renderer for Layer 1B Bo-dock modules.
-/// Renders `.rfwtxt` layouts natively at 60fps and dispatches RFW events to module logic / sys.ipc.
+/// Renders `.rfwtxt` layouts natively at 60fps, runs live clock & countdown timers,
+/// and dispatches RFW events to built-in Layer 1A sys.ipc services.
 class BodockRfwView extends StatefulWidget {
   const BodockRfwView({
     super.key,
@@ -35,6 +37,14 @@ class _BodockRfwViewState extends State<BodockRfwView> {
   bool _loaded = false;
   String? _error;
 
+  Timer? _clockTimer;
+  Timer? _countdownTimer;
+  int _remainingSeconds = 0;
+  bool _noticeExpanded = false;
+  final List<String> _assessments = [
+    'D-3 · 정보 알고리즘 수행평가',
+  ];
+
   static const LibraryName _coreWidgets = LibraryName(<String>['core', 'widgets']);
   static const LibraryName _coreMaterial = LibraryName(<String>['core', 'material']);
   static const LibraryName _bodockCore = LibraryName(<String>['bodock', 'core']);
@@ -44,6 +54,13 @@ class _BodockRfwViewState extends State<BodockRfwView> {
   void initState() {
     super.initState();
     _initRuntime();
+  }
+
+  @override
+  void dispose() {
+    _clockTimer?.cancel();
+    _countdownTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _initRuntime() async {
@@ -59,12 +76,15 @@ class _BodockRfwViewState extends State<BodockRfwView> {
           await widget.manager.readModuleFile(widget.module.id, fileName);
 
       if (rfwSource == null || rfwSource.trim().isEmpty) {
-        setState(() => _error = 'RFW UI 파일을 찾을 수 없습니다 ($fileName)');
+        if (mounted) {
+          setState(() => _error = 'RFW UI 파일을 찾을 수 없습니다 ($fileName)');
+        }
         return;
       }
 
       _runtime.update(_mainLib, parseLibraryFile(rfwSource));
       _seedInitialData();
+      _startClockTicker();
       if (mounted) {
         setState(() => _loaded = true);
       }
@@ -73,6 +93,71 @@ class _BodockRfwViewState extends State<BodockRfwView> {
         setState(() => _error = 'RFW 렌더링 오류: $e');
       }
     }
+  }
+
+  void _startClockTicker() {
+    _clockTimer?.cancel();
+    _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) {
+        _clockTimer?.cancel();
+        return;
+      }
+      _updateClockData();
+    });
+  }
+
+  void _updateClockData() {
+    final now = DateTime.now();
+    final hh = now.hour.toString().padLeft(2, '0');
+    final mm = now.minute.toString().padLeft(2, '0');
+    final ss = now.second.toString().padLeft(2, '0');
+    const days = ['월', '화', '수', '목', '금', '토', '일'];
+    final weekday = days[(now.weekday - 1).clamp(0, 6)];
+
+    _data.update('timeText', '$hh:$mm:$ss');
+    _data.update('dateText', '${now.year}년 ${now.month}월 ${now.day}일 ($weekday)');
+  }
+
+  String _formatCountdown(int totalSeconds) {
+    final clamped = totalSeconds < 0 ? 0 : totalSeconds;
+    final m = (clamped ~/ 60).toString().padLeft(2, '0');
+    final s = (clamped % 60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+
+  void _startCountdownTimer(int minutes, int seconds) {
+    _countdownTimer?.cancel();
+    _remainingSeconds = (minutes * 60) + seconds;
+    if (_remainingSeconds <= 0) _remainingSeconds = 300;
+
+    _data.update(
+      'timerStatus',
+      '남은 시간 ${_formatCountdown(_remainingSeconds)} (실행 중)',
+    );
+
+    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      _remainingSeconds--;
+      if (_remainingSeconds <= 0) {
+        timer.cancel();
+        _remainingSeconds = 0;
+        _data.update('timerStatus', '타이머 종료! (00:00)');
+      } else {
+        _data.update(
+          'timerStatus',
+          '남은 시간 ${_formatCountdown(_remainingSeconds)} (실행 중)',
+        );
+      }
+    });
+  }
+
+  void _resetCountdownTimer() {
+    _countdownTimer?.cancel();
+    _remainingSeconds = 0;
+    _data.update('timerStatus', '타이머 대기 중 (초기화됨)');
   }
 
   LocalWidgetLibrary _createBodockCoreWidgets() {
@@ -109,6 +194,7 @@ class _BodockRfwViewState extends State<BodockRfwView> {
     final now = DateTime.now();
     final hh = now.hour.toString().padLeft(2, '0');
     final mm = now.minute.toString().padLeft(2, '0');
+    final ss = now.second.toString().padLeft(2, '0');
     const days = ['월', '화', '수', '목', '금', '토', '일'];
     final weekday = days[(now.weekday - 1).clamp(0, 6)];
 
@@ -118,7 +204,7 @@ class _BodockRfwViewState extends State<BodockRfwView> {
       'url': widget.initialParams['url']?.toString() ?? 'https://bodock.web.app',
       'targetModuleId':
           widget.initialParams['moduleId']?.toString() ?? widget.module.id,
-      'timeText': '$hh:$mm',
+      'timeText': '$hh:$mm:$ss',
       'dateText': '${now.year}년 ${now.month}월 ${now.day}일 ($weekday)',
       'periodLabel': '수업 진행 중 · Bo-dock 실시간 시계',
       'timerStatus': '타이머 대기 중',
@@ -127,10 +213,11 @@ class _BodockRfwViewState extends State<BodockRfwView> {
       'nextPeriod': '다음: 3교시 영어 (10:50)',
       'summaryText': '1교시 국어 | 2교시 수학 | 3교시 영어 | 4교시 정보 | 5교시 과학 | 6교시 체육',
       'menuPreview': '현미밥 · 쇠고기미역국 · 돈육김치볶음',
-      'menuFull': '현미밥\n쇠고기미역국 (5.6.16)\n돈육김치볶음 (5.6.9.10)\n계란말이 (1)\n배추김치 (9)\n제철과일',
+      'menuFull':
+          '현미밥\n쇠고기미역국 (5.6.16)\n돈육김치볶음 (5.6.9.10)\n계란말이 (1)\n배추김치 (9)\n제철과일',
       'calories': '785.4 Kcal',
       'callBanner': '급식 대기 중 (RTDB Zero-Waste 연동)',
-      'nextAssessment': 'D-3 · 정보 알고리즘 수행평가',
+      'nextAssessment': _assessments.first,
       'noticePreview': '알림장: 내일 3교시 체육복 지참, 과학 실험 보고서 제출',
       'statusText': '온라인 교실 모니터링 대기 (24h Zero-Waste)',
       'otpDisplay': 'OTP: ------',
@@ -146,72 +233,165 @@ class _BodockRfwViewState extends State<BodockRfwView> {
 
   Future<void> _handleEvent(String name, DynamicMap arguments) async {
     final syscalls = widget.manager.syscalls;
-    switch (name) {
-      case 'start_timer':
-        final mins = arguments['minutes'] ?? 5;
-        _data.update('timerStatus', '$mins분 집중 타이머 실행 중');
-        break;
-      case 'reset_timer':
-        _data.update('timerStatus', '타이머 초기화됨');
-        break;
-      case 'refresh':
-        final res = await syscalls.ipcCall('sys-neis', 'getTimetable', {});
-        if (res is Map && res['periods'] is List) {
-          final text = (res['periods'] as List)
-              .map((p) => '${p['period']}교시 ${p['subject']}')
-              .join(' | ');
-          _data.update('summaryText', text);
-        }
-        break;
-      case 'refresh_meal':
-        final res = await syscalls.ipcCall('sys-neis', 'getMeal', {});
-        if (res is Map && res['dishes'] is List) {
-          final dishes = (res['dishes'] as List).map((e) => e.toString()).toList();
-          _data.update('menuPreview', dishes.take(3).join(' · '));
-          _data.update('menuFull', dishes.join('\n'));
-          if (res['calories'] != null) {
-            _data.update('calories', res['calories'].toString());
+    try {
+      switch (name) {
+        case 'start_timer':
+          final mins = (arguments['minutes'] as num?)?.toInt() ?? 5;
+          final secs = (arguments['seconds'] as num?)?.toInt() ?? 0;
+          _startCountdownTimer(mins, secs);
+          break;
+        case 'reset_timer':
+          _resetCountdownTimer();
+          break;
+        case 'refresh':
+          final res = await syscalls.ipcCall('sys-neis', 'getTimetable', {});
+          if (res is Map && res['periods'] is List) {
+            final periods = res['periods'] as List;
+            final text = periods
+                .map((p) => '${p['period']}교시 ${p['subject']}')
+                .join(' | ');
+            _data.update('summaryText', text);
+            if (periods.isNotEmpty) {
+              final first = periods.first;
+              _data.update(
+                'currentPeriod',
+                '${first['period']}교시 · ${first['subject']}',
+              );
+            }
+            if (periods.length > 1) {
+              final second = periods[1];
+              _data.update(
+                'nextPeriod',
+                '다음: ${second['period']}교시 ${second['subject']}',
+              );
+            }
           }
-        }
-        break;
-      case 'issue_otp':
-        final totp = (1000 + Random().nextInt(9000)).toString();
-        final res = await syscalls.ipcCall('sys-auth', 'encodeOtp', {
-          'cloudId': '07',
-          'totp': totp,
-        });
-        if (res is Map && res['code'] != null) {
-          _data.update('otpDisplay', 'OTP: ${res['code']}');
-          _data.update('lastAction', '6자리 Stegano OTP 발급 완료');
-        }
-        break;
-      case 'send_meal_call':
-        await syscalls.ipcCall('sys-rtdb', 'sendMealCall', {
-          'schoolCode': 'demo',
-          'targetClass': 'ALL',
-        });
-        _data.update('lastAction', '전 학급 급식 호출 전송 완료!');
-        break;
-      case 'pick_random':
-        final maxVal = (arguments['max'] as num?)?.toInt() ?? 30;
-        final picked = Random().nextInt(maxVal) + 1;
-        _data.update('pickedStudent', '당첨 번호: $picked번!');
-        break;
-      case 'open_pdf_viewer':
-        await syscalls.openModule('second-layer', {
-          'url': 'https://bdo.web.app/pdf-pen/',
-          'title': 'PDF · 판서 뷰어',
-          'moduleId': 'pdf-pen',
-        });
-        break;
-      case 'open_canva':
-        await syscalls.openModule('second-layer', {
-          'url': 'https://www.canva.com',
-          'title': 'Canva 교안',
-          'moduleId': 'canva',
-        });
-        break;
+          break;
+        case 'refresh_meal':
+          final res = await syscalls.ipcCall('sys-neis', 'getMeal', {});
+          if (res is Map && res['dishes'] is List) {
+            final dishes =
+                (res['dishes'] as List).map((e) => e.toString()).toList();
+            _data.update('menuPreview', dishes.take(3).join(' · '));
+            _data.update('menuFull', dishes.join('\n'));
+            if (res['calories'] != null) {
+              _data.update('calories', res['calories'].toString());
+            }
+          }
+          break;
+        case 'issue_otp':
+          final totp = (1000 + Random().nextInt(9000)).toString();
+          final res = await syscalls.ipcCall('sys-auth', 'encodeOtp', {
+            'cloudId': '07',
+            'totp': totp,
+          });
+          if (res is Map && res['code'] != null) {
+            _data.update('otpDisplay', 'OTP: ${res['code']}');
+            _data.update('lastAction', '6자리 Stegano OTP 발급 완료');
+          }
+          break;
+        case 'send_meal_call':
+          await syscalls.ipcCall('sys-rtdb', 'sendMealCall', {
+            'schoolCode': 'demo',
+            'targetClass': arguments['targetClass']?.toString() ?? 'ALL',
+            if (arguments['message'] != null)
+              'message': arguments['message'].toString(),
+          });
+          _data.update('callBanner', '급식 호출 발송됨! 지금 급식실로 이동해 주세요.');
+          _data.update('lastAction', '전 학급 급식 호출 전송 완료!');
+          break;
+        case 'pick_random':
+          final maxVal = (arguments['max'] as num?)?.toInt() ?? 30;
+          final picked = Random().nextInt(maxVal > 0 ? maxVal : 30) + 1;
+          _data.update('pickedStudent', '당첨 번호: $picked번!');
+          break;
+        case 'open_pdf_viewer':
+          await syscalls.ipcCall('sys-pdf', 'openPdf', {
+            'url': arguments['url']?.toString() ?? 'https://bdo.web.app/pdf-pen/',
+            'title': arguments['title']?.toString() ?? 'PDF · 판서 뷰어',
+            if (arguments['fileId'] != null) 'fileId': arguments['fileId'],
+          });
+          _data.update('lastAction', 'PDF · 판서 뷰어 실행됨');
+          break;
+        case 'open_canva':
+          await syscalls.openModule('second-layer', {
+            'url': arguments['url']?.toString() ?? 'https://www.canva.com',
+            'title': arguments['title']?.toString() ?? 'Canva 교안',
+            'moduleId': 'canva',
+          });
+          _data.update('lastAction', 'Canva 교안 실행됨');
+          break;
+        case 'open_tbp':
+          final tbpRes = await syscalls.ipcCall('sys-tbp', 'openTextbook', {
+            'id': arguments['id']?.toString() ?? 'tbp_math_1',
+            'title': arguments['title']?.toString() ?? 'TextBook Pro 스마트 교과서',
+          });
+          _data.update(
+            'folderInfo',
+            'TextBook Pro 실행됨 (${tbpRes is Map ? tbpRes['textbookId'] : 'tbp'})',
+          );
+          _data.update('lastAction', 'TextBook Pro 스마트 교과서 열기 완료');
+          break;
+        case 'open_ppt_overlay':
+          final overlayRes =
+              await syscalls.ipcCall('sys-ppt-overlay', 'toggleOverlay', {
+            'type': arguments['type']?.toString() ?? 'ppt',
+          });
+          final active =
+              overlayRes is Map && overlayRes['overlayActive'] == true;
+          final msg = active ? 'PPT 판서 오버레이 활성화됨' : 'PPT 판서 오버레이 종료됨';
+          _data.update('statusText', msg);
+          _data.update('lastAction', msg);
+          break;
+        case 'add_assessment':
+          final label = arguments['title']?.toString() ??
+              'D-${5 + _assessments.length} · 새 수행평가 #${_assessments.length + 1}';
+          _assessments.insert(0, label);
+          await syscalls.kvSet('mod-planner', 'assessments', _assessments);
+          _data.update('nextAssessment', _assessments.first);
+          _data.update('summary', '수행평가 ${_assessments.length}건 · ${_assessments.first}');
+          _data.update('lastAction', '수행평가 추가됨: $label');
+          break;
+        case 'toggle_notice':
+          _noticeExpanded = !_noticeExpanded;
+          _data.update(
+            'noticePreview',
+            _noticeExpanded
+                ? '알림장 [전체]: 1) 내일 3교시 체육복 지참 2) 과학 실험 보고서 금요일 마감 3) 방과후 자율학습 신청서 제출'
+                : '알림장: 내일 3교시 체육복 지참, 과학 실험 보고서 제출',
+          );
+          _data.update(
+            'lastAction',
+            _noticeExpanded ? '알림장 전체 보기' : '알림장 요약 보기',
+          );
+          break;
+      }
+    } catch (e) {
+      _data.update('lastAction', '작업 처리 오류: $e');
     }
+  }
+
+  Widget _wrapMaterialHost(BuildContext context, Widget child) {
+    final themed = Theme(
+      data: ThemeData(
+        useMaterial3: true,
+        brightness: Brightness.dark,
+        colorSchemeSeed: const Color(0xFF00F5D4),
+        scaffoldBackgroundColor: const Color(0xFF090D16),
+      ),
+      child: child,
+    );
+    if (Localizations.of<MaterialLocalizations>(context, MaterialLocalizations) != null) {
+      return themed;
+    }
+    return Localizations(
+      locale: const Locale('en', 'US'),
+      delegates: const <LocalizationsDelegate<dynamic>>[
+        DefaultMaterialLocalizations.delegate,
+        DefaultWidgetsLocalizations.delegate,
+      ],
+      child: themed,
+    );
   }
 
   @override
@@ -227,13 +407,16 @@ class _BodockRfwViewState extends State<BodockRfwView> {
     if (!_loaded) {
       return const Center(child: CircularProgressIndicator(strokeWidth: 2));
     }
-    return RemoteWidget(
-      runtime: _runtime,
-      data: _data,
-      widget: const FullyQualifiedWidgetName(_mainLib, 'root'),
-      onEvent: (String name, DynamicMap arguments) {
-        _handleEvent(name, arguments);
-      },
+    return _wrapMaterialHost(
+      context,
+      RemoteWidget(
+        runtime: _runtime,
+        data: _data,
+        widget: const FullyQualifiedWidgetName(_mainLib, 'root'),
+        onEvent: (String name, DynamicMap arguments) {
+          _handleEvent(name, arguments);
+        },
+      ),
     );
   }
 }

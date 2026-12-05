@@ -31,8 +31,8 @@
         "second-layer"
       ],
       "bundle": "second-layer-1.0.0.bodock",
-      "sha256": "9f78d4805e8c5fcbdb266f83f63917bdf4eb9b979e4df91b248bb9fe1e9592f8",
-      "size": 1684,
+      "sha256": "12e589d19c11ef718893af6038a84f043ac19cdda7eeaebe87068f836cdd52d6",
+      "size": 2301,
       "updatedAt": "2026-12-05T06:47:19.212Z",
       "downloadUrl": "https://bdo.web.app/sysmod/second-layer-1.0.0.bodock"
     },
@@ -53,8 +53,8 @@
       ],
       "autoStart": true,
       "bundle": "sys-auth-1.0.0.bodock",
-      "sha256": "f25eee302f3fab9a3880aa13879a114c8d0d1cf133cbaee29ead15a98eb4f8bd",
-      "size": 2086,
+      "sha256": "4b0088f8414e009998b0c3b03fe488ebe89eaedff9a9a05b9f914e8561a3d0c8",
+      "size": 2574,
       "updatedAt": "2026-12-05T06:47:19.242Z",
       "downloadUrl": "https://bdo.web.app/sysmod/sys-auth-1.0.0.bodock"
     },
@@ -75,8 +75,8 @@
       ],
       "autoStart": true,
       "bundle": "sys-drive-1.0.0.bodock",
-      "sha256": "09da350397e9795f949ddd7c461d941a8856bfb54504f4d5ab21378e49dddc99",
-      "size": 1917,
+      "sha256": "8bce8363ffacb71135de57b11c3108ff5dee553a674d875fce25920e255000a0",
+      "size": 2590,
       "updatedAt": "2026-12-05T06:47:19.274Z",
       "downloadUrl": "https://bdo.web.app/sysmod/sys-drive-1.0.0.bodock"
     },
@@ -97,8 +97,8 @@
       ],
       "autoStart": true,
       "bundle": "sys-neis-1.0.0.bodock",
-      "sha256": "243768f83a359e935df2f312281a9bea651750b100df83e60a7f1b8dbf1595c1",
-      "size": 1809,
+      "sha256": "a38af784a3abdbab5aacca24a7d4a22fb465e494daea30883265d1615420abb3",
+      "size": 2747,
       "updatedAt": "2026-12-05T06:47:19.305Z",
       "downloadUrl": "https://bdo.web.app/sysmod/sys-neis-1.0.0.bodock"
     },
@@ -120,8 +120,8 @@
       "autoStart": true,
       "required": true,
       "bundle": "sys-pdf-1.0.0.bodock",
-      "sha256": "320449ce5dec705f4fa1d044c253ae7eedc4039d01f2c54003917eaafec82681",
-      "size": 787,
+      "sha256": "781bd888122a3fe7fc915877901f9c433ef55932546675578a38c31032eff299",
+      "size": 1411,
       "updatedAt": "2026-12-05T06:47:19.337Z",
       "downloadUrl": "https://bdo.web.app/sysmod/sys-pdf-1.0.0.bodock"
     },
@@ -143,8 +143,8 @@
       "autoStart": true,
       "required": true,
       "bundle": "sys-ppt-overlay-1.0.0.bodock",
-      "sha256": "c4cf9df8393c931ad654183b534a6c26143f947ec02df5b53ad591f0cc09c0eb",
-      "size": 755,
+      "sha256": "de92681625b72bbf0fbb51012e210873a1a261368a75bb71f5fbc572d8f847af",
+      "size": 1410,
       "updatedAt": "2026-12-05T06:47:19.372Z",
       "downloadUrl": "https://bdo.web.app/sysmod/sys-ppt-overlay-1.0.0.bodock"
     },
@@ -165,8 +165,8 @@
       ],
       "autoStart": true,
       "bundle": "sys-rtdb-1.0.0.bodock",
-      "sha256": "6c32828e2822407605b2e555c65af9ffe974d168d9f068d4f3826b34da171e64",
-      "size": 2006,
+      "sha256": "acf55b5a065c97a42c114294deb4255d5e952595d7fcdbc3efd5c2a431835827",
+      "size": 2457,
       "updatedAt": "2026-12-05T06:47:19.401Z",
       "downloadUrl": "https://bdo.web.app/sysmod/sys-rtdb-1.0.0.bodock"
     },
@@ -188,8 +188,8 @@
       "autoStart": true,
       "required": true,
       "bundle": "sys-school-1.0.0.bodock",
-      "sha256": "b82657f0442f27d7f868ea3674380c047de123d25c6a1f95b861c3043d635788",
-      "size": 835,
+      "sha256": "bbc977e30ee06759b05c4ff7e720e640008fa76a168cb80b71553eef8c6d7a2f",
+      "size": 1707,
       "updatedAt": "2026-12-05T06:47:19.433Z",
       "downloadUrl": "https://bdo.web.app/sysmod/sys-school-1.0.0.bodock"
     },
@@ -212,8 +212,8 @@
       "registryUrl": "https://bodock.web.app/registry.json",
       "cdnBaseUrl": "https://bdo.web.app/modules",
       "bundle": "sys-store-1.0.0.bodock",
-      "sha256": "99e2e3605bea3262fc196b39d19ebffb8c5df689fd4e92123331a67651f80d11",
-      "size": 1894,
+      "sha256": "f336b5ef1b3aa7e2dc8673ce03d462dfcac1b09ff0ecda77a3d3124df136aa6b",
+      "size": 2289,
       "updatedAt": "2026-12-05T06:47:19.466Z",
       "downloadUrl": "https://bdo.web.app/sysmod/sys-store-1.0.0.bodock"
     },
@@ -235,8 +235,8 @@
       "autoStart": true,
       "required": true,
       "bundle": "sys-tbp-1.0.0.bodock",
-      "sha256": "562ad7946fce8cd4a31392d56fc85a4f0f2c325dcb0c839a08b8189d33a09cb0",
-      "size": 758,
+      "sha256": "88466c21fa77adf5ae4408b5974aed0ce6fd3108b99f3bd4dc715eee4875ad37",
+      "size": 1414,
       "updatedAt": "2026-12-05T06:47:19.498Z",
       "downloadUrl": "https://bdo.web.app/sysmod/sys-tbp-1.0.0.bodock"
     }

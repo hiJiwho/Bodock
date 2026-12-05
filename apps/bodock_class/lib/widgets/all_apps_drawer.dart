@@ -376,10 +376,35 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
                     child: SegmentedButton<int>(
+                      showSelectedIcon: false,
                       segments: const [
-                        ButtonSegment(value: 0, label: Text('전체')),
-                        ButtonSegment(value: 1, label: Text('Bo-dock 모듈')),
-                        ButtonSegment(value: 2, label: Text('시스템 앱')),
+                        ButtonSegment(
+                          value: 0,
+                          label: Text(
+                            '전체',
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        ButtonSegment(
+                          value: 1,
+                          label: Text(
+                            'Bo-dock 모듈',
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        ButtonSegment(
+                          value: 2,
+                          label: Text(
+                            '시스템 앱',
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                       ],
                       selected: {_drawerCategory},
                       onSelectionChanged: (sel) => setState(() => _drawerCategory = sel.first),
@@ -397,7 +422,13 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
                                       horizontal: 24,
                                     ),
                                     child: Text(
-                                      'No apps found matching "$_query"',
+                                      _query.trim().isNotEmpty
+                                          ? 'No apps found matching "$_query"'
+                                          : (_drawerCategory == 1
+                                              ? '설치된 Bo-dock 모듈이 없습니다.'
+                                              : (_drawerCategory == 2
+                                                  ? '표시할 시스템 앱이 없습니다.'
+                                                  : '표시할 앱이 없습니다.')),
                                       textAlign: TextAlign.center,
                                       style: TextStyle(
                                         color: widget.settings.onSurfaceVariant,

@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 
 /// Creates native per-module app shortcuts when a module is installed in Bo-dock Tools:
-/// - Android: pinned home-screen shortcut via ShortcutManagerCompat (bodocktools://module/<id>)
+/// - Android: pinned home-screen shortcut via ShortcutManagerCompat (`bodocktools://module/<id>`)
 /// - Windows: Desktop & Start Menu `.lnk` shortcut launching `bodock_tools.exe --module=<id>`
 class ModuleShortcutService {
   static const MethodChannel _channel =

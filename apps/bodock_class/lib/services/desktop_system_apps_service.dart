@@ -32,6 +32,7 @@ class DesktopSystemAppsService {
 
   static Future<List<LauncherItem>> _scanWindowsApps() async {
     const psScript = r'''
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Drawing
 $ws = New-Object -ComObject WScript.Shell
 $dirs = @("$env:ProgramData\Microsoft\Windows\Start Menu\Programs", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs")
@@ -70,6 +71,7 @@ $out | Sort-Object name | ConvertTo-Json -Compress
       final res = await Process.run(
         'powershell',
         ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', psScript],
+        stdoutEncoding: utf8,
       ).timeout(const Duration(seconds: 20));
       if (res.exitCode != 0) return const [];
       final raw = (res.stdout as String).trim();

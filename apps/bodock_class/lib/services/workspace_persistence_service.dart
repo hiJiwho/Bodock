@@ -5,7 +5,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/launcher_item.dart';
 
 /// Persists and restores the Bo-dock home workspace layout (items, positions, spans,
-/// pages, hotseat, folders) to SharedPreferences so all user UI edits survive restarts.
+/// pages, hotseat, folders, and grid dimensions) to SharedPreferences so all user UI
+/// edits survive restarts.
 class WorkspacePersistenceService {
   static const String _layoutKey = 'bodock_workspace_layout_v1';
 
@@ -13,6 +14,10 @@ class WorkspacePersistenceService {
     try {
       final prefs = await SharedPreferences.getInstance();
       final payload = {
+        'countX': state.countX,
+        'countY': state.countY,
+        'hasVerticalHotseat': state.hasVerticalHotseat,
+        'hotseatCount': state.hotseatCount,
         'screenOrder': state.screenOrder,
         'items': state.items.map(_encodeItem).toList(),
         'hotseat': state.hotseatItems.map(_encodeItem).toList(),

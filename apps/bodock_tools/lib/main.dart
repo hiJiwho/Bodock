@@ -118,8 +118,21 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
     String moduleId,
     Map<String, dynamic> params,
   ) async {
+    if (!mounted) return;
+    if (moduleId == 'sys-store') {
+      setState(() => _navIndex = 0);
+      return;
+    }
     final mod = _manager.getInstalled(moduleId);
-    if (mod == null || !mounted) return;
+    if (mod == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('모듈이 설치되어 있지 않아 스토어를 엽니다'),
+        ),
+      );
+      setState(() => _navIndex = 0);
+      return;
+    }
     _openModule(mod, params: params);
   }
 

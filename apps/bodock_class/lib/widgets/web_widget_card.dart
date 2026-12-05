@@ -216,53 +216,78 @@ class WebWidgetCard extends StatelessWidget {
     }
 
     final isBigClock = kind == 'bodock_big_clock';
-    final compact = constraints.maxHeight < 96;
+    final maxH = constraints.maxHeight;
+    final maxW = constraints.maxWidth;
+    final veryCompact = maxH < 76 || maxW < 96;
+    final compact = maxH < 112 || maxW < 130;
+    final showSubtitle = lines.length > 1 && maxH >= 112 && maxW >= 100;
+    final pad = veryCompact ? 6.0 : (compact ? 10.0 : 14.0);
+    final gap = veryCompact ? 2.0 : (compact ? 4.0 : 6.0);
+
     return Container(
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(veryCompact ? 14 : 22),
         border: Border.all(color: accent.withValues(alpha: 0.35)),
       ),
-      padding: EdgeInsets.all(compact ? 10 : 14),
+      padding: EdgeInsets.all(pad),
+      clipBehavior: Clip.hardEdge,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.center,
-        mainAxisSize: MainAxisSize.min,
+        mainAxisSize: MainAxisSize.max,
         children: [
-          Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: accent,
-              fontSize: compact ? 10 : 12,
-              fontWeight: FontWeight.w700,
+          Flexible(
+            flex: 1,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: accent,
+                  fontSize: veryCompact ? 9 : (compact ? 10 : 12),
+                  fontWeight: FontWeight.w700,
+                  height: 1.15,
+                ),
+              ),
             ),
           ),
-          SizedBox(height: compact ? 3 : 6),
+          SizedBox(height: gap),
           Flexible(
+            flex: 2,
             child: FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
               child: Text(
                 lines.first,
+                maxLines: 1,
                 style: TextStyle(
                   color: Colors.white,
-                  fontSize: isBigClock ? 36 : (compact ? 14 : 16),
+                  fontSize: isBigClock
+                      ? (veryCompact ? 18 : (compact ? 24 : 36))
+                      : (veryCompact ? 12 : (compact ? 14 : 16)),
                   fontWeight: FontWeight.w800,
+                  height: 1.15,
                 ),
               ),
             ),
           ),
-          if (lines.length > 1 && !compact) ...[
-            const SizedBox(height: 4),
-            Text(
-              lines[1],
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Color(0xFFCBD5E1),
-                fontSize: 12,
+          if (showSubtitle) ...[
+            SizedBox(height: compact ? 2 : 4),
+            Flexible(
+              flex: 1,
+              child: Text(
+                lines[1],
+                maxLines: maxH >= 148 ? 2 : 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Color(0xFFCBD5E1),
+                  fontSize: 12,
+                  height: 1.2,
+                ),
               ),
             ),
           ],

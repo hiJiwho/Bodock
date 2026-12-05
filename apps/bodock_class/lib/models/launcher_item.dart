@@ -133,6 +133,17 @@ class LauncherItem {
     }
     if (type == LauncherItemType.webWidget) {
       switch (widgetKind) {
+        case 'bodock_big_clock':
+        case 'bodock_remaining_time':
+          return Icons.timer_rounded;
+        case 'bodock_daily_timetable':
+        case 'bodock_current_class':
+          return Icons.calendar_view_week_rounded;
+        case 'bodock_meal_today':
+        case 'bodock_meal_tomorrow':
+          return Icons.restaurant_rounded;
+        case 'bodock_cloud_storage':
+          return Icons.cloud_queue_rounded;
         case 'analog_clock':
         case 'digital_clock':
           return Icons.access_time_rounded;
@@ -148,6 +159,13 @@ class LauncherItem {
         default:
           return Icons.widgets_rounded;
       }
+    }
+    if (packageName == 'bodock.module.sys-store' || url == 'bodock://sys-store') {
+      return Icons.storefront_rounded;
+    }
+    if ((packageName?.startsWith('bodock.module.') ?? false) ||
+        (url?.startsWith('bodock://') ?? false)) {
+      return Icons.extension_rounded;
     }
     final known = _iconForPackageOrTitle(packageName, title);
     if (known != null) {

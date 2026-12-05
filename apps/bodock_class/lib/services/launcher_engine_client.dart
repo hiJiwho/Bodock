@@ -116,7 +116,89 @@ class LauncherEngineClient {
     if (_backend == EngineBackend.standaloneFallback) {
       return _fallback.restoreFromMap(saved, _backend);
     }
-    return null;
+    try {
+      final rawItems = saved['items'] as List<dynamic>?;
+      if (rawItems == null) return null;
+
+      var state = await getState();
+      final savedCountX = (saved['countX'] as num?)?.toInt();
+      final savedCountY = (saved['countY'] as num?)?.toInt();
+      final savedVertical = saved['hasVerticalHotseat'] as bool?;
+      final savedHotseatCount = (saved['hotseatCount'] as num?)?.toInt();
+      if (savedCountX != null &&
+          savedCountY != null &&
+          (savedCountX != state.countX ||
+              savedCountY != state.countY ||
+              (savedVertical != null && savedVertical != state.hasVerticalHotseat))) {
+        state = await initGrid(
+          countX: savedCountX,
+          countY: savedCountY,
+          cellWidth: (savedVertical ?? false) ? 120 : 96,
+          cellHeight: (savedVertical ?? false) ? 104 : 110,
+          hotseatCount: savedHotseatCount,
+          hasVerticalHotseat: savedVertical ?? false,
+        );
+      }
+
+      for (final existing in List<LauncherItem>.from(state.items)) {
+        state = await removeItem(existing.id);
+      }
+
+      final rawScreens = saved['screenOrder'] as List<dynamic>? ?? const [0];
+      final desiredScreens = rawScreens.map((e) => (e as num).toInt()).toList();
+      while (state.screenOrder.length < desiredScreens.length) {
+        state = await addScreen();
+      }
+
+      for (final raw in rawItems.whereType<Map>()) {
+        final item = LauncherItem.fromJson(Map<String, dynamic>.from(raw));
+        final targetScreen = state.screenOrder.contains(item.screenId)
+            ? item.screenId
+            : state.screenOrder.first;
+        if (item.isFolder) {
+          final beforeIds = state.items.map((e) => e.id).toSet();
+          state = await createFolder(title: item.title, screenId: targetScreen);
+          final created = state.items
+              .where((e) => !beforeIds.contains(e.id) && e.isFolder)
+              .fold<LauncherItem?>(
+                null,
+                (best, it) => best == null || it.id > best.id ? it : best,
+              );
+          if (created != null) {
+            for (final child in item.folderItems) {
+              state = await addToFolder(
+                folderId: created.id,
+                title: child.title,
+                packageName: child.packageName,
+                url: child.url,
+                iconBase64: child.iconBase64,
+                itemType: child.itemType,
+                colorValue: child.colorValue,
+              );
+            }
+          }
+        } else {
+          state = await addItemAtCell(
+            title: item.title,
+            itemType: item.itemType,
+            screenId: targetScreen,
+            cellX: item.cellX,
+            cellY: item.cellY,
+            spanX: item.spanX,
+            spanY: item.spanY,
+            minSpanX: item.minSpanX,
+            minSpanY: item.minSpanY,
+            packageName: item.packageName,
+            url: item.url,
+            iconBase64: item.iconBase64,
+            colorValue: item.colorValue,
+          );
+        }
+      }
+      return state;
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<EngineWorkspaceState> getState() async {
@@ -400,6 +482,16 @@ class _FallbackWorkspaceMirror {
   ];
 
   EngineWorkspaceState restoreFromMap(Map<String, dynamic> saved, EngineBackend backend) {
+    final savedCountX = (saved['countX'] as num?)?.toInt();
+    final savedCountY = (saved['countY'] as num?)?.toInt();
+    if (savedCountX != null && savedCountX >= 2) _countX = savedCountX;
+    if (savedCountY != null && savedCountY >= 2) _countY = savedCountY;
+    final savedVertical = saved['hasVerticalHotseat'] as bool?;
+    if (savedVertical != null) _hasVerticalHotseat = savedVertical;
+    final savedHotseatCount = (saved['hotseatCount'] as num?)?.toInt();
+    if (savedHotseatCount != null && savedHotseatCount >= 2) {
+      _hotseatCount = savedHotseatCount;
+    }
     final rawScreens = saved['screenOrder'] as List<dynamic>?;
     if (rawScreens != null && rawScreens.isNotEmpty) {
       _screenOrder
