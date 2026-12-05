@@ -272,9 +272,34 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
     widget.onReady();
   }
 
+  Widget _wrapMaterialHost(BuildContext context, Widget child) {
+    final themed = Theme(
+      data: ThemeData(
+        useMaterial3: true,
+        brightness: Brightness.dark,
+        colorSchemeSeed: const Color(0xFF00F5D4),
+        scaffoldBackgroundColor: const Color(0xFF090D16),
+      ),
+      child: child,
+    );
+    if (Localizations.of<MaterialLocalizations>(context, MaterialLocalizations) != null) {
+      return themed;
+    }
+    return Localizations(
+      locale: const Locale('en', 'US'),
+      delegates: const <LocalizationsDelegate<dynamic>>[
+        DefaultMaterialLocalizations.delegate,
+        DefaultWidgetsLocalizations.delegate,
+      ],
+      child: themed,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return _wrapMaterialHost(
+      context,
+      Scaffold(
       backgroundColor: const Color(0xFF090D16),
       body: Center(
         child: SingleChildScrollView(
@@ -294,6 +319,7 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
                   },
           ),
         ),
+      ),
       ),
     );
   }
