@@ -33,6 +33,50 @@ class _BodockClassShellState extends State<BodockClassShell> {
       syscalls: BodockSyscalls(onOpenModule: _openModuleById),
     );
     _customization.load();
+    _checkKernelUpdate(silent: true);
+  }
+
+  Future<void> _checkKernelUpdate({bool silent = false}) async {
+    final info = await BodockKernelUpdateService.checkForUpdate(
+      edition: 'launcher',
+    );
+    if (!mounted) return;
+    if (info == null) {
+      if (!silent) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              '최신 Bo-dock 커널(v${BodockKernelUpdateService.currentVersion})을 사용 중입니다.',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Bo-dock 커널 업데이트 (v${info.latestVersion})'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(info.releaseNotes),
+            const SizedBox(height: 12),
+            SelectableText(
+              '다운로드: ${info.downloadUrl}',
+              style: const TextStyle(fontSize: 12, color: Colors.tealAccent),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('나중에'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _openModuleById(
@@ -149,6 +193,17 @@ class _BodockClassShellState extends State<BodockClassShell> {
                 onTap: () {
                   Navigator.pop(ctx);
                   _openCustomPhotoWidgetDialog();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.system_update_alt),
+                title: const Text('Bo-dock 커널 업데이트 확인'),
+                subtitle: const Text(
+                  '현재 버전: v${BodockKernelUpdateService.currentVersion} (b${BodockKernelUpdateService.currentBuildNumber})',
+                ),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _checkKernelUpdate(silent: false);
                 },
               ),
             ],

@@ -1,0 +1,156 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+
+import '../models/launcher_item.dart';
+
+/// Scans real installed OS applications AND extracts their real icons as Base64 PNG
+/// on Windows (Start Menu .lnk + System.Drawing.Icon) and macOS (/Applications .app + sips).
+class DesktopSystemAppsService {
+  static Future<List<LauncherItem>> scanDesktopApps() async {
+    if (kIsWeb) return const [];
+    if (Platform.isWindows) return _scanWindowsApps();
+    if (Platform.isMacOS) return _scanMacOsApps();
+    return const [];
+  }
+
+  static Future<bool> launchDesktopApp(String launchPath) async {
+    if (kIsWeb || launchPath.isEmpty) return false;
+    try {
+      if (Platform.isWindows) {
+        await Process.start('cmd', ['/c', 'start', '', launchPath], runInShell: true);
+        return true;
+      }
+      if (Platform.isMacOS) {
+        await Process.start('open', ['-a', launchPath]);
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  static Future<List<LauncherItem>> _scanWindowsApps() async {
+    const psScript = r'''
+Add-Type -AssemblyName System.Drawing
+$ws = New-Object -ComObject WScript.Shell
+$dirs = @("$env:ProgramData\Microsoft\Windows\Start Menu\Programs", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs")
+$seen = @{}
+$out = @()
+foreach ($d in $dirs) {
+  if (-not (Test-Path $d)) { continue }
+  Get-ChildItem -Path $d -Filter *.lnk -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
+    $name = [System.IO.Path]::GetFileNameWithoutExtension($_.Name)
+    if ($name -match 'uninstall|제거|readme|help') { return }
+    $key = $name.ToLowerInvariant()
+    if ($seen.ContainsKey($key)) { return }
+    $seen[$key] = $true
+    $iconB64 = $null
+    try {
+      $sc = $ws.CreateShortcut($_.FullName)
+      $target = $sc.TargetPath
+      if ($target -and (Test-Path $target)) {
+        $ico = [System.Drawing.Icon]::ExtractAssociatedIcon($target)
+        if ($ico) {
+          $bmp = $ico.ToBitmap()
+          $ms = New-Object System.IO.MemoryStream
+          $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+          $iconB64 = [Convert]::ToBase64String($ms.ToArray())
+          $ms.Dispose(); $bmp.Dispose(); $ico.Dispose()
+        }
+      }
+    } catch {}
+    $out += [PSCustomObject]@{ name = $name; path = $_.FullName; iconBase64 = $iconB64 }
+  }
+}
+$out | Sort-Object name | ConvertTo-Json -Compress
+''';
+
+    try {
+      final res = await Process.run(
+        'powershell',
+        ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', psScript],
+      ).timeout(const Duration(seconds: 20));
+      if (res.exitCode != 0) return const [];
+      final raw = (res.stdout as String).trim();
+      if (raw.isEmpty) return const [];
+      final decoded = jsonDecode(raw);
+      final list = decoded is List ? decoded : [decoded];
+      var id = -5000;
+      return list.whereType<Map>().map((m) {
+        final name = (m['name'] ?? '').toString();
+        final path = (m['path'] ?? '').toString();
+        final iconB64 = m['iconBase64'] as String?;
+        return LauncherItem(
+          id: id--,
+          title: name,
+          itemType: AospFavorites.itemTypeApplication,
+          packageName: 'win:$path',
+          iconBase64: iconB64,
+          colorValue: 0xFF334155,
+        );
+      }).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static Future<List<LauncherItem>> _scanMacOsApps() async {
+    const dirs = ['/Applications', '/System/Applications'];
+    final seen = <String>{};
+    final items = <LauncherItem>[];
+    var id = -6000;
+
+    for (final dirPath in dirs) {
+      final dir = Directory(dirPath);
+      if (!await dir.exists()) continue;
+      await for (final entity in dir.list(followLinks: false)) {
+        if (entity is! Directory || !entity.path.endsWith('.app')) continue;
+        final baseName = entity.uri.pathSegments
+            .where((s) => s.isNotEmpty)
+            .last
+            .replaceAll('.app', '');
+        if (!seen.add(baseName.toLowerCase())) continue;
+
+        String? iconB64;
+        try {
+          final resDir = Directory('${entity.path}/Contents/Resources');
+          if (await resDir.exists()) {
+            File? icns;
+            await for (final f in resDir.list(followLinks: false)) {
+              if (f is File && f.path.toLowerCase().endsWith('.icns')) {
+                icns = f;
+                break;
+              }
+            }
+            if (icns != null) {
+              final tmpPng =
+                  '${Directory.systemTemp.path}/bodock_ico_${id.abs()}.png';
+              final sips = await Process.run(
+                'sips',
+                ['-s', 'format', 'png', '-z', '64', '64', icns.path, '--out', tmpPng],
+              );
+              if (sips.exitCode == 0 && await File(tmpPng).exists()) {
+                iconB64 = base64Encode(await File(tmpPng).readAsBytes());
+                await File(tmpPng).delete();
+              }
+            }
+          }
+        } catch (_) {}
+
+        items.add(
+          LauncherItem(
+            id: id--,
+            title: baseName,
+            itemType: AospFavorites.itemTypeApplication,
+            packageName: 'mac:${entity.path}',
+            iconBase64: iconB64,
+            colorValue: 0xFF334155,
+          ),
+        );
+      }
+    }
+    items.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+    return items;
+  }
+}

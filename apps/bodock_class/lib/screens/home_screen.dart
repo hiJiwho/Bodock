@@ -129,7 +129,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     }
     _now = widget.fixedClock ?? DateTime.now();
     if (widget.fixedClock == null) {
-      _clockTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
         if (mounted) {
           setState(() => _now = DateTime.now());
         }
@@ -347,6 +347,30 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     if (item.isFolder) {
       await _openFolderDialog(item, originRect: originRect);
       return;
+    }
+    final itemUrl = item.url;
+    if (itemUrl != null && itemUrl.startsWith('bodock://')) {
+      final modId = itemUrl.substring('bodock://'.length);
+      if (modId == 'sys-store') {
+        widget.onOpenBodockStore?.call();
+      } else {
+        widget.onOpenBodockModule?.call(modId);
+      }
+      return;
+    }
+    final wk = item.widgetKind;
+    if (wk != null && wk.startsWith('bodock_')) {
+      final targetMod = switch (wk) {
+        'bodock_big_clock' || 'bodock_remaining_time' => 'mod-clock',
+        'bodock_daily_timetable' || 'bodock_current_class' => 'mod-timetable',
+        'bodock_meal_today' || 'bodock_meal_tomorrow' => 'mod-meal',
+        'bodock_cloud_storage' => 'mod-cloud',
+        _ => null,
+      };
+      if (targetMod != null) {
+        widget.onOpenBodockModule?.call(targetMod);
+        return;
+      }
     }
     final launched = await _service.launchItem(item);
     if (!mounted || launched) return;

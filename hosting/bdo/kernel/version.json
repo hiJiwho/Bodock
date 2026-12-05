@@ -1,0 +1,18 @@
+{
+  "latestVersion": "1.0.0",
+  "buildNumber": 1,
+  "channel": "beta",
+  "releaseNotes": "Bo-dock L0 Microkernel v1.0.0 BETA — AOSP Launcher3, RFW+JS 핫스왑 모듈, 7종 교실 위젯",
+  "downloads": {
+    "launcher": {
+      "windows": "https://bodock.web.app",
+      "macos": "https://bodock.web.app",
+      "android": "https://bodock.web.app"
+    },
+    "tools": {
+      "windows": "https://bodock.web.app",
+      "macos": "https://bodock.web.app",
+      "android": "https://bodock.web.app"
+    }
+  }
+}

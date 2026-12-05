@@ -216,16 +216,18 @@ class WebWidgetCard extends StatelessWidget {
     }
 
     final isBigClock = kind == 'bodock_big_clock';
+    final compact = constraints.maxHeight < 96;
     return Container(
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(22),
         border: Border.all(color: accent.withValues(alpha: 0.35)),
       ),
-      padding: const EdgeInsets.all(14),
+      padding: EdgeInsets.all(compact ? 10 : 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
         children: [
           Text(
             title,
@@ -233,24 +235,26 @@ class WebWidgetCard extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: accent,
-              fontSize: 12,
+              fontSize: compact ? 10 : 12,
               fontWeight: FontWeight.w700,
             ),
           ),
-          const SizedBox(height: 6),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              lines.first,
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: isBigClock ? 36 : 16,
-                fontWeight: FontWeight.w800,
+          SizedBox(height: compact ? 3 : 6),
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                lines.first,
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: isBigClock ? 36 : (compact ? 14 : 16),
+                  fontWeight: FontWeight.w800,
+                ),
               ),
             ),
           ),
-          if (lines.length > 1) ...[
+          if (lines.length > 1 && !compact) ...[
             const SizedBox(height: 4),
             Text(
               lines[1],
