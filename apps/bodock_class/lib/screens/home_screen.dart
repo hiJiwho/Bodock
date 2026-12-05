@@ -1,11 +1,13 @@
 import 'dart:async';
 
+import 'package:bodock_kernel/bodock_kernel.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/launcher_item.dart';
 import '../models/launcher_preferences.dart';
 import '../services/launcher_engine_client.dart';
 import '../services/platform_launcher_service.dart';
+import '../services/wallpaper_luminance_service.dart';
 import '../services/workspace_persistence_service.dart';
 import '../theme/aosp_theme.dart';
 import '../widgets/all_apps_drawer.dart';
@@ -36,8 +38,11 @@ class HomeScreen extends StatefulWidget {
     this.initialSettings = const LauncherVisualSettings(),
     this.initialPreferences = const LauncherPreferences(),
     this.fixedClock,
+    this.bodockManager,
+    this.wallpaperStyle = WallpaperAdaptiveStyle.darkDefault,
     this.bodockModuleItems = const [],
     this.customWallpaperPath,
+    this.onPickWallpaper,
     this.onOpenBodockSettings,
     this.onOpenBodockStore,
     this.onOpenBodockModule,
@@ -48,8 +53,11 @@ class HomeScreen extends StatefulWidget {
   final LauncherVisualSettings initialSettings;
   final LauncherPreferences initialPreferences;
   final DateTime? fixedClock;
+  final BodockModuleManager? bodockManager;
+  final WallpaperAdaptiveStyle wallpaperStyle;
   final List<LauncherItem> bodockModuleItems;
   final String? customWallpaperPath;
+  final VoidCallback? onPickWallpaper;
   final VoidCallback? onOpenBodockSettings;
   final VoidCallback? onOpenBodockStore;
   final ValueChanged<String>? onOpenBodockModule;
@@ -74,7 +82,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   // Responsive AOSP DeviceProfile tracking (portrait <-> vertical-bar landscape)
   bool _isVerticalBarLayout = false;
   bool? _pendingVerticalBar;
+  LauncherGridOption? _pendingGridOption;
   bool _deviceProfileSynced = false;
+  bool _userOverrodeGrid = false;
   LauncherGridOption _portraitGridOption = LauncherGridOption.grid4x5;
   LauncherGridOption _landscapeGridOption = LauncherGridOption.defaultLandscape;
 
@@ -106,6 +116,67 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   static bool _shouldUseVerticalBar(Size size) {
     return size.width > size.height && size.width >= 600.0;
+  }
+
+  static LauncherGridOption _recommendedGridOption(
+    Size size,
+    bool isVerticalBar,
+  ) {
+    if (isVerticalBar) {
+      if (size.width >= 900.0 && size.height >= 600.0) {
+        return LauncherGridOption.grid6x5;
+      }
+      return LauncherGridOption.grid5x5;
+    }
+    if (size.width >= 600.0) {
+      return LauncherGridOption.grid5x5;
+    }
+    if (size.height < 700.0) {
+      return LauncherGridOption.grid4x4;
+    }
+    return LauncherGridOption.grid4x5;
+  }
+
+  static ({int cellWidth, int cellHeight}) _computeEngineCellSize(
+    Size size,
+    LauncherGridOption option,
+    bool isVerticalBar,
+  ) {
+    final usableW = isVerticalBar
+        ? (size.width - AospThemeTokens.verticalHotseatWidth - 56.0)
+            .clamp(320.0, 2400.0)
+        : (size.width - 32.0).clamp(280.0, 720.0);
+    final usableH = isVerticalBar
+        ? (size.height - 72.0).clamp(280.0, 1600.0)
+        : (size.height - 196.0).clamp(360.0, 1200.0);
+    final cellW = (usableW / option.columns).round().clamp(72, 144);
+    final cellH = (usableH / option.rows).round().clamp(80, 144);
+    return (cellWidth: cellW, cellHeight: cellH);
+  }
+
+  static double _computeResponsiveDisplayScale(
+    Size size,
+    double devicePixelRatio,
+  ) {
+    final isVerticalBar = _shouldUseVerticalBar(size);
+    double raw;
+    if (!isVerticalBar) {
+      if (size.width >= 600.0) {
+        raw = (size.width / 720.0).clamp(0.95, 1.18);
+      } else {
+        raw = (size.width / 412.0).clamp(0.86, 1.05);
+      }
+    } else if (size.width < 900.0 || size.height < 640.0) {
+      raw = (size.height / 640.0).clamp(0.78, 0.96);
+    } else if (size.width < 1440.0) {
+      raw = (size.height / 820.0).clamp(0.92, 1.08);
+    } else {
+      final scaleW = size.width / 1440.0;
+      final scaleH = size.height / 900.0;
+      final maxScale = devicePixelRatio >= 2.0 ? 1.85 : 2.25;
+      raw = (scaleW < scaleH ? scaleW : scaleH).clamp(1.0, maxScale);
+    }
+    return (raw * 100.0).roundToDouble() / 100.0;
   }
 
   @override
@@ -168,17 +239,27 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
     final viewportSize = MediaQuery.sizeOf(context);
     final wantsVerticalBar = _shouldUseVerticalBar(viewportSize);
-    if (wantsVerticalBar &&
-        (!state.hasVerticalHotseat ||
-            state.countX != _landscapeGridOption.columns ||
-            state.countY != _landscapeGridOption.rows)) {
+    final targetGrid = _userOverrodeGrid
+        ? (wantsVerticalBar ? _landscapeGridOption : _portraitGridOption)
+        : _recommendedGridOption(viewportSize, wantsVerticalBar);
+    if (wantsVerticalBar) {
+      _landscapeGridOption = targetGrid;
+    } else {
+      _portraitGridOption = targetGrid;
+    }
+
+    if (state.hasVerticalHotseat != wantsVerticalBar ||
+        state.countX != targetGrid.columns ||
+        state.countY != targetGrid.rows) {
+      final cellMetrics =
+          _computeEngineCellSize(viewportSize, targetGrid, wantsVerticalBar);
       state = await _engine.initGrid(
-        countX: _landscapeGridOption.columns,
-        countY: _landscapeGridOption.rows,
-        cellWidth: 120,
-        cellHeight: 104,
-        hotseatCount: _landscapeGridOption.hotseatCount,
-        hasVerticalHotseat: true,
+        countX: targetGrid.columns,
+        countY: targetGrid.rows,
+        cellWidth: cellMetrics.cellWidth,
+        cellHeight: cellMetrics.cellHeight,
+        hotseatCount: targetGrid.hotseatCount,
+        hasVerticalHotseat: wantsVerticalBar,
       );
       if (!mounted) return;
     }
@@ -190,6 +271,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       _installedApps = sortedApps;
       _isVerticalBarLayout = wantsVerticalBar;
       _pendingVerticalBar = wantsVerticalBar;
+      _pendingGridOption = gridOption;
       _deviceProfileSynced = true;
       _preferences = _preferences.copyWith(gridOption: gridOption);
       _settings = _settings.copyWith(
@@ -199,23 +281,40 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     });
   }
 
-  void _scheduleDeviceProfileSync(bool wantsVerticalBar) {
+  void _scheduleDeviceProfileSync(Size mediaSize, bool wantsVerticalBar) {
     if (_workspaceState == null) return;
-    if (_deviceProfileSynced && _pendingVerticalBar == wantsVerticalBar) {
+    final targetGrid = _userOverrodeGrid
+        ? (wantsVerticalBar ? _landscapeGridOption : _portraitGridOption)
+        : _recommendedGridOption(mediaSize, wantsVerticalBar);
+    if (_deviceProfileSynced &&
+        _pendingVerticalBar == wantsVerticalBar &&
+        _pendingGridOption == targetGrid) {
       return;
     }
     _pendingVerticalBar = wantsVerticalBar;
+    _pendingGridOption = targetGrid;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _applyDeviceProfile(wantsVerticalBar);
+      _applyDeviceProfile(mediaSize, wantsVerticalBar, targetGrid);
     });
   }
 
-  Future<void> _applyDeviceProfile(bool verticalBar) async {
+  Future<void> _applyDeviceProfile(
+    Size mediaSize,
+    bool verticalBar,
+    LauncherGridOption target,
+  ) async {
     final current = _workspaceState;
     if (!mounted || current == null) return;
-    if (_pendingVerticalBar != verticalBar) return;
+    if (_pendingVerticalBar != verticalBar || _pendingGridOption != target) {
+      return;
+    }
 
-    final target = verticalBar ? _landscapeGridOption : _portraitGridOption;
+    if (verticalBar) {
+      _landscapeGridOption = target;
+    } else {
+      _portraitGridOption = target;
+    }
+
     if (current.hasVerticalHotseat == verticalBar &&
         current.countX == target.columns &&
         current.countY == target.rows) {
@@ -228,18 +327,24 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       return;
     }
 
+    final cellMetrics = _computeEngineCellSize(mediaSize, target, verticalBar);
     final next = await _engine.initGrid(
       countX: target.columns,
       countY: target.rows,
-      cellWidth: verticalBar ? 120 : 96,
-      cellHeight: verticalBar ? 104 : 110,
+      cellWidth: cellMetrics.cellWidth,
+      cellHeight: cellMetrics.cellHeight,
       hotseatCount: target.hotseatCount,
       hasVerticalHotseat: verticalBar,
     );
-    if (!mounted || _pendingVerticalBar != verticalBar) return;
+    if (!mounted ||
+        _pendingVerticalBar != verticalBar ||
+        _pendingGridOption != target) {
+      return;
+    }
 
     setState(() {
-      _workspaceState = next; WorkspacePersistenceService.saveState(next);
+      _workspaceState = next;
+      WorkspacePersistenceService.saveState(next);
       _isVerticalBarLayout = verticalBar;
       _deviceProfileSynced = true;
       _settings = _settings.copyWith(
@@ -480,8 +585,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     );
   }
 
-  LauncherVisualSettings _effectiveSettingsFor(Size mediaSize) {
-    final scale = AospThemeTokens.computeDisplayScale(mediaSize);
+  LauncherVisualSettings _effectiveSettingsFor(
+    Size mediaSize,
+    double devicePixelRatio,
+  ) {
+    final scale = _computeResponsiveDisplayScale(mediaSize, devicePixelRatio);
     if (scale == _settings.displayScale) return _settings;
     return _settings.copyWith(displayScale: scale);
   }
@@ -492,7 +600,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     LauncherItem folder, {
     Rect? originRect,
   }) async {
-    final effectiveSettings = _effectiveSettingsFor(MediaQuery.sizeOf(context));
+    final effectiveSettings = _effectiveSettingsFor(
+      MediaQuery.sizeOf(context),
+      MediaQuery.devicePixelRatioOf(context),
+    );
     await showGeneralDialog<void>(
       context: context,
       barrierDismissible: true,
@@ -552,10 +663,19 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   }
 
   Future<void> _removeItem(LauncherItem item) async {
+    final url = item.url?.trim() ?? '';
+    if (url.startsWith('android-widget://')) {
+      final rawId = url.substring('android-widget://'.length).split('?').first;
+      final appWidgetId = int.tryParse(rawId);
+      if (appWidgetId != null && appWidgetId > 0) {
+        unawaited(_service.deleteAppWidget(appWidgetId));
+      }
+    }
     final next = await _engine.removeItem(item.id);
     if (!mounted) return;
     setState(() {
-      _workspaceState = next; WorkspacePersistenceService.saveState(next);
+      _workspaceState = next;
+      WorkspacePersistenceService.saveState(next);
       _activeDraggedId = null;
       _previewResult = null;
       if (_resizingItemId == item.id) {
@@ -877,6 +997,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       switch (selected) {
         case HomeOptionAction.bodockSettings:
           widget.onOpenBodockSettings?.call();
+        case HomeOptionAction.changeWallpaper:
+          widget.onPickWallpaper?.call();
         case HomeOptionAction.wallpaperAndStyle:
           _openWallpaperStyleSheet();
         case HomeOptionAction.widgets:
@@ -960,16 +1082,23 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           },
           onGridChanged: (cols, rows) async {
             final chosen = LauncherGridOption.fromDimensions(cols, rows);
+            _userOverrodeGrid = true;
+            _pendingGridOption = chosen;
             if (_isVerticalBarLayout) {
               _landscapeGridOption = chosen;
             } else {
               _portraitGridOption = chosen;
             }
+            final cellMetrics = _computeEngineCellSize(
+              MediaQuery.sizeOf(context),
+              chosen,
+              _isVerticalBarLayout,
+            );
             final next = await _engine.initGrid(
               countX: cols,
               countY: rows,
-              cellWidth: _isVerticalBarLayout ? 120 : 96,
-              cellHeight: _isVerticalBarLayout ? 104 : 110,
+              cellWidth: cellMetrics.cellWidth,
+              cellHeight: cellMetrics.cellHeight,
               hotseatCount: chosen.hotseatCount,
               hasVerticalHotseat: _isVerticalBarLayout,
             );
@@ -993,6 +1122,47 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     );
   }
 
+  Future<void> _handlePickAndroidWidget(Map<String, dynamic> info) async {
+    final provider = (info['provider'] ?? '').toString().trim();
+    if (provider.isEmpty) return;
+    final label = (info['label'] ?? 'Android Widget').toString().trim();
+    final packageName = info['packageName']?.toString();
+    final minWidth = (info['minWidth'] as num?)?.toInt() ?? 180;
+    final minHeight = (info['minHeight'] as num?)?.toInt() ?? 110;
+
+    final appWidgetId = await _service.allocateAndBindAppWidget(provider);
+    if (!mounted) return;
+    if (appWidgetId == null || appWidgetId <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Android 시스템 위젯 권한이 거부되었거나 바인딩에 실패했습니다.'),
+          duration: Duration(milliseconds: 2200),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    final countX = _workspaceState?.countX ?? _settings.gridColumns;
+    final countY = _workspaceState?.countY ?? _settings.gridRows;
+    final spanX = ((minWidth + 30) / 70).ceil().clamp(1, countX);
+    final spanY = ((minHeight + 30) / 70).ceil().clamp(1, countY);
+
+    final next = await _engine.addItem(
+      title: label.isEmpty ? 'Widget' : label,
+      itemType: AospFavorites.itemTypeAppWidget,
+      screenId: _activeScreenId,
+      spanX: spanX,
+      spanY: spanY,
+      packageName: packageName,
+      url: 'android-widget://$appWidgetId',
+      colorValue: 0xFF34D399,
+    );
+    if (!mounted) return;
+    setState(() => _workspaceState = next);
+    WorkspacePersistenceService.saveState(next);
+  }
+
   // ---------------------------------------------------------------------------
   // Build (exact AOSP launcher.xml Z-order + responsive DeviceProfile)
   // ---------------------------------------------------------------------------
@@ -1000,11 +1170,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final mediaSize = MediaQuery.sizeOf(context);
+    final devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
     final wantsVerticalBar = _shouldUseVerticalBar(mediaSize);
-    _scheduleDeviceProfileSync(wantsVerticalBar);
+    _scheduleDeviceProfileSync(mediaSize, wantsVerticalBar);
 
     final state = _workspaceState;
-    final effectiveSettings = _effectiveSettingsFor(mediaSize);
+    final effectiveSettings =
+        _effectiveSettingsFor(mediaSize, devicePixelRatio);
     final draggedItem = _currentDraggedItem;
     final showAppInfoTarget =
         draggedItem != null && !draggedItem.isWidget && !draggedItem.isFolder;
@@ -1036,6 +1208,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               child: AospWallpaper(
                 preset: effectiveSettings.wallpaper,
                 customImagePath: widget.customWallpaperPath,
+                wallpaperStyle: widget.wallpaperStyle,
               ),
             ),
 
@@ -1291,6 +1464,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             engineCellHeight: state.cellHeight,
             items: state.itemsForScreen(screenId),
             settings: settings,
+            manager: widget.bodockManager,
+            wallpaperStyle: widget.wallpaperStyle,
             activeDraggedId: _activeDraggedId,
             resizingItemId: _resizingItemId,
             previewResult: isCurrent ? _previewResult : null,
@@ -1734,6 +1909,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                       child: WidgetsPickerSheet(
                         settings: settings,
                         onClose: _closeWidgetsPickerSheet,
+                        onLoadAndroidWidgets: _service.listAndroidAppWidgets,
+                        onPickAndroidWidget: _handlePickAndroidWidget,
                         onAddWidget: ({
                           required String title,
                           required String url,
@@ -1816,6 +1993,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   ? WebWidgetCard(
                       item: item,
                       settings: settings,
+                      manager: widget.bodockManager,
+                      wallpaperStyle: widget.wallpaperStyle,
                       isResizing: false,
                       onOpen: () {},
                       onSecondaryTap: null,

@@ -84,6 +84,7 @@ class PlatformLauncherService {
     if (item.url != null &&
         item.url!.isNotEmpty &&
         !item.url!.startsWith('widget://') &&
+        !item.url!.startsWith('android-widget://') &&
         !item.url!.startsWith('bodock://')) {
       return openUrl(item.url!);
     }
@@ -144,6 +145,88 @@ class PlatformLauncherService {
       return false;
     } on MissingPluginException {
       return false;
+    }
+  }
+
+  /// Lists installed Android system AppWidget providers via [AppWidgetManager].
+  /// Each entry contains: `provider`, `label`, `packageName`, `minWidth`, `minHeight`.
+  Future<List<Map<String, dynamic>>> listAndroidAppWidgets() async {
+    if (!isAndroidPlatform) {
+      return const [];
+    }
+    try {
+      final rawWidgets =
+          await _channel.invokeListMethod<dynamic>('listAndroidAppWidgets');
+      if (rawWidgets == null || rawWidgets.isEmpty) {
+        return const [];
+      }
+      return rawWidgets
+          .whereType<Map>()
+          .map((entry) => Map<String, dynamic>.from(entry))
+          .toList();
+    } on PlatformException {
+      return const [];
+    } on MissingPluginException {
+      return const [];
+    }
+  }
+
+  /// Allocates and binds a real Android AppWidget ID for [provider]
+  /// (`ComponentName.flattenToString()`), prompting system bind permission if needed.
+  Future<int?> allocateAndBindAppWidget(String provider) async {
+    final trimmed = provider.trim();
+    if (!isAndroidPlatform || trimmed.isEmpty) {
+      return null;
+    }
+    try {
+      final raw = await _channel.invokeMethod<dynamic>(
+        'allocateAndBindAppWidget',
+        {'provider': trimmed},
+      );
+      final id = (raw as num?)?.toInt();
+      if (id == null || id <= 0) {
+        return null;
+      }
+      return id;
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  /// Releases an allocated Android AppWidget ID from [AppWidgetHost].
+  Future<bool> deleteAppWidget(int appWidgetId) async {
+    if (!isAndroidPlatform || appWidgetId <= 0) {
+      return false;
+    }
+    try {
+      final deleted = await _channel.invokeMethod<bool>(
+        'deleteAppWidget',
+        {'appWidgetId': appWidgetId},
+      );
+      return deleted ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  /// Opens Android's native document picker (`ACTION_OPEN_DOCUMENT`, `image/*`),
+  /// copies the selected photo to app-private storage, and returns its file path.
+  Future<String?> pickWallpaperImage() async {
+    if (!isAndroidPlatform) {
+      return null;
+    }
+    try {
+      final path = await _channel.invokeMethod<String>('pickWallpaperImage');
+      final trimmed = path?.trim();
+      return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
     }
   }
 

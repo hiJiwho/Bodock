@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -22,6 +23,7 @@ class BodockSchoolLookupResult {
     this.comciganCode = 0,
     this.atptCode = '',
     this.sdSchulCode = '',
+    this.schoolKind = '',
     this.timeSettings = const {},
     this.error,
   });
@@ -32,6 +34,7 @@ class BodockSchoolLookupResult {
   final int comciganCode;
   final String atptCode;
   final String sdSchulCode;
+  final String schoolKind;
   final Map<String, dynamic> timeSettings;
   final String? error;
 
@@ -42,6 +45,7 @@ class BodockSchoolLookupResult {
         'comciganCode': comciganCode,
         'atptCode': atptCode,
         'sdSchulCode': sdSchulCode,
+        'schoolKind': schoolKind,
         'timeSettings': timeSettings,
         if (error != null) 'error': error,
       };
@@ -138,6 +142,7 @@ class BodockModuleManager extends ChangeNotifier {
   final String registryUrl;
   final String sysmodRegistryUrl;
   final BodockSyscalls syscalls;
+  final _DirectComciganClient _comciganClient = _DirectComciganClient();
 
   BodockRegistry? _registry;
   BodockRegistry? _sysmodRegistry;
@@ -155,7 +160,9 @@ class BodockModuleManager extends ChangeNotifier {
   int _comciganCode = 0;
   String _atptCode = '';
   String _sdSchulCode = '';
+  String _schoolKind = '';
   Map<String, dynamic> _timeSettings = {};
+  bool _bootRefreshTriggered = false;
   int _grade = 1;
   int _classNo = 1;
   String _teacherDriveToken = '';
@@ -178,6 +185,7 @@ class BodockModuleManager extends ChangeNotifier {
   int get comciganCode => _comciganCode;
   String get atptCode => _atptCode;
   String get sdSchulCode => _sdSchulCode;
+  String get schoolKind => _schoolKind;
   Map<String, dynamic> get timeSettings => Map.unmodifiable(_timeSettings);
   int get grade => _grade;
   int get classNo => _classNo;
@@ -272,6 +280,7 @@ class BodockModuleManager extends ChangeNotifier {
         'comciganCode': _comciganCode,
         'atptCode': _atptCode,
         'sdSchulCode': _sdSchulCode,
+        'schoolKind': _schoolKind,
         'timeSettings': _timeSettings,
         'grade': _grade,
         'classNo': _classNo,
@@ -352,14 +361,16 @@ class BodockModuleManager extends ChangeNotifier {
         }
       }
 
-      // Resolve NEIS atptCode & sdSchulCode from schoolName
+      // Resolve NEIS atptCode, sdSchulCode & schoolKind from schoolName
       var resolvedAtpt = '';
       var resolvedSdSchul = '';
+      var resolvedSchoolKind = '';
       if (schoolName.isNotEmpty) {
         final neisCodes = await _resolveNeisSchoolCodes(schoolName);
         if (neisCodes != null) {
           resolvedAtpt = neisCodes.$1;
           resolvedSdSchul = neisCodes.$2;
+          resolvedSchoolKind = neisCodes.$3;
         }
         if (parsedComcigan == 0) {
           final searchedCode = await _searchComciganSchoolCode(schoolName);
@@ -374,10 +385,14 @@ class BodockModuleManager extends ChangeNotifier {
       _comciganCode = parsedComcigan;
       _atptCode = resolvedAtpt;
       _sdSchulCode = resolvedSdSchul;
+      _schoolKind = resolvedSchoolKind;
       _timeSettings = timeSettings;
 
       await _persistProfile();
       notifyListeners();
+
+      // Immediately refresh live NEIS meals & timetable in the background.
+      unawaited(refreshSchoolWidgets());
 
       return BodockSchoolLookupResult(
         found: true,
@@ -386,6 +401,7 @@ class BodockModuleManager extends ChangeNotifier {
         comciganCode: _comciganCode,
         atptCode: _atptCode,
         sdSchulCode: _sdSchulCode,
+        schoolKind: _schoolKind,
         timeSettings: Map<String, dynamic>.from(_timeSettings),
       );
     } catch (e) {
@@ -397,8 +413,8 @@ class BodockModuleManager extends ChangeNotifier {
     }
   }
 
-  /// Resolves NEIS `ATPT_OFCDC_SC_CODE` and `SD_SCHUL_CODE` for [schoolName].
-  Future<(String, String)?> _resolveNeisSchoolCodes(String schoolName) async {
+  /// Resolves NEIS `ATPT_OFCDC_SC_CODE`, `SD_SCHUL_CODE`, and `SCHUL_KND_SC_NM` for [schoolName].
+  Future<(String, String, String)?> _resolveNeisSchoolCodes(String schoolName) async {
     final trimmed = schoolName.trim();
     if (trimmed.isEmpty) return null;
     try {
@@ -427,17 +443,23 @@ class BodockModuleManager extends ChangeNotifier {
 
       final atpt = chosen['ATPT_OFCDC_SC_CODE']?.toString().trim() ?? '';
       final sdSchul = chosen['SD_SCHUL_CODE']?.toString().trim() ?? '';
+      final schoolKind = chosen['SCHUL_KND_SC_NM']?.toString().trim() ?? '';
       if (atpt.isEmpty || sdSchul.isEmpty) return null;
-      return (atpt, sdSchul);
+      return (atpt, sdSchul, schoolKind);
     } catch (_) {
       return null;
     }
   }
 
-  /// Searches Comcigan worker for a school code given [schoolName].
+  /// Searches Direct Comcigan (`comci.net:4082/st`) FIRST, then Comcigan worker proxy,
+  /// for a school code given [schoolName].
   Future<int> _searchComciganSchoolCode(String schoolName) async {
     final trimmed = schoolName.trim();
     if (trimmed.isEmpty) return 0;
+    // 1. Direct Comcigan (PRIMARY)
+    final directCode = await _comciganClient.searchSchoolCode(trimmed);
+    if (directCode > 0) return directCode;
+    // 2. Cloudflare Worker proxy (Secondary)
     try {
       final uri = Uri.parse(
         '$_comciganBaseUrl/api/comcigan/search?school=${Uri.encodeQueryComponent(trimmed)}',
@@ -738,6 +760,7 @@ class BodockModuleManager extends ChangeNotifier {
     int? comciganCode,
     String? atptCode,
     String? sdSchulCode,
+    String? schoolKind,
     Map<String, dynamic>? timeSettings,
     String? teacherDriveToken,
     String? teacherEmail,
@@ -753,6 +776,7 @@ class BodockModuleManager extends ChangeNotifier {
     if (comciganCode != null) _comciganCode = comciganCode;
     if (atptCode != null) _atptCode = atptCode.trim();
     if (sdSchulCode != null) _sdSchulCode = sdSchulCode.trim();
+    if (schoolKind != null) _schoolKind = schoolKind.trim();
     if (timeSettings != null) _timeSettings = Map<String, dynamic>.from(timeSettings);
     if (teacherDriveToken != null) _teacherDriveToken = teacherDriveToken.trim();
     if (teacherEmail != null) _teacherEmail = teacherEmail.trim();
@@ -771,7 +795,9 @@ class BodockModuleManager extends ChangeNotifier {
     _comciganCode = 0;
     _atptCode = '';
     _sdSchulCode = '';
+    _schoolKind = '';
     _timeSettings = {};
+    _bootRefreshTriggered = false;
     _grade = 1;
     _classNo = 1;
     _teacherDriveToken = '';
@@ -858,6 +884,10 @@ class BodockModuleManager extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Initializes local state from SharedPreferences and triggers background
+  /// school widget refresh when school profile data is present.
+  Future<void> initialize() => loadLocalState();
+
   Future<void> loadLocalState() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_installedPrefKey);
@@ -888,6 +918,7 @@ class BodockModuleManager extends ChangeNotifier {
         _comciganCode = _parseIntValue(decoded['comciganCode']);
         _atptCode = decoded['atptCode']?.toString() ?? '';
         _sdSchulCode = decoded['sdSchulCode']?.toString() ?? '';
+        _schoolKind = decoded['schoolKind']?.toString() ?? '';
         if (decoded['timeSettings'] is Map) {
           _timeSettings = Map<String, dynamic>.from(
             decoded['timeSettings'] as Map,
@@ -916,6 +947,12 @@ class BodockModuleManager extends ChangeNotifier {
 
     _registerBuiltInBridgeServices();
     notifyListeners();
+
+    if (!_bootRefreshTriggered &&
+        (_schoolName.isNotEmpty || _atptCode.isNotEmpty)) {
+      _bootRefreshTriggered = true;
+      unawaited(refreshSchoolWidgets());
+    }
   }
 
   Map<String, dynamic>? _decodeCachedMap(String? raw) {
@@ -1386,6 +1423,9 @@ class BodockModuleManager extends ChangeNotifier {
           if (params['sdSchulCode'] != null) {
             _sdSchulCode = params['sdSchulCode'].toString().trim();
           }
+          if (params['schoolKind'] != null) {
+            _schoolKind = params['schoolKind'].toString().trim();
+          }
           if (params['timeSettings'] is Map) {
             _timeSettings =
                 Map<String, dynamic>.from(params['timeSettings'] as Map);
@@ -1503,6 +1543,28 @@ class BodockModuleManager extends ChangeNotifier {
     });
   }
 
+  static String _koreanWeekday(int weekday) {
+    const names = ['월', '화', '수', '목', '금', '토', '일'];
+    return names[(weekday - 1).clamp(0, 6)];
+  }
+
+  static DateTime? _tryParseYmd(String? ymd) {
+    if (ymd == null) return null;
+    final digits = ymd.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.length != 8) return null;
+    final y = int.tryParse(digits.substring(0, 4));
+    final m = int.tryParse(digits.substring(4, 6));
+    final d = int.tryParse(digits.substring(6, 8));
+    if (y == null || m == null || d == null) return null;
+    return DateTime(y, m, d);
+  }
+
+  static String _formatMonthDayWeekday(DateTime dt) {
+    final m = dt.month.toString().padLeft(2, '0');
+    final d = dt.day.toString().padLeft(2, '0');
+    return '$m/$d (${_koreanWeekday(dt.weekday)})';
+  }
+
   Future<Map<String, dynamic>> _handleGetMeal(
     Map<String, dynamic> params,
   ) async {
@@ -1511,9 +1573,10 @@ class BodockModuleManager extends ChangeNotifier {
     final targetDate = now.add(Duration(days: offsetDays));
     final todayYmd = _formatYmd(now);
     final tomorrowYmd = _formatYmd(now.add(const Duration(days: 1)));
-    final ymd = (params['ymd']?.toString().trim().isNotEmpty ?? false)
+    final requestedYmd = (params['ymd']?.toString().trim().isNotEmpty ?? false)
         ? params['ymd'].toString().trim()
         : _formatYmd(targetDate);
+    final parsedTarget = _tryParseYmd(requestedYmd) ?? targetDate;
 
     var officeCode =
         (params['atptCode'] ?? params['officeCode'])?.toString().trim() ?? '';
@@ -1531,23 +1594,32 @@ class BodockModuleManager extends ChangeNotifier {
         schoolCode = resolved.$2;
         _atptCode = officeCode;
         _sdSchulCode = schoolCode;
+        if (resolved.$3.isNotEmpty) _schoolKind = resolved.$3;
         await _persistProfile();
       }
     }
 
     final cacheKey =
-        'neis_meal_${officeCode.isNotEmpty ? officeCode : 'demo'}_${schoolCode.isNotEmpty ? schoolCode : 'demo'}_$ymd';
+        'neis_meal_${officeCode.isNotEmpty ? officeCode : 'demo'}_${schoolCode.isNotEmpty ? schoolCode : 'demo'}_$requestedYmd';
 
     if (officeCode.isNotEmpty && schoolCode.isNotEmpty) {
       try {
         final apiKey = (params['apiKey']?.toString().trim().isNotEmpty ?? false)
             ? params['apiKey'].toString().trim()
             : _neisApiKey;
+        final fromYmd = _formatYmd(
+          parsedTarget.subtract(const Duration(days: 4)),
+        );
+        final toYmd = _formatYmd(
+          parsedTarget.add(const Duration(days: 6)),
+        );
         final uri = Uri.parse(
           '$_neisBaseUrl/mealServiceDietInfo?KEY=${Uri.encodeQueryComponent(apiKey)}'
-          '&Type=json&ATPT_OFCDC_SC_CODE=${Uri.encodeQueryComponent(officeCode)}'
+          '&Type=json&pIndex=1&pSize=50'
+          '&ATPT_OFCDC_SC_CODE=${Uri.encodeQueryComponent(officeCode)}'
           '&SD_SCHUL_CODE=${Uri.encodeQueryComponent(schoolCode)}'
-          '&MLSV_YMD=${Uri.encodeQueryComponent(ymd)}&MMEAL_SC_CODE=2',
+          '&MLSV_FROM_YMD=${Uri.encodeQueryComponent(fromYmd)}'
+          '&MLSV_TO_YMD=${Uri.encodeQueryComponent(toYmd)}',
         );
         final resp =
             await bodockHttpGet(uri, timeout: const Duration(seconds: 12));
@@ -1558,24 +1630,81 @@ class BodockModuleManager extends ChangeNotifier {
             final rows =
                 (info[1] as Map<String, dynamic>)['row'] as List<dynamic>?;
             if (rows != null && rows.isNotEmpty) {
-              final row = rows.first as Map<String, dynamic>;
-              final dishes = (row['DDISH_NM']?.toString() ?? '')
-                  .split(RegExp(r'<br\s*/?>', caseSensitive: false))
-                  .map((s) => s.trim())
-                  .where((s) => s.isNotEmpty)
-                  .toList();
-              final result = <String, dynamic>{
-                'ymd': ymd,
-                'offsetDays': offsetDays,
-                'schoolName': _schoolName,
-                'dishes': dishes,
-                'calories': row['CAL_INFO']?.toString().trim() ?? '',
-                'origin': 'neis',
-                'updatedAt': DateTime.now().millisecondsSinceEpoch,
-              };
-              await syscalls.kvSet('sys-neis', cacheKey, result);
-              await _storeMealCache(result, ymd, todayYmd, tomorrowYmd);
-              return result;
+              // Group by MLSV_YMD, preferring lunch (MMEAL_SC_CODE == '2')
+              final byDate = <String, Map<String, dynamic>>{};
+              for (final rawRow in rows.whereType<Map<String, dynamic>>()) {
+                final rowYmd = rawRow['MLSV_YMD']?.toString().trim() ?? '';
+                if (rowYmd.length != 8) continue;
+                final mealCode =
+                    rawRow['MMEAL_SC_CODE']?.toString().trim() ?? '';
+                if (!byDate.containsKey(rowYmd) || mealCode == '2') {
+                  byDate[rowYmd] = rawRow;
+                }
+              }
+
+              if (byDate.isNotEmpty) {
+                String chosenYmd;
+                bool isExactDate = false;
+                if (byDate.containsKey(requestedYmd)) {
+                  chosenYmd = requestedYmd;
+                  isExactDate = true;
+                } else {
+                  final sortedDates = byDate.keys.toList()..sort();
+                  final upcoming = sortedDates
+                      .where((d) => d.compareTo(requestedYmd) > 0)
+                      .toList();
+                  final past = sortedDates
+                      .where((d) => d.compareTo(requestedYmd) < 0)
+                      .toList();
+                  if (upcoming.isNotEmpty) {
+                    chosenYmd = upcoming.first;
+                  } else {
+                    chosenYmd = past.last;
+                  }
+                }
+
+                final row = byDate[chosenYmd]!;
+                final dishes = (row['DDISH_NM']?.toString() ?? '')
+                    .split(RegExp(r'<br\s*/?>', caseSensitive: false))
+                    .map((s) => s.trim())
+                    .where((s) => s.isNotEmpty)
+                    .toList();
+
+                final actualDate = _tryParseYmd(chosenYmd) ?? parsedTarget;
+                final isTargetWeekend =
+                    parsedTarget.weekday == DateTime.saturday ||
+                        parsedTarget.weekday == DateTime.sunday;
+                final String dateLabel;
+                if (isExactDate) {
+                  dateLabel = '${_formatMonthDayWeekday(actualDate)} 급식';
+                } else {
+                  final reason = isTargetWeekend ? '오늘은 주말' : '휴일 대체';
+                  dateLabel =
+                      '${_formatMonthDayWeekday(actualDate)} 급식 · $reason';
+                }
+
+                final result = <String, dynamic>{
+                  'ymd': chosenYmd,
+                  'requestedYmd': requestedYmd,
+                  'isExactDate': isExactDate,
+                  'dateLabel': dateLabel,
+                  'offsetDays': offsetDays,
+                  'schoolName': _schoolName,
+                  'dishes': dishes,
+                  'calories': row['CAL_INFO']?.toString().trim() ?? '',
+                  'origin': 'neis',
+                  'updatedAt': DateTime.now().millisecondsSinceEpoch,
+                };
+                await syscalls.kvSet('sys-neis', cacheKey, result);
+                await _storeMealCache(
+                  result,
+                  requestedYmd,
+                  todayYmd,
+                  tomorrowYmd,
+                  offsetDays: offsetDays,
+                );
+                return result;
+              }
             }
           }
         }
@@ -1584,12 +1713,21 @@ class BodockModuleManager extends ChangeNotifier {
 
     final cached = await syscalls.kvGet('sys-neis', cacheKey);
     if (cached is Map<String, dynamic>) {
-      await _storeMealCache(cached, ymd, todayYmd, tomorrowYmd);
+      await _storeMealCache(
+        cached,
+        requestedYmd,
+        todayYmd,
+        tomorrowYmd,
+        offsetDays: offsetDays,
+      );
       return cached;
     }
 
     final fallback = <String, dynamic>{
-      'ymd': ymd,
+      'ymd': requestedYmd,
+      'requestedYmd': requestedYmd,
+      'isExactDate': true,
+      'dateLabel': '${_formatMonthDayWeekday(parsedTarget)} 급식',
       'offsetDays': offsetDays,
       'schoolName': _schoolName,
       'dishes': const [
@@ -1608,17 +1746,18 @@ class BodockModuleManager extends ChangeNotifier {
 
   Future<void> _storeMealCache(
     Map<String, dynamic> result,
-    String ymd,
+    String requestedYmd,
     String todayYmd,
-    String tomorrowYmd,
-  ) async {
+    String tomorrowYmd, {
+    int? offsetDays,
+  }) async {
     final prefs = await SharedPreferences.getInstance();
     var changed = false;
-    if (ymd == todayYmd) {
+    if (requestedYmd == todayYmd || offsetDays == 0) {
       _cachedTodayMeal = result;
       await prefs.setString(_cacheTodayMealPrefKey, jsonEncode(result));
       changed = true;
-    } else if (ymd == tomorrowYmd) {
+    } else if (requestedYmd == tomorrowYmd || offsetDays == 1) {
       _cachedTomorrowMeal = result;
       await prefs.setString(_cacheTomorrowMealPrefKey, jsonEncode(result));
       changed = true;
@@ -1632,9 +1771,11 @@ class BodockModuleManager extends ChangeNotifier {
     final grade = (params['grade'] as num?)?.toInt() ?? _grade;
     final classNo = (params['classNo'] as num?)?.toInt() ?? _classNo;
     final offset = (params['offset'] as num?)?.toInt() ?? 0;
-    final rawWeekday =
-        (params['weekday'] as num?)?.toInt() ?? DateTime.now().weekday;
-    final weekday = rawWeekday.clamp(1, 5);
+    final now = DateTime.now();
+    final rawWeekday = (params['weekday'] as num?)?.toInt() ?? now.weekday;
+    final isWeekend =
+        rawWeekday == DateTime.saturday || rawWeekday == DateTime.sunday;
+    final weekday = isWeekend ? 1 : rawWeekday.clamp(1, 5);
 
     var code = (params['comciganCode'] as num?)?.toInt() ?? _comciganCode;
     if (code == 0 && _schoolName.isNotEmpty) {
@@ -1645,48 +1786,158 @@ class BodockModuleManager extends ChangeNotifier {
       }
     }
 
-    final cacheKey = 'neis_tt_${code}_${grade}_${classNo}_d$weekday';
+    final schoolKey = _sdSchulCode.isNotEmpty
+        ? _sdSchulCode
+        : (code > 0 ? '$code' : 'demo');
+    final cacheKey = 'neis_tt_${schoolKey}_${grade}_${classNo}_d$weekday';
 
-    if (code > 0) {
+    // 1. PRIMARY: Direct Comcigan (`comci.net:4082/st`) using exact Boardest protocol
+    if (code > 0 && !kIsWeb) {
       try {
-        final uri = Uri.parse(
-          '$_comciganBaseUrl/api/comcigan/lookup?code=$code&offset=$offset',
+        final rawDirect = await _comciganClient.fetchTimetableRaw(
+          code,
+          weekOffset: offset,
         );
-        final resp =
-            await bodockHttpGet(uri, timeout: const Duration(seconds: 12));
-        if (resp.statusCode >= 200 && resp.statusCode < 300) {
-          final decoded = jsonDecode(resp.body);
-          final periods = _parseComciganTimetable(
-            decoded,
+        if (rawDirect != null) {
+          final days = _comciganClient.parseWeeklyDays(
+            rawDirect,
             grade: grade,
             classNo: classNo,
+          );
+          final periods = _pickDisplayPeriods(
+            days,
             weekday: weekday,
+            isWeekend: isWeekend,
           );
           if (periods.isNotEmpty) {
             final result = <String, dynamic>{
               'grade': grade,
               'classNo': classNo,
               'weekday': weekday,
+              'isWeekend': isWeekend,
               'comciganCode': code,
-              'schoolName': _schoolName,
+              'schoolName': _schoolName.isNotEmpty
+                  ? _schoolName
+                  : (rawDirect['학교명']?.toString() ?? ''),
+              'schoolKind': _schoolKind,
+              'days': days,
               'periods': periods,
               'origin': 'comcigan',
+              'source': 'comcigan-direct',
               'updatedAt': DateTime.now().millisecondsSinceEpoch,
             };
             await syscalls.kvSet('sys-neis', cacheKey, result);
-            _cachedTodayTimetable = result;
-            final prefs = await SharedPreferences.getInstance();
-            await prefs.setString(
-              _cacheTodayTimetablePrefKey,
-              jsonEncode(result),
-            );
-            notifyListeners();
+            await _storeTimetableCache(result);
             return result;
           }
         }
       } catch (_) {}
     }
 
+    // 2. SECONDARY FALLBACK: Comcigan Cloudflare Worker proxy
+    if (code > 0) {
+      try {
+        final uri = Uri.parse(
+          '$_comciganBaseUrl/api/comcigan/lookup?code=$code&offset=$offset',
+        );
+        final resp =
+            await bodockHttpGet(uri, timeout: const Duration(seconds: 10));
+        if (resp.statusCode >= 200 && resp.statusCode < 300) {
+          final decoded = jsonDecode(resp.body);
+          List<List<Map<String, dynamic>>> days = List.generate(5, (_) => []);
+
+          // Try rawJson inside worker payload using full Boardest Comcigan decoder first
+          if (decoded is Map<String, dynamic>) {
+            final workerData = decoded['data'];
+            if (workerData is Map && workerData['rawJson'] is Map) {
+              days = _comciganClient.parseWeeklyDays(
+                Map<String, dynamic>.from(workerData['rawJson'] as Map),
+                grade: grade,
+                classNo: classNo,
+              );
+            }
+          }
+
+          if (!days.any((d) => d.isNotEmpty)) {
+            days = List<List<Map<String, dynamic>>>.generate(
+              5,
+              (d) => _parseComciganTimetable(
+                decoded,
+                grade: grade,
+                classNo: classNo,
+                weekday: d + 1,
+              ),
+            );
+          }
+
+          final periods = _pickDisplayPeriods(
+            days,
+            weekday: weekday,
+            isWeekend: isWeekend,
+          );
+          if (periods.isNotEmpty) {
+            final result = <String, dynamic>{
+              'grade': grade,
+              'classNo': classNo,
+              'weekday': weekday,
+              'isWeekend': isWeekend,
+              'comciganCode': code,
+              'schoolName': _schoolName,
+              'schoolKind': _schoolKind,
+              'days': days,
+              'periods': periods,
+              'origin': 'comcigan',
+              'source': 'comcigan-worker',
+              'updatedAt': DateTime.now().millisecondsSinceEpoch,
+            };
+            await syscalls.kvSet('sys-neis', cacheKey, result);
+            await _storeTimetableCache(result);
+            return result;
+          }
+        }
+      } catch (_) {}
+    }
+
+    // 3. FINAL FALLBACK: Official NEIS Timetable API (hisTimetable / misTimetable / elsTimetable)
+    var officeCode =
+        (params['atptCode'] ?? params['officeCode'])?.toString().trim() ?? '';
+    var schoolCode =
+        (params['sdSchulCode'] ?? params['schoolCode'])?.toString().trim() ??
+            '';
+    if (officeCode.isEmpty) officeCode = _atptCode;
+    if (schoolCode.isEmpty) schoolCode = _sdSchulCode;
+
+    if ((officeCode.isEmpty || schoolCode.isEmpty) && _schoolName.isNotEmpty) {
+      final resolved = await _resolveNeisSchoolCodes(_schoolName);
+      if (resolved != null) {
+        officeCode = resolved.$1;
+        schoolCode = resolved.$2;
+        _atptCode = officeCode;
+        _sdSchulCode = schoolCode;
+        if (resolved.$3.isNotEmpty) _schoolKind = resolved.$3;
+        await _persistProfile();
+      }
+    }
+
+    if (officeCode.isNotEmpty && schoolCode.isNotEmpty) {
+      final neisResult = await _fetchNeisTimetable(
+        officeCode: officeCode,
+        schoolCode: schoolCode,
+        schoolKind: _schoolKind,
+        grade: grade,
+        classNo: classNo,
+        weekday: weekday,
+        isWeekend: isWeekend,
+        offset: offset,
+      );
+      if (neisResult != null) {
+        await syscalls.kvSet('sys-neis', cacheKey, neisResult);
+        await _storeTimetableCache(neisResult);
+        return neisResult;
+      }
+    }
+
+    // 3. Cached fallback
     final cached = await syscalls.kvGet('sys-neis', cacheKey);
     if (cached is Map<String, dynamic>) {
       _cachedTodayTimetable = cached;
@@ -1698,7 +1949,9 @@ class BodockModuleManager extends ChangeNotifier {
       'grade': grade,
       'classNo': classNo,
       'weekday': weekday,
+      'isWeekend': isWeekend,
       'comciganCode': code,
+      'schoolName': _schoolName,
       'periods': const [
         {'period': 1, 'subject': '국어', 'teacher': '김교사'},
         {'period': 2, 'subject': '수학', 'teacher': '이교사'},
@@ -1709,6 +1962,163 @@ class BodockModuleManager extends ChangeNotifier {
       ],
       'origin': 'fallback',
     };
+  }
+
+  Future<void> _storeTimetableCache(Map<String, dynamic> result) async {
+    _cachedTodayTimetable = result;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_cacheTodayTimetablePrefKey, jsonEncode(result));
+    notifyListeners();
+  }
+
+  List<Map<String, dynamic>> _pickDisplayPeriods(
+    List<List<Map<String, dynamic>>> days, {
+    required int weekday,
+    required bool isWeekend,
+  }) {
+    if (!isWeekend) {
+      final idx = (weekday - 1).clamp(0, 4);
+      if (days[idx].isNotEmpty) return days[idx];
+    } else {
+      // On weekend, prefer Monday's timetable, then Friday's
+      if (days[0].isNotEmpty) return days[0];
+      if (days[4].isNotEmpty) return days[4];
+    }
+    for (final day in days) {
+      if (day.isNotEmpty) return day;
+    }
+    return const [];
+  }
+
+  /// Queries official NEIS Timetable API (`hisTimetable` / `misTimetable` / `elsTimetable`)
+  /// for the full Mon–Fri school week and returns normalized `days` (5-day list) and `periods`.
+  Future<Map<String, dynamic>?> _fetchNeisTimetable({
+    required String officeCode,
+    required String schoolCode,
+    required String schoolKind,
+    required int grade,
+    required int classNo,
+    required int weekday,
+    required bool isWeekend,
+    required int offset,
+  }) async {
+    final endpoints = <String>[];
+    if (schoolKind.contains('고등')) {
+      endpoints.addAll(const ['hisTimetable', 'misTimetable', 'elsTimetable']);
+    } else if (schoolKind.contains('중학')) {
+      endpoints.addAll(const ['misTimetable', 'hisTimetable', 'elsTimetable']);
+    } else if (schoolKind.contains('초등')) {
+      endpoints.addAll(const ['elsTimetable', 'misTimetable', 'hisTimetable']);
+    } else {
+      endpoints.addAll(const ['hisTimetable', 'misTimetable', 'elsTimetable']);
+    }
+
+    final now = DateTime.now();
+    final base = DateTime(now.year, now.month, now.day)
+        .add(Duration(days: offset * 7));
+    // Monday of the current week (on Sat/Sun this is the just-finished Mon-Fri week)
+    final currentMonday = base.subtract(Duration(days: base.weekday - 1));
+    final candidateMondays = isWeekend
+        ? [
+            currentMonday,
+            currentMonday.add(const Duration(days: 7)),
+            currentMonday.subtract(const Duration(days: 7)),
+          ]
+        : [
+            currentMonday,
+            currentMonday.subtract(const Duration(days: 7)),
+            currentMonday.add(const Duration(days: 7)),
+          ];
+
+    for (final endpoint in endpoints) {
+      for (final monday in candidateMondays) {
+        final friday = monday.add(const Duration(days: 4));
+        final fromYmd = _formatYmd(monday);
+        final toYmd = _formatYmd(friday);
+
+        try {
+          final uri = Uri.parse(
+            '$_neisBaseUrl/$endpoint?KEY=${Uri.encodeQueryComponent(_neisApiKey)}'
+            '&Type=json&pIndex=1&pSize=100'
+            '&ATPT_OFCDC_SC_CODE=${Uri.encodeQueryComponent(officeCode)}'
+            '&SD_SCHUL_CODE=${Uri.encodeQueryComponent(schoolCode)}'
+            '&GRADE=$grade&CLASS_NM=$classNo'
+            '&TI_FROM_YMD=$fromYmd&TI_TO_YMD=$toYmd',
+          );
+          final resp =
+              await bodockHttpGet(uri, timeout: const Duration(seconds: 12));
+          if (resp.statusCode < 200 || resp.statusCode >= 300) continue;
+
+          final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
+          final section = decoded[endpoint] as List<dynamic>?;
+          if (section == null || section.length < 2) continue;
+
+          final rows =
+              (section[1] as Map<String, dynamic>)['row'] as List<dynamic>?;
+          if (rows == null || rows.isEmpty) continue;
+
+          final dayMaps = List<Map<int, Map<String, dynamic>>>.generate(
+            5,
+            (_) => <int, Map<String, dynamic>>{},
+          );
+
+          for (final rawRow in rows.whereType<Map<String, dynamic>>()) {
+            final rowYmd = rawRow['ALL_TI_YMD']?.toString().trim() ?? '';
+            final dt = _tryParseYmd(rowYmd);
+            if (dt == null || dt.weekday < 1 || dt.weekday > 5) continue;
+            final period = _parseIntValue(rawRow['PERIO']);
+            if (period <= 0) continue;
+            var subject = (rawRow['ITRT_CNTNT']?.toString() ?? '').trim();
+            if (subject.startsWith('-')) {
+              subject = subject.substring(1).trim();
+            }
+            if (subject.isEmpty) continue;
+            final classroom = (rawRow['CLRM_NM']?.toString() ?? '').trim();
+
+            dayMaps[dt.weekday - 1][period] = {
+              'period': period,
+              'subject': subject,
+              'teacher': classroom,
+              if (classroom.isNotEmpty) 'classroom': classroom,
+            };
+          }
+
+          final days = dayMaps.map((periodMap) {
+            final sortedKeys = periodMap.keys.toList()..sort();
+            return sortedKeys.map((k) => periodMap[k]!).toList();
+          }).toList();
+
+          final periods = _pickDisplayPeriods(
+            days,
+            weekday: weekday,
+            isWeekend: isWeekend,
+          );
+
+          if (periods.isNotEmpty) {
+            return <String, dynamic>{
+              'grade': grade,
+              'classNo': classNo,
+              'weekday': weekday,
+              'isWeekend': isWeekend,
+              'comciganCode': _comciganCode,
+              'schoolName': _schoolName,
+              'schoolKind': _schoolKind,
+              'endpoint': endpoint,
+              'weekFromYmd': fromYmd,
+              'weekToYmd': toYmd,
+              'days': days,
+              'periods': periods,
+              'origin': 'neis',
+              'updatedAt': DateTime.now().millisecondsSinceEpoch,
+            };
+          }
+        } catch (_) {
+          // Try next week or next endpoint
+        }
+      }
+    }
+
+    return null;
   }
 
   /// Parses Comcigan worker `__parsed__` structures or raw Comcigan numeric arrays
@@ -2266,4 +2676,749 @@ class _ParsedSemver {
   final List<int> core;
   final String? preRelease;
   final int? buildNumber;
+}
+
+/// Direct Comcigan (`http://comci.net:4082/st` / `http://xn--s39aj90b0nb2xw6xh.kr`)
+/// scraper ported from Boardest's `ComciganService`.
+/// Supports dynamic `_route` / `_searchPrefix` / `_scPrefix` extraction,
+/// 2026 `hour-obfuscated-v2` JS deobfuscation, `X-Hour-Token` + `Cookie` session headers,
+/// and pure-Dart AES-256-CBC decryption of `enc5:` / `enc1:` payloads.
+class _DirectComciganClient {
+  static const String _defaultUrl = 'http://xn--s39aj90b0nb2xw6xh.kr';
+
+  String? _baseUrl;
+  String? _hourToken;
+  String? _sessionCookie;
+  String _route = '941645';
+  String _searchPrefix = '99604l';
+  String _scPrefix = '106958_';
+  String _aesKeyHex =
+      '4eb6d28336f50bca3799179b2cd4ead31ec882bd32cdd12018840a2911a33db6';
+
+  Map<String, String> _buildHeaders() {
+    final headers = <String, String>{
+      'Referer': '${_baseUrl ?? 'http://comci.net:4082'}/st',
+      'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      'Accept': '*/*',
+    };
+    if (_hourToken != null && _hourToken!.isNotEmpty) {
+      headers['X-Hour-Token'] = _hourToken!;
+    }
+    if (_sessionCookie != null && _sessionCookie!.isNotEmpty) {
+      headers['Cookie'] = _sessionCookie!;
+    }
+    return headers;
+  }
+
+  /// Deobfuscates Comcigan's 2026 `hour-obfuscated-v2` and `hour-ajax-obfuscated-v1` scripts.
+  static String _deobfuscateHourJs(String html) {
+    final blockRe = RegExp(
+      r'\/\* hour-[a-z0-9-]+ \*\/\(function\(a,k\)\{[\s\S]*?\}\)\((\[\[[\s\S]*?\]\]),\s*(\d+)\);',
+    );
+    var current = html;
+    final decodedBlocks = <String>[];
+    for (var depth = 0; depth < 4; depth++) {
+      final matches = blockRe.allMatches(current).toList();
+      if (matches.isEmpty) break;
+      final nextLayer = StringBuffer();
+      for (final m in matches) {
+        try {
+          final arr = jsonDecode(m.group(1)!) as List<dynamic>;
+          final k = int.parse(m.group(2)!);
+          final sb = StringBuffer();
+          for (var i = 0; i < arr.length; i++) {
+            final item = arr[i] as List<dynamic>;
+            final flag = (item[0] as num).toInt();
+            final s = item[1].toString();
+            if (flag != 0) {
+              sb.write(s);
+            } else {
+              for (var j = 0; j < s.length; j += 4) {
+                final hexVal = int.parse(s.substring(j, j + 4), radix: 16);
+                final code = hexVal ^ ((k + (j ~/ 4) * 13) & 255);
+                sb.writeCharCode(code);
+              }
+            }
+          }
+          final decoded = sb.toString();
+          decodedBlocks.add(decoded);
+          nextLayer.writeln(decoded);
+        } catch (_) {}
+      }
+      current = nextLayer.toString();
+    }
+    return decodedBlocks.join('\n');
+  }
+
+  Future<void> init({bool force = false}) async {
+    if (kIsWeb) return;
+    if (!force && _baseUrl != null && _hourToken != null) return;
+    try {
+      var resolvedUri = Uri.parse('http://comci.net:4082/st');
+      try {
+        final response = await http
+            .get(Uri.parse(_defaultUrl))
+            .timeout(const Duration(seconds: 5));
+        final html = utf8.decode(response.bodyBytes, allowMalformed: true);
+        final frameRegExp = RegExp(
+          r"""<frame\s+[^>]*src=["']([^"']+)["']""",
+          caseSensitive: false,
+        );
+        final match = frameRegExp.firstMatch(html);
+        if (match != null) {
+          resolvedUri = Uri.parse(_defaultUrl).resolve(match.group(1)!);
+        }
+      } catch (_) {}
+
+      _baseUrl = '${resolvedUri.scheme}://${resolvedUri.host}:${resolvedUri.port}';
+
+      final frameResponse =
+          await http.get(resolvedUri).timeout(const Duration(seconds: 7));
+      final setCookie = frameResponse.headers['set-cookie'];
+      if (setCookie != null && setCookie.isNotEmpty) {
+        _sessionCookie = setCookie.split(';').first.trim();
+      }
+
+      final frameHtml =
+          utf8.decode(frameResponse.bodyBytes, allowMalformed: true);
+
+      final tokenMatch =
+          RegExp(r"window\.__HourRequestToken\s*=\s*'([^']+)'")
+              .firstMatch(frameHtml);
+      if (tokenMatch != null) {
+        _hourToken = tokenMatch.group(1)!;
+      }
+
+      final deobfuscated = _deobfuscateHourJs(frameHtml);
+      final combinedJs = '$frameHtml\n$deobfuscated';
+
+      final routeMatch =
+          RegExp(r"url\s*:\s*'\.\/(\d+)\?'").firstMatch(combinedJs);
+      if (routeMatch != null) {
+        _route = routeMatch.group(1)!;
+      } else {
+        // Classic comcigan-parser school_ra(sc) extraction: url:'.(.*?)'
+        final legacyRoute =
+            RegExp(r"school_ra\(sc\)[\s\S]*?url\s*:\s*'\.([^']+)'")
+                .firstMatch(combinedJs);
+        if (legacyRoute != null) {
+          final rawExtract = legacyRoute.group(1)!;
+          final qIdx = rawExtract.indexOf('?');
+          if (qIdx > 1) {
+            _route = rawExtract.substring(1, qIdx);
+          }
+          if (qIdx != -1 && qIdx + 1 < rawExtract.length) {
+            _searchPrefix = rawExtract.substring(qIdx + 1);
+          }
+        }
+      }
+
+      final searchPrefixMatch =
+          RegExp(r"btoa\('(\d+l)'").firstMatch(combinedJs);
+      if (searchPrefixMatch != null) {
+        _searchPrefix = searchPrefixMatch.group(1)!;
+      }
+
+      final scPrefixMatch =
+          RegExp(r"sc_data\('(\d+_)'").firstMatch(combinedJs);
+      if (scPrefixMatch != null) {
+        _scPrefix = scPrefixMatch.group(1)!;
+      } else {
+        final legacySc =
+            RegExp(r"sc_data\('([^']+)'").firstMatch(combinedJs);
+        if (legacySc != null) {
+          _scPrefix = legacySc.group(1)!;
+        }
+      }
+
+      final keyPartsMatch = RegExp(
+        r"\['([0-9a-f]{16})','([0-9a-f]{16})','([0-9a-f]{16})','([0-9a-f]{16})'\]",
+      ).firstMatch(combinedJs);
+      if (keyPartsMatch != null) {
+        _aesKeyHex =
+            '${keyPartsMatch.group(3)!}${keyPartsMatch.group(2)!}${keyPartsMatch.group(4)!}${keyPartsMatch.group(1)!}';
+      }
+    } catch (_) {
+      _baseUrl ??= 'http://comci.net:4082';
+    }
+  }
+
+  String _cleanJsonBody(String body) {
+    final stripped = body.replaceAll('\x00', '').trim();
+    final firstBrace = stripped.indexOf('{');
+    final lastBrace = stripped.lastIndexOf('}');
+    if (firstBrace != -1 && lastBrace != -1 && lastBrace > firstBrace) {
+      return stripped.substring(firstBrace, lastBrace + 1);
+    }
+    return stripped;
+  }
+
+  String _decryptPayloadIfNeeded(String rawBody) {
+    final trimmed = rawBody.trim();
+    if (trimmed.startsWith('enc5:') || trimmed.startsWith('enc1:')) {
+      final parts = trimmed.split(':');
+      if (parts.length >= 3) {
+        final ivBytes = base64.decode(parts[1]);
+        final cipherBytes = base64.decode(parts[2]);
+        final keyBytes = _ComciganAes256.hexToBytes(_aesKeyHex);
+        final decryptedBytes =
+            _ComciganAes256.decryptCbc(cipherBytes, keyBytes, ivBytes);
+        return utf8
+            .decode(decryptedBytes, allowMalformed: true)
+            .replaceAll('\x00', '')
+            .trim();
+      }
+    }
+    return _cleanJsonBody(trimmed);
+  }
+
+  static Map<String, dynamic> _normalizeComciganMap(
+    Map<String, dynamic> rawJson,
+  ) {
+    final normalized = <String, dynamic>{};
+    rawJson.forEach((k, v) {
+      if (k == '자료147' ||
+          k == '자료146' ||
+          k.contains('147') ||
+          k.contains('146')) {
+        normalized['자료147'] = v;
+      } else if (k == '자료446' ||
+          k == '자료131' ||
+          k.contains('446') ||
+          k.contains('131')) {
+        normalized['자료446'] = v;
+      } else if (k == '자료492' ||
+          k == '자료133' ||
+          k.contains('492') ||
+          k.contains('133')) {
+        normalized['자료492'] = v;
+      } else if (k == '자료481' ||
+          k == '자료115' ||
+          k.contains('481') ||
+          k.contains('115')) {
+        normalized['자료481'] = v;
+      } else if (k == '자료542' ||
+          k == '자료140' ||
+          k.contains('542') ||
+          k.contains('140')) {
+        normalized['자료542'] = v;
+      } else if (k == '자료245' ||
+          k == '자료160' ||
+          k.contains('245') ||
+          k.contains('160')) {
+        normalized['자료245'] = v;
+      } else if (k == '학급수' ||
+          (!rawJson.containsKey('학급수') &&
+              !normalized.containsKey('학급수') &&
+              k.contains('학급수') &&
+              !k.contains('가상'))) {
+        normalized['학급수'] = v;
+      } else if (k.contains('분리') || v == 100 || v == 1000) {
+        normalized['분리'] = v;
+      } else if (k.contains('일과시간') ||
+          (v is List && v.isNotEmpty && v.first.toString().contains('('))) {
+        normalized['일과시간'] = v;
+      } else if (k.contains('학교명')) {
+        normalized['학교명'] = v;
+      }
+      normalized[k] = v;
+    });
+    return normalized;
+  }
+
+  /// Searches Comcigan directly for a school code matching [keyword].
+  Future<int> searchSchoolCode(String keyword) async {
+    if (kIsWeb) return 0;
+    final cleanKeyword = keyword.trim();
+    if (cleanKeyword.isEmpty) return 0;
+
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        await init(force: attempt > 0);
+        final encodedKeyword = Uri.encodeComponent(cleanKeyword);
+        final queryPayload = '$_searchPrefix${encodedKeyword}_enc5';
+        final b64Query =
+            Uri.encodeComponent(base64.encode(utf8.encode(queryPayload)));
+        final url = '${_baseUrl!}/$_route?$b64Query';
+
+        final response = await http
+            .get(Uri.parse(url), headers: _buildHeaders())
+            .timeout(const Duration(seconds: 7));
+        if (response.statusCode == 200) {
+          final rawText =
+              utf8.decode(response.bodyBytes, allowMalformed: true);
+          final decrypted = _decryptPayloadIfNeeded(rawText);
+          final data =
+              jsonDecode(_cleanJsonBody(decrypted)) as Map<String, dynamic>;
+          final rawList = data['학교검색'] as List<dynamic>? ?? const [];
+          int? fallbackCode;
+          for (final item in rawList) {
+            if (item is List && item.length >= 4) {
+              final name = item[2]?.toString().trim() ?? '';
+              final code = item[3] is num
+                  ? (item[3] as num).toInt()
+                  : int.tryParse(item[3]?.toString() ?? '') ?? 0;
+              if (code > 0) {
+                if (name == cleanKeyword) return code;
+                fallbackCode ??= code;
+              }
+            }
+          }
+          if (fallbackCode != null) return fallbackCode;
+        }
+      } catch (_) {}
+    }
+    return 0;
+  }
+
+  /// Fetches and decrypts raw Comcigan timetable JSON directly from `comci.net:4082`.
+  Future<Map<String, dynamic>?> fetchTimetableRaw(
+    int schoolCode, {
+    int weekOffset = 0,
+  }) async {
+    if (kIsWeb || schoolCode <= 0) return null;
+
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        await init(force: attempt > 0);
+        final rWeek = weekOffset + 1;
+        final payloads = [
+          '$_scPrefix${schoolCode}_0_${rWeek}_enc5',
+          '$_scPrefix${schoolCode}_0_$rWeek',
+        ];
+        for (final payload in payloads) {
+          final base64Payload = base64.encode(utf8.encode(payload));
+          final url = '${_baseUrl!}/$_route?$base64Payload';
+
+          final response = await http
+              .get(Uri.parse(url), headers: _buildHeaders())
+              .timeout(const Duration(seconds: 7));
+          if (response.statusCode != 200) continue;
+
+          final rawText =
+              utf8.decode(response.bodyBytes, allowMalformed: true);
+          final decrypted = _decryptPayloadIfNeeded(rawText);
+          final cleaned = _cleanJsonBody(decrypted);
+          if (!cleaned.startsWith('{')) continue;
+
+          final decoded = jsonDecode(cleaned) as Map<String, dynamic>;
+          final normalized = _normalizeComciganMap(decoded);
+          if (normalized.containsKey('자료147') ||
+              normalized.containsKey('자료481') ||
+              normalized.containsKey('자료446') ||
+              normalized.containsKey('학교명')) {
+            return normalized;
+          }
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  /// Parses normalized Comcigan raw JSON into a 5-day Mon–Fri list of period maps
+  /// (`[{period, subject, teacher, classroom, isChanged}]`) for [grade] & [classNo].
+  List<List<Map<String, dynamic>>> parseWeeklyDays(
+    Map<String, dynamic> rawInput, {
+    required int grade,
+    required int classNo,
+  }) {
+    final data = _normalizeComciganMap(rawInput);
+    final bunri = (data['분리'] as num? ?? 100).toInt();
+    final rawTeacherList =
+        (data['자료446'] ?? data['자료131']) as List<dynamic>? ?? const [];
+    final teacherList = rawTeacherList.map((t) => t.toString()).toList();
+    final rawSubjectList =
+        (data['자료492'] ?? data['자료133']) as List<dynamic>? ?? const [];
+    final subjectList = rawSubjectList.map((s) => s.toString()).toList();
+
+    final rawDaily = data['자료147'] ?? data['자료146'];
+    final rawOriginal = data['자료481'] ?? data['자료115'];
+    final rawClassrooms = data['자료245'] ?? data['자료160'];
+    final hasClassroom = (data['강의실'] ?? 0) == 1;
+    final teacherSchedules =
+        (data['자료542'] ?? data['자료140']) as List<dynamic>?;
+
+    // Homeroom teacher lookup for 자율/동아리
+    String homeroomTeacher = '';
+    final rawHomeroom = data['담임'] as List<dynamic>? ?? const [];
+    if (grade - 1 >= 0 && grade - 1 < rawHomeroom.length) {
+      final gradeHr = rawHomeroom[grade - 1] is List
+          ? rawHomeroom[grade - 1] as List<dynamic>
+          : (grade < rawHomeroom.length && rawHomeroom[grade] is List
+              ? rawHomeroom[grade] as List<dynamic>
+              : const []);
+      if (classNo - 1 >= 0 && classNo - 1 < gradeHr.length) {
+        final tIdx = (gradeHr[classNo - 1] as num?)?.toInt() ?? 0;
+        if (tIdx >= 0 && tIdx < teacherList.length) {
+          homeroomTeacher = teacherList[tIdx].replaceAll('*', '').trim();
+        }
+      }
+    }
+
+    final days = List<List<Map<String, dynamic>>>.generate(5, (_) => []);
+
+    for (var weekday = 1; weekday <= 5; weekday++) {
+      for (var period = 1; period <= 8; period++) {
+        var dailyVal = _getValue(rawDaily, grade, classNo, weekday, period);
+        final origVal = _getValue(rawOriginal, grade, classNo, weekday, period);
+
+        if (dailyVal == 0 && teacherSchedules != null) {
+          for (var t = 1; t < teacherSchedules.length; t++) {
+            final val =
+                _getTeacherScheduleValue(teacherSchedules, t, weekday, period);
+            if (val != 0) {
+              final sb = val ~/ 1000;
+              final gc = (val % 1000) ~/ 100;
+              final cc = val % 100;
+              if (gc == grade && cc == classNo) {
+                dailyVal = bunri == 100 ? (t * 100 + sb) : (sb * bunri + t);
+                break;
+              }
+            }
+          }
+        }
+
+        if (dailyVal == 0 && origVal != 0) {
+          dailyVal = origVal;
+        }
+        if (dailyVal == 0) continue;
+
+        int th;
+        int sb;
+        if (bunri == 100) {
+          if (dailyVal >= 10000) {
+            sb = dailyVal ~/ 1000;
+            th = dailyVal % 100;
+          } else {
+            th = dailyVal ~/ 100;
+            sb = dailyVal % 100;
+          }
+        } else {
+          th = dailyVal % bunri;
+          sb = dailyVal ~/ bunri;
+        }
+
+        var groupPrefix = '';
+        var sbForIndex = sb;
+        if (bunri != 100) {
+          final t = sb ~/ bunri;
+          if (t >= 1 && t <= 26) {
+            groupPrefix = '${String.fromCharCode(t + 64)}_';
+          }
+          sbForIndex = sb % bunri;
+        }
+
+        var teacherName = '';
+        if (th >= 0 && th < teacherList.length) {
+          teacherName = teacherList[th].replaceAll('*', '').trim();
+        }
+
+        var subjectName = '';
+        if (sbForIndex >= 0 && sbForIndex < subjectList.length) {
+          subjectName = subjectList[sbForIndex].trim();
+        }
+        if (subjectName.isEmpty) continue;
+
+        if ((subjectName.contains('자율') ||
+                subjectName.contains('동아리') ||
+                sbForIndex == 30 ||
+                sbForIndex == 35) &&
+            homeroomTeacher.isNotEmpty) {
+          teacherName = homeroomTeacher;
+        }
+
+        if (groupPrefix.isNotEmpty) {
+          subjectName = '$groupPrefix$subjectName';
+        }
+
+        final isChanged = dailyVal != origVal && origVal != 0;
+        if (isChanged && !subjectName.endsWith('*')) {
+          subjectName = '$subjectName*';
+        }
+
+        var classroom = '';
+        if (hasClassroom) {
+          final roomData =
+              _getClassroomData(rawClassrooms, grade, classNo, weekday, period);
+          if (roomData != null && roomData.contains('_')) {
+            final parts = roomData.split('_');
+            final roomNum = int.tryParse(parts[0]);
+            if (roomNum != null && roomNum > 0 && parts.length > 1) {
+              classroom = parts[1].trim();
+            }
+          }
+        }
+
+        days[weekday - 1].add({
+          'period': period,
+          'subject': subjectName,
+          'teacher': teacherName,
+          if (classroom.isNotEmpty) 'classroom': classroom,
+          'isChanged': isChanged,
+        });
+      }
+    }
+
+    return days;
+  }
+
+  int _getValue(
+    dynamic array,
+    int grade,
+    int classNum,
+    int weekday,
+    int period,
+  ) {
+    try {
+      if (array is! List || grade >= array.length) return 0;
+      final gradeData = array[grade];
+      if (gradeData is! List || classNum >= gradeData.length) return 0;
+      final classData = gradeData[classNum];
+      if (classData is! List || weekday >= classData.length) return 0;
+      final dayData = classData[weekday];
+      if (dayData is! List || period >= dayData.length) return 0;
+      final raw = dayData[period];
+      if (raw is num) return raw.toInt();
+      if (raw is String) {
+        return int.tryParse(raw.replaceAll('>', '').trim()) ?? 0;
+      }
+    } catch (_) {}
+    return 0;
+  }
+
+  int _getTeacherScheduleValue(
+    dynamic array,
+    int teacherIdx,
+    int weekday,
+    int period,
+  ) {
+    try {
+      if (array is! List || teacherIdx >= array.length) return 0;
+      final teacherData = array[teacherIdx];
+      if (teacherData is! List || weekday >= teacherData.length) return 0;
+      final dayData = teacherData[weekday];
+      if (dayData is! List || period >= dayData.length) return 0;
+      final raw = dayData[period];
+      if (raw is num) return raw.toInt();
+      if (raw is String) {
+        return int.tryParse(raw.replaceAll('>', '').trim()) ?? 0;
+      }
+    } catch (_) {}
+    return 0;
+  }
+
+  String? _getClassroomData(
+    dynamic array,
+    int grade,
+    int classNum,
+    int weekday,
+    int period,
+  ) {
+    try {
+      if (array is! List || grade >= array.length) return null;
+      final gradeData = array[grade];
+      if (gradeData is! List || classNum >= gradeData.length) return null;
+      final classData = gradeData[classNum];
+      if (classData is! List || weekday >= classData.length) return null;
+      final dayData = classData[weekday];
+      if (dayData is! List || period >= dayData.length) return null;
+      return dayData[period]?.toString();
+    } catch (_) {}
+    return null;
+  }
+}
+
+/// Pure-Dart AES-256-CBC decryptor for Comcigan 2026 `enc5` / `enc1` payloads.
+class _ComciganAes256 {
+  static const List<int> _sBox = [
+    0x63, 0x7c, 0x77, 0x7b, 0xf2, 0x6b, 0x6f, 0xc5, 0x30, 0x01, 0x67, 0x2b, 0xfe, 0xd7, 0xab, 0x76,
+    0xca, 0x82, 0xc9, 0x7d, 0xfa, 0x59, 0x47, 0xf0, 0xad, 0xd4, 0xa2, 0xaf, 0x9c, 0xa4, 0x72, 0xc0,
+    0xb7, 0xfd, 0x93, 0x26, 0x36, 0x3f, 0xf7, 0xcc, 0x34, 0xa5, 0xe5, 0xf1, 0x71, 0xd8, 0x31, 0x15,
+    0x04, 0xc7, 0x23, 0xc3, 0x18, 0x96, 0x05, 0x9a, 0x07, 0x12, 0x80, 0xe2, 0xeb, 0x27, 0xb2, 0x75,
+    0x09, 0x83, 0x2c, 0x1a, 0x1b, 0x6e, 0x5a, 0xa0, 0x52, 0x3b, 0xd6, 0xb3, 0x29, 0xe3, 0x2f, 0x84,
+    0x53, 0xd1, 0x00, 0xed, 0x20, 0xfc, 0xb1, 0x5b, 0x6a, 0xcb, 0xbe, 0x39, 0x4a, 0x4c, 0x58, 0xcf,
+    0xd0, 0xef, 0xaa, 0xfb, 0x43, 0x4d, 0x33, 0x85, 0x45, 0xf9, 0x02, 0x7f, 0x50, 0x3c, 0x9f, 0xa8,
+    0x51, 0xa3, 0x40, 0x8f, 0x92, 0x9d, 0x38, 0xf5, 0xbc, 0xb6, 0xda, 0x21, 0x10, 0xff, 0xf3, 0xd2,
+    0xcd, 0x0c, 0x13, 0xec, 0x5f, 0x97, 0x44, 0x17, 0xc4, 0xa7, 0x7e, 0x3d, 0x64, 0x5d, 0x19, 0x73,
+    0x60, 0x81, 0x4f, 0xdc, 0x22, 0x2a, 0x90, 0x88, 0x46, 0xee, 0xb8, 0x14, 0xde, 0x5e, 0x0b, 0xdb,
+    0xe0, 0x32, 0x3a, 0x0a, 0x49, 0x06, 0x24, 0x5c, 0xc2, 0xd3, 0xac, 0x62, 0x91, 0x95, 0xe4, 0x79,
+    0xe7, 0xc8, 0x37, 0x6d, 0x8d, 0xd5, 0x4e, 0xa9, 0x6c, 0x56, 0xf4, 0xea, 0x65, 0x7a, 0xae, 0x08,
+    0xba, 0x78, 0x25, 0x2e, 0x1c, 0xa6, 0xb4, 0xc6, 0xe8, 0xdd, 0x74, 0x1f, 0x4b, 0xbd, 0x8b, 0x8a,
+    0x70, 0x3e, 0xb5, 0x66, 0x48, 0x03, 0xf6, 0x0e, 0x61, 0x35, 0x57, 0xb9, 0x86, 0xc1, 0x1d, 0x9e,
+    0xe1, 0xf8, 0x98, 0x11, 0x69, 0xd9, 0x8e, 0x94, 0x9b, 0x1e, 0x87, 0xe9, 0xce, 0x55, 0x28, 0xdf,
+    0x8c, 0xa1, 0x89, 0x0d, 0xbf, 0xe6, 0x42, 0x68, 0x41, 0x99, 0x2d, 0x0f, 0xb0, 0x54, 0xbb, 0x16,
+  ];
+
+  static const List<int> _invSBox = [
+    0x52, 0x09, 0x6a, 0xd5, 0x30, 0x36, 0xa5, 0x38, 0xbf, 0x40, 0xa3, 0x9e, 0x81, 0xf3, 0xd7, 0xfb,
+    0x7c, 0xe3, 0x39, 0x82, 0x9b, 0x2f, 0xff, 0x87, 0x34, 0x8e, 0x43, 0x44, 0xc4, 0xde, 0xe9, 0xcb,
+    0x54, 0x7b, 0x94, 0x32, 0xa6, 0xc2, 0x23, 0x3d, 0xee, 0x4c, 0x95, 0x0b, 0x42, 0xfa, 0xc3, 0x4e,
+    0x08, 0x2e, 0xa1, 0x66, 0x28, 0xd9, 0x24, 0xb2, 0x76, 0x5b, 0xa2, 0x49, 0x6d, 0x8b, 0xd1, 0x25,
+    0x72, 0xf8, 0xf6, 0x64, 0x86, 0x68, 0x98, 0x16, 0xd4, 0xa4, 0x5c, 0xcc, 0x5d, 0x65, 0xb6, 0x92,
+    0x6c, 0x70, 0x48, 0x50, 0xfd, 0xed, 0xb9, 0xda, 0x5e, 0x15, 0x46, 0x57, 0xa7, 0x8d, 0x9d, 0x84,
+    0x90, 0xd8, 0xab, 0x00, 0x8c, 0xbc, 0xd3, 0x0a, 0xf7, 0xe4, 0x58, 0x05, 0xb8, 0xb3, 0x45, 0x06,
+    0xd0, 0x2c, 0x1e, 0x8f, 0xca, 0x3f, 0x0f, 0x02, 0xc1, 0xaf, 0xbd, 0x03, 0x01, 0x13, 0x8a, 0x6b,
+    0x3a, 0x91, 0x11, 0x41, 0x4f, 0x67, 0xdc, 0xea, 0x97, 0xf2, 0xcf, 0xce, 0xf0, 0xb4, 0xe6, 0x73,
+    0x96, 0xac, 0x74, 0x22, 0xe7, 0xad, 0x35, 0x85, 0xe2, 0xf9, 0x37, 0xe8, 0x1c, 0x75, 0xdf, 0x6e,
+    0x47, 0xf1, 0x1a, 0x71, 0x1d, 0x29, 0xc5, 0x89, 0x6f, 0xb7, 0x62, 0x0e, 0xaa, 0x18, 0xbe, 0x1b,
+    0xfc, 0x56, 0x3e, 0x4b, 0xc6, 0xd2, 0x79, 0x20, 0x9a, 0xdb, 0xc0, 0xfe, 0x78, 0xcd, 0x5a, 0xf4,
+    0x1f, 0xdd, 0xa8, 0x33, 0x88, 0x07, 0xc7, 0x31, 0xb1, 0x12, 0x10, 0x59, 0x27, 0x80, 0xec, 0x5f,
+    0x60, 0x51, 0x7f, 0xa9, 0x19, 0xb5, 0x4a, 0x0d, 0x2d, 0xe5, 0x7a, 0x9f, 0x93, 0xc9, 0x9c, 0xef,
+    0xa0, 0xe0, 0x3b, 0x4d, 0xae, 0x2a, 0xf5, 0xb0, 0xc8, 0xeb, 0xbb, 0x3c, 0x83, 0x53, 0x99, 0x61,
+    0x17, 0x2b, 0x04, 0x7e, 0xba, 0x77, 0xd6, 0x26, 0xe1, 0x69, 0x14, 0x63, 0x55, 0x21, 0x0c, 0x7d,
+  ];
+
+  static const List<int> _rCon = [
+    0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36,
+  ];
+
+  static Uint8List hexToBytes(String hex) {
+    final clean = hex.trim();
+    final out = Uint8List(clean.length ~/ 2);
+    for (var i = 0; i < out.length; i++) {
+      out[i] = int.parse(clean.substring(i * 2, i * 2 + 2), radix: 16);
+    }
+    return out;
+  }
+
+  static int _gmul(int a, int b) {
+    var p = 0;
+    var aa = a;
+    var bb = b;
+    for (var i = 0; i < 8; i++) {
+      if ((bb & 1) != 0) p ^= aa;
+      final hiBit = (aa & 0x80) != 0;
+      aa = (aa << 1) & 0xff;
+      if (hiBit) aa ^= 0x1b;
+      bb >>= 1;
+    }
+    return p;
+  }
+
+  static Uint8List _expandKey256(Uint8List key) {
+    final w = Uint8List(240);
+    for (var i = 0; i < 32; i++) {
+      w[i] = key[i];
+    }
+    final temp = Uint8List(4);
+    for (var i = 8; i < 60; i++) {
+      final prevOffset = (i - 1) * 4;
+      temp[0] = w[prevOffset];
+      temp[1] = w[prevOffset + 1];
+      temp[2] = w[prevOffset + 2];
+      temp[3] = w[prevOffset + 3];
+
+      if (i % 8 == 0) {
+        final t = temp[0];
+        temp[0] = _sBox[temp[1]] ^ _rCon[i ~/ 8];
+        temp[1] = _sBox[temp[2]];
+        temp[2] = _sBox[temp[3]];
+        temp[3] = _sBox[t];
+      } else if (i % 8 == 4) {
+        temp[0] = _sBox[temp[0]];
+        temp[1] = _sBox[temp[1]];
+        temp[2] = _sBox[temp[2]];
+        temp[3] = _sBox[temp[3]];
+      }
+
+      final curOffset = i * 4;
+      final backOffset = (i - 8) * 4;
+      w[curOffset] = w[backOffset] ^ temp[0];
+      w[curOffset + 1] = w[backOffset + 1] ^ temp[1];
+      w[curOffset + 2] = w[backOffset + 2] ^ temp[2];
+      w[curOffset + 3] = w[backOffset + 3] ^ temp[3];
+    }
+    return w;
+  }
+
+  static void _addRoundKey(Uint8List state, Uint8List roundKeys, int round) {
+    final offset = round * 16;
+    for (var i = 0; i < 16; i++) {
+      state[i] ^= roundKeys[offset + i];
+    }
+  }
+
+  static void _invShiftRows(Uint8List s) {
+    var t = s[13];
+    s[13] = s[9];
+    s[9] = s[5];
+    s[5] = s[1];
+    s[1] = t;
+    t = s[2];
+    s[2] = s[10];
+    s[10] = t;
+    t = s[6];
+    s[6] = s[14];
+    s[14] = t;
+    t = s[3];
+    s[3] = s[7];
+    s[7] = s[11];
+    s[11] = s[15];
+    s[15] = t;
+  }
+
+  static void _invSubBytes(Uint8List s) {
+    for (var i = 0; i < 16; i++) {
+      s[i] = _invSBox[s[i]];
+    }
+  }
+
+  static void _invMixColumns(Uint8List s) {
+    for (var c = 0; c < 4; c++) {
+      final idx = c * 4;
+      final s0 = s[idx];
+      final s1 = s[idx + 1];
+      final s2 = s[idx + 2];
+      final s3 = s[idx + 3];
+      s[idx] = _gmul(s0, 0x0e) ^ _gmul(s1, 0x0b) ^ _gmul(s2, 0x0d) ^ _gmul(s3, 0x09);
+      s[idx + 1] = _gmul(s0, 0x09) ^ _gmul(s1, 0x0e) ^ _gmul(s2, 0x0b) ^ _gmul(s3, 0x0d);
+      s[idx + 2] = _gmul(s0, 0x0d) ^ _gmul(s1, 0x09) ^ _gmul(s2, 0x0e) ^ _gmul(s3, 0x0b);
+      s[idx + 3] = _gmul(s0, 0x0b) ^ _gmul(s1, 0x0d) ^ _gmul(s2, 0x09) ^ _gmul(s3, 0x0e);
+    }
+  }
+
+  static Uint8List decryptCbc(List<int> cipherBytes, Uint8List key, List<int> iv) {
+    final roundKeys = _expandKey256(key);
+    final out = Uint8List(cipherBytes.length);
+    final block = Uint8List(16);
+    var prevBlock = iv;
+
+    for (var offset = 0; offset + 16 <= cipherBytes.length; offset += 16) {
+      for (var i = 0; i < 16; i++) {
+        block[i] = cipherBytes[offset + i];
+      }
+      _addRoundKey(block, roundKeys, 14);
+      for (var round = 13; round >= 1; round--) {
+        _invShiftRows(block);
+        _invSubBytes(block);
+        _addRoundKey(block, roundKeys, round);
+        _invMixColumns(block);
+      }
+      _invShiftRows(block);
+      _invSubBytes(block);
+      _addRoundKey(block, roundKeys, 0);
+
+      for (var i = 0; i < 16; i++) {
+        out[offset + i] = block[i] ^ prevBlock[i];
+      }
+      prevBlock = cipherBytes.sublist(offset, offset + 16);
+    }
+
+    if (out.isEmpty) return out;
+    final padLen = out.last;
+    if (padLen >= 1 && padLen <= 16 && padLen <= out.length) {
+      var validPad = true;
+      for (var i = out.length - padLen; i < out.length; i++) {
+        if (out[i] != padLen) {
+          validPad = false;
+          break;
+        }
+      }
+      if (validPad) {
+        return Uint8List.sublistView(out, 0, out.length - padLen);
+      }
+    }
+    return out;
+  }
 }

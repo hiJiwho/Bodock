@@ -202,7 +202,7 @@ final class InstallerController: NSObject, NSApplicationDelegate, NSWindowDelega
         guard url.scheme?.lowercased() == "https", let host = url.host?.lowercased() else {
             return false
         }
-        if host == "github.com" && url.path.lowercased().hasPrefix("/hijiwho/bodock/") {
+        if host == "github.com" && (url.path.lowercased().hasPrefix("/hijiwho/bodock/") || url.path.lowercased().hasPrefix("/hijiwho/bodock-store/")) {
             return true
         }
         if host.hasSuffix(".githubusercontent.com") || host == kTrustedHost {

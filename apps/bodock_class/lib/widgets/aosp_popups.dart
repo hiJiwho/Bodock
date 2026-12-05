@@ -6,6 +6,7 @@ import '../theme/aosp_theme.dart';
 /// Exact AOSP `res/layout/longpress_options_menu.xml` (`OptionsPopupView`) actions.
 enum HomeOptionAction {
   bodockSettings,
+  changeWallpaper,
   wallpaperAndStyle,
   widgets,
   homeSettings,
@@ -66,6 +67,13 @@ Future<HomeOptionAction?> showHomeOptionsPopup(
         value: HomeOptionAction.bodockSettings,
         icon: Icons.tune_rounded,
         label: 'Bo-dock 설정',
+        settings: settings,
+      ),
+      _aospPopupItem(
+        key: const Key('home_option_change_wallpaper'),
+        value: HomeOptionAction.changeWallpaper,
+        icon: Icons.photo_library_outlined,
+        label: '배경화면 사진 변경',
         settings: settings,
       ),
       _aospPopupItem(
@@ -135,7 +143,7 @@ Future<ItemOptionAction?> showItemContextPopup(
         key: const Key('item_option_resize'),
         value: ItemOptionAction.resize,
         icon: Icons.open_in_full_rounded,
-        label: 'Resize',
+        label: '크기 조절',
         settings: settings,
       ),
     _aospPopupItem(

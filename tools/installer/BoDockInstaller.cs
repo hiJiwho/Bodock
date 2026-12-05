@@ -181,7 +181,7 @@ namespace BoDockInstaller
             if (!Uri.TryCreate(urlString, UriKind.Absolute, out uri)) return false;
             if (!string.Equals(uri.Scheme, "https", StringComparison.OrdinalIgnoreCase)) return false;
             string host = uri.Host.ToLowerInvariant();
-            return (host == "github.com" && uri.AbsolutePath.StartsWith("/hiJiwho/Bodock/", StringComparison.OrdinalIgnoreCase))
+            return (host == "github.com" && (uri.AbsolutePath.StartsWith("/hiJiwho/Bodock/", StringComparison.OrdinalIgnoreCase) || uri.AbsolutePath.StartsWith("/hiJiwho/Bodock-store/", StringComparison.OrdinalIgnoreCase)))
                 || host.EndsWith(".githubusercontent.com")
                 || host == TrustedHost;
         }

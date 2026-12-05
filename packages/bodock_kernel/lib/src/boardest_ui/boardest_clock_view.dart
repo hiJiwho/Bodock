@@ -3,23 +3,28 @@ import 'package:flutter/material.dart';
 
 import '../runtime/bodock_module_manager.dart';
 
-/// Boardest Dark Palette
-const Color _kBgDark = Color(0xFF0F0E17);
-const Color _kSurfaceDark = Color(0xFF16161A);
-const Color _kElevatedDark = Color(0xFF1E2030);
+/// Boardest Dark Slate / Emerald Glassmorphism Palette
+const Color _kBgDark = Color(0xFF0B0C10);
+const Color _kPanelEmerald = Color(0xFF081714);
+const Color _kClockCardBg = Color(0xFF0D1322);
+const Color _kLessonCardBg = Color(0xFF0A0F1D);
+const Color _kTileEmerald = Color(0xFF0F2622);
+const Color _kActiveEmerald = Color(0xFF004D40);
 const Color _kAccentCyan = Color(0xFF00F5D4);
-const Color _kAccentPurple = Color(0xFF7F5AF0);
-const Color _kAccentAmber = Color(0xFFFF8906);
-const Color _kAccentGreen = Color(0xFF2CB67D);
+const Color _kAccentTeal = Color(0xFF2EC4B6);
+const Color _kAccentCoral = Color(0xFFFF5470);
+const Color _kAccentAmber = Color(0xFFFFB703);
 
 class _SchoolPeriodSlot {
   const _SchoolPeriodSlot({
+    required this.period,
     required this.label,
     required this.startMinutes,
     required this.endMinutes,
     required this.isBreak,
   });
 
+  final int? period;
   final String label;
   final int startMinutes;
   final int endMinutes;
@@ -27,22 +32,23 @@ class _SchoolPeriodSlot {
 }
 
 const List<_SchoolPeriodSlot> _kDailySchedule = [
-  _SchoolPeriodSlot(label: '1교시', startMinutes: 8 * 60 + 50, endMinutes: 9 * 60 + 35, isBreak: false),
-  _SchoolPeriodSlot(label: '쉬는 시간', startMinutes: 9 * 60 + 35, endMinutes: 9 * 60 + 45, isBreak: true),
-  _SchoolPeriodSlot(label: '2교시', startMinutes: 9 * 60 + 45, endMinutes: 10 * 60 + 30, isBreak: false),
-  _SchoolPeriodSlot(label: '쉬는 시간', startMinutes: 10 * 60 + 30, endMinutes: 10 * 60 + 40, isBreak: true),
-  _SchoolPeriodSlot(label: '3교시', startMinutes: 10 * 60 + 40, endMinutes: 11 * 60 + 25, isBreak: false),
-  _SchoolPeriodSlot(label: '쉬는 시간', startMinutes: 11 * 60 + 25, endMinutes: 11 * 60 + 35, isBreak: true),
-  _SchoolPeriodSlot(label: '4교시', startMinutes: 11 * 60 + 35, endMinutes: 12 * 60 + 20, isBreak: false),
-  _SchoolPeriodSlot(label: '점심 시간', startMinutes: 12 * 60 + 20, endMinutes: 13 * 60 + 20, isBreak: true),
-  _SchoolPeriodSlot(label: '5교시', startMinutes: 13 * 60 + 20, endMinutes: 14 * 60 + 5, isBreak: false),
-  _SchoolPeriodSlot(label: '쉬는 시간', startMinutes: 14 * 60 + 5, endMinutes: 14 * 60 + 15, isBreak: true),
-  _SchoolPeriodSlot(label: '6교시', startMinutes: 14 * 60 + 15, endMinutes: 15 * 60, isBreak: false),
-  _SchoolPeriodSlot(label: '쉬는 시간', startMinutes: 15 * 60, endMinutes: 15 * 60 + 10, isBreak: true),
-  _SchoolPeriodSlot(label: '7교시', startMinutes: 15 * 60 + 10, endMinutes: 15 * 60 + 55, isBreak: false),
+  _SchoolPeriodSlot(period: 1, label: '1교시', startMinutes: 8 * 60 + 50, endMinutes: 9 * 60 + 35, isBreak: false),
+  _SchoolPeriodSlot(period: null, label: '쉬는 시간', startMinutes: 9 * 60 + 35, endMinutes: 9 * 60 + 45, isBreak: true),
+  _SchoolPeriodSlot(period: 2, label: '2교시', startMinutes: 9 * 60 + 45, endMinutes: 10 * 60 + 30, isBreak: false),
+  _SchoolPeriodSlot(period: null, label: '쉬는 시간', startMinutes: 10 * 60 + 30, endMinutes: 10 * 60 + 40, isBreak: true),
+  _SchoolPeriodSlot(period: 3, label: '3교시', startMinutes: 10 * 60 + 40, endMinutes: 11 * 60 + 25, isBreak: false),
+  _SchoolPeriodSlot(period: null, label: '쉬는 시간', startMinutes: 11 * 60 + 25, endMinutes: 11 * 60 + 35, isBreak: true),
+  _SchoolPeriodSlot(period: 4, label: '4교시', startMinutes: 11 * 60 + 35, endMinutes: 12 * 60 + 20, isBreak: false),
+  _SchoolPeriodSlot(period: null, label: '점심 시간', startMinutes: 12 * 60 + 20, endMinutes: 13 * 60 + 20, isBreak: true),
+  _SchoolPeriodSlot(period: 5, label: '5교시', startMinutes: 13 * 60 + 20, endMinutes: 14 * 60 + 5, isBreak: false),
+  _SchoolPeriodSlot(period: null, label: '쉬는 시간', startMinutes: 14 * 60 + 5, endMinutes: 14 * 60 + 15, isBreak: true),
+  _SchoolPeriodSlot(period: 6, label: '6교시', startMinutes: 14 * 60 + 15, endMinutes: 15 * 60, isBreak: false),
+  _SchoolPeriodSlot(period: null, label: '쉬는 시간', startMinutes: 15 * 60, endMinutes: 15 * 60 + 10, isBreak: true),
+  _SchoolPeriodSlot(period: 7, label: '7교시', startMinutes: 15 * 60 + 10, endMinutes: 15 * 60 + 55, isBreak: false),
 ];
 
-/// Ported Boardest Giant Clock + Interactive Countdown Timer & Stopwatch screen.
+/// Ported Boardest Giant Clock (`BstGiantClock`) + Lesson Info Card (`BstLessonInfoCard`)
+/// + Interactive Countdown Timer & Stopwatch screen.
 class BoardestClockView extends StatefulWidget {
   const BoardestClockView({
     super.key,
@@ -59,7 +65,6 @@ class _BoardestClockViewState extends State<BoardestClockView>
     with SingleTickerProviderStateMixin {
   late DateTime _now;
   Timer? _clockTimer;
-
   late final TabController _toolTabController;
 
   // Countdown timer state
@@ -82,6 +87,10 @@ class _BoardestClockViewState extends State<BoardestClockView>
     super.initState();
     _now = DateTime.now();
     _toolTabController = TabController(length: 2, vsync: this);
+    widget.manager.addListener(_onManagerChanged);
+    if (widget.manager.cachedTodayTimetable == null) {
+      unawaited(widget.manager.fetchTimetable());
+    }
     _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) {
         setState(() {
@@ -91,8 +100,13 @@ class _BoardestClockViewState extends State<BoardestClockView>
     });
   }
 
+  void _onManagerChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
+    widget.manager.removeListener(_onManagerChanged);
     _clockTimer?.cancel();
     _countdownTimer?.cancel();
     _stopwatchTimer?.cancel();
@@ -100,29 +114,33 @@ class _BoardestClockViewState extends State<BoardestClockView>
     super.dispose();
   }
 
-  // --- Clock & Period helpers ---
-
   String _formatDate(DateTime d) {
     const weekdays = ['월', '화', '수', '목', '금', '토', '일'];
     final wd = weekdays[d.weekday - 1];
-    return '${d.year}년 ${d.month}월 ${d.day}일 ($wd)';
+    return '${d.month}월 ${d.day}일 ($wd)';
   }
 
   ({
+    int? currentPeriod,
+    int? nextPeriod,
     String badge,
     String statusText,
     String remainingText,
+    String? shortRemaining,
     double progress,
     Color accent,
   }) _computePeriodStatus(DateTime now) {
     if (now.weekday == DateTime.saturday || now.weekday == DateTime.sunday) {
       final secOfDay = now.hour * 3600 + now.minute * 60 + now.second;
       return (
-        badge: '주말',
-        statusText: '정규 일과 없음 · 자유 학습 시간',
+        currentPeriod: null,
+        nextPeriod: 1,
+        badge: '주말 · 자유학습',
+        statusText: '주말 · 월요일 1교시 준비',
         remainingText: '오늘 하루 진행률',
+        shortRemaining: null,
         progress: (secOfDay / 86400).clamp(0.0, 1.0),
-        accent: _kAccentPurple,
+        accent: _kAccentTeal,
       );
     }
 
@@ -135,9 +153,12 @@ class _BoardestClockViewState extends State<BoardestClockView>
       final mins = diff ~/ 60;
       final secs = diff % 60;
       return (
+        currentPeriod: null,
+        nextPeriod: 1,
         badge: '등교 · 조회',
         statusText: '1교시 시작 대기 중 (08:50)',
         remainingText: '1교시까지 $mins분 ${secs.toString().padLeft(2, '0')}초 남음',
+        shortRemaining: '$mins분 남음',
         progress: 0.0,
         accent: _kAccentCyan,
       );
@@ -145,15 +166,19 @@ class _BoardestClockViewState extends State<BoardestClockView>
 
     if (nowSeconds >= lastEnd) {
       return (
+        currentPeriod: null,
+        nextPeriod: null,
         badge: '방과 후',
         statusText: '오늘 정규 수업이 모두 종료되었습니다',
         remainingText: '일과 완료 · 7교시 종료 (15:55)',
+        shortRemaining: null,
         progress: 1.0,
-        accent: _kAccentGreen,
+        accent: _kAccentTeal,
       );
     }
 
-    for (final slot in _kDailySchedule) {
+    for (var i = 0; i < _kDailySchedule.length; i++) {
+      final slot = _kDailySchedule[i];
       final startSec = slot.startMinutes * 60;
       final endSec = slot.endMinutes * 60;
       if (nowSeconds >= startSec && nowSeconds < endSec) {
@@ -162,14 +187,25 @@ class _BoardestClockViewState extends State<BoardestClockView>
         final rem = endSec - nowSeconds;
         final remMin = rem ~/ 60;
         final remSec = rem % 60;
+        int? nextP;
+        for (var j = i + 1; j < _kDailySchedule.length; j++) {
+          if (_kDailySchedule[j].period != null) {
+            nextP = _kDailySchedule[j].period;
+            break;
+          }
+        }
         final sH = (slot.startMinutes ~/ 60).toString().padLeft(2, '0');
         final sM = (slot.startMinutes % 60).toString().padLeft(2, '0');
         final eH = (slot.endMinutes ~/ 60).toString().padLeft(2, '0');
         final eM = (slot.endMinutes % 60).toString().padLeft(2, '0');
         return (
+          currentPeriod: slot.period,
+          nextPeriod: nextP,
           badge: slot.label,
           statusText: '${slot.label} 진행 중 ($sH:$sM ~ $eH:$eM)',
-          remainingText: '남은 시간 $remMin분 ${remSec.toString().padLeft(2, '0')}초',
+          remainingText:
+              '${slot.label} 종료까지 $remMin분 ${remSec.toString().padLeft(2, '0')}초 남음',
+          shortRemaining: '$remMin분 남음',
           progress: (elapsed / total).clamp(0.0, 1.0),
           accent: slot.isBreak ? _kAccentAmber : _kAccentCyan,
         );
@@ -177,12 +213,37 @@ class _BoardestClockViewState extends State<BoardestClockView>
     }
 
     return (
+      currentPeriod: null,
+      nextPeriod: null,
       badge: '일과 중',
       statusText: '일과 시간표 진행 중',
       remainingText: '현재 시간 기준',
+      shortRemaining: null,
       progress: 0.0,
       accent: _kAccentCyan,
     );
+  }
+
+  Map<int, ({String subject, String teacher})> _extractLivePeriods() {
+    final cached = widget.manager.cachedTodayTimetable;
+    final map = <int, ({String subject, String teacher})>{};
+    if (cached == null) return map;
+    final raw = cached['periods'];
+    if (raw is List) {
+      for (final item in raw) {
+        if (item is Map) {
+          final p = (item['period'] as num?)?.toInt();
+          final subj = (item['subject'] ?? '').toString().trim();
+          final teacher = (item['teacher'] ?? item['classroom'] ?? '')
+              .toString()
+              .trim();
+          if (p != null && subj.isNotEmpty) {
+            map[p] = (subject: subj, teacher: teacher);
+          }
+        }
+      }
+    }
+    return map;
   }
 
   // --- Countdown Timer controls ---
@@ -308,9 +369,16 @@ class _BoardestClockViewState extends State<BoardestClockView>
     return Scaffold(
       backgroundColor: _kBgDark,
       appBar: AppBar(
-        backgroundColor: _kSurfaceDark,
+        backgroundColor: _kPanelEmerald,
         foregroundColor: Colors.white,
         elevation: 0,
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(
+            height: 1,
+            color: _kAccentCyan.withValues(alpha: 0.14),
+          ),
+        ),
         title: const Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -318,12 +386,13 @@ class _BoardestClockViewState extends State<BoardestClockView>
             SizedBox(width: 10),
             Flexible(
               child: Text(
-                '시계 · 교시 타이머',
+                'Boardest 시계 · 수업 정보',
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w800,
                   color: Colors.white,
+                  letterSpacing: -0.3,
                 ),
               ),
             ),
@@ -331,22 +400,22 @@ class _BoardestClockViewState extends State<BoardestClockView>
         ),
         actions: [
           Padding(
-            padding: const EdgeInsets.only(right: 12),
+            padding: const EdgeInsets.only(right: 14),
             child: Center(
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
                 decoration: BoxDecoration(
-                  color: _kElevatedDark,
+                  color: _kActiveEmerald.withValues(alpha: 0.65),
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(
-                    color: _kAccentCyan.withValues(alpha: 0.35),
+                    color: _kAccentCyan.withValues(alpha: 0.45),
                   ),
                 ),
                 child: Text(
                   '$schoolLabel · ${widget.manager.grade}-${widget.manager.classNo}',
                   style: const TextStyle(
                     fontSize: 12,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w800,
                     color: _kAccentCyan,
                   ),
                 ),
@@ -355,89 +424,157 @@ class _BoardestClockViewState extends State<BoardestClockView>
           ),
         ],
       ),
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final isWide = constraints.maxWidth >= 860;
-            if (isWide) {
-              return Padding(
-                padding: const EdgeInsets.all(20),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(
-                      flex: 6,
-                      child: SingleChildScrollView(
-                        child: _buildGiantClockCard(),
-                      ),
-                    ),
-                    const SizedBox(width: 20),
-                    Expanded(
-                      flex: 5,
-                      child: _buildTimerStopwatchPanel(fillHeight: true),
-                    ),
-                  ],
+      body: Stack(
+        children: [
+          // Subtle Boardest emerald radial ambient glows
+          Positioned(
+            top: -120,
+            right: -100,
+            child: IgnorePointer(
+              child: Container(
+                width: 340,
+                height: 340,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      _kAccentCyan.withValues(alpha: 0.10),
+                      Colors.transparent,
+                    ],
+                  ),
                 ),
-              );
-            }
-
-            return SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _buildGiantClockCard(),
-                  const SizedBox(height: 16),
-                  _buildTimerStopwatchPanel(fillHeight: false),
-                ],
               ),
-            );
-          },
-        ),
+            ),
+          ),
+          Positioned(
+            bottom: -100,
+            left: -80,
+            child: IgnorePointer(
+              child: Container(
+                width: 300,
+                height: 300,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      _kAccentTeal.withValues(alpha: 0.08),
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          SafeArea(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final isWide = constraints.maxWidth >= 880;
+                if (isWide) {
+                  return Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          flex: 6,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Expanded(
+                                flex: 5,
+                                child: _buildBstGiantClockCard(),
+                              ),
+                              const SizedBox(height: 16),
+                              Expanded(
+                                flex: 4,
+                                child: _buildBstLessonInfoCard(),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 20),
+                        Expanded(
+                          flex: 5,
+                          child: _buildTimerStopwatchPanel(fillHeight: true),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(
+                        height: 230,
+                        child: _buildBstGiantClockCard(),
+                      ),
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        height: 200,
+                        child: _buildBstLessonInfoCard(),
+                      ),
+                      const SizedBox(height: 16),
+                      _buildTimerStopwatchPanel(fillHeight: false),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _buildGiantClockCard() {
+  /// Verbatim Boardest `BstGiantClock` card (`#0D1322` / `#081714` glass card).
+  Widget _buildBstGiantClockCard() {
     final h = _now.hour.toString().padLeft(2, '0');
     final m = _now.minute.toString().padLeft(2, '0');
     final s = _now.second.toString().padLeft(2, '0');
     final period = _computePeriodStatus(_now);
+    final progress = period.progress.clamp(0.0, 1.0);
 
     return Container(
       decoration: BoxDecoration(
-        color: _kSurfaceDark,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [_kClockCardBg, _kPanelEmerald],
+        ),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(
+          color: _kAccentCyan.withValues(alpha: 0.18),
+          width: 1.2,
+        ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.4),
+            color: Colors.black.withValues(alpha: 0.45),
             blurRadius: 18,
             offset: const Offset(0, 6),
           ),
         ],
       ),
-      padding: const EdgeInsets.all(22),
+      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
       child: Column(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
         children: [
-          // Top row: Date & Current Period Pill
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 12,
-            runSpacing: 8,
+          // 1. Top bar: Calendar date & Period/D-Day pill
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.calendar_today_rounded, size: 17, color: period.accent),
+                  Icon(Icons.calendar_today_rounded, size: 16, color: period.accent),
                   const SizedBox(width: 8),
                   Text(
                     _formatDate(_now),
                     style: const TextStyle(
-                      fontSize: 17,
+                      fontSize: 16.5,
                       fontWeight: FontWeight.w800,
                       color: Colors.white,
                       letterSpacing: -0.2,
@@ -446,24 +583,24 @@ class _BoardestClockViewState extends State<BoardestClockView>
                 ],
               ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
                 decoration: BoxDecoration(
-                  color: period.accent.withValues(alpha: 0.16),
+                  color: period.accent.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(
-                    color: period.accent.withValues(alpha: 0.5),
+                    color: period.accent.withValues(alpha: 0.45),
                     width: 1.2,
                   ),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.schedule_rounded, size: 14, color: period.accent),
-                    const SizedBox(width: 6),
+                    Icon(Icons.flag_rounded, size: 13, color: period.accent),
+                    const SizedBox(width: 5),
                     Text(
                       period.badge,
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: 12,
                         fontWeight: FontWeight.w800,
                         color: period.accent,
                       ),
@@ -474,148 +611,344 @@ class _BoardestClockViewState extends State<BoardestClockView>
             ],
           ),
 
-          const SizedBox(height: 18),
-
-          // Giant HH:MM:SS display
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-            decoration: BoxDecoration(
-              color: _kBgDark,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
-            ),
+          // 2. Center: Giant HH:MM:SS tabular display
+          Expanded(
             child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                '$h:$m:$s',
-                style: const TextStyle(
-                  fontSize: 84,
-                  fontWeight: FontWeight.w900,
-                  color: Colors.white,
-                  letterSpacing: -1.5,
-                  fontFeatures: [FontFeature.tabularFigures()],
-                  height: 1.0,
+              fit: BoxFit.contain,
+              alignment: Alignment.centerLeft,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Text(
+                  '$h:$m:$s',
+                  style: const TextStyle(
+                    fontSize: 82,
+                    fontWeight: FontWeight.w900,
+                    color: Colors.white,
+                    letterSpacing: -1.5,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                    height: 1.0,
+                  ),
                 ),
               ),
             ),
           ),
 
-          const SizedBox(height: 20),
-
-          // Period indicator & live progress bar
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: _kElevatedDark,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Icon(Icons.hourglass_bottom_rounded, size: 15, color: period.accent),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        period.statusText,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
+          // 3. Bottom: Remaining time text + live gradient progress line
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.hourglass_bottom_rounded,
+                          size: 14,
+                          color: period.accent,
                         ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            period.remainingText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white.withValues(alpha: 0.92),
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    '${(progress * 100).toInt()}%',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: period.accent,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 7),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: Container(
+                  height: 6,
+                  color: Colors.white.withValues(alpha: 0.08),
+                  child: FractionallySizedBox(
+                    alignment: Alignment.centerLeft,
+                    widthFactor: progress > 0 ? progress : 0.015,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            period.accent.withValues(alpha: 0.55),
+                            period.accent,
+                          ],
+                        ),
+                        borderRadius: BorderRadius.circular(4),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Text(
-                      '${(period.progress * 100).round()}%',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                        color: period.accent,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  period.remainingText,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white.withValues(alpha: 0.72),
-                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
-                const SizedBox(height: 10),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: Container(
-                    height: 8,
-                    color: Colors.white.withValues(alpha: 0.08),
-                    child: FractionallySizedBox(
-                      alignment: Alignment.centerLeft,
-                      widthFactor: period.progress > 0 ? period.progress : 0.015,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [
-                              period.accent.withValues(alpha: 0.6),
-                              period.accent,
-                            ],
-                          ),
-                          borderRadius: BorderRadius.circular(6),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Verbatim Boardest `BstLessonInfoCard` wired to live NEIS/Comcigan timetable.
+  Widget _buildBstLessonInfoCard() {
+    final period = _computePeriodStatus(_now);
+    final livePeriods = _extractLivePeriods();
+    final isWeekend =
+        _now.weekday == DateTime.saturday || _now.weekday == DateTime.sunday;
+
+    String currentSubject = '수업 준비';
+    String description = period.statusText;
+    String iconEmoji = '📘';
+
+    if (period.currentPeriod != null &&
+        livePeriods.containsKey(period.currentPeriod)) {
+      final entry = livePeriods[period.currentPeriod]!;
+      currentSubject = entry.subject;
+      description =
+          '${period.currentPeriod}교시 진행 중${entry.teacher.isNotEmpty ? ' · ${entry.teacher}' : ''}';
+    } else if (period.nextPeriod != null &&
+        livePeriods.containsKey(period.nextPeriod)) {
+      final entry = livePeriods[period.nextPeriod]!;
+      currentSubject = entry.subject;
+      description = isWeekend
+          ? '월요일 ${period.nextPeriod}교시 예정${entry.teacher.isNotEmpty ? ' · ${entry.teacher}' : ''}'
+          : '다음 수업 · ${period.nextPeriod}교시${entry.teacher.isNotEmpty ? ' (${entry.teacher})' : ''}';
+    } else if (livePeriods.isNotEmpty) {
+      final first = livePeriods.entries.first;
+      currentSubject = first.value.subject;
+      description = isWeekend
+          ? '다음 등교일 ${first.key}교시 예정'
+          : '${first.key}교시 · ${period.statusText}';
+    }
+
+    if (currentSubject.contains('수학')) {
+      iconEmoji = '📐';
+    } else if (currentSubject.contains('과학') || currentSubject.contains('물리') || currentSubject.contains('화학')) {
+      iconEmoji = '🧪';
+    } else if (currentSubject.contains('영어')) {
+      iconEmoji = '🔤';
+    } else if (currentSubject.contains('체육')) {
+      iconEmoji = '⚽';
+    } else if (currentSubject.contains('음악')) {
+      iconEmoji = '🎵';
+    } else if (currentSubject.contains('미술')) {
+      iconEmoji = '🎨';
+    } else if (currentSubject.contains('정보')) {
+      iconEmoji = '💻';
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [_kLessonCardBg, _kPanelEmerald],
+        ),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(
+          color: _kAccentCyan.withValues(alpha: 0.16),
+          width: 1.2,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.4),
+            blurRadius: 16,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          // Top bar: Title + remaining badge
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(5),
+                    decoration: BoxDecoration(
+                      color: _kAccentCyan.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(7),
+                    ),
+                    child: const Icon(
+                      Icons.school_rounded,
+                      color: _kAccentCyan,
+                      size: 16,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  const Text(
+                    '수업 정보',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
+              if (period.shortRemaining != null)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: _kAccentCoral.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: _kAccentCoral.withValues(alpha: 0.45)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.timer_outlined, size: 13, color: _kAccentCoral),
+                      const SizedBox(width: 5),
+                      Text(
+                        period.shortRemaining!,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: _kAccentCoral,
                         ),
                       ),
+                    ],
+                  ),
+                )
+              else
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: _kAccentCyan.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: _kAccentCyan.withValues(alpha: 0.35)),
+                  ),
+                  child: Text(
+                    widget.manager.cachedTodayTimetable?['origin'] == 'neis'
+                        ? 'NEIS LIVE'
+                        : (widget.manager.cachedTodayTimetable?['origin'] == 'comcigan'
+                            ? '컴시간 LIVE'
+                            : '시간표 연동'),
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: _kAccentCyan,
                     ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          // Center: Textbook cover visual + oversized subject display
+          Expanded(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                AspectRatio(
+                  aspectRatio: 1 / 1.45,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(14),
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [_kActiveEmerald, _kTileEmerald],
+                      ),
+                      border: Border.all(
+                        color: _kAccentCyan.withValues(alpha: 0.35),
+                        width: 1.4,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.55),
+                          blurRadius: 14,
+                          offset: const Offset(3, 5),
+                        ),
+                      ],
+                    ),
+                    child: Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(iconEmoji, style: const TextStyle(fontSize: 32)),
+                          const SizedBox(height: 4),
+                          Text(
+                            '교과서',
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: Colors.white.withValues(alpha: 0.7),
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 20),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: FittedBox(
+                            fit: BoxFit.contain,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              currentSubject,
+                              style: const TextStyle(
+                                fontSize: 84,
+                                fontWeight: FontWeight.w900,
+                                color: Colors.white,
+                                letterSpacing: -1.8,
+                                height: 1.0,
+                              ),
+                              maxLines: 1,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        description,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF94A3B8),
+                          letterSpacing: -0.2,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
                   ),
                 ),
               ],
             ),
-          ),
-
-          const SizedBox(height: 16),
-
-          // Compact daily bell timetable strip
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: _kDailySchedule
-                .where((slot) => !slot.isBreak || slot.label == '점심 시간')
-                .map((slot) {
-              final isActive = period.badge == slot.label;
-              final sH = (slot.startMinutes ~/ 60).toString().padLeft(2, '0');
-              final sM = (slot.startMinutes % 60).toString().padLeft(2, '0');
-              return Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: isActive
-                      ? _kAccentCyan.withValues(alpha: 0.18)
-                      : _kElevatedDark.withValues(alpha: 0.7),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: isActive
-                        ? _kAccentCyan
-                        : Colors.white.withValues(alpha: 0.06),
-                  ),
-                ),
-                child: Text(
-                  '${slot.label} $sH:$sM',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: isActive ? FontWeight.w800 : FontWeight.w600,
-                    color: isActive
-                        ? _kAccentCyan
-                        : Colors.white.withValues(alpha: 0.7),
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              );
-            }).toList(),
           ),
         ],
       ),
@@ -636,35 +969,41 @@ class _BoardestClockViewState extends State<BoardestClockView>
 
     return Container(
       decoration: BoxDecoration(
-        color: _kSurfaceDark,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        color: _kPanelEmerald,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(
+          color: _kAccentCyan.withValues(alpha: 0.16),
+          width: 1.2,
+        ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.35),
-            blurRadius: 16,
+            color: Colors.black.withValues(alpha: 0.4),
+            blurRadius: 18,
             offset: const Offset(0, 6),
           ),
         ],
       ),
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Container(
+            padding: const EdgeInsets.all(4),
             decoration: BoxDecoration(
-              color: _kElevatedDark,
-              borderRadius: BorderRadius.circular(12),
+              color: _kTileEmerald,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: _kAccentTeal.withValues(alpha: 0.25)),
             ),
             child: TabBar(
               controller: _toolTabController,
               indicatorSize: TabBarIndicatorSize.tab,
               dividerColor: Colors.transparent,
               indicator: BoxDecoration(
-                color: _kAccentPurple,
+                color: _kActiveEmerald,
                 borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: _kAccentCyan.withValues(alpha: 0.6)),
               ),
-              labelColor: Colors.white,
+              labelColor: _kAccentCyan,
               unselectedLabelColor: Colors.white60,
               labelStyle: const TextStyle(
                 fontSize: 14,
@@ -682,7 +1021,7 @@ class _BoardestClockViewState extends State<BoardestClockView>
               ],
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 18),
           if (fillHeight) Expanded(child: tabContent) else tabContent,
         ],
       ),
@@ -695,13 +1034,12 @@ class _BoardestClockViewState extends State<BoardestClockView>
         : 0.0;
     final activeColor = _countdownFinished
         ? _kAccentAmber
-        : (_countdownRunning ? _kAccentCyan : _kAccentPurple);
+        : (_countdownRunning ? _kAccentCyan : _kAccentTeal);
 
     return SingleChildScrollView(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Preset chips: 1분 / 3분 / 5분 / 10분 / 15분 / 25분
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -719,29 +1057,26 @@ class _BoardestClockViewState extends State<BoardestClockView>
                 ),
                 selected: isSelected,
                 selectedColor: _kAccentCyan,
-                backgroundColor: _kElevatedDark,
+                backgroundColor: _kTileEmerald,
                 side: BorderSide(
                   color: isSelected
                       ? _kAccentCyan
-                      : Colors.white.withValues(alpha: 0.12),
+                      : _kAccentTeal.withValues(alpha: 0.3),
                 ),
                 onSelected: (_) => _selectPreset(mins),
               );
             }).toList(),
           ),
-
           const SizedBox(height: 22),
-
-          // Countdown readout
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
             decoration: BoxDecoration(
-              color: _kBgDark,
-              borderRadius: BorderRadius.circular(16),
+              color: _kClockCardBg,
+              borderRadius: BorderRadius.circular(18),
               border: Border.all(
                 color: _countdownFinished
                     ? _kAccentAmber
-                    : activeColor.withValues(alpha: 0.35),
+                    : activeColor.withValues(alpha: 0.4),
                 width: 1.4,
               ),
             ),
@@ -752,7 +1087,7 @@ class _BoardestClockViewState extends State<BoardestClockView>
                   child: Text(
                     _formatCountdown(_remainingCountdownSeconds),
                     style: TextStyle(
-                      fontSize: 64,
+                      fontSize: 66,
                       fontWeight: FontWeight.w900,
                       color: _countdownFinished ? _kAccentAmber : Colors.white,
                       fontFeatures: const [FontFeature.tabularFigures()],
@@ -791,10 +1126,7 @@ class _BoardestClockViewState extends State<BoardestClockView>
               ],
             ),
           ),
-
           const SizedBox(height: 20),
-
-          // Start / Pause & Reset controls
           Row(
             children: [
               Expanded(
@@ -813,7 +1145,7 @@ class _BoardestClockViewState extends State<BoardestClockView>
                     foregroundColor: _kBgDark,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(14),
                     ),
                   ),
                 ),
@@ -829,11 +1161,11 @@ class _BoardestClockViewState extends State<BoardestClockView>
                   ),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: Colors.white,
-                    side: BorderSide(color: Colors.white.withValues(alpha: 0.2)),
-                    backgroundColor: _kElevatedDark,
+                    side: BorderSide(color: _kAccentTeal.withValues(alpha: 0.35)),
+                    backgroundColor: _kTileEmerald,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(14),
                     ),
                   ),
                 ),
@@ -852,12 +1184,12 @@ class _BoardestClockViewState extends State<BoardestClockView>
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
           decoration: BoxDecoration(
-            color: _kBgDark,
-            borderRadius: BorderRadius.circular(16),
+            color: _kClockCardBg,
+            borderRadius: BorderRadius.circular(18),
             border: Border.all(
               color: _stopwatchRunning
-                  ? _kAccentGreen.withValues(alpha: 0.6)
-                  : Colors.white.withValues(alpha: 0.08),
+                  ? _kAccentCyan.withValues(alpha: 0.65)
+                  : _kAccentTeal.withValues(alpha: 0.25),
               width: 1.4,
             ),
           ),
@@ -866,7 +1198,7 @@ class _BoardestClockViewState extends State<BoardestClockView>
             child: Text(
               _formatStopwatch(_stopwatchTenths),
               style: const TextStyle(
-                fontSize: 60,
+                fontSize: 62,
                 fontWeight: FontWeight.w900,
                 color: Colors.white,
                 fontFeatures: [FontFeature.tabularFigures()],
@@ -875,9 +1207,7 @@ class _BoardestClockViewState extends State<BoardestClockView>
             ),
           ),
         ),
-
         const SizedBox(height: 16),
-
         Row(
           children: [
             Expanded(
@@ -892,11 +1222,11 @@ class _BoardestClockViewState extends State<BoardestClockView>
                   style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
                 ),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: _stopwatchRunning ? _kAccentAmber : _kAccentGreen,
+                  backgroundColor: _stopwatchRunning ? _kAccentAmber : _kAccentCyan,
                   foregroundColor: _kBgDark,
                   padding: const EdgeInsets.symmetric(vertical: 13),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(14),
                   ),
                 ),
               ),
@@ -907,11 +1237,11 @@ class _BoardestClockViewState extends State<BoardestClockView>
                 onPressed: _stopwatchTenths > 0 ? _recordLap : null,
                 style: OutlinedButton.styleFrom(
                   foregroundColor: _kAccentCyan,
-                  side: BorderSide(color: _kAccentCyan.withValues(alpha: 0.4)),
-                  backgroundColor: _kElevatedDark,
+                  side: BorderSide(color: _kAccentCyan.withValues(alpha: 0.45)),
+                  backgroundColor: _kTileEmerald,
                   padding: const EdgeInsets.symmetric(vertical: 13),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(14),
                   ),
                 ),
                 child: const Text(
@@ -926,11 +1256,11 @@ class _BoardestClockViewState extends State<BoardestClockView>
                 onPressed: _resetStopwatch,
                 style: OutlinedButton.styleFrom(
                   foregroundColor: Colors.white,
-                  side: BorderSide(color: Colors.white.withValues(alpha: 0.2)),
-                  backgroundColor: _kElevatedDark,
+                  side: BorderSide(color: _kAccentTeal.withValues(alpha: 0.35)),
+                  backgroundColor: _kTileEmerald,
                   padding: const EdgeInsets.symmetric(vertical: 13),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(14),
                   ),
                 ),
                 child: const Text(
@@ -941,15 +1271,13 @@ class _BoardestClockViewState extends State<BoardestClockView>
             ),
           ],
         ),
-
         const SizedBox(height: 14),
-
         Expanded(
           child: Container(
             decoration: BoxDecoration(
-              color: _kElevatedDark.withValues(alpha: 0.6),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+              color: _kTileEmerald.withValues(alpha: 0.65),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: _kAccentTeal.withValues(alpha: 0.2)),
             ),
             child: _laps.isEmpty
                 ? Center(
@@ -957,12 +1285,12 @@ class _BoardestClockViewState extends State<BoardestClockView>
                       '랩 기록 버튼을 눌러 구간 시간을 기록하세요',
                       style: TextStyle(
                         fontSize: 12.5,
-                        color: Colors.white.withValues(alpha: 0.45),
+                        color: Colors.white.withValues(alpha: 0.48),
                       ),
                     ),
                   )
                 : ListView.separated(
-                    padding: const EdgeInsets.all(10),
+                    padding: const EdgeInsets.all(12),
                     itemCount: _laps.length,
                     separatorBuilder: (_, _) =>
                         Divider(height: 10, color: Colors.white.withValues(alpha: 0.08)),

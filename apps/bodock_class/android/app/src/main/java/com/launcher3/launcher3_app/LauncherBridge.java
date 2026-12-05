@@ -1,5 +1,7 @@
 package com.launcher3.launcher3_app;
 
+import android.appwidget.AppWidgetManager;
+import android.appwidget.AppWidgetProviderInfo;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
@@ -16,6 +18,10 @@ import android.util.Base64;
 import com.android.launcher3.util.LabelComparator;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -25,8 +31,8 @@ import java.util.Set;
 
 /**
  * Native Java bridge providing Launcher3-style app querying, AOSP LabelComparator
- * sorting, app launching, App Info, uninstall, Home settings, and URL handling
- * to the Flutter UI layer.
+ * sorting, app launching, App Info, uninstall, Home settings, AppWidget listing,
+ * wallpaper file copy, and URL handling to the Flutter UI layer.
  */
 public class LauncherBridge {
     private static final int ICON_SIZE_PX = 96;
@@ -91,6 +97,85 @@ public class LauncherBridge {
         }
 
         return apps;
+    }
+
+    /**
+     * Lists all installed Android AppWidget providers with flattened component name,
+     * localized label, package name, and minimum dp dimensions.
+     */
+    public List<Map<String, Object>> listAndroidAppWidgets(AppWidgetManager appWidgetManager) {
+        List<Map<String, Object>> widgets = new ArrayList<>();
+        if (appWidgetManager == null) {
+            return widgets;
+        }
+        PackageManager pm = context.getPackageManager();
+        List<AppWidgetProviderInfo> providers = appWidgetManager.getInstalledProviders();
+        if (providers == null) {
+            return widgets;
+        }
+
+        List<WidgetEntry> entries = new ArrayList<>();
+        for (AppWidgetProviderInfo info : providers) {
+            if (info == null || info.provider == null) {
+                continue;
+            }
+            String providerStr = info.provider.flattenToString();
+            String packageName = info.provider.getPackageName();
+            CharSequence rawLabel = info.loadLabel(pm);
+            String label = rawLabel != null ? rawLabel.toString().trim() : "";
+            if (label.isEmpty()) {
+                label = info.provider.getShortClassName();
+            }
+            entries.add(new WidgetEntry(providerStr, label, packageName, info.minWidth, info.minHeight));
+        }
+
+        entries.sort((a, b) -> {
+            int cmp = labelComparator.compare(a.label, b.label);
+            if (cmp != 0) {
+                return cmp;
+            }
+            return a.provider.compareTo(b.provider);
+        });
+
+        for (WidgetEntry entry : entries) {
+            Map<String, Object> map = new HashMap<>();
+            map.put("provider", entry.provider);
+            map.put("label", entry.label);
+            map.put("packageName", entry.packageName);
+            map.put("minWidth", entry.minWidth);
+            map.put("minHeight", entry.minHeight);
+            widgets.add(map);
+        }
+        return widgets;
+    }
+
+    /**
+     * Copies a chosen document URI content stream into a persistent app-private file
+     * and returns its absolute path, or {@code null} on failure.
+     */
+    public String copyWallpaperUriToFile(Uri sourceUri, File targetFile) {
+        if (sourceUri == null || targetFile == null) {
+            return null;
+        }
+        File parent = targetFile.getParentFile();
+        if (parent != null && !parent.exists()) {
+            parent.mkdirs();
+        }
+        try (InputStream in = context.getContentResolver().openInputStream(sourceUri);
+             FileOutputStream out = new FileOutputStream(targetFile, false)) {
+            if (in == null) {
+                return null;
+            }
+            byte[] buffer = new byte[16384];
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                out.write(buffer, 0, read);
+            }
+            out.flush();
+            return targetFile.getAbsolutePath();
+        } catch (IOException | SecurityException e) {
+            return null;
+        }
     }
 
     /**
@@ -247,6 +332,28 @@ public class LauncherBridge {
             this.title = title;
             this.packageName = packageName;
             this.resolveInfo = resolveInfo;
+        }
+    }
+
+    private static final class WidgetEntry {
+        final String provider;
+        final String label;
+        final String packageName;
+        final int minWidth;
+        final int minHeight;
+
+        WidgetEntry(
+            String provider,
+            String label,
+            String packageName,
+            int minWidth,
+            int minHeight
+        ) {
+            this.provider = provider;
+            this.label = label;
+            this.packageName = packageName;
+            this.minWidth = minWidth;
+            this.minHeight = minHeight;
         }
     }
 }

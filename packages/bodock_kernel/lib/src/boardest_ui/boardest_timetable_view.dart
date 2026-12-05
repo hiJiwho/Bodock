@@ -4,39 +4,52 @@ import 'package:flutter/material.dart';
 
 import '../runtime/bodock_module_manager.dart';
 
-/// Boardest Dark Palette
-const Color _kBgDark = Color(0xFF0F0E17);
-const Color _kSurfaceDark = Color(0xFF16161A);
-const Color _kElevatedDark = Color(0xFF1E2030);
+/// Boardest Dark Slate / Emerald Glassmorphism Palette
+const Color _kBgDark = Color(0xFF0B0C10);
+const Color _kPanelEmerald = Color(0xFF081714);
+const Color _kTileEmerald = Color(0xFF0F2622);
+const Color _kNextEmerald = Color(0xFF0A3029);
+const Color _kActiveEmerald = Color(0xFF004D40);
 const Color _kAccentCyan = Color(0xFF00F5D4);
-const Color _kAccentPurple = Color(0xFF7F5AF0);
-const Color _kAccentAmber = Color(0xFFFF8906);
-const Color _kAccentGreen = Color(0xFF2CB67D);
+const Color _kAccentTeal = Color(0xFF2EC4B6);
+const Color _kAccentMint = Color(0xFF74F8E5);
+const Color _kAccentAmber = Color(0xFFFFB703);
+const Color _kAccentCoral = Color(0xFFEF4565);
 
 class _TimetableEntry {
   const _TimetableEntry({
     required this.subject,
     required this.teacher,
+    this.isChanged = false,
   });
 
   final String subject;
   final String teacher;
+  final bool isChanged;
 
   Map<String, dynamic> toJson() => {
         'subject': subject,
         'teacher': teacher,
+        if (isChanged) 'isChanged': true,
       };
 
   static _TimetableEntry fromJson(Map<String, dynamic> map) {
     final subject =
-        (map['subject'] ?? map['name'] ?? map['ITRT_CNTNT'] ?? '').toString().trim();
-    final teacher =
-        (map['teacher'] ?? map['teacherName'] ?? map['classroom'] ?? map['room'] ?? '')
+        (map['subject'] ?? map['name'] ?? map['ITRT_CNTNT'] ?? '')
             .toString()
             .trim();
+    final teacher = (map['teacher'] ??
+            map['teacherName'] ??
+            map['classroom'] ??
+            map['room'] ??
+            '')
+        .toString()
+        .trim();
+    final isChanged = map['isChanged'] == true;
     return _TimetableEntry(
       subject: subject,
       teacher: teacher,
+      isChanged: isChanged,
     );
   }
 }
@@ -51,8 +64,8 @@ const List<({int startMin, int endMin, String range})> _kPeriodTimes = [
   (startMin: 15 * 60 + 10, endMin: 15 * 60 + 55, range: '15:10~15:55'),
 ];
 
-/// Ported Boardest Timetable Grid screen supporting class / teacher / student modes,
-/// automatic live Comcigan/NEIS sync, and Boardest vertical today timetable panel toggle.
+/// Ported Boardest Timetable Grid + Verbatim `BstTodayTimetablePanel` screen
+/// supporting class / teacher / student modes and live Comcigan / NEIS sync.
 class BoardestTimetableView extends StatefulWidget {
   const BoardestTimetableView({
     super.key,
@@ -78,7 +91,7 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
   bool _isLoading = true;
   bool _isRefreshing = false;
   bool _hasPersistedGrid = false;
-  bool _showTodayPanel = false;
+  bool _showTodayPanel = true;
   String _sourceBadge = '로컬 저장';
   late DateTime _now;
   late int _selectedDayIdx;
@@ -100,7 +113,7 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
   }
 
   String get _secondaryFieldLabel =>
-      widget.mode == 'teacher' ? '담당 학급 (예: 2-3)' : '담당 교사';
+      widget.mode == 'teacher' ? '담당 학급 (예: 2-3)' : '담당 교사 / 교실';
 
   @override
   void initState() {
@@ -109,7 +122,7 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
     _selectedDayIdx =
         (_now.weekday >= 1 && _now.weekday <= 5) ? _now.weekday - 1 : 0;
     _grid = _defaultGridForMode(widget.mode);
-    _tickTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+    _tickTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (mounted) {
         setState(() {
           _now = DateTime.now();
@@ -121,6 +134,18 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
 
   Future<void> _initializeTimetable() async {
     await _loadPersistedGrid();
+    // Apply cached live timetable from manager immediately if available
+    final cached = widget.manager.cachedTodayTimetable;
+    if (cached != null && mounted) {
+      final parsed = _parseWeeklyGrid(cached);
+      if (parsed != null) {
+        final origin = (cached['origin'] ?? '').toString();
+        setState(() {
+          _grid = parsed;
+          _sourceBadge = _formatOriginBadge(origin);
+        });
+      }
+    }
     if (mounted) {
       await _refreshFromNeis(showToast: false);
     }
@@ -135,7 +160,6 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
   List<List<_TimetableEntry>> _defaultGridForMode(String mode) {
     if (mode == 'teacher') {
       return [
-        // 월
         const [
           _TimetableEntry(subject: '정보', teacher: '1-2'),
           _TimetableEntry(subject: '정보', teacher: '1-4'),
@@ -145,7 +169,6 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
           _TimetableEntry(subject: '동아리', teacher: '컴퓨터실'),
           _TimetableEntry(subject: '', teacher: ''),
         ],
-        // 화
         const [
           _TimetableEntry(subject: '공강', teacher: '교무실'),
           _TimetableEntry(subject: '정보', teacher: '2-2'),
@@ -155,7 +178,6 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
           _TimetableEntry(subject: '정보', teacher: '1-3'),
           _TimetableEntry(subject: '', teacher: ''),
         ],
-        // 수
         const [
           _TimetableEntry(subject: '정보', teacher: '2-3'),
           _TimetableEntry(subject: '정보', teacher: '1-2'),
@@ -165,7 +187,6 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
           _TimetableEntry(subject: '창체', teacher: '2-1'),
           _TimetableEntry(subject: '', teacher: ''),
         ],
-        // 목
         const [
           _TimetableEntry(subject: '정보', teacher: '1-1'),
           _TimetableEntry(subject: '공강', teacher: '교무실'),
@@ -175,7 +196,6 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
           _TimetableEntry(subject: '공강', teacher: '교무실'),
           _TimetableEntry(subject: '', teacher: ''),
         ],
-        // 금
         const [
           _TimetableEntry(subject: '정보', teacher: '2-1'),
           _TimetableEntry(subject: '정보', teacher: '2-3'),
@@ -189,7 +209,6 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
     }
 
     return [
-      // 월
       const [
         _TimetableEntry(subject: '국어', teacher: '김교사'),
         _TimetableEntry(subject: '수학', teacher: '이교사'),
@@ -199,7 +218,6 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
         _TimetableEntry(subject: '체육', teacher: '한교사'),
         _TimetableEntry(subject: '자율', teacher: '담임'),
       ],
-      // 화
       const [
         _TimetableEntry(subject: '수학', teacher: '이교사'),
         _TimetableEntry(subject: '사회', teacher: '윤교사'),
@@ -209,7 +227,6 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
         _TimetableEntry(subject: '영어', teacher: '박교사'),
         _TimetableEntry(subject: '', teacher: ''),
       ],
-      // 수
       const [
         _TimetableEntry(subject: '영어', teacher: '박교사'),
         _TimetableEntry(subject: '과학', teacher: '정교사'),
@@ -219,7 +236,6 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
         _TimetableEntry(subject: '동아리', teacher: '담당'),
         _TimetableEntry(subject: '', teacher: ''),
       ],
-      // 목
       const [
         _TimetableEntry(subject: '국어', teacher: '김교사'),
         _TimetableEntry(subject: '정보', teacher: '최교사'),
@@ -229,7 +245,6 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
         _TimetableEntry(subject: '사회', teacher: '윤교사'),
         _TimetableEntry(subject: '진로', teacher: '오교사'),
       ],
-      // 금
       const [
         _TimetableEntry(subject: '과학', teacher: '정교사'),
         _TimetableEntry(subject: '국어', teacher: '김교사'),
@@ -435,7 +450,10 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
               map['dayIndex'] ?? map['day'] ?? map['weekday'],
             );
             final pNum = (map['period'] as num?)?.toInt();
-            if (dayIdx != null && pNum != null && pNum >= 1 && pNum <= _maxPeriods) {
+            if (dayIdx != null &&
+                pNum != null &&
+                pNum >= 1 &&
+                pNum <= _maxPeriods) {
               if (clearedDays.add(dayIdx)) {
                 parsed[dayIdx] = List<_TimetableEntry>.filled(
                   _maxPeriods,
@@ -499,13 +517,11 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
       if (res is Map) {
         final map = Map<String, dynamic>.from(res);
         final originRaw = (map['origin'] ?? map['source'] ?? '').toString();
-        final isFallback =
-            originRaw.toLowerCase() == 'fallback' ||
+        final isFallback = originRaw.toLowerCase() == 'fallback' ||
             originRaw.toLowerCase() == 'default';
         final parsedGrid = _parseWeeklyGrid(map);
 
         if (parsedGrid != null && mounted) {
-          // On initial auto-load, don't clobber a user's persisted timetable with offline fallback
           if (isFallback && _hasPersistedGrid && !showToast) {
             return;
           }
@@ -524,10 +540,13 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
           if (showToast && mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
-                backgroundColor: _kElevatedDark,
+                backgroundColor: _kActiveEmerald,
                 content: Text(
                   '실시간 시간표를 반영했습니다 ($badge)',
-                  style: const TextStyle(color: Colors.white),
+                  style: const TextStyle(
+                    color: _kAccentCyan,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             );
@@ -541,7 +560,10 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
             backgroundColor: _kAccentAmber,
             content: Text(
               '시간표 새로고침 실패: $e',
-              style: const TextStyle(color: _kBgDark, fontWeight: FontWeight.w700),
+              style: const TextStyle(
+                color: _kBgDark,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
         );
@@ -555,7 +577,6 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
     }
   }
 
-  /// Returns 1..7 if currently inside a period on Mon..Fri, otherwise null.
   int? _currentPeriodNumber() {
     if (_now.weekday < 1 || _now.weekday > 5) return null;
     final mins = _now.hour * 60 + _now.minute;
@@ -568,7 +589,6 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
     return null;
   }
 
-  /// Returns next upcoming period (1..7) on Mon..Fri, otherwise null.
   int? _nextPeriodNumber() {
     if (_now.weekday < 1 || _now.weekday > 5) return null;
     final mins = _now.hour * 60 + _now.minute;
@@ -580,6 +600,24 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
     return null;
   }
 
+  double _currentPeriodProgress(int periodNum) {
+    final slot = _kPeriodTimes[(periodNum - 1).clamp(0, _kPeriodTimes.length - 1)];
+    final nowSec = _now.hour * 3600 + _now.minute * 60 + _now.second;
+    final startSec = slot.startMin * 60;
+    final endSec = slot.endMin * 60;
+    if (endSec <= startSec) return 0.0;
+    return ((nowSec - startSec) / (endSec - startSec)).clamp(0.0, 1.0);
+  }
+
+  String _currentPeriodCountdown(int periodNum) {
+    final slot = _kPeriodTimes[(periodNum - 1).clamp(0, _kPeriodTimes.length - 1)];
+    final nowSec = _now.hour * 3600 + _now.minute * 60 + _now.second;
+    final rem = (slot.endMin * 60 - nowSec).clamp(0, 3600);
+    final m = rem ~/ 60;
+    final s = (rem % 60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+
   Future<void> _editCell(int dayIndex, int periodIndex) async {
     final existing = _grid[dayIndex][periodIndex];
     final subjectCtrl = TextEditingController(text: existing.subject);
@@ -589,15 +627,15 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
       context: context,
       builder: (ctx) {
         return AlertDialog(
-          backgroundColor: _kSurfaceDark,
+          backgroundColor: _kPanelEmerald,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-            side: BorderSide(color: Colors.white.withValues(alpha: 0.1)),
+            borderRadius: BorderRadius.circular(20),
+            side: BorderSide(color: _kAccentCyan.withValues(alpha: 0.25)),
           ),
           title: Row(
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                 decoration: BoxDecoration(
                   color: _kAccentCyan.withValues(alpha: 0.16),
                   borderRadius: BorderRadius.circular(8),
@@ -630,14 +668,19 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
               TextField(
                 controller: subjectCtrl,
                 autofocus: true,
-                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                ),
                 decoration: InputDecoration(
                   labelText: '과목명',
-                  labelStyle: TextStyle(color: Colors.white.withValues(alpha: 0.65)),
+                  labelStyle:
+                      TextStyle(color: Colors.white.withValues(alpha: 0.65)),
                   hintText: '예: 수학, 정보, 영어',
-                  hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.3)),
+                  hintStyle:
+                      TextStyle(color: Colors.white.withValues(alpha: 0.3)),
                   filled: true,
-                  fillColor: _kElevatedDark,
+                  fillColor: _kTileEmerald,
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
                     borderSide: BorderSide.none,
@@ -650,11 +693,13 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                 style: const TextStyle(color: Colors.white),
                 decoration: InputDecoration(
                   labelText: _secondaryFieldLabel,
-                  labelStyle: TextStyle(color: Colors.white.withValues(alpha: 0.65)),
+                  labelStyle:
+                      TextStyle(color: Colors.white.withValues(alpha: 0.65)),
                   hintText: widget.mode == 'teacher' ? '예: 2-3' : '예: 김교사',
-                  hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.3)),
+                  hintStyle:
+                      TextStyle(color: Colors.white.withValues(alpha: 0.3)),
                   filled: true,
-                  fillColor: _kElevatedDark,
+                  fillColor: _kTileEmerald,
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
                     borderSide: BorderSide.none,
@@ -671,7 +716,10 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
               ),
               child: const Text(
                 '비우기',
-                style: TextStyle(color: _kAccentAmber, fontWeight: FontWeight.w700),
+                style: TextStyle(
+                  color: _kAccentAmber,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
             TextButton(
@@ -729,9 +777,16 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
     return Scaffold(
       backgroundColor: _kBgDark,
       appBar: AppBar(
-        backgroundColor: _kSurfaceDark,
+        backgroundColor: _kPanelEmerald,
         foregroundColor: Colors.white,
         elevation: 0,
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(
+            height: 1,
+            color: _kAccentCyan.withValues(alpha: 0.14),
+          ),
+        ),
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -751,6 +806,7 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                   fontSize: 18,
                   fontWeight: FontWeight.w800,
                   color: Colors.white,
+                  letterSpacing: -0.3,
                 ),
               ),
             ),
@@ -758,9 +814,11 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
         ),
         actions: [
           Padding(
-            padding: const EdgeInsets.only(right: 10),
+            padding: const EdgeInsets.only(right: 12),
             child: TextButton.icon(
-              onPressed: _isRefreshing ? null : () => _refreshFromNeis(showToast: true),
+              onPressed: _isRefreshing
+                  ? null
+                  : () => _refreshFromNeis(showToast: true),
               icon: _isRefreshing
                   ? const SizedBox(
                       width: 15,
@@ -770,7 +828,11 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                         color: _kAccentCyan,
                       ),
                     )
-                  : const Icon(Icons.refresh_rounded, size: 18, color: _kAccentCyan),
+                  : const Icon(
+                      Icons.refresh_rounded,
+                      size: 18,
+                      color: _kAccentCyan,
+                    ),
               label: const Text(
                 '실시간 새로고침',
                 style: TextStyle(
@@ -780,52 +842,76 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                 ),
               ),
               style: TextButton.styleFrom(
-                backgroundColor: _kAccentCyan.withValues(alpha: 0.12),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                backgroundColor: _kActiveEmerald.withValues(alpha: 0.65),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),
-                  side: BorderSide(color: _kAccentCyan.withValues(alpha: 0.35)),
+                  side: BorderSide(color: _kAccentCyan.withValues(alpha: 0.45)),
                 ),
               ),
             ),
           ),
         ],
       ),
-      body: SafeArea(
-        child: _isLoading
-            ? const Center(
-                child: CircularProgressIndicator(color: _kAccentCyan),
-              )
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-                    child: _buildHeroCard(
-                      todayIdx: todayIdx,
-                      currentPeriod: currentPeriod,
-                      nextPeriod: nextPeriod,
-                    ),
+      body: Stack(
+        children: [
+          Positioned(
+            top: -120,
+            right: -100,
+            child: IgnorePointer(
+              child: Container(
+                width: 320,
+                height: 320,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      _kAccentTeal.withValues(alpha: 0.12),
+                      Colors.transparent,
+                    ],
                   ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: _buildViewToolbar(),
-                  ),
-                  const SizedBox(height: 10),
-                  Expanded(
-                    child: _showTodayPanel
-                        ? _buildTodayVerticalPanel(
-                            todayIdx: todayIdx,
-                            currentPeriod: currentPeriod,
-                            nextPeriod: nextPeriod,
-                          )
-                        : _buildTimetableGrid(
-                            todayIdx: todayIdx,
-                            currentPeriod: currentPeriod,
-                          ),
-                  ),
-                ],
+                ),
               ),
+            ),
+          ),
+          SafeArea(
+            child: _isLoading
+                ? const Center(
+                    child: CircularProgressIndicator(color: _kAccentCyan),
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+                        child: _buildHeroCard(
+                          todayIdx: todayIdx,
+                          currentPeriod: currentPeriod,
+                          nextPeriod: nextPeriod,
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: _buildViewToolbar(),
+                      ),
+                      const SizedBox(height: 10),
+                      Expanded(
+                        child: _showTodayPanel
+                            ? _buildTodayVerticalPanel(
+                                todayIdx: todayIdx,
+                                currentPeriod: currentPeriod,
+                                nextPeriod: nextPeriod,
+                              )
+                            : _buildTimetableGrid(
+                                todayIdx: todayIdx,
+                                currentPeriod: currentPeriod,
+                              ),
+                      ),
+                    ],
+                  ),
+          ),
+        ],
       ),
     );
   }
@@ -837,17 +923,29 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
       alignment: WrapAlignment.spaceBetween,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        // Segmented toggle: 주간 시간표 (월~금) vs 세로형 오늘의 시간표 (bst_today_timetable_panel)
         Container(
           padding: const EdgeInsets.all(3),
           decoration: BoxDecoration(
-            color: _kSurfaceDark,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+            color: _kPanelEmerald,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: _kAccentCyan.withValues(alpha: 0.18)),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
+              _buildViewToggleChip(
+                selected: _showTodayPanel,
+                icon: Icons.view_agenda_rounded,
+                label: '오늘의 시간표',
+                onTap: () {
+                  if (!_showTodayPanel) {
+                    setState(() {
+                      _showTodayPanel = true;
+                    });
+                  }
+                },
+              ),
+              const SizedBox(width: 4),
               _buildViewToggleChip(
                 selected: !_showTodayPanel,
                 icon: Icons.grid_view_rounded,
@@ -856,19 +954,6 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                   if (_showTodayPanel) {
                     setState(() {
                       _showTodayPanel = false;
-                    });
-                  }
-                },
-              ),
-              const SizedBox(width: 4),
-              _buildViewToggleChip(
-                selected: _showTodayPanel,
-                icon: Icons.view_agenda_rounded,
-                label: '세로형 오늘의 시간표',
-                onTap: () {
-                  if (!_showTodayPanel) {
-                    setState(() {
-                      _showTodayPanel = true;
                     });
                   }
                 },
@@ -885,7 +970,7 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                 decoration: BoxDecoration(
                   color: _kAccentCyan.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: _kAccentCyan.withValues(alpha: 0.3)),
+                  border: Border.all(color: _kAccentCyan.withValues(alpha: 0.35)),
                 ),
                 child: const Row(
                   mainAxisSize: MainAxisSize.min,
@@ -900,7 +985,7 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                     ),
                     SizedBox(width: 6),
                     Text(
-                      '실시간 불러오는 중',
+                      '동기화 중',
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
@@ -913,18 +998,18 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
               const SizedBox(width: 6),
             ],
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
-                color: _kElevatedDark,
+                color: _kActiveEmerald.withValues(alpha: 0.6),
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: _kAccentGreen.withValues(alpha: 0.35)),
+                border: Border.all(color: _kAccentCyan.withValues(alpha: 0.45)),
               ),
               child: Text(
                 _sourceBadge,
                 style: const TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w800,
-                  color: _kAccentGreen,
+                  color: _kAccentCyan,
                 ),
               ),
             ),
@@ -941,17 +1026,17 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
     required VoidCallback onTap,
   }) {
     return Material(
-      color: selected ? _kAccentCyan.withValues(alpha: 0.18) : Colors.transparent,
-      borderRadius: BorderRadius.circular(9),
+      color: selected ? _kActiveEmerald : Colors.transparent,
+      borderRadius: BorderRadius.circular(10),
       child: InkWell(
-        borderRadius: BorderRadius.circular(9),
+        borderRadius: BorderRadius.circular(10),
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(9),
+            borderRadius: BorderRadius.circular(10),
             border: selected
-                ? Border.all(color: _kAccentCyan.withValues(alpha: 0.5))
+                ? Border.all(color: _kAccentCyan.withValues(alpha: 0.6))
                 : null,
           ),
           child: Row(
@@ -987,7 +1072,7 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
         ? widget.manager.schoolName
         : (widget.manager.schoolId.isNotEmpty
             ? widget.manager.schoolId
-            : 'Bo-dock 스마트 스쿨');
+            : 'Boardest 스마트 교실');
     final gradeClassBadge =
         '${widget.manager.grade}학년 ${widget.manager.classNo}반';
 
@@ -1001,18 +1086,21 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
       nextEntry = _grid[todayIdx][nextPeriod - 1];
     }
 
-    final currentSubjectText = (currentEntry != null && currentEntry.subject.isNotEmpty)
-        ? '$currentPeriod교시 · ${currentEntry.subject}'
-        : (todayIdx < 0 ? '주말 (수업 없음)' : '현재 정규 수업 없음');
-    final currentSubText = (currentEntry != null && currentEntry.subject.isNotEmpty)
-        ? '${currentEntry.teacher.isNotEmpty ? '${currentEntry.teacher} · ' : ''}${_kPeriodTimes[currentPeriod! - 1].range}'
-        : (todayIdx < 0
-            ? '월~금 시간표를 자유롭게 확인하고 편집하세요'
-            : '쉬는 시간 · 점심 시간 또는 방과 후입니다');
+    final currentSubjectText =
+        (currentEntry != null && currentEntry.subject.isNotEmpty)
+            ? '$currentPeriod교시 · ${currentEntry.subject}'
+            : (todayIdx < 0 ? '주말 · 월요일 시간표 미리보기' : '현재 정규 수업 없음');
+    final currentSubText =
+        (currentEntry != null && currentEntry.subject.isNotEmpty)
+            ? '${currentEntry.teacher.isNotEmpty ? '${currentEntry.teacher} · ' : ''}${_kPeriodTimes[currentPeriod! - 1].range}'
+            : (todayIdx < 0
+                ? '월~금 실시간 시간표를 확인하고 탭하여 편집하세요'
+                : '쉬는 시간 · 점심 시간 또는 방과 후입니다');
 
-    final nextSubjectText = (nextEntry != null && nextEntry.subject.isNotEmpty)
-        ? '$nextPeriod교시 · ${nextEntry.subject}'
-        : '다음 정규 수업 없음';
+    final nextSubjectText =
+        (nextEntry != null && nextEntry.subject.isNotEmpty)
+            ? '$nextPeriod교시 · ${nextEntry.subject}'
+            : '다음 정규 수업 없음';
     final nextSubText = (nextEntry != null && nextEntry.subject.isNotEmpty)
         ? '${nextEntry.teacher.isNotEmpty ? '${nextEntry.teacher} · ' : ''}${_kPeriodTimes[nextPeriod! - 1].range}'
         : '오늘 남은 교시가 없습니다';
@@ -1020,14 +1108,17 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: _kSurfaceDark,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: _kAccentCyan.withValues(alpha: 0.25)),
+        color: _kPanelEmerald,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(
+          color: _kAccentCyan.withValues(alpha: 0.18),
+          width: 1.2,
+        ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.3),
-            blurRadius: 14,
-            offset: const Offset(0, 4),
+            color: Colors.black.withValues(alpha: 0.35),
+            blurRadius: 16,
+            offset: const Offset(0, 5),
           ),
         ],
       ),
@@ -1043,14 +1134,15 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.school_rounded, size: 17, color: _kAccentPurple),
+                  const Icon(Icons.school_rounded, size: 18, color: _kAccentCyan),
                   const SizedBox(width: 8),
                   Text(
                     schoolTitle,
                     style: const TextStyle(
-                      fontSize: 14.5,
+                      fontSize: 15,
                       fontWeight: FontWeight.w800,
                       color: Colors.white,
+                      letterSpacing: -0.3,
                     ),
                   ),
                 ],
@@ -1058,10 +1150,9 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
               Wrap(
                 spacing: 6,
                 children: [
-                  if (widget.manager.schoolId.isNotEmpty)
-                    _buildPill(widget.manager.schoolId, _kAccentPurple),
+                  if (widget.manager.schoolKind.isNotEmpty)
+                    _buildPill(widget.manager.schoolKind, _kAccentTeal),
                   _buildPill(gradeClassBadge, _kAccentCyan),
-                  _buildPill(widget.mode.toUpperCase(), _kAccentGreen),
                 ],
               ),
             ],
@@ -1075,13 +1166,15 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                 title: currentSubjectText,
                 subtitle: currentSubText,
                 accent: _kAccentCyan,
+                bgColor: _kActiveEmerald.withValues(alpha: 0.5),
                 icon: Icons.play_circle_fill_rounded,
               );
               final nextBox = _buildLessonHeroBox(
                 label: '다음 수업',
                 title: nextSubjectText,
                 subtitle: nextSubText,
-                accent: _kAccentPurple,
+                accent: _kAccentTeal,
+                bgColor: _kTileEmerald,
                 icon: Icons.skip_next_rounded,
               );
 
@@ -1114,7 +1207,7 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.15),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withValues(alpha: 0.4)),
+        border: Border.all(color: color.withValues(alpha: 0.45)),
       ),
       child: Text(
         text,
@@ -1132,14 +1225,15 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
     required String title,
     required String subtitle,
     required Color accent,
+    required Color bgColor,
     required IconData icon,
   }) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
-        color: _kElevatedDark,
+        color: bgColor,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: accent.withValues(alpha: 0.3)),
+        border: Border.all(color: accent.withValues(alpha: 0.35)),
       ),
       child: Row(
         children: [
@@ -1184,6 +1278,7 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                   style: TextStyle(
                     fontSize: 11.5,
                     color: Colors.white.withValues(alpha: 0.65),
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ],
@@ -1194,7 +1289,7 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
     );
   }
 
-  /// Boardest `bst_today_timetable_panel` style vertical daily timetable panel.
+  /// Verbatim Boardest `BstTodayTimetablePanel` emerald vertical period cards.
   Widget _buildTodayVerticalPanel({
     required int todayIdx,
     required int? currentPeriod,
@@ -1210,13 +1305,16 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: _kSurfaceDark,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+          color: _kPanelEmerald,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(
+            color: _kAccentCyan.withValues(alpha: 0.16),
+            width: 1.2,
+          ),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.35),
-              blurRadius: 16,
+              color: Colors.black.withValues(alpha: 0.4),
+              blurRadius: 18,
               offset: const Offset(0, 6),
             ),
           ],
@@ -1224,7 +1322,7 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Panel header + Mon..Fri quick day selector
+            // Panel header matching `BstTodayTimetablePanel`
             Wrap(
               spacing: 10,
               runSpacing: 8,
@@ -1235,31 +1333,60 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Container(
-                      width: 4,
-                      height: 22,
+                      width: 36,
+                      height: 36,
                       decoration: BoxDecoration(
+                        color: _kAccentCyan.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(
+                        Icons.dashboard_rounded,
                         color: _kAccentCyan,
-                        borderRadius: BorderRadius.circular(4),
+                        size: 20,
                       ),
                     ),
                     const SizedBox(width: 10),
-                    Text(
-                      isViewingToday
-                          ? '오늘의 시간표 (${_weekdays[dayIdx]}요일)'
-                          : '${_weekdays[dayIdx]}요일 시간표',
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w900,
-                        color: Colors.white,
-                      ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Row(
+                          crossAxisAlignment: CrossAxisAlignment.baseline,
+                          textBaseline: TextBaseline.alphabetic,
+                          children: [
+                            Text(
+                              'Boardest',
+                              style: TextStyle(
+                                fontSize: 16.5,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                                letterSpacing: -0.3,
+                              ),
+                            ),
+                            SizedBox(width: 5),
+                            Text(
+                              'by Jiwho',
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w600,
+                                color: _kAccentCyan,
+                              ),
+                            ),
+                          ],
+                        ),
+                        Text(
+                          isViewingToday
+                              ? '오늘의 시간표 (${_weekdays[dayIdx]}요일)'
+                              : (todayIdx < 0 && dayIdx == 0
+                                  ? '월요일 시간표'
+                                  : '${_weekdays[dayIdx]}요일 시간표'),
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white70,
+                          ),
+                        ),
+                      ],
                     ),
-                    if (isViewingToday) ...[
-                      const SizedBox(width: 8),
-                      _buildPill('TODAY', _kAccentCyan),
-                    ] else if (todayIdx < 0) ...[
-                      const SizedBox(width: 8),
-                      _buildPill('주말 미리보기', _kAccentPurple),
-                    ],
                   ],
                 ),
                 Row(
@@ -1273,8 +1400,8 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                         color: selected
                             ? _kAccentCyan
                             : (isToday
-                                ? _kAccentCyan.withValues(alpha: 0.14)
-                                : _kElevatedDark),
+                                ? _kActiveEmerald
+                                : _kTileEmerald),
                         borderRadius: BorderRadius.circular(9),
                         child: InkWell(
                           borderRadius: BorderRadius.circular(9),
@@ -1293,8 +1420,8 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                                 color: selected
                                     ? _kAccentCyan
                                     : (isToday
-                                        ? _kAccentCyan.withValues(alpha: 0.45)
-                                        : Colors.white.withValues(alpha: 0.08)),
+                                        ? _kAccentCyan.withValues(alpha: 0.55)
+                                        : _kAccentTeal.withValues(alpha: 0.3)),
                               ),
                             ),
                             child: Text(
@@ -1315,170 +1442,261 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                 ),
               ],
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
+            Divider(height: 1, color: Colors.white.withValues(alpha: 0.08)),
+            const SizedBox(height: 12),
             ...List.generate(_maxPeriods, (periodIdx) {
               final periodNum = periodIdx + 1;
               final entry = dayEntries[periodIdx];
               final slot = _kPeriodTimes[periodIdx];
               final isNow = isViewingToday && currentPeriod == periodNum;
-              final isNext = isViewingToday && nextPeriod == periodNum;
+              final isNext =
+                  isViewingToday && currentPeriod == null && nextPeriod == periodNum;
               final isPast = isViewingToday && nowMins >= slot.endMin;
               final isEmpty = entry.subject.isEmpty;
 
-              final accentColor = isNow
-                  ? _kAccentCyan
-                  : (isNext
-                      ? _kAccentPurple
-                      : (isPast
-                          ? Colors.white.withValues(alpha: 0.2)
-                          : Colors.white.withValues(alpha: 0.35)));
-
               return Padding(
-                padding: EdgeInsets.only(bottom: periodIdx == _maxPeriods - 1 ? 0 : 9),
+                padding: EdgeInsets.only(
+                  bottom: periodIdx == _maxPeriods - 1 ? 0 : 9,
+                ),
                 child: Material(
-                  color: isNow
-                      ? _kAccentCyan.withValues(alpha: 0.14)
-                      : (isNext
-                          ? _kAccentPurple.withValues(alpha: 0.1)
-                          : _kElevatedDark.withValues(alpha: isPast ? 0.45 : 0.8)),
-                  borderRadius: BorderRadius.circular(14),
+                  color: Colors.transparent,
                   child: InkWell(
                     borderRadius: BorderRadius.circular(14),
                     onTap: () => _editCell(dayIdx, periodIdx),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
                       decoration: BoxDecoration(
+                        color: isNow
+                            ? _kActiveEmerald
+                            : (isNext
+                                ? _kNextEmerald
+                                : _kTileEmerald.withValues(
+                                    alpha: isPast ? 0.55 : 1.0,
+                                  )),
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(
                           color: isNow
                               ? _kAccentCyan
                               : (isNext
-                                  ? _kAccentPurple.withValues(alpha: 0.55)
-                                  : Colors.white.withValues(alpha: 0.06)),
-                          width: isNow ? 1.6 : 1,
+                                  ? _kAccentTeal.withValues(alpha: 0.75)
+                                  : _kAccentTeal.withValues(alpha: 0.32)),
+                          width: isNow ? 2.0 : 1.2,
                         ),
+                        boxShadow: isNow
+                            ? [
+                                BoxShadow(
+                                  color: _kAccentCyan.withValues(alpha: 0.35),
+                                  blurRadius: 12,
+                                  spreadRadius: 1,
+                                ),
+                              ]
+                            : [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.28),
+                                  blurRadius: 4,
+                                  offset: const Offset(0, 2),
+                                ),
+                              ],
                       ),
-                      child: Row(
+                      child: Stack(
                         children: [
-                          Container(
-                            width: 4,
-                            height: 40,
-                            decoration: BoxDecoration(
-                              color: accentColor,
-                              borderRadius: BorderRadius.circular(4),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
                             ),
-                          ),
-                          const SizedBox(width: 12),
-                          SizedBox(
-                            width: 78,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                            child: Row(
                               children: [
-                                Text(
-                                  '$periodNum교시',
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w900,
-                                    color: isNow
-                                        ? _kAccentCyan
-                                        : (isNext
-                                            ? _kAccentPurple
-                                            : (isPast
-                                                ? Colors.white54
-                                                : Colors.white)),
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  slot.range,
-                                  style: TextStyle(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: Colors.white.withValues(
-                                      alpha: isPast ? 0.35 : 0.55,
+                                // Period badge pill (verbatim Boardest style)
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 7,
+                                        vertical: 2.5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: isNow
+                                            ? _kAccentCyan
+                                            : Colors.white12,
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        '$periodNum교시',
+                                        style: TextStyle(
+                                          color: isNow
+                                              ? Colors.black
+                                              : Colors.white70,
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
                                     ),
-                                  ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      slot.range,
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        color: Colors.white.withValues(
+                                          alpha: isPast ? 0.35 : 0.55,
+                                        ),
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
                                 ),
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: isEmpty
+                                      ? Text(
+                                          '수업 없음 (탭하여 입력)',
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w600,
+                                            color: Colors.white
+                                                .withValues(alpha: 0.28),
+                                          ),
+                                        )
+                                      : Row(
+                                          children: [
+                                            Flexible(
+                                              child: Text(
+                                                entry.subject,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 19,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: entry.isChanged
+                                                      ? _kAccentCoral
+                                                      : (isNow
+                                                          ? _kAccentCyan
+                                                          : (isPast
+                                                              ? Colors.white60
+                                                              : Colors.white)),
+                                                ),
+                                              ),
+                                            ),
+                                            if (entry.teacher.isNotEmpty) ...[
+                                              const SizedBox(width: 8),
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 8,
+                                                  vertical: 3,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: (isNow
+                                                          ? _kAccentCyan
+                                                          : _kAccentTeal)
+                                                      .withValues(alpha: 0.16),
+                                                  borderRadius:
+                                                      BorderRadius.circular(7),
+                                                ),
+                                                child: Text(
+                                                  entry.teacher,
+                                                  style: TextStyle(
+                                                    fontSize: 11.5,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: isNow
+                                                        ? _kAccentCyan
+                                                        : _kAccentMint,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                ),
+                                const SizedBox(width: 8),
+                                if (isNow)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color:
+                                          _kAccentCyan.withValues(alpha: 0.2),
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(
+                                        color: _kAccentCyan,
+                                        width: 0.9,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      '${_currentPeriodCountdown(periodNum)} 남음',
+                                      style: const TextStyle(
+                                        color: _kAccentCyan,
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w800,
+                                        fontFeatures: [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                  )
+                                else if (isNext)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color:
+                                          _kAccentTeal.withValues(alpha: 0.2),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: const Text(
+                                      '다음 수업',
+                                      style: TextStyle(
+                                        color: _kAccentMint,
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  )
+                                else if (isPast)
+                                  Text(
+                                    '종료',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color:
+                                          Colors.white.withValues(alpha: 0.35),
+                                    ),
+                                  )
+                                else
+                                  Icon(
+                                    Icons.edit_outlined,
+                                    size: 16,
+                                    color: Colors.white.withValues(alpha: 0.3),
+                                  ),
                               ],
                             ),
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: isEmpty
-                                ? Text(
-                                    '수업 없음 (탭하여 입력)',
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w600,
-                                      color: Colors.white.withValues(alpha: 0.28),
-                                    ),
-                                  )
-                                : Row(
-                                    children: [
-                                      Flexible(
-                                        child: Text(
-                                          entry.subject,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 17,
-                                            fontWeight: FontWeight.w900,
-                                            color: isNow
-                                                ? _kAccentCyan
-                                                : (isPast
-                                                    ? Colors.white60
-                                                    : Colors.white),
-                                          ),
-                                        ),
-                                      ),
-                                      if (entry.teacher.isNotEmpty) ...[
-                                        const SizedBox(width: 8),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 3,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: (isNow
-                                                    ? _kAccentCyan
-                                                    : _kAccentGreen)
-                                                .withValues(alpha: 0.14),
-                                            borderRadius: BorderRadius.circular(8),
-                                          ),
-                                          child: Text(
-                                            entry.teacher,
-                                            style: TextStyle(
-                                              fontSize: 11.5,
-                                              fontWeight: FontWeight.w700,
-                                              color: isNow
-                                                  ? _kAccentCyan
-                                                  : _kAccentGreen,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                          ),
-                          const SizedBox(width: 8),
                           if (isNow)
-                            _buildPill('진행 중', _kAccentCyan)
-                          else if (isNext)
-                            _buildPill('다음', _kAccentPurple)
-                          else if (isPast)
-                            Text(
-                              '종료',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: Colors.white.withValues(alpha: 0.35),
+                            Positioned(
+                              bottom: 0,
+                              left: 0,
+                              right: 0,
+                              child: ClipRRect(
+                                borderRadius: const BorderRadius.only(
+                                  bottomLeft: Radius.circular(14),
+                                  bottomRight: Radius.circular(14),
+                                ),
+                                child: LinearProgressIndicator(
+                                  value: _currentPeriodProgress(periodNum),
+                                  minHeight: 3.5,
+                                  backgroundColor: Colors.white12,
+                                  valueColor: const AlwaysStoppedAnimation(
+                                    _kAccentCyan,
+                                  ),
+                                ),
                               ),
-                            )
-                          else
-                            Icon(
-                              Icons.edit_outlined,
-                              size: 16,
-                              color: Colors.white.withValues(alpha: 0.3),
                             ),
                         ],
                       ),
@@ -1499,19 +1717,28 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
   }) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final tableWidth = constraints.maxWidth > 620 ? constraints.maxWidth : 620.0;
+        final tableWidth =
+            constraints.maxWidth > 620 ? constraints.maxWidth : 620.0;
 
         return SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            child: SizedBox(
+            child: Container(
               width: tableWidth - 32,
+              decoration: BoxDecoration(
+                color: _kPanelEmerald,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: _kAccentCyan.withValues(alpha: 0.18),
+                  width: 1.2,
+                ),
+              ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(20),
                 child: Table(
                   border: TableBorder.all(
-                    color: Colors.white.withValues(alpha: 0.08),
+                    color: _kAccentTeal.withValues(alpha: 0.16),
                     width: 1,
                   ),
                   columnWidths: const {
@@ -1525,7 +1752,7 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                   children: [
                     // Header row (Mon - Fri)
                     TableRow(
-                      decoration: const BoxDecoration(color: _kSurfaceDark),
+                      decoration: const BoxDecoration(color: _kTileEmerald),
                       children: [
                         const SizedBox(
                           height: 46,
@@ -1545,7 +1772,7 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                           return Container(
                             height: 46,
                             color: isToday
-                                ? _kAccentCyan.withValues(alpha: 0.16)
+                                ? _kActiveEmerald
                                 : Colors.transparent,
                             child: Center(
                               child: Row(
@@ -1556,7 +1783,9 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                                     style: TextStyle(
                                       fontSize: 13.5,
                                       fontWeight: FontWeight.w800,
-                                      color: isToday ? _kAccentCyan : Colors.white,
+                                      color: isToday
+                                          ? _kAccentCyan
+                                          : Colors.white,
                                     ),
                                   ),
                                   if (isToday) ...[
@@ -1585,12 +1814,11 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
 
                       return TableRow(
                         children: [
-                          // Period label cell
                           Container(
                             height: 76,
                             color: isCurrentRow
-                                ? _kAccentCyan.withValues(alpha: 0.12)
-                                : _kSurfaceDark.withValues(alpha: 0.75),
+                                ? _kActiveEmerald.withValues(alpha: 0.65)
+                                : _kPanelEmerald,
                             padding: const EdgeInsets.symmetric(horizontal: 4),
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
@@ -1602,34 +1830,36 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                                     fontWeight: FontWeight.w900,
                                     color: isCurrentRow
                                         ? _kAccentCyan
-                                        : Colors.white,
+                                        : _kAccentTeal,
                                   ),
                                 ),
-                                const SizedBox(height: 3),
+                                const SizedBox(height: 2),
                                 Text(
                                   _kPeriodTimes[periodIdx].range.split('~').first,
                                   style: TextStyle(
-                                    fontSize: 10.5,
+                                    fontSize: 10,
                                     color: Colors.white.withValues(alpha: 0.5),
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
                                   ),
                                 ),
                               ],
                             ),
                           ),
-
-                          // Mon..Fri cells
                           ...List.generate(5, (dayIdx) {
                             final entry = _grid[dayIdx][periodIdx];
+                            final isCurrentCell =
+                                dayIdx == todayIdx && isCurrentRow;
                             final isTodayCol = dayIdx == todayIdx;
-                            final isNowCell = isTodayCol && isCurrentRow;
                             final isEmpty = entry.subject.isEmpty;
 
                             return Material(
-                              color: isNowCell
-                                  ? _kAccentCyan.withValues(alpha: 0.18)
+                              color: isCurrentCell
+                                  ? _kActiveEmerald
                                   : (isTodayCol
-                                      ? _kElevatedDark.withValues(alpha: 0.75)
-                                      : _kBgDark),
+                                      ? _kNextEmerald.withValues(alpha: 0.55)
+                                      : Colors.transparent),
                               child: InkWell(
                                 onTap: () => _editCell(dayIdx, periodIdx),
                                 child: Container(
@@ -1638,26 +1868,28 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                                     horizontal: 6,
                                     vertical: 6,
                                   ),
-                                  decoration: isNowCell
+                                  decoration: isCurrentCell
                                       ? BoxDecoration(
                                           border: Border.all(
                                             color: _kAccentCyan,
-                                            width: 1.6,
+                                            width: 1.8,
                                           ),
                                         )
                                       : null,
                                   child: isEmpty
                                       ? Center(
                                           child: Text(
-                                            '+',
+                                            '-',
                                             style: TextStyle(
-                                              fontSize: 16,
-                                              color: Colors.white.withValues(alpha: 0.2),
+                                              color: Colors.white
+                                                  .withValues(alpha: 0.2),
+                                              fontWeight: FontWeight.w700,
                                             ),
                                           ),
                                         )
                                       : Column(
-                                          mainAxisAlignment: MainAxisAlignment.center,
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
                                           children: [
                                             Text(
                                               entry.subject,
@@ -1665,38 +1897,27 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                                               overflow: TextOverflow.ellipsis,
                                               textAlign: TextAlign.center,
                                               style: TextStyle(
-                                                fontSize: 14.5,
-                                                fontWeight: FontWeight.w800,
-                                                color: isNowCell
-                                                    ? _kAccentCyan
-                                                    : Colors.white,
+                                                fontSize: 15,
+                                                fontWeight: FontWeight.w900,
+                                                color: entry.isChanged
+                                                    ? _kAccentCoral
+                                                    : (isCurrentCell
+                                                        ? _kAccentCyan
+                                                        : Colors.white),
                                               ),
                                             ),
                                             if (entry.teacher.isNotEmpty) ...[
                                               const SizedBox(height: 3),
-                                              Container(
-                                                padding: const EdgeInsets.symmetric(
-                                                  horizontal: 6,
-                                                  vertical: 1.5,
-                                                ),
-                                                decoration: BoxDecoration(
-                                                  color: (isNowCell
-                                                          ? _kAccentCyan
-                                                          : _kAccentGreen)
-                                                      .withValues(alpha: 0.14),
-                                                  borderRadius: BorderRadius.circular(6),
-                                                ),
-                                                child: Text(
-                                                  entry.teacher,
-                                                  maxLines: 1,
-                                                  overflow: TextOverflow.ellipsis,
-                                                  style: TextStyle(
-                                                    fontSize: 10.5,
-                                                    fontWeight: FontWeight.w700,
-                                                    color: isNowCell
-                                                        ? _kAccentCyan
-                                                        : _kAccentGreen,
-                                                  ),
+                                              Text(
+                                                entry.teacher,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 10.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: isCurrentCell
+                                                      ? _kAccentMint
+                                                      : _kAccentTeal,
                                                 ),
                                               ),
                                             ],

@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/launcher_item.dart';
 import '../services/bodock_customization_service.dart';
 import '../services/platform_launcher_service.dart';
+import '../services/wallpaper_luminance_service.dart';
 import '../services/windows_desktop_shell_service.dart';
 import 'home_screen.dart';
 
@@ -33,6 +34,7 @@ class _BodockClassShellState extends State<BodockClassShell> {
   final BodockCustomizationService _customization =
       BodockCustomizationService();
   final PlatformLauncherService _launcherService = PlatformLauncherService();
+  WallpaperAdaptiveStyle _wallpaperStyle = WallpaperAdaptiveStyle.darkDefault;
   bool _ready = false;
   bool _bootAutoStart = false;
 
@@ -42,9 +44,22 @@ class _BodockClassShellState extends State<BodockClassShell> {
     _manager = BodockModuleManager(
       syscalls: BodockSyscalls(onOpenModule: _openModuleById),
     );
-    _customization.load();
+    _loadCustomizationAndWallpaperStyle();
     _initPlatformPreferences();
     _checkKernelUpdate(silent: true);
+  }
+
+  Future<void> _loadCustomizationAndWallpaperStyle() async {
+    await _customization.load();
+    await _refreshWallpaperStyle(_customization.customWallpaperPath);
+  }
+
+  Future<void> _refreshWallpaperStyle(String? imagePath) async {
+    final analyzed = await WallpaperLuminanceService.analyzeFile(imagePath);
+    if (!mounted) return;
+    setState(() {
+      _wallpaperStyle = analyzed;
+    });
   }
 
   Future<void> _initPlatformPreferences() async {
@@ -358,7 +373,9 @@ class _BodockClassShellState extends State<BodockClassShell> {
     required String dialogTitle,
     String? initialPath,
   }) async {
-    if (!kIsWeb && Platform.isWindows) {
+    if (!kIsWeb && Platform.isAndroid) {
+      return _launcherService.pickWallpaperImage();
+    } else if (!kIsWeb && Platform.isWindows) {
       try {
         final result = await Process.run('powershell', [
           '-NoProfile',
@@ -382,6 +399,21 @@ class _BodockClassShellState extends State<BodockClassShell> {
         final result = await Process.run('osascript', [
           '-e',
           'POSIX path of (choose file of type {"public.image"} with prompt "$dialogTitle")',
+        ]);
+        if (result.exitCode == 0) {
+          final path = result.stdout.toString().trim();
+          return path.isEmpty ? null : path;
+        }
+        return null;
+      } catch (_) {
+        // Fall back to path input dialog below.
+      }
+    } else if (!kIsWeb && Platform.isLinux) {
+      try {
+        final result = await Process.run('zenity', [
+          '--file-selection',
+          '--title=$dialogTitle',
+          '--file-filter=Image Files | *.png *.jpg *.jpeg *.webp *.bmp',
         ]);
         if (result.exitCode == 0) {
           final path = result.stdout.toString().trim();
@@ -429,6 +461,7 @@ class _BodockClassShellState extends State<BodockClassShell> {
     );
     if (picked == null || picked.isEmpty) return;
     await _customization.setCustomWallpaperPath(picked);
+    await _refreshWallpaperStyle(picked);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('배경화면 사진이 변경되었습니다.')),
@@ -437,6 +470,7 @@ class _BodockClassShellState extends State<BodockClassShell> {
 
   Future<void> _restoreDefaultWallpaper() async {
     await _customization.setCustomWallpaperPath(null);
+    await _refreshWallpaperStyle(null);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('기본 배경화면으로 복원되었습니다.')),
@@ -669,8 +703,11 @@ class _BodockClassShellState extends State<BodockClassShell> {
         return Stack(
           children: [
             HomeScreen(
+              bodockManager: _manager,
+              wallpaperStyle: _wallpaperStyle,
               bodockModuleItems: _buildBodockDrawerItems(),
               customWallpaperPath: _customization.customWallpaperPath,
+              onPickWallpaper: _openChangeWallpaperPicker,
               onOpenBodockSettings: _openBodockSettings,
               onOpenBodockStore: _openStore,
               onOpenBodockModule: (moduleId) =>

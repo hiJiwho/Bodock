@@ -13,6 +13,21 @@ if (-not (Test-Path $CSharpCompiler)) {
   throw "C# compiler not found at $CSharpCompiler (.NET Framework 4.x required)"
 }
 
+function Find-WebView2Files {
+  param([string]$BaseDir)
+  if (-not (Test-Path $BaseDir)) { return $null }
+  $core = Get-ChildItem -Path $BaseDir -Filter 'Microsoft.Web.WebView2.Core.dll' -Recurse -ErrorAction SilentlyContinue |
+    Where-Object { $_.FullName -match 'lib\\net4\d+\\' } | Select-Object -First 1
+  $winforms = Get-ChildItem -Path $BaseDir -Filter 'Microsoft.Web.WebView2.WinForms.dll' -Recurse -ErrorAction SilentlyContinue |
+    Where-Object { $_.FullName -match 'lib\\net4\d+\\' } | Select-Object -First 1
+  $loader = Get-ChildItem -Path $BaseDir -Filter 'WebView2Loader.dll' -Recurse -ErrorAction SilentlyContinue |
+    Where-Object { $_.FullName -match '(win-x64|native\\x64)' } | Select-Object -First 1
+  if ($core -and $winforms -and $loader) {
+    return @{ Core = $core.FullName; WinForms = $winforms.FullName; Loader = $loader.FullName }
+  }
+  return $null
+}
+
 # Locate or download Microsoft.Web.WebView2 NuGet package
 $PkgCacheDir = Join-Path $InstallerDir '.webview2_pkg'
 $CandidatePkgDirs = @(
@@ -21,32 +36,38 @@ $CandidatePkgDirs = @(
   $PkgCacheDir
 )
 
-$PkgDir = $null
+$Files = $null
 foreach ($cand in $CandidatePkgDirs) {
-  if ((Test-Path (Join-Path $cand 'lib\net45\Microsoft.Web.WebView2.Core.dll')) -and
-      (Test-Path (Join-Path $cand 'build\native\x64\WebView2Loader.dll'))) {
-    $PkgDir = $cand
-    break
-  }
+  $Files = Find-WebView2Files -BaseDir $cand
+  if ($Files) { break }
 }
 
-if (-not $PkgDir) {
+if (-not $Files) {
   Write-Host "Downloading Microsoft.Web.WebView2 ($WebView2Version) from NuGet..." -ForegroundColor Yellow
+  if (Test-Path $PkgCacheDir) { Remove-Item $PkgCacheDir -Recurse -Force }
   New-Item -ItemType Directory -Force -Path $PkgCacheDir | Out-Null
   $NupkgPath = Join-Path $PkgCacheDir "webview2.zip"
   $NugetUrl = "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/$WebView2Version"
   Invoke-WebRequest -Uri $NugetUrl -OutFile $NupkgPath -UseBasicParsing
   Expand-Archive -Path $NupkgPath -DestinationPath $PkgCacheDir -Force
   Remove-Item $NupkgPath -Force
-  $PkgDir = $PkgCacheDir
+  $Files = Find-WebView2Files -BaseDir $PkgCacheDir
 }
 
-$CoreDll = Join-Path $PkgDir 'lib\net45\Microsoft.Web.WebView2.Core.dll'
-$WinFormsDll = Join-Path $PkgDir 'lib\net45\Microsoft.Web.WebView2.WinForms.dll'
-$LoaderDll = Join-Path $PkgDir 'build\native\x64\WebView2Loader.dll'
+if (-not $Files) {
+  throw "Could not locate Microsoft.Web.WebView2 net4x DLLs or x64 WebView2Loader.dll inside $PkgCacheDir"
+}
+
+$CoreDll = $Files.Core
+$WinFormsDll = $Files.WinForms
+$LoaderDll = $Files.Loader
 $AppManifest = Join-Path $InstallerDir 'app.manifest'
 $SourceCs = Join-Path $InstallerDir 'BoDockInstaller.cs'
 $AppIcon = Join-Path $RootDir 'apps\bodock_class\windows\runner\resources\app_icon.ico'
+
+Write-Host "Using WebView2 Core:     $CoreDll"
+Write-Host "Using WebView2 WinForms: $WinFormsDll"
+Write-Host "Using WebView2 Loader:   $LoaderDll"
 
 foreach ($f in @($CoreDll, $WinFormsDll, $LoaderDll, $AppManifest, $SourceCs)) {
   if (-not (Test-Path $f)) {

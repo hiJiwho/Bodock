@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../services/wallpaper_luminance_service.dart';
 import '../theme/aosp_theme.dart';
 
 /// Paints a Material You organic tonal wallpaper reminiscent of Android 15 / Pixel Launcher3,
@@ -14,11 +15,13 @@ class AospWallpaper extends StatelessWidget {
     required this.preset,
     this.dimAmount = 0.0,
     this.customImagePath,
+    this.wallpaperStyle,
   });
 
   final AospWallpaperPreset preset;
   final double dimAmount;
   final String? customImagePath;
+  final WallpaperAdaptiveStyle? wallpaperStyle;
 
   bool get _hasValidCustomImage {
     if (kIsWeb) return false;
@@ -29,22 +32,43 @@ class AospWallpaper extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final hasCustom = _hasValidCustomImage;
+    final isLight = wallpaperStyle?.isLightWallpaper ?? false;
     final fallbackPainter = CustomPaint(
       painter: _MaterialYouWallpaperPainter(preset: preset),
     );
+
     return RepaintBoundary(
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (_hasValidCustomImage)
+          if (hasCustom)
             Image.file(
               File(customImagePath!.trim()),
               fit: BoxFit.cover,
+              filterQuality: FilterQuality.medium,
               gaplessPlayback: true,
               errorBuilder: (_, _, _) => fallbackPainter,
             )
           else
             fallbackPainter,
+          if (hasCustom)
+            IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.black.withValues(alpha: isLight ? 0.24 : 0.14),
+                      Colors.transparent,
+                      Colors.black.withValues(alpha: isLight ? 0.28 : 0.16),
+                    ],
+                    stops: const [0.0, 0.45, 1.0],
+                  ),
+                ),
+              ),
+            ),
           if (dimAmount > 0)
             Container(
               color: Colors.black.withValues(alpha: dimAmount.clamp(0.0, 0.85)),

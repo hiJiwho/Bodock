@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
@@ -75,14 +76,8 @@ class _AospWidgetAppGroup {
 }
 
 /// Authentic AOSP `WidgetsFullSheet` (`res/layout/widgets_full_sheet.xml`,
-/// `widgets_bottom_sheet.xml`, `widget_cell.xml`):
-/// - `26dp` top-rounded sheet (`widgetPickerPrimarySurface`)
-/// - `32dp × 4dp` collapse handle + `24sp` `"Widgets"` title + `24dp` pill Search bar
-/// - Expandable app groups (`48dp` icon, `16sp` title, `14sp` `"N widgets"` subtitle)
-///   inside `28dp` outer / `4dp` inner rounded `widgetPickerSecondarySurface` cards
-/// - `WidgetCell` mini-previews of clean Android AOSP widget placeholder shapes
-///   with span badges (`2 × 2`, `4 × 1`, `4 × 2`), tap-to-reveal `"+ Add"` pill
-///   (`48dp`), and optional long-press drag directly onto the Workspace.
+/// `widgets_bottom_sheet.xml`, `widget_cell.xml`) with Bo-dock live school
+/// widgets and optional Android System AppWidget picker section.
 class WidgetsPickerSheet extends StatefulWidget {
   const WidgetsPickerSheet({
     super.key,
@@ -91,6 +86,8 @@ class WidgetsPickerSheet extends StatefulWidget {
     this.onStartDragWidgetToHome,
     this.onClose,
     this.isTwoPaneLayout,
+    this.onLoadAndroidWidgets,
+    this.onPickAndroidWidget,
   });
 
   final LauncherVisualSettings settings;
@@ -98,12 +95,16 @@ class WidgetsPickerSheet extends StatefulWidget {
   final StartDragWidgetToHomeCallback? onStartDragWidgetToHome;
   final VoidCallback? onClose;
   final bool? isTwoPaneLayout;
+  final Future<List<Map<String, dynamic>>> Function()? onLoadAndroidWidgets;
+  final Future<void> Function(Map<String, dynamic> info)? onPickAndroidWidget;
 
   @override
   State<WidgetsPickerSheet> createState() => _WidgetsPickerSheetState();
 }
 
 class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
+  static const String _androidGroupId = 'android_system_widgets';
+
   static const List<_AospWidgetAppGroup> _groups = [
     _AospWidgetAppGroup(
       id: 'bodock_timetable',
@@ -297,10 +298,53 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
   ];
 
   final TextEditingController _searchController = TextEditingController();
-  final Set<String> _expandedGroupIds = {'bodock_timetable', 'bodock_clock', 'bodock_meal'};
+  final Set<String> _expandedGroupIds = {
+    'bodock_timetable',
+    'bodock_clock',
+    'bodock_meal',
+    _androidGroupId,
+  };
   String _selectedTwoPaneGroupId = 'bodock_timetable';
   String? _selectedWidgetId = 'bodock_daily_timetable';
   String _query = '';
+
+  List<Map<String, dynamic>> _androidWidgets = const [];
+  bool _loadingAndroidWidgets = false;
+  bool _pickingAndroidWidget = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAndroidWidgetsIfAvailable();
+  }
+
+  @override
+  void didUpdateWidget(covariant WidgetsPickerSheet oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.onLoadAndroidWidgets != widget.onLoadAndroidWidgets) {
+      _loadAndroidWidgetsIfAvailable();
+    }
+  }
+
+  Future<void> _loadAndroidWidgetsIfAvailable() async {
+    final loader = widget.onLoadAndroidWidgets;
+    if (loader == null) return;
+    setState(() => _loadingAndroidWidgets = true);
+    try {
+      final list = await loader();
+      if (!mounted) return;
+      setState(() {
+        _androidWidgets = list;
+        _loadingAndroidWidgets = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _androidWidgets = const [];
+        _loadingAndroidWidgets = false;
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -325,6 +369,21 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
       colorValue: tpl.colorValue,
     );
     _dismissSheet();
+  }
+
+  Future<void> _commitPickAndroidWidget(Map<String, dynamic> info) async {
+    if (_pickingAndroidWidget) return;
+    final picker = widget.onPickAndroidWidget;
+    if (picker == null) return;
+    setState(() => _pickingAndroidWidget = true);
+    try {
+      await picker(info);
+      if (mounted) _dismissSheet();
+    } finally {
+      if (mounted) {
+        setState(() => _pickingAndroidWidget = false);
+      }
+    }
   }
 
   List<_AospWidgetAppGroup> _filteredGroups() {
@@ -357,12 +416,64 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
     return matched;
   }
 
+  List<Map<String, dynamic>> _filteredAndroidWidgets() {
+    final q = _query.trim().toLowerCase();
+    if (q.isEmpty) return _androidWidgets;
+    if ('android 시스템 앱 위젯'.contains(q)) return _androidWidgets;
+    return _androidWidgets.where((info) {
+      final label =
+          (info['label'] ?? info['title'] ?? info['appName'] ?? '')
+              .toString()
+              .toLowerCase();
+      final pkg = (info['packageName'] ?? '').toString().toLowerCase();
+      final cls = (info['className'] ?? '').toString().toLowerCase();
+      return label.contains(q) || pkg.contains(q) || cls.contains(q);
+    }).toList();
+  }
+
+  String _androidWidgetTitle(Map<String, dynamic> info) {
+    final label = (info['label'] ?? info['title'] ?? '').toString().trim();
+    if (label.isNotEmpty) return label;
+    final cls = (info['className'] ?? '').toString().trim();
+    if (cls.isNotEmpty) {
+      final parts = cls.split('.');
+      return parts.isNotEmpty ? parts.last : cls;
+    }
+    return 'Android 위젯';
+  }
+
+  String _androidWidgetSubtitle(Map<String, dynamic> info) {
+    final appName = (info['appName'] ?? '').toString().trim();
+    final pkg = (info['packageName'] ?? '').toString().trim();
+    if (appName.isNotEmpty && pkg.isNotEmpty) return '$appName · $pkg';
+    if (appName.isNotEmpty) return appName;
+    return pkg;
+  }
+
+  String _androidWidgetSpanBadge(Map<String, dynamic> info) {
+    final sx = (info['spanX'] as num?)?.toInt();
+    final sy = (info['spanY'] as num?)?.toInt();
+    if (sx != null && sy != null && sx > 0 && sy > 0) {
+      return '$sx × $sy';
+    }
+    final minW = (info['minWidth'] as num?)?.toInt();
+    final minH = (info['minHeight'] as num?)?.toInt();
+    if (minW != null && minH != null && minW > 0 && minH > 0) {
+      final cols = ((minW + 30) / 70).ceil().clamp(1, 4);
+      final rows = ((minH + 30) / 70).ceil().clamp(1, 4);
+      return '$cols × $rows';
+    }
+    return '2 × 2';
+  }
+
   @override
   Widget build(BuildContext context) {
     final screenSize = MediaQuery.sizeOf(context);
     final s = AospThemeTokens.computeDisplayScale(screenSize);
     final isTwoPane = widget.isTwoPaneLayout ?? (screenSize.width >= 600);
     final groups = _filteredGroups();
+    final androidWidgets = _filteredAndroidWidgets();
+    final showAndroidSection = widget.onLoadAndroidWidgets != null;
     final isSearching = _query.trim().isNotEmpty;
     final localTheme = ThemeData(
       useMaterial3: true,
@@ -395,8 +506,18 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
             child: SafeArea(
               top: false,
               child: isTwoPane
-                  ? _buildTwoPaneBody(groups, s)
-                  : _buildSinglePaneBody(groups, isSearching),
+                  ? _buildTwoPaneBody(
+                      groups,
+                      androidWidgets,
+                      showAndroidSection: showAndroidSection,
+                      s: s,
+                    )
+                  : _buildSinglePaneBody(
+                      groups,
+                      androidWidgets,
+                      showAndroidSection: showAndroidSection,
+                      isSearching: isSearching,
+                    ),
             ),
           ),
         ),
@@ -406,8 +527,15 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
 
   Widget _buildSinglePaneBody(
     List<_AospWidgetAppGroup> groups,
-    bool isSearching,
-  ) {
+    List<Map<String, dynamic>> androidWidgets, {
+    required bool showAndroidSection,
+    required bool isSearching,
+  }) {
+    final hasAny = groups.isNotEmpty ||
+        (showAndroidSection &&
+            (_loadingAndroidWidgets || androidWidgets.isNotEmpty));
+    final totalItems = groups.length + (showAndroidSection ? 1 : 0);
+
     return Column(
       children: [
         const SizedBox(height: 16),
@@ -435,7 +563,7 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
         ),
         const SizedBox(height: 16),
         Expanded(
-          child: groups.isEmpty
+          child: !hasAny
               ? Center(
                   child: Text(
                     'No widgets available',
@@ -447,11 +575,21 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
                 )
               : ListView.builder(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                  itemCount: groups.length,
+                  itemCount: totalItems,
                   itemBuilder: (context, index) {
-                    final group = groups[index];
                     final isFirst = index == 0;
-                    final isLast = index == groups.length - 1;
+                    final isLast = index == totalItems - 1;
+                    if (showAndroidSection && index == groups.length) {
+                      final isExpanded = isSearching ||
+                          _expandedGroupIds.contains(_androidGroupId);
+                      return _buildAndroidSystemGroupCard(
+                        androidWidgets: androidWidgets,
+                        isFirst: isFirst,
+                        isLast: isLast,
+                        isExpanded: isExpanded,
+                      );
+                    }
+                    final group = groups[index];
                     final isExpanded =
                         isSearching || _expandedGroupIds.contains(group.id);
                     return Padding(
@@ -473,24 +611,32 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
   }
 
   /// Exact AOSP `res/layout/widgets_two_pane_sheet.xml` &
-  /// `widgets_list_row_header_two_pane.xml`:
-  /// - Left pane (`weight=0.33`): Search bar + non-collapsible app list
-  ///   (`48dp` icon, no chevron, selected header `#C2E7FF` light / `#004A77` dark)
-  /// - Right pane (`weight=0.67`): `28dp` rounded `widgetPickerSecondarySurface`
-  ///   container displaying the selected app's widget cells.
-  Widget _buildTwoPaneBody(List<_AospWidgetAppGroup> groups, double s) {
-    final activeGroup = groups.isEmpty
+  /// `widgets_list_row_header_two_pane.xml` with optional Android System
+  /// AppWidgets group in the left pane.
+  Widget _buildTwoPaneBody(
+    List<_AospWidgetAppGroup> groups,
+    List<Map<String, dynamic>> androidWidgets, {
+    required bool showAndroidSection,
+    required double s,
+  }) {
+    final isAndroidSelected =
+        showAndroidSection && _selectedTwoPaneGroupId == _androidGroupId;
+    final activeGroup = isAndroidSelected
         ? null
-        : groups.firstWhere(
-            (g) => g.id == _selectedTwoPaneGroupId,
-            orElse: () => groups.first,
-          );
+        : (groups.isEmpty
+            ? null
+            : groups.firstWhere(
+                (g) => g.id == _selectedTwoPaneGroupId,
+                orElse: () => groups.first,
+              ));
     final selectedHeaderBg = widget.settings.isDarkSurface
         ? AospThemeTokens.twoPaneSelectedHeaderDark
         : AospThemeTokens.twoPaneSelectedHeaderLight;
     final selectedHeaderTitle = widget.settings.isDarkSurface
         ? const Color(0xFFC2E7FF)
         : const Color(0xFF001D35);
+
+    final leftCount = groups.length + (showAndroidSection ? 1 : 0);
 
     return Column(
       key: const Key('widgets_two_pane_layout'),
@@ -537,7 +683,7 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
                       child: _buildSearchField(scale: s),
                     ),
                     Expanded(
-                      child: groups.isEmpty
+                      child: leftCount == 0
                           ? Center(
                               child: Text(
                                 'No widgets available',
@@ -548,98 +694,61 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
                               ),
                             )
                           : ListView.separated(
-                              padding:
-                                  EdgeInsets.fromLTRB(20 * s, 0, 12 * s, 24 * s),
-                              itemCount: groups.length,
+                              padding: EdgeInsets.fromLTRB(
+                                  20 * s, 0, 12 * s, 24 * s),
+                              itemCount: leftCount,
                               separatorBuilder: (_, _) =>
                                   SizedBox(height: 4 * s),
                               itemBuilder: (context, index) {
+                                if (showAndroidSection &&
+                                    index == groups.length) {
+                                  final countLabel = _loadingAndroidWidgets
+                                      ? '불러오는 중...'
+                                      : '${androidWidgets.length}개 위젯';
+                                  return _buildTwoPaneLeftItem(
+                                    key: const Key(
+                                        'widget_group_android_system_widgets'),
+                                    title: 'Android 시스템 앱 위젯',
+                                    subtitle: countLabel,
+                                    icon: Icons.android_rounded,
+                                    accentColor: const Color(0xFF10B981),
+                                    isSelected: isAndroidSelected,
+                                    selectedHeaderBg: selectedHeaderBg,
+                                    selectedHeaderTitle: selectedHeaderTitle,
+                                    scale: s,
+                                    onTap: () {
+                                      setState(() {
+                                        _selectedTwoPaneGroupId =
+                                            _androidGroupId;
+                                      });
+                                    },
+                                  );
+                                }
                                 final group = groups[index];
-                                final isSelected = activeGroup?.id == group.id;
+                                final isSelected = !isAndroidSelected &&
+                                    activeGroup?.id == group.id;
                                 final countLabel = group.widgets.length == 1
                                     ? '1 widget'
                                     : '${group.widgets.length} widgets';
-                                return Material(
-                                  color: isSelected
-                                      ? selectedHeaderBg
-                                      : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(28 * s),
-                                  clipBehavior: Clip.antiAlias,
-                                  child: InkWell(
-                                    key: Key('widget_group_${group.id}'),
-                                    onTap: () {
-                                      setState(() {
-                                        _selectedTwoPaneGroupId = group.id;
-                                        if (group.widgets.isNotEmpty) {
-                                          _selectedWidgetId =
-                                              group.widgets.first.id;
-                                        }
-                                      });
-                                    },
-                                    child: Padding(
-                                      padding: EdgeInsets.symmetric(
-                                        horizontal: 14 * s,
-                                        vertical: 12 * s,
-                                      ),
-                                      child: Row(
-                                        children: [
-                                          Container(
-                                            width: 48 * s,
-                                            height: 48 * s,
-                                            decoration: BoxDecoration(
-                                              color: group.accentColor,
-                                              shape: BoxShape.circle,
-                                            ),
-                                            child: Icon(
-                                              group.icon,
-                                              color: Colors.white,
-                                              size: 24 * s,
-                                            ),
-                                          ),
-                                          SizedBox(width: 14 * s),
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Text(
-                                                  group.appTitle,
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: TextStyle(
-                                                    color: isSelected
-                                                        ? selectedHeaderTitle
-                                                        : widget.settings
-                                                            .widgetPickerTitle,
-                                                    fontSize: 16 * s,
-                                                    fontWeight: FontWeight.w500,
-                                                  ),
-                                                ),
-                                                SizedBox(height: 2 * s),
-                                                Text(
-                                                  countLabel,
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: TextStyle(
-                                                    color: isSelected
-                                                        ? selectedHeaderTitle
-                                                            .withValues(
-                                                                alpha: 0.8)
-                                                        : widget.settings
-                                                            .widgetPickerSubtitle,
-                                                    fontSize: 13 * s,
-                                                    fontWeight: FontWeight.w400,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
+                                return _buildTwoPaneLeftItem(
+                                  key: Key('widget_group_${group.id}'),
+                                  title: group.appTitle,
+                                  subtitle: countLabel,
+                                  icon: group.icon,
+                                  accentColor: group.accentColor,
+                                  isSelected: isSelected,
+                                  selectedHeaderBg: selectedHeaderBg,
+                                  selectedHeaderTitle: selectedHeaderTitle,
+                                  scale: s,
+                                  onTap: () {
+                                    setState(() {
+                                      _selectedTwoPaneGroupId = group.id;
+                                      if (group.widgets.isNotEmpty) {
+                                        _selectedWidgetId =
+                                            group.widgets.first.id;
+                                      }
+                                    });
+                                  },
                                 );
                               },
                             ),
@@ -657,35 +766,40 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
                     color: widget.settings.widgetPickerSecondarySurface,
                     borderRadius: BorderRadius.circular(28 * s),
                     clipBehavior: Clip.antiAlias,
-                    child: activeGroup == null
-                        ? Center(
-                            child: Text(
-                              'No widgets available',
-                              style: TextStyle(
-                                color: widget.settings.widgetPickerSubtitle,
-                                fontSize: 16 * s,
-                              ),
-                            ),
+                    child: isAndroidSelected
+                        ? _buildAndroidWidgetsRightPane(
+                            androidWidgets,
+                            scale: s,
                           )
-                        : ListView(
-                            padding: EdgeInsets.fromLTRB(
-                              24 * s,
-                              24 * s,
-                              24 * s,
-                              36 * s,
-                            ),
-                            children: [
-                              for (var i = 0;
-                                  i < activeGroup.widgets.length;
-                                  i++) ...[
-                                if (i > 0) SizedBox(height: 16 * s),
-                                _buildWidgetCell(
-                                  activeGroup.widgets[i],
-                                  scale: s,
+                        : (activeGroup == null
+                            ? Center(
+                                child: Text(
+                                  'No widgets available',
+                                  style: TextStyle(
+                                    color: widget.settings.widgetPickerSubtitle,
+                                    fontSize: 16 * s,
+                                  ),
                                 ),
-                              ],
-                            ],
-                          ),
+                              )
+                            : ListView(
+                                padding: EdgeInsets.fromLTRB(
+                                  24 * s,
+                                  24 * s,
+                                  24 * s,
+                                  36 * s,
+                                ),
+                                children: [
+                                  for (var i = 0;
+                                      i < activeGroup.widgets.length;
+                                      i++) ...[
+                                    if (i > 0) SizedBox(height: 16 * s),
+                                    _buildWidgetCell(
+                                      activeGroup.widgets[i],
+                                      scale: s,
+                                    ),
+                                  ],
+                                ],
+                              )),
                   ),
                 ),
               ),
@@ -693,6 +807,377 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildTwoPaneLeftItem({
+    required Key key,
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required Color accentColor,
+    required bool isSelected,
+    required Color selectedHeaderBg,
+    required Color selectedHeaderTitle,
+    required double scale,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: isSelected ? selectedHeaderBg : Colors.transparent,
+      borderRadius: BorderRadius.circular(28 * scale),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: key,
+        onTap: onTap,
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: 14 * scale,
+            vertical: 12 * scale,
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 48 * scale,
+                height: 48 * scale,
+                decoration: BoxDecoration(
+                  color: accentColor,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  icon,
+                  color: Colors.white,
+                  size: 24 * scale,
+                ),
+              ),
+              SizedBox(width: 14 * scale),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: isSelected
+                            ? selectedHeaderTitle
+                            : widget.settings.widgetPickerTitle,
+                        fontSize: 16 * scale,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    SizedBox(height: 2 * scale),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: isSelected
+                            ? selectedHeaderTitle.withValues(alpha: 0.8)
+                            : widget.settings.widgetPickerSubtitle,
+                        fontSize: 13 * scale,
+                        fontWeight: FontWeight.w400,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAndroidWidgetsRightPane(
+    List<Map<String, dynamic>> androidWidgets, {
+    required double scale,
+  }) {
+    if (_loadingAndroidWidgets) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const CircularProgressIndicator(),
+            SizedBox(height: 12 * scale),
+            Text(
+              'Android 시스템 앱 위젯 불러오는 중...',
+              style: TextStyle(
+                color: widget.settings.widgetPickerSubtitle,
+                fontSize: 14 * scale,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (androidWidgets.isEmpty) {
+      return Center(
+        child: Text(
+          '설치된 Android 시스템 앱 위젯이 없습니다.',
+          style: TextStyle(
+            color: widget.settings.widgetPickerSubtitle,
+            fontSize: 15 * scale,
+          ),
+        ),
+      );
+    }
+
+    return ListView.separated(
+      padding: EdgeInsets.fromLTRB(20 * scale, 20 * scale, 20 * scale, 32 * scale),
+      itemCount: androidWidgets.length,
+      separatorBuilder: (_, _) => SizedBox(height: 10 * scale),
+      itemBuilder: (context, index) => _buildAndroidWidgetTile(
+        androidWidgets[index],
+        scale: scale,
+      ),
+    );
+  }
+
+  Widget _buildAndroidSystemGroupCard({
+    required List<Map<String, dynamic>> androidWidgets,
+    required bool isFirst,
+    required bool isLast,
+    required bool isExpanded,
+  }) {
+    const outerRadius = Radius.circular(28);
+    const innerRadius = Radius.circular(4);
+    final cardRadius = BorderRadius.vertical(
+      top: isFirst ? outerRadius : innerRadius,
+      bottom: isLast ? outerRadius : innerRadius,
+    );
+    final subtitle = _loadingAndroidWidgets
+        ? '불러오는 중...'
+        : '${androidWidgets.length}개 위젯';
+
+    return Material(
+      color: widget.settings.widgetPickerSecondarySurface,
+      borderRadius: cardRadius,
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            key: const Key('widget_group_android_system_widgets'),
+            onTap: () {
+              setState(() {
+                if (_expandedGroupIds.contains(_androidGroupId)) {
+                  _expandedGroupIds.remove(_androidGroupId);
+                } else {
+                  _expandedGroupIds.add(_androidGroupId);
+                }
+              });
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              child: Row(
+                children: [
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFF10B981),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.android_rounded,
+                      color: Colors.white,
+                      size: 24,
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Android 시스템 앱 위젯',
+                          style: TextStyle(
+                            color: widget.settings.widgetPickerTitle,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle,
+                          style: TextStyle(
+                            color: widget.settings.widgetPickerSubtitle,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w400,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  AnimatedRotation(
+                    turns: isExpanded ? 0.5 : 0.0,
+                    duration: const Duration(milliseconds: 180),
+                    child: Icon(
+                      Icons.expand_more_rounded,
+                      color: widget.settings.widgetPickerSubtitle,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (isExpanded)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+              child: _loadingAndroidWidgets
+                  ? const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 16),
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  : (androidWidgets.isEmpty
+                      ? Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          child: Text(
+                            '설치된 Android 시스템 앱 위젯이 없습니다.',
+                            style: TextStyle(
+                              color: widget.settings.widgetPickerSubtitle,
+                              fontSize: 13,
+                            ),
+                          ),
+                        )
+                      : Column(
+                          children: [
+                            for (var i = 0; i < androidWidgets.length; i++) ...[
+                              if (i > 0) const SizedBox(height: 10),
+                              _buildAndroidWidgetTile(androidWidgets[i]),
+                            ],
+                          ],
+                        )),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAndroidWidgetTile(
+    Map<String, dynamic> info, {
+    double scale = 1.0,
+  }) {
+    final title = _androidWidgetTitle(info);
+    final subtitle = _androidWidgetSubtitle(info);
+    final spanBadge = _androidWidgetSpanBadge(info);
+    final iconBase64 = info['iconBase64']?.toString();
+    Widget leadingIcon;
+
+    if (iconBase64 != null && iconBase64.isNotEmpty) {
+      try {
+        leadingIcon = ClipRRect(
+          borderRadius: BorderRadius.circular(10 * scale),
+          child: Image.memory(
+            base64Decode(iconBase64),
+            width: 40 * scale,
+            height: 40 * scale,
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => _defaultAndroidWidgetIcon(scale),
+          ),
+        );
+      } catch (_) {
+        leadingIcon = _defaultAndroidWidgetIcon(scale);
+      }
+    } else {
+      leadingIcon = _defaultAndroidWidgetIcon(scale);
+    }
+
+    return Material(
+      color: widget.settings.widgetPickerPrimarySurface.withValues(
+        alpha: widget.settings.isDarkSurface ? 0.65 : 0.85,
+      ),
+      borderRadius: BorderRadius.circular(18 * scale),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: _pickingAndroidWidget
+            ? null
+            : () => _commitPickAndroidWidget(info),
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: 14 * scale,
+            vertical: 12 * scale,
+          ),
+          child: Row(
+            children: [
+              leadingIcon,
+              SizedBox(width: 12 * scale),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: widget.settings.widgetPickerTitle,
+                        fontSize: 14.5 * scale,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    if (subtitle.isNotEmpty) ...[
+                      SizedBox(height: 2 * scale),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: widget.settings.widgetPickerSubtitle,
+                          fontSize: 11.5 * scale,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              SizedBox(width: 10 * scale),
+              Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: 8 * scale,
+                  vertical: 4 * scale,
+                ),
+                decoration: BoxDecoration(
+                  color: widget.settings.primaryColor.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  spanBadge,
+                  style: TextStyle(
+                    color: widget.settings.primaryColor,
+                    fontSize: 12 * scale,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              SizedBox(width: 8 * scale),
+              Icon(
+                Icons.add_circle_outline_rounded,
+                size: 20 * scale,
+                color: widget.settings.primaryColor,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _defaultAndroidWidgetIcon(double scale) {
+    return Container(
+      width: 40 * scale,
+      height: 40 * scale,
+      decoration: BoxDecoration(
+        color: const Color(0xFF10B981).withValues(alpha: 0.18),
+        borderRadius: BorderRadius.circular(10 * scale),
+      ),
+      child: Icon(
+        Icons.widgets_rounded,
+        color: const Color(0xFF10B981),
+        size: 22 * scale,
+      ),
     );
   }
 
@@ -755,8 +1240,8 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
     required bool isLast,
     required bool isExpanded,
   }) {
-    final outerRadius = const Radius.circular(28);
-    final innerRadius = const Radius.circular(4);
+    const outerRadius = Radius.circular(28);
+    const innerRadius = Radius.circular(4);
     final cardRadius = BorderRadius.vertical(
       top: isFirst ? outerRadius : innerRadius,
       bottom: isLast ? outerRadius : innerRadius,
@@ -901,7 +1386,6 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            // Widget name + exact AOSP span badge ("%d × %d")
             Row(
               children: [
                 Expanded(
@@ -928,7 +1412,6 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
               ],
             ),
             SizedBox(height: 10 * scale),
-            // Real mini-preview of the clean Android AOSP widget placeholder shape
             ClipRRect(
               borderRadius: BorderRadius.circular(
                 AospThemeTokens.enforcedRoundedCornerMaxRadius * scale,

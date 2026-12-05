@@ -76,7 +76,6 @@ jobs:
           Compress-Archive -Path apps/bodock_tools/build/windows/x64/runner/Release/* -DestinationPath release-assets/bodock-tools-windows.zip -Force
       - name: Build Windows Online Installer (.exe)
         shell: pwsh
-        continue-on-error: true
         run: |
           if (Test-Path tools/installer/build_installer.ps1) {
             & tools/installer/build_installer.ps1

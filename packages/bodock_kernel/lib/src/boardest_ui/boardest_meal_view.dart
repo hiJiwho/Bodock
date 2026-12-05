@@ -2,14 +2,17 @@ import 'package:flutter/material.dart';
 
 import '../runtime/bodock_module_manager.dart';
 
-/// Boardest Dark Palette
-const Color _kBgDark = Color(0xFF0F0E17);
-const Color _kSurfaceDark = Color(0xFF16161A);
-const Color _kElevatedDark = Color(0xFF1E2030);
+/// Boardest Dark Slate / Emerald Glassmorphism Palette
+const Color _kBgDark = Color(0xFF0B0C10);
+const Color _kPanelEmerald = Color(0xFF081714);
+const Color _kMealCardBg = Color(0xFF101726);
+const Color _kTileEmerald = Color(0xFF0F2622);
+const Color _kActiveEmerald = Color(0xFF004D40);
 const Color _kAccentCyan = Color(0xFF00F5D4);
-const Color _kAccentPurple = Color(0xFF7F5AF0);
-const Color _kAccentAmber = Color(0xFFFF8906);
-const Color _kAccentGreen = Color(0xFF2CB67D);
+const Color _kAccentTeal = Color(0xFF2EC4B6);
+const Color _kAccentAmber = Color(0xFFFFB703);
+const Color _kAccentHighlight = Color(0xFFFFD166);
+const Color _kAccentOrange = Color(0xFFFF8906);
 
 const Map<int, String> _kAllergyFilterChips = {
   1: '1.난류',
@@ -62,7 +65,10 @@ class _ParsedDish {
       final group = match.group(1) ?? '';
       for (final token in group.split(RegExp(r'[.,\s]+'))) {
         final numVal = int.tryParse(token.trim());
-        if (numVal != null && numVal >= 1 && numVal <= 19 && !codes.contains(numVal)) {
+        if (numVal != null &&
+            numVal >= 1 &&
+            numVal <= 19 &&
+            !codes.contains(numVal)) {
           codes.add(numVal);
         }
       }
@@ -84,15 +90,21 @@ class _ParsedDish {
     }
     if (item is Map) {
       final map = Map<String, dynamic>.from(item);
-      final rawText = (map['raw'] ?? map['name'] ?? map['dish'] ?? '').toString().trim();
+      final rawText =
+          (map['raw'] ?? map['name'] ?? map['dish'] ?? '').toString().trim();
       if (rawText.isEmpty) return null;
       final parsed = _ParsedDish.parse(rawText);
       final extraCodes = <int>[...parsed.allergyCodes];
       final rawAllergies = map['allergies'] ?? map['allergyCodes'];
       if (rawAllergies is List) {
         for (final entry in rawAllergies) {
-          final numVal = entry is num ? entry.toInt() : int.tryParse(entry.toString().trim());
-          if (numVal != null && numVal >= 1 && numVal <= 19 && !extraCodes.contains(numVal)) {
+          final numVal = entry is num
+              ? entry.toInt()
+              : int.tryParse(entry.toString().trim());
+          if (numVal != null &&
+              numVal >= 1 &&
+              numVal <= 19 &&
+              !extraCodes.contains(numVal)) {
             extraCodes.add(numVal);
           }
         }
@@ -109,7 +121,7 @@ class _ParsedDish {
   }
 
   String get allergySummary {
-    if (allergyCodes.isEmpty) return '알레르기 유발물질 표시 없음';
+    if (allergyCodes.isEmpty) return '알레르기 해당 사항 없음 (안전)';
     return allergyCodes
         .map((c) => '$c.${_kAllAllergyNames[c] ?? '기타'}')
         .join(', ');
@@ -132,9 +144,9 @@ class _MealDayData {
   final String? emptyMessage;
 }
 
-/// Ported Boardest Dual Meal Card screen with automatic parallel live NEIS loading
-/// (Today + Tomorrow + Kcal + allergy numbers), School Header Badge,
-/// Allergy Filter Chips, and Live RTDB Meal Call Banner.
+/// Ported Boardest Dual Meal Card (`BstDualMealCard`) screen with automatic
+/// live NEIS loading (Today + Tomorrow + Kcal + allergy badges + weekend/holiday
+/// `dateLabel`), Allergy Filter Chips, and Live RTDB Meal Call Banner.
 class BoardestMealView extends StatefulWidget {
   const BoardestMealView({
     super.key,
@@ -165,8 +177,24 @@ class _BoardestMealViewState extends State<BoardestMealView> {
   void initState() {
     super.initState();
     final now = DateTime.now();
-    _todayMeal = _fallbackTodayMeal(now);
-    _tomorrowMeal = _fallbackTomorrowMeal(now.add(const Duration(days: 1)));
+    _todayMeal = widget.manager.cachedTodayMeal != null
+        ? _parseMealResponse(
+            widget.manager.cachedTodayMeal,
+            prefix: '오늘 점심',
+            fallbackDate: now,
+            fallbackData: _fallbackTodayMeal(now),
+            isTomorrow: false,
+          )
+        : _fallbackTodayMeal(now);
+    _tomorrowMeal = widget.manager.cachedTomorrowMeal != null
+        ? _parseMealResponse(
+            widget.manager.cachedTomorrowMeal,
+            prefix: '내일 점심',
+            fallbackDate: now.add(const Duration(days: 1)),
+            fallbackData: _fallbackTomorrowMeal(now.add(const Duration(days: 1))),
+            isTomorrow: true,
+          )
+        : _fallbackTomorrowMeal(now.add(const Duration(days: 1)));
     _loadAllData();
   }
 
@@ -195,7 +223,7 @@ class _BoardestMealViewState extends State<BoardestMealView> {
 
   _MealDayData _fallbackTodayMeal(DateTime date) {
     return _MealDayData(
-      dateLabel: _formatDateLabel('오늘 급식', date),
+      dateLabel: _formatDateLabel('오늘 점심', date),
       calories: '785.4 Kcal',
       origin: '기본 식단',
       dishes: const [
@@ -211,7 +239,7 @@ class _BoardestMealViewState extends State<BoardestMealView> {
 
   _MealDayData _fallbackTomorrowMeal(DateTime date) {
     return _MealDayData(
-      dateLabel: _formatDateLabel('내일 급식', date),
+      dateLabel: _formatDateLabel('내일 점심', date),
       calories: '742.0 Kcal',
       origin: '기본 식단',
       dishes: const [
@@ -240,15 +268,19 @@ class _BoardestMealViewState extends State<BoardestMealView> {
       _resolvedSchoolName = respSchool;
     }
 
-    final originRaw = (map['origin'] ?? map['source'] ?? '').toString().toLowerCase();
+    final originRaw =
+        (map['origin'] ?? map['source'] ?? '').toString().toLowerCase();
     final isFallback = originRaw == 'fallback' || originRaw == 'default';
     final isLive =
-        originRaw.contains('neis') && !isFallback || originRaw == 'live';
+        (originRaw.contains('neis') && !isFallback) || originRaw == 'live';
     final isCached = originRaw.contains('cache');
 
     final parsedDate =
         _tryParseYmd((map['ymd'] ?? map['date'])?.toString()) ?? fallbackDate;
-    final dateLabel = _formatDateLabel(prefix, parsedDate);
+    final serverDateLabel = map['dateLabel']?.toString().trim() ?? '';
+    final dateLabel = serverDateLabel.isNotEmpty
+        ? serverDateLabel
+        : _formatDateLabel(prefix, parsedDate);
 
     final rawList = map['dishes'] ?? map['menu'] ?? map['items'];
     final dishes = <_ParsedDish>[];
@@ -330,14 +362,14 @@ class _BoardestMealViewState extends State<BoardestMealView> {
         setState(() {
           _todayMeal = _parseMealResponse(
             todayRes,
-            prefix: '오늘 급식',
+            prefix: '오늘 점심',
             fallbackDate: today,
             fallbackData: _fallbackTodayMeal(today),
             isTomorrow: false,
           );
           _tomorrowMeal = _parseMealResponse(
             tomorrowRes,
-            prefix: '내일 급식',
+            prefix: '내일 점심',
             fallbackDate: tomorrow,
             fallbackData: _fallbackTomorrowMeal(tomorrow),
             isTomorrow: true,
@@ -347,10 +379,13 @@ class _BoardestMealViewState extends State<BoardestMealView> {
         if (showToast) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              backgroundColor: _kElevatedDark,
+              backgroundColor: _kActiveEmerald,
               content: Text(
                 'NEIS 급식 식단표를 새로고침했습니다 (${_todayMeal.origin})',
-                style: const TextStyle(color: Colors.white),
+                style: const TextStyle(
+                  color: _kAccentCyan,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
           );
@@ -363,7 +398,10 @@ class _BoardestMealViewState extends State<BoardestMealView> {
             backgroundColor: _kAccentAmber,
             content: Text(
               'NEIS 급식 새로고침 실패: $e',
-              style: const TextStyle(color: _kBgDark, fontWeight: FontWeight.w700),
+              style: const TextStyle(
+                color: _kBgDark,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
         );
@@ -383,9 +421,8 @@ class _BoardestMealViewState extends State<BoardestMealView> {
       _isLoadingCall = true;
     });
 
-    final schoolKey = widget.manager.schoolId.isNotEmpty
-        ? widget.manager.schoolId
-        : 'demo';
+    final schoolKey =
+        widget.manager.schoolId.isNotEmpty ? widget.manager.schoolId : 'demo';
 
     try {
       final raw = await widget.manager.syscalls.ipcCall(
@@ -395,12 +432,10 @@ class _BoardestMealViewState extends State<BoardestMealView> {
       );
       if (mounted) {
         setState(() {
-          _latestMealCall =
-              raw is Map ? Map<String, dynamic>.from(raw) : null;
+          _latestMealCall = raw is Map ? Map<String, dynamic>.from(raw) : null;
         });
       }
     } catch (_) {
-      // Keep previous or null state gracefully when offline
     } finally {
       if (mounted) {
         setState(() {
@@ -421,10 +456,13 @@ class _BoardestMealViewState extends State<BoardestMealView> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            backgroundColor: _kElevatedDark,
+            backgroundColor: _kActiveEmerald,
             content: Text(
               'RTDB 급식 호출 전송 완료 ($targetClass반)',
-              style: const TextStyle(color: _kAccentGreen, fontWeight: FontWeight.w700),
+              style: const TextStyle(
+                color: _kAccentCyan,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
         );
@@ -436,13 +474,13 @@ class _BoardestMealViewState extends State<BoardestMealView> {
     final isPinned = _pinnedDishes.contains(dish.name);
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: _kSurfaceDark,
+      backgroundColor: const Color(0xFF162032),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) {
         return Padding(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 22),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -469,11 +507,11 @@ class _BoardestMealViewState extends State<BoardestMealView> {
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: _kElevatedDark,
+                  color: Colors.white.withValues(alpha: 0.04),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
                     color: dish.allergyCodes.isNotEmpty
-                        ? _kAccentAmber.withValues(alpha: 0.45)
+                        ? _kAccentOrange.withValues(alpha: 0.45)
                         : Colors.white.withValues(alpha: 0.08),
                   ),
                 ),
@@ -488,8 +526,8 @@ class _BoardestMealViewState extends State<BoardestMealView> {
                               : Icons.verified_rounded,
                           size: 16,
                           color: dish.allergyCodes.isNotEmpty
-                              ? _kAccentAmber
-                              : _kAccentGreen,
+                              ? _kAccentOrange
+                              : _kAccentCyan,
                         ),
                         const SizedBox(width: 6),
                         Text(
@@ -498,8 +536,8 @@ class _BoardestMealViewState extends State<BoardestMealView> {
                             fontSize: 13,
                             fontWeight: FontWeight.w800,
                             color: dish.allergyCodes.isNotEmpty
-                                ? _kAccentAmber
-                                : _kAccentGreen,
+                                ? _kAccentOrange
+                                : _kAccentCyan,
                           ),
                         ),
                       ],
@@ -509,7 +547,7 @@ class _BoardestMealViewState extends State<BoardestMealView> {
                       dish.allergySummary,
                       style: const TextStyle(
                         fontSize: 13.5,
-                        color: Colors.white,
+                        color: Color(0xFFE2E8F0),
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -529,11 +567,13 @@ class _BoardestMealViewState extends State<BoardestMealView> {
                   Navigator.pop(ctx);
                 },
                 icon: Icon(
-                  isPinned ? Icons.highlight_off_rounded : Icons.border_color_rounded,
+                  isPinned
+                      ? Icons.highlight_off_rounded
+                      : Icons.border_color_rounded,
                   color: _kAccentCyan,
                 ),
                 label: Text(
-                  isPinned ? '형광펜 표시 해제' : '형광펜으로 강조하기',
+                  isPinned ? '형광펜 해제' : '형광펜 표시',
                   style: const TextStyle(
                     color: Colors.white,
                     fontWeight: FontWeight.w800,
@@ -558,7 +598,7 @@ class _BoardestMealViewState extends State<BoardestMealView> {
     if (widget.manager.schoolName.isNotEmpty) return widget.manager.schoolName;
     if (widget.manager.schoolId.isNotEmpty) return widget.manager.schoolId;
     if (_resolvedSchoolName.isNotEmpty) return _resolvedSchoolName;
-    return 'Bo-dock 스마트 스쿨';
+    return 'Boardest 스마트 스쿨';
   }
 
   @override
@@ -568,13 +608,21 @@ class _BoardestMealViewState extends State<BoardestMealView> {
     return Scaffold(
       backgroundColor: _kBgDark,
       appBar: AppBar(
-        backgroundColor: _kSurfaceDark,
+        backgroundColor: _kPanelEmerald,
         foregroundColor: Colors.white,
         elevation: 0,
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(
+            height: 1,
+            color: _kAccentCyan.withValues(alpha: 0.14),
+          ),
+        ),
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.restaurant_menu_rounded, color: _kAccentCyan, size: 21),
+            const Icon(Icons.restaurant_menu_rounded,
+                color: _kAccentCyan, size: 21),
             const SizedBox(width: 8),
             const Text(
               '급식 식단표',
@@ -582,21 +630,24 @@ class _BoardestMealViewState extends State<BoardestMealView> {
                 fontSize: 17.5,
                 fontWeight: FontWeight.w800,
                 color: Colors.white,
+                letterSpacing: -0.3,
               ),
             ),
             const SizedBox(width: 10),
             Flexible(
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
-                  color: _kAccentPurple.withValues(alpha: 0.18),
+                  color: _kActiveEmerald.withValues(alpha: 0.65),
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: _kAccentPurple.withValues(alpha: 0.45)),
+                  border: Border.all(color: _kAccentCyan.withValues(alpha: 0.4)),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.school_rounded, size: 14, color: _kAccentPurple),
+                    const Icon(Icons.school_rounded,
+                        size: 14, color: _kAccentCyan),
                     const SizedBox(width: 5),
                     Flexible(
                       child: Text(
@@ -617,7 +668,7 @@ class _BoardestMealViewState extends State<BoardestMealView> {
         ),
         actions: [
           Padding(
-            padding: const EdgeInsets.only(right: 10),
+            padding: const EdgeInsets.only(right: 12),
             child: TextButton.icon(
               onPressed: _isRefreshing
                   ? null
@@ -634,9 +685,10 @@ class _BoardestMealViewState extends State<BoardestMealView> {
                         color: _kAccentCyan,
                       ),
                     )
-                  : const Icon(Icons.refresh_rounded, size: 18, color: _kAccentCyan),
+                  : const Icon(Icons.refresh_rounded,
+                      size: 18, color: _kAccentCyan),
               label: const Text(
-                'NEIS 급식 새로고침',
+                'NEIS 새로고침',
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w800,
@@ -644,75 +696,140 @@ class _BoardestMealViewState extends State<BoardestMealView> {
                 ),
               ),
               style: TextButton.styleFrom(
-                backgroundColor: _kAccentCyan.withValues(alpha: 0.12),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                backgroundColor: _kActiveEmerald.withValues(alpha: 0.65),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),
-                  side: BorderSide(color: _kAccentCyan.withValues(alpha: 0.35)),
+                  side: BorderSide(color: _kAccentCyan.withValues(alpha: 0.45)),
                 ),
               ),
             ),
           ),
         ],
       ),
-      body: SafeArea(
-        child: _isLoading
-            ? const Center(
-                child: CircularProgressIndicator(color: _kAccentCyan),
-              )
-            : SingleChildScrollView(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _buildSchoolHeaderStrip(schoolTitle),
-                    const SizedBox(height: 12),
-                    _buildRtdbMealCallBanner(),
-                    const SizedBox(height: 14),
-                    _buildAllergyFilterBar(),
-                    const SizedBox(height: 16),
-                    LayoutBuilder(
-                      builder: (context, constraints) {
-                        final isWide = constraints.maxWidth >= 720;
-                        if (isWide) {
-                          return Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(
-                                child: _buildMealDayCard(
-                                  data: _todayMeal,
-                                  accent: _kAccentCyan,
-                                ),
-                              ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: _buildMealDayCard(
-                                  data: _tomorrowMeal,
-                                  accent: _kAccentPurple,
-                                ),
-                              ),
-                            ],
-                          );
-                        }
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            _buildMealDayCard(
-                              data: _todayMeal,
-                              accent: _kAccentCyan,
-                            ),
-                            const SizedBox(height: 14),
-                            _buildMealDayCard(
-                              data: _tomorrowMeal,
-                              accent: _kAccentPurple,
-                            ),
-                          ],
-                        );
-                      },
-                    ),
-                  ],
+      body: Stack(
+        children: [
+          Positioned(
+            top: -120,
+            right: -100,
+            child: IgnorePointer(
+              child: Container(
+                width: 320,
+                height: 320,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      _kAccentCyan.withValues(alpha: 0.09),
+                      Colors.transparent,
+                    ],
+                  ),
                 ),
               ),
+            ),
+          ),
+          SafeArea(
+            child: _isLoading
+                ? const Center(
+                    child: CircularProgressIndicator(color: _kAccentCyan),
+                  )
+                : SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _buildSchoolHeaderStrip(schoolTitle),
+                        const SizedBox(height: 12),
+                        _buildRtdbMealCallBanner(),
+                        const SizedBox(height: 14),
+                        _buildAllergyFilterBar(),
+                        const SizedBox(height: 16),
+                        // Verbatim Boardest `BstDualMealCard` dark slate/emerald container
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [_kMealCardBg, _kPanelEmerald],
+                            ),
+                            borderRadius: BorderRadius.circular(24),
+                            border: Border.all(
+                              color: _kAccentCyan.withValues(alpha: 0.16),
+                              width: 1.2,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.4),
+                                blurRadius: 18,
+                                offset: const Offset(0, 6),
+                              ),
+                            ],
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              const Padding(
+                                padding: EdgeInsets.only(bottom: 12),
+                                child: Text(
+                                  '🍱 급식 식단표 (메뉴 탭 시 알레르기 정보 & 형광펜)',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xFF94A3B8),
+                                  ),
+                                ),
+                              ),
+                              LayoutBuilder(
+                                builder: (context, constraints) {
+                                  final isWide = constraints.maxWidth >= 700;
+                                  if (isWide) {
+                                    return Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Expanded(
+                                          child: _buildMealDayCard(
+                                            data: _todayMeal,
+                                            accent: _kAccentCyan,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 14),
+                                        Expanded(
+                                          child: _buildMealDayCard(
+                                            data: _tomorrowMeal,
+                                            accent: _kAccentTeal,
+                                          ),
+                                        ),
+                                      ],
+                                    );
+                                  }
+                                  return Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      _buildMealDayCard(
+                                        data: _todayMeal,
+                                        accent: _kAccentCyan,
+                                      ),
+                                      const SizedBox(height: 14),
+                                      _buildMealDayCard(
+                                        data: _tomorrowMeal,
+                                        accent: _kAccentTeal,
+                                      ),
+                                    ],
+                                  );
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+          ),
+        ],
       ),
     );
   }
@@ -722,11 +839,11 @@ class _BoardestMealViewState extends State<BoardestMealView> {
     final isLive = _todayMeal.origin.contains('NEIS');
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
       decoration: BoxDecoration(
-        color: _kSurfaceDark,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        color: _kPanelEmerald,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: _kAccentCyan.withValues(alpha: 0.16)),
       ),
       child: Wrap(
         spacing: 8,
@@ -742,15 +859,14 @@ class _BoardestMealViewState extends State<BoardestMealView> {
               Text(
                 schoolTitle,
                 style: const TextStyle(
-                  fontSize: 14,
+                  fontSize: 14.5,
                   fontWeight: FontWeight.w800,
                   color: Colors.white,
                 ),
               ),
-              if (widget.manager.schoolId.isNotEmpty &&
-                  widget.manager.schoolId != schoolTitle) ...[
+              if (widget.manager.schoolKind.isNotEmpty) ...[
                 const SizedBox(width: 8),
-                _buildBadgePill(widget.manager.schoolId, _kAccentPurple),
+                _buildBadgePill(widget.manager.schoolKind, _kAccentTeal),
               ],
             ],
           ),
@@ -761,7 +877,7 @@ class _BoardestMealViewState extends State<BoardestMealView> {
               _buildBadgePill(gradeClass, _kAccentCyan),
               _buildBadgePill(
                 _todayMeal.origin,
-                isLive ? _kAccentGreen : _kAccentAmber,
+                isLive ? _kAccentCyan : _kAccentAmber,
               ),
             ],
           ),
@@ -776,7 +892,7 @@ class _BoardestMealViewState extends State<BoardestMealView> {
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.15),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withValues(alpha: 0.4)),
+        border: Border.all(color: color.withValues(alpha: 0.45)),
       ),
       child: Text(
         label,
@@ -796,18 +912,18 @@ class _BoardestMealViewState extends State<BoardestMealView> {
     final message = hasCall
         ? _latestMealCall!['message'].toString()
         : '실시간 RTDB 급식 호출 대기 중입니다. 호출이 도착하면 여기에 표시됩니다.';
-    final accent = hasCall ? _kAccentAmber : _kAccentGreen;
+    final accent = hasCall ? _kAccentAmber : _kAccentTeal;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
       decoration: BoxDecoration(
         color: hasCall
             ? _kAccentAmber.withValues(alpha: 0.14)
-            : _kSurfaceDark,
-        borderRadius: BorderRadius.circular(16),
+            : _kPanelEmerald,
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: accent.withValues(alpha: hasCall ? 0.65 : 0.35),
-          width: 1.3,
+          color: accent.withValues(alpha: hasCall ? 0.65 : 0.3),
+          width: 1.2,
         ),
       ),
       child: Row(
@@ -832,24 +948,21 @@ class _BoardestMealViewState extends State<BoardestMealView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: accent.withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        hasCall ? 'LIVE 급식 호출 · $targetClass' : 'RTDB 급식 호출 배너',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          color: accent,
-                        ),
-                      ),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    hasCall ? 'LIVE 급식 호출 · $targetClass' : 'RTDB 급식 호출 배너',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: accent,
                     ),
-                  ],
+                  ),
                 ),
                 const SizedBox(height: 4),
                 Text(
@@ -879,7 +992,7 @@ class _BoardestMealViewState extends State<BoardestMealView> {
                     height: 16,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      color: _kAccentGreen,
+                      color: _kAccentCyan,
                     ),
                   )
                 : Icon(Icons.sync_rounded, color: accent),
@@ -893,20 +1006,21 @@ class _BoardestMealViewState extends State<BoardestMealView> {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: _kSurfaceDark,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        color: _kPanelEmerald,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: _kAccentCyan.withValues(alpha: 0.14)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(Icons.warning_amber_rounded, size: 16, color: _kAccentAmber),
+              const Icon(Icons.warning_amber_rounded,
+                  size: 16, color: _kAccentAmber),
               const SizedBox(width: 6),
               const Expanded(
                 child: Text(
-                  '알레르기 필터 (선택 시 해당 메뉴 주황색 강조)',
+                  '알레르기 필터 (선택 시 해당 메뉴 강조)',
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w800,
@@ -922,7 +1036,8 @@ class _BoardestMealViewState extends State<BoardestMealView> {
                     });
                   },
                   style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                     minimumSize: Size.zero,
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
@@ -947,19 +1062,19 @@ class _BoardestMealViewState extends State<BoardestMealView> {
                 label: Text(
                   entry.value,
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: 12,
                     fontWeight: FontWeight.w800,
                     color: selected ? _kBgDark : Colors.white,
                   ),
                 ),
                 selected: selected,
-                selectedColor: _kAccentAmber,
+                selectedColor: _kAccentCyan,
                 checkmarkColor: _kBgDark,
-                backgroundColor: _kElevatedDark,
+                backgroundColor: _kTileEmerald,
                 side: BorderSide(
                   color: selected
-                      ? _kAccentAmber
-                      : Colors.white.withValues(alpha: 0.12),
+                      ? _kAccentCyan
+                      : _kAccentTeal.withValues(alpha: 0.3),
                 ),
                 onSelected: (isSelected) {
                   setState(() {
@@ -988,79 +1103,55 @@ class _BoardestMealViewState extends State<BoardestMealView> {
     final isLive = data.origin.contains('NEIS');
 
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: _kSurfaceDark,
+        color: Colors.white.withValues(alpha: 0.03),
         borderRadius: BorderRadius.circular(18),
         border: Border.all(
           color: matchingCount > 0
               ? _kAccentAmber.withValues(alpha: 0.55)
-              : Colors.white.withValues(alpha: 0.08),
+              : _kAccentTeal.withValues(alpha: 0.22),
           width: 1.2,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.35),
-            blurRadius: 16,
-            offset: const Offset(0, 5),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Card header: Date + Origin pill + Kcal pill
           Row(
             children: [
-              Container(
-                width: 4,
-                height: 22,
-                decoration: BoxDecoration(
-                  color: accent,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ),
-              const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   data.dateLabel,
                   style: TextStyle(
-                    fontSize: 16,
+                    fontSize: 14.5,
                     fontWeight: FontWeight.w900,
                     color: accent,
                   ),
                 ),
               ),
+              const SizedBox(width: 6),
               _buildBadgePill(
                 data.origin,
-                isLive ? _kAccentGreen : Colors.white60,
+                isLive ? _kAccentCyan : Colors.white60,
               ),
               const SizedBox(width: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: accent.withValues(alpha: 0.4)),
-                ),
-                child: Text(
-                  data.calories,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    color: accent,
-                  ),
+              Text(
+                data.calories,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF94A3B8),
+                  fontFeatures: [FontFeature.tabularFigures()],
                 ),
               ),
             ],
           ),
-
           if (matchingCount > 0) ...[
             const SizedBox(height: 10),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
-                color: _kAccentAmber.withValues(alpha: 0.15),
+                color: _kAccentAmber.withValues(alpha: 0.16),
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: _kAccentAmber.withValues(alpha: 0.5)),
               ),
@@ -1074,16 +1165,12 @@ class _BoardestMealViewState extends State<BoardestMealView> {
               ),
             ),
           ],
-
-          const SizedBox(height: 12),
-          Divider(height: 1, color: Colors.white.withValues(alpha: 0.08)),
-          const SizedBox(height: 10),
-
+          const Divider(height: 18, color: Colors.white12),
           if (data.dishes.isEmpty)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 26),
               decoration: BoxDecoration(
-                color: _kElevatedDark.withValues(alpha: 0.5),
+                color: _kTileEmerald.withValues(alpha: 0.4),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Column(
@@ -1107,7 +1194,6 @@ class _BoardestMealViewState extends State<BoardestMealView> {
               ),
             )
           else
-            // Dish list
             ...data.dishes.map((dish) {
               final matchedCodes = dish.allergyCodes
                   .where(_selectedAllergies.contains)
@@ -1116,52 +1202,56 @@ class _BoardestMealViewState extends State<BoardestMealView> {
               final isPinned = _pinnedDishes.contains(dish.name);
 
               return Padding(
-                padding: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.only(bottom: 6),
                 child: Material(
                   color: isAllergyMatch
                       ? _kAccentAmber.withValues(alpha: 0.18)
                       : (isPinned
-                          ? _kAccentCyan.withValues(alpha: 0.14)
-                          : _kElevatedDark.withValues(alpha: 0.7)),
-                  borderRadius: BorderRadius.circular(12),
+                          ? _kAccentHighlight.withValues(alpha: 0.22)
+                          : Colors.transparent),
+                  borderRadius: BorderRadius.circular(10),
                   child: InkWell(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(10),
                     onTap: () => _showDishDetailSheet(dish),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 11,
+                        horizontal: 10,
+                        vertical: 8,
                       ),
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: isAllergyMatch
-                              ? _kAccentAmber
-                              : (isPinned
-                                  ? _kAccentCyan.withValues(alpha: 0.6)
-                                  : Colors.white.withValues(alpha: 0.05)),
-                          width: isAllergyMatch ? 1.5 : 1,
-                        ),
+                        borderRadius: BorderRadius.circular(10),
+                        border: isAllergyMatch
+                            ? Border.all(color: _kAccentAmber, width: 1.4)
+                            : (isPinned
+                                ? Border.all(
+                                    color: _kAccentHighlight,
+                                    width: 1.2,
+                                  )
+                                : Border.all(
+                                    color: Colors.white.withValues(alpha: 0.04),
+                                  )),
                       ),
                       child: Row(
                         children: [
                           if (isAllergyMatch) ...[
                             const Icon(
                               Icons.warning_amber_rounded,
-                              size: 17,
+                              size: 16,
                               color: _kAccentAmber,
                             ),
-                            const SizedBox(width: 8),
+                            const SizedBox(width: 6),
                           ],
                           Expanded(
                             child: Text(
                               dish.name,
                               style: TextStyle(
-                                fontSize: 15.5,
+                                fontSize: 16.5,
                                 fontWeight: FontWeight.w800,
                                 color: isAllergyMatch
                                     ? _kAccentAmber
-                                    : (isPinned ? _kAccentCyan : Colors.white),
+                                    : (isPinned
+                                        ? _kAccentHighlight
+                                        : const Color(0xFFF1F5F9)),
                               ),
                             ),
                           ),
@@ -1177,23 +1267,25 @@ class _BoardestMealViewState extends State<BoardestMealView> {
                                       _selectedAllergies.contains(code);
                                   return Container(
                                     padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 2,
+                                      horizontal: 5,
+                                      vertical: 1.5,
                                     ),
                                     decoration: BoxDecoration(
                                       color: codeMatched
                                           ? _kAccentAmber
-                                          : _kAccentAmber.withValues(alpha: 0.16),
-                                      borderRadius: BorderRadius.circular(6),
+                                          : Colors.amber
+                                              .withValues(alpha: 0.18),
+                                      borderRadius: BorderRadius.circular(5),
                                       border: Border.all(
-                                        color: _kAccentAmber.withValues(alpha: 0.5),
+                                        color: Colors.amber
+                                            .withValues(alpha: 0.45),
                                         width: 0.8,
                                       ),
                                     ),
                                     child: Text(
                                       '$code',
                                       style: TextStyle(
-                                        fontSize: 10.5,
+                                        fontSize: 10,
                                         fontWeight: FontWeight.w800,
                                         color: codeMatched
                                             ? _kBgDark
