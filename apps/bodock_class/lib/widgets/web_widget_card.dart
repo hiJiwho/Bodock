@@ -97,7 +97,8 @@ class WebWidgetCard extends StatelessWidget {
     final kind = _resolveKind();
     final time = now ?? DateTime.now();
 
-    return Stack(
+    return RepaintBoundary(
+      child: Stack(
       clipBehavior: Clip.none,
       children: [
         Positioned.fill(
@@ -119,7 +120,8 @@ class WebWidgetCard extends StatelessWidget {
             cellHeight: cellHeight,
             onResizeDelta: onResizeDelta,
           ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -348,12 +350,22 @@ class WebWidgetCard extends StatelessWidget {
               ),
             ),
           ),
-          Padding(
-            padding: EdgeInsets.all(pad),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
+          Builder(
+            builder: (ctx) {
+              final largeScale = (maxH > 190 && maxW > 240 && kind != 'bodock_big_clock' && kind != 'bodock_remaining_time')
+                  ? math.min(maxW / 260.0, maxH / 200.0).clamp(1.0, 1.85)
+                  : 1.0;
+              final scaledPad = (pad * (maxH > 220 ? 1.35 : 1.0)).clamp(7.0, 24.0);
+              return MediaQuery(
+                data: MediaQuery.of(ctx).copyWith(
+                  textScaler: TextScaler.linear(largeScale),
+                ),
+                child: Padding(
+                  padding: EdgeInsets.all(scaledPad),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
                 _buildBodockCategoryPill(
                   icon: badgeIcon,
                   label: title,
@@ -362,9 +374,12 @@ class WebWidgetCard extends StatelessWidget {
                   compact: compact,
                 ),
                 SizedBox(height: veryCompact ? 3 : (compact ? 5 : 8)),
-                Expanded(child: body),
-              ],
-            ),
+                      Expanded(child: body),
+                    ],
+                  ),
+                ),
+              );
+            },
           ),
         ],
       ),
@@ -442,7 +457,7 @@ class WebWidgetCard extends StatelessWidget {
               maxLines: 1,
               style: TextStyle(
                 color: Colors.white,
-                fontSize: veryCompact ? 20 : (compact ? 26 : 38),
+                fontSize: veryCompact ? 20 : (compact ? 28 : (maxH * 0.34).clamp(38.0, 96.0)),
                 fontWeight: FontWeight.w800,
                 letterSpacing: -0.8,
                 height: 1.05,
@@ -461,7 +476,7 @@ class WebWidgetCard extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: Colors.white.withValues(alpha: 0.68),
-                fontSize: compact ? 10.5 : 12.0,
+                fontSize: compact ? 10.5 : (maxH * 0.085).clamp(12.0, 22.0),
                 fontWeight: FontWeight.w500,
                 height: 1.15,
               ),
@@ -497,7 +512,7 @@ class WebWidgetCard extends StatelessWidget {
               maxLines: 1,
               style: TextStyle(
                 color: Colors.white,
-                fontSize: veryCompact ? 15 : (compact ? 17 : 22),
+                fontSize: veryCompact ? 15 : (compact ? 18 : (maxH * 0.20).clamp(22.0, 48.0)),
                 fontWeight: FontWeight.w800,
                 height: 1.1,
                 fontFeatures: const [FontFeature.tabularFigures()],

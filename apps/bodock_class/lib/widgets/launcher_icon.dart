@@ -41,7 +41,8 @@ class LauncherIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
+    return RepaintBoundary(
+      child: LayoutBuilder(
       builder: (context, constraints) {
         final labelReserve = showLabel
             ? (drawablePadding + (labelFontSize * 1.25).ceilToDouble() + 8.0)
@@ -149,6 +150,7 @@ class LauncherIcon extends StatelessWidget {
           ),
         );
       },
+      ),
     );
   }
 
@@ -171,6 +173,8 @@ class LauncherIcon extends StatelessWidget {
             width: size,
             height: size,
             fit: BoxFit.cover,
+            gaplessPlayback: true,
+            filterQuality: FilterQuality.medium,
           ),
         ),
       );
@@ -290,12 +294,19 @@ class LauncherIcon extends StatelessWidget {
     );
   }
 
-  Uint8List? _decodeBase64(String? raw) {
+  static final Map<String, Uint8List> _decodedCache = <String, Uint8List>{};
+
+  static Uint8List? _decodeBase64(String? raw) {
     if (raw == null || raw.isEmpty) {
       return null;
     }
+    final cached = _decodedCache[raw];
+    if (cached != null) return cached;
     try {
-      return base64Decode(raw);
+      final bytes = base64Decode(raw);
+      if (_decodedCache.length > 256) _decodedCache.clear();
+      _decodedCache[raw] = bytes;
+      return bytes;
     } catch (_) {
       return null;
     }

@@ -98,7 +98,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   final GlobalKey _removeTargetKey = GlobalKey();
   final GlobalKey _appInfoTargetKey = GlobalKey();
 
-  late DateTime _now;
+  late final ValueNotifier<DateTime> _clockNotifier;
+  DateTime get _now => _clockNotifier.value;
   Timer? _clockTimer;
 
   static bool _shouldUseVerticalBar(Size size) {
@@ -128,11 +129,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     } else {
       _landscapeGridOption = _preferences.gridOption;
     }
-    _now = widget.fixedClock ?? DateTime.now();
+    _clockNotifier = ValueNotifier<DateTime>(widget.fixedClock ?? DateTime.now());
     if (widget.fixedClock == null) {
       _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
         if (mounted) {
-          setState(() => _now = DateTime.now());
+          _clockNotifier.value = DateTime.now();
         }
       });
     }
@@ -142,6 +143,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   @override
   void dispose() {
     _clockTimer?.cancel();
+    _clockNotifier.dispose();
     _pageController.dispose();
     _allAppsController.dispose();
     _widgetsSheetController.dispose();
@@ -1001,7 +1003,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           fit: StackFit.expand,
           children: [
             // 1. Full-bleed AOSP Material You Wallpaper
-            AospWallpaper(preset: effectiveSettings.wallpaper),
+            RepaintBoundary(child: AospWallpaper(preset: effectiveSettings.wallpaper)),
 
             // 2. Home surface (scales subtly to 0.97x behind All Apps / Widgets
             //    sheet per AOSP AllAppsState.workspace_content_scale)
