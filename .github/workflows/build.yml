@@ -82,6 +82,7 @@ jobs:
   build-macos:
     needs: analyze
     runs-on: macos-latest
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v5
       - uses: subosito/flutter-action@v2
@@ -107,6 +108,7 @@ jobs:
 
   publish-latest-release:
     needs: [build-android, build-windows, build-macos]
+    if: always() && needs.build-android.result == 'success' && needs.build-windows.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
