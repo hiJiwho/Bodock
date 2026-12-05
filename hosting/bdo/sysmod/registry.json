@@ -1,0 +1,152 @@
+{
+  "schemaVersion": 2,
+  "layer": "sysmod",
+  "autoInstall": true,
+  "modules": [
+    {
+      "id": "second-layer",
+      "name": "Second-Layer 웹 호스트",
+      "version": "1.0.0",
+      "layer": "sysmod",
+      "category": "system",
+      "description": "2nd/3rd-party 웹 모듈용 격리 WebView 호스트 및 시스템 API 권한 게이트웨이 (시스템 기본 탑재)",
+      "entry": "logic.js",
+      "ui": {
+        "widget": "widget.rfwtxt",
+        "app": "app.rfwtxt",
+        "defaultSpanX": 2,
+        "defaultSpanY": 2
+      },
+      "icon": "layers",
+      "accentColor": "#0EA5E9",
+      "permissions": [
+        "sys.net",
+        "sys.fs",
+        "sys.ipc",
+        "sys.os"
+      ],
+      "autoStart": true,
+      "required": true,
+      "provides": [
+        "second-layer"
+      ],
+      "bundle": "second-layer-1.0.0.bodock",
+      "sha256": "cf4ed10fbc2f94abc0e765166041ff7d428f22e07b4176f329a7cbd18036ebb2",
+      "size": 1684,
+      "updatedAt": "2026-12-05T06:05:14.555Z",
+      "downloadUrl": "https://bdo.web.app/sysmod/second-layer-1.0.0.bodock"
+    },
+    {
+      "id": "sys-auth",
+      "name": "Bo-dock 3원화 인증 서비스",
+      "version": "1.0.0",
+      "layer": "sysmod",
+      "description": "Web QR 1초 승인, Boardest 6자리 Steganography OTP, Google OAuth 2.0 PKCE & Passkey 세션 관리",
+      "entry": "service.js",
+      "permissions": [
+        "sys.net",
+        "sys.fs",
+        "sys.ipc"
+      ],
+      "provides": [
+        "sys-auth"
+      ],
+      "autoStart": true,
+      "bundle": "sys-auth-1.0.0.bodock",
+      "sha256": "f25eee302f3fab9a3880aa13879a114c8d0d1cf133cbaee29ead15a98eb4f8bd",
+      "size": 2086,
+      "updatedAt": "2026-12-05T06:05:14.585Z",
+      "downloadUrl": "https://bdo.web.app/sysmod/sys-auth-1.0.0.bodock"
+    },
+    {
+      "id": "sys-drive",
+      "name": "Bo-dock Google Drive 교안 서비스",
+      "version": "1.0.0",
+      "layer": "sysmod",
+      "description": "Google Drive bst-save(수업 교안), bst-pen(학급별 판서), bst-textbookpro(TBP 교과서) 통합 동기화 서비스",
+      "entry": "service.js",
+      "permissions": [
+        "sys.net",
+        "sys.fs",
+        "sys.ipc"
+      ],
+      "provides": [
+        "sys-drive"
+      ],
+      "autoStart": true,
+      "bundle": "sys-drive-1.0.0.bodock",
+      "sha256": "09da350397e9795f949ddd7c461d941a8856bfb54504f4d5ab21378e49dddc99",
+      "size": 1917,
+      "updatedAt": "2026-12-05T06:05:14.618Z",
+      "downloadUrl": "https://bdo.web.app/sysmod/sys-drive-1.0.0.bodock"
+    },
+    {
+      "id": "sys-neis",
+      "name": "Bo-dock 학교 정보(NEIS·컴시간) 서비스",
+      "version": "1.0.0",
+      "layer": "sysmod",
+      "description": "나이스 급식·학사일정 API 및 컴시간 시간표 조회 + 로컬 캐시 우선 서비스",
+      "entry": "service.js",
+      "permissions": [
+        "sys.net",
+        "sys.fs",
+        "sys.ipc"
+      ],
+      "provides": [
+        "sys-neis"
+      ],
+      "autoStart": true,
+      "bundle": "sys-neis-1.0.0.bodock",
+      "sha256": "243768f83a359e935df2f312281a9bea651750b100df83e60a7f1b8dbf1595c1",
+      "size": 1809,
+      "updatedAt": "2026-12-05T06:05:14.649Z",
+      "downloadUrl": "https://bdo.web.app/sysmod/sys-neis-1.0.0.bodock"
+    },
+    {
+      "id": "sys-rtdb",
+      "name": "Bo-dock Firebase RTDB 서비스",
+      "version": "1.0.0",
+      "layer": "sysmod",
+      "description": "Firebase Zero-Waste 원칙 기반 실시간 통신(1회 출석 신고, 24시간 온라인 판별, 급식 호출, 쪽지, 수행평가)",
+      "entry": "service.js",
+      "permissions": [
+        "sys.net",
+        "sys.fs",
+        "sys.ipc"
+      ],
+      "provides": [
+        "sys-rtdb"
+      ],
+      "autoStart": true,
+      "bundle": "sys-rtdb-1.0.0.bodock",
+      "sha256": "6c32828e2822407605b2e555c65af9ffe974d168d9f068d4f3826b34da171e64",
+      "size": 2006,
+      "updatedAt": "2026-12-05T06:05:14.679Z",
+      "downloadUrl": "https://bdo.web.app/sysmod/sys-rtdb-1.0.0.bodock"
+    },
+    {
+      "id": "sys-store",
+      "name": "Bo-dock 스토어 서비스",
+      "version": "1.0.0",
+      "layer": "sysmod",
+      "description": "모듈 레지스트리 조회, 버전 비교, 무음 핫스왑 다운로드 및 설치 관리 서비스",
+      "entry": "service.js",
+      "permissions": [
+        "sys.net",
+        "sys.fs",
+        "sys.ipc"
+      ],
+      "provides": [
+        "sys-store"
+      ],
+      "autoStart": true,
+      "registryUrl": "https://bodock.web.app/registry.json",
+      "cdnBaseUrl": "https://bdo.web.app/modules",
+      "bundle": "sys-store-1.0.0.bodock",
+      "sha256": "99e2e3605bea3262fc196b39d19ebffb8c5df689fd4e92123331a67651f80d11",
+      "size": 1894,
+      "updatedAt": "2026-12-05T06:05:14.713Z",
+      "downloadUrl": "https://bdo.web.app/sysmod/sys-store-1.0.0.bodock"
+    }
+  ]
+}
