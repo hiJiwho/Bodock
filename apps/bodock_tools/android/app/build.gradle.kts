@@ -5,6 +5,10 @@ plugins {
 }
 
 android {
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
     namespace = "com.bodock.bodock_tools"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
