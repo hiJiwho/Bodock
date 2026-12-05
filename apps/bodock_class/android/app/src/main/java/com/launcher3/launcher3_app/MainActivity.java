@@ -38,6 +38,15 @@ public class MainActivity extends FlutterActivity {
                         result.success(bridge.openAppInfo(packageName));
                         break;
                     }
+                    case "uninstallApp": {
+                        String packageName = call.argument("packageName");
+                        result.success(bridge.uninstallApp(packageName));
+                        break;
+                    }
+                    case "openHomeSettings": {
+                        result.success(bridge.openHomeSettings());
+                        break;
+                    }
                     case "openUrl": {
                         String url = call.argument("url");
                         result.success(bridge.openUrl(url));

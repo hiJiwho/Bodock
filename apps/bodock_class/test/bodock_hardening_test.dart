@@ -266,7 +266,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Bo-dock 큰 시계'));
+    await tester.tap(find.byType(WebWidgetCard).first);
     await tester.pumpAndSettle();
     expect(openedModule, 'mod-clock');
   });

@@ -28,6 +28,7 @@ class AllAppsDrawer extends StatefulWidget {
     this.onStartDragToHome,
     this.onClose,
     this.onAppInfo,
+    this.onUninstall,
     this.predictedApps,
     this.showSuggestions = true,
     this.showNotificationDots = true,
@@ -42,6 +43,7 @@ class AllAppsDrawer extends StatefulWidget {
   final void Function(LauncherItem app, Offset globalPos)? onStartDragToHome;
   final VoidCallback? onClose;
   final ValueChanged<LauncherItem>? onAppInfo;
+  final ValueChanged<LauncherItem>? onUninstall;
   final List<LauncherItem>? predictedApps;
   final bool showSuggestions;
   final bool showNotificationDots;
@@ -194,8 +196,12 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
   }
 
   Future<void> _showItemMenu(LauncherItem item, Offset globalPos) async {
-    final action =
-        await showAllAppsItemPopup(context, globalPos, widget.settings);
+    final action = await showAllAppsItemPopup(
+      context,
+      globalPos,
+      widget.settings,
+      item: item,
+    );
     if (!mounted || action == null) return;
     switch (action) {
       case AllAppsItemAction.addToHome:
@@ -203,6 +209,8 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
         _dismissDrawer();
       case AllAppsItemAction.appInfo:
         widget.onAppInfo?.call(item);
+      case AllAppsItemAction.uninstall:
+        widget.onUninstall?.call(item);
     }
   }
 

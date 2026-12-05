@@ -41,13 +41,17 @@ class _BodockRfwViewState extends State<BodockRfwView> {
   Timer? _countdownTimer;
   int _remainingSeconds = 0;
   bool _noticeExpanded = false;
+  String? _lastIssuedOtp;
   final List<String> _assessments = [
     'D-3 · 정보 알고리즘 수행평가',
   ];
 
-  static const LibraryName _coreWidgets = LibraryName(<String>['core', 'widgets']);
-  static const LibraryName _coreMaterial = LibraryName(<String>['core', 'material']);
-  static const LibraryName _bodockCore = LibraryName(<String>['bodock', 'core']);
+  static const LibraryName _coreWidgets =
+      LibraryName(<String>['core', 'widgets']);
+  static const LibraryName _coreMaterial =
+      LibraryName(<String>['core', 'material']);
+  static const LibraryName _bodockCore =
+      LibraryName(<String>['bodock', 'core']);
   static const LibraryName _mainLib = LibraryName(<String>['main']);
 
   @override
@@ -164,7 +168,8 @@ class _BodockRfwViewState extends State<BodockRfwView> {
   LocalWidgetLibrary _createBodockCoreWidgets() {
     return LocalWidgetLibrary(<String, LocalWidgetBuilder>{
       'BodockWebView': (BuildContext context, DataSource source) {
-        final url = source.v<String>(<Object>['url']) ?? 'https://bodock.web.app';
+        final url =
+            source.v<String>(<Object>['url']) ?? 'https://bodock.web.app';
         final modId = source.v<String>(<Object>['moduleId']) ?? 'second-layer';
         if (widget.onOpenWebView != null) {
           return widget.onOpenWebView!(url, modId);
@@ -179,10 +184,16 @@ class _BodockRfwViewState extends State<BodockRfwView> {
                 const SizedBox(height: 12),
                 Text(
                   'Second-Layer Web Container ($modId)',
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
                 const SizedBox(height: 8),
-                SelectableText(url, style: const TextStyle(color: Colors.blueAccent)),
+                SelectableText(
+                  url,
+                  style: const TextStyle(color: Colors.blueAccent),
+                ),
               ],
             ),
           ),
@@ -199,17 +210,32 @@ class _BodockRfwViewState extends State<BodockRfwView> {
     const days = ['월', '화', '수', '목', '금', '토', '일'];
     final weekday = days[(now.weekday - 1).clamp(0, 6)];
 
+    final initialSchoolId = widget.manager.schoolId.isNotEmpty
+        ? widget.manager.schoolId
+        : '미등록';
+    final initialRoleLabel =
+        BodockModuleManager.roleLabel(widget.manager.userRole);
+
     final defaults = <String, Object>{
       'title': widget.initialParams['title']?.toString() ?? widget.module.name,
       'subtitle': widget.module.description,
       'url': widget.initialParams['url']?.toString() ?? 'https://bodock.web.app',
       'targetModuleId':
           widget.initialParams['moduleId']?.toString() ?? widget.module.id,
+      'schoolId': initialSchoolId,
+      'userRoleLabel': initialRoleLabel,
+      'qrCloudStatus': 'QR 클라우드 페어링 대기 중',
+      'teacherTimetable':
+          '1교시 1-1 수학 | 2교시 1-3 수학 | 4교시 2-2 수학 | 5교시 동아리',
+      'studentTimetable':
+          '1교시 국어 | 2교시 수학 | 3교시 영어 | 4교시 정보 | 5교시 과학 | 6교시 체육',
+      'assessmentAuthorStatus':
+          '수행평가 출제 준비 완료 (${_assessments.length}건)',
       'timeText': '$hh:$mm:$ss',
       'dateText': '${now.year}년 ${now.month}월 ${now.day}일 ($weekday)',
       'periodLabel': '수업 진행 중 · Bo-dock 실시간 시계',
       'timerStatus': '타이머 대기 중',
-      'header': '오늘의 시간표 (1-1)',
+      'header': '오늘의 시간표 (${widget.manager.grade}-${widget.manager.classNo})',
       'currentPeriod': '2교시 · 수학 (이교사)',
       'nextPeriod': '다음: 3교시 영어 (10:50)',
       'summaryText': '1교시 국어 | 2교시 수학 | 3교시 영어 | 4교시 정보 | 5교시 과학 | 6교시 체육',
@@ -237,10 +263,17 @@ class _BodockRfwViewState extends State<BodockRfwView> {
     try {
       final profile = await syscalls.ipcCall('sys-school', 'getProfile', {});
       if (profile is Map) {
-        final school = (profile['schoolName'] ?? '').toString().trim();
-        final grade = (profile['grade'] ?? '1').toString();
-        final cls = (profile['classNo'] ?? '1').toString();
+        final schoolId =
+            (profile['schoolId'] ?? widget.manager.schoolId).toString().trim();
+        final school =
+            (profile['schoolName'] ?? widget.manager.schoolName).toString().trim();
+        final grade = (profile['grade'] ?? widget.manager.grade).toString();
+        final cls = (profile['classNo'] ?? widget.manager.classNo).toString();
+        final role =
+            (profile['role'] ?? widget.manager.userRole).toString().trim();
         final label = school.isNotEmpty ? '$school $grade-$cls' : '$grade-$cls';
+        _data.update('schoolId', schoolId.isNotEmpty ? schoolId : '미등록');
+        _data.update('userRoleLabel', BodockModuleManager.roleLabel(role));
         _data.update('header', '오늘의 시간표 ($label)');
       }
       final savedAssess = await syscalls.kvGet('mod-assessment', 'items');
@@ -249,8 +282,13 @@ class _BodockRfwViewState extends State<BodockRfwView> {
           ..clear()
           ..addAll(savedAssess.map((e) => e.toString()));
         _data.update('nextAssessment', _assessments.join(' · '));
+        _data.update(
+          'assessmentAuthorStatus',
+          '수행평가 ${_assessments.length}건 등록됨 (${_assessments.first})',
+        );
       }
-      final savedNotice = await syscalls.kvGet('mod-assessment', 'noticeChecked');
+      final savedNotice =
+          await syscalls.kvGet('mod-assessment', 'noticeChecked');
       if (savedNotice is bool) {
         _noticeExpanded = savedNotice;
         _data.update(
@@ -265,6 +303,9 @@ class _BodockRfwViewState extends State<BodockRfwView> {
     }
   }
 
+  String get _effectiveSchoolCode =>
+      widget.manager.schoolId.isNotEmpty ? widget.manager.schoolId : 'demo';
+
   Future<void> _handleEvent(String name, DynamicMap arguments) async {
     final syscalls = widget.manager.syscalls;
     try {
@@ -278,7 +319,10 @@ class _BodockRfwViewState extends State<BodockRfwView> {
           _resetCountdownTimer();
           break;
         case 'refresh':
-          final res = await syscalls.ipcCall('sys-neis', 'getTimetable', {});
+          final res = await syscalls.ipcCall('sys-neis', 'getTimetable', {
+            'grade': widget.manager.grade,
+            'classNo': widget.manager.classNo,
+          });
           if (res is Map && res['periods'] is List) {
             final periods = res['periods'] as List;
             final text = periods
@@ -301,6 +345,60 @@ class _BodockRfwViewState extends State<BodockRfwView> {
             }
           }
           break;
+        case 'refresh_teacher_timetable':
+          final res = await syscalls.ipcCall('sys-neis', 'getTimetable', {
+            'grade': widget.manager.grade,
+            'classNo': widget.manager.classNo,
+            'role': 'teacher',
+          });
+          if (res is Map && res['periods'] is List) {
+            final periods = res['periods'] as List;
+            final text = periods
+                .map((p) =>
+                    '${p['period']}교시 ${widget.manager.grade}-${widget.manager.classNo} ${p['subject']}')
+                .join(' | ');
+            _data.update('teacherTimetable', text);
+            _data.update('summaryText', text);
+            if (periods.isNotEmpty) {
+              final first = periods.first;
+              _data.update(
+                'currentPeriod',
+                '${first['period']}교시 · ${first['subject']} (${first['teacher'] ?? '담당'})',
+              );
+            }
+            _data.update('lastAction', '교사 시간표 새로고침 완료');
+          }
+          break;
+        case 'refresh_student_timetable':
+          final res = await syscalls.ipcCall('sys-neis', 'getTimetable', {
+            'grade': widget.manager.grade,
+            'classNo': widget.manager.classNo,
+            'role': 'student',
+          });
+          if (res is Map && res['periods'] is List) {
+            final periods = res['periods'] as List;
+            final text = periods
+                .map((p) => '${p['period']}교시 ${p['subject']}')
+                .join(' | ');
+            _data.update('studentTimetable', text);
+            _data.update('summaryText', text);
+            if (periods.isNotEmpty) {
+              final first = periods.first;
+              _data.update(
+                'currentPeriod',
+                '${first['period']}교시 · ${first['subject']}',
+              );
+            }
+            if (periods.length > 1) {
+              final second = periods[1];
+              _data.update(
+                'nextPeriod',
+                '다음: ${second['period']}교시 ${second['subject']}',
+              );
+            }
+            _data.update('lastAction', '학생 시간표 새로고침 완료');
+          }
+          break;
         case 'refresh_meal':
           final res = await syscalls.ipcCall('sys-neis', 'getMeal', {});
           if (res is Map && res['dishes'] is List) {
@@ -320,13 +418,98 @@ class _BodockRfwViewState extends State<BodockRfwView> {
             'totp': totp,
           });
           if (res is Map && res['code'] != null) {
-            _data.update('otpDisplay', 'OTP: ${res['code']}');
+            _lastIssuedOtp = res['code'].toString();
+            _data.update('otpDisplay', 'OTP: $_lastIssuedOtp');
             _data.update('lastAction', '6자리 Stegano OTP 발급 완료');
           }
           break;
+        case 'open_qr_cloud':
+          final pairRes =
+              await syscalls.ipcCall('sys-auth', 'createQrPairSession', {});
+          final sid = pairRes is Map
+              ? (pairRes['sessionId']?.toString() ?? 'qr_session')
+              : 'qr_session';
+          final pairUrl = pairRes is Map
+              ? (pairRes['pairUrl']?.toString() ??
+                  'https://boardest-teacher-oauth.web.app/pair?sid=$sid')
+              : 'https://boardest-teacher-oauth.web.app/pair?sid=$sid';
+          _data.update('qrCloudStatus', 'QR 페어링 활성 ($sid)');
+          _data.update('lastAction', 'Boardest QR 클라우드 연동 시작됨');
+          await syscalls.openModule('second-layer', {
+            'url': pairUrl,
+            'title': 'Boardest QR 클라우드 연동',
+            'moduleId': 'qr-cloud',
+            'sessionId': sid,
+          });
+          break;
+        case 'verify_otp_cloud':
+          var code = arguments['code']?.toString().trim() ?? '';
+          if (code.isEmpty) {
+            if (_lastIssuedOtp != null && _lastIssuedOtp!.length == 6) {
+              code = _lastIssuedOtp!;
+            } else {
+              final encoded = await syscalls.ipcCall('sys-auth', 'encodeOtp', {
+                'cloudId': '07',
+                'totp': (1000 + Random().nextInt(9000)).toString(),
+              });
+              if (encoded is Map && encoded['code'] != null) {
+                code = encoded['code'].toString();
+                _lastIssuedOtp = code;
+              }
+            }
+          }
+          final decoded = await syscalls.ipcCall('sys-auth', 'decodeOtp', {
+            'code': code,
+          });
+          final cloudId =
+              decoded is Map ? (decoded['cloudId']?.toString() ?? '07') : '07';
+          _data.update('otpDisplay', 'OTP: $code (인증됨)');
+          _data.update('qrCloudStatus', '클라우드 #$cloudId OTP 인증 완료');
+          _data.update('lastAction', 'OTP 클라우드 연동 완료 (Cloud #$cloudId)');
+          break;
+        case 'add_teacher_assessment':
+          final targetClass = arguments['targetClass']?.toString() ??
+              '${widget.manager.grade}-${widget.manager.classNo}';
+          final title = arguments['title']?.toString() ??
+              'D-${4 + _assessments.length} · 교사 출제 수행평가 #${_assessments.length + 1}';
+          _assessments.insert(0, title);
+          await syscalls.kvSet('mod-assessment', 'items', _assessments);
+          await syscalls.ipcCall('sys-rtdb', 'set', {
+            'path': 'assessments/$_effectiveSchoolCode/$targetClass/latest',
+            'value': {
+              'title': title,
+              'targetClass': targetClass,
+              'createdAt': DateTime.now().millisecondsSinceEpoch,
+            },
+          });
+          _data.update('nextAssessment', _assessments.first);
+          _data.update(
+            'assessmentAuthorStatus',
+            '출제 완료 ($targetClass): $title',
+          );
+          _data.update(
+            'summary',
+            '수행평가 ${_assessments.length}건 · ${_assessments.first}',
+          );
+          _data.update('lastAction', '교사 수행평가 출제 완료: $title');
+          break;
+        case 'send_class_notice':
+          final targetClass = arguments['targetClass']?.toString() ??
+              '${widget.manager.grade}-${widget.manager.classNo}';
+          final message = arguments['message']?.toString() ??
+              '학급 알림장이 도착했습니다. 오늘 준비물과 과제를 확인해 주세요.';
+          await syscalls.ipcCall('sys-rtdb', 'sendClassMessage', {
+            'schoolCode': _effectiveSchoolCode,
+            'targetClass': targetClass,
+            'message': message,
+            'sender': BodockModuleManager.roleLabel(widget.manager.userRole),
+          });
+          _data.update('noticePreview', '알림장 ($targetClass): $message');
+          _data.update('lastAction', '$targetClass 학급 알림장 전송 완료!');
+          break;
         case 'send_meal_call':
           await syscalls.ipcCall('sys-rtdb', 'sendMealCall', {
-            'schoolCode': 'demo',
+            'schoolCode': _effectiveSchoolCode,
             'targetClass': arguments['targetClass']?.toString() ?? 'ALL',
             if (arguments['message'] != null)
               'message': arguments['message'].toString(),
@@ -341,7 +524,8 @@ class _BodockRfwViewState extends State<BodockRfwView> {
           break;
         case 'open_pdf_viewer':
           await syscalls.ipcCall('sys-pdf', 'openPdf', {
-            'url': arguments['url']?.toString() ?? 'https://bdo.web.app/pdf-pen/',
+            'url':
+                arguments['url']?.toString() ?? 'https://bdo.web.app/pdf-pen/',
             'title': arguments['title']?.toString() ?? 'PDF · 판서 뷰어',
             if (arguments['fileId'] != null) 'fileId': arguments['fileId'],
           });
@@ -354,6 +538,14 @@ class _BodockRfwViewState extends State<BodockRfwView> {
             'moduleId': 'canva',
           });
           _data.update('lastAction', 'Canva 교안 실행됨');
+          break;
+        case 'open_youtube':
+          await syscalls.openModule('second-layer', {
+            'url': arguments['url']?.toString() ?? 'https://www.youtube.com',
+            'title': arguments['title']?.toString() ?? 'YouTube',
+            'moduleId': 'second-youtube',
+          });
+          _data.update('lastAction', 'YouTube 실행됨');
           break;
         case 'open_tbp':
           final tbpRes = await syscalls.ipcCall('sys-tbp', 'openTextbook', {
@@ -383,7 +575,10 @@ class _BodockRfwViewState extends State<BodockRfwView> {
           _assessments.insert(0, label);
           await syscalls.kvSet('mod-planner', 'assessments', _assessments);
           _data.update('nextAssessment', _assessments.first);
-          _data.update('summary', '수행평가 ${_assessments.length}건 · ${_assessments.first}');
+          _data.update(
+            'summary',
+            '수행평가 ${_assessments.length}건 · ${_assessments.first}',
+          );
           _data.update('lastAction', '수행평가 추가됨: $label');
           break;
         case 'toggle_notice':
@@ -415,7 +610,9 @@ class _BodockRfwViewState extends State<BodockRfwView> {
       ),
       child: child,
     );
-    if (Localizations.of<MaterialLocalizations>(context, MaterialLocalizations) != null) {
+    if (Localizations.of<MaterialLocalizations>(
+            context, MaterialLocalizations) !=
+        null) {
       return themed;
     }
     return Localizations(

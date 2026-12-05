@@ -49,6 +49,8 @@ class BodockUiSpec {
 }
 
 class BodockModuleManifest {
+  static const List<String> defaultRoles = ['teacher', 'student', 'class'];
+
   const BodockModuleManifest({
     required this.id,
     required this.name,
@@ -61,6 +63,8 @@ class BodockModuleManifest {
     this.icon = 'widgets',
     this.accentColor = '#00F5D4',
     this.permissions = const [],
+    this.roles = defaultRoles,
+    this.url,
     this.downloadUrl,
     this.sha256,
     this.size = 0,
@@ -78,6 +82,8 @@ class BodockModuleManifest {
   final String icon;
   final String accentColor;
   final List<String> permissions;
+  final List<String> roles;
+  final String? url;
   final String? downloadUrl;
   final String? sha256;
   final int size;
@@ -85,8 +91,19 @@ class BodockModuleManifest {
 
   bool get isService => layer == BodockLayer.sysmod;
   bool get hasWidget => ui?.widgetFile != null;
+  bool get isUrlOnly =>
+      (downloadUrl == null || downloadUrl!.isEmpty) &&
+      url != null &&
+      url!.isNotEmpty;
 
-  BodockModuleManifest copyWith({String? localPath, String? version}) {
+  bool supportsRole(String role) => roles.isEmpty || roles.contains(role);
+
+  BodockModuleManifest copyWith({
+    String? localPath,
+    String? version,
+    List<String>? roles,
+    String? url,
+  }) {
     return BodockModuleManifest(
       id: id,
       name: name,
@@ -99,6 +116,8 @@ class BodockModuleManifest {
       icon: icon,
       accentColor: accentColor,
       permissions: permissions,
+      roles: roles ?? this.roles,
+      url: url ?? this.url,
       downloadUrl: downloadUrl,
       sha256: sha256,
       size: size,
@@ -106,7 +125,13 @@ class BodockModuleManifest {
     );
   }
 
-  factory BodockModuleManifest.fromJson(Map<String, dynamic> json, {String? localPath}) {
+  factory BodockModuleManifest.fromJson(
+    Map<String, dynamic> json, {
+    String? localPath,
+  }) {
+    final parsedRoles = json['roles'] is List<dynamic>
+        ? (json['roles'] as List<dynamic>).map((e) => e.toString()).toList()
+        : defaultRoles;
     return BodockModuleManifest(
       id: json['id'] as String? ?? 'unknown',
       name: json['name'] as String? ?? (json['id'] as String? ?? 'Module'),
@@ -124,6 +149,8 @@ class BodockModuleManifest {
               ?.map((e) => e.toString())
               .toList() ??
           const [],
+      roles: parsedRoles,
+      url: json['url'] as String?,
       downloadUrl: json['downloadUrl'] as String?,
       sha256: json['sha256'] as String?,
       size: (json['size'] as num?)?.toInt() ?? 0,
@@ -143,6 +170,8 @@ class BodockModuleManifest {
         'icon': icon,
         'accentColor': accentColor,
         'permissions': permissions,
+        'roles': roles,
+        if (url != null) 'url': url,
         if (downloadUrl != null) 'downloadUrl': downloadUrl,
         if (sha256 != null) 'sha256': sha256,
         'size': size,
@@ -162,7 +191,11 @@ class BodockModuleManifest {
 }
 
 class BodockPreset {
-  const BodockPreset({required this.id, required this.name, required this.modules});
+  const BodockPreset({
+    required this.id,
+    required this.name,
+    required this.modules,
+  });
 
   final String id;
   final String name;

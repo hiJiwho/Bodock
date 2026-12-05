@@ -27,10 +27,14 @@ class BodockModuleManager extends ChangeNotifier {
 
   static const String _installedPrefKey = 'bodock_installed_modules_v1';
   static const String _customIconsPrefKey = 'bodock_custom_icons_v1';
+  static const String _oobeProfilePrefKey = 'bodock_oobe_profile_v1';
+  static const String _sysSchoolProfileKvKey = 'sys_school_profile_v1';
   static const String _rtdbBaseUrl =
       'https://jiwhosboardest-default-rtdb.firebaseio.com';
   static const String _neisBaseUrl = 'https://open.neis.go.kr/hub';
   static const String _driveApiBase = 'https://www.googleapis.com/drive/v3';
+
+  static const List<String> validRoles = ['teacher', 'student', 'class'];
 
   /// Mandatory Layer 1A System Modules downloaded automatically on first boot.
   static const List<String> requiredSystemModuleIds = [
@@ -59,9 +63,48 @@ class BodockModuleManager extends ChangeNotifier {
   bool _pptOverlayActive = false;
   String _pptOverlayTarget = 'ppt';
 
+  // Persisted Boardest-style OOBE / school profile state
+  String _userRole = 'class';
+  String _schoolId = '';
+  String _schoolName = '';
+  int _grade = 1;
+  int _classNo = 1;
+  bool _oobeCompleted = false;
+
   BodockRegistry? get registry => _registry;
   BodockRegistry? get sysmodRegistry => _sysmodRegistry;
   bool get bootstrapped => _bootstrapped;
+
+  String get userRole => _userRole;
+  String get schoolId => _schoolId;
+  String get schoolName => _schoolName;
+  int get grade => _grade;
+  int get classNo => _classNo;
+  bool get oobeCompleted => _oobeCompleted;
+
+  static String roleLabel(String role) {
+    switch (role) {
+      case 'teacher':
+        return '교사';
+      case 'student':
+        return '학생';
+      case 'class':
+      default:
+        return '교실';
+    }
+  }
+
+  static String roleAudienceLabel(String role) {
+    switch (role) {
+      case 'teacher':
+        return '교사용';
+      case 'student':
+        return '학생용';
+      case 'class':
+      default:
+        return '교실용';
+    }
+  }
 
   bool get hasAllRequiredSystemModules =>
       requiredSystemModuleIds.every(_installed.containsKey);
@@ -71,6 +114,12 @@ class BodockModuleManager extends ChangeNotifier {
 
   List<BodockModuleManifest> get installedFirstPartyApps => _installed.values
       .where((m) => m.layer == BodockLayer.firstmod)
+      .toList()
+    ..sort((a, b) => a.name.compareTo(b.name));
+
+  /// Installed non-service modules (First-Party & Second-Party) matching [userRole].
+  List<BodockModuleManifest> get installedAppsForCurrentRole => _installed.values
+      .where((m) => !m.isService && m.supportsRole(_userRole))
       .toList()
     ..sort((a, b) => a.name.compareTo(b.name));
 
@@ -104,6 +153,54 @@ class BodockModuleManager extends ChangeNotifier {
   BodockModuleManifest? getInstalled(String id) => _installed[id];
 
   String? getCustomIconPath(String targetId) => _customIconPaths[targetId];
+
+  Map<String, dynamic> _buildProfilePayload() => {
+        'role': _userRole,
+        'schoolId': _schoolId,
+        'schoolName': _schoolName,
+        'grade': _grade,
+        'classNo': _classNo,
+        'oobeCompleted': _oobeCompleted,
+        'dedicatedRoom': false,
+      };
+
+  /// Saves the Boardest-style OOBE profile to SharedPreferences (`bodock_oobe_profile_v1`)
+  /// and syncs it with the `sys-school` IPC service.
+  Future<void> saveOobeProfile({
+    required String role,
+    required String schoolId,
+    String schoolName = '',
+    int grade = 1,
+    int classNo = 1,
+  }) async {
+    _userRole = validRoles.contains(role) ? role : 'class';
+    _schoolId = schoolId.trim();
+    _schoolName = schoolName.trim();
+    _grade = grade < 1 ? 1 : grade;
+    _classNo = classNo < 1 ? 1 : classNo;
+    _oobeCompleted = true;
+
+    final payload = _buildProfilePayload();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_oobeProfilePrefKey, jsonEncode(payload));
+    await syscalls.kvSet('sys-school', _sysSchoolProfileKvKey, payload);
+    notifyListeners();
+  }
+
+  /// Resets the persisted OOBE profile so the OOBE wizard runs again on next boot.
+  Future<void> resetOobe() async {
+    _userRole = 'class';
+    _schoolId = '';
+    _schoolName = '';
+    _grade = 1;
+    _classNo = 1;
+    _oobeCompleted = false;
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_oobeProfilePrefKey);
+    await syscalls.kvRemove('sys-school', _sysSchoolProfileKvKey);
+    notifyListeners();
+  }
 
   /// Semantic version comparison: returns `true` iff [remote] is strictly newer than [local].
   static bool isNewerVersion(String remote, String local) {
@@ -188,6 +285,24 @@ class BodockModuleManager extends ChangeNotifier {
         decoded.forEach((k, v) {
           if (v is String) _customIconPaths[k] = v;
         });
+      } catch (_) {}
+    }
+    final rawOobe = prefs.getString(_oobeProfilePrefKey);
+    if (rawOobe != null && rawOobe.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawOobe) as Map<String, dynamic>;
+        final role = decoded['role']?.toString() ?? 'class';
+        _userRole = validRoles.contains(role) ? role : 'class';
+        _schoolId = decoded['schoolId']?.toString() ?? '';
+        _schoolName = decoded['schoolName']?.toString() ?? '';
+        _grade = (decoded['grade'] as num?)?.toInt() ?? 1;
+        _classNo = (decoded['classNo'] as num?)?.toInt() ?? 1;
+        _oobeCompleted = decoded['oobeCompleted'] == true;
+        await syscalls.kvSet(
+          'sys-school',
+          _sysSchoolProfileKvKey,
+          _buildProfilePayload(),
+        );
       } catch (_) {}
     }
     _registerBuiltInBridgeServices();
@@ -313,8 +428,8 @@ class BodockModuleManager extends ChangeNotifier {
             'origin': 'fallback',
           };
         case 'getTimetable':
-          final grade = params['grade'] ?? 1;
-          final classNo = params['classNo'] ?? 1;
+          final grade = params['grade'] ?? _grade;
+          final classNo = params['classNo'] ?? _classNo;
           final cacheKey = 'neis_tt_${grade}_$classNo';
           final cached = await syscalls.kvGet('sys-neis', cacheKey);
           if (cached is Map<String, dynamic>) return cached;
@@ -494,8 +609,9 @@ class BodockModuleManager extends ChangeNotifier {
             return {'ok': true, 'offlineCached': true, 'error': e.toString()};
           }
         case 'checkInClassroomOnce':
-          final school = params['schoolCode']?.toString() ?? 'demo';
-          final classId = params['classId']?.toString() ?? '1-1';
+          final school = params['schoolCode']?.toString() ??
+              (_schoolId.isNotEmpty ? _schoolId : 'demo');
+          final classId = params['classId']?.toString() ?? '$_grade-$_classNo';
           final payload = {
             'classId': classId,
             'registeredAt': DateTime.now().millisecondsSinceEpoch,
@@ -506,7 +622,8 @@ class BodockModuleManager extends ChangeNotifier {
             'value': payload,
           });
         case 'listOnlineClassrooms':
-          final school = params['schoolCode']?.toString() ?? 'demo';
+          final school = params['schoolCode']?.toString() ??
+              (_schoolId.isNotEmpty ? _schoolId : 'demo');
           final raw = await syscalls.ipcCall(
             'sys-rtdb',
             'get',
@@ -530,7 +647,8 @@ class BodockModuleManager extends ChangeNotifier {
           }
           return {'schoolCode': school, 'online': online};
         case 'sendMealCall':
-          final school = params['schoolCode']?.toString() ?? 'demo';
+          final school = params['schoolCode']?.toString() ??
+              (_schoolId.isNotEmpty ? _schoolId : 'demo');
           final payload = {
             'targetClass': params['targetClass'] ?? 'ALL',
             'message': params['message'] ?? '급식실로 이동해 주세요!',
@@ -541,7 +659,8 @@ class BodockModuleManager extends ChangeNotifier {
             'value': payload,
           });
         case 'sendClassMessage':
-          final school = params['schoolCode']?.toString() ?? 'demo';
+          final school = params['schoolCode']?.toString() ??
+              (_schoolId.isNotEmpty ? _schoolId : 'demo');
           final targetClass = params['targetClass']?.toString() ?? 'ALL';
           final payload = {
             'targetClass': targetClass,
@@ -665,22 +784,70 @@ class BodockModuleManager extends ChangeNotifier {
       }
     });
 
-    // 6. sys-school
+    // 6. sys-school (synced with persisted OOBE profile)
     syscalls.registerService('sys-school', (method, params) async {
-      const key = 'sys_school_profile_v1';
       switch (method) {
         case 'getProfile':
-          final saved = await syscalls.kvGet('sys-school', key);
-          if (saved is Map<String, dynamic>) return saved;
+          final saved =
+              await syscalls.kvGet('sys-school', _sysSchoolProfileKvKey);
+          if (saved is Map<String, dynamic>) {
+            return {
+              'role': saved['role'] ?? _userRole,
+              'schoolId': saved['schoolId'] ?? _schoolId,
+              'schoolName': (saved['schoolName']?.toString().isNotEmpty ?? false)
+                  ? saved['schoolName']
+                  : (_schoolName.isNotEmpty ? _schoolName : 'Bo-dock 스마트 스쿨'),
+              'grade': saved['grade'] ?? _grade,
+              'classNo': saved['classNo'] ?? _classNo,
+              'oobeCompleted': saved['oobeCompleted'] ?? _oobeCompleted,
+              'dedicatedRoom': saved['dedicatedRoom'] ?? false,
+            };
+          }
           return {
-            'schoolName': 'Bo-dock 스마트 스쿨',
-            'grade': 1,
-            'classNo': 1,
+            'role': _userRole,
+            'schoolId': _schoolId,
+            'schoolName':
+                _schoolName.isNotEmpty ? _schoolName : 'Bo-dock 스마트 스쿨',
+            'grade': _grade,
+            'classNo': _classNo,
+            'oobeCompleted': _oobeCompleted,
             'dedicatedRoom': false,
           };
         case 'setProfile':
-          await syscalls.kvSet('sys-school', key, params);
-          return {'ok': true, 'profile': params};
+          final roleRaw = params['role']?.toString();
+          if (roleRaw != null && validRoles.contains(roleRaw)) {
+            _userRole = roleRaw;
+          }
+          if (params['schoolId'] != null) {
+            _schoolId = params['schoolId'].toString().trim();
+          }
+          if (params['schoolName'] != null) {
+            _schoolName = params['schoolName'].toString().trim();
+          }
+          if (params['grade'] is num) {
+            _grade = (params['grade'] as num).toInt();
+          }
+          if (params['classNo'] is num) {
+            _classNo = (params['classNo'] as num).toInt();
+          }
+          if (params['oobeCompleted'] is bool) {
+            _oobeCompleted = params['oobeCompleted'] as bool;
+          }
+          final merged = {
+            ..._buildProfilePayload(),
+            ...params,
+            'role': _userRole,
+            'schoolId': _schoolId,
+            'schoolName': _schoolName,
+            'grade': _grade,
+            'classNo': _classNo,
+            'oobeCompleted': _oobeCompleted,
+          };
+          await syscalls.kvSet('sys-school', _sysSchoolProfileKvKey, merged);
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString(_oobeProfilePrefKey, jsonEncode(merged));
+          notifyListeners();
+          return {'ok': true, 'profile': merged};
         default:
           return {'ok': true, 'service': 'sys-school', 'method': method};
       }
@@ -961,18 +1128,33 @@ class BodockModuleManager extends ChangeNotifier {
     return dir;
   }
 
-  /// Downloads, verifies SHA-256, and unpacks a `.bodock` zip bundle into local storage.
+  /// Installs a module:
+  /// - For 2nd-party URL-only modules (when `downloadUrl` is empty or `url` is set),
+  ///   registers directly in `_installed` without requiring a `.bodock` zip download.
+  /// - Otherwise downloads, verifies SHA-256, and unpacks the `.bodock` zip bundle.
   Future<BodockModuleManifest> installModule(BodockModuleManifest manifest) async {
-    final url = manifest.downloadUrl;
-    if (url == null || url.isEmpty) {
-      throw StateError('Module ${manifest.id} has no downloadUrl');
+    final downloadUrl = manifest.downloadUrl;
+    final hasDownloadUrl = downloadUrl != null && downloadUrl.isNotEmpty;
+    final hasWebUrl = manifest.url != null && manifest.url!.isNotEmpty;
+
+    if (!hasDownloadUrl || hasWebUrl) {
+      if (!hasWebUrl && !hasDownloadUrl) {
+        throw StateError('Module ${manifest.id} has no downloadUrl or url');
+      }
+      _installed[manifest.id] = manifest;
+      _availableUpdates.remove(manifest.id);
+      await _persistInstalled();
+      notifyListeners();
+      return manifest;
     }
-    final resp =
-        await http.get(Uri.parse(url)).timeout(const Duration(seconds: 20));
+
+    final resp = await http
+        .get(Uri.parse(downloadUrl))
+        .timeout(const Duration(seconds: 20));
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
       throw HttpException(
         'Failed to download ${manifest.id} (${resp.statusCode})',
-        uri: Uri.parse(url),
+        uri: Uri.parse(downloadUrl),
       );
     }
 

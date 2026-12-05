@@ -55,124 +55,16 @@
   },
   "modules": [
     {
-      "id": "sys-auth",
-      "name": "Bo-dock 3원화 인증 서비스",
-      "version": "1.0.0",
-      "layer": "sysmod",
-      "description": "Web QR 1초 승인, Boardest 6자리 Steganography OTP, Google OAuth 2.0 PKCE & Passkey 세션 관리",
-      "entry": "service.js",
-      "permissions": [
-        "sys.net",
-        "sys.fs",
-        "sys.ipc"
-      ],
-      "provides": [
-        "sys-auth"
-      ],
-      "autoStart": true,
-      "bundle": "sys-auth-1.0.0.bodock",
-      "sha256": "f25eee302f3fab9a3880aa13879a114c8d0d1cf133cbaee29ead15a98eb4f8bd",
-      "size": 2086,
-      "updatedAt": "2026-12-05T04:33:04.704Z",
-      "downloadUrl": "https://bdo.web.app/modules/sys-auth-1.0.0.bodock"
-    },
-    {
-      "id": "sys-drive",
-      "name": "Bo-dock Google Drive 교안 서비스",
-      "version": "1.0.0",
-      "layer": "sysmod",
-      "description": "Google Drive bst-save(수업 교안), bst-pen(학급별 판서), bst-textbookpro(TBP 교과서) 통합 동기화 서비스",
-      "entry": "service.js",
-      "permissions": [
-        "sys.net",
-        "sys.fs",
-        "sys.ipc"
-      ],
-      "provides": [
-        "sys-drive"
-      ],
-      "autoStart": true,
-      "bundle": "sys-drive-1.0.0.bodock",
-      "sha256": "09da350397e9795f949ddd7c461d941a8856bfb54504f4d5ab21378e49dddc99",
-      "size": 1917,
-      "updatedAt": "2026-12-05T04:33:04.733Z",
-      "downloadUrl": "https://bdo.web.app/modules/sys-drive-1.0.0.bodock"
-    },
-    {
-      "id": "sys-neis",
-      "name": "Bo-dock 학교 정보(NEIS·컴시간) 서비스",
-      "version": "1.0.0",
-      "layer": "sysmod",
-      "description": "나이스 급식·학사일정 API 및 컴시간 시간표 조회 + 로컬 캐시 우선 서비스",
-      "entry": "service.js",
-      "permissions": [
-        "sys.net",
-        "sys.fs",
-        "sys.ipc"
-      ],
-      "provides": [
-        "sys-neis"
-      ],
-      "autoStart": true,
-      "bundle": "sys-neis-1.0.0.bodock",
-      "sha256": "243768f83a359e935df2f312281a9bea651750b100df83e60a7f1b8dbf1595c1",
-      "size": 1809,
-      "updatedAt": "2026-12-05T04:33:04.763Z",
-      "downloadUrl": "https://bdo.web.app/modules/sys-neis-1.0.0.bodock"
-    },
-    {
-      "id": "sys-rtdb",
-      "name": "Bo-dock Firebase RTDB 서비스",
-      "version": "1.0.0",
-      "layer": "sysmod",
-      "description": "Firebase Zero-Waste 원칙 기반 실시간 통신(1회 출석 신고, 24시간 온라인 판별, 급식 호출, 쪽지, 수행평가)",
-      "entry": "service.js",
-      "permissions": [
-        "sys.net",
-        "sys.fs",
-        "sys.ipc"
-      ],
-      "provides": [
-        "sys-rtdb"
-      ],
-      "autoStart": true,
-      "bundle": "sys-rtdb-1.0.0.bodock",
-      "sha256": "6c32828e2822407605b2e555c65af9ffe974d168d9f068d4f3826b34da171e64",
-      "size": 2006,
-      "updatedAt": "2026-12-05T04:33:04.791Z",
-      "downloadUrl": "https://bdo.web.app/modules/sys-rtdb-1.0.0.bodock"
-    },
-    {
-      "id": "sys-store",
-      "name": "Bo-dock 스토어 서비스",
-      "version": "1.0.0",
-      "layer": "sysmod",
-      "description": "모듈 레지스트리 조회, 버전 비교, 무음 핫스왑 다운로드 및 설치 관리 서비스",
-      "entry": "service.js",
-      "permissions": [
-        "sys.net",
-        "sys.fs",
-        "sys.ipc"
-      ],
-      "provides": [
-        "sys-store"
-      ],
-      "autoStart": true,
-      "registryUrl": "https://bodock.web.app/registry.json",
-      "cdnBaseUrl": "https://bdo.web.app/modules",
-      "bundle": "sys-store-1.0.0.bodock",
-      "sha256": "99e2e3605bea3262fc196b39d19ebffb8c5df689fd4e92123331a67651f80d11",
-      "size": 1894,
-      "updatedAt": "2026-12-05T04:33:04.818Z",
-      "downloadUrl": "https://bdo.web.app/modules/sys-store-1.0.0.bodock"
-    },
-    {
       "id": "mod-assessment",
       "name": "수행평가 · 알림장",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "layer": "firstmod",
       "category": "school",
-      "description": "수행평가 D-Day 캘린더, 학사일정 및 우리 반 알림장",
+      "roles": [
+        "student",
+        "class"
+      ],
+      "description": "학생·교실용 수행평가 D-Day 확인, 평가 범위 안내 및 우리 반 알림장",
       "entry": "logic.js",
       "ui": {
         "widget": "widget.rfwtxt",
@@ -181,24 +73,55 @@
         "defaultSpanY": 2
       },
       "icon": "assignment",
-      "accentColor": "#EC4899",
+      "accentColor": "#EF4565",
       "permissions": [
         "sys.fs",
         "sys.ipc"
       ],
-      "bundle": "mod-assessment-1.0.0.bodock",
-      "sha256": "36e307d7fcc1a62258bdbfa7fc8a4f17f7a8d2fb389f51ed202839e25f2d75c9",
-      "size": 2330,
-      "updatedAt": "2026-12-05T04:33:04.889Z",
-      "downloadUrl": "https://bdo.web.app/modules/mod-assessment-1.0.0.bodock"
+      "required": true,
+      "downloadUrl": "https://bdo.web.app/modules/mod-assessment-1.1.0.bodock",
+      "sha256": "37993c43106df773e8f8e8dca0d58cee91cf6b42f764e8ba0ce34f8aabcdc9a9",
+      "size": 2754
+    },
+    {
+      "id": "mod-assessment-teacher",
+      "name": "수행평가 출제 · 알림장 발송",
+      "version": "1.1.0",
+      "layer": "firstmod",
+      "category": "teacher",
+      "roles": [
+        "teacher"
+      ],
+      "description": "교사용 수행평가 출제·배점 관리 및 담당 학급 알림장 즉시 발송",
+      "entry": "logic.js",
+      "ui": {
+        "widget": "widget.rfwtxt",
+        "app": "app.rfwtxt",
+        "defaultSpanX": 2,
+        "defaultSpanY": 2
+      },
+      "icon": "edit_calendar",
+      "accentColor": "#7F5AF0",
+      "permissions": [
+        "sys.fs",
+        "sys.ipc"
+      ],
+      "required": true,
+      "downloadUrl": "https://bdo.web.app/modules/mod-assessment-teacher-1.1.0.bodock",
+      "sha256": "3eaebeec9d55df39b3751ee41470d5240af193bb650d803542ecd6f6c27ecb13",
+      "size": 3389
     },
     {
       "id": "mod-board-tools",
-      "name": "수업 도구 · 판서",
-      "version": "1.0.0",
+      "name": "전자칠판 수업 도구",
+      "version": "1.1.0",
       "layer": "firstmod",
       "category": "classroom",
-      "description": "전자칠판 판서 캔버스, 랜덤 발표자 뽑기, 모둠 편성, 스톱워치",
+      "roles": [
+        "class",
+        "teacher"
+      ],
+      "description": "Boardest 전자칠판 수업 도구 — 판서 펜, 랜덤 발표자 뽑기, PPT/HWP 오버레이, PDF/TBP 교과서",
       "entry": "logic.js",
       "ui": {
         "widget": "widget.rfwtxt",
@@ -207,24 +130,29 @@
         "defaultSpanY": 1
       },
       "icon": "draw",
-      "accentColor": "#EF4444",
+      "accentColor": "#EF4565",
       "permissions": [
         "sys.fs",
+        "sys.ipc",
         "sys.os"
       ],
-      "bundle": "mod-board-tools-1.0.0.bodock",
-      "sha256": "4ff8eacd3633c3d37ba30d027781c5ae760a0d7385193a4d3fca9739921aee34",
-      "size": 2438,
-      "updatedAt": "2026-12-05T04:33:04.918Z",
-      "downloadUrl": "https://bdo.web.app/modules/mod-board-tools-1.0.0.bodock"
+      "required": true,
+      "downloadUrl": "https://bdo.web.app/modules/mod-board-tools-1.1.0.bodock",
+      "sha256": "5e059d36769e9531eacf6ced2ef64082c1b38bea5cc6f6c7e3a0137bb58669ef",
+      "size": 3021
     },
     {
       "id": "mod-clock",
       "name": "시계 · 교시 타이머",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "layer": "firstmod",
       "category": "classroom",
-      "description": "교실 실시간 디지털 시계, 교시 카운트다운, 집중 타이머 및 절전 스케줄러",
+      "roles": [
+        "class",
+        "teacher",
+        "student"
+      ],
+      "description": "Boardest 대형 시계, 교시 카운트다운, 집중 타이머 및 절전 스케줄러",
       "entry": "logic.js",
       "ui": {
         "widget": "widget.rfwtxt",
@@ -233,23 +161,26 @@
         "defaultSpanY": 1
       },
       "icon": "schedule",
-      "accentColor": "#00C2A8",
+      "accentColor": "#00F5D4",
       "permissions": [
-        "sys.fs"
+        "sys.fs",
+        "sys.ipc"
       ],
-      "bundle": "mod-clock-1.0.0.bodock",
-      "sha256": "8aef02d7cd3e050386fd642aeae5516ebb466cbf61dba533c5913fcd6b4a9f28",
-      "size": 2613,
-      "updatedAt": "2026-12-05T04:33:04.946Z",
-      "downloadUrl": "https://bdo.web.app/modules/mod-clock-1.0.0.bodock"
+      "required": true,
+      "downloadUrl": "https://bdo.web.app/modules/mod-clock-1.1.0.bodock",
+      "sha256": "264ae72586d0f9d7ff0be09ad78e6f59b8dbf62904959b7f6ebc1fbef4d6930c",
+      "size": 3067
     },
     {
       "id": "mod-cloud",
-      "name": "교안 클라우드 (bst-save)",
-      "version": "1.0.0",
+      "name": "교실 클라우드 · QR/OTP",
+      "version": "1.1.0",
       "layer": "firstmod",
       "category": "classroom",
-      "description": "Google Drive bst-save · bst-pen · TBP 스마트 교과서 · USB 탐색기 및 확장자 원클릭 필터",
+      "roles": [
+        "class"
+      ],
+      "description": "교실 전자칠판 전용 클라우드 — Web QR 1초 스캔 · 6자리 Stegano OTP로 교사 교안 바로 열기 및 PDF/TBP/PPT 오버레이",
       "entry": "logic.js",
       "ui": {
         "widget": "widget.rfwtxt",
@@ -257,25 +188,59 @@
         "defaultSpanX": 2,
         "defaultSpanY": 2
       },
-      "icon": "cloud_queue",
-      "accentColor": "#3B82F6",
+      "icon": "qr_code_scanner",
+      "accentColor": "#00F5D4",
       "permissions": [
         "sys.fs",
-        "sys.ipc"
+        "sys.ipc",
+        "sys.os"
       ],
-      "bundle": "mod-cloud-1.0.0.bodock",
-      "sha256": "312ffd16fa2f91de727b88483fb9bc1ccf40d03a581e17704146eb2256bbc149",
-      "size": 2779,
-      "updatedAt": "2026-12-05T04:33:04.975Z",
-      "downloadUrl": "https://bdo.web.app/modules/mod-cloud-1.0.0.bodock"
+      "required": true,
+      "downloadUrl": "https://bdo.web.app/modules/mod-cloud-1.1.0.bodock",
+      "sha256": "9518f98d61b4eb1dc0a94907e3364d808ab274be0655e8ec966339159c2586bf",
+      "size": 3646
+    },
+    {
+      "id": "mod-cloud-teacher",
+      "name": "교사용 클라우드 · OTP",
+      "version": "1.1.0",
+      "layer": "firstmod",
+      "category": "teacher",
+      "roles": [
+        "teacher"
+      ],
+      "description": "교사 본인 Google Drive (bst-save/bst-pen/Canva/TBP) 교안 관리 및 교실 전송용 6자리 Stegano OTP 발급",
+      "entry": "logic.js",
+      "ui": {
+        "widget": "widget.rfwtxt",
+        "app": "app.rfwtxt",
+        "defaultSpanX": 2,
+        "defaultSpanY": 2
+      },
+      "icon": "cloud_upload",
+      "accentColor": "#7F5AF0",
+      "permissions": [
+        "sys.fs",
+        "sys.ipc",
+        "sys.os"
+      ],
+      "required": true,
+      "downloadUrl": "https://bdo.web.app/modules/mod-cloud-teacher-1.1.0.bodock",
+      "sha256": "d2d1d0a33c66545d791349933c94e74c3b48668170144fdc21d72700bf4889e0",
+      "size": 3383
     },
     {
       "id": "mod-meal",
-      "name": "급식 · 급식 호출",
-      "version": "1.0.0",
+      "name": "급식 · 급식 알람",
+      "version": "1.1.0",
       "layer": "firstmod",
       "category": "school",
-      "description": "NEIS 오늘의 급식표, 알레르기 표시, 실시간 급식 호출 수신 및 급식 투표",
+      "roles": [
+        "class",
+        "teacher",
+        "student"
+      ],
+      "description": "Boardest 오늘/내일 NEIS 급식표, 알레르기 하이라이트, 실시간 급식 호출 알람",
       "entry": "logic.js",
       "ui": {
         "widget": "widget.rfwtxt",
@@ -284,24 +249,26 @@
         "defaultSpanY": 2
       },
       "icon": "restaurant",
-      "accentColor": "#F59E0B",
+      "accentColor": "#FF8906",
       "permissions": [
         "sys.fs",
         "sys.ipc"
       ],
-      "bundle": "mod-meal-1.0.0.bodock",
-      "sha256": "c103c4f786d377d4b4efa919b6eae7f55ebd76651d3589efcd91295448befc96",
-      "size": 2691,
-      "updatedAt": "2026-12-05T04:33:05.003Z",
-      "downloadUrl": "https://bdo.web.app/modules/mod-meal-1.0.0.bodock"
+      "required": true,
+      "downloadUrl": "https://bdo.web.app/modules/mod-meal-1.1.0.bodock",
+      "sha256": "772736d3d36cb3e46541024f9313d544840693f276035b201ec5443048695be5",
+      "size": 3451
     },
     {
       "id": "mod-student",
       "name": "학생 포털",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "layer": "firstmod",
       "category": "student",
-      "description": "학생 스마트 디벗·스마트폰용 수행평가 D-Day, 시간표, 급식, 집중 타이머 통합 포털",
+      "roles": [
+        "student"
+      ],
+      "description": "학생 스마트 디벗·모바일 포털 — 오늘 수업, 수행평가 D-Day, 오늘 급식, 25분 집중 타이머",
       "entry": "logic.js",
       "ui": {
         "widget": "widget.rfwtxt",
@@ -310,24 +277,26 @@
         "defaultSpanY": 2
       },
       "icon": "backpack",
-      "accentColor": "#14B8A6",
+      "accentColor": "#2CB67D",
       "permissions": [
         "sys.fs",
         "sys.ipc"
       ],
-      "bundle": "mod-student-1.0.0.bodock",
-      "sha256": "c079beeba1467d2c5d7bc53ddf505c9289ea66ba68cdd7d91d8fcf056ddb7a98",
-      "size": 2529,
-      "updatedAt": "2026-12-05T04:33:05.038Z",
-      "downloadUrl": "https://bdo.web.app/modules/mod-student-1.0.0.bodock"
+      "required": true,
+      "downloadUrl": "https://bdo.web.app/modules/mod-student-1.1.0.bodock",
+      "sha256": "731daaa48da6e22eb29a8d94509b09ee18abb2f1fb5b3372f93c3af5833e82c1",
+      "size": 2923
     },
     {
       "id": "mod-teacher",
       "name": "교사 통합 제어",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "layer": "firstmod",
       "category": "teacher",
-      "description": "실시간 급식 호출 발신, 24시간 온라인 교실 모니터링, 쪽지 전송, 6자리 OTP 발급",
+      "roles": [
+        "teacher"
+      ],
+      "description": "Boardest 교사 통합 제어판 — 24시간 온라인 교실 모니터링, 실시간 급식 호출 발신, 6자리 Stegano OTP 발급",
       "entry": "logic.js",
       "ui": {
         "widget": "widget.rfwtxt",
@@ -336,24 +305,26 @@
         "defaultSpanY": 2
       },
       "icon": "school",
-      "accentColor": "#8B5CF6",
+      "accentColor": "#7F5AF0",
       "permissions": [
         "sys.fs",
         "sys.ipc"
       ],
-      "bundle": "mod-teacher-1.0.0.bodock",
-      "sha256": "458535ea3458d9878fd8b60771eafe2542f77d4f67309be9b86a98df910e511d",
-      "size": 2803,
-      "updatedAt": "2026-12-05T04:33:05.067Z",
-      "downloadUrl": "https://bdo.web.app/modules/mod-teacher-1.0.0.bodock"
+      "required": true,
+      "downloadUrl": "https://bdo.web.app/modules/mod-teacher-1.1.0.bodock",
+      "sha256": "51c1200ac8275a3c4d69edf13ea105ddebf8e3d1742e11b51db72fb8a59149a2",
+      "size": 3202
     },
     {
       "id": "mod-timetable",
-      "name": "실시간 시간표",
-      "version": "1.0.0",
+      "name": "교실 시간표",
+      "version": "1.1.0",
       "layer": "firstmod",
       "category": "classroom",
-      "description": "컴시간 연동 실시간 학급·전용교실 시간표 위젯 및 주간 시간표",
+      "roles": [
+        "class"
+      ],
+      "description": "교실 전자칠판 실시간 학급 시간표 (현재 교시 · 다음 교시 · 전체 시간표)",
       "entry": "logic.js",
       "ui": {
         "widget": "widget.rfwtxt",
@@ -362,24 +333,26 @@
         "defaultSpanY": 2
       },
       "icon": "calendar_view_week",
-      "accentColor": "#6366F1",
+      "accentColor": "#7F5AF0",
       "permissions": [
         "sys.fs",
         "sys.ipc"
       ],
-      "bundle": "mod-timetable-1.0.0.bodock",
-      "sha256": "93c2781269af7a0d9a892911ce63c1353e30860271ef19176dc37f16debf2581",
-      "size": 2517,
-      "updatedAt": "2026-12-05T04:33:05.095Z",
-      "downloadUrl": "https://bdo.web.app/modules/mod-timetable-1.0.0.bodock"
+      "required": true,
+      "downloadUrl": "https://bdo.web.app/modules/mod-timetable-1.1.0.bodock",
+      "sha256": "35e42329f9fcd24e114639487bdbd37038700f3fb7a16b4e8331bb4327128521",
+      "size": 2711
     },
     {
-      "id": "second-layer",
-      "name": "Second-Layer 웹 호스트",
-      "version": "1.0.0",
+      "id": "mod-timetable-student",
+      "name": "우리 반 시간표",
+      "version": "1.1.0",
       "layer": "firstmod",
-      "category": "system",
-      "description": "2nd/3rd-party 웹 모듈(PDF-pen, Canva, TBP, 외부 개발자 플러그인, Bo-dock Store)을 안전하게 격리 실행하는 권한 게이트웨이 모듈",
+      "category": "student",
+      "roles": [
+        "student"
+      ],
+      "description": "학생용 우리 반 시간표, 다음 교시 이동교실 및 준비물 안내",
       "entry": "logic.js",
       "ui": {
         "widget": "widget.rfwtxt",
@@ -387,19 +360,59 @@
         "defaultSpanX": 2,
         "defaultSpanY": 2
       },
-      "icon": "layers",
-      "accentColor": "#0EA5E9",
+      "icon": "view_week",
+      "accentColor": "#2CB67D",
       "permissions": [
-        "sys.net",
         "sys.fs",
-        "sys.ipc",
-        "sys.os"
+        "sys.ipc"
       ],
-      "bundle": "second-layer-1.0.0.bodock",
-      "sha256": "e7e31a606691ffcae52bdc0b2c3c96b62dc6d574c3b1ae8e4c857a44a042090d",
-      "size": 1697,
-      "updatedAt": "2026-12-05T04:33:05.125Z",
-      "downloadUrl": "https://bdo.web.app/modules/second-layer-1.0.0.bodock"
+      "required": true,
+      "downloadUrl": "https://bdo.web.app/modules/mod-timetable-student-1.1.0.bodock",
+      "sha256": "0a00afd43176e1d02b60cbe35fceb5135dc713eb4c224ab4ad5eac64db77c6dc",
+      "size": 2704
+    },
+    {
+      "id": "mod-timetable-teacher",
+      "name": "교사용 시간표",
+      "version": "1.1.0",
+      "layer": "firstmod",
+      "category": "teacher",
+      "roles": [
+        "teacher"
+      ],
+      "description": "교사 담당 학급·과목 시간표 및 수업 이동 교실 관리",
+      "entry": "logic.js",
+      "ui": {
+        "widget": "widget.rfwtxt",
+        "app": "app.rfwtxt",
+        "defaultSpanX": 2,
+        "defaultSpanY": 2
+      },
+      "icon": "event_note",
+      "accentColor": "#7F5AF0",
+      "permissions": [
+        "sys.fs",
+        "sys.ipc"
+      ],
+      "required": true,
+      "downloadUrl": "https://bdo.web.app/modules/mod-timetable-teacher-1.1.0.bodock",
+      "sha256": "d451817fa64b63acde3eb5c87d04aac6d14c7c6cf63115e862b58cb191d0a075",
+      "size": 2835
+    },
+    {
+      "id": "second-youtube",
+      "name": "YouTube",
+      "version": "1.0.0",
+      "layer": "secondmod",
+      "roles": [
+        "teacher",
+        "student",
+        "class"
+      ],
+      "author": "Bo-dock Community Sample",
+      "description": "수업 영상 및 교육 채널을 바로 시청하는 YouTube 웹 모듈 (세컨드파티 테스트 앱)",
+      "url": "https://www.youtube.com",
+      "permissions": []
     }
   ]
 }

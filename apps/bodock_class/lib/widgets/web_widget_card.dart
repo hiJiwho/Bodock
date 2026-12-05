@@ -164,135 +164,759 @@ class WebWidgetCard extends StatelessWidget {
     final mm = time.minute.toString().padLeft(2, '0');
     final ss = time.second.toString().padLeft(2, '0');
     final remainMin = (50 - time.minute).clamp(1, 50);
+    final elapsedFraction = ((50 - remainMin) / 50.0).clamp(0.08, 1.0);
+    const weekdays = ['월', '화', '수', '목', '금', '토', '일'];
+    final weekday = weekdays[(time.weekday - 1).clamp(0, 6)];
+    final dateStr =
+        '${time.year}.${time.month.toString().padLeft(2, '0')}.${time.day.toString().padLeft(2, '0')} ($weekday)';
 
-    Color bg = const Color(0xFF0F172A);
     Color accent = const Color(0xFF00F5D4);
+    IconData badgeIcon = Icons.widgets_rounded;
     String title = item.title;
-    List<String> lines = const ['Bo-dock 위젯'];
 
     switch (kind) {
       case 'bodock_big_clock':
-        bg = const Color(0xFF090D16);
         accent = const Color(0xFF00F5D4);
-        title = 'Bo-dock 큰 시계';
-        lines = ['$hh:$mm:$ss', '${time.year}.${time.month}.${time.day}'];
+        badgeIcon = Icons.schedule_rounded;
+        title = '큰 시계';
         break;
       case 'bodock_remaining_time':
-        bg = const Color(0xFF064E3B);
         accent = const Color(0xFF34D399);
-        title = '수업 남은 시간';
-        lines = ['종료까지 $remainMin분', '다음 쉬는시간 대기 중'];
+        badgeIcon = Icons.timer_rounded;
+        title = '남은 시간';
         break;
       case 'bodock_daily_timetable':
-        bg = const Color(0xFF1E1B4B);
-        accent = const Color(0xFFA5B4FC);
+        accent = const Color(0xFF818CF8);
+        badgeIcon = Icons.calendar_view_week_rounded;
         title = '일간 시간표';
-        lines = ['1 국어 · 2 수학 · 3 영어', '4 정보 · 5 과학 · 6 체육'];
         break;
       case 'bodock_current_class':
-        bg = const Color(0xFF2E1065);
-        accent = const Color(0xFFC4B5FD);
+        accent = const Color(0xFFA78BFA);
+        badgeIcon = Icons.play_circle_outline_rounded;
         title = '지금 수업';
-        lines = ['2교시 · 수학 (이교사)', '다음: 3교시 영어'];
         break;
       case 'bodock_meal_today':
-        bg = const Color(0xFF451A03);
-        accent = const Color(0xFFFDE68A);
+        accent = const Color(0xFFFBBF24);
+        badgeIcon = Icons.restaurant_rounded;
         title = '오늘 급식';
-        lines = ['현미밥 · 쇠고기미역국', '돈육김치볶음 · 계란말이'];
         break;
       case 'bodock_meal_tomorrow':
-        bg = const Color(0xFF431407);
-        accent = const Color(0xFFFDBA74);
+        accent = const Color(0xFFFB923C);
+        badgeIcon = Icons.restaurant_menu_rounded;
         title = '내일 급식';
-        lines = ['잡곡밥 · 된장찌개', '치즈돈까스 · 샐러드'];
         break;
       case 'bodock_cloud_storage':
-        bg = const Color(0xFF172554);
-        accent = const Color(0xFF93C5FD);
+        accent = const Color(0xFF38BDF8);
+        badgeIcon = Icons.cloud_queue_rounded;
         title = 'Cloud 저장소';
-        lines = ['bst-save · bst-pen', 'TBP 스마트 교과서'];
         break;
     }
 
-    final isBigClock = kind == 'bodock_big_clock';
     final maxH = constraints.maxHeight;
     final maxW = constraints.maxWidth;
     final veryCompact = maxH < 76 || maxW < 96;
-    final compact = maxH < 112 || maxW < 130;
-    final showSubtitle = lines.length > 1 && maxH >= 112 && maxW >= 100;
-    final pad = veryCompact ? 6.0 : (compact ? 10.0 : 14.0);
-    final gap = veryCompact ? 2.0 : (compact ? 4.0 : 6.0);
+    final compact = maxH < 116 || maxW < 136;
+    final spacious = maxH >= 142 && maxW >= 164;
+    final radius = veryCompact ? 14.0 : 22.0;
+    final pad = veryCompact ? 7.0 : (compact ? 10.0 : 14.0);
+
+    final topTint = Color.lerp(const Color(0xFF0F172A), accent, 0.14)!;
+    const bottomBase = Color(0xFF090D16);
+
+    Widget body;
+    switch (kind) {
+      case 'bodock_big_clock':
+        body = _buildBodockBigClockBody(
+          clockText: veryCompact ? '$hh:$mm' : '$hh:$mm:$ss',
+          dateStr: dateStr,
+          accent: accent,
+          veryCompact: veryCompact,
+          compact: compact,
+          maxH: maxH,
+          maxW: maxW,
+        );
+        break;
+      case 'bodock_remaining_time':
+        body = _buildBodockRemainingTimeBody(
+          remainMin: remainMin,
+          progress: elapsedFraction,
+          accent: accent,
+          veryCompact: veryCompact,
+          compact: compact,
+          maxH: maxH,
+          maxW: maxW,
+        );
+        break;
+      case 'bodock_daily_timetable':
+        body = _buildBodockTimetableBody(
+          accent: accent,
+          veryCompact: veryCompact,
+          compact: compact,
+          spacious: spacious,
+          maxH: maxH,
+        );
+        break;
+      case 'bodock_current_class':
+        body = _buildBodockCurrentClassBody(
+          accent: accent,
+          veryCompact: veryCompact,
+          compact: compact,
+          maxH: maxH,
+          maxW: maxW,
+        );
+        break;
+      case 'bodock_meal_today':
+        body = _buildBodockMealBody(
+          items: const ['현미밥', '쇠고기미역국', '돈육김치볶음', '계란말이'],
+          accent: accent,
+          veryCompact: veryCompact,
+          compact: compact,
+          spacious: spacious,
+          maxH: maxH,
+        );
+        break;
+      case 'bodock_meal_tomorrow':
+        body = _buildBodockMealBody(
+          items: const ['잡곡밥', '된장찌개', '치즈돈까스', '그린샐러드'],
+          accent: accent,
+          veryCompact: veryCompact,
+          compact: compact,
+          spacious: spacious,
+          maxH: maxH,
+        );
+        break;
+      case 'bodock_cloud_storage':
+        body = _buildBodockCloudBody(
+          accent: accent,
+          veryCompact: veryCompact,
+          compact: compact,
+          spacious: spacious,
+          maxH: maxH,
+        );
+        break;
+      default:
+        body = Text(
+          item.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+          ),
+        );
+    }
 
     return Container(
       decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(veryCompact ? 14 : 22),
-        border: Border.all(color: accent.withValues(alpha: 0.35)),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [topTint, bottomBase],
+        ),
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(
+          color: accent.withValues(alpha: 0.30),
+          width: 1.0,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.28),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
-      padding: EdgeInsets.all(pad),
       clipBehavior: Clip.hardEdge,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.center,
-        mainAxisSize: MainAxisSize.max,
+      child: Stack(
+        fit: StackFit.expand,
         children: [
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: Container(
+              height: 2,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    accent.withValues(alpha: 0.85),
+                    accent.withValues(alpha: 0.15),
+                    Colors.transparent,
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.all(pad),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                _buildBodockCategoryPill(
+                  icon: badgeIcon,
+                  label: title,
+                  accent: accent,
+                  veryCompact: veryCompact,
+                  compact: compact,
+                ),
+                SizedBox(height: veryCompact ? 3 : (compact ? 5 : 8)),
+                Expanded(child: body),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBodockCategoryPill({
+    required IconData icon,
+    required String label,
+    required Color accent,
+    required bool veryCompact,
+    required bool compact,
+  }) {
+    final fontSize = veryCompact ? 8.5 : (compact ? 9.5 : 11.0);
+    final iconSize = veryCompact ? 10.0 : (compact ? 11.5 : 13.0);
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: Container(
+        padding: EdgeInsets.symmetric(
+          horizontal: veryCompact ? 5 : (compact ? 7 : 8),
+          vertical: veryCompact ? 2 : 3,
+        ),
+        decoration: BoxDecoration(
+          color: accent.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: accent.withValues(alpha: 0.30),
+            width: 0.8,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: iconSize, color: accent),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              maxLines: 1,
+              style: TextStyle(
+                color: accent,
+                fontSize: fontSize,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.1,
+                height: 1.1,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBodockBigClockBody({
+    required String clockText,
+    required String dateStr,
+    required Color accent,
+    required bool veryCompact,
+    required bool compact,
+    required double maxH,
+    required double maxW,
+  }) {
+    final showDate = maxH >= 96 && maxW >= 110;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Flexible(
+          flex: 3,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              clockText,
+              maxLines: 1,
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: veryCompact ? 20 : (compact ? 26 : 38),
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.8,
+                height: 1.05,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ),
+        if (showDate) ...[
+          const SizedBox(height: 4),
           Flexible(
             flex: 1,
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: accent,
-                  fontSize: veryCompact ? 9 : (compact ? 10 : 12),
-                  fontWeight: FontWeight.w700,
-                  height: 1.15,
-                ),
+            child: Text(
+              dateStr,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.68),
+                fontSize: compact ? 10.5 : 12.0,
+                fontWeight: FontWeight.w500,
+                height: 1.15,
               ),
             ),
           ),
-          SizedBox(height: gap),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildBodockRemainingTimeBody({
+    required int remainMin,
+    required double progress,
+    required Color accent,
+    required bool veryCompact,
+    required bool compact,
+    required double maxH,
+    required double maxW,
+  }) {
+    final showBar = maxH >= 68;
+    final showSub = maxH >= 112 && maxW >= 126;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Flexible(
+          flex: 2,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              veryCompact ? '$remainMin분' : '종료까지 $remainMin분',
+              maxLines: 1,
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: veryCompact ? 15 : (compact ? 17 : 22),
+                fontWeight: FontWeight.w800,
+                height: 1.1,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ),
+        if (showBar) ...[
+          SizedBox(height: veryCompact ? 4 : 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: SizedBox(
+              height: veryCompact ? 4 : 6,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Container(color: Colors.white.withValues(alpha: 0.10)),
+                  FractionallySizedBox(
+                    alignment: Alignment.centerLeft,
+                    widthFactor: progress,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [accent, const Color(0xFF00F5D4)],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+        if (showSub) ...[
+          const SizedBox(height: 5),
           Flexible(
-            flex: 2,
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                lines.first,
-                maxLines: 1,
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: isBigClock
-                      ? (veryCompact ? 18 : (compact ? 24 : 36))
-                      : (veryCompact ? 12 : (compact ? 14 : 16)),
-                  fontWeight: FontWeight.w800,
-                  height: 1.15,
-                ),
+            flex: 1,
+            child: Text(
+              '다음 쉬는시간 대기 중',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.62),
+                fontSize: 11,
+                height: 1.15,
               ),
             ),
           ),
-          if (showSubtitle) ...[
-            SizedBox(height: compact ? 2 : 4),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildBodockTimetableBody({
+    required Color accent,
+    required bool veryCompact,
+    required bool compact,
+    required bool spacious,
+    required double maxH,
+  }) {
+    if (!spacious) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Flexible(
+            child: Text(
+              '1 국어 · 2 수학 · 3 영어',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: veryCompact ? 10.5 : (compact ? 12 : 13.5),
+                fontWeight: FontWeight.w700,
+                height: 1.2,
+              ),
+            ),
+          ),
+          if (maxH >= 90) ...[
+            const SizedBox(height: 3),
             Flexible(
-              flex: 1,
               child: Text(
-                lines[1],
-                maxLines: maxH >= 148 ? 2 : 1,
+                '4 정보 · 5 과학 · 6 체육',
+                maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: Color(0xFFCBD5E1),
-                  fontSize: 12,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.64),
+                  fontSize: compact ? 10.5 : 12,
                   height: 1.2,
                 ),
               ),
             ),
           ],
         ],
-      ),
+      );
+    }
+
+    const rows = [
+      ('1교시', '국어', false),
+      ('2교시', '수학', true),
+      ('3교시', '영어', false),
+      ('4교시', '정보', false),
+    ];
+    final visibleRows = maxH >= 186 ? rows : rows.take(3).toList();
+
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        for (var i = 0; i < visibleRows.length; i++) ...[
+          if (i > 0) const SizedBox(height: 4),
+          Flexible(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: visibleRows[i].$3
+                    ? accent.withValues(alpha: 0.18)
+                    : Colors.white.withValues(alpha: 0.045),
+                borderRadius: BorderRadius.circular(8),
+                border: visibleRows[i].$3
+                    ? Border.all(color: accent.withValues(alpha: 0.45), width: 0.8)
+                    : null,
+              ),
+              child: Row(
+                children: [
+                  Text(
+                    visibleRows[i].$1,
+                    style: TextStyle(
+                      color: visibleRows[i].$3
+                          ? accent
+                          : Colors.white.withValues(alpha: 0.58),
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      visibleRows[i].$2,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: visibleRows[i].$3
+                            ? FontWeight.w800
+                            : FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  if (visibleRows[i].$3)
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: accent,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildBodockCurrentClassBody({
+    required Color accent,
+    required bool veryCompact,
+    required bool compact,
+    required double maxH,
+    required double maxW,
+  }) {
+    final showNext = maxH >= 88 && maxW >= 116;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Flexible(
+          flex: 2,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  veryCompact ? '2교시 수학' : '2교시 · 수학',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: veryCompact ? 13 : (compact ? 15 : 18),
+                    fontWeight: FontWeight.w800,
+                    height: 1.1,
+                  ),
+                ),
+                if (!veryCompact) ...[
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      '이교사',
+                      style: TextStyle(
+                        color: accent,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        if (showNext) ...[
+          const SizedBox(height: 4),
+          Flexible(
+            flex: 1,
+            child: Text(
+              '다음: 3교시 영어',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.65),
+                fontSize: compact ? 10.5 : 12,
+                height: 1.15,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildBodockMealBody({
+    required List<String> items,
+    required Color accent,
+    required bool veryCompact,
+    required bool compact,
+    required bool spacious,
+    required double maxH,
+  }) {
+    if (!spacious) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Flexible(
+            child: Text(
+              '${items[0]} · ${items[1]}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: veryCompact ? 10.5 : (compact ? 12 : 13.5),
+                fontWeight: FontWeight.w700,
+                height: 1.2,
+              ),
+            ),
+          ),
+          if (maxH >= 90 && items.length >= 4) ...[
+            const SizedBox(height: 3),
+            Flexible(
+              child: Text(
+                '${items[2]} · ${items[3]}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.65),
+                  fontSize: compact ? 10.5 : 12,
+                  height: 1.2,
+                ),
+              ),
+            ),
+          ],
+        ],
+      );
+    }
+
+    final visibleItems = maxH >= 184 ? items : items.take(3).toList();
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var i = 0; i < visibleItems.length; i++) ...[
+          if (i > 0) const SizedBox(height: 4),
+          Flexible(
+            child: Row(
+              children: [
+                Container(
+                  width: 5,
+                  height: 5,
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: i == 0 ? 0.95 : 0.55),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Text(
+                    visibleItems[i],
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: i == 0
+                          ? Colors.white
+                          : Colors.white.withValues(alpha: 0.84),
+                      fontSize: 12,
+                      fontWeight: i == 0 ? FontWeight.w700 : FontWeight.w500,
+                      height: 1.15,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildBodockCloudBody({
+    required Color accent,
+    required bool veryCompact,
+    required bool compact,
+    required bool spacious,
+    required double maxH,
+  }) {
+    if (!spacious) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Flexible(
+            child: Text(
+              'bst-save · bst-pen',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: veryCompact ? 10.5 : (compact ? 12 : 13.5),
+                fontWeight: FontWeight.w700,
+                height: 1.2,
+              ),
+            ),
+          ),
+          if (maxH >= 90) ...[
+            const SizedBox(height: 3),
+            Flexible(
+              child: Text(
+                'TBP 스마트 교과서',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.65),
+                  fontSize: compact ? 10.5 : 12,
+                  height: 1.2,
+                ),
+              ),
+            ),
+          ],
+        ],
+      );
+    }
+
+    const entries = [
+      (Icons.folder_outlined, 'bst-save', '수업 저장소'),
+      (Icons.draw_outlined, 'bst-pen', '판서 노트'),
+      (Icons.menu_book_outlined, 'TBP 교과서', '스마트 교재'),
+    ];
+    final visible = maxH >= 170 ? entries : entries.take(2).toList();
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        for (var i = 0; i < visible.length; i++) ...[
+          if (i > 0) const SizedBox(height: 4),
+          Flexible(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.05),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                children: [
+                  Icon(visible[i].$1, size: 13, color: accent),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Text(
+                      visible[i].$2,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    visible[i].$3,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.52),
+                      fontSize: 10,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 

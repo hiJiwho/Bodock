@@ -108,6 +108,45 @@ class PlatformLauncherService {
     }
   }
 
+  /// Triggers Android's system uninstall flow (ACTION_DELETE) for a real system app.
+  /// Returns false gracefully on Windows, macOS, Web, or Bo-dock internal modules.
+  Future<bool> uninstallApp(String? packageName) async {
+    if (!isAndroidPlatform ||
+        packageName == null ||
+        packageName.isEmpty ||
+        packageName.startsWith('bodock.module.') ||
+        packageName.startsWith('win:') ||
+        packageName.startsWith('mac:')) {
+      return false;
+    }
+    try {
+      final started = await _channel.invokeMethod<bool>(
+        'uninstallApp',
+        {'packageName': packageName},
+      );
+      return started ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  /// Opens Android Settings -> Default apps -> Home app (Settings.ACTION_HOME_SETTINGS).
+  Future<bool> openHomeSettings() async {
+    if (!isAndroidPlatform) {
+      return false;
+    }
+    try {
+      final opened = await _channel.invokeMethod<bool>('openHomeSettings');
+      return opened ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
   Future<bool> openUrl(String url) async {
     final normalized = normalizeUrl(url);
     if (normalized.isEmpty) return false;

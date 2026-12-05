@@ -459,6 +459,23 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     );
   }
 
+  Future<void> _handleUninstallApp(LauncherItem item) async {
+    final launched = await _service.uninstallApp(item.packageName);
+    if (!mounted) return;
+    if (launched) {
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          '${item.title} 앱 삭제는 현재 OS의 시스템 설정(앱 및 기능 / 응용 프로그램)에서 진행해 주세요.',
+        ),
+        duration: const Duration(milliseconds: 2400),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
   LauncherVisualSettings _effectiveSettingsFor(Size mediaSize) {
     final scale = AospThemeTokens.computeDisplayScale(mediaSize);
     if (scale == _settings.displayScale) return _settings;
@@ -877,6 +894,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     switch (action) {
       case ItemOptionAction.appInfo:
         await _handleAppInfo(item);
+      case ItemOptionAction.uninstall:
+        await _handleUninstallApp(item);
       case ItemOptionAction.resize:
         setState(() => _resizingItemId = item.id);
       case ItemOptionAction.remove:
@@ -1612,6 +1631,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                         },
                         onStartDragToHome: _startExternalDrag,
                         onAppInfo: _handleAppInfo,
+                        onUninstall: _handleUninstallApp,
                         onClose: _closeAllAppsDrawer,
                       ),
                     ),

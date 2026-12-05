@@ -25,7 +25,8 @@ import java.util.Set;
 
 /**
  * Native Java bridge providing Launcher3-style app querying, AOSP LabelComparator
- * sorting, app launching, App Info, and URL handling to the Flutter UI layer.
+ * sorting, app launching, App Info, uninstall, Home settings, and URL handling
+ * to the Flutter UI layer.
  */
 public class LauncherBridge {
     private static final int ICON_SIZE_PX = 96;
@@ -122,6 +123,37 @@ public class LauncherBridge {
         try {
             Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
             intent.setData(Uri.fromParts("package", packageName, null));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(intent);
+            return true;
+        } catch (ActivityNotFoundException | SecurityException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Requests Android system uninstall dialog for the given package.
+     */
+    public boolean uninstallApp(String packageName) {
+        if (packageName == null || packageName.isEmpty()) {
+            return false;
+        }
+        try {
+            Intent intent = new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + packageName));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(intent);
+            return true;
+        } catch (ActivityNotFoundException | SecurityException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Opens Android Default Home App settings (Settings.ACTION_HOME_SETTINGS).
+     */
+    public boolean openHomeSettings() {
+        try {
+            Intent intent = new Intent(Settings.ACTION_HOME_SETTINGS);
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             context.startActivity(intent);
             return true;

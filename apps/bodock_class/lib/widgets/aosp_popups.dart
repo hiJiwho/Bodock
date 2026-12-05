@@ -14,6 +14,7 @@ enum HomeOptionAction {
 /// Exact AOSP `res/layout/popup_container.xml` (`PopupContainerWithArrow`) actions.
 enum ItemOptionAction {
   appInfo,
+  uninstall,
   resize,
   remove,
 }
@@ -22,6 +23,16 @@ enum ItemOptionAction {
 enum AllAppsItemAction {
   addToHome,
   appInfo,
+  uninstall,
+}
+
+bool _isUninstallableSystemApp(LauncherItem item) {
+  if (item.type != LauncherItemType.app) return false;
+  final pkg = item.packageName;
+  if (pkg == null || pkg.isEmpty) return false;
+  if (pkg.startsWith('bodock.module.')) return false;
+  if (item.url?.startsWith('bodock://') ?? false) return false;
+  return true;
 }
 
 /// Shows the exact AOSP `OptionsPopupView` menu (`Wallpaper & style`, `Widgets`,
@@ -99,6 +110,14 @@ Future<ItemOptionAction?> showItemContextPopup(
         label: 'App info',
         settings: settings,
       ),
+    if (_isUninstallableSystemApp(item))
+      _aospPopupItem(
+        key: const Key('item_option_uninstall'),
+        value: ItemOptionAction.uninstall,
+        icon: Icons.delete_outline_rounded,
+        label: '앱 삭제',
+        settings: settings,
+      ),
     if (item.type == LauncherItemType.webWidget)
       _aospPopupItem(
         key: const Key('item_option_resize'),
@@ -139,8 +158,9 @@ Future<ItemOptionAction?> showItemContextPopup(
 Future<AllAppsItemAction?> showAllAppsItemPopup(
   BuildContext context,
   Offset globalPosition,
-  LauncherVisualSettings settings,
-) {
+  LauncherVisualSettings settings, {
+  LauncherItem? item,
+}) {
   final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
   return showMenu<AllAppsItemAction>(
     context: context,
@@ -172,6 +192,14 @@ Future<AllAppsItemAction?> showAllAppsItemPopup(
         label: 'App info',
         settings: settings,
       ),
+      if (item != null && _isUninstallableSystemApp(item))
+        _aospPopupItem(
+          key: const Key('all_apps_option_uninstall'),
+          value: AllAppsItemAction.uninstall,
+          icon: Icons.delete_outline_rounded,
+          label: '앱 삭제',
+          settings: settings,
+        ),
     ],
   );
 }

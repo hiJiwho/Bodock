@@ -5,7 +5,8 @@ import '../runtime/bodock_module_manager.dart';
 
 /// Bo-dock Module Store & Central Update Manager — shared by Bo-dock Class and Bo-dock Tools.
 /// Manages System (Layer 1A), First-Party (Layer 1B), and Second-Party (Layer 2) modules:
-/// one-tap install, semantic-version update detection, batch "Update All", and launch.
+/// role-based filtering, one-tap install (including 2nd-party URL-only modules),
+/// semantic-version update detection, batch "Update All", and launch.
 class BodockStoreView extends StatefulWidget {
   const BodockStoreView({
     super.key,
@@ -24,6 +25,7 @@ class BodockStoreView extends StatefulWidget {
 
 class _BodockStoreViewState extends State<BodockStoreView> {
   String _filter = 'all';
+  bool _showAllRoles = false;
   final Set<String> _busyIds = {};
   bool _loading = false;
   bool _updatingAll = false;
@@ -46,6 +48,22 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       _error = '레지스트리를 불러오지 못했습니다: $e';
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _openModule(BodockModuleManifest installed) async {
+    if (installed.layer == BodockLayer.secondmod &&
+        installed.url != null &&
+        installed.url!.isNotEmpty) {
+      await widget.manager.syscalls.openModule('second-layer', {
+        'url': installed.url!,
+        'title': installed.name,
+        'moduleId': installed.id,
+      });
+      return;
+    }
+    if (widget.onOpenModule != null) {
+      widget.onOpenModule!(installed);
     }
   }
 
@@ -75,7 +93,9 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         }
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('${module.name} v${module.version} 설치 완료!')),
+            SnackBar(
+              content: Text('${module.name} v${module.version} 설치 완료!'),
+            ),
           );
         }
       }
@@ -123,7 +143,9 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         child: child,
       ),
     );
-    if (Localizations.of<MaterialLocalizations>(context, MaterialLocalizations) != null) {
+    if (Localizations.of<MaterialLocalizations>(
+            context, MaterialLocalizations) !=
+        null) {
       return themed;
     }
     return Localizations(
@@ -141,81 +163,129 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     return _wrapMaterialHost(
       context,
       AnimatedBuilder(
-      animation: widget.manager,
-      builder: (context, _) {
-        final updates = widget.manager.availableUpdates;
-        final allCatalog = widget.manager.allCatalogModules.isNotEmpty
-            ? widget.manager.allCatalogModules
-            : widget.manager.installedModules;
+        animation: widget.manager,
+        builder: (context, _) {
+          final updates = widget.manager.availableUpdates;
+          final allCatalog = widget.manager.allCatalogModules.isNotEmpty
+              ? widget.manager.allCatalogModules
+              : widget.manager.installedModules;
+          final roleAudience =
+              BodockModuleManager.roleAudienceLabel(widget.manager.userRole);
 
-        return Column(
-          children: [
-            if (updates.isNotEmpty) _buildUpdateBanner(updates),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          ChoiceChip(
-                            label: const Text('전체'),
-                            selected: _filter == 'all',
-                            onSelected: (_) => setState(() => _filter = 'all'),
-                          ),
-                          const SizedBox(width: 8),
-                          ChoiceChip(
-                            label: const Text('퍼스트파티'),
-                            selected: _filter == 'firstmod',
-                            onSelected: (_) =>
-                                setState(() => _filter = 'firstmod'),
-                          ),
-                          const SizedBox(width: 8),
-                          ChoiceChip(
-                            label: const Text('세컨드파티'),
-                            selected: _filter == 'secondmod',
-                            onSelected: (_) =>
-                                setState(() => _filter = 'secondmod'),
-                          ),
-                          const SizedBox(width: 8),
-                          ChoiceChip(
-                            label: Text(
-                              updates.isNotEmpty
-                                  ? '업데이트 · 시스템 모듈 (${updates.length})'
-                                  : '업데이트 · 시스템 모듈',
+          return Column(
+            children: [
+              if (updates.isNotEmpty) _buildUpdateBanner(updates),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            ChoiceChip(
+                              label: const Text('전체'),
+                              selected: _filter == 'all',
+                              onSelected: (_) =>
+                                  setState(() => _filter = 'all'),
                             ),
-                            selected: _filter == 'updates_sysmod',
-                            onSelected: (_) =>
-                                setState(() => _filter = 'updates_sysmod'),
-                          ),
-                        ],
+                            const SizedBox(width: 8),
+                            ChoiceChip(
+                              label: const Text('퍼스트파티'),
+                              selected: _filter == 'firstmod',
+                              onSelected: (_) =>
+                                  setState(() => _filter = 'firstmod'),
+                            ),
+                            const SizedBox(width: 8),
+                            ChoiceChip(
+                              label: const Text('세컨드파티'),
+                              selected: _filter == 'secondmod',
+                              onSelected: (_) =>
+                                  setState(() => _filter = 'secondmod'),
+                            ),
+                            const SizedBox(width: 8),
+                            ChoiceChip(
+                              label: Text(
+                                updates.isNotEmpty
+                                    ? '업데이트 · 시스템 모듈 (${updates.length})'
+                                    : '업데이트 · 시스템 모듈',
+                              ),
+                              selected: _filter == 'updates_sysmod',
+                              onSelected: (_) =>
+                                  setState(() => _filter = 'updates_sysmod'),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                  IconButton(
-                    tooltip: '스토어 및 업데이트 새로고침',
-                    icon: const Icon(Icons.refresh),
-                    onPressed: _loading || _updatingAll ? null : _refresh,
-                  ),
-                ],
+                    IconButton(
+                      tooltip: '스토어 및 업데이트 새로고침',
+                      icon: const Icon(Icons.refresh),
+                      onPressed: _loading || _updatingAll ? null : _refresh,
+                    ),
+                  ],
+                ),
               ),
-            ),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                child: Text(_error!, style: const TextStyle(color: Colors.amber)),
-              ),
-            if (_loading && allCatalog.isEmpty)
-              const Expanded(child: Center(child: CircularProgressIndicator()))
-            else if (_filter == 'updates_sysmod')
-              Expanded(child: _buildUpdatesAndSysmodTab(updates, allCatalog))
-            else
-              Expanded(child: _buildCatalogList(allCatalog)),
-          ],
-        );
-      },
+              if (_filter != 'updates_sysmod')
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  child: Row(
+                    children: [
+                      Chip(
+                        avatar: const Icon(
+                          Icons.verified_user_outlined,
+                          size: 16,
+                          color: Color(0xFF00F5D4),
+                        ),
+                        label: Text(
+                          roleAudience,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF00F5D4),
+                          ),
+                        ),
+                        backgroundColor: const Color(0xFF0F2937),
+                        side: BorderSide(
+                          color: const Color(0xFF00F5D4).withAlpha(90),
+                        ),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      const SizedBox(width: 8),
+                      FilterChip(
+                        label: const Text(
+                          '전체 역할 보기',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        selected: _showAllRoles,
+                        onSelected: (selected) =>
+                            setState(() => _showAllRoles = selected),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ],
+                  ),
+                ),
+              if (_error != null)
+                Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                  child: Text(
+                    _error!,
+                    style: const TextStyle(color: Colors.amber),
+                  ),
+                ),
+              if (_loading && allCatalog.isEmpty)
+                const Expanded(
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (_filter == 'updates_sysmod')
+                Expanded(child: _buildUpdatesAndSysmodTab(updates, allCatalog))
+              else
+                Expanded(child: _buildCatalogList(allCatalog)),
+            ],
+          );
+        },
       ),
     );
   }
@@ -291,9 +361,18 @@ class _BodockStoreViewState extends State<BodockStoreView> {
   }
 
   Widget _buildCatalogList(List<BodockModuleManifest> allCatalog) {
-    final filtered = _filter == 'all'
-        ? allCatalog
-        : allCatalog.where((m) => m.layer.name == _filter).toList();
+    final currentRole = widget.manager.userRole;
+    final filtered = allCatalog.where((m) {
+      if (_filter != 'all' && m.layer.name != _filter) {
+        return false;
+      }
+      if (!_showAllRoles &&
+          (m.layer == BodockLayer.firstmod ||
+              m.layer == BodockLayer.secondmod)) {
+        return m.supportsRole(currentRole);
+      }
+      return true;
+    }).toList();
 
     if (filtered.isEmpty) {
       return const Center(
@@ -344,7 +423,11 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         ],
         Row(
           children: [
-            const Icon(Icons.shield_outlined, size: 18, color: Colors.indigoAccent),
+            const Icon(
+              Icons.shield_outlined,
+              size: 18,
+              color: Colors.indigoAccent,
+            ),
             const SizedBox(width: 6),
             Text(
               '설치된 시스템 모듈 (${widget.manager.installedServices.length}개)',
@@ -462,19 +545,23 @@ class _BodockStoreViewState extends State<BodockStoreView> {
 
     // Installed & up-to-date:
     if (mod.isService) {
-      return Chip(
-        avatar: const Icon(Icons.verified_user, size: 16, color: Colors.teal),
-        label: const Text('최신 · 시스템', style: TextStyle(fontSize: 12)),
+      return const Chip(
+        avatar: Icon(Icons.verified_user, size: 16, color: Colors.teal),
+        label: Text('최신 · 시스템', style: TextStyle(fontSize: 12)),
         visualDensity: VisualDensity.compact,
       );
     }
 
+    final isSecondPartyUrl = installed.layer == BodockLayer.secondmod &&
+        installed.url != null &&
+        installed.url!.isNotEmpty;
+
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (widget.onOpenModule != null)
+        if (widget.onOpenModule != null || isSecondPartyUrl)
           TextButton(
-            onPressed: () => widget.onOpenModule!(installed),
+            onPressed: () => _openModule(installed),
             child: const Text('열기'),
           ),
         IconButton(
