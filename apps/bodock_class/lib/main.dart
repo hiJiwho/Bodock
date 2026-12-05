@@ -27,7 +27,7 @@ class BodockClassApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Bo-dock Class',
+      title: 'Bo-dock Launcher',
       debugShowCheckedModeBanner: false,
       scrollBehavior: const _AospScrollBehavior(),
       theme: ThemeData(
@@ -48,7 +48,7 @@ class Launcher3App extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Bo-dock Class',
+      title: 'Bo-dock Launcher',
       debugShowCheckedModeBanner: false,
       scrollBehavior: const _AospScrollBehavior(),
       theme: ThemeData(

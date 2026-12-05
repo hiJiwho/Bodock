@@ -8,7 +8,7 @@ import '../services/windows_desktop_shell_service.dart';
 import '../widgets/bodock_drawer_sheet.dart';
 import 'home_screen.dart';
 
-/// Top-level Bo-dock Class shell:
+/// Top-level Bo-dock Launcher shell:
 /// 1. Bootstraps Layer 1A (Bodock-sysmod) + Layer 1B (Bodock-firstmod) on launch
 /// 2. Hosts the verbatim AOSP Launcher3 HomeScreen (grid, dock, folders, system apps)
 /// 3. Provides quick dock overlay for Bo-dock Modules/System Apps Drawer, Store,
@@ -131,7 +131,7 @@ class _BodockClassShellState extends State<BodockClassShell> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Bo-dock Class 시스템 설정'),
+          title: const Text('Bo-dock Launcher 시스템 설정'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -179,7 +179,7 @@ class _BodockClassShellState extends State<BodockClassShell> {
       return BodockBootstrapScreen(
         manager: _manager,
         presetId: 'class',
-        title: 'Bo-dock Class',
+        title: 'Bo-dock Launcher',
         onReady: () => setState(() => _ready = true),
       );
     }

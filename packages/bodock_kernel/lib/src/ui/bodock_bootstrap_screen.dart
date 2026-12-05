@@ -53,6 +53,13 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
 
       // If user already has modules installed from a previous session, skip selection UI
       if (widget.manager.installedFirstPartyApps.isNotEmpty) {
+        // Silent background version check & hot-swap for already installed modules
+        for (final remote in reg.modules) {
+          final cur = widget.manager.getInstalled(remote.id);
+          if (cur != null && cur.version != remote.version) {
+            widget.manager.installModule(remote).catchError((_) => cur);
+          }
+        }
         if (mounted) widget.onReady();
         return;
       }
