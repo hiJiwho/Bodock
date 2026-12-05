@@ -13,6 +13,8 @@ String? _parseModuleArg(List<String> args) {
 }
 
 void main(List<String> args) {
+  WidgetsFlutterBinding.ensureInitialized();
+  installBodockHttpOverrides();
   runApp(BodockToolsApp(initialModuleId: _parseModuleArg(args)));
 }
 
@@ -82,27 +84,74 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
     }
     await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Bo-dock 커널 업데이트 (v${info.latestVersion})'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(info.releaseNotes),
-            const SizedBox(height: 12),
-            SelectableText(
-              '다운로드: ${info.downloadUrl}',
-              style: const TextStyle(fontSize: 12, color: Colors.tealAccent),
+      builder: (ctx) {
+        bool downloading = false;
+        double progress = 0;
+        String statusText = info.releaseNotes;
+        return StatefulBuilder(
+          builder: (ctx, setDlgState) => AlertDialog(
+            title: Text('Bo-dock 커널 업데이트 (v${info.latestVersion})'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(statusText),
+                if (downloading) ...[
+                  const SizedBox(height: 12),
+                  LinearProgressIndicator(value: progress > 0 ? progress : null),
+                  const SizedBox(height: 6),
+                  Text(
+                    progress > 0
+                        ? '다운로드 중 ${(progress * 100).round()}%...'
+                        : '업데이트 패키지 준비 중...',
+                    style: const TextStyle(fontSize: 12, color: Colors.tealAccent),
+                  ),
+                ] else ...[
+                  const SizedBox(height: 12),
+                  SelectableText(
+                    '다운로드: ${info.downloadUrl}',
+                    style: const TextStyle(fontSize: 12, color: Colors.tealAccent),
+                  ),
+                ],
+              ],
             ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('나중에'),
+            actions: [
+              TextButton(
+                onPressed: downloading ? null : () => Navigator.pop(ctx),
+                child: const Text('나중에'),
+              ),
+              FilledButton(
+                onPressed: downloading
+                    ? null
+                    : () async {
+                        setDlgState(() {
+                          downloading = true;
+                          progress = 0;
+                        });
+                        final ok = await BodockKernelUpdateService.downloadAndInstall(
+                          info,
+                          onProgress: (p) {
+                            if (ctx.mounted) {
+                              setDlgState(() => progress = p);
+                            }
+                          },
+                        );
+                        if (!ctx.mounted) return;
+                        if (ok) {
+                          Navigator.pop(ctx);
+                        } else {
+                          setDlgState(() {
+                            downloading = false;
+                            statusText = '자동 설치를 시작하지 못했습니다. 아래 주소에서 직접 설치해 주세요.';
+                          });
+                        }
+                      },
+                child: const Text('지금 업데이트'),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 

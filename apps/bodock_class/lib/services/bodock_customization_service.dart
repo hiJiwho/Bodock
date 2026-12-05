@@ -30,15 +30,18 @@ class BodockItemCustomization {
   }
 }
 
-/// Persists custom labels and custom photo/image paths for any app, module, or photo widget.
+/// Persists custom labels, custom photo/image paths, and custom wallpaper path.
 class BodockCustomizationService extends ChangeNotifier {
   static const String _prefKey = 'bodock_item_customizations_v1';
   static const String _photoWidgetsKey = 'bodock_photo_widgets_v1';
+  static const String _customWallpaperKey = 'bodock_custom_wallpaper_path';
 
   final Map<String, BodockItemCustomization> _items = {};
   final List<String> _photoWidgetPaths = [];
+  String? _customWallpaperPath;
 
   List<String> get photoWidgetPaths => List.unmodifiable(_photoWidgetPaths);
+  String? get customWallpaperPath => _customWallpaperPath;
 
   BodockItemCustomization? getFor(String targetId) => _items[targetId];
 
@@ -60,6 +63,24 @@ class BodockCustomizationService extends ChangeNotifier {
       _photoWidgetPaths
         ..clear()
         ..addAll(rawPhotos);
+    }
+    final savedWallpaper = prefs.getString(_customWallpaperKey);
+    _customWallpaperPath =
+        (savedWallpaper != null && savedWallpaper.trim().isNotEmpty)
+            ? savedWallpaper.trim()
+            : null;
+    notifyListeners();
+  }
+
+  Future<void> setCustomWallpaperPath(String? imagePath) async {
+    final trimmed = imagePath?.trim();
+    final prefs = await SharedPreferences.getInstance();
+    if (trimmed == null || trimmed.isEmpty) {
+      _customWallpaperPath = null;
+      await prefs.remove(_customWallpaperKey);
+    } else {
+      _customWallpaperPath = trimmed;
+      await prefs.setString(_customWallpaperKey, trimmed);
     }
     notifyListeners();
   }
@@ -90,5 +111,5 @@ class BodockCustomizationService extends ChangeNotifier {
   }
 
   bool fileExists(String? path) =>
-      path != null && path.isNotEmpty && File(path).existsSync();
+      !kIsWeb && path != null && path.isNotEmpty && File(path).existsSync();
 }

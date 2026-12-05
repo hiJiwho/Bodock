@@ -18,8 +18,9 @@ enum _BootstrapStep {
 ///    from `https://bdo.web.app/sysmod/registry.json`.
 /// 2. If `!manager.oobeCompleted`, Boardest OOBE Role Selection
 ///    (`teacher` 교사 / `student` 학생 / `class` 교실).
-/// 3. Boardest OOBE School ID Registration (`schoolId`, plus optional
-///    학교명 and 학년/반 for student/class), saved via `manager.saveOobeProfile(...)`.
+/// 3. Boardest OOBE School ID Registration (`schoolId` live Firestore lookup,
+///    Teacher Google OAuth via `boardest-teacher-oauth.web.app`, NEIS & Comcigan
+///    auto-fill, plus 학년/반 for student/class), saved via `manager.saveOobeProfile(...)`.
 /// 4. Role-Matched First-Party Module Picker showing ONLY official First-Party
 ///    modules matching `mod.supportsRole(selectedRole)`, pre-checked.
 ///
@@ -57,6 +58,16 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
   int _classNo = 1;
   String? _schoolIdError;
   bool _savingProfile = false;
+
+  // Live Boardest Control Firestore lookup & Teacher Google OAuth state
+  bool _lookingUpSchool = false;
+  bool _loggingInTeacher = false;
+  String? _teacherAuthMessage;
+  String? _teacherAuthError;
+  BodockSchoolLookupResult? _lookupResult;
+  String _atptCode = '';
+  String _sdSchulCode = '';
+  int _comciganCode = 0;
 
   List<BodockModuleManifest> _allFirstPartyCandidates = const [];
   List<BodockModuleManifest> _roleMatchedCandidates = const [];
@@ -166,6 +177,9 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
         if (widget.manager.schoolName.isNotEmpty) {
           _schoolNameController.text = widget.manager.schoolName;
         }
+        _atptCode = widget.manager.atptCode;
+        _sdSchulCode = widget.manager.sdSchulCode;
+        _comciganCode = widget.manager.comciganCode;
         _grade = widget.manager.grade;
         _classNo = widget.manager.classNo;
         _step = _BootstrapStep.roleSelection;
@@ -183,6 +197,83 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
     }
   }
 
+  Future<void> _lookupSchoolId() async {
+    final schoolId = _schoolIdController.text.trim();
+    if (schoolId.isEmpty) {
+      setState(() {
+        _schoolIdError = '조회할 학교 ID를 입력해 주세요.';
+      });
+      return;
+    }
+
+    setState(() {
+      _lookingUpSchool = true;
+      _schoolIdError = null;
+      _lookupResult = null;
+    });
+
+    final res = await widget.manager.lookupSchoolById(schoolId);
+    if (!mounted) return;
+
+    setState(() {
+      _lookingUpSchool = false;
+      _lookupResult = res;
+      if (res.found) {
+        if (res.schoolName.isNotEmpty) {
+          _schoolNameController.text = res.schoolName;
+        }
+        _atptCode = res.atptCode;
+        _sdSchulCode = res.sdSchulCode;
+        _comciganCode = res.comciganCode;
+        _schoolIdError = null;
+      } else {
+        _schoolIdError = res.error ?? '학교 정보를 찾을 수 없습니다.';
+      }
+    });
+  }
+
+  Future<void> _startTeacherGoogleLogin() async {
+    setState(() {
+      _loggingInTeacher = true;
+      _teacherAuthError = null;
+      _teacherAuthMessage = '브라우저에서 Boardest Google 교사 로그인을 완료해 주세요...';
+      _schoolIdError = null;
+    });
+
+    final res = await widget.manager.startTeacherGoogleLogin();
+    if (!mounted) return;
+
+    setState(() {
+      _loggingInTeacher = false;
+      if (res.success) {
+        final label = res.teacherName.isNotEmpty
+            ? '${res.teacherName} (${res.email})'
+            : res.email;
+        _teacherAuthMessage = '교사 인증 완료: $label';
+        _teacherAuthError = null;
+        if (res.schoolId.isNotEmpty) {
+          _schoolIdController.text = res.schoolId;
+        }
+        if (res.schoolName.isNotEmpty) {
+          _schoolNameController.text = res.schoolName;
+        }
+        if (res.schoolLookup != null) {
+          _lookupResult = res.schoolLookup;
+          _atptCode = res.schoolLookup!.atptCode;
+          _sdSchulCode = res.schoolLookup!.sdSchulCode;
+          _comciganCode = res.schoolLookup!.comciganCode;
+        } else {
+          _atptCode = widget.manager.atptCode;
+          _sdSchulCode = widget.manager.sdSchulCode;
+          _comciganCode = widget.manager.comciganCode;
+        }
+      } else {
+        _teacherAuthMessage = null;
+        _teacherAuthError = res.error ?? '교사 Google 로그인에 실패했습니다.';
+      }
+    });
+  }
+
   Future<void> _submitSchoolRegistration() async {
     final schoolId = _schoolIdController.text.trim();
     if (schoolId.isEmpty) {
@@ -198,12 +289,31 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
     });
 
     try {
+      // Auto-lookup once if the user didn't click "학교 조회" yet and no metadata was loaded.
+      if (_lookupResult == null &&
+          _atptCode.isEmpty &&
+          _comciganCode == 0) {
+        final res = await widget.manager.lookupSchoolById(schoolId);
+        if (res.found) {
+          if (_schoolNameController.text.trim().isEmpty &&
+              res.schoolName.isNotEmpty) {
+            _schoolNameController.text = res.schoolName;
+          }
+          _atptCode = res.atptCode;
+          _sdSchulCode = res.sdSchulCode;
+          _comciganCode = res.comciganCode;
+        }
+      }
+
       await widget.manager.saveOobeProfile(
         role: _selectedRole,
         schoolId: schoolId,
         schoolName: _schoolNameController.text.trim(),
         grade: _grade,
         classNo: _classNo,
+        comciganCode: _comciganCode,
+        atptCode: _atptCode,
+        sdSchulCode: _sdSchulCode,
       );
 
       final matched = _allFirstPartyCandidates
@@ -282,7 +392,9 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
       ),
       child: child,
     );
-    if (Localizations.of<MaterialLocalizations>(context, MaterialLocalizations) != null) {
+    if (Localizations.of<MaterialLocalizations>(
+            context, MaterialLocalizations) !=
+        null) {
       return themed;
     }
     return Localizations(
@@ -300,26 +412,26 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
     return _wrapMaterialHost(
       context,
       Scaffold(
-      backgroundColor: const Color(0xFF090D16),
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(28),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 540),
-            child: _error != null
-                ? _buildErrorView()
-                : switch (_step) {
-                    _BootstrapStep.loadingSystem ||
-                    _BootstrapStep.installingModules =>
-                      _buildProgressView(),
-                    _BootstrapStep.roleSelection => _buildRoleSelectionView(),
-                    _BootstrapStep.schoolRegistration =>
-                      _buildSchoolRegistrationView(),
-                    _BootstrapStep.modulePicker => _buildFirstPartyPicker(),
-                  },
+        backgroundColor: const Color(0xFF090D16),
+        body: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(28),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 540),
+              child: _error != null
+                  ? _buildErrorView()
+                  : switch (_step) {
+                      _BootstrapStep.loadingSystem ||
+                      _BootstrapStep.installingModules =>
+                        _buildProgressView(),
+                      _BootstrapStep.roleSelection => _buildRoleSelectionView(),
+                      _BootstrapStep.schoolRegistration =>
+                        _buildSchoolRegistrationView(),
+                      _BootstrapStep.modulePicker => _buildFirstPartyPicker(),
+                    },
+            ),
           ),
         ),
-      ),
       ),
     );
   }
@@ -439,6 +551,7 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
           onPressed: () {
             setState(() {
               _schoolIdError = null;
+              _teacherAuthError = null;
               _step = _BootstrapStep.schoolRegistration;
             });
           },
@@ -535,6 +648,7 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
   }
 
   Widget _buildSchoolRegistrationView() {
+    final isTeacher = _selectedRole == 'teacher';
     final showGradeClass =
         _selectedRole == 'student' || _selectedRole == 'class';
     final roleBadge = BodockModuleManager.roleAudienceLabel(_selectedRole);
@@ -542,6 +656,9 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
         ? _schoolIdController.text.trim().toLowerCase()
         : 'school-id';
     final classCode = '$_grade${_classNo.toString().padLeft(2, '0')}';
+    final hasResolvedMetadata = _lookupResult?.found == true ||
+        _atptCode.isNotEmpty ||
+        _comciganCode > 0;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -550,10 +667,107 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
         _buildStepHeader(
           currentStep: 2,
           heading: '학교 ID 등록 ($roleBadge)',
-          subtitle:
-              'Boardest Control에 등록된 학교 ID를 입력하면 학교 프로필과 실시간 클라우드(RTDB)가 자동으로 연동됩니다.',
+          subtitle: isTeacher
+              ? 'Google 교사 계정으로 로그인하면 소속 학교 정보와 Google 드라이브가 자동으로 연동됩니다. 또는 학교 ID를 직접 조회할 수 있습니다.'
+              : 'Boardest Control에 등록된 학교 ID를 조회하면 학교명, NEIS 급식 코드, 컴시간 시간표 코드가 자동으로 연동됩니다.',
         ),
         const SizedBox(height: 20),
+        if (isTeacher) ...[
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: const Color(0xFF0F2937),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: const Color(0xFF00F5D4).withAlpha(110),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: const Color(0xFF0F172A),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                  onPressed: (_loggingInTeacher || _savingProfile)
+                      ? null
+                      : _startTeacherGoogleLogin,
+                  icon: _loggingInTeacher
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Color(0xFF0F172A),
+                          ),
+                        )
+                      : const Icon(Icons.login_rounded),
+                  label: Text(
+                    _loggingInTeacher
+                        ? 'Google 교사 로그인 대기 중...'
+                        : 'Google 계정으로 교사 로그인 (Boardest)',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                    ),
+                  ),
+                ),
+                if (_teacherAuthMessage != null) ...[
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Icon(
+                        _loggingInTeacher
+                            ? Icons.hourglass_top_rounded
+                            : Icons.verified_user_rounded,
+                        size: 16,
+                        color: const Color(0xFF00F5D4),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _teacherAuthMessage!,
+                          style: const TextStyle(
+                            color: Color(0xFF00F5D4),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                if (_teacherAuthError != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    _teacherAuthError!,
+                    style: const TextStyle(
+                      color: Color(0xFFF87171),
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          const Row(
+            children: [
+              Expanded(child: Divider(color: Color(0xFF1F2937))),
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: 10),
+                child: Text(
+                  '또는 학교 ID 직접 조회',
+                  style: TextStyle(color: Color(0xFF64748B), fontSize: 11),
+                ),
+              ),
+              Expanded(child: Divider(color: Color(0xFF1F2937))),
+            ],
+          ),
+          const SizedBox(height: 14),
+        ],
         Container(
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
@@ -564,37 +778,136 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              TextField(
-                controller: _schoolIdController,
-                style: const TextStyle(color: Colors.white),
-                onChanged: (_) {
-                  if (_schoolIdError != null) {
-                    setState(() => _schoolIdError = null);
-                  } else {
-                    setState(() {});
-                  }
-                },
-                decoration: InputDecoration(
-                  labelText: '학교 ID (필수)',
-                  hintText: '예: seoul-hs-01',
-                  errorText: _schoolIdError,
-                  prefixIcon: const Icon(
-                    Icons.apartment_rounded,
-                    color: Color(0xFF00F5D4),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _schoolIdController,
+                      style: const TextStyle(color: Colors.white),
+                      onSubmitted: (_) => _lookupSchoolId(),
+                      onChanged: (_) {
+                        setState(() {
+                          _schoolIdError = null;
+                        });
+                      },
+                      decoration: InputDecoration(
+                        labelText: '학교 ID (필수)',
+                        hintText: '예: seoul-hs-01',
+                        errorText: _schoolIdError,
+                        prefixIcon: const Icon(
+                          Icons.apartment_rounded,
+                          color: Color(0xFF00F5D4),
+                        ),
+                        filled: true,
+                        fillColor: const Color(0xFF0B1120),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
                   ),
-                  filled: true,
-                  fillColor: const Color(0xFF0B1120),
-                  border: OutlineInputBorder(
+                  const SizedBox(width: 10),
+                  SizedBox(
+                    height: 54,
+                    child: FilledButton.tonalIcon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF1E293B),
+                        foregroundColor: const Color(0xFF00F5D4),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          side: BorderSide(
+                            color: const Color(0xFF00F5D4).withAlpha(90),
+                          ),
+                        ),
+                      ),
+                      onPressed: (_lookingUpSchool || _savingProfile)
+                          ? null
+                          : _lookupSchoolId,
+                      icon: _lookingUpSchool
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Color(0xFF00F5D4),
+                              ),
+                            )
+                          : const Icon(Icons.search_rounded, size: 18),
+                      label: const Text(
+                        '학교 조회',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (hasResolvedMetadata) ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0B1120),
                     borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: const Color(0xFF00F5D4).withAlpha(95),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Row(
+                        children: [
+                          Icon(
+                            Icons.cloud_done_rounded,
+                            size: 15,
+                            color: Color(0xFF00F5D4),
+                          ),
+                          SizedBox(width: 6),
+                          Text(
+                            'Boardest Control 서버 연동 완료',
+                            style: TextStyle(
+                              color: Color(0xFF00F5D4),
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          _buildInfoBadge(
+                            '학교명',
+                            _schoolNameController.text.trim().isNotEmpty
+                                ? _schoolNameController.text.trim()
+                                : '미지정',
+                          ),
+                          _buildInfoBadge(
+                            'NEIS 코드',
+                            (_atptCode.isNotEmpty && _sdSchulCode.isNotEmpty)
+                                ? '$_atptCode / $_sdSchulCode'
+                                : '미조회',
+                          ),
+                          _buildInfoBadge(
+                            '컴시간 코드',
+                            _comciganCode > 0 ? '$_comciganCode' : '미조회',
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
-              ),
+              ],
               const SizedBox(height: 14),
               TextField(
                 controller: _schoolNameController,
                 style: const TextStyle(color: Colors.white),
                 decoration: InputDecoration(
-                  labelText: '학교명 (선택)',
+                  labelText: '학교명 (자동 입력 / 직접 수정 가능)',
                   hintText: '예: 보독고등학교',
                   prefixIcon: const Icon(
                     Icons.badge_outlined,
@@ -654,7 +967,7 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
               ),
-              onPressed: _savingProfile
+              onPressed: (_savingProfile || _loggingInTeacher)
                   ? null
                   : () => setState(() => _step = _BootstrapStep.roleSelection),
               child: const Text('이전'),
@@ -667,7 +980,9 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
                   foregroundColor: const Color(0xFF090D16),
                   padding: const EdgeInsets.symmetric(vertical: 14),
                 ),
-                onPressed: _savingProfile ? null : _submitSchoolRegistration,
+                onPressed: (_savingProfile || _loggingInTeacher)
+                    ? null
+                    : _submitSchoolRegistration,
                 child: _savingProfile
                     ? const SizedBox(
                         width: 18,
@@ -686,6 +1001,25 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
           ],
         ),
       ],
+    );
+  }
+
+  Widget _buildInfoBadge(String label, String value) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: const Color(0xFF111827),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFF1F2937)),
+      ),
+      child: Text(
+        '$label: $value',
+        style: const TextStyle(
+          color: Color(0xFFE2E8F0),
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
     );
   }
 

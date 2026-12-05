@@ -92,27 +92,74 @@ class _BodockClassShellState extends State<BodockClassShell> {
     }
     await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Bo-dock 커널 업데이트 (v${info.latestVersion})'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(info.releaseNotes),
-            const SizedBox(height: 12),
-            SelectableText(
-              '다운로드: ${info.downloadUrl}',
-              style: const TextStyle(fontSize: 12, color: Colors.tealAccent),
+      builder: (ctx) {
+        bool downloading = false;
+        double progress = 0;
+        String statusText = info.releaseNotes;
+        return StatefulBuilder(
+          builder: (ctx, setDlgState) => AlertDialog(
+            title: Text('Bo-dock 커널 업데이트 (v${info.latestVersion})'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(statusText),
+                if (downloading) ...[
+                  const SizedBox(height: 12),
+                  LinearProgressIndicator(value: progress > 0 ? progress : null),
+                  const SizedBox(height: 6),
+                  Text(
+                    progress > 0
+                        ? '다운로드 중 ${(progress * 100).round()}%...'
+                        : '업데이트 패키지 준비 중...',
+                    style: const TextStyle(fontSize: 12, color: Colors.tealAccent),
+                  ),
+                ] else ...[
+                  const SizedBox(height: 12),
+                  SelectableText(
+                    '다운로드: ${info.downloadUrl}',
+                    style: const TextStyle(fontSize: 12, color: Colors.tealAccent),
+                  ),
+                ],
+              ],
             ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('나중에'),
+            actions: [
+              TextButton(
+                onPressed: downloading ? null : () => Navigator.pop(ctx),
+                child: const Text('나중에'),
+              ),
+              FilledButton(
+                onPressed: downloading
+                    ? null
+                    : () async {
+                        setDlgState(() {
+                          downloading = true;
+                          progress = 0;
+                        });
+                        final ok = await BodockKernelUpdateService.downloadAndInstall(
+                          info,
+                          onProgress: (p) {
+                            if (ctx.mounted) {
+                              setDlgState(() => progress = p);
+                            }
+                          },
+                        );
+                        if (!ctx.mounted) return;
+                        if (ok) {
+                          Navigator.pop(ctx);
+                        } else {
+                          setDlgState(() {
+                            downloading = false;
+                            statusText = '자동 설치를 시작하지 못했습니다. 아래 주소에서 직접 설치해 주세요.';
+                          });
+                        }
+                      },
+                child: const Text('지금 업데이트'),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -307,6 +354,95 @@ class _BodockClassShellState extends State<BodockClassShell> {
     }
   }
 
+  Future<String?> _pickImagePathNativeOrDialog({
+    required String dialogTitle,
+    String? initialPath,
+  }) async {
+    if (!kIsWeb && Platform.isWindows) {
+      try {
+        final result = await Process.run('powershell', [
+          '-NoProfile',
+          '-STA',
+          '-Command',
+          'Add-Type -AssemblyName System.Windows.Forms; '
+              '\$d = New-Object System.Windows.Forms.OpenFileDialog; '
+              '\$d.Filter = "Image Files (*.png;*.jpg;*.jpeg;*.webp;*.bmp)|*.png;*.jpg;*.jpeg;*.webp;*.bmp|All Files (*.*)|*.*"; '
+              '\$d.Title = "$dialogTitle"; '
+              'if (\$d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write(\$d.FileName) }',
+        ]);
+        if (result.exitCode == 0) {
+          final path = result.stdout.toString().trim();
+          return path.isEmpty ? null : path;
+        }
+      } catch (_) {
+        // Fall back to path input dialog below.
+      }
+    } else if (!kIsWeb && Platform.isMacOS) {
+      try {
+        final result = await Process.run('osascript', [
+          '-e',
+          'POSIX path of (choose file of type {"public.image"} with prompt "$dialogTitle")',
+        ]);
+        if (result.exitCode == 0) {
+          final path = result.stdout.toString().trim();
+          return path.isEmpty ? null : path;
+        }
+        return null;
+      } catch (_) {
+        // Fall back to path input dialog below.
+      }
+    }
+
+    if (!mounted) return null;
+    final ctrl = TextEditingController(text: initialPath ?? '');
+    final picked = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(dialogTitle),
+        content: TextField(
+          controller: ctrl,
+          decoration: const InputDecoration(
+            labelText: '이미지 파일 경로 (PNG/JPG/WEBP)',
+            hintText: '예: C:\\Users\\...\\wallpaper.jpg',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('취소'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('적용'),
+          ),
+        ],
+      ),
+    );
+    if (picked == null || picked.trim().isEmpty) return null;
+    return picked.trim();
+  }
+
+  Future<void> _openChangeWallpaperPicker() async {
+    final picked = await _pickImagePathNativeOrDialog(
+      dialogTitle: '배경화면 사진 선택',
+      initialPath: _customization.customWallpaperPath,
+    );
+    if (picked == null || picked.isEmpty) return;
+    await _customization.setCustomWallpaperPath(picked);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('배경화면 사진이 변경되었습니다.')),
+    );
+  }
+
+  Future<void> _restoreDefaultWallpaper() async {
+    await _customization.setCustomWallpaperPath(null);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('기본 배경화면으로 복원되었습니다.')),
+    );
+  }
+
   Future<void> _openCustomPhotoWidgetDialog() async {
     final ctrl = TextEditingController();
     final added = await showDialog<bool>(
@@ -344,106 +480,140 @@ class _BodockClassShellState extends State<BodockClassShell> {
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Bo-dock 설정'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                ListTile(
-                  leading: const Icon(
-                    Icons.badge_outlined,
-                    color: Color(0xFF00F5D4),
-                  ),
-                  title: const Text('역할 · 학교 다시 설정 (OOBE)'),
-                  subtitle: Text(
-                    '현재: ${BodockModuleManager.roleLabel(_manager.userRole)}${_manager.schoolId.isNotEmpty ? ' · ${_manager.schoolId}' : ' · 학교 ID 미설정'}',
-                  ),
-                  onTap: () async {
-                    Navigator.pop(ctx);
-                    await _manager.resetOobe();
-                    if (mounted) {
-                      setState(() => _ready = false);
-                    }
-                  },
-                ),
-                ListTile(
-                  leading: const Icon(Icons.school, color: Color(0xFF6366F1)),
-                  title: const Text('학교 · 학급 설정 (NEIS · 시간표 · 급식)'),
-                  subtitle: const Text('Boardest와 동일하게 학교명·학년·반을 영구 저장'),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    _openSchoolProfileDialog();
-                  },
-                ),
-                ListTile(
-                  leading:
-                      const Icon(Icons.storefront, color: Color(0xFF00F5D4)),
-                  title: const Text('Bo-dock 스토어 열기'),
-                  subtitle: const Text('퍼스트·세컨드파티 모듈 설치 및 관리'),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    _openStore();
-                  },
-                ),
-                if (isWindows)
-                  SwitchListTile(
-                    title: const Text('Windows 부팅 시 바탕화면 장악'),
-                    subtitle: const Text('부팅 시 Bo-dock 자동 실행'),
-                    value: _bootAutoStart,
-                    onChanged: (v) async {
-                      await WindowsDesktopShellService.setBootAutoStart(v);
-                      final prefs = await SharedPreferences.getInstance();
-                      await prefs.setBool(_prefWinAutoStartConfigured, true);
-                      await prefs.setBool(_prefWinAutoStartEnabled, v);
-                      if (mounted) {
-                        setState(() => _bootAutoStart = v);
-                      }
-                      setDialogState(() {});
-                    },
-                  ),
-                if (isAndroid)
+        builder: (ctx, setDialogState) {
+          final currentWallpaper = _customization.customWallpaperPath;
+          final wallpaperSubtitle =
+              currentWallpaper != null && currentWallpaper.isNotEmpty
+                  ? '현재: ${currentWallpaper.split(RegExp(r'[/\\]')).last}'
+                  : '내 기기의 원하는 사진으로 자유롭게 배경화면 변경';
+          return AlertDialog(
+            title: const Text('Bo-dock 설정'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   ListTile(
-                    leading: const Icon(Icons.home_rounded, color: Color(0xFF34D399)),
-                    title: const Text('기본 홈 화면 앱으로 설정'),
-                    subtitle: const Text('Android 기본 홈 앱 설정 열기'),
+                    leading: const Icon(
+                      Icons.badge_outlined,
+                      color: Color(0xFF00F5D4),
+                    ),
+                    title: const Text('역할 · 학교 다시 설정 (OOBE)'),
+                    subtitle: Text(
+                      '현재: ${BodockModuleManager.roleLabel(_manager.userRole)}${_manager.schoolId.isNotEmpty ? ' · ${_manager.schoolId}' : ' · 학교 ID 미설정'}',
+                    ),
                     onTap: () async {
                       Navigator.pop(ctx);
-                      await _launcherService.openHomeSettings();
+                      await _manager.resetOobe();
+                      if (mounted) {
+                        setState(() => _ready = false);
+                      }
                     },
                   ),
-                ListTile(
-                  leading: const Icon(Icons.photo_library),
-                  title: const Text('커스텀 사진 위젯 추가'),
-                  subtitle:
-                      Text('등록된 사진 위젯: ${_customization.photoWidgetPaths.length}개'),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    _openCustomPhotoWidgetDialog();
-                  },
-                ),
-                ListTile(
-                  leading: const Icon(Icons.system_update_alt),
-                  title: const Text('Bo-dock 커널 업데이트 확인'),
-                  subtitle: const Text(
-                    '현재 버전: v${BodockKernelUpdateService.currentVersion} (b${BodockKernelUpdateService.currentBuildNumber})',
+                  ListTile(
+                    leading: const Icon(Icons.school, color: Color(0xFF6366F1)),
+                    title: const Text('학교 · 학급 설정 (NEIS · 시간표 · 급식)'),
+                    subtitle: const Text('Boardest와 동일하게 학교명·학년·반을 영구 저장'),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _openSchoolProfileDialog();
+                    },
                   ),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    _checkKernelUpdate(silent: false);
-                  },
-                ),
-              ],
+                  ListTile(
+                    leading:
+                        const Icon(Icons.storefront, color: Color(0xFF00F5D4)),
+                    title: const Text('Bo-dock 스토어 열기'),
+                    subtitle: const Text('퍼스트·세컨드파티 모듈 설치 및 관리'),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _openStore();
+                    },
+                  ),
+                  ListTile(
+                    leading: const Icon(
+                      Icons.wallpaper_rounded,
+                      color: Color(0xFF38BDF8),
+                    ),
+                    title: const Text('배경화면 사진 변경'),
+                    subtitle: Text(wallpaperSubtitle),
+                    onTap: () async {
+                      Navigator.pop(ctx);
+                      await _openChangeWallpaperPicker();
+                    },
+                  ),
+                  if (currentWallpaper != null && currentWallpaper.isNotEmpty)
+                    ListTile(
+                      leading: const Icon(
+                        Icons.restore_rounded,
+                        color: Color(0xFF94A3B8),
+                      ),
+                      title: const Text('기본 배경화면으로 복원'),
+                      subtitle: const Text('사용자 지정 사진을 해제하고 기본 테마로 복귀'),
+                      onTap: () async {
+                        Navigator.pop(ctx);
+                        await _restoreDefaultWallpaper();
+                      },
+                    ),
+                  if (isWindows)
+                    SwitchListTile(
+                      title: const Text('Windows 부팅 시 바탕화면 장악'),
+                      subtitle: const Text('부팅 시 Bo-dock 자동 실행'),
+                      value: _bootAutoStart,
+                      onChanged: (v) async {
+                        await WindowsDesktopShellService.setBootAutoStart(v);
+                        final prefs = await SharedPreferences.getInstance();
+                        await prefs.setBool(_prefWinAutoStartConfigured, true);
+                        await prefs.setBool(_prefWinAutoStartEnabled, v);
+                        if (mounted) {
+                          setState(() => _bootAutoStart = v);
+                        }
+                        setDialogState(() {});
+                      },
+                    ),
+                  if (isAndroid)
+                    ListTile(
+                      leading: const Icon(Icons.home_rounded,
+                          color: Color(0xFF34D399)),
+                      title: const Text('기본 홈 화면 앱으로 설정'),
+                      subtitle: const Text('Android 기본 홈 앱 설정 열기'),
+                      onTap: () async {
+                        Navigator.pop(ctx);
+                        await _launcherService.openHomeSettings();
+                      },
+                    ),
+                  ListTile(
+                    leading: const Icon(Icons.photo_library),
+                    title: const Text('커스텀 사진 위젯 추가'),
+                    subtitle: Text(
+                      '등록된 사진 위젯: ${_customization.photoWidgetPaths.length}개',
+                    ),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _openCustomPhotoWidgetDialog();
+                    },
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.system_update_alt),
+                    title: const Text('Bo-dock 커널 업데이트 확인'),
+                    subtitle: const Text(
+                      '현재 버전: v${BodockKernelUpdateService.currentVersion} (b${BodockKernelUpdateService.currentBuildNumber})',
+                    ),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _checkKernelUpdate(silent: false);
+                    },
+                  ),
+                ],
+              ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('닫기'),
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('닫기'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -500,6 +670,7 @@ class _BodockClassShellState extends State<BodockClassShell> {
           children: [
             HomeScreen(
               bodockModuleItems: _buildBodockDrawerItems(),
+              customWallpaperPath: _customization.customWallpaperPath,
               onOpenBodockSettings: _openBodockSettings,
               onOpenBodockStore: _openStore,
               onOpenBodockModule: (moduleId) =>

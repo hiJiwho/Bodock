@@ -25,6 +25,7 @@ class AllAppsDrawer extends StatefulWidget {
     required this.settings,
     required this.onLaunch,
     required this.onPinToHome,
+    this.onPinToDock,
     this.onStartDragToHome,
     this.onClose,
     this.onAppInfo,
@@ -40,6 +41,7 @@ class AllAppsDrawer extends StatefulWidget {
   final LauncherVisualSettings settings;
   final ValueChanged<LauncherItem> onLaunch;
   final ValueChanged<LauncherItem> onPinToHome;
+  final ValueChanged<LauncherItem>? onPinToDock;
   final void Function(LauncherItem app, Offset globalPos)? onStartDragToHome;
   final VoidCallback? onClose;
   final ValueChanged<LauncherItem>? onAppInfo;
@@ -206,6 +208,9 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
     switch (action) {
       case AllAppsItemAction.addToHome:
         widget.onPinToHome(item);
+        _dismissDrawer();
+      case AllAppsItemAction.pinToDock:
+        widget.onPinToDock?.call(item);
         _dismissDrawer();
       case AllAppsItemAction.appInfo:
         widget.onAppInfo?.call(item);

@@ -52,6 +52,11 @@ public class MainActivity extends FlutterActivity {
                         result.success(bridge.openUrl(url));
                         break;
                     }
+                    case "openSecondLayerUrl": {
+                        String url = call.argument("url");
+                        result.success(bridge.openSecondLayerUrl(url));
+                        break;
+                    }
                     default:
                         result.notImplemented();
                         break;

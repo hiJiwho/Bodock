@@ -168,6 +168,28 @@ class PlatformLauncherService {
     return _ioBridge.openExternalUrl(normalized);
   }
 
+  /// Opens a Second-Layer URL in Firefox on Android (falling back to default browser).
+  Future<bool> openSecondLayerUrl(String url) async {
+    final normalized = normalizeUrl(url);
+    if (normalized.isEmpty) return false;
+
+    if (isAndroidPlatform) {
+      try {
+        final opened = await _channel.invokeMethod<bool>(
+          'openSecondLayerUrl',
+          {'url': normalized},
+        );
+        return opened ?? false;
+      } on PlatformException {
+        return false;
+      } on MissingPluginException {
+        return false;
+      }
+    }
+
+    return _ioBridge.openExternalUrl(normalized);
+  }
+
   static String normalizeUrl(String rawUrl) {
     final trimmed = rawUrl.trim();
     if (trimmed.isEmpty) return '';

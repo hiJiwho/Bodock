@@ -195,6 +195,29 @@ class LauncherEngineClient {
           );
         }
       }
+      final rawHotseat = (saved['hotseat'] as List?) ?? const [];
+      if (rawHotseat.isNotEmpty) {
+        for (final existing in List<LauncherItem>.from(state.hotseatItems)) {
+          state = await removeItem(existing.id);
+        }
+        for (final entry in rawHotseat) {
+          if (entry is! Map) continue;
+          final item = LauncherItem.fromJson(Map<String, dynamic>.from(entry));
+          state = await addItemAtCell(
+            title: item.title,
+            itemType: item.itemType,
+            screenId: item.rank,
+            cellX: item.rank,
+            cellY: 0,
+            container: AospFavorites.containerHotseat,
+            rank: item.rank,
+            packageName: item.packageName,
+            url: item.url,
+            iconBase64: item.iconBase64,
+            colorValue: item.colorValue,
+          );
+        }
+      }
       return state;
     } catch (_) {
       return null;
@@ -238,6 +261,8 @@ class LauncherEngineClient {
     int spanY = 1,
     int minSpanX = 1,
     int minSpanY = 1,
+    int container = AospFavorites.containerDesktop,
+    int rank = -1,
     String? packageName,
     String? url,
     String? iconBase64,
@@ -254,6 +279,8 @@ class LauncherEngineClient {
       'spanY': spanY,
       'minSpanX': minSpanX,
       'minSpanY': minSpanY,
+      'container': container,
+      'rank': rank,
       'packageName': packageName,
       'url': url,
       'iconBase64': iconBase64,
@@ -263,7 +290,8 @@ class LauncherEngineClient {
   }
 
   /// Convenience wrapper for placing an app or widget dragged from All Apps /
-  /// Widgets directly onto a specific workspace cell `(cellX, cellY)` on `screenId`.
+  /// Widgets directly onto a specific workspace cell `(cellX, cellY)` on `screenId`,
+  /// or into the Hotseat Dock when `container == AospFavorites.containerHotseat`.
   Future<EngineWorkspaceState> addItemAtCell({
     required String title,
     required int itemType,
@@ -274,6 +302,8 @@ class LauncherEngineClient {
     int spanY = 1,
     int minSpanX = 1,
     int minSpanY = 1,
+    int container = AospFavorites.containerDesktop,
+    int rank = -1,
     String? packageName,
     String? url,
     String? iconBase64,
@@ -289,6 +319,8 @@ class LauncherEngineClient {
       spanY: spanY,
       minSpanX: minSpanX,
       minSpanY: minSpanY,
+      container: container,
+      rank: rank,
       packageName: packageName,
       url: url,
       iconBase64: iconBase64,
@@ -762,6 +794,42 @@ class _FallbackWorkspaceMirror {
 
 
   void _addItem(Map<String, dynamic> req) {
+    final container =
+        (req['container'] as num?)?.toInt() ?? AospFavorites.containerDesktop;
+    if (container == AospFavorites.containerHotseat) {
+      final requestedRank = (req['rank'] as num?)?.toInt() ?? -1;
+      final usedRanks = _hotseat.map((e) => e.rank).toSet();
+      var targetRank = requestedRank >= 0 ? requestedRank : 0;
+      if (requestedRank < 0) {
+        while (usedRanks.contains(targetRank)) {
+          targetRank++;
+        }
+      }
+      final newHotseatItem = LauncherItem(
+        id: _nextId++,
+        title: (req['title'] as String?) ?? 'Untitled',
+        itemType: (req['itemType'] as num?)?.toInt() ??
+            AospFavorites.itemTypeApplication,
+        container: AospFavorites.containerHotseat,
+        screenId: targetRank,
+        cellX: _hasVerticalHotseat ? 0 : targetRank,
+        cellY: 0,
+        spanX: 1,
+        spanY: 1,
+        rank: targetRank,
+        packageName: req['packageName'] as String?,
+        url: req['url'] as String?,
+        iconBase64: req['iconBase64'] as String?,
+        colorValue: (req['colorValue'] as num?)?.toInt() ?? 0xFF4285F4,
+      );
+      _hotseat.add(newHotseatItem);
+      _hotseat.sort((a, b) => a.rank.compareTo(b.rank));
+      if (_hotseat.length > _hotseatCount) {
+        _hotseatCount = _hotseat.length;
+      }
+      return;
+    }
+
     final requestedScreen =
         (req['screenId'] as num?)?.toInt() ?? _screenOrder.first;
     final targetScreen = _screenOrder.contains(requestedScreen)

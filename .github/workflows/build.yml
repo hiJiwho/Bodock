@@ -74,10 +74,20 @@ jobs:
           New-Item -ItemType Directory -Force -Path release-assets | Out-Null
           Compress-Archive -Path apps/bodock_class/build/windows/x64/runner/Release/* -DestinationPath release-assets/bodock-launcher-windows.zip -Force
           Compress-Archive -Path apps/bodock_tools/build/windows/x64/runner/Release/* -DestinationPath release-assets/bodock-tools-windows.zip -Force
+      - name: Build Windows Online Installer (.exe)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          if (Test-Path tools/installer/build_installer.ps1) {
+            & tools/installer/build_installer.ps1
+            if (Test-Path dist/installer/BoDock-Online-Installer.exe) {
+              Copy-Item dist/installer/BoDock-Online-Installer.exe release-assets/BoDock-Online-Installer.exe -Force
+            }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: bodock-windows
-          path: release-assets/*.zip
+          path: release-assets/*
 
   build-macos:
     needs: analyze
@@ -101,10 +111,20 @@ jobs:
           mkdir -p release-assets
           ditto -c -k --sequesterRsrc --keepParent apps/bodock_class/build/macos/Build/Products/Release/*.app release-assets/bodock-launcher-macos.zip
           ditto -c -k --sequesterRsrc --keepParent apps/bodock_tools/build/macos/Build/Products/Release/*.app release-assets/bodock-tools-macos.zip
+      - name: Build macOS Online Installer (.app.zip)
+        continue-on-error: true
+        run: |
+          if [ -f tools/installer_macos/build_mac_installer.sh ]; then
+            chmod +x tools/installer_macos/build_mac_installer.sh
+            bash tools/installer_macos/build_mac_installer.sh
+            if [ -f dist/installer_macos/BoDock-Online-Installer-macOS.zip ]; then
+              cp dist/installer_macos/BoDock-Online-Installer-macOS.zip release-assets/BoDock-Online-Installer-macOS.zip
+            fi
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: bodock-macos
-          path: release-assets/*.zip
+          path: release-assets/*
 
   publish-latest-release:
     needs: [build-android, build-windows, build-macos]
@@ -123,5 +143,5 @@ jobs:
           gh release delete latest --yes --cleanup-tag || true
           gh release create latest all-assets/* \
             --title "Bo-dock Latest BETA (Android · Windows · macOS)" \
-            --notes "Direct download builds for Bo-dock Launcher and Bo-dock Tools (Android APK, Windows ZIP, macOS ZIP)." \
+            --notes "Direct download builds & Online Installers for Bo-dock Launcher and Bo-dock Tools (Android APK, Windows ZIP & Online Installer .exe, macOS ZIP & Online Installer .app.zip)." \
             --latest

@@ -1,8 +1,21 @@
 #include "flutter_window.h"
 
+#include <dwmapi.h>
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
+
+namespace {
+
+#ifndef DWMWA_WINDOW_CORNER_PREFERENCE
+#define DWMWA_WINDOW_CORNER_PREFERENCE 33
+#endif
+
+#ifndef DWMWCP_DONOTROUND
+#define DWMWCP_DONOTROUND 1
+#endif
+
+}  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -12,6 +25,30 @@ FlutterWindow::~FlutterWindow() {}
 bool FlutterWindow::OnCreate() {
   if (!Win32Window::OnCreate()) {
     return false;
+  }
+
+  // Borderless full-desktop wallpaper takeover on Windows:
+  // Strip window chrome, disable rounded corners, and pin to desktop work area
+  // at HWND_BOTTOM so Bo-dock Launcher acts as a real interactive wallpaper.
+  HWND hwnd = GetHandle();
+  if (hwnd != nullptr) {
+    LONG_PTR style = GetWindowLongPtr(hwnd, GWL_STYLE);
+    style &= ~(WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX |
+               WS_SYSMENU);
+    SetWindowLongPtr(hwnd, GWL_STYLE, style);
+
+    DWORD corner_preference = DWMWCP_DONOTROUND;
+    DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE,
+                          &corner_preference, sizeof(corner_preference));
+
+    MONITORINFO mi = {sizeof(mi)};
+    HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY);
+    if (GetMonitorInfo(monitor, &mi)) {
+      SetWindowPos(hwnd, HWND_BOTTOM, mi.rcWork.left, mi.rcWork.top,
+                   mi.rcWork.right - mi.rcWork.left,
+                   mi.rcWork.bottom - mi.rcWork.top,
+                   SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+    }
   }
 
   RECT frame = GetClientArea();

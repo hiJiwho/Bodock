@@ -30,6 +30,7 @@ import java.util.Set;
  */
 public class LauncherBridge {
     private static final int ICON_SIZE_PX = 96;
+    private static final String FIREFOX_PACKAGE = "org.mozilla.firefox";
     private final Context context;
     private final LabelComparator labelComparator = new LabelComparator();
 
@@ -173,6 +174,34 @@ public class LauncherBridge {
             Intent browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
             browserIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             context.startActivity(browserIntent);
+            return true;
+        } catch (ActivityNotFoundException | SecurityException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Opens a Second-Layer URL in Firefox (org.mozilla.firefox) first,
+     * falling back to the default Android browser if Firefox is not installed.
+     */
+    public boolean openSecondLayerUrl(String url) {
+        if (url == null || url.isEmpty()) {
+            return false;
+        }
+        Uri uri = Uri.parse(url);
+        try {
+            Intent firefoxIntent = new Intent(Intent.ACTION_VIEW, uri);
+            firefoxIntent.setPackage(FIREFOX_PACKAGE);
+            firefoxIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(firefoxIntent);
+            return true;
+        } catch (ActivityNotFoundException | SecurityException ignored) {
+            // Fall back to default browser below.
+        }
+        try {
+            Intent fallbackIntent = new Intent(Intent.ACTION_VIEW, uri);
+            fallbackIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(fallbackIntent);
             return true;
         } catch (ActivityNotFoundException | SecurityException e) {
             return false;

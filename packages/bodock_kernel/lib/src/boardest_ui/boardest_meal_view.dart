@@ -40,6 +40,7 @@ const Map<int, String> _kAllAllergyNames = {
   16: '쇠고기',
   17: '오징어',
   18: '조개류',
+  19: '잣',
 };
 
 class _ParsedDish {
@@ -53,13 +54,13 @@ class _ParsedDish {
   final String name;
   final List<int> allergyCodes;
 
-  static final RegExp _allergyRegex = RegExp(r'\(([0-9.\s]+)\)');
+  static final RegExp _allergyRegex = RegExp(r'\(([0-9.,\s]+)\)');
 
   factory _ParsedDish.parse(String raw) {
     final codes = <int>[];
     for (final match in _allergyRegex.allMatches(raw)) {
       final group = match.group(1) ?? '';
-      for (final token in group.split('.')) {
+      for (final token in group.split(RegExp(r'[.,\s]+'))) {
         final numVal = int.tryParse(token.trim());
         if (numVal != null && numVal >= 1 && numVal <= 19 && !codes.contains(numVal)) {
           codes.add(numVal);
@@ -72,6 +73,39 @@ class _ParsedDish {
       name: cleanName.isNotEmpty ? cleanName : raw,
       allergyCodes: codes,
     );
+  }
+
+  static _ParsedDish? fromDynamic(dynamic item) {
+    if (item == null) return null;
+    if (item is String) {
+      final trimmed = item.trim();
+      if (trimmed.isEmpty) return null;
+      return _ParsedDish.parse(trimmed);
+    }
+    if (item is Map) {
+      final map = Map<String, dynamic>.from(item);
+      final rawText = (map['raw'] ?? map['name'] ?? map['dish'] ?? '').toString().trim();
+      if (rawText.isEmpty) return null;
+      final parsed = _ParsedDish.parse(rawText);
+      final extraCodes = <int>[...parsed.allergyCodes];
+      final rawAllergies = map['allergies'] ?? map['allergyCodes'];
+      if (rawAllergies is List) {
+        for (final entry in rawAllergies) {
+          final numVal = entry is num ? entry.toInt() : int.tryParse(entry.toString().trim());
+          if (numVal != null && numVal >= 1 && numVal <= 19 && !extraCodes.contains(numVal)) {
+            extraCodes.add(numVal);
+          }
+        }
+      }
+      return _ParsedDish(
+        raw: parsed.raw,
+        name: parsed.name,
+        allergyCodes: extraCodes,
+      );
+    }
+    final text = item.toString().trim();
+    if (text.isEmpty) return null;
+    return _ParsedDish.parse(text);
   }
 
   String get allergySummary {
@@ -88,16 +122,19 @@ class _MealDayData {
     required this.calories,
     required this.dishes,
     required this.origin,
+    this.emptyMessage,
   });
 
   final String dateLabel;
   final String calories;
   final List<_ParsedDish> dishes;
   final String origin;
+  final String? emptyMessage;
 }
 
-/// Ported Boardest Dual Meal Card screen with Allergy Filter Chips,
-/// Live RTDB Meal Call Banner, and NEIS Meal Refresh.
+/// Ported Boardest Dual Meal Card screen with automatic parallel live NEIS loading
+/// (Today + Tomorrow + Kcal + allergy numbers), School Header Badge,
+/// Allergy Filter Chips, and Live RTDB Meal Call Banner.
 class BoardestMealView extends StatefulWidget {
   const BoardestMealView({
     super.key,
@@ -117,6 +154,7 @@ class _BoardestMealViewState extends State<BoardestMealView> {
   bool _isLoading = true;
   bool _isRefreshing = false;
   bool _isLoadingCall = false;
+  String _resolvedSchoolName = '';
 
   late _MealDayData _todayMeal;
   late _MealDayData _tomorrowMeal;
@@ -132,12 +170,27 @@ class _BoardestMealViewState extends State<BoardestMealView> {
     _loadAllData();
   }
 
-  String _formatYmd(DateTime d) =>
-      '${d.year}${d.month.toString().padLeft(2, '0')}${d.day.toString().padLeft(2, '0')}';
-
   String _formatDateLabel(String prefix, DateTime d) {
     const weekdays = ['월', '화', '수', '목', '금', '토', '일'];
     return '$prefix (${d.month}/${d.day} ${weekdays[d.weekday - 1]})';
+  }
+
+  DateTime? _tryParseYmd(String? ymd) {
+    if (ymd == null) return null;
+    final digits = ymd.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.length != 8) return null;
+    final year = int.tryParse(digits.substring(0, 4));
+    final month = int.tryParse(digits.substring(4, 6));
+    final day = int.tryParse(digits.substring(6, 8));
+    if (year == null || month == null || day == null) return null;
+    return DateTime(year, month, day);
+  }
+
+  String _normalizeCalories(dynamic rawCal, {required String fallback}) {
+    final text = rawCal?.toString().trim() ?? '';
+    if (text.isEmpty) return fallback;
+    if (text.toLowerCase().contains('kcal')) return text;
+    return '$text Kcal';
   }
 
   _MealDayData _fallbackTodayMeal(DateTime date) {
@@ -172,6 +225,77 @@ class _BoardestMealViewState extends State<BoardestMealView> {
     );
   }
 
+  _MealDayData _parseMealResponse(
+    dynamic raw, {
+    required String prefix,
+    required DateTime fallbackDate,
+    required _MealDayData fallbackData,
+    required bool isTomorrow,
+  }) {
+    if (raw is! Map) return fallbackData;
+    final map = Map<String, dynamic>.from(raw);
+
+    final respSchool = map['schoolName']?.toString().trim() ?? '';
+    if (respSchool.isNotEmpty) {
+      _resolvedSchoolName = respSchool;
+    }
+
+    final originRaw = (map['origin'] ?? map['source'] ?? '').toString().toLowerCase();
+    final isFallback = originRaw == 'fallback' || originRaw == 'default';
+    final isLive =
+        originRaw.contains('neis') && !isFallback || originRaw == 'live';
+    final isCached = originRaw.contains('cache');
+
+    final parsedDate =
+        _tryParseYmd((map['ymd'] ?? map['date'])?.toString()) ?? fallbackDate;
+    final dateLabel = _formatDateLabel(prefix, parsedDate);
+
+    final rawList = map['dishes'] ?? map['menu'] ?? map['items'];
+    final dishes = <_ParsedDish>[];
+    if (rawList is List) {
+      for (final entry in rawList) {
+        final parsed = _ParsedDish.fromDynamic(entry);
+        if (parsed != null) dishes.add(parsed);
+      }
+    }
+
+    if (isTomorrow && isFallback) {
+      return _fallbackTomorrowMeal(parsedDate);
+    }
+
+    if (dishes.isEmpty) {
+      if (isLive || isCached || originRaw == 'empty' || originRaw == 'none') {
+        return _MealDayData(
+          dateLabel: dateLabel,
+          calories: _normalizeCalories(
+            map['calories'] ?? map['calInfo'] ?? map['kcal'],
+            fallback: '- Kcal',
+          ),
+          dishes: const [],
+          origin: isLive ? 'NEIS LIVE' : (isCached ? 'NEIS 캐시' : 'NEIS 미운영'),
+          emptyMessage: map['message']?.toString().trim().isNotEmpty == true
+              ? map['message'].toString().trim()
+              : '등록된 급식 정보가 없습니다 (주말·휴일 또는 미운영)',
+        );
+      }
+      return fallbackData;
+    }
+
+    final originBadge = isLive
+        ? 'NEIS LIVE'
+        : (isCached ? 'NEIS 캐시' : (isFallback ? '기본 식단' : 'NEIS'));
+
+    return _MealDayData(
+      dateLabel: dateLabel,
+      calories: _normalizeCalories(
+        map['calories'] ?? map['calInfo'] ?? map['kcal'],
+        fallback: isFallback ? fallbackData.calories : '열량 정보 없음',
+      ),
+      dishes: dishes,
+      origin: originBadge,
+    );
+  }
+
   Future<void> _loadAllData() async {
     await Future.wait([
       _refreshMealsFromNeis(showToast: false),
@@ -195,16 +319,8 @@ class _BoardestMealViewState extends State<BoardestMealView> {
 
     try {
       final results = await Future.wait([
-        widget.manager.syscalls.ipcCall('sys-neis', 'getMeal', {
-          'ymd': _formatYmd(today),
-          if (widget.manager.schoolId.isNotEmpty)
-            'schoolCode': widget.manager.schoolId,
-        }),
-        widget.manager.syscalls.ipcCall('sys-neis', 'getMeal', {
-          'ymd': _formatYmd(tomorrow),
-          if (widget.manager.schoolId.isNotEmpty)
-            'schoolCode': widget.manager.schoolId,
-        }),
+        widget.manager.syscalls.ipcCall('sys-neis', 'getMeal', {'offsetDays': 0}),
+        widget.manager.syscalls.ipcCall('sys-neis', 'getMeal', {'offsetDays': 1}),
       ]);
 
       final todayRes = results[0];
@@ -212,44 +328,20 @@ class _BoardestMealViewState extends State<BoardestMealView> {
 
       if (mounted) {
         setState(() {
-          if (todayRes is Map && todayRes['dishes'] is List) {
-            final dishStrings = (todayRes['dishes'] as List)
-                .map((e) => e.toString())
-                .where((s) => s.isNotEmpty)
-                .toList();
-            if (dishStrings.isNotEmpty) {
-              _todayMeal = _MealDayData(
-                dateLabel: _formatDateLabel('오늘 급식', today),
-                calories: todayRes['calories']?.toString().isNotEmpty == true
-                    ? todayRes['calories'].toString()
-                    : '785.4 Kcal',
-                dishes: dishStrings.map(_ParsedDish.parse).toList(),
-                origin: todayRes['origin']?.toString() == 'neis'
-                    ? 'NEIS'
-                    : 'NEIS 기본',
-              );
-            }
-          }
-
-          if (tomorrowRes is Map && tomorrowRes['dishes'] is List) {
-            final dishStrings = (tomorrowRes['dishes'] as List)
-                .map((e) => e.toString())
-                .where((s) => s.isNotEmpty)
-                .toList();
-            if (dishStrings.isNotEmpty &&
-                tomorrowRes['origin']?.toString() == 'neis') {
-              _tomorrowMeal = _MealDayData(
-                dateLabel: _formatDateLabel('내일 급식', tomorrow),
-                calories: tomorrowRes['calories']?.toString().isNotEmpty == true
-                    ? tomorrowRes['calories'].toString()
-                    : '742.0 Kcal',
-                dishes: dishStrings.map(_ParsedDish.parse).toList(),
-                origin: 'NEIS',
-              );
-            } else {
-              _tomorrowMeal = _fallbackTomorrowMeal(tomorrow);
-            }
-          }
+          _todayMeal = _parseMealResponse(
+            todayRes,
+            prefix: '오늘 급식',
+            fallbackDate: today,
+            fallbackData: _fallbackTodayMeal(today),
+            isTomorrow: false,
+          );
+          _tomorrowMeal = _parseMealResponse(
+            tomorrowRes,
+            prefix: '내일 급식',
+            fallbackDate: tomorrow,
+            fallbackData: _fallbackTomorrowMeal(tomorrow),
+            isTomorrow: true,
+          );
         });
 
         if (showToast) {
@@ -462,13 +554,16 @@ class _BoardestMealViewState extends State<BoardestMealView> {
     );
   }
 
+  String get _displaySchoolName {
+    if (widget.manager.schoolName.isNotEmpty) return widget.manager.schoolName;
+    if (widget.manager.schoolId.isNotEmpty) return widget.manager.schoolId;
+    if (_resolvedSchoolName.isNotEmpty) return _resolvedSchoolName;
+    return 'Bo-dock 스마트 스쿨';
+  }
+
   @override
   Widget build(BuildContext context) {
-    final schoolTitle = widget.manager.schoolName.isNotEmpty
-        ? widget.manager.schoolName
-        : (widget.manager.schoolId.isNotEmpty
-            ? widget.manager.schoolId
-            : 'Bo-dock 스마트 스쿨');
+    final schoolTitle = _displaySchoolName;
 
     return Scaffold(
       backgroundColor: _kBgDark,
@@ -480,15 +575,41 @@ class _BoardestMealViewState extends State<BoardestMealView> {
           mainAxisSize: MainAxisSize.min,
           children: [
             const Icon(Icons.restaurant_menu_rounded, color: _kAccentCyan, size: 21),
+            const SizedBox(width: 8),
+            const Text(
+              '급식 식단표',
+              style: TextStyle(
+                fontSize: 17.5,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+              ),
+            ),
             const SizedBox(width: 10),
             Flexible(
-              child: Text(
-                '급식 식단표 · $schoolTitle',
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 17.5,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: _kAccentPurple.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: _kAccentPurple.withValues(alpha: 0.45)),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.school_rounded, size: 14, color: _kAccentPurple),
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: Text(
+                        schoolTitle,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -544,6 +665,8 @@ class _BoardestMealViewState extends State<BoardestMealView> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    _buildSchoolHeaderStrip(schoolTitle),
+                    const SizedBox(height: 12),
                     _buildRtdbMealCallBanner(),
                     const SizedBox(height: 14),
                     _buildAllergyFilterBar(),
@@ -590,6 +713,78 @@ class _BoardestMealViewState extends State<BoardestMealView> {
                   ],
                 ),
               ),
+      ),
+    );
+  }
+
+  Widget _buildSchoolHeaderStrip(String schoolTitle) {
+    final gradeClass = '${widget.manager.grade}학년 ${widget.manager.classNo}반';
+    final isLive = _todayMeal.origin.contains('NEIS');
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: _kSurfaceDark,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+      ),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.school_rounded, size: 17, color: _kAccentCyan),
+              const SizedBox(width: 8),
+              Text(
+                schoolTitle,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                ),
+              ),
+              if (widget.manager.schoolId.isNotEmpty &&
+                  widget.manager.schoolId != schoolTitle) ...[
+                const SizedBox(width: 8),
+                _buildBadgePill(widget.manager.schoolId, _kAccentPurple),
+              ],
+            ],
+          ),
+          Wrap(
+            spacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              _buildBadgePill(gradeClass, _kAccentCyan),
+              _buildBadgePill(
+                _todayMeal.origin,
+                isLive ? _kAccentGreen : _kAccentAmber,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBadgePill(String label, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.15),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: color.withValues(alpha: 0.4)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w800,
+          color: color,
+        ),
       ),
     );
   }
@@ -790,6 +985,7 @@ class _BoardestMealViewState extends State<BoardestMealView> {
     final matchingCount = data.dishes
         .where((d) => d.allergyCodes.any(_selectedAllergies.contains))
         .length;
+    final isLive = data.origin.contains('NEIS');
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -813,7 +1009,7 @@ class _BoardestMealViewState extends State<BoardestMealView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Card header: Date + Kcal pill
+          // Card header: Date + Origin pill + Kcal pill
           Row(
             children: [
               Container(
@@ -835,6 +1031,11 @@ class _BoardestMealViewState extends State<BoardestMealView> {
                   ),
                 ),
               ),
+              _buildBadgePill(
+                data.origin,
+                isLive ? _kAccentGreen : Colors.white60,
+              ),
+              const SizedBox(width: 6),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
@@ -878,105 +1079,139 @@ class _BoardestMealViewState extends State<BoardestMealView> {
           Divider(height: 1, color: Colors.white.withValues(alpha: 0.08)),
           const SizedBox(height: 10),
 
-          // Dish list
-          ...data.dishes.map((dish) {
-            final matchedCodes = dish.allergyCodes
-                .where(_selectedAllergies.contains)
-                .toList();
-            final isAllergyMatch = matchedCodes.isNotEmpty;
-            final isPinned = _pinnedDishes.contains(dish.name);
-
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Material(
-                color: isAllergyMatch
-                    ? _kAccentAmber.withValues(alpha: 0.18)
-                    : (isPinned
-                        ? _kAccentCyan.withValues(alpha: 0.14)
-                        : _kElevatedDark.withValues(alpha: 0.7)),
+          if (data.dishes.isEmpty)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 26),
+              decoration: BoxDecoration(
+                color: _kElevatedDark.withValues(alpha: 0.5),
                 borderRadius: BorderRadius.circular(12),
-                child: InkWell(
+              ),
+              child: Column(
+                children: [
+                  Icon(
+                    Icons.no_meals_rounded,
+                    size: 28,
+                    color: Colors.white.withValues(alpha: 0.35),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    data.emptyMessage ?? '등록된 급식 정보가 없습니다.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white.withValues(alpha: 0.55),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            // Dish list
+            ...data.dishes.map((dish) {
+              final matchedCodes = dish.allergyCodes
+                  .where(_selectedAllergies.contains)
+                  .toList();
+              final isAllergyMatch = matchedCodes.isNotEmpty;
+              final isPinned = _pinnedDishes.contains(dish.name);
+
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Material(
+                  color: isAllergyMatch
+                      ? _kAccentAmber.withValues(alpha: 0.18)
+                      : (isPinned
+                          ? _kAccentCyan.withValues(alpha: 0.14)
+                          : _kElevatedDark.withValues(alpha: 0.7)),
                   borderRadius: BorderRadius.circular(12),
-                  onTap: () => _showDishDetailSheet(dish),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 11,
-                    ),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: isAllergyMatch
-                            ? _kAccentAmber
-                            : (isPinned
-                                ? _kAccentCyan.withValues(alpha: 0.6)
-                                : Colors.white.withValues(alpha: 0.05)),
-                        width: isAllergyMatch ? 1.5 : 1,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => _showDishDetailSheet(dish),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 11,
                       ),
-                    ),
-                    child: Row(
-                      children: [
-                        if (isAllergyMatch) ...[
-                          const Icon(
-                            Icons.warning_amber_rounded,
-                            size: 17,
-                            color: _kAccentAmber,
-                          ),
-                          const SizedBox(width: 8),
-                        ],
-                        Expanded(
-                          child: Text(
-                            dish.name,
-                            style: TextStyle(
-                              fontSize: 15.5,
-                              fontWeight: FontWeight.w800,
-                              color: isAllergyMatch
-                                  ? _kAccentAmber
-                                  : (isPinned ? _kAccentCyan : Colors.white),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: isAllergyMatch
+                              ? _kAccentAmber
+                              : (isPinned
+                                  ? _kAccentCyan.withValues(alpha: 0.6)
+                                  : Colors.white.withValues(alpha: 0.05)),
+                          width: isAllergyMatch ? 1.5 : 1,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          if (isAllergyMatch) ...[
+                            const Icon(
+                              Icons.warning_amber_rounded,
+                              size: 17,
+                              color: _kAccentAmber,
+                            ),
+                            const SizedBox(width: 8),
+                          ],
+                          Expanded(
+                            child: Text(
+                              dish.name,
+                              style: TextStyle(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w800,
+                                color: isAllergyMatch
+                                    ? _kAccentAmber
+                                    : (isPinned ? _kAccentCyan : Colors.white),
+                              ),
                             ),
                           ),
-                        ),
-                        if (dish.allergyCodes.isNotEmpty) ...[
-                          const SizedBox(width: 8),
-                          Wrap(
-                            spacing: 4,
-                            runSpacing: 4,
-                            children: dish.allergyCodes.take(4).map((code) {
-                              final codeMatched = _selectedAllergies.contains(code);
-                              return Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: codeMatched
-                                      ? _kAccentAmber
-                                      : _kAccentAmber.withValues(alpha: 0.16),
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(
-                                    color: _kAccentAmber.withValues(alpha: 0.5),
-                                    width: 0.8,
-                                  ),
-                                ),
-                                child: Text(
-                                  '$code',
-                                  style: TextStyle(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w800,
-                                    color: codeMatched ? _kBgDark : _kAccentAmber,
-                                  ),
-                                ),
-                              );
-                            }).toList(),
-                          ),
+                          if (dish.allergyCodes.isNotEmpty) ...[
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Wrap(
+                                spacing: 4,
+                                runSpacing: 4,
+                                alignment: WrapAlignment.end,
+                                children: dish.allergyCodes.map((code) {
+                                  final codeMatched =
+                                      _selectedAllergies.contains(code);
+                                  return Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: codeMatched
+                                          ? _kAccentAmber
+                                          : _kAccentAmber.withValues(alpha: 0.16),
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(
+                                        color: _kAccentAmber.withValues(alpha: 0.5),
+                                        width: 0.8,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      '$code',
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: codeMatched
+                                            ? _kBgDark
+                                            : _kAccentAmber,
+                                      ),
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                            ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-            );
-          }),
+              );
+            }),
         ],
       ),
     );

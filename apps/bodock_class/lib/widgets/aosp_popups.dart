@@ -13,6 +13,7 @@ enum HomeOptionAction {
 
 /// Exact AOSP `res/layout/popup_container.xml` (`PopupContainerWithArrow`) actions.
 enum ItemOptionAction {
+  pinToDock,
   appInfo,
   uninstall,
   resize,
@@ -22,6 +23,7 @@ enum ItemOptionAction {
 /// Actions for long-pressing or right-clicking an icon in All Apps.
 enum AllAppsItemAction {
   addToHome,
+  pinToDock,
   appInfo,
   uninstall,
 }
@@ -101,6 +103,16 @@ Future<ItemOptionAction?> showItemContextPopup(
 ) {
   final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
   final items = <PopupMenuEntry<ItemOptionAction>>[
+    if ((item.type == LauncherItemType.app ||
+            item.type == LauncherItemType.webShortcut) &&
+        item.container != AospFavorites.containerHotseat)
+      _aospPopupItem(
+        key: const Key('item_option_pin_to_dock'),
+        value: ItemOptionAction.pinToDock,
+        icon: Icons.dock_rounded,
+        label: '독에 고정',
+        settings: settings,
+      ),
     if (item.type == LauncherItemType.app ||
         item.type == LauncherItemType.webShortcut)
       _aospPopupItem(
@@ -183,6 +195,13 @@ Future<AllAppsItemAction?> showAllAppsItemPopup(
         value: AllAppsItemAction.addToHome,
         icon: Icons.add_to_home_screen_rounded,
         label: 'Add to Home',
+        settings: settings,
+      ),
+      _aospPopupItem(
+        key: const Key('all_apps_option_pin_to_dock'),
+        value: AllAppsItemAction.pinToDock,
+        icon: Icons.dock_rounded,
+        label: '독에 고정',
         settings: settings,
       ),
       _aospPopupItem(

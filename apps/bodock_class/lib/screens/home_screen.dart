@@ -37,6 +37,7 @@ class HomeScreen extends StatefulWidget {
     this.initialPreferences = const LauncherPreferences(),
     this.fixedClock,
     this.bodockModuleItems = const [],
+    this.customWallpaperPath,
     this.onOpenBodockSettings,
     this.onOpenBodockStore,
     this.onOpenBodockModule,
@@ -48,6 +49,7 @@ class HomeScreen extends StatefulWidget {
   final LauncherPreferences initialPreferences;
   final DateTime? fixedClock;
   final List<LauncherItem> bodockModuleItems;
+  final String? customWallpaperPath;
   final VoidCallback? onOpenBodockSettings;
   final VoidCallback? onOpenBodockStore;
   final ValueChanged<String>? onOpenBodockModule;
@@ -894,6 +896,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         await showItemContextPopup(context, globalPos, item, _settings);
     if (!mounted || action == null) return;
     switch (action) {
+      case ItemOptionAction.pinToDock:
+        await _pinItemToDock(item);
       case ItemOptionAction.appInfo:
         await _handleAppInfo(item);
       case ItemOptionAction.uninstall:
@@ -903,6 +907,31 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       case ItemOptionAction.remove:
         await _removeItem(item);
     }
+  }
+
+  Future<void> _pinItemToDock(LauncherItem item) async {
+    final hotseat = _workspaceState?.hotseatItems ?? const <LauncherItem>[];
+    final usedRanks = hotseat.map((e) => e.rank).toSet();
+    var nextRank = 0;
+    while (usedRanks.contains(nextRank)) {
+      nextRank++;
+    }
+    final next = await _engine.addItemAtCell(
+      title: item.title,
+      itemType: item.itemType,
+      screenId: nextRank,
+      cellX: nextRank,
+      cellY: 0,
+      container: AospFavorites.containerHotseat,
+      rank: nextRank,
+      packageName: item.packageName,
+      url: item.url,
+      iconBase64: item.iconBase64,
+      colorValue: item.colorValue,
+    );
+    if (!mounted) return;
+    setState(() => _workspaceState = next);
+    await WorkspacePersistenceService.saveState(next);
   }
 
   void _openWallpaperStyleSheet() {
@@ -1003,7 +1032,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           fit: StackFit.expand,
           children: [
             // 1. Full-bleed AOSP Material You Wallpaper
-            RepaintBoundary(child: AospWallpaper(preset: effectiveSettings.wallpaper)),
+            RepaintBoundary(
+              child: AospWallpaper(
+                preset: effectiveSettings.wallpaper,
+                customImagePath: widget.customWallpaperPath,
+              ),
+            ),
 
             // 2. Home surface (scales subtly to 0.97x behind All Apps / Widgets
             //    sheet per AOSP AllAppsState.workspace_content_scale)
@@ -1629,6 +1663,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                           );
                           if (!mounted) return;
                           setState(() => _workspaceState = next); WorkspacePersistenceService.saveState(next);
+                          _closeAllAppsDrawer();
+                        },
+                        onPinToDock: (item) async {
+                          await _pinItemToDock(item);
                           _closeAllAppsDrawer();
                         },
                         onStartDragToHome: _startExternalDrag,

@@ -180,7 +180,7 @@ class WebWidgetCard extends StatelessWidget {
       case 'bodock_big_clock':
         accent = const Color(0xFF00F5D4);
         badgeIcon = Icons.schedule_rounded;
-        title = '큰 시계';
+        title = '큰 시계 · 남은 수업';
         break;
       case 'bodock_remaining_time':
         accent = const Color(0xFF34D399);
@@ -188,8 +188,8 @@ class WebWidgetCard extends StatelessWidget {
         title = '남은 시간';
         break;
       case 'bodock_daily_timetable':
-        accent = const Color(0xFF818CF8);
-        badgeIcon = Icons.calendar_view_week_rounded;
+        accent = const Color(0xFF00F5D4);
+        badgeIcon = Icons.view_agenda_rounded;
         title = '일간 시간표';
         break;
       case 'bodock_current_class':
@@ -222,8 +222,13 @@ class WebWidgetCard extends StatelessWidget {
     final radius = veryCompact ? 14.0 : 22.0;
     final pad = veryCompact ? 7.0 : (compact ? 10.0 : 14.0);
 
-    final topTint = Color.lerp(const Color(0xFF0F172A), accent, 0.14)!;
-    const bottomBase = Color(0xFF090D16);
+    final isBoardestTimetable = kind == 'bodock_daily_timetable';
+    final topTint = isBoardestTimetable
+        ? const Color(0xFF0B221D)
+        : Color.lerp(const Color(0xFF0F172A), accent, 0.14)!;
+    final bottomBase = isBoardestTimetable
+        ? const Color(0xFF081714)
+        : const Color(0xFF090D16);
 
     Widget body;
     switch (kind) {
@@ -231,6 +236,8 @@ class WebWidgetCard extends StatelessWidget {
         body = _buildBodockBigClockBody(
           clockText: veryCompact ? '$hh:$mm' : '$hh:$mm:$ss',
           dateStr: dateStr,
+          remainMin: remainMin,
+          progress: elapsedFraction,
           accent: accent,
           veryCompact: veryCompact,
           compact: compact,
@@ -252,10 +259,11 @@ class WebWidgetCard extends StatelessWidget {
       case 'bodock_daily_timetable':
         body = _buildBodockTimetableBody(
           accent: accent,
+          progress: elapsedFraction,
           veryCompact: veryCompact,
           compact: compact,
-          spacious: spacious,
           maxH: maxH,
+          maxW: maxW,
         );
         break;
       case 'bodock_current_class':
@@ -352,7 +360,12 @@ class WebWidgetCard extends StatelessWidget {
           ),
           Builder(
             builder: (ctx) {
-              final largeScale = (maxH > 190 && maxW > 240 && kind != 'bodock_big_clock' && kind != 'bodock_remaining_time')
+              final largeScale = (maxH > 190 &&
+                      maxW > 240 &&
+                      kind != 'bodock_big_clock' &&
+                      kind != 'bodock_remaining_time' &&
+                      kind != 'bodock_daily_timetable' &&
+                      kind != 'bodock_current_class')
                   ? math.min(maxW / 260.0, maxH / 200.0).clamp(1.0, 1.85)
                   : 1.0;
               final scaledPad = (pad * (maxH > 220 ? 1.35 : 1.0)).clamp(7.0, 24.0);
@@ -436,53 +449,142 @@ class WebWidgetCard extends StatelessWidget {
   Widget _buildBodockBigClockBody({
     required String clockText,
     required String dateStr,
+    required int remainMin,
+    required double progress,
     required Color accent,
     required bool veryCompact,
     required bool compact,
     required double maxH,
     required double maxW,
   }) {
-    final showDate = maxH >= 96 && maxW >= 110;
+    final showDate = maxH >= 104 && maxW >= 116;
+    final showRemainLabel = maxH >= 88 && maxW >= 104;
+    final showProgressBar = maxH >= 64;
+    final barHeight = veryCompact ? 3.5 : (compact ? 5.0 : (maxH * 0.036).clamp(5.0, 10.0));
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisAlignment: MainAxisAlignment.center,
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Flexible(
-          flex: 3,
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              clockText,
-              maxLines: 1,
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: veryCompact ? 20 : (compact ? 28 : (maxH * 0.34).clamp(38.0, 96.0)),
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.8,
-                height: 1.05,
-                fontFeatures: const [FontFeature.tabularFigures()],
+        Expanded(
+          flex: 5,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Flexible(
+                flex: 3,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    clockText,
+                    maxLines: 1,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: veryCompact
+                          ? 20
+                          : (compact ? 28 : (maxH * 0.34).clamp(38.0, 112.0)),
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.8,
+                      height: 1.0,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
               ),
-            ),
+              if (showDate) ...[
+                SizedBox(height: compact ? 2 : 4),
+                Flexible(
+                  flex: 1,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      dateStr,
+                      maxLines: 1,
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.70),
+                        fontSize:
+                            compact ? 10.5 : (maxH * 0.08).clamp(12.0, 22.0),
+                        fontWeight: FontWeight.w500,
+                        height: 1.1,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
-        if (showDate) ...[
-          const SizedBox(height: 4),
-          Flexible(
-            flex: 1,
-            child: Text(
-              dateStr,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.68),
-                fontSize: compact ? 10.5 : (maxH * 0.085).clamp(12.0, 22.0),
-                fontWeight: FontWeight.w500,
-                height: 1.15,
-              ),
-            ),
+        if (showRemainLabel || showProgressBar)
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (showRemainLabel) ...[
+                Row(
+                  children: [
+                    Icon(
+                      Icons.timer_rounded,
+                      size: compact ? 11 : (maxH * 0.075).clamp(12.0, 18.0),
+                      color: accent,
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          compact
+                              ? '$remainMin분 남음'
+                              : '수업 종료까지 $remainMin분 남음',
+                          maxLines: 1,
+                          style: TextStyle(
+                            color: accent,
+                            fontSize: compact
+                                ? 10.5
+                                : (maxH * 0.078).clamp(12.0, 20.0),
+                            fontWeight: FontWeight.w700,
+                            height: 1.1,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                SizedBox(height: compact ? 3 : 5),
+              ],
+              if (showProgressBar)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(999),
+                  child: SizedBox(
+                    height: barHeight,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Container(color: Colors.white.withValues(alpha: 0.12)),
+                        FractionallySizedBox(
+                          alignment: Alignment.centerLeft,
+                          widthFactor: progress,
+                          child: Container(
+                            decoration: const BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [
+                                  Color(0xFF00F5D4),
+                                  Color(0xFF34D399),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
           ),
-        ],
       ],
     );
   }
@@ -568,109 +670,152 @@ class WebWidgetCard extends StatelessWidget {
 
   Widget _buildBodockTimetableBody({
     required Color accent,
+    required double progress,
     required bool veryCompact,
     required bool compact,
-    required bool spacious,
     required double maxH,
+    required double maxW,
   }) {
-    if (!spacious) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Flexible(
-            child: Text(
-              '1 국어 · 2 수학 · 3 영어',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: veryCompact ? 10.5 : (compact ? 12 : 13.5),
-                fontWeight: FontWeight.w700,
-                height: 1.2,
-              ),
-            ),
-          ),
-          if (maxH >= 90) ...[
-            const SizedBox(height: 3),
-            Flexible(
-              child: Text(
-                '4 정보 · 5 과학 · 6 체육',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.64),
-                  fontSize: compact ? 10.5 : 12,
-                  height: 1.2,
-                ),
-              ),
-            ),
-          ],
-        ],
-      );
-    }
-
-    const rows = [
-      ('1교시', '국어', false),
-      ('2교시', '수학', true),
-      ('3교시', '영어', false),
-      ('4교시', '정보', false),
+    const allPeriods = [
+      ('1', '국어', false),
+      ('2', '수학', true),
+      ('3', '영어', false),
+      ('4', '정보', false),
+      ('5', '과학', false),
+      ('6', '체육', false),
+      ('7', '창체', false),
     ];
-    final visibleRows = maxH >= 186 ? rows : rows.take(3).toList();
+
+    final visibleCount = maxH >= 236
+        ? 7
+        : (maxH >= 184 ? 6 : (maxH >= 134 ? 4 : (maxH >= 92 ? 3 : 2)));
+    final visibleRows = allPeriods.take(visibleCount).toList();
+    final showBottomBar = maxH >= 72;
+    final rowGap = veryCompact ? 2.0 : (compact ? 3.0 : 4.0);
+    final showPeriodSuffix = maxW >= 120 && !veryCompact;
 
     return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (var i = 0; i < visibleRows.length; i++) ...[
-          if (i > 0) const SizedBox(height: 4),
-          Flexible(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: visibleRows[i].$3
-                    ? accent.withValues(alpha: 0.18)
-                    : Colors.white.withValues(alpha: 0.045),
-                borderRadius: BorderRadius.circular(8),
-                border: visibleRows[i].$3
-                    ? Border.all(color: accent.withValues(alpha: 0.45), width: 0.8)
-                    : null,
-              ),
-              child: Row(
-                children: [
-                  Text(
-                    visibleRows[i].$1,
-                    style: TextStyle(
+        Expanded(
+          child: Column(
+            children: [
+              for (var i = 0; i < visibleRows.length; i++) ...[
+                if (i > 0) SizedBox(height: rowGap),
+                Expanded(
+                  child: Container(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: veryCompact ? 4 : (compact ? 6 : 8),
+                      vertical: 1,
+                    ),
+                    decoration: BoxDecoration(
                       color: visibleRows[i].$3
-                          ? accent
-                          : Colors.white.withValues(alpha: 0.58),
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      visibleRows[i].$2,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
-                        fontWeight: visibleRows[i].$3
-                            ? FontWeight.w800
-                            : FontWeight.w600,
+                          ? const Color(0xFF004D40)
+                          : const Color(0xFF0D2420),
+                      borderRadius: BorderRadius.circular(veryCompact ? 5 : 8),
+                      border: Border.all(
+                        color: visibleRows[i].$3
+                            ? const Color(0xFF00F5D4)
+                            : const Color(0xFF00F5D4).withValues(alpha: 0.14),
+                        width: visibleRows[i].$3 ? 1.1 : 0.6,
                       ),
+                      boxShadow: visibleRows[i].$3
+                          ? [
+                              BoxShadow(
+                                color: const Color(0xFF00F5D4)
+                                    .withValues(alpha: 0.30),
+                                blurRadius: 8,
+                                spreadRadius: 0,
+                              ),
+                            ]
+                          : null,
+                    ),
+                    child: Row(
+                      children: [
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            showPeriodSuffix
+                                ? '${visibleRows[i].$1}교시'
+                                : visibleRows[i].$1,
+                            style: TextStyle(
+                              color: visibleRows[i].$3
+                                  ? const Color(0xFF00F5D4)
+                                  : const Color(0xFF00F5D4)
+                                      .withValues(alpha: 0.62),
+                              fontSize: veryCompact
+                                  ? 8.5
+                                  : (compact ? 10.0 : 12.0),
+                              fontWeight: FontWeight.w800,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ),
+                        SizedBox(width: veryCompact ? 4 : 7),
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                visibleRows[i].$2,
+                                maxLines: 1,
+                                style: TextStyle(
+                                  color: visibleRows[i].$3
+                                      ? Colors.white
+                                      : Colors.white.withValues(alpha: 0.86),
+                                  fontSize: veryCompact
+                                      ? 9.5
+                                      : (compact ? 11.5 : 14.0),
+                                  fontWeight: visibleRows[i].$3
+                                      ? FontWeight.w800
+                                      : FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (visibleRows[i].$3 && maxW >= 80)
+                          Container(
+                            width: veryCompact ? 4 : 6,
+                            height: veryCompact ? 4 : 6,
+                            decoration: const BoxDecoration(
+                              color: Color(0xFF00F5D4),
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
-                  if (visibleRows[i].$3)
-                    Container(
-                      width: 6,
-                      height: 6,
+                ),
+              ],
+            ],
+          ),
+        ),
+        if (showBottomBar) ...[
+          SizedBox(height: veryCompact ? 3 : 5),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: SizedBox(
+              height: veryCompact ? 3 : 4.5,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Container(color: const Color(0xFF004D40).withValues(alpha: 0.55)),
+                  FractionallySizedBox(
+                    alignment: Alignment.centerLeft,
+                    widthFactor: progress,
+                    child: Container(
                       decoration: BoxDecoration(
-                        color: accent,
-                        shape: BoxShape.circle,
+                        gradient: LinearGradient(
+                          colors: [accent, const Color(0xFF34D399)],
+                        ),
                       ),
                     ),
+                  ),
                 ],
               ),
             ),
@@ -687,69 +832,201 @@ class WebWidgetCard extends StatelessWidget {
     required double maxH,
     required double maxW,
   }) {
-    final showNext = maxH >= 88 && maxW >= 116;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisAlignment: MainAxisAlignment.center,
+    final showCover = maxW >= 78;
+    final showPeriodBadge = maxH >= 74;
+    final showSubStatus = maxH >= 110 && maxW >= 148;
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Flexible(
-          flex: 2,
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  veryCompact ? '2교시 수학' : '2교시 · 수학',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: veryCompact ? 13 : (compact ? 15 : 18),
-                    fontWeight: FontWeight.w800,
-                    height: 1.1,
+        if (showCover) ...[
+          LayoutBuilder(
+            builder: (context, coverConstraints) {
+              final availH = coverConstraints.maxHeight.isFinite
+                  ? coverConstraints.maxHeight
+                  : (maxH * 0.58);
+              final maxCoverW = (maxW * 0.34).clamp(18.0, 120.0);
+              final coverH = math.min(availH, maxCoverW * 1.45).clamp(22.0, 180.0);
+              return SizedBox(
+                height: coverH,
+                child: AspectRatio(
+                  aspectRatio: 1 / 1.45,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          Color(0xFF4338CA),
+                          Color(0xFF1E1B4B),
+                        ],
+                      ),
+                      borderRadius: BorderRadius.circular(veryCompact ? 5 : 9),
+                      border: Border.all(
+                        color: accent.withValues(alpha: 0.55),
+                        width: 1.0,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.35),
+                          blurRadius: 6,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        // Left textbook spine stripe
+                        Positioned(
+                          left: 0,
+                          top: 0,
+                          bottom: 0,
+                          width: veryCompact ? 3 : 5,
+                          child: Container(
+                            color: accent.withValues(alpha: 0.65),
+                          ),
+                        ),
+                        Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            veryCompact ? 4 : 7,
+                            veryCompact ? 3 : 6,
+                            veryCompact ? 2 : 4,
+                            veryCompact ? 3 : 6,
+                          ),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.calculate_rounded,
+                                  color: Colors.white,
+                                  size: veryCompact ? 14 : 22,
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  '교과서',
+                                  maxLines: 1,
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.90),
+                                    fontSize: veryCompact ? 7.5 : 9.5,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.2,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                if (!veryCompact) ...[
-                  const SizedBox(width: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: accent.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      '이교사',
-                      style: TextStyle(
-                        color: accent,
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w600,
+              );
+            },
+          ),
+          SizedBox(width: veryCompact ? 6 : (compact ? 9 : 14)),
+        ],
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (showPeriodBadge) ...[
+                Flexible(
+                  flex: 1,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: compact ? 6 : 8,
+                        vertical: compact ? 1.5 : 2.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF00F5D4).withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: const Color(0xFF00F5D4).withValues(alpha: 0.35),
+                          width: 0.8,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 5,
+                            height: 5,
+                            decoration: const BoxDecoration(
+                              color: Color(0xFF00F5D4),
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            compact ? '2교시 · 수업 중' : '2교시 · 진행 중',
+                            maxLines: 1,
+                            style: TextStyle(
+                              color: const Color(0xFF00F5D4),
+                              fontSize: compact ? 9.5 : 11.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                ],
+                ),
+                SizedBox(height: compact ? 2 : 5),
               ],
-            ),
+              Expanded(
+                flex: 3,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      '수학',
+                      maxLines: 1,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: veryCompact
+                            ? 18
+                            : (compact ? 26 : (maxH * 0.34).clamp(32.0, 88.0)),
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -0.6,
+                        height: 1.05,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (showSubStatus) ...[
+                const SizedBox(height: 3),
+                Flexible(
+                  flex: 1,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      '담당: 이교사 · 다음: 3교시 영어',
+                      maxLines: 1,
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.68),
+                        fontSize: (maxH * 0.075).clamp(11.0, 18.0),
+                        fontWeight: FontWeight.w500,
+                        height: 1.15,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
-        if (showNext) ...[
-          const SizedBox(height: 4),
-          Flexible(
-            flex: 1,
-            child: Text(
-              '다음: 3교시 영어',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.65),
-                fontSize: compact ? 10.5 : 12,
-                height: 1.15,
-              ),
-            ),
-          ),
-        ],
       ],
     );
   }

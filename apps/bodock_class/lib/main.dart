@@ -1,3 +1,4 @@
+import 'package:bodock_kernel/bodock_kernel.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -6,6 +7,8 @@ import 'screens/home_screen.dart';
 import 'theme/aosp_theme.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  installBodockHttpOverrides();
   runApp(const BodockClassApp());
 }
 

@@ -3,6 +3,169 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Standard desktop browser User-Agent used for Boardest / NEIS / Comcigan / GitHub requests
+/// so school firewalls and API gateways do not reject Dart's default `Dart/3.x` header.
+const String bodockBrowserUserAgent =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+    '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+/// Windows-aware [HttpOverrides] that honors system WinINET proxy settings
+/// (`HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings`)
+/// and sets a standard browser User-Agent on all Dart `HttpClient` requests.
+class BodockHttpOverrides extends HttpOverrides {
+  BodockHttpOverrides({
+    this.proxyServer,
+    this.allowBadCertificates = false,
+  });
+
+  final String? proxyServer;
+  final bool allowBadCertificates;
+
+  @override
+  HttpClient createHttpClient(SecurityContext? context) {
+    final client = super.createHttpClient(context);
+    client.userAgent = bodockBrowserUserAgent;
+    client.connectionTimeout = const Duration(seconds: 15);
+    client.idleTimeout = const Duration(seconds: 15);
+
+    final proxy = proxyServer?.trim();
+    if (proxy != null && proxy.isNotEmpty) {
+      client.findProxy = (uri) => _resolveProxyDirective(uri, proxy);
+    }
+
+    if (allowBadCertificates) {
+      client.badCertificateCallback =
+          (X509Certificate cert, String host, int port) => true;
+    }
+    return client;
+  }
+
+  static String _resolveProxyDirective(Uri uri, String rawProxy) {
+    // Handle protocol-specific Windows format: "http=1.2.3.4:8080;https=1.2.3.4:8443"
+    if (rawProxy.contains('=')) {
+      final map = <String, String>{};
+      for (final entry in rawProxy.split(';')) {
+        final idx = entry.indexOf('=');
+        if (idx > 0) {
+          final key = entry.substring(0, idx).trim().toLowerCase();
+          final val = _stripScheme(entry.substring(idx + 1).trim());
+          if (val.isNotEmpty) map[key] = val;
+        }
+      }
+      final scheme = uri.scheme.toLowerCase();
+      final matched = map[scheme] ?? map['https'] ?? map['http'];
+      if (matched != null && matched.isNotEmpty) {
+        return 'PROXY $matched; DIRECT';
+      }
+      return 'DIRECT';
+    }
+
+    final cleaned = _stripScheme(rawProxy);
+    if (cleaned.isEmpty) return 'DIRECT';
+    return 'PROXY $cleaned; DIRECT';
+  }
+
+  static String _stripScheme(String raw) {
+    var s = raw.trim();
+    if (s.startsWith('http://')) {
+      s = s.substring('http://'.length);
+    } else if (s.startsWith('https://')) {
+      s = s.substring('https://'.length);
+    }
+    if (s.endsWith('/')) {
+      s = s.substring(0, s.length - 1);
+    }
+    return s;
+  }
+}
+
+bool _bodockHttpOverridesInstalled = false;
+
+/// Installs [BodockHttpOverrides] globally.
+/// On Windows, reads `HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings`
+/// (`ProxyEnable` & `ProxyServer`) so school network proxies work seamlessly.
+void installBodockHttpOverrides({bool force = false}) {
+  if (kIsWeb) return;
+  if (_bodockHttpOverridesInstalled && !force) return;
+
+  String? proxyServer;
+  if (Platform.isWindows) {
+    proxyServer = _readWindowsSystemProxy();
+  }
+  proxyServer ??= _readEnvProxy();
+
+  HttpOverrides.global = BodockHttpOverrides(proxyServer: proxyServer);
+  _bodockHttpOverridesInstalled = true;
+}
+
+String? _readEnvProxy() {
+  if (kIsWeb) return null;
+  final env = Platform.environment;
+  final candidate =
+      env['HTTPS_PROXY'] ?? env['https_proxy'] ?? env['HTTP_PROXY'] ?? env['http_proxy'];
+  if (candidate != null && candidate.trim().isNotEmpty) {
+    return candidate.trim();
+  }
+  return null;
+}
+
+String? _readWindowsSystemProxy() {
+  const regKey =
+      r'HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings';
+  try {
+    final enableRes = Process.runSync(
+      'reg',
+      ['query', regKey, '/v', 'ProxyEnable'],
+    );
+    if (enableRes.exitCode != 0) return null;
+    final enableOut = enableRes.stdout?.toString() ?? '';
+    final enabledMatch =
+        RegExp(r'ProxyEnable\s+REG_DWORD\s+0x([0-9a-fA-F]+)').firstMatch(enableOut);
+    if (enabledMatch == null) return null;
+    final enabledVal = int.tryParse(enabledMatch.group(1)!, radix: 16) ?? 0;
+    if (enabledVal == 0) return null;
+
+    final serverRes = Process.runSync(
+      'reg',
+      ['query', regKey, '/v', 'ProxyServer'],
+    );
+    if (serverRes.exitCode != 0) return null;
+    final serverOut = serverRes.stdout?.toString() ?? '';
+    final serverMatch =
+        RegExp(r'ProxyServer\s+REG_SZ\s+(.+)').firstMatch(serverOut);
+    final value = serverMatch?.group(1)?.trim();
+    if (value != null && value.isNotEmpty) {
+      return value;
+    }
+  } catch (_) {
+    // Ignore registry read failures on restricted environments.
+  }
+  return null;
+}
+
+/// Performs an HTTP GET with a standard browser `User-Agent` header and
+/// retries once automatically on [SocketException].
+Future<http.Response> bodockHttpGet(
+  Uri uri, {
+  Map<String, String>? headers,
+  Duration timeout = const Duration(seconds: 15),
+}) async {
+  final mergedHeaders = <String, String>{
+    'User-Agent': bodockBrowserUserAgent,
+    'Accept': 'application/json, */*',
+    ...?headers,
+  };
+
+  try {
+    return await http.get(uri, headers: mergedHeaders).timeout(timeout);
+  } on SocketException {
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    return await http.get(uri, headers: mergedHeaders).timeout(timeout);
+  }
+}
 
 class BodockKernelUpdateInfo {
   const BodockKernelUpdateInfo({
@@ -10,56 +173,388 @@ class BodockKernelUpdateInfo {
     required this.buildNumber,
     required this.releaseNotes,
     required this.downloadUrl,
+    this.publishedAt,
+    this.assetName,
+    this.source = 'bdo',
   });
 
   final String latestVersion;
   final int buildNumber;
   final String releaseNotes;
   final String downloadUrl;
+  final String? publishedAt;
+  final String? assetName;
+  final String source;
 }
 
-/// Boardest-style L0 Kernel Self-Update Checker.
-/// Compares semantic version + build number strictly against https://bdo.web.app/kernel/version.json
-/// to prevent update loops while notifying users whenever a newer L0 binary is released.
+/// Boardest-style L0 Kernel Self-Update Checker & Installer.
+/// Checks both `https://bdo.web.app/kernel/version.json` and
+/// `https://api.github.com/repos/hiJiwho/Bodock/releases/tags/latest`,
+/// downloads the platform asset, and launches the OS-specific updater.
 class BodockKernelUpdateService {
   static const String currentVersion = '1.0.0';
   static const int currentBuildNumber = 1;
-  static const String defaultVersionUrl = 'https://bdo.web.app/kernel/version.json';
+  static const String defaultVersionUrl =
+      'https://bdo.web.app/kernel/version.json';
+  static const String githubLatestReleaseUrl =
+      'https://api.github.com/repos/hiJiwho/Bodock/releases/tags/latest';
+  static const String _lastPublishedAtPrefKey =
+      'bodock_kernel_installed_published_at_v1';
 
   static Future<BodockKernelUpdateInfo?> checkForUpdate({
     required String edition, // 'launcher' or 'tools'
     String versionUrl = defaultVersionUrl,
   }) async {
+    final fromBdo = await _checkVersionJson(
+      edition: edition,
+      versionUrl: versionUrl,
+    );
+    if (fromBdo != null) return fromBdo;
+
+    return _checkGithubLatestRelease(edition: edition);
+  }
+
+  static Future<BodockKernelUpdateInfo?> _checkVersionJson({
+    required String edition,
+    required String versionUrl,
+  }) async {
     try {
-      final resp = await http
-          .get(Uri.parse(versionUrl))
-          .timeout(const Duration(seconds: 10));
+      final resp = await bodockHttpGet(
+        Uri.parse(versionUrl),
+        timeout: const Duration(seconds: 10),
+      );
       if (resp.statusCode < 200 || resp.statusCode >= 300) return null;
       final data = jsonDecode(resp.body) as Map<String, dynamic>;
-      final latestVersion = (data['latestVersion'] ?? currentVersion).toString();
-      final latestBuild = (data['buildNumber'] as num?)?.toInt() ?? currentBuildNumber;
+      final latestVersion =
+          (data['latestVersion'] ?? currentVersion).toString();
+      final latestBuild =
+          (data['buildNumber'] as num?)?.toInt() ?? currentBuildNumber;
 
       if (!_isNewer(latestVersion, latestBuild)) return null;
 
       final osKey = _currentOsKey();
       final downloads = data['downloads'] as Map<String, dynamic>? ?? const {};
-      final editionMap = downloads[edition] as Map<String, dynamic>? ?? const {};
+      final editionMap =
+          downloads[edition] as Map<String, dynamic>? ?? const {};
       final url = (editionMap[osKey] ?? 'https://bodock.web.app').toString();
 
       return BodockKernelUpdateInfo(
         latestVersion: latestVersion,
         buildNumber: latestBuild,
-        releaseNotes: (data['releaseNotes'] ?? '새 Bo-dock 커널 업데이트가 있습니다.').toString(),
+        releaseNotes:
+            (data['releaseNotes'] ?? '새 Bo-dock 커널 업데이트가 있습니다.').toString(),
         downloadUrl: url,
+        publishedAt: data['publishedAt']?.toString(),
+        source: 'bdo',
       );
     } catch (_) {
       return null;
     }
   }
 
+  static Future<BodockKernelUpdateInfo?> _checkGithubLatestRelease({
+    required String edition,
+  }) async {
+    try {
+      final resp = await bodockHttpGet(
+        Uri.parse(githubLatestReleaseUrl),
+        headers: const {'Accept': 'application/vnd.github+json'},
+        timeout: const Duration(seconds: 12),
+      );
+      if (resp.statusCode < 200 || resp.statusCode >= 300) return null;
+      final data = jsonDecode(resp.body) as Map<String, dynamic>;
+
+      final tagName = (data['tag_name'] ?? '').toString();
+      final releaseName = (data['name'] ?? tagName).toString();
+      final publishedAt = (data['published_at'] ?? '').toString();
+      final body = (data['body'] ?? '새 Bo-dock 커널 릴리즈가 있습니다.').toString();
+
+      final extractedVersion =
+          _extractSemver(tagName) ?? _extractSemver(releaseName);
+      var isUpdateAvailable = false;
+
+      if (extractedVersion != null) {
+        isUpdateAvailable = _isNewer(extractedVersion, currentBuildNumber);
+      } else if (publishedAt.isNotEmpty) {
+        final remoteDt = DateTime.tryParse(publishedAt);
+        if (remoteDt != null) {
+          final prefs = await SharedPreferences.getInstance();
+          final installedIso = prefs.getString(_lastPublishedAtPrefKey);
+          if (installedIso != null && installedIso.isNotEmpty) {
+            final installedDt = DateTime.tryParse(installedIso);
+            if (installedDt != null && remoteDt.isAfter(installedDt)) {
+              isUpdateAvailable = true;
+            }
+          } else {
+            // Compare against current kernel build baseline date when no prior install marker exists.
+            final baseline = DateTime.utc(2026, 12, 5);
+            if (remoteDt.isAfter(baseline)) {
+              isUpdateAvailable = true;
+            }
+          }
+        }
+      }
+
+      if (!isUpdateAvailable) return null;
+
+      final assets = (data['assets'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .toList();
+      final selectedAsset = _pickAssetForCurrentOs(assets, edition);
+      final downloadUrl = selectedAsset?['browser_download_url']?.toString() ??
+          (data['html_url'] ?? 'https://github.com/hiJiwho/Bodock/releases/tag/latest')
+              .toString();
+      final assetName = selectedAsset?['name']?.toString();
+
+      return BodockKernelUpdateInfo(
+        latestVersion: extractedVersion ??
+            (publishedAt.length >= 10
+                ? 'latest (${publishedAt.substring(0, 10)})'
+                : 'latest'),
+        buildNumber: currentBuildNumber + 1,
+        releaseNotes: body.trim().isNotEmpty ? body.trim() : '새 Bo-dock 커널 업데이트가 있습니다.',
+        downloadUrl: downloadUrl,
+        publishedAt: publishedAt.isNotEmpty ? publishedAt : null,
+        assetName: assetName,
+        source: 'github',
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Map<String, dynamic>? _pickAssetForCurrentOs(
+    List<Map<String, dynamic>> assets,
+    String edition,
+  ) {
+    if (assets.isEmpty) return null;
+    final osKey = _currentOsKey();
+    final editionLower = edition.toLowerCase();
+
+    bool matchesOs(String nameLower) {
+      switch (osKey) {
+        case 'android':
+          return nameLower.endsWith('.apk');
+        case 'macos':
+          return (nameLower.contains('mac') || nameLower.contains('darwin')) &&
+              (nameLower.endsWith('.zip') || nameLower.endsWith('.dmg'));
+        case 'windows':
+        default:
+          return (nameLower.contains('win') || !nameLower.contains('mac')) &&
+              (nameLower.endsWith('.zip') || nameLower.endsWith('.exe'));
+      }
+    }
+
+    // Prefer exact edition + OS match first.
+    for (final a in assets) {
+      final name = (a['name'] ?? '').toString().toLowerCase();
+      if (name.contains(editionLower) && matchesOs(name)) {
+        return a;
+      }
+    }
+    // Fallback to any OS-matching asset.
+    for (final a in assets) {
+      final name = (a['name'] ?? '').toString().toLowerCase();
+      if (matchesOs(name)) {
+        return a;
+      }
+    }
+    return null;
+  }
+
+  /// Downloads the OS update package (`.zip` on Windows/macOS, `.apk` on Android)
+  /// to the temporary directory and launches the platform updater.
+  static Future<bool> downloadAndInstall(
+    BodockKernelUpdateInfo info, {
+    void Function(double progress)? onProgress,
+  }) async {
+    if (kIsWeb) return false;
+    final uri = Uri.tryParse(info.downloadUrl);
+    if (uri == null || !uri.hasScheme) return false;
+
+    onProgress?.call(0.0);
+
+    // Download to temp directory with streaming progress and 1 SocketException retry.
+    File downloadedFile;
+    try {
+      downloadedFile = await _downloadAssetToTemp(info, uri, onProgress);
+    } on SocketException {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      try {
+        downloadedFile = await _downloadAssetToTemp(info, uri, onProgress);
+      } catch (_) {
+        return false;
+      }
+    } catch (_) {
+      return false;
+    }
+
+    onProgress?.call(1.0);
+
+    if (info.publishedAt != null && info.publishedAt!.isNotEmpty) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_lastPublishedAtPrefKey, info.publishedAt!);
+      } catch (_) {}
+    }
+
+    return _launchPlatformInstaller(downloadedFile, info);
+  }
+
+  static Future<File> _downloadAssetToTemp(
+    BodockKernelUpdateInfo info,
+    Uri uri,
+    void Function(double progress)? onProgress,
+  ) async {
+    Directory tempDir;
+    try {
+      tempDir = await getTemporaryDirectory();
+    } catch (_) {
+      tempDir = Directory.systemTemp;
+    }
+
+    final fileName = _resolveDownloadFileName(info, uri);
+    final outFile = File('${tempDir.path}${Platform.pathSeparator}$fileName');
+
+    final client = http.Client();
+    try {
+      final req = http.Request('GET', uri)
+        ..headers['User-Agent'] = bodockBrowserUserAgent
+        ..headers['Accept'] = 'application/octet-stream, */*';
+      final streamed = await client.send(req).timeout(const Duration(minutes: 5));
+      if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
+        throw HttpException(
+          'Update download failed (${streamed.statusCode})',
+          uri: uri,
+        );
+      }
+
+      final totalBytes = streamed.contentLength ?? 0;
+      var receivedBytes = 0;
+      final sink = outFile.openWrite();
+      try {
+        await for (final chunk in streamed.stream) {
+          sink.add(chunk);
+          receivedBytes += chunk.length;
+          if (totalBytes > 0) {
+            onProgress?.call((receivedBytes / totalBytes).clamp(0.0, 0.99));
+          }
+        }
+      } finally {
+        await sink.flush();
+        await sink.close();
+      }
+      return outFile;
+    } finally {
+      client.close();
+    }
+  }
+
+  static String _resolveDownloadFileName(BodockKernelUpdateInfo info, Uri uri) {
+    if (info.assetName != null && info.assetName!.trim().isNotEmpty) {
+      return info.assetName!.trim();
+    }
+    if (uri.pathSegments.isNotEmpty && uri.pathSegments.last.contains('.')) {
+      return uri.pathSegments.last;
+    }
+    if (Platform.isAndroid) return 'bodock_update.apk';
+    return 'bodock_update.zip';
+  }
+
+  static Future<bool> _launchPlatformInstaller(
+    File downloadedFile,
+    BodockKernelUpdateInfo info,
+  ) async {
+    try {
+      if (Platform.isWindows) {
+        final exePath = Platform.resolvedExecutable;
+        final appDir = File(exePath).parent.path;
+        final tempDir = downloadedFile.parent.path;
+        final scriptFile = File('$tempDir\\bodock_self_update.ps1');
+        final lowerPath = downloadedFile.path.toLowerCase();
+
+        if (lowerPath.endsWith('.zip')) {
+          final safeZip = downloadedFile.path.replaceAll("'", "''");
+          final safeAppDir = appDir.replaceAll("'", "''");
+          final safeExe = exePath.replaceAll("'", "''");
+          final script = '''
+Start-Sleep -Seconds 2
+try {
+  Stop-Process -Id $pid -Force -ErrorAction SilentlyContinue
+} catch {}
+Start-Sleep -Milliseconds 600
+Expand-Archive -LiteralPath '$safeZip' -DestinationPath '$safeAppDir' -Force
+Start-Process -FilePath '$safeExe'
+''';
+          await scriptFile.writeAsString(script, flush: true);
+          await Process.start(
+            'powershell',
+            [
+              '-NoProfile',
+              '-ExecutionPolicy',
+              'Bypass',
+              '-WindowStyle',
+              'Hidden',
+              '-File',
+              scriptFile.path,
+            ],
+            mode: ProcessStartMode.detached,
+          );
+          return true;
+        }
+
+        // Direct installer (.exe / other)
+        await Process.start(
+          downloadedFile.path,
+          const [],
+          mode: ProcessStartMode.detached,
+        );
+        return true;
+      }
+
+      if (Platform.isMacOS) {
+        await Process.start(
+          'open',
+          [downloadedFile.path],
+          mode: ProcessStartMode.detached,
+        );
+        return true;
+      }
+
+      if (Platform.isAndroid) {
+        try {
+          await Process.start(
+            'am',
+            ['start', '-a', 'android.intent.action.VIEW', '-d', info.downloadUrl],
+            mode: ProcessStartMode.detached,
+          );
+        } catch (_) {
+          // File is already downloaded in temp dir as fallback.
+        }
+        return true;
+      }
+
+      await Process.start(
+        'xdg-open',
+        [downloadedFile.path],
+        mode: ProcessStartMode.detached,
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static String? _extractSemver(String raw) {
+    final m = RegExp(r'v?(\d+\.\d+\.\d+)').firstMatch(raw);
+    return m?.group(1);
+  }
+
   static bool _isNewer(String remoteVersion, int remoteBuild) {
-    final curParts = currentVersion.split('.').map((e) => int.tryParse(e) ?? 0).toList();
-    final remParts = remoteVersion.split('.').map((e) => int.tryParse(e) ?? 0).toList();
+    final curParts =
+        currentVersion.split('.').map((e) => int.tryParse(e) ?? 0).toList();
+    final remParts =
+        remoteVersion.split('.').map((e) => int.tryParse(e) ?? 0).toList();
     for (var i = 0; i < 3; i++) {
       final c = i < curParts.length ? curParts[i] : 0;
       final r = i < remParts.length ? remParts[i] : 0;

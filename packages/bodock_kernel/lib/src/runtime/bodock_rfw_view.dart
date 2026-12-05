@@ -1,7 +1,11 @@
 import 'dart:async';
+import 'dart:io' show Platform, Process;
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart'
+    show Clipboard, ClipboardData, MethodChannel;
 import 'package:rfw/formats.dart' show parseLibraryFile;
 import 'package:rfw/rfw.dart';
 
@@ -208,29 +212,9 @@ class _BodockRfwViewState extends State<BodockRfwView> {
         if (widget.onOpenWebView != null) {
           return widget.onOpenWebView!(url, modId);
         }
-        return Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.public, size: 48, color: Color(0xFF00F5D4)),
-                const SizedBox(height: 12),
-                Text(
-                  'Second-Layer Web Container ($modId)',
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SelectableText(
-                  url,
-                  style: const TextStyle(color: Colors.blueAccent),
-                ),
-              ],
-            ),
-          ),
+        return _BodockNativeWebContainer(
+          url: url,
+          moduleId: modId,
         );
       },
     });
@@ -681,6 +665,308 @@ class _BodockRfwViewState extends State<BodockRfwView> {
         onEvent: (String name, DynamicMap arguments) {
           _handleEvent(name, arguments);
         },
+      ),
+    );
+  }
+}
+
+/// Native OS Second-Layer Browser Container.
+/// Automatically launches the target URL in the host OS browser engine
+/// (Windows Edge App Window, macOS Safari, Android Firefox/OS browser via
+/// MethodChannel, or Linux xdg-open) and provides a "다시 열기" action.
+class _BodockNativeWebContainer extends StatefulWidget {
+  const _BodockNativeWebContainer({
+    required this.url,
+    required this.moduleId,
+  });
+
+  final String url;
+  final String moduleId;
+
+  @override
+  State<_BodockNativeWebContainer> createState() =>
+      _BodockNativeWebContainerState();
+}
+
+class _BodockNativeWebContainerState extends State<_BodockNativeWebContainer> {
+  static const MethodChannel _androidBridge =
+      MethodChannel('com.launcher3.flutter/bridge');
+
+  static const Color _bgDark = Color(0xFF090D16);
+  static const Color _cardDark = Color(0xFF151929);
+  static const Color _cyan = Color(0xFF00F5D4);
+  static const Color _orange = Color(0xFFFF8906);
+  static const Color _green = Color(0xFF2CB67D);
+
+  bool _isLaunching = false;
+  String _statusMessage = '네이티브 OS 브라우저 컨테이너 실행 준비 중...';
+  String? _errorMessage;
+  int _launchCount = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _launchNativeBrowser();
+  }
+
+  @override
+  void didUpdateWidget(covariant _BodockNativeWebContainer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.url != widget.url) {
+      _launchNativeBrowser();
+    }
+  }
+
+  String get _engineLabel {
+    if (kIsWeb) return 'Web Browser';
+    if (Platform.isWindows) return 'Windows Edge App (msedge --app)';
+    if (Platform.isMacOS) return 'macOS Safari';
+    if (Platform.isAndroid) return 'Android Firefox / OS Browser';
+    if (Platform.isLinux) return 'Linux Native Browser (xdg-open)';
+    return 'Native OS Browser';
+  }
+
+  Future<void> _launchNativeBrowser() async {
+    final targetUrl = widget.url.trim().isNotEmpty
+        ? widget.url.trim()
+        : 'https://bodock.web.app';
+    if (mounted) {
+      setState(() {
+        _isLaunching = true;
+        _errorMessage = null;
+        _statusMessage = '$_engineLabel 실행 중...';
+      });
+    }
+
+    try {
+      if (kIsWeb) {
+        if (mounted) {
+          setState(() {
+            _isLaunching = false;
+            _statusMessage = '웹 환경에서는 아래 URL을 새 탭에서 열어 주세요.';
+          });
+        }
+        return;
+      }
+
+      if (Platform.isWindows) {
+        try {
+          await Process.start(
+            'cmd',
+            ['/c', 'start', '', 'msedge', '--app=$targetUrl'],
+            runInShell: true,
+          );
+        } catch (_) {
+          await Process.start(
+            'cmd',
+            ['/c', 'start', '', targetUrl],
+            runInShell: true,
+          );
+        }
+      } else if (Platform.isMacOS) {
+        await Process.start('open', ['-a', 'Safari', targetUrl]);
+      } else if (Platform.isAndroid) {
+        await _androidBridge.invokeMethod<dynamic>(
+          'openSecondLayerUrl',
+          <String, dynamic>{'url': targetUrl},
+        );
+      } else if (Platform.isLinux) {
+        await Process.start('xdg-open', [targetUrl]);
+      } else {
+        throw UnsupportedError('지원하지 않는 OS 플랫폼입니다.');
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _isLaunching = false;
+        _launchCount++;
+        _statusMessage = '$_engineLabel 컨테이너가 실행되었습니다.';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isLaunching = false;
+        _errorMessage = '브라우저 실행 오류: $e';
+        _statusMessage = '자동 실행에 실패했습니다. 아래 버튼으로 다시 시도해 주세요.';
+      });
+    }
+  }
+
+  Future<void> _copyUrl() async {
+    await Clipboard.setData(ClipboardData(text: widget.url));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'URL이 클립보드에 복사되었습니다.',
+          style: TextStyle(color: Colors.black, fontWeight: FontWeight.w700),
+        ),
+        backgroundColor: _cyan,
+        behavior: SnackBarBehavior.floating,
+        duration: Duration(seconds: 2),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasError = _errorMessage != null;
+    final statusColor = hasError ? _orange : (_launchCount > 0 ? _green : _cyan);
+
+    return Container(
+      color: _bgDark,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.all(24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: Container(
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: _cardDark,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: _cyan.withValues(alpha: 0.32)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: _cyan.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: _cyan.withValues(alpha: 0.45)),
+                ),
+                child: const Icon(
+                  Icons.open_in_browser_rounded,
+                  size: 32,
+                  color: _cyan,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'Second-Layer Native OS Container (${widget.moduleId})',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                decoration: BoxDecoration(
+                  color: statusColor.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: statusColor.withValues(alpha: 0.5)),
+                ),
+                child: Text(
+                  _engineLabel,
+                  style: TextStyle(
+                    color: statusColor,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                _statusMessage,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.8),
+                  fontSize: 13.5,
+                ),
+              ),
+              if (_errorMessage != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _errorMessage!,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: _orange, fontSize: 12),
+                ),
+              ],
+              const SizedBox(height: 14),
+              Container(
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: _bgDark,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.1),
+                  ),
+                ),
+                child: SelectableText(
+                  widget.url,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: _cyan,
+                    fontSize: 12.5,
+                    fontFamily: 'monospace',
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              Wrap(
+                spacing: 12,
+                runSpacing: 10,
+                alignment: WrapAlignment.center,
+                children: [
+                  ElevatedButton.icon(
+                    onPressed: _isLaunching ? null : _launchNativeBrowser,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _cyan,
+                      foregroundColor: Colors.black,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 12,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    icon: _isLaunching
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.black,
+                            ),
+                          )
+                        : const Icon(Icons.refresh_rounded, size: 18),
+                    label: const Text(
+                      '다시 열기',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _copyUrl,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: BorderSide(
+                        color: Colors.white.withValues(alpha: 0.25),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    icon: const Icon(Icons.copy_rounded, size: 17),
+                    label: const Text('URL 복사'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

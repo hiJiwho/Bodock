@@ -703,6 +703,25 @@ public class LauncherEngine {
                 }
                 case "addItem": {
                     ItemInfo item = itemFromRequest(req);
+                    int container = intArg(req, "container", Favorites.CONTAINER_DESKTOP);
+                    if (container == Favorites.CONTAINER_HOTSEAT) {
+                        int requestedRank = intArg(req, "rank", mHotseatItems.size());
+                        if (item.id <= 0) {
+                            item.id = mNextItemId++;
+                        }
+                        item.container = Favorites.CONTAINER_HOTSEAT;
+                        item.rank = Math.max(0, requestedRank);
+                        item.screenId = item.rank;
+                        item.spanX = 1;
+                        item.spanY = 1;
+                        mHotseatItems.add(item);
+                        mHotseatItems.sort((a, b) -> Integer.compare(a.rank, b.rank));
+                        mItemsById.put(item.id, item);
+                        syncHotseatCount(Math.max(mDeviceProfile.numShownHotseatIcons, mHotseatItems.size()));
+                        Map<String, Object> state = getStateMap();
+                        state.put("addedItemId", item.id);
+                        return SimpleJson.stringify(state);
+                    }
                     int screenId = intArg(req, "screenId", mScreenOrder.get(0));
                     int cellX = intArg(req, "cellX", -1);
                     int cellY = intArg(req, "cellY", -1);

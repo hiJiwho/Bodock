@@ -1,29 +1,50 @@
+import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/aosp_theme.dart';
 
-/// Paints a Material You organic tonal wallpaper reminiscent of Android 15 / Pixel Launcher3.
+/// Paints a Material You organic tonal wallpaper reminiscent of Android 15 / Pixel Launcher3,
+/// or renders a user-selected local custom photo wallpaper when [customImagePath] exists.
 class AospWallpaper extends StatelessWidget {
   const AospWallpaper({
     super.key,
     required this.preset,
     this.dimAmount = 0.0,
+    this.customImagePath,
   });
 
   final AospWallpaperPreset preset;
   final double dimAmount;
+  final String? customImagePath;
+
+  bool get _hasValidCustomImage {
+    if (kIsWeb) return false;
+    final path = customImagePath?.trim();
+    if (path == null || path.isEmpty) return false;
+    return File(path).existsSync();
+  }
 
   @override
   Widget build(BuildContext context) {
+    final fallbackPainter = CustomPaint(
+      painter: _MaterialYouWallpaperPainter(preset: preset),
+    );
     return RepaintBoundary(
       child: Stack(
         fit: StackFit.expand,
         children: [
-          CustomPaint(
-            painter: _MaterialYouWallpaperPainter(preset: preset),
-          ),
+          if (_hasValidCustomImage)
+            Image.file(
+              File(customImagePath!.trim()),
+              fit: BoxFit.cover,
+              gaplessPlayback: true,
+              errorBuilder: (_, _, _) => fallbackPainter,
+            )
+          else
+            fallbackPainter,
           if (dimAmount > 0)
             Container(
               color: Colors.black.withValues(alpha: dimAmount.clamp(0.0, 0.85)),
