@@ -1,15 +1,18 @@
-name: Build Bo-dock (Class & Tools)
+name: Build & Release Bo-dock (Android, Windows, macOS)
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   analyze:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -27,8 +30,8 @@ jobs:
     needs: analyze
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -37,34 +40,85 @@ jobs:
           channel: stable
       - name: Build Bo-dock Class APK
         working-directory: apps/bodock_class
-        run: flutter pub get && flutter build apk --release
+        run: flutter pub get && flutter build apk --release --no-tree-shake-icons
       - name: Build Bo-dock Tools APK
         working-directory: apps/bodock_tools
-        run: flutter pub get && flutter build apk --release
+        run: flutter pub get && flutter build apk --release --no-tree-shake-icons
+      - name: Stage Android APKs
+        run: |
+          mkdir -p release-assets
+          cp apps/bodock_class/build/app/outputs/flutter-apk/app-release.apk release-assets/bodock-class-android.apk
+          cp apps/bodock_tools/build/app/outputs/flutter-apk/app-release.apk release-assets/bodock-tools-android.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: bodock-android-apks
-          path: |
-            apps/bodock_class/build/app/outputs/flutter-apk/app-release.apk
-            apps/bodock_tools/build/app/outputs/flutter-apk/app-release.apk
+          name: bodock-android
+          path: release-assets/*.apk
 
   build-windows:
     needs: analyze
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
       - name: Build Bo-dock Class Windows
         working-directory: apps/bodock_class
-        run: flutter pub get && flutter build windows --release
+        run: flutter pub get && flutter build windows --release --no-tree-shake-icons
       - name: Build Bo-dock Tools Windows
         working-directory: apps/bodock_tools
-        run: flutter pub get && flutter build windows --release
+        run: flutter pub get && flutter build windows --release --no-tree-shake-icons
+      - name: Package Windows ZIPs
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          Compress-Archive -Path apps/bodock_class/build/windows/x64/runner/Release/* -DestinationPath release-assets/bodock-class-windows.zip -Force
+          Compress-Archive -Path apps/bodock_tools/build/windows/x64/runner/Release/* -DestinationPath release-assets/bodock-tools-windows.zip -Force
       - uses: actions/upload-artifact@v4
         with:
-          name: bodock-windows-builds
-          path: |
-            apps/bodock_class/build/windows/x64/runner/Release
-            apps/bodock_tools/build/windows/x64/runner/Release
+          name: bodock-windows
+          path: release-assets/*.zip
+
+  build-macos:
+    needs: analyze
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Build Bo-dock Class macOS
+        working-directory: apps/bodock_class
+        run: flutter pub get && flutter build macos --release --no-tree-shake-icons
+      - name: Build Bo-dock Tools macOS
+        working-directory: apps/bodock_tools
+        run: flutter pub get && flutter build macos --release --no-tree-shake-icons
+      - name: Package macOS ZIPs
+        run: |
+          mkdir -p release-assets
+          ditto -c -k --sequesterRsrc --keepParent apps/bodock_class/build/macos/Build/Products/Release/*.app release-assets/bodock-class-macos.zip
+          ditto -c -k --sequesterRsrc --keepParent apps/bodock_tools/build/macos/Build/Products/Release/*.app release-assets/bodock-tools-macos.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bodock-macos
+          path: release-assets/*.zip
+
+  publish-latest-release:
+    needs: [build-android, build-windows, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: all-assets
+          merge-multiple: true
+      - name: Publish rolling latest GitHub Release for direct OS downloads
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete latest --yes || true
+          git tag -f latest ${{ github.sha }}
+          git push origin :refs/tags/latest || true
+          gh release create latest all-assets/* \
+            --title "Bo-dock Latest (Android · Windows · macOS)" \
+            --notes "Direct download builds for Bo-dock Class and Bo-dock Tools (Android APK, Windows ZIP, macOS ZIP)." \
+            --latest

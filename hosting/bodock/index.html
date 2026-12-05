@@ -9,24 +9,27 @@
     * { box-sizing:border-box; margin:0; padding:0; }
     body { font-family:-apple-system,BlinkMacSystemFont,'Pretendard','Segoe UI',sans-serif; background:var(--bg); color:var(--text); line-height:1.6; }
     .wrap { max-width:1080px; margin:0 auto; padding:44px 20px 80px; }
-    nav { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px; margin-bottom:56px; }
+    nav { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px; margin-bottom:48px; }
     .brand { display:flex; align-items:center; gap:12px; font-weight:800; font-size:22px; }
     .logo { width:40px; height:40px; border-radius:12px; background:linear-gradient(135deg,var(--accent),var(--accent2)); display:grid; place-items:center; color:#090d16; font-weight:900; }
     .links { display:flex; gap:10px; flex-wrap:wrap; }
     .links a { padding:8px 14px; border-radius:999px; border:1px solid var(--border); background:var(--card); color:var(--text); text-decoration:none; font-size:13px; }
-    .hero { text-align:center; padding:40px 16px 56px; }
-    .hero h1 { font-size:clamp(32px,5vw,52px); font-weight:900; letter-spacing:-0.03em; margin-bottom:16px; }
+    .hero { text-align:center; padding:24px 16px 40px; }
+    .hero h1 { font-size:clamp(32px,5vw,52px); font-weight:900; letter-spacing:-0.03em; margin-bottom:14px; }
     .hero h1 span { background:linear-gradient(90deg,var(--accent),var(--accent2)); -webkit-background-clip:text; -webkit-text-fill-color:transparent; }
     .hero p { max-width:680px; margin:0 auto 28px; color:var(--muted); font-size:16px; }
-    .cta { display:flex; justify-content:center; gap:12px; flex-wrap:wrap; }
-    .btn { padding:13px 22px; border-radius:12px; font-weight:800; font-size:14px; text-decoration:none; }
-    .btn.primary { background:var(--accent); color:#090d16; }
-    .btn.secondary { background:#1e293b; color:var(--text); border:1px solid #334155; }
-    .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(290px,1fr)); gap:18px; margin-top:24px; }
-    .card { background:var(--card); border:1px solid var(--border); border-radius:20px; padding:26px; display:flex; flex-direction:column; gap:12px; }
-    .card h2 { font-size:20px; }
+    .os-tabs { display:inline-flex; gap:8px; padding:6px; border-radius:16px; background:var(--card); border:1px solid var(--border); margin-bottom:28px; }
+    .os-btn { padding:10px 22px; border-radius:12px; border:0; background:transparent; color:var(--muted); font-weight:700; font-size:14px; cursor:pointer; transition:.15s; }
+    .os-btn.active { background:var(--accent); color:#090d16; }
+    .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(310px,1fr)); gap:18px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:20px; padding:28px; display:flex; flex-direction:column; gap:12px; }
+    .card h2 { font-size:22px; }
     .card p { color:var(--muted); font-size:14px; flex:1; }
     .tag { font-size:11px; font-weight:700; padding:4px 10px; border-radius:999px; width:fit-content; background:#042f2e; color:#5eead4; }
+    .btn { display:block; text-align:center; padding:13px 20px; border-radius:12px; font-weight:800; font-size:14px; text-decoration:none; }
+    .btn.primary { background:var(--accent); color:#090d16; }
+    .btn.secondary { background:#1e293b; color:var(--text); border:1px solid #334155; }
+    .file-meta { font-size:12px; color:#64748b; text-align:center; }
     footer { margin-top:64px; text-align:center; color:#64748b; font-size:12px; }
   </style>
 </head>
@@ -35,46 +38,69 @@
     <nav>
       <div class="brand"><div class="logo">B</div>Bo-dock</div>
       <div class="links">
-        <a href="https://hijiwho.github.io/Bodock-store/">Bo-dock 스토어</a>
+        <a href="https://hijiwho.github.io/Bodock-store/">모듈 업로드 가이드 &amp; 스토어</a>
         <a href="https://bdo.web.app">bdo.web.app</a>
-        <a href="https://github.com/hiJiwho/Bodock/blob/main/docs/MODULE_DEV_GUIDE.md">모듈 개발 가이드</a>
         <a href="https://github.com/hiJiwho/Bodock">GitHub</a>
       </div>
     </nav>
 
     <section class="hero">
       <h1>런처는 동결,<br/><span>모듈만 무음 핫스왑</span></h1>
-      <p><strong>Bo-dock</strong>은 교실 전자칠판부터 교사·학생 개인 기기까지 하나의 마이크로커널 OS로 연결합니다. 앱을 매번 다시 설치할 필요 없이 필요한 모듈만 즉시 추가하고 자동 업데이트하세요.</p>
-      <div class="cta">
-        <a class="btn primary" href="https://github.com/hiJiwho/Bodock/actions">최신 빌드 다운로드 (APK · Windows)</a>
-        <a class="btn secondary" href="https://hijiwho.github.io/Bodock-store/">Bo-dock 스토어 열기</a>
+      <p>운영체제를 선택하면 <strong>Bo-dock Class</strong>(교실 전자칠판 런처)와 <strong>Bo-dock Tools</strong>(교사·학생 허브) 설치 파일이 바로 다운로드됩니다.</p>
+      <div class="os-tabs" id="osTabs">
+        <button class="os-btn" data-os="windows">Windows</button>
+        <button class="os-btn" data-os="macos">macOS</button>
+        <button class="os-btn" data-os="android">Android</button>
       </div>
     </section>
 
     <section class="cards">
       <article class="card">
-        <span class="tag">교실 전자칠판용</span>
+        <span class="tag">교실 전자칠판 · AOSP 런처</span>
         <h2>Bo-dock Class</h2>
-        <p>AOSP Launcher3 엔진 기반 풀 런처. Android 홈 화면 앱 등록, Windows 부팅 시 바탕화면 장악, 시스템 앱 + Bo-dock 모듈 구분 서랍, 앱·위젯 사진 커스텀을 지원합니다.</p>
-        <a class="btn primary" style="text-align:center" href="https://github.com/hiJiwho/Bodock/actions">Class 다운로드 (Android / Windows)</a>
+        <p>원본 AOSP Launcher3 엔진 기반 교실 런처. Android 홈 화면 앱 등록, Windows 부팅 바탕화면 장악, 앱·위젯 사진 커스텀, Bo-dock 모듈 / 시스템 앱 구분 서랍을 제공합니다.</p>
+        <a class="btn primary" id="dlClass" href="#">바로 다운로드</a>
+        <div class="file-meta" id="metaClass"></div>
       </article>
 
       <article class="card">
         <span class="tag" style="background:#2e1065;color:#c4b5fd">교사 · 학생 개인 기기용</span>
         <h2>Bo-dock Tools</h2>
-        <p>개인 스마트폰·노트북의 홈 화면을 건드리지 않고 모듈 스토어 허브로 동작합니다. 모듈을 설치할 때마다 기기에 단독 앱 바로가기(Android 핀 / Windows .lnk)를 자동 생성합니다.</p>
-        <a class="btn secondary" style="text-align:center" href="https://github.com/hiJiwho/Bodock/actions">Tools 다운로드 (Android / Windows)</a>
-      </article>
-
-      <article class="card">
-        <span class="tag" style="background:#0c4a6e;color:#7dd3fc">커뮤니티 PR 오픈 생태계</span>
-        <h2>Bo-dock Store</h2>
-        <p>누구나 HTML 또는 URL(NW.js 스타일) <code>manifest.json</code>을 PR로 제출하면 자동 심사 봇이 검증 후 즉시 스토어에 등록합니다.</p>
-        <a class="btn secondary" style="text-align:center" href="https://hijiwho.github.io/Bodock-store/">스토어 구경하기</a>
+        <p>런처를 건드리지 않고 내장 Bo-dock 스토어에서 원하는 모듈만 설치해 단독 앱 바로가기(Android 핀 / Windows .lnk / macOS)로 실행합니다.</p>
+        <a class="btn secondary" id="dlTools" href="#">바로 다운로드</a>
+        <div class="file-meta" id="metaTools"></div>
       </article>
     </section>
 
-    <footer>Copyright © 2026 hiJiwho · Bo-dock Microkernel OS</footer>
+    <footer>Copyright © 2026 hiJiwho · Bo-dock Microkernel OS · Android · Windows · macOS</footer>
   </div>
+  <script>
+    const BASE = 'https://github.com/hiJiwho/Bodock/releases/download/latest';
+    const FILES = {
+      windows: { label: 'Windows (x64 ZIP)', cls: 'bodock-class-windows.zip', tls: 'bodock-tools-windows.zip' },
+      macos:   { label: 'macOS (Universal .app ZIP)', cls: 'bodock-class-macos.zip', tls: 'bodock-tools-macos.zip' },
+      android: { label: 'Android (Release APK)', cls: 'bodock-class-android.apk', tls: 'bodock-tools-android.apk' },
+    };
+    function detectOs() {
+      const ua = navigator.userAgent.toLowerCase();
+      if (ua.includes('android')) return 'android';
+      if (ua.includes('mac')) return 'macos';
+      return 'windows';
+    }
+    function selectOs(os) {
+      const info = FILES[os] || FILES.windows;
+      document.querySelectorAll('.os-btn').forEach(b => b.classList.toggle('active', b.dataset.os === os));
+      const dlC = document.getElementById('dlClass');
+      const dlT = document.getElementById('dlTools');
+      dlC.href = `${BASE}/${info.cls}`;
+      dlC.textContent = `Bo-dock Class 다운로드 (${os.toUpperCase()})`;
+      document.getElementById('metaClass').textContent = `${info.label} · ${info.cls}`;
+      dlT.href = `${BASE}/${info.tls}`;
+      dlT.textContent = `Bo-dock Tools 다운로드 (${os.toUpperCase()})`;
+      document.getElementById('metaTools').textContent = `${info.label} · ${info.tls}`;
+    }
+    document.querySelectorAll('.os-btn').forEach(b => b.onclick = () => selectOs(b.dataset.os));
+    selectOs(detectOs());
+  </script>
 </body>
 </html>

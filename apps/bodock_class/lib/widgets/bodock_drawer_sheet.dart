@@ -208,9 +208,43 @@ class _BodockDrawerSheetState extends State<BodockDrawerSheet> {
         crossAxisSpacing: 12,
         childAspectRatio: 0.85,
       ),
-      itemCount: modules.length,
+      itemCount: modules.length + 1,
       itemBuilder: (context, index) {
-        final mod = modules[index];
+        if (index == 0) {
+          return InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: () {
+              Navigator.pop(context);
+              widget.onOpenStore();
+            },
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  width: 56,
+                  height: 56,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(16),
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF00F5D4), Color(0xFF7F5AF0)],
+                    ),
+                  ),
+                  alignment: Alignment.center,
+                  child: const Icon(Icons.storefront, color: Color(0xFF090D16), size: 28),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Bo-dock 스토어',
+                  maxLines: 2,
+                  textAlign: TextAlign.center,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, color: Colors.white, fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+          );
+        }
+        final mod = modules[index - 1];
         final custom = widget.customization.getFor(mod.id);
         final label = (custom?.customLabel?.isNotEmpty == true)
             ? custom!.customLabel!
