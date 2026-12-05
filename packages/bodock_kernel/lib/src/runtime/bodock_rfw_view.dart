@@ -5,6 +5,13 @@ import 'package:flutter/material.dart';
 import 'package:rfw/formats.dart' show parseLibraryFile;
 import 'package:rfw/rfw.dart';
 
+import '../boardest_ui/boardest_assessment_view.dart';
+import '../boardest_ui/boardest_board_tools_view.dart';
+import '../boardest_ui/boardest_clock_view.dart';
+import '../boardest_ui/boardest_cloud_view.dart';
+import '../boardest_ui/boardest_meal_view.dart';
+import '../boardest_ui/boardest_portal_views.dart';
+import '../boardest_ui/boardest_timetable_view.dart';
 import '../models/bodock_module.dart';
 import 'bodock_module_manager.dart';
 
@@ -167,6 +174,33 @@ class _BodockRfwViewState extends State<BodockRfwView> {
 
   LocalWidgetLibrary _createBodockCoreWidgets() {
     return LocalWidgetLibrary(<String, LocalWidgetBuilder>{
+      'BoardestClockView': (BuildContext context, DataSource source) {
+        return BoardestClockView(manager: widget.manager);
+      },
+      'BoardestTimetableView': (BuildContext context, DataSource source) {
+        final mode = source.v<String>(<Object>['mode']) ?? widget.manager.userRole;
+        return BoardestTimetableView(manager: widget.manager, mode: mode);
+      },
+      'BoardestMealView': (BuildContext context, DataSource source) {
+        return BoardestMealView(manager: widget.manager);
+      },
+      'BoardestCloudView': (BuildContext context, DataSource source) {
+        final mode = source.v<String>(<Object>['mode']) ?? widget.manager.userRole;
+        return BoardestCloudView(manager: widget.manager, mode: mode);
+      },
+      'BoardestAssessmentView': (BuildContext context, DataSource source) {
+        final mode = source.v<String>(<Object>['mode']) ?? widget.manager.userRole;
+        return BoardestAssessmentView(manager: widget.manager, mode: mode);
+      },
+      'BoardestTeacherView': (BuildContext context, DataSource source) {
+        return BoardestTeacherView(manager: widget.manager);
+      },
+      'BoardestStudentView': (BuildContext context, DataSource source) {
+        return BoardestStudentView(manager: widget.manager);
+      },
+      'BoardestBoardToolsView': (BuildContext context, DataSource source) {
+        return BoardestBoardToolsView(manager: widget.manager);
+      },
       'BodockWebView': (BuildContext context, DataSource source) {
         final url =
             source.v<String>(<Object>['url']) ?? 'https://bodock.web.app';

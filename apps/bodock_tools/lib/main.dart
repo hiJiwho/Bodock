@@ -49,7 +49,6 @@ class BodockToolsHome extends StatefulWidget {
 class _BodockToolsHomeState extends State<BodockToolsHome> {
   late final BodockModuleManager _manager;
   bool _ready = false;
-  String _preset = 'teacher';
   String? _launchTargetId;
   int _navIndex = 0;
 
@@ -140,6 +139,34 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
     BodockModuleManifest module, {
     Map<String, dynamic> params = const {},
   }) {
+    if (module.isUrlOnly && module.url != null) {
+      final secondLayer = _manager.getInstalled('second-layer');
+      if (secondLayer == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('second-layer 시스템 모듈이 설치되어 있지 않아 스토어를 엽니다'),
+          ),
+        );
+        setState(() => _navIndex = 0);
+        return;
+      }
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => BodockRfwView(
+            manager: _manager,
+            module: secondLayer,
+            isWidgetMode: false,
+            initialParams: {
+              ...params,
+              'url': module.url,
+              'title': module.name,
+              'moduleId': module.id,
+            },
+          ),
+        ),
+      );
+      return;
+    }
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => BodockRfwView(
@@ -165,7 +192,7 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
     if (!_ready) {
       return BodockBootstrapScreen(
         manager: _manager,
-        presetId: _preset,
+        presetId: _manager.userRole,
         title: 'Bo-dock Tools',
         onReady: () {
           setState(() => _ready = true);
@@ -185,29 +212,55 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
       appBar: AppBar(
         title: const Text('Bo-dock Tools'),
         actions: [
+          AnimatedBuilder(
+            animation: _manager,
+            builder: (context, _) {
+              final roleText =
+                  BodockModuleManager.roleAudienceLabel(_manager.userRole);
+              final schoolId = _manager.schoolId;
+              final label =
+                  schoolId.isNotEmpty ? '$roleText · $schoolId' : roleText;
+              return Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF00F5D4).withAlpha(28),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: const Color(0xFF00F5D4).withAlpha(110),
+                    ),
+                  ),
+                  child: Text(
+                    label,
+                    style: const TextStyle(
+                      color: Color(0xFF00F5D4),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+          IconButton(
+            tooltip: '역할 · 학교 재설정 (OOBE)',
+            icon: const Icon(Icons.manage_accounts_outlined),
+            onPressed: () async {
+              await _manager.resetOobe();
+              if (mounted) {
+                setState(() => _ready = false);
+              }
+            },
+          ),
           IconButton(
             tooltip: '커널 업데이트 확인',
             icon: const Icon(Icons.system_update_alt),
             onPressed: () => _checkKernelUpdate(silent: false),
           ),
-          DropdownButtonHideUnderline(
-            child: DropdownButton<String>(
-              value: _preset,
-              items: const [
-                DropdownMenuItem(value: 'teacher', child: Text('교사용 프리셋')),
-                DropdownMenuItem(value: 'student', child: Text('학생용 프리셋')),
-                DropdownMenuItem(value: 'class', child: Text('교실용 프리셋')),
-              ],
-              onChanged: (v) {
-                if (v == null) return;
-                setState(() {
-                  _preset = v;
-                  _ready = false;
-                });
-              },
-            ),
-          ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 8),
         ],
       ),
       body: _navIndex == 0
@@ -252,8 +305,10 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
     );
   }
 
-  IconData _iconForModule(String moduleId) {
-    return switch (moduleId) {
+  IconData _iconForModule(BodockModuleManifest mod) {
+    if (mod.id == 'second-youtube') return Icons.play_circle_outline;
+    if (mod.isUrlOnly) return Icons.public;
+    return switch (mod.id) {
       'mod-clock' => Icons.schedule,
       'mod-timetable' => Icons.calendar_view_week,
       'mod-meal' => Icons.restaurant,
@@ -270,7 +325,7 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
     return AnimatedBuilder(
       animation: _manager,
       builder: (context, _) {
-        final apps = _manager.installedFirstPartyApps;
+        final apps = _manager.installedAppsForCurrentRole;
         if (apps.isEmpty) {
           return const Center(child: Text('설치된 모듈이 없습니다. 스토어에서 설치해 주세요.'));
         }
@@ -313,9 +368,11 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
                     children: [
                       CircleAvatar(
                         radius: 26,
-                        backgroundColor: const Color(0xFF00C2A8),
+                        backgroundColor: mod.isUrlOnly
+                            ? const Color(0xFF0EA5E9)
+                            : const Color(0xFF00C2A8),
                         child: Icon(
-                          _iconForModule(mod.id),
+                          _iconForModule(mod),
                           color: Colors.white,
                         ),
                       ),

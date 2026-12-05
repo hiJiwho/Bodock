@@ -1,0 +1,1075 @@
+import 'package:flutter/material.dart';
+
+import '../runtime/bodock_module_manager.dart';
+
+/// Boardest Cloud View ported into Bo-dock Layer 0 Kernel.
+/// Supports both classroom (`mode == 'class'`) and teacher (`mode == 'teacher'`) workflows.
+class BoardestCloudView extends StatefulWidget {
+  const BoardestCloudView({
+    super.key,
+    required this.manager,
+    this.mode = 'class',
+  });
+
+  final BodockModuleManager manager;
+  final String mode;
+
+  @override
+  State<BoardestCloudView> createState() => _BoardestCloudViewState();
+}
+
+class _BoardestCloudViewState extends State<BoardestCloudView> {
+  static const Color _bgDark = Color(0xFF0F0E17);
+  static const Color _surfaceDark = Color(0xFF16161A);
+  static const Color _cardDark = Color(0xFF1E2030);
+  static const Color _cyan = Color(0xFF00F5D4);
+  static const Color _purple = Color(0xFF7F5AF0);
+  static const Color _orange = Color(0xFFFF8906);
+  static const Color _green = Color(0xFF2CB67D);
+
+  // Class mode state
+  final TextEditingController _otpController = TextEditingController();
+  bool _isAuthenticating = false;
+  bool _isConnected = false;
+  String? _otpError;
+  String? _connectedCloudId;
+  String? _connectedTotp;
+  String? _qrSessionId;
+  String? _qrPairUrl;
+
+  // Teacher mode state
+  String _selectedFolder = 'bst-save';
+  bool _isLoadingFiles = false;
+  List<Map<String, dynamic>> _files = [];
+  String? _issuedOtp;
+  int? _issuedBucket;
+  bool _isIssuingOtp = false;
+
+  static const List<({String id, String label, IconData icon, Color color})>
+      _folders = [
+    (
+      id: 'bst-save',
+      label: 'bst-save 수업 교안',
+      icon: Icons.folder_special_rounded,
+      color: _cyan,
+    ),
+    (
+      id: 'bst-pen',
+      label: 'bst-pen 학급 판서',
+      icon: Icons.draw_rounded,
+      color: _purple,
+    ),
+    (
+      id: 'bst-textbookpro',
+      label: 'bst-textbookpro 교과서',
+      icon: Icons.menu_book_rounded,
+      color: _orange,
+    ),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.mode == 'teacher') {
+      _loadFolderFiles(_selectedFolder);
+      _issueTeacherOtp();
+    } else {
+      _initQrSession();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant BoardestCloudView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.mode != widget.mode) {
+      if (widget.mode == 'teacher') {
+        _loadFolderFiles(_selectedFolder);
+        _issueTeacherOtp();
+      } else {
+        _initQrSession();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _otpController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _initQrSession() async {
+    try {
+      final res = await widget.manager.syscalls
+          .ipcCall('sys-auth', 'createQrPairSession', {});
+      if (!mounted) return;
+      if (res is Map) {
+        setState(() {
+          _qrSessionId = res['sessionId']?.toString();
+          _qrPairUrl = res['pairUrl']?.toString();
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _authenticateWithOtp() async {
+    final code = _otpController.text.trim();
+    if (code.length != 6 || int.tryParse(code) == null) {
+      setState(() {
+        _otpError = '6자리 숫자 Stegano OTP를 입력해 주세요.';
+      });
+      return;
+    }
+
+    setState(() {
+      _isAuthenticating = true;
+      _otpError = null;
+    });
+
+    try {
+      final decoded = await widget.manager.syscalls
+          .ipcCall('sys-auth', 'decodeOtp', {'code': code});
+      if (!mounted) return;
+      final cloudId =
+          decoded is Map ? decoded['cloudId']?.toString() ?? '07' : '07';
+      final totp = decoded is Map ? decoded['totp']?.toString() ?? '' : '';
+
+      await widget.manager.syscalls.ipcCall('sys-auth', 'setSession', {
+        'cloudId': cloudId,
+        'totp': totp,
+        'connectedAt': DateTime.now().millisecondsSinceEpoch,
+      });
+
+      setState(() {
+        _isConnected = true;
+        _connectedCloudId = cloudId;
+        _connectedTotp = totp;
+        _isAuthenticating = false;
+      });
+
+      await _loadFolderFiles('bst-save');
+      if (!mounted) return;
+      _showToast('Cloud #$cloudId 인증 완료! 교안 목록을 불러왔습니다.', _green);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isAuthenticating = false;
+        _otpError = 'OTP 인증 실패: $e';
+      });
+    }
+  }
+
+  Future<void> _loadFolderFiles(String folder) async {
+    setState(() {
+      _selectedFolder = folder;
+      _isLoadingFiles = true;
+    });
+    try {
+      final res = await widget.manager.syscalls
+          .ipcCall('sys-drive', 'listFiles', {'folder': folder});
+      if (!mounted) return;
+      final rawFiles = res is Map ? res['files'] : null;
+      final parsed = <Map<String, dynamic>>[];
+      if (rawFiles is List) {
+        for (final item in rawFiles) {
+          if (item is Map) {
+            parsed.add(
+              item.map((k, v) => MapEntry(k.toString(), v)),
+            );
+          }
+        }
+      }
+      setState(() {
+        _files = parsed;
+        _isLoadingFiles = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _files = [];
+        _isLoadingFiles = false;
+      });
+    }
+  }
+
+  Future<void> _issueTeacherOtp() async {
+    setState(() => _isIssuingOtp = true);
+    try {
+      final now = DateTime.now();
+      final totp = ((now.minute * 137 + now.second * 53 + 1024) % 9000 + 1000)
+          .toString();
+      final res = await widget.manager.syscalls.ipcCall('sys-auth', 'encodeOtp', {
+        'cloudId': '${widget.manager.classNo}'.padLeft(2, '0'),
+        'totp': totp,
+      });
+      if (!mounted) return;
+      if (res is Map) {
+        setState(() {
+          _issuedOtp = res['code']?.toString();
+          _issuedBucket = (res['minuteBucket'] as num?)?.toInt();
+          _isIssuingOtp = false;
+        });
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _isIssuingOtp = false);
+    }
+  }
+
+  Future<void> _openPdfViewer({String? title, String? fileId}) async {
+    await widget.manager.syscalls.ipcCall('sys-pdf', 'openPdf', {
+      'title': title ?? 'PDF · 판서 뷰어',
+      'fileId': ?fileId,
+    });
+    if (mounted) _showToast('${title ?? 'PDF · 판서 뷰어'} 실행 요청됨', _cyan);
+  }
+
+  Future<void> _openTbpViewer({String? title, String? id}) async {
+    await widget.manager.syscalls.ipcCall('sys-tbp', 'openTextbook', {
+      'title': title ?? 'TBP 스마트 교과서',
+      'id': ?id,
+    });
+    if (mounted) _showToast('${title ?? 'TBP 스마트 교과서'} 실행 요청됨', _orange);
+  }
+
+  Future<void> _openPptOverlay() async {
+    await widget.manager.syscalls
+        .ipcCall('sys-ppt-overlay', 'startOverlay', {'type': 'ppt'});
+    await widget.manager.syscalls.openModule('second-layer', {
+      'url': 'https://bdo.web.app/overlay/',
+      'title': 'PPT · HWP 오버레이',
+      'moduleId': 'sys-ppt-overlay',
+    });
+    if (mounted) _showToast('PPT · HWP 오버레이가 활성화되었습니다.', _purple);
+  }
+
+  Future<void> _openCanvaLesson() async {
+    await widget.manager.syscalls.openModule('second-layer', {
+      'url': 'https://www.canva.com',
+      'title': 'Canva 교안 열기',
+      'moduleId': 'canva-lesson',
+    });
+    if (mounted) _showToast('Canva 수업 교안 뷰어를 열었습니다.', _cyan);
+  }
+
+  Future<void> _openCloudFile(Map<String, dynamic> file) async {
+    final name = file['name']?.toString() ?? '수업 자료';
+    final id = file['id']?.toString() ?? '';
+    final lower = name.toLowerCase();
+    if (lower.endsWith('.tbp')) {
+      await _openTbpViewer(title: name, id: id);
+    } else if (lower.contains('canva')) {
+      await _openCanvaLesson();
+    } else {
+      await _openPdfViewer(title: name, fileId: id);
+    }
+  }
+
+  void _showToast(String message, Color accent) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          message,
+          style: const TextStyle(
+            color: Colors.black,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        backgroundColor: accent,
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isTeacher = widget.mode == 'teacher';
+    return Container(
+      color: _bgDark,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildHeader(isTeacher),
+            const SizedBox(height: 18),
+            if (isTeacher) ...[
+              _buildTeacherOtpAndCanvaRow(),
+              const SizedBox(height: 18),
+              _buildTeacherFolderSection(),
+            ] else ...[
+              _buildClassQrAndOtpCard(),
+              const SizedBox(height: 18),
+              _buildQuickLaunchersSection(),
+              if (_isConnected) ...[
+                const SizedBox(height: 18),
+                _buildConnectedFilesCard(),
+              ],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeader(bool isTeacher) {
+    final schoolLabel = widget.manager.schoolName.isNotEmpty
+        ? widget.manager.schoolName
+        : 'Boardest Smart School';
+    final roomLabel = '${widget.manager.grade}학년 ${widget.manager.classNo}반';
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+      decoration: BoxDecoration(
+        color: _surfaceDark,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: (isTeacher ? _purple : _cyan).withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: (isTeacher ? _purple : _cyan).withValues(alpha: 0.45),
+              ),
+            ),
+            child: Icon(
+              isTeacher ? Icons.cloud_upload_rounded : Icons.cloud_sync_rounded,
+              color: isTeacher ? _purple : _cyan,
+              size: 24,
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  isTeacher ? '교사용 클라우드 (Teacher Cloud)' : '교실용 클라우드 (Class Cloud)',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  '$schoolLabel · $roomLabel',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.62),
+                    fontSize: 12.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: (_isConnected || isTeacher ? _green : _orange)
+                  .withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: (_isConnected || isTeacher ? _green : _orange)
+                    .withValues(alpha: 0.5),
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.circle,
+                  size: 8,
+                  color: _isConnected || isTeacher ? _green : _orange,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  isTeacher
+                      ? '교사 드라이브 활성'
+                      : (_isConnected
+                          ? 'Cloud #${_connectedCloudId ?? '07'} 연결됨'
+                          : 'QR · OTP 대기 중'),
+                  style: TextStyle(
+                    color: _isConnected || isTeacher ? _green : _orange,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildClassQrAndOtpCard() {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: _cardDark,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: _cyan.withValues(alpha: 0.32)),
+        boxShadow: [
+          BoxShadow(
+            color: _cyan.withValues(alpha: 0.08),
+            blurRadius: 24,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final stacked = constraints.maxWidth < 680;
+          final qrPane = _buildQrPane();
+          final otpPane = _buildOtpInputPane();
+          if (stacked) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                qrPane,
+                const SizedBox(height: 16),
+                otpPane,
+              ],
+            );
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(flex: 5, child: qrPane),
+              const SizedBox(width: 20),
+              Expanded(flex: 6, child: otpPane),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildQrPane() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: _surfaceDark,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.qr_code_2_rounded, color: _cyan, size: 22),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Web QR 1초 연결',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              IconButton(
+                onPressed: _initQrSession,
+                tooltip: 'QR 세션 새로고침',
+                icon: const Icon(Icons.refresh_rounded, color: _cyan, size: 20),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Center(
+            child: Container(
+              width: 128,
+              height: 128,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: _cyan, width: 2.5),
+              ),
+              child: const Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.qr_code_scanner_rounded,
+                      size: 74, color: _bgDark),
+                  SizedBox(height: 4),
+                  Text(
+                    'bcld.web.app',
+                    style: TextStyle(
+                      color: _bgDark,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            _qrSessionId != null
+                ? '세션 ID: $_qrSessionId'
+                : '모바일 QR 페어링 세션 준비 중...',
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.72),
+              fontSize: 12,
+              fontFamily: 'monospace',
+            ),
+          ),
+          if (_qrPairUrl != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              _qrPairUrl!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: _cyan.withValues(alpha: 0.8),
+                fontSize: 11,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOtpInputPane() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: _surfaceDark,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _purple.withValues(alpha: 0.3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.vpn_key_rounded, color: _purple, size: 20),
+              SizedBox(width: 8),
+              Text(
+                '6자리 Stegano OTP 입력',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '교사용 클라우드에서 발급한 6자리 일회용 코드를 입력하면 즉시 교안이 열립니다.',
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.62),
+              fontSize: 12,
+            ),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _otpController,
+            maxLength: 6,
+            keyboardType: TextInputType.number,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: _cyan,
+              fontSize: 26,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 10,
+            ),
+            decoration: InputDecoration(
+              counterText: '',
+              hintText: '000000',
+              hintStyle: TextStyle(
+                color: Colors.white.withValues(alpha: 0.2),
+                letterSpacing: 10,
+              ),
+              filled: true,
+              fillColor: _bgDark,
+              contentPadding: const EdgeInsets.symmetric(vertical: 14),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.14)),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(color: _cyan, width: 2),
+              ),
+            ),
+            onSubmitted: (_) => _authenticateWithOtp(),
+          ),
+          if (_otpError != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _otpError!,
+              style: const TextStyle(color: _orange, fontSize: 12),
+            ),
+          ],
+          if (_isConnected) ...[
+            const SizedBox(height: 8),
+            Text(
+              '인증됨 · Cloud ID: ${_connectedCloudId ?? '-'} / TOTP: ${_connectedTotp ?? '-'}',
+              style: const TextStyle(
+                color: _green,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: _isAuthenticating ? null : _authenticateWithOtp,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _cyan,
+                foregroundColor: Colors.black,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              icon: _isAuthenticating
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.black,
+                      ),
+                    )
+                  : const Icon(Icons.lock_open_rounded),
+              label: const Text(
+                '인증 후 교안 열기',
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildQuickLaunchersSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          '빠른 수업 도구 런처',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            _buildLauncherCard(
+              title: 'PDF · 판서 뷰어',
+              subtitle: '수업 PDF 위에 실시간 판서 & 저장',
+              icon: Icons.picture_as_pdf_rounded,
+              color: _cyan,
+              onTap: () => _openPdfViewer(),
+            ),
+            _buildLauncherCard(
+              title: 'TBP 스마트 교과서',
+              subtitle: 'TextBook Pro 인터랙티브 교과서',
+              icon: Icons.auto_stories_rounded,
+              color: _orange,
+              onTap: () => _openTbpViewer(),
+            ),
+            _buildLauncherCard(
+              title: 'PPT · HWP 오버레이',
+              subtitle: '프레젠테이션·한글 위 투명 판서',
+              icon: Icons.layers_rounded,
+              color: _purple,
+              onTap: _openPptOverlay,
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildLauncherCard({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        width: 240,
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: _cardDark,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: color.withValues(alpha: 0.32)),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(icon, color: color, size: 22),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    subtitle,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.6),
+                      fontSize: 11.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildConnectedFilesCard() {
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: _surfaceDark,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: _green.withValues(alpha: 0.3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.folder_open_rounded, color: _green, size: 20),
+              const SizedBox(width: 8),
+              Text(
+                '연결된 교안 파일 (Cloud #${_connectedCloudId ?? '07'})',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _buildFileList(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTeacherOtpAndCanvaRow() {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final stacked = constraints.maxWidth < 680;
+        final otpCard = Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: _cardDark,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: _cyan.withValues(alpha: 0.35)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.password_rounded, color: _cyan, size: 20),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      '교실 전송용 6자리 OTP 발급',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: _isIssuingOtp ? null : _issueTeacherOtp,
+                    icon: const Icon(Icons.refresh_rounded,
+                        size: 16, color: _cyan),
+                    label: const Text('재발급', style: TextStyle(color: _cyan)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                decoration: BoxDecoration(
+                  color: _bgDark,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: _cyan.withValues(alpha: 0.25)),
+                ),
+                child: Column(
+                  children: [
+                    Text(
+                      _issuedOtp ?? '------',
+                      style: const TextStyle(
+                        color: _cyan,
+                        fontSize: 32,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 8,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Stegano 버킷 #${_issuedBucket ?? 0} · 교실 전자칠판에 입력',
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.6),
+                        fontSize: 11.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+
+        final canvaCard = Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: _cardDark,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: _purple.withValues(alpha: 0.38)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Row(
+                children: [
+                  Icon(Icons.palette_rounded, color: _purple, size: 20),
+                  SizedBox(width: 8),
+                  Text(
+                    'Canva 교안 열기',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Canva 프레젠테이션을 Bo-dock Second-Layer에서 바로 열어 수업 자료로 활용합니다.',
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.65),
+                  fontSize: 12.5,
+                ),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: _openCanvaLesson,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _purple,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                  label: const Text(
+                    'Canva 교안 열기',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+
+        if (stacked) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              otpCard,
+              const SizedBox(height: 14),
+              canvaCard,
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(flex: 6, child: otpCard),
+            const SizedBox(width: 16),
+            Expanded(flex: 5, child: canvaCard),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildTeacherFolderSection() {
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: _surfaceDark,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: _folders.map((f) {
+              final selected = _selectedFolder == f.id;
+              return ChoiceChip(
+                selected: selected,
+                onSelected: (_) => _loadFolderFiles(f.id),
+                backgroundColor: _cardDark,
+                selectedColor: f.color.withValues(alpha: 0.22),
+                side: BorderSide(
+                  color: selected
+                      ? f.color
+                      : Colors.white.withValues(alpha: 0.12),
+                ),
+                avatar: Icon(f.icon, size: 17, color: f.color),
+                label: Text(
+                  f.label,
+                  style: TextStyle(
+                    color: selected ? Colors.white : Colors.white70,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 16),
+          _buildFileList(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFileList() {
+    if (_isLoadingFiles) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 28),
+        child: Center(child: CircularProgressIndicator(color: _cyan)),
+      );
+    }
+    if (_files.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.all(24),
+        decoration: BoxDecoration(
+          color: _cardDark,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Center(
+          child: Text(
+            '$_selectedFolder 폴더에 표시할 파일이 없습니다.',
+            style: TextStyle(color: Colors.white.withValues(alpha: 0.6)),
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      children: _files.map((file) {
+        final name = file['name']?.toString() ?? '이름 없는 파일';
+        final mime = file['mimeType']?.toString() ?? 'document';
+        final isTbp = name.toLowerCase().endsWith('.tbp');
+        final isCanva = name.toLowerCase().contains('canva');
+        final accent = isTbp ? _orange : (isCanva ? _purple : _cyan);
+        final icon = isTbp
+            ? Icons.menu_book_rounded
+            : (isCanva
+                ? Icons.slideshow_rounded
+                : Icons.picture_as_pdf_rounded);
+
+        return Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          decoration: BoxDecoration(
+            color: _cardDark,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+          ),
+          child: ListTile(
+            onTap: () => _openCloudFile(file),
+            leading: Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: accent.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, color: accent, size: 22),
+            ),
+            title: Text(
+              name,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            subtitle: Text(
+              mime,
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.52),
+                fontSize: 11.5,
+              ),
+            ),
+            trailing: ElevatedButton(
+              onPressed: () => _openCloudFile(file),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: accent.withValues(alpha: 0.18),
+                foregroundColor: accent,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  side: BorderSide(color: accent.withValues(alpha: 0.45)),
+                ),
+              ),
+              child: const Text('열기',
+                  style: TextStyle(fontWeight: FontWeight.w700)),
+            ),
+          ),
+        );
+      }).toList(),
+    );
+  }
+}

@@ -57,7 +57,7 @@
     {
       "id": "mod-assessment",
       "name": "수행평가 · 알림장",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "layer": "firstmod",
       "category": "school",
       "roles": [
@@ -79,14 +79,14 @@
         "sys.ipc"
       ],
       "required": true,
-      "downloadUrl": "https://bdo.web.app/modules/mod-assessment-1.1.0.bodock",
-      "sha256": "37993c43106df773e8f8e8dca0d58cee91cf6b42f764e8ba0ce34f8aabcdc9a9",
-      "size": 2754
+      "downloadUrl": "https://bdo.web.app/modules/mod-assessment-1.2.0.bodock",
+      "sha256": "b377303cc84097ec66c6c01a5bbbafb5a8551f4cf1d8063433f0cb295c1ed00a",
+      "size": 1796
     },
     {
       "id": "mod-assessment-teacher",
       "name": "수행평가 출제 · 알림장 발송",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "layer": "firstmod",
       "category": "teacher",
       "roles": [
@@ -107,14 +107,14 @@
         "sys.ipc"
       ],
       "required": true,
-      "downloadUrl": "https://bdo.web.app/modules/mod-assessment-teacher-1.1.0.bodock",
-      "sha256": "3eaebeec9d55df39b3751ee41470d5240af193bb650d803542ecd6f6c27ecb13",
-      "size": 3389
+      "downloadUrl": "https://bdo.web.app/modules/mod-assessment-teacher-1.2.0.bodock",
+      "sha256": "3c181c85a378f31efc5fbc5d4aab910f07774d7ce0f5b3befb13242c32c1eb50",
+      "size": 2157
     },
     {
       "id": "mod-board-tools",
       "name": "전자칠판 수업 도구",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "layer": "firstmod",
       "category": "classroom",
       "roles": [
@@ -137,14 +137,14 @@
         "sys.os"
       ],
       "required": true,
-      "downloadUrl": "https://bdo.web.app/modules/mod-board-tools-1.1.0.bodock",
-      "sha256": "5e059d36769e9531eacf6ced2ef64082c1b38bea5cc6f6c7e3a0137bb58669ef",
-      "size": 3021
+      "downloadUrl": "https://bdo.web.app/modules/mod-board-tools-1.2.0.bodock",
+      "sha256": "870b4b53ed6ba67b16f514d7739508723c74e5c395ded81bdf658357acf61888",
+      "size": 1982
     },
     {
       "id": "mod-clock",
       "name": "시계 · 교시 타이머",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "layer": "firstmod",
       "category": "classroom",
       "roles": [
@@ -167,14 +167,14 @@
         "sys.ipc"
       ],
       "required": true,
-      "downloadUrl": "https://bdo.web.app/modules/mod-clock-1.1.0.bodock",
-      "sha256": "264ae72586d0f9d7ff0be09ad78e6f59b8dbf62904959b7f6ebc1fbef4d6930c",
-      "size": 3067
+      "downloadUrl": "https://bdo.web.app/modules/mod-clock-1.2.0.bodock",
+      "sha256": "8806c75f7aea5490286d0f8c2f56fc1dc8d72dab2a160c6c800cb56b91d8b61a",
+      "size": 2021
     },
     {
       "id": "mod-cloud",
       "name": "교실 클라우드 · QR/OTP",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "layer": "firstmod",
       "category": "classroom",
       "roles": [
@@ -196,14 +196,14 @@
         "sys.os"
       ],
       "required": true,
-      "downloadUrl": "https://bdo.web.app/modules/mod-cloud-1.1.0.bodock",
-      "sha256": "9518f98d61b4eb1dc0a94907e3364d808ab274be0655e8ec966339159c2586bf",
-      "size": 3646
+      "downloadUrl": "https://bdo.web.app/modules/mod-cloud-1.2.0.bodock",
+      "sha256": "d103fba3929a54d2b076c1de8652db6020e82bd45818189c5f4fc5e42f4aa2e1",
+      "size": 2546
     },
     {
       "id": "mod-cloud-teacher",
       "name": "교사용 클라우드 · OTP",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "layer": "firstmod",
       "category": "teacher",
       "roles": [
@@ -225,14 +225,14 @@
         "sys.os"
       ],
       "required": true,
-      "downloadUrl": "https://bdo.web.app/modules/mod-cloud-teacher-1.1.0.bodock",
-      "sha256": "d2d1d0a33c66545d791349933c94e74c3b48668170144fdc21d72700bf4889e0",
-      "size": 3383
+      "downloadUrl": "https://bdo.web.app/modules/mod-cloud-teacher-1.2.0.bodock",
+      "sha256": "80c5c50d0890c77d06e22abc955d7223574154f6f74e7afbc086f23adbf37439",
+      "size": 2257
     },
     {
       "id": "mod-meal",
       "name": "급식 · 급식 알람",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "layer": "firstmod",
       "category": "school",
       "roles": [
@@ -255,14 +255,14 @@
         "sys.ipc"
       ],
       "required": true,
-      "downloadUrl": "https://bdo.web.app/modules/mod-meal-1.1.0.bodock",
-      "sha256": "772736d3d36cb3e46541024f9313d544840693f276035b201ec5443048695be5",
-      "size": 3451
+      "downloadUrl": "https://bdo.web.app/modules/mod-meal-1.2.0.bodock",
+      "sha256": "a668462b9c511ad1a097d1fe7b2bc5af143c9465d6aac1dc249fda5d620c901a",
+      "size": 2192
     },
     {
       "id": "mod-student",
       "name": "학생 포털",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "layer": "firstmod",
       "category": "student",
       "roles": [
@@ -283,14 +283,14 @@
         "sys.ipc"
       ],
       "required": true,
-      "downloadUrl": "https://bdo.web.app/modules/mod-student-1.1.0.bodock",
-      "sha256": "731daaa48da6e22eb29a8d94509b09ee18abb2f1fb5b3372f93c3af5833e82c1",
-      "size": 2923
+      "downloadUrl": "https://bdo.web.app/modules/mod-student-1.2.0.bodock",
+      "sha256": "a4c144a926dd53549684039ea3949be14b925ecb0bc5bec4786a99cfb5ef4902",
+      "size": 1808
     },
     {
       "id": "mod-teacher",
       "name": "교사 통합 제어",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "layer": "firstmod",
       "category": "teacher",
       "roles": [
@@ -311,14 +311,14 @@
         "sys.ipc"
       ],
       "required": true,
-      "downloadUrl": "https://bdo.web.app/modules/mod-teacher-1.1.0.bodock",
-      "sha256": "51c1200ac8275a3c4d69edf13ea105ddebf8e3d1742e11b51db72fb8a59149a2",
-      "size": 3202
+      "downloadUrl": "https://bdo.web.app/modules/mod-teacher-1.2.0.bodock",
+      "sha256": "a3880273cbbbda4bbad9fbdb31cb5427f4e2e84b27c60cda69861c736680f061",
+      "size": 2100
     },
     {
       "id": "mod-timetable",
       "name": "교실 시간표",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "layer": "firstmod",
       "category": "classroom",
       "roles": [
@@ -339,14 +339,14 @@
         "sys.ipc"
       ],
       "required": true,
-      "downloadUrl": "https://bdo.web.app/modules/mod-timetable-1.1.0.bodock",
-      "sha256": "35e42329f9fcd24e114639487bdbd37038700f3fb7a16b4e8331bb4327128521",
-      "size": 2711
+      "downloadUrl": "https://bdo.web.app/modules/mod-timetable-1.2.0.bodock",
+      "sha256": "b196ad2f22d6475c607a758007097e410fd5f5c7e80fce088816276ff8a0d6f2",
+      "size": 1834
     },
     {
       "id": "mod-timetable-student",
       "name": "우리 반 시간표",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "layer": "firstmod",
       "category": "student",
       "roles": [
@@ -367,14 +367,14 @@
         "sys.ipc"
       ],
       "required": true,
-      "downloadUrl": "https://bdo.web.app/modules/mod-timetable-student-1.1.0.bodock",
-      "sha256": "0a00afd43176e1d02b60cbe35fceb5135dc713eb4c224ab4ad5eac64db77c6dc",
-      "size": 2704
+      "downloadUrl": "https://bdo.web.app/modules/mod-timetable-student-1.2.0.bodock",
+      "sha256": "90041dc4cc129fa7cd3bd978ffc8e85c07cc5579fda04c8d03bb80d0999c08f1",
+      "size": 1822
     },
     {
       "id": "mod-timetable-teacher",
       "name": "교사용 시간표",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "layer": "firstmod",
       "category": "teacher",
       "roles": [
@@ -395,9 +395,9 @@
         "sys.ipc"
       ],
       "required": true,
-      "downloadUrl": "https://bdo.web.app/modules/mod-timetable-teacher-1.1.0.bodock",
-      "sha256": "d451817fa64b63acde3eb5c87d04aac6d14c7c6cf63115e862b58cb191d0a075",
-      "size": 2835
+      "downloadUrl": "https://bdo.web.app/modules/mod-timetable-teacher-1.2.0.bodock",
+      "sha256": "5e585d67b1b0811f6ee0ff8462abf823cda7925dd757cb59721b830e3a389b4b",
+      "size": 1890
     },
     {
       "id": "second-youtube",

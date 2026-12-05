@@ -28,8 +28,6 @@ class _BodockClassShellState extends State<BodockClassShell> {
       'bodock_win_boot_autostart_configured_v1';
   static const String _prefWinAutoStartEnabled =
       'bodock_win_boot_autostart_enabled_v1';
-  static const String _prefOobeRole = 'bodock_oobe_role_v1';
-  static const String _prefOobeSchoolId = 'bodock_oobe_school_id_v1';
 
   late final BodockModuleManager _manager;
   final BodockCustomizationService _customization =
@@ -37,8 +35,6 @@ class _BodockClassShellState extends State<BodockClassShell> {
   final PlatformLauncherService _launcherService = PlatformLauncherService();
   bool _ready = false;
   bool _bootAutoStart = false;
-  String _oobeRole = 'classroom';
-  String _oobeSchoolId = '';
 
   @override
   void initState() {
@@ -54,8 +50,6 @@ class _BodockClassShellState extends State<BodockClassShell> {
   Future<void> _initPlatformPreferences() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final savedRole = prefs.getString(_prefOobeRole);
-      final savedSchoolId = prefs.getString(_prefOobeSchoolId);
 
       var autoStart = false;
       if (!kIsWeb && Platform.isWindows) {
@@ -73,12 +67,6 @@ class _BodockClassShellState extends State<BodockClassShell> {
       if (!mounted) return;
       setState(() {
         _bootAutoStart = autoStart;
-        if (savedRole != null && savedRole.isNotEmpty) {
-          _oobeRole = savedRole;
-        }
-        if (savedSchoolId != null) {
-          _oobeSchoolId = savedSchoolId;
-        }
       });
     } catch (_) {
       // Ignore preference load failures in headless tests.
@@ -147,6 +135,28 @@ class _BodockClassShellState extends State<BodockClassShell> {
       _openStore();
       return;
     }
+    if (mod.isUrlOnly && mod.url != null) {
+      final secondLayer = _manager.getInstalled('second-layer');
+      if (secondLayer == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('second-layer 시스템 모듈이 설치되어 있지 않아 스토어를 엽니다'),
+          ),
+        );
+        _openStore();
+        return;
+      }
+      _openModule(
+        secondLayer,
+        params: {
+          ...params,
+          'url': mod.url,
+          'title': mod.name,
+          'moduleId': mod.id,
+        },
+      );
+      return;
+    }
     _openModule(mod, params: params);
   }
 
@@ -154,6 +164,34 @@ class _BodockClassShellState extends State<BodockClassShell> {
     BodockModuleManifest module, {
     Map<String, dynamic> params = const {},
   }) {
+    if (module.isUrlOnly && module.url != null) {
+      final secondLayer = _manager.getInstalled('second-layer');
+      if (secondLayer == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('second-layer 시스템 모듈이 설치되어 있지 않아 스토어를 엽니다'),
+          ),
+        );
+        _openStore();
+        return;
+      }
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => BodockRfwView(
+            manager: _manager,
+            module: secondLayer,
+            isWidgetMode: false,
+            initialParams: {
+              ...params,
+              'url': module.url,
+              'title': module.name,
+              'moduleId': module.id,
+            },
+          ),
+        ),
+      );
+      return;
+    }
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => BodockRfwView(
@@ -193,171 +231,6 @@ class _BodockClassShellState extends State<BodockClassShell> {
       // Fall back to empty map.
     }
     return <String, dynamic>{};
-  }
-
-  String _roleLabel(String role) {
-    return switch (role) {
-      'teacher' => '교사',
-      'student' => '학생',
-      _ => '교실',
-    };
-  }
-
-  Future<void> _openBoardestOobeDialog() async {
-    final map = await _loadSchoolProfileMap();
-    final prefs = await SharedPreferences.getInstance();
-    var selectedRole =
-        prefs.getString(_prefOobeRole) ?? (map['role']?.toString() ?? _oobeRole);
-    if (selectedRole != 'teacher' &&
-        selectedRole != 'student' &&
-        selectedRole != 'classroom') {
-      selectedRole = 'classroom';
-    }
-    final schoolIdCtrl = TextEditingController(
-      text: prefs.getString(_prefOobeSchoolId) ??
-          (map['schoolId'] ?? map['schoolCode'] ?? _oobeSchoolId).toString(),
-    );
-    final schoolNameCtrl = TextEditingController(
-      text: (map['schoolName'] ?? '').toString(),
-    );
-    final gradeCtrl = TextEditingController(
-      text: (map['grade'] ?? '1').toString(),
-    );
-    final classCtrl = TextEditingController(
-      text: (map['classNo'] ?? '1').toString(),
-    );
-    if (!mounted) return;
-
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('역할 · 학교 설정 (Boardest OOBE)'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  '사용 역할을 선택하고 학교 ID를 입력해 주세요.',
-                  style: TextStyle(fontSize: 13),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final entry in const [
-                      ('teacher', '교사', Icons.school_rounded),
-                      ('student', '학생', Icons.backpack_rounded),
-                      ('classroom', '교실', Icons.tv_rounded),
-                    ])
-                      ChoiceChip(
-                        avatar: Icon(entry.$3, size: 16),
-                        label: Text(entry.$2),
-                        selected: selectedRole == entry.$1,
-                        onSelected: (_) {
-                          setDialogState(() => selectedRole = entry.$1);
-                        },
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: schoolIdCtrl,
-                  decoration: const InputDecoration(
-                    labelText: '학교 ID / NEIS 학교코드',
-                    hintText: '예: B10-7010057 또는 학교 ID',
-                  ),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: schoolNameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: '학교명 (선택)',
-                    hintText: '예: 서울고등학교',
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: gradeCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: '학년'),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: TextField(
-                        controller: classCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: '반'),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('취소'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('적용'),
-            ),
-          ],
-        ),
-      ),
-    );
-
-    if (saved == true) {
-      final schoolId = schoolIdCtrl.text.trim();
-      final schoolName = schoolNameCtrl.text.trim();
-      final grade = int.tryParse(gradeCtrl.text.trim()) ?? 1;
-      final classNo = int.tryParse(classCtrl.text.trim()) ?? 1;
-
-      await prefs.setString(_prefOobeRole, selectedRole);
-      await prefs.setString(_prefOobeSchoolId, schoolId);
-      await _manager.syscalls.kvSet('sys-school', 'oobe', {
-        'role': selectedRole,
-        'schoolId': schoolId,
-        'schoolName': schoolName,
-        'grade': grade,
-        'classNo': classNo,
-      });
-      if (_manager.syscalls.hasService('sys-school')) {
-        try {
-          await _manager.syscalls.ipcCall('sys-school', 'setProfile', {
-            'role': selectedRole,
-            'schoolId': schoolId,
-            'schoolName': schoolName,
-            'schoolCode': schoolId,
-            'grade': grade,
-            'classNo': classNo,
-          });
-        } catch (_) {
-          // Ignore if sys-school rejects optional fields.
-        }
-      }
-      if (mounted) {
-        setState(() {
-          _oobeRole = selectedRole;
-          _oobeSchoolId = schoolId;
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'OOBE 설정 저장 완료 (${_roleLabel(selectedRole)}${schoolId.isNotEmpty ? ' · $schoolId' : ''})',
-            ),
-          ),
-        );
-      }
-    }
   }
 
   Future<void> _openSchoolProfileDialog() async {
@@ -485,11 +358,14 @@ class _BodockClassShellState extends State<BodockClassShell> {
                   ),
                   title: const Text('역할 · 학교 다시 설정 (OOBE)'),
                   subtitle: Text(
-                    '현재: ${_roleLabel(_oobeRole)}${_oobeSchoolId.isNotEmpty ? ' · $_oobeSchoolId' : ' · 학교 ID 미설정'}',
+                    '현재: ${BodockModuleManager.roleLabel(_manager.userRole)}${_manager.schoolId.isNotEmpty ? ' · ${_manager.schoolId}' : ' · 학교 ID 미설정'}',
                   ),
-                  onTap: () {
+                  onTap: () async {
                     Navigator.pop(ctx);
-                    _openBoardestOobeDialog();
+                    await _manager.resetOobe();
+                    if (mounted) {
+                      setState(() => _ready = false);
+                    }
                   },
                 ),
                 ListTile(
@@ -585,7 +461,7 @@ class _BodockClassShellState extends State<BodockClassShell> {
         colorValue: 0xFF00C2A8,
       ),
     ];
-    for (final mod in _manager.installedFirstPartyApps) {
+    for (final mod in _manager.installedAppsForCurrentRole) {
       items.add(
         LauncherItem(
           id: id--,
@@ -593,8 +469,10 @@ class _BodockClassShellState extends State<BodockClassShell> {
           itemType: AospFavorites.itemTypeApplication,
           packageName: 'bodock.module.${mod.id}',
           url: 'bodock://${mod.id}',
-          iconData: Icons.extension_rounded,
-          colorValue: 0xFF6366F1,
+          iconData: mod.isUrlOnly
+              ? Icons.public_rounded
+              : Icons.extension_rounded,
+          colorValue: mod.isUrlOnly ? 0xFF0EA5E9 : 0xFF6366F1,
         ),
       );
     }
@@ -606,7 +484,7 @@ class _BodockClassShellState extends State<BodockClassShell> {
     if (!_ready) {
       return BodockBootstrapScreen(
         manager: _manager,
-        presetId: 'class',
+        presetId: _manager.userRole,
         title: 'Bo-dock',
         onReady: () => setState(() => _ready = true),
       );
