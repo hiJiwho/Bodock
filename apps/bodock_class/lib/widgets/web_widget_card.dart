@@ -128,6 +128,10 @@ class WebWidgetCard extends StatelessWidget {
     BoxConstraints constraints,
     DateTime time,
   ) {
+    final wk = item.widgetKind;
+    if (wk != null && wk.startsWith('bodock_')) {
+      return _buildBodockWidget(wk, constraints, time);
+    }
     switch (kind) {
       case _WidgetShapeKind.clockWeather:
         return _buildClockWeatherGlance(constraints, time);
@@ -148,6 +152,119 @@ class WebWidgetCard extends StatelessWidget {
       case _WidgetShapeKind.generic:
         return _buildGenericMaterialWidget(constraints);
     }
+  }
+
+
+  Widget _buildBodockWidget(
+    String kind,
+    BoxConstraints constraints,
+    DateTime time,
+  ) {
+    final hh = time.hour.toString().padLeft(2, '0');
+    final mm = time.minute.toString().padLeft(2, '0');
+    final ss = time.second.toString().padLeft(2, '0');
+    final remainMin = (50 - time.minute).clamp(1, 50);
+
+    Color bg = const Color(0xFF0F172A);
+    Color accent = const Color(0xFF00F5D4);
+    String title = item.title;
+    List<String> lines = const ['Bo-dock 위젯'];
+
+    switch (kind) {
+      case 'bodock_big_clock':
+        bg = const Color(0xFF090D16);
+        accent = const Color(0xFF00F5D4);
+        title = 'Bo-dock 큰 시계';
+        lines = ['$hh:$mm:$ss', '${time.year}.${time.month}.${time.day}'];
+        break;
+      case 'bodock_remaining_time':
+        bg = const Color(0xFF064E3B);
+        accent = const Color(0xFF34D399);
+        title = '수업 남은 시간';
+        lines = ['종료까지 $remainMin분', '다음 쉬는시간 대기 중'];
+        break;
+      case 'bodock_daily_timetable':
+        bg = const Color(0xFF1E1B4B);
+        accent = const Color(0xFFA5B4FC);
+        title = '일간 시간표';
+        lines = ['1 국어 · 2 수학 · 3 영어', '4 정보 · 5 과학 · 6 체육'];
+        break;
+      case 'bodock_current_class':
+        bg = const Color(0xFF2E1065);
+        accent = const Color(0xFFC4B5FD);
+        title = '지금 수업';
+        lines = ['2교시 · 수학 (이교사)', '다음: 3교시 영어'];
+        break;
+      case 'bodock_meal_today':
+        bg = const Color(0xFF451A03);
+        accent = const Color(0xFFFDE68A);
+        title = '오늘 급식';
+        lines = ['현미밥 · 쇠고기미역국', '돈육김치볶음 · 계란말이'];
+        break;
+      case 'bodock_meal_tomorrow':
+        bg = const Color(0xFF431407);
+        accent = const Color(0xFFFDBA74);
+        title = '내일 급식';
+        lines = ['잡곡밥 · 된장찌개', '치즈돈까스 · 샐러드'];
+        break;
+      case 'bodock_cloud_storage':
+        bg = const Color(0xFF172554);
+        accent = const Color(0xFF93C5FD);
+        title = 'Cloud 저장소';
+        lines = ['bst-save · bst-pen', 'TBP 스마트 교과서'];
+        break;
+    }
+
+    final isBigClock = kind == 'bodock_big_clock';
+    return Container(
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: accent.withValues(alpha: 0.35)),
+      ),
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: accent,
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 6),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              lines.first,
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: isBigClock ? 36 : 16,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+          if (lines.length > 1) ...[
+            const SizedBox(height: 4),
+            Text(
+              lines[1],
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Color(0xFFCBD5E1),
+                fontSize: 12,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   /// Authentic Android AOSP / Pixel At a Glance (Row 0 4x1 / 6x1):

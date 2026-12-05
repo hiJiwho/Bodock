@@ -106,6 +106,101 @@ class WidgetsPickerSheet extends StatefulWidget {
 class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
   static const List<_AospWidgetAppGroup> _groups = [
     _AospWidgetAppGroup(
+      id: 'bodock_timetable',
+      appTitle: 'Bo-dock 시간표 · 수업',
+      icon: Icons.calendar_view_week_rounded,
+      accentColor: Color(0xFF6366F1),
+      widgets: [
+        _AospWidgetTemplate(
+          id: 'bodock_daily_timetable',
+          title: '일간 시간표',
+          url: 'widget://bodock_daily_timetable',
+          spanX: 2,
+          spanY: 2,
+          colorValue: 0xFF6366F1,
+          description: '오늘 1~7교시 학급·전용교실 시간표',
+        ),
+        _AospWidgetTemplate(
+          id: 'bodock_current_class',
+          title: '지금 수업',
+          url: 'widget://bodock_current_class',
+          spanX: 4,
+          spanY: 1,
+          colorValue: 0xFF7F5AF0,
+          description: '현재 교시 과목 · 담당 교사 · 다음 수업',
+        ),
+      ],
+    ),
+    _AospWidgetAppGroup(
+      id: 'bodock_clock',
+      appTitle: 'Bo-dock 시계 · 타이머',
+      icon: Icons.timer_rounded,
+      accentColor: Color(0xFF00C2A8),
+      widgets: [
+        _AospWidgetTemplate(
+          id: 'bodock_big_clock',
+          title: '큰 시계',
+          url: 'widget://bodock_big_clock',
+          spanX: 4,
+          spanY: 2,
+          colorValue: 0xFF00C2A8,
+          description: '전자칠판용 초대형 디지털 시계 & 날짜',
+        ),
+        _AospWidgetTemplate(
+          id: 'bodock_remaining_time',
+          title: '남은 시간',
+          url: 'widget://bodock_remaining_time',
+          spanX: 2,
+          spanY: 1,
+          colorValue: 0xFF10B981,
+          description: '수업 종료 / 쉬는시간까지 남은 시간 카운트다운',
+        ),
+      ],
+    ),
+    _AospWidgetAppGroup(
+      id: 'bodock_meal',
+      appTitle: 'Bo-dock 급식',
+      icon: Icons.restaurant_rounded,
+      accentColor: Color(0xFFF59E0B),
+      widgets: [
+        _AospWidgetTemplate(
+          id: 'bodock_meal_today',
+          title: '오늘 급식',
+          url: 'widget://bodock_meal_today',
+          spanX: 2,
+          spanY: 2,
+          colorValue: 0xFFF59E0B,
+          description: 'NEIS 오늘 급식 메뉴 · 알레르기 · 급식 호출 상태',
+        ),
+        _AospWidgetTemplate(
+          id: 'bodock_meal_tomorrow',
+          title: '내일 급식',
+          url: 'widget://bodock_meal_tomorrow',
+          spanX: 2,
+          spanY: 2,
+          colorValue: 0xFFEA580C,
+          description: 'NEIS 내일 급식 미리보기',
+        ),
+      ],
+    ),
+    _AospWidgetAppGroup(
+      id: 'bodock_cloud',
+      appTitle: 'Bo-dock Cloud 저장소',
+      icon: Icons.cloud_queue_rounded,
+      accentColor: Color(0xFF3B82F6),
+      widgets: [
+        _AospWidgetTemplate(
+          id: 'bodock_cloud_storage',
+          title: 'Cloud 저장소',
+          url: 'widget://bodock_cloud_storage',
+          spanX: 2,
+          spanY: 2,
+          colorValue: 0xFF3B82F6,
+          description: 'Google Drive bst-save · bst-pen · TBP 바로 열기',
+        ),
+      ],
+    ),
+    _AospWidgetAppGroup(
       id: 'clock',
       appTitle: 'Clock',
       icon: Icons.access_time_rounded,
@@ -211,8 +306,8 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
   ];
 
   final TextEditingController _searchController = TextEditingController();
-  final Set<String> _expandedGroupIds = {'clock', 'weather'};
-  String _selectedTwoPaneGroupId = 'clock';
+  final Set<String> _expandedGroupIds = {'bodock_timetable', 'bodock_clock', 'bodock_meal'};
+  String _selectedTwoPaneGroupId = 'bodock_timetable';
   String? _selectedWidgetId = 'analog_clock';
   String _query = '';
 
