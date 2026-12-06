@@ -15,6 +15,8 @@ export 'package:bodock_kernel/src/services/teacher_parity_service.dart'
         BodockMealVoteService,
         BodockSpecialRoomReservation,
         BodockSpecialRoomService,
+        BodockSpecialRoomSlot,
+        BodockSpecialRoomTimetableResolver,
         BodockSpecialRoomType,
         BodockTextbookCatalogEntry,
         BodockTextbookLookupService,

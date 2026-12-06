@@ -4,6 +4,7 @@ import 'package:bodock_teacher_web/kernel_exports.dart';
 import 'package:bodock_teacher_web/main.dart';
 import 'package:bodock_teacher_web/models/teacher_console_models.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -295,6 +296,69 @@ void main() {
   });
 
   testWidgets(
+      'copies formatted Korean timetable announcement to clipboard with one tap',
+      (WidgetTester tester) async {
+    String? copiedText;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform,
+        (MethodCall call) async {
+      if (call.method == 'Clipboard.setData') {
+        final args = call.arguments as Map<dynamic, dynamic>?;
+        copiedText = args?['text']?.toString();
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
+    await setDesktopViewport(tester);
+
+    await tester.pumpWidget(
+      const BodockTeacherWebApp(session: testSession),
+    );
+    await tester.pumpAndSettle();
+
+    // Navigate to Tab 5: 시간표 조정
+    await tester.tap(find.byKey(const Key('sidebar_tab_4')));
+    await tester.pumpAndSettle();
+
+    // Initially disabled when no adjustments exist
+    final copyBtnFinder =
+        find.byKey(const Key('timetable_copy_announcement_button'));
+    expect(copyBtnFinder, findsOneWidget);
+    expect(find.text('공지문 복사'), findsOneWidget);
+
+    // Add an adjustment
+    await tester.enterText(
+      find.byKey(const Key('timetable_subject_field')),
+      '화학 I',
+    );
+    await tester.enterText(
+      find.byKey(const Key('timetable_note_field')),
+      '실험실 이동 수업',
+    );
+
+    final submitBtn = find.byKey(const Key('timetable_submit_button'));
+    await tester.ensureVisible(submitBtn);
+    await tester.tap(submitBtn);
+    await tester.pumpAndSettle();
+
+    // Tap one-tap 공지문 복사 button
+    await tester.ensureVisible(copyBtnFinder);
+    await tester.tap(copyBtnFinder);
+    await tester.pumpAndSettle();
+
+    expect(copiedText, isNotNull);
+    expect(copiedText, contains('[보독고등학교 시간표 조정 안내]'));
+    expect(copiedText, contains('[보강] 2학년 3반 · 월요일 1교시 · 화학 I'));
+    expect(copiedText, contains('담당: 테스트 선생님'));
+    expect(copiedText, contains('실험실 이동 수업'));
+    expect(find.textContaining('클립보드에 복사되었습니다'), findsOneWidget);
+  });
+
+  testWidgets(
       'searches and binds a textbook cover via BodockTextbookLookupService',
       (WidgetTester tester) async {
     await setDesktopViewport(tester);
@@ -370,5 +434,81 @@ void main() {
     expect(reservations, hasLength(1));
     expect(reservations.first.roomName, 'AI 정보실');
     expect(reservations.first.subject, '파이썬 알고리즘 실습');
+  });
+
+  testWidgets(
+      'renders live today special room visiting-class timetable preview via BodockSpecialRoomTimetableResolver',
+      (WidgetTester tester) async {
+    await setDesktopViewport(tester);
+
+    await tester.pumpWidget(
+      const BodockTeacherWebApp(session: testSession),
+    );
+    await tester.pumpAndSettle();
+
+    // Navigate to Tab 7: 특별실 관리
+    await tester.tap(find.byKey(const Key('sidebar_tab_6')));
+    await tester.pumpAndSettle();
+
+    final previewCard =
+        find.byKey(const Key('special_room_visiting_preview_card'));
+    expect(previewCard, findsOneWidget);
+    expect(find.text('오늘 특별실 방문 학급 시간표'), findsOneWidget);
+
+    // Enter teacher abbreviation -> live reverse-lookup populates visiting classes
+    final abbrField = find.byKey(const Key('special_room_teacher_abbr_field'));
+    await tester.ensureVisible(abbrField);
+    await tester.enterText(abbrField, '김지호');
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(of: previewCard, matching: find.text('1학년 2반')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: previewCard, matching: find.text('과학')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: previewCard, matching: find.text('2학년 3반')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: previewCard, matching: find.text('통합과학')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: previewCard, matching: find.text('정규')),
+      findsNWidgets(2),
+    );
+
+    // Switch room type to 3 (reservableSpecialRoom) and add a reservation for today
+    final reservableChip = find.byKey(const Key('special_room_type_3'));
+    await tester.ensureVisible(reservableChip);
+    await tester.tap(reservableChip);
+    await tester.pumpAndSettle();
+
+    final roomField = find.byKey(const Key('special_res_room_field'));
+    await tester.ensureVisible(roomField);
+    await tester.enterText(roomField, 'AI 정보실');
+
+    final subjectField = find.byKey(const Key('special_res_subject_field'));
+    await tester.ensureVisible(subjectField);
+    await tester.enterText(subjectField, '로봇공학 특강');
+
+    final submitBtn = find.byKey(const Key('special_res_submit_button'));
+    await tester.ensureVisible(submitBtn);
+    await tester.tap(submitBtn);
+    await tester.pumpAndSettle();
+
+    // Reservation overrides 3교시 in the live visiting-class preview table
+    expect(
+      find.descendant(of: previewCard, matching: find.text('로봇공학 특강')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: previewCard, matching: find.text('예약')),
+      findsOneWidget,
+    );
   });
 }

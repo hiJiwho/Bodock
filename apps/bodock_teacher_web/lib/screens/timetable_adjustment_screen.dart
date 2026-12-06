@@ -1,12 +1,13 @@
 import 'package:bodock_teacher_web/kernel_exports.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../models/teacher_console_models.dart';
 import '../widgets/console_widgets.dart';
 
 /// Tab 5: 시간표 조정
 /// - `BodockTimetableAdjustmentService` 연동
-/// - 보강 / 교체 / 자습 / 단축 등록 · 목록 · 삭제
+/// - 보강 / 교체 / 자습 / 단축 등록 · 목록 · 삭제 · 학교 메신저용 공지문 복사
 class TimetableAdjustmentScreen extends StatefulWidget {
   const TimetableAdjustmentScreen({
     super.key,
@@ -14,6 +15,55 @@ class TimetableAdjustmentScreen extends StatefulWidget {
   });
 
   final TeacherSession session;
+
+  /// Formats active timetable adjustments into a clean Korean announcement
+  /// ready to paste into school messengers.
+  static String buildAnnouncementText({
+    required String schoolName,
+    required List<BodockTimetableAdjustment> adjustments,
+    DateTime? now,
+  }) {
+    final date = now ?? DateTime.now();
+    final dateLabel =
+        '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+
+    final sorted = List<BodockTimetableAdjustment>.from(adjustments)
+      ..sort((a, b) {
+        final gradeCmp = a.grade.compareTo(b.grade);
+        if (gradeCmp != 0) return gradeCmp;
+        final classCmp = a.classNo.compareTo(b.classNo);
+        if (classCmp != 0) return classCmp;
+        final dayCmp = a.weekdayIndex.compareTo(b.weekdayIndex);
+        if (dayCmp != 0) return dayCmp;
+        return a.period.compareTo(b.period);
+      });
+
+    final buf = StringBuffer()
+      ..writeln('[$schoolName 시간표 조정 안내] ($dateLabel 기준)')
+      ..writeln('총 ${sorted.length}건의 시간표 변경 사항을 안내드립니다.')
+      ..writeln();
+
+    for (var i = 0; i < sorted.length; i++) {
+      final item = sorted[i];
+      final dayLabel = item.weekdayIndex >= 0 &&
+              item.weekdayIndex < TeacherConsoleConstants.weekdayLabels.length
+          ? TeacherConsoleConstants.weekdayLabels[item.weekdayIndex]
+          : '월';
+      final teacherPart =
+          item.teacher.trim().isNotEmpty ? ' (담당: ${item.teacher.trim()})' : '';
+      final notePart =
+          item.note.trim().isNotEmpty ? ' - ${item.note.trim()}' : '';
+      buf.writeln(
+        '${i + 1}. [${item.adjustmentType}] ${item.grade}학년 ${item.classNo}반 · '
+        '$dayLabel요일 ${item.period}교시 · ${item.subject}$teacherPart$notePart',
+      );
+    }
+
+    buf
+      ..writeln()
+      ..write('※ 학급 및 학생들에게 변경된 시간표를 안내해 주시기 바랍니다.');
+    return buf.toString();
+  }
 
   @override
   State<TimetableAdjustmentScreen> createState() =>
@@ -122,6 +172,25 @@ class _TimetableAdjustmentScreenState extends State<TimetableAdjustmentScreen> {
     );
     if (!mounted) return;
     setState(() => _adjustments = updated);
+  }
+
+  Future<void> _copyAnnouncement() async {
+    if (_adjustments.isEmpty) return;
+    final text = TimetableAdjustmentScreen.buildAnnouncementText(
+      schoolName: widget.session.schoolName,
+      adjustments: _adjustments,
+    );
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+      SnackBar(
+        content: Text('시간표 조정 공지문(${_adjustments.length}건)이 클립보드에 복사되었습니다.'),
+        backgroundColor: BodockColors.success,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   Color _typeColor(String type) {
@@ -330,6 +399,29 @@ class _TimetableAdjustmentScreenState extends State<TimetableAdjustmentScreen> {
                     ConsoleBadge(
                       label: '${_adjustments.length}건',
                       color: BodockColors.cyan,
+                    ),
+                    const Spacer(),
+                    OutlinedButton.icon(
+                      key: const Key('timetable_copy_announcement_button'),
+                      onPressed:
+                          _adjustments.isEmpty ? null : _copyAnnouncement,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: BodockColors.cyan,
+                        side: BorderSide(
+                          color: _adjustments.isEmpty
+                              ? BodockColors.border
+                              : BodockColors.cyan.withValues(alpha: 0.65),
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                      ),
+                      icon: const Icon(Icons.copy_rounded, size: 16),
+                      label: const Text(
+                        '공지문 복사',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
                     ),
                   ],
                 ),

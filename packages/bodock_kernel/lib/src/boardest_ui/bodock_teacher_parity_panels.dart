@@ -862,6 +862,180 @@ class _BodockSpecialRoomPanelState extends State<BodockSpecialRoomPanel> {
     setState(() => _reservations = updated);
   }
 
+  Map<String, List<List<Map<String, dynamic>>>>
+      _buildSchoolTimetablesForPreview(String teacherAbbr) {
+    final map = <String, List<List<Map<String, dynamic>>>>{};
+
+    final cached = widget.manager?.cachedTodayTimetable;
+    if (cached != null) {
+      final rawDays = cached['days'] ?? cached['weekly'];
+      if (rawDays is List && rawDays.length == 5) {
+        final parsedDays = <List<Map<String, dynamic>>>[];
+        for (final day in rawDays) {
+          if (day is List) {
+            parsedDays.add(
+              day
+                  .map(
+                    (cell) => cell is Map
+                        ? Map<String, dynamic>.from(cell)
+                        : <String, dynamic>{},
+                  )
+                  .toList(),
+            );
+          } else {
+            parsedDays.add(const []);
+          }
+        }
+        final g = widget.manager?.grade ?? 1;
+        final c = widget.manager?.classNo ?? 1;
+        map['$g-$c'] = parsedDays;
+      }
+    }
+
+    final abbr = teacherAbbr.trim();
+    if (abbr.isNotEmpty) {
+      final roomLabel = _roomNameCtrl.text.trim().isNotEmpty
+          ? _roomNameCtrl.text.trim()
+          : '특별실 수업';
+      List<List<Map<String, dynamic>>> makeWeek(int periodIdx) {
+        return List.generate(
+          5,
+          (_) => List.generate(
+            7,
+            (p) => p == periodIdx
+                ? <String, dynamic>{'subject': roomLabel, 'teacher': abbr}
+                : <String, dynamic>{},
+          ),
+        );
+      }
+
+      map.putIfAbsent('1-2', () => makeWeek(0));
+      map.putIfAbsent('2-3', () => makeWeek(3));
+    }
+
+    return map;
+  }
+
+  Widget _buildTodayVisitingPreviewCard() {
+    final now = DateTime.now();
+    final todayIdx =
+        (now.weekday >= 1 && now.weekday <= 5) ? now.weekday - 1 : 0;
+    final teacherAbbr = _teacherAbbrCtrl.text.trim();
+    final effectiveType = _reservations.isNotEmpty
+        ? BodockSpecialRoomType.reservableSpecialRoom
+        : (_roomType == BodockSpecialRoomType.regularClassroom
+            ? BodockSpecialRoomType.fixedTeacherSpecialRoom
+            : _roomType);
+    final weeklyGrid = BodockSpecialRoomTimetableResolver.buildWeeklyGrid(
+      schoolTimetables: _buildSchoolTimetablesForPreview(teacherAbbr),
+      teacherAbbr: teacherAbbr,
+      type: effectiveType,
+      reservations: _reservations,
+      maxPeriods: 7,
+    );
+    final todaySlots =
+        weeklyGrid[todayIdx].whereType<BodockSpecialRoomSlot>().toList();
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: _kCardDark,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _kCyan.withValues(alpha: 0.4)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.groups_rounded, color: _kCyan, size: 19),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  '오늘 특별실 방문 학급 미리보기',
+                  style: TextStyle(
+                    color: BodockColors.textPrimary,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              _buildBadge(
+                '${_kWeekdays[todayIdx]}요일 · ${todaySlots.length}교시',
+                _kCyan,
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (todaySlots.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                '오늘 예정된 특별실 방문 학급이 없습니다. 담당 교사 약칭을 입력하거나 예약을 등록해 주세요.',
+                style: TextStyle(
+                  color: BodockColors.textSecondary,
+                  fontSize: 12.5,
+                ),
+              ),
+            )
+          else
+            ...todaySlots.map((slot) {
+              final accent = slot.isReservation ? _kCyan : _kGreen;
+              final sourceLabel = slot.isReservation ? '예약' : '시간표';
+              final detail = [
+                if (slot.subject.isNotEmpty) slot.subject,
+                if (slot.teacher.isNotEmpty) slot.teacher,
+              ].join(' · ');
+              return Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 9,
+                ),
+                decoration: BoxDecoration(
+                  color: _kElevatedDark,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: accent.withValues(alpha: 0.4)),
+                ),
+                child: Row(
+                  children: [
+                    _buildBadge('${slot.period}교시', accent),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            slot.classLabel,
+                            style: const TextStyle(
+                              color: BodockColors.textPrimary,
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          if (detail.isNotEmpty)
+                            Text(
+                              detail,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: BodockColors.textSecondary,
+                                fontSize: 12,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    _buildBadge(sourceLabel, accent),
+                  ],
+                ),
+              );
+            }),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final body = ListView(
@@ -921,6 +1095,7 @@ class _BodockSpecialRoomPanelState extends State<BodockSpecialRoomPanel> {
                       controller: _roomNameCtrl,
                       label: '특별실 이름 / 태그',
                       hint: '예: 제1과학실, 음악실',
+                      onChanged: (_) => setState(() {}),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -929,6 +1104,7 @@ class _BodockSpecialRoomPanelState extends State<BodockSpecialRoomPanel> {
                       controller: _teacherAbbrCtrl,
                       label: '담당 교사 약칭 (모드 1~2)',
                       hint: '예: 김과',
+                      onChanged: (_) => setState(() {}),
                     ),
                   ),
                 ],
@@ -950,6 +1126,8 @@ class _BodockSpecialRoomPanelState extends State<BodockSpecialRoomPanel> {
             ],
           ),
         ),
+        const SizedBox(height: 16),
+        _buildTodayVisitingPreviewCard(),
         const SizedBox(height: 16),
         Container(
           padding: const EdgeInsets.all(16),

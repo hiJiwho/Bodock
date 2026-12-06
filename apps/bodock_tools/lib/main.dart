@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:bodock_kernel/bodock_kernel.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -136,12 +138,14 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
   bool _checkingUpdate = false;
   bool _settingsOpen = false;
   bool _quickLaunchOpen = false;
+  bool _deepLinkRegistered = false;
 
   @override
   void initState() {
     super.initState();
     unawaited(pcSyncService.load());
     unawaited(trayService.initialize());
+    unawaited(_syncDeepLinkProtocolStatus());
     _launchTargetId = widget.initialModuleId;
     _manager = BodockModuleManager(
       syscalls: BodockSyscalls(onOpenModule: _openModuleById),
@@ -457,6 +461,148 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
             label: '열기',
             onPressed: () => unawaited(_openModuleById(installed.id, const {})),
           ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _syncDeepLinkProtocolStatus() async {
+    if (kIsWeb || !Platform.isWindows) return;
+    final ok = await BodockDeepLinkService.registerWindowsProtocols();
+    if (mounted) {
+      setState(() => _deepLinkRegistered = ok);
+    }
+  }
+
+  Future<void> _registerDeepLinkProtocols() async {
+    if (kIsWeb || !Platform.isWindows) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Windows 데스크톱 환경에서 boardest:// 프로토콜을 자동 등록합니다.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    final ok = await BodockDeepLinkService.registerWindowsProtocols();
+    if (!mounted) return;
+    setState(() => _deepLinkRegistered = ok);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? 'boardest:// · bodock:// 프로토콜이 등록되었습니다.'
+              : '프로토콜 등록에 실패했습니다. 권한을 확인해 주세요.',
+        ),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _runPcSyncNow() async {
+    if (pcSyncService.watchFolderPath.trim().isEmpty) {
+      await _configurePcSyncFolderDialog();
+      return;
+    }
+    final token = _manager.teacherDriveToken.trim();
+    if (token.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('먼저 CloudDock 또는 설정에서 Google Drive 교사 계정을 연동해 주세요.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    await pcSyncService.syncNow(accessToken: token);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(pcSyncService.lastStatus),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _configurePcSyncFolderDialog() async {
+    if (!mounted) return;
+    final controller =
+        TextEditingController(text: pcSyncService.watchFolderPath);
+    var enabled = pcSyncService.enabled;
+    try {
+      final saved = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDlgState) => AlertDialog(
+            backgroundColor: BodockColors.surface,
+            title: const Text(
+              'PC 동기화 폴더 설정',
+              style: TextStyle(color: BodockColors.textPrimary),
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: controller,
+                  style: const TextStyle(color: BodockColors.textPrimary),
+                  decoration: const InputDecoration(
+                    labelText: '수업 자료 폴더 경로',
+                    hintText: r'C:\Users\Teacher\Documents\BoDockSync',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: enabled,
+                  title: const Text(
+                    '자동 폴더 감시 활성화',
+                    style: TextStyle(
+                      color: BodockColors.textPrimary,
+                      fontSize: 13.5,
+                    ),
+                  ),
+                  onChanged: (v) => setDlgState(() => enabled = v),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('취소'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('저장'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (saved == true) {
+        await pcSyncService.configure(
+          folderPath: controller.text,
+          enabled: enabled,
+          accessToken: _manager.teacherDriveToken,
+        );
+      }
+    } finally {
+      controller.dispose();
+    }
+  }
+
+  Future<void> _openTeacherWebConsole() async {
+    const consoleUrl = 'https://bodock-teacher.web.app';
+    final opened = await _manager.openNativeFile(consoleUrl);
+    if (!opened && mounted) {
+      await Clipboard.setData(const ClipboardData(text: consoleUrl));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('웹 콘솔 주소가 클립보드에 복사되었습니다: $consoleUrl'),
+          behavior: SnackBarBehavior.floating,
         ),
       );
     }
@@ -1234,6 +1380,16 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
                     const SizedBox(height: 16),
                     _buildCloudFilesSummaryCard(),
                   ],
+                  const SizedBox(height: 18),
+                  BodockDesktopConvenienceCard(
+                    pcSyncService: pcSyncService,
+                    trayService: trayService,
+                    deepLinkRegistered: _deepLinkRegistered,
+                    onConfigureSyncFolder: _configurePcSyncFolderDialog,
+                    onSyncNow: _runPcSyncNow,
+                    onRegisterDeepLinks: _registerDeepLinkProtocols,
+                    onOpenTeacherWebConsole: _openTeacherWebConsole,
+                  ),
                 ],
               ),
             ),
@@ -3911,6 +4067,457 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Desktop Teacher Convenience Card (**데스크톱 교사 편의 도구**) exposing live
+/// controls for [PcSyncService], [BodockTrayService], [BodockDeepLinkService],
+/// and a quick launcher for the `Bodock-Teacher.web.app` web console.
+class BodockDesktopConvenienceCard extends StatelessWidget {
+  const BodockDesktopConvenienceCard({
+    super.key,
+    required this.pcSyncService,
+    required this.trayService,
+    this.deepLinkRegistered = false,
+    this.onConfigureSyncFolder,
+    this.onSyncNow,
+    this.onRegisterDeepLinks,
+    this.onOpenTeacherWebConsole,
+  });
+
+  final PcSyncService pcSyncService;
+  final BodockTrayService trayService;
+  final bool deepLinkRegistered;
+  final VoidCallback? onConfigureSyncFolder;
+  final VoidCallback? onSyncNow;
+  final VoidCallback? onRegisterDeepLinks;
+  final VoidCallback? onOpenTeacherWebConsole;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([pcSyncService, trayService]),
+      builder: (context, _) {
+        final folderPath = pcSyncService.watchFolderPath.trim();
+        final hasFolder = folderPath.isNotEmpty;
+        final isWindows = !kIsWeb && Platform.isWindows;
+        final protocolStatusLabel = deepLinkRegistered
+            ? '등록됨'
+            : (isWindows ? '등록 대기' : 'Windows 지원');
+        final protocolColor = deepLinkRegistered
+            ? BodockColors.success
+            : BodockColors.cyan;
+
+        return Container(
+          key: const Key('bodock_desktop_convenience_card'),
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: BodockColors.surface,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: BodockColors.cyan.withValues(alpha: 0.32),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: 12,
+                runSpacing: 10,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                alignment: WrapAlignment.spaceBetween,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: BodockColors.cyan.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: BodockColors.cyan.withValues(alpha: 0.42),
+                          ),
+                        ),
+                        child: const Icon(
+                          Icons.desktop_windows_rounded,
+                          color: BodockColors.cyan,
+                          size: 19,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      const Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '데스크톱 교사 편의 도구',
+                            style: TextStyle(
+                              color: BodockColors.textPrimary,
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          Text(
+                            'PC 자동 동기화 · 트레이 상주 · boardest:// 딥링크',
+                            style: TextStyle(
+                              color: BodockColors.textSecondary,
+                              fontSize: 11.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  FilledButton.icon(
+                    key: const Key('bodock_teacher_web_console_button'),
+                    onPressed: onOpenTeacherWebConsole,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: BodockColors.primary,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    icon: const Icon(Icons.open_in_new_rounded, size: 17),
+                    label: const Text(
+                      'Bodock-Teacher.web.app 웹 콘솔',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              LayoutBuilder(
+                builder: (context, c) {
+                  final wide = c.maxWidth >= 760;
+                  final syncTile = _buildPcSyncTile(
+                    hasFolder: hasFolder,
+                    folderPath: folderPath,
+                  );
+                  final trayTile = _buildTrayTile();
+                  final deepLinkTile = _buildDeepLinkTile(
+                    statusLabel: protocolStatusLabel,
+                    color: protocolColor,
+                  );
+
+                  if (wide) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(flex: 5, child: syncTile),
+                        const SizedBox(width: 12),
+                        Expanded(flex: 4, child: trayTile),
+                        const SizedBox(width: 12),
+                        Expanded(flex: 4, child: deepLinkTile),
+                      ],
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      syncTile,
+                      const SizedBox(height: 10),
+                      trayTile,
+                      const SizedBox(height: 10),
+                      deepLinkTile,
+                    ],
+                  );
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildPcSyncTile({
+    required bool hasFolder,
+    required String folderPath,
+  }) {
+    final activeColor = pcSyncService.enabled && hasFolder
+        ? BodockColors.success
+        : BodockColors.textSecondary;
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: BodockColors.card,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: BodockColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.sync_rounded, color: activeColor, size: 18),
+              const SizedBox(width: 6),
+              const Expanded(
+                child: Text(
+                  'PC 폴더 동기화',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: BodockColors.textPrimary,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: activeColor.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '${pcSyncService.syncedCount}개',
+                  style: TextStyle(
+                    color: activeColor,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            hasFolder ? folderPath : '동기화 폴더 미설정',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: BodockColors.textPrimary,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            pcSyncService.lastStatus,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: BodockColors.textSecondary,
+              fontSize: 11,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: onConfigureSyncFolder,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: BodockColors.textPrimary,
+                  side: const BorderSide(color: BodockColors.border),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  minimumSize: const Size(0, 32),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                icon: const Icon(Icons.folder_outlined, size: 15),
+                label: const Text(
+                  '폴더 설정',
+                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                ),
+              ),
+              FilledButton.icon(
+                key: const Key('bodock_pc_sync_now_button'),
+                onPressed: pcSyncService.syncing ? null : onSyncNow,
+                style: FilledButton.styleFrom(
+                  backgroundColor: BodockColors.elevated,
+                  foregroundColor: BodockColors.cyan,
+                  side: BorderSide(
+                    color: BodockColors.cyan.withValues(alpha: 0.45),
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  minimumSize: const Size(0, 32),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                icon: pcSyncService.syncing
+                    ? const SizedBox(
+                        width: 13,
+                        height: 13,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: BodockColors.cyan,
+                        ),
+                      )
+                    : const Icon(Icons.cloud_sync_rounded, size: 15),
+                label: Text(
+                  pcSyncService.syncing ? '동기화 중...' : '즉시 동기화',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTrayTile() {
+    final enabled = trayService.residentEnabled;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: BodockColors.card,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: BodockColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.notifications_active_outlined,
+                color: enabled
+                    ? BodockColors.success
+                    : BodockColors.textSecondary,
+                size: 18,
+              ),
+              const SizedBox(width: 6),
+              const Expanded(
+                child: Text(
+                  '시스템 트레이 상주',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: BodockColors.textPrimary,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              Switch(
+                key: const Key('bodock_tray_resident_switch'),
+                value: enabled,
+                activeThumbColor: BodockColors.cyan,
+                onChanged: (v) => unawaited(trayService.setResidentEnabled(v)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            enabled
+                ? '상주 활성 · 창을 닫아도 백그라운드 유지'
+                : '상주 비활성 · 창을 닫으면 앱 종료',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: BodockColors.textSecondary,
+              fontSize: 11.5,
+              height: 1.35,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDeepLinkTile({
+    required String statusLabel,
+    required Color color,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: BodockColors.card,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: BodockColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.link_rounded, color: color, size: 18),
+              const SizedBox(width: 6),
+              const Expanded(
+                child: Text(
+                  'boardest:// 프로토콜',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: BodockColors.textPrimary,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  statusLabel,
+                  style: TextStyle(
+                    color: color,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'boardest:// · bodock:// 웹 포털 직접 실행',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: BodockColors.textSecondary,
+              fontSize: 11.5,
+              height: 1.35,
+            ),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: onRegisterDeepLinks,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: BodockColors.textPrimary,
+              side: const BorderSide(color: BodockColors.border),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              minimumSize: const Size(0, 30),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            icon: const Icon(Icons.app_registration_rounded, size: 15),
+            label: const Text(
+              '프로토콜 재등록',
+              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
       ),
     );
   }

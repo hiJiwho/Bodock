@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
 import '../runtime/bodock_module_manager.dart';
+import '../services/drive_write_service.dart';
 import '../theme/bodock_design_system.dart';
 import '../ui/bodock_local_qr_view.dart';
 
@@ -39,6 +40,10 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
   String? _driveError;
   bool _driveSessionExpired = false;
   String? _openingFileId;
+  String? _deletingFileId;
+  int _tokenExpiresAtMs = 0;
+  bool _refreshingToken = false;
+  String? _tokenStatusNote;
 
   static const List<({String id, String label, IconData icon, Color color})>
       _folders = [
@@ -66,6 +71,7 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
   void initState() {
     super.initState();
     unawaited(widget.manager.ensureCloudSessionStarted());
+    unawaited(_hydrateTokenExpiry());
   }
 
   @override
@@ -224,6 +230,186 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
       }
     } finally {
       if (mounted) setState(() => _openingFileId = null);
+    }
+  }
+
+  Future<void> _hydrateTokenExpiry() async {
+    if (!widget.manager.syscalls.hasService('sys-auth')) return;
+    try {
+      final res =
+          await widget.manager.syscalls.ipcCall('sys-auth', 'getSession', {});
+      if (!mounted || res is! Map) return;
+      final session = res['session'];
+      if (session is Map) {
+        final rawExpiry = session['expiresAt'] ?? session['tokenExpiresAt'];
+        final parsed = rawExpiry is num
+            ? rawExpiry.toInt()
+            : int.tryParse(rawExpiry?.toString() ?? '');
+        if (parsed != null && parsed > 0) {
+          setState(() => _tokenExpiresAtMs = parsed);
+        }
+      }
+    } catch (_) {
+      // Optional metadata lookup; ignore if unavailable.
+    }
+  }
+
+  Future<void> _handleRefreshToken(BodockModuleManager m) async {
+    if (_refreshingToken) return;
+    setState(() {
+      _refreshingToken = true;
+      _tokenStatusNote = null;
+    });
+    try {
+      final rt = _str(m.cloudRefreshToken);
+      final res = await m.syscalls.ipcCall(
+        'sys-drive',
+        'refreshToken',
+        {if (rt.isNotEmpty) 'refreshToken': rt},
+      );
+      if (!mounted) return;
+      if (res is Map && res['ok'] == true) {
+        final expiresInSec = (res['expiresIn'] as num?)?.toInt() ?? 3600;
+        final nextExpiryMs =
+            DateTime.now().millisecondsSinceEpoch + expiresInSec * 1000;
+        setState(() {
+          _tokenExpiresAtMs = nextExpiryMs;
+          _driveError = null;
+          _driveSessionExpired = false;
+          _tokenStatusNote =
+              '토큰 갱신 완료 (약 ${(expiresInSec / 60).round()}분 유효)';
+        });
+        _showToast('Google Drive 토큰이 즉시 갱신되었습니다.', _green);
+        if (m.cloudConnected) {
+          unawaited(_handleRefreshFiles(m, m.cloudSelectedFolder));
+        }
+      } else {
+        final err = res is Map ? _str(res['error']) : '';
+        setState(() {
+          _tokenStatusNote = err.isNotEmpty
+              ? err
+              : '리프레시 토큰이 없습니다. 패스키·QR로 다시 연결해 주세요.';
+        });
+        _showToast(
+          err.isNotEmpty ? '토큰 갱신 실패: $err' : '리프레시 토큰이 없어 갱신할 수 없습니다.',
+          _orange,
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _tokenStatusNote = '토큰 갱신 오류: $e');
+      _showToast('토큰 갱신 오류: $e', BodockColors.danger);
+    } finally {
+      if (mounted) setState(() => _refreshingToken = false);
+    }
+  }
+
+  void _handlePasskeyConnect(BodockModuleManager m) {
+    final sessionId = _str(m.cloudSessionId);
+    final connectUrl = sessionId.isNotEmpty
+        ? '${BodockDriveWriteService.cloudConnectUrl}?session=${Uri.encodeQueryComponent(sessionId)}'
+        : BodockDriveWriteService.cloudConnectUrl;
+    Clipboard.setData(ClipboardData(text: connectUrl));
+    _showToast(
+      '패스키(WebAuthn) 연결 링크가 복사되었습니다: ${BodockDriveWriteService.cloudConnectUrl}',
+      _cyan,
+    );
+    if (!m.cloudCreatingQr && _str(m.cloudQrUrl).isEmpty) {
+      unawaited(m.refreshCloudQrSession());
+    }
+  }
+
+  Future<void> _confirmAndDeleteTbpCascade(Map<String, dynamic> file) async {
+    final name = _str(file['name']).isNotEmpty ? _str(file['name']) : 'TBP 포인터';
+    final fileId = _str(file['id']).isNotEmpty ? _str(file['id']) : name;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: _surfaceDark,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: BodockColors.danger.withValues(alpha: 0.45)),
+        ),
+        title: const Row(
+          children: [
+            Icon(Icons.delete_sweep_rounded, color: BodockColors.danger),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'TBP 포인터 연쇄 삭제',
+                style: TextStyle(
+                  color: BodockColors.textPrimary,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          '32자리 HEX TBP 포인터 파일($name)과 연결된 원본 리소스를 Google Drive에서 안전하게 연쇄 삭제합니다. 계속할까요?',
+          style: const TextStyle(
+            color: BodockColors.textSecondary,
+            fontSize: 13,
+            height: 1.45,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('취소'),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            style: FilledButton.styleFrom(
+              backgroundColor: BodockColors.danger,
+              foregroundColor: Colors.white,
+            ),
+            icon: const Icon(Icons.delete_sweep_rounded, size: 16),
+            label: const Text(
+              '안전 연쇄 삭제',
+              style: TextStyle(fontWeight: FontWeight.w800),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _deletingFileId = fileId);
+    try {
+      final res = await widget.manager.syscalls.ipcCall(
+        'sys-drive',
+        'deleteTbpCascade',
+        {
+          'fileId': fileId,
+          'fileName': name,
+          if (file['pointerJson'] is Map) 'pointerJson': file['pointerJson'],
+        },
+      );
+      if (!mounted) return;
+      if (res is Map && res['ok'] == true) {
+        final deletedCount = res['deletedFileIds'] is List
+            ? (res['deletedFileIds'] as List).length
+            : 1;
+        _showToast(
+          'TBP 포인터 연쇄 삭제 완료 ($deletedCount개 리소스 정리)',
+          _green,
+        );
+        await _handleRefreshFiles(
+          widget.manager,
+          widget.manager.cloudSelectedFolder,
+        );
+      } else {
+        final err = res is Map ? _str(res['error']) : '알 수 없는 오류';
+        _showToast('TBP 연쇄 삭제 실패: $err', BodockColors.danger);
+      }
+    } catch (e) {
+      if (mounted) {
+        _showToast('TBP 연쇄 삭제 오류: $e', BodockColors.danger);
+      }
+    } finally {
+      if (mounted) setState(() => _deletingFileId = null);
     }
   }
 
@@ -387,6 +573,8 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
                       ),
                   ],
                 ),
+                const SizedBox(height: 14),
+                _buildTokenStatusStrip(m),
                 const SizedBox(height: 16),
                 if (!connected)
                   _buildDisconnectedView(m)
@@ -400,31 +588,346 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
     );
   }
 
-  Widget _buildDisconnectedView(BodockModuleManager m) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final wide = constraints.maxWidth >= 780;
-        final qrCard = _buildQrCard(m);
-        final otpCard = _buildOtpCard(m);
-        if (wide) {
-          return Row(
+  Widget _buildTokenStatusStrip(BodockModuleManager m) {
+    final hasToken = _str(m.cloudDriveToken).isNotEmpty;
+    final hasRefreshToken = _str(m.cloudRefreshToken).isNotEmpty;
+    final statusExpired = _isAuthExpiredError(_str(m.cloudQrStatusText));
+    final nearExpiry = !hasToken ||
+        _driveSessionExpired ||
+        statusExpired ||
+        BodockDriveWriteService.isTokenNearExpiry(_tokenExpiresAtMs);
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final remainingMin = _tokenExpiresAtMs > nowMs
+        ? ((_tokenExpiresAtMs - nowMs) / 60000).ceil()
+        : 0;
+
+    final Color accent;
+    final IconData icon;
+    final String badgeLabel;
+    final String detailText;
+
+    if (!hasToken) {
+      accent = _orange;
+      icon = Icons.key_off_rounded;
+      badgeLabel = '미연결';
+      detailText = _tokenStatusNote ??
+          'Drive 액세스 토큰 대기 중 · 패스키·QR·OTP 연결 후 자동 동기화';
+    } else if (_driveSessionExpired || statusExpired) {
+      accent = BodockColors.danger;
+      icon = Icons.gpp_maybe_rounded;
+      badgeLabel = '만료됨';
+      detailText = _tokenStatusNote ??
+          '토큰이 만료되었습니다. 즉시 갱신 버튼으로 세션을 복구하세요.';
+    } else if (nearExpiry) {
+      accent = _orange;
+      icon = Icons.schedule_rounded;
+      badgeLabel = '만료 임박';
+      detailText = _tokenStatusNote ??
+          (remainingMin > 0
+              ? '토큰 만료 임박 (약 $remainingMin분 남음) · 원클릭 즉시 갱신 권장'
+              : '토큰 유효 시간 확인 필요 · 원클릭 즉시 갱신 가능');
+    } else {
+      accent = _green;
+      icon = Icons.verified_user_rounded;
+      badgeLabel = '정상';
+      detailText = _tokenStatusNote ??
+          'Drive 토큰 정상 활성 (약 $remainingMin분 남음)${hasRefreshToken ? ' · 자동 갱신 대기' : ''}';
+    }
+
+    final refreshBtn = OutlinedButton.icon(
+      onPressed: _refreshingToken ? null : () => _handleRefreshToken(m),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: nearExpiry ? accent : _cyan,
+        side: BorderSide(
+          color: (nearExpiry ? accent : _cyan).withValues(alpha: 0.6),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        minimumSize: const Size(0, 32),
+      ),
+      icon: _refreshingToken
+          ? SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: nearExpiry ? accent : _cyan,
+              ),
+            )
+          : const Icon(Icons.autorenew_rounded, size: 15),
+      label: Text(
+        _refreshingToken ? '갱신 중...' : '토큰 즉시 갱신',
+        style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+      ),
+    );
+
+    final statusHeader = Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Icon(icon, color: accent, size: 18),
+        const Text(
+          '토큰 상태 & 즉시 갱신',
+          style: TextStyle(
+            color: BodockColors.textPrimary,
+            fontSize: 12.5,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+          decoration: BoxDecoration(
+            color: accent.withValues(alpha: 0.16),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Text(
+            badgeLabel,
+            style: TextStyle(
+              color: accent,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+        ),
+      ],
+    );
+
+    final detailWidget = Text(
+      detailText,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(
+        color: BodockColors.textSecondary,
+        fontSize: 11.5,
+        fontWeight: FontWeight.w600,
+      ),
+    );
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: _surfaceDark,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: accent.withValues(alpha: 0.45)),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth >= 680) {
+            return Row(
+              children: [
+                statusHeader,
+                const SizedBox(width: 12),
+                Expanded(child: detailWidget),
+                const SizedBox(width: 12),
+                refreshBtn,
+              ],
+            );
+          }
+          return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(flex: 5, child: qrCard),
-              const SizedBox(width: 16),
-              Expanded(flex: 5, child: otpCard),
+              Row(
+                children: [
+                  Expanded(child: statusHeader),
+                  const SizedBox(width: 8),
+                  refreshBtn,
+                ],
+              ),
+              const SizedBox(height: 6),
+              detailWidget,
             ],
           );
-        }
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            qrCard,
-            const SizedBox(height: 16),
-            otpCard,
-          ],
-        );
-      },
+        },
+      ),
+    );
+  }
+
+  Widget _buildPasskeyConnectCard(BodockModuleManager m) {
+    final infoRow = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            color: _primary.withValues(alpha: 0.16),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: _primary.withValues(alpha: 0.45)),
+          ),
+          child: const Icon(
+            Icons.fingerprint_rounded,
+            color: _cyan,
+            size: 22,
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  const Text(
+                    '패스키(WebAuthn) 원클릭 연결',
+                    style: TextStyle(
+                      color: BodockColors.textPrimary,
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: _cyan.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Text(
+                      'FIDO2 패스키',
+                      style: TextStyle(
+                        color: _cyan,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                '교사 기기 지문·얼굴 인증으로 비밀번호 없이 즉시 연결 · ${BodockDriveWriteService.cloudConnectUrl}',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: BodockColors.textSecondary,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    final actions = Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        ActionChip(
+          avatar: const Icon(Icons.copy_rounded, size: 15, color: _cyan),
+          label: const Text(
+            '연결 URL 복사',
+            style: TextStyle(
+              color: BodockColors.textPrimary,
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          backgroundColor: _cardDark,
+          side: BorderSide(color: _cyan.withValues(alpha: 0.4)),
+          onPressed: () {
+            Clipboard.setData(
+              const ClipboardData(
+                text: BodockDriveWriteService.cloudConnectUrl,
+              ),
+            );
+            _showToast(
+              '패스키 연결 주소(${BodockDriveWriteService.cloudConnectUrl})가 복사되었습니다.',
+              _cyan,
+            );
+          },
+        ),
+        FilledButton.icon(
+          onPressed: () => _handlePasskeyConnect(m),
+          style: FilledButton.styleFrom(
+            backgroundColor: _primary,
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 10,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+          icon: const Icon(Icons.key_rounded, size: 17),
+          label: const Text(
+            '패스키 원클릭 연결',
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+          ),
+        ),
+      ],
+    );
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: _surfaceDark,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: _primary.withValues(alpha: 0.45)),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth >= 720) {
+            return Row(
+              children: [
+                Expanded(child: infoRow),
+                const SizedBox(width: 14),
+                actions,
+              ],
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              infoRow,
+              const SizedBox(height: 12),
+              actions,
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildDisconnectedView(BodockModuleManager m) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildPasskeyConnectCard(m),
+        const SizedBox(height: 16),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final wide = constraints.maxWidth >= 780;
+            final qrCard = _buildQrCard(m);
+            final otpCard = _buildOtpCard(m);
+            if (wide) {
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(flex: 5, child: qrCard),
+                  const SizedBox(width: 16),
+                  Expanded(flex: 5, child: otpCard),
+                ],
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                qrCard,
+                const SizedBox(height: 16),
+                otpCard,
+              ],
+            );
+          },
+        ),
+      ],
     );
   }
 
@@ -1083,9 +1586,11 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
     final lower = name.toLowerCase();
     final mime = _str(file['mimeType']).toLowerCase();
     final isOpening = _openingFileId == fileId;
+    final isTbpPointer = BodockDriveWriteService.is32HexPointerName(name);
+    final isDeleting = _deletingFileId == fileId;
 
     final ({IconData icon, Color color, String badge}) meta;
-    if (lower.endsWith('.tbp') || mime.contains('tbp')) {
+    if (isTbpPointer || lower.endsWith('.tbp') || mime.contains('tbp')) {
       meta = (icon: Icons.menu_book_rounded, color: _orange, badge: 'TBP');
     } else if (lower.endsWith('.pdf') || mime.contains('pdf')) {
       meta = (
@@ -1169,13 +1674,39 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
                             ),
                           ),
                         ),
+                        if (isTbpPointer) ...[
+                          const SizedBox(width: 5),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: _indigo.withValues(alpha: 0.18),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: _indigo.withValues(alpha: 0.45),
+                              ),
+                            ),
+                            child: const Text(
+                              'TBP 포인터',
+                              style: TextStyle(
+                                color: _cyan,
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ],
                         if (modifiedShort.isNotEmpty) ...[
                           const SizedBox(width: 6),
-                          Text(
-                            modifiedShort,
-                            style: const TextStyle(
-                              color: BodockColors.textSecondary,
-                              fontSize: 10.5,
+                          Flexible(
+                            child: Text(
+                              modifiedShort,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: BodockColors.textSecondary,
+                                fontSize: 10.5,
+                              ),
                             ),
                           ),
                         ],
@@ -1195,7 +1726,33 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
+              if (isTbpPointer) ...[
+                IconButton(
+                  tooltip: 'TBP 포인터 연쇄 삭제',
+                  onPressed: (isOpening || isDeleting)
+                      ? null
+                      : () => _confirmAndDeleteTbpCascade(file),
+                  padding: EdgeInsets.zero,
+                  constraints:
+                      const BoxConstraints(minWidth: 30, minHeight: 30),
+                  icon: isDeleting
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: BodockColors.danger,
+                          ),
+                        )
+                      : const Icon(
+                          Icons.delete_sweep_rounded,
+                          color: BodockColors.danger,
+                          size: 18,
+                        ),
+                ),
+                const SizedBox(width: 2),
+              ],
               isOpening
                   ? const SizedBox(
                       width: 18,

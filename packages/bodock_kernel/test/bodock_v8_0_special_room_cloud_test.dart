@@ -1,4 +1,5 @@
 import 'package:bodock_kernel/bodock_kernel.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -310,6 +311,44 @@ void main() {
         ),
         isFalse,
       );
+    });
+  });
+
+  group('BoardestCloudView Passkey & Token Status UI', () {
+    testWidgets(
+        'renders Passkey connect card and token status cleanly without overflow',
+        (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final manager = BodockModuleManager();
+      addTearDown(manager.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BoardestCloudView(manager: manager),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('패스키(WebAuthn) 원클릭 연결'), findsOneWidget);
+      expect(
+        find.textContaining(BodockDriveWriteService.cloudConnectUrl),
+        findsOneWidget,
+      );
+      expect(find.text('토큰 상태 & 즉시 갱신'), findsOneWidget);
+      expect(find.text('토큰 즉시 갱신'), findsOneWidget);
+      expect(find.text('QR 1초 패스키 페어링'), findsOneWidget);
+      expect(find.text('6자리 Stegano OTP 연결'), findsOneWidget);
+
+      // Verify narrow layout also renders without overflow.
+      tester.view.physicalSize = const Size(480, 900);
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(tester.takeException(), isNull);
     });
   });
 }

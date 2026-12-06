@@ -5,8 +5,8 @@ import '../models/teacher_console_models.dart';
 import '../widgets/console_widgets.dart';
 
 /// Tab 7: 특별실 관리
-/// - `BodockSpecialRoomService` 연동
-/// - 특별실 유형 0~3 설정, 교실 태그 저장, 예약 등록 · 목록 · 삭제
+/// - `BodockSpecialRoomService` 및 `BodockSpecialRoomTimetableResolver` 연동
+/// - 특별실 유형 0~3 설정, 교실 태그 저장, 오늘 방문 학급 시간표 미리보기, 예약 등록 · 목록 · 삭제
 class SpecialRoomScreen extends StatefulWidget {
   const SpecialRoomScreen({
     super.key,
@@ -20,6 +20,8 @@ class SpecialRoomScreen extends StatefulWidget {
 }
 
 class _SpecialRoomScreenState extends State<SpecialRoomScreen> {
+  static const int _previewPeriods = 7;
+
   final TextEditingController _tagRoomNameCtrl = TextEditingController();
   final TextEditingController _tagTeacherAbbrCtrl = TextEditingController();
 
@@ -38,13 +40,16 @@ class _SpecialRoomScreenState extends State<SpecialRoomScreen> {
   bool _savingRes = false;
 
   List<BodockSpecialRoomReservation> _reservations = const [];
+  late final Map<String, List<List<Map<String, dynamic>>>>
+      _sampleSchoolTimetables;
 
   @override
   void initState() {
     super.initState();
-    final now = DateTime.now();
+    _sampleSchoolTimetables = _buildSampleSchoolTimetables();
+    final schoolDay = _effectiveSchoolDate(DateTime.now());
     _resDateCtrl.text =
-        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+        '${schoolDay.year}-${schoolDay.month.toString().padLeft(2, '0')}-${schoolDay.day.toString().padLeft(2, '0')}';
     _resGrade = widget.session.homeroomGrade;
     _resClassNo = widget.session.homeroomClass;
     _resTeacherCtrl.text = widget.session.teacherName;
@@ -60,6 +65,68 @@ class _SpecialRoomScreenState extends State<SpecialRoomScreen> {
     _resSubjectCtrl.dispose();
     _resTeacherCtrl.dispose();
     super.dispose();
+  }
+
+  Map<String, List<List<Map<String, dynamic>>>> _buildSampleSchoolTimetables() {
+    List<List<Map<String, dynamic>>> emptyWeek() => List.generate(
+          5,
+          (_) => List.generate(
+            _previewPeriods,
+            (_) => <String, dynamic>{'subject': '', 'teacher': ''},
+          ),
+        );
+
+    final g1c2 = emptyWeek();
+    final g2c3 = emptyWeek();
+    final g3c1 = emptyWeek();
+    final g1c4 = emptyWeek();
+
+    for (var day = 0; day < 5; day++) {
+      g1c2[day][1] = {'subject': '과학', 'teacher': '김지호*'};
+      g2c3[day][2] = {'subject': '통합과학', 'teacher': '김지호*'};
+      g3c1[day][4] = {'subject': '물리학 I', 'teacher': '김과*'};
+      g1c4[day][3] = {'subject': '물리실험', 'teacher': '박물*'};
+    }
+
+    return {
+      '1-2': g1c2,
+      '2-3': g2c3,
+      '3-1': g3c1,
+      '1-4': g1c4,
+    };
+  }
+
+  DateTime _effectiveSchoolDate(DateTime now) {
+    final dateOnly = DateTime(now.year, now.month, now.day);
+    if (dateOnly.weekday == DateTime.saturday) {
+      return dateOnly.add(const Duration(days: 2));
+    }
+    if (dateOnly.weekday == DateTime.sunday) {
+      return dateOnly.add(const Duration(days: 1));
+    }
+    return dateOnly;
+  }
+
+  int _todayWeekdayIndex(DateTime now) {
+    return _effectiveSchoolDate(now).weekday - 1;
+  }
+
+  DateTime _weekStartMonday(DateTime now) {
+    final schoolDay = _effectiveSchoolDate(now);
+    return schoolDay.subtract(Duration(days: schoolDay.weekday - 1));
+  }
+
+  List<BodockSpecialRoomSlot?> _resolveTodayVisitingSlots(DateTime now) {
+    final schoolDay = _effectiveSchoolDate(now);
+    final grid = BodockSpecialRoomTimetableResolver.buildWeeklyGrid(
+      schoolTimetables: _sampleSchoolTimetables,
+      teacherAbbr: _tagTeacherAbbrCtrl.text.trim(),
+      type: _roomType,
+      reservations: _reservations,
+      weekStartMonday: _weekStartMonday(schoolDay),
+      maxPeriods: _previewPeriods,
+    );
+    return grid[_todayWeekdayIndex(schoolDay)];
   }
 
   Future<void> _loadAll() async {
@@ -171,11 +238,13 @@ class _SpecialRoomScreenState extends State<SpecialRoomScreen> {
             icon: Icons.meeting_room_rounded,
             title: '특별실 관리',
             subtitle:
-                'BodockSpecialRoomService 연동 · 특별실 유형 0~3 설정, 교실 태그, 예약 등록 · 삭제',
+                'BodockSpecialRoomService 연동 · 특별실 유형 0~3 설정, 방문 학급 시간표, 예약 등록 · 삭제',
             accentColor: BodockColors.success,
           ),
           const SizedBox(height: 16),
           _buildRoomSettingsCard(),
+          const SizedBox(height: 16),
+          _buildTodayVisitingPreviewCard(),
           const SizedBox(height: 16),
           _buildReservationFormCard(),
           const SizedBox(height: 16),
@@ -218,6 +287,7 @@ class _SpecialRoomScreenState extends State<SpecialRoomScreen> {
             children: BodockSpecialRoomType.values.map((t) {
               final selected = _roomType == t;
               return ChoiceChip(
+                key: Key('special_room_type_${t.code}'),
                 selected: selected,
                 onSelected: (_) => setState(() => _roomType = t),
                 backgroundColor: BodockColors.card,
@@ -248,6 +318,7 @@ class _SpecialRoomScreenState extends State<SpecialRoomScreen> {
                 child: TextField(
                   key: const Key('special_room_tag_name_field'),
                   controller: _tagRoomNameCtrl,
+                  onChanged: (_) => setState(() {}),
                   decoration: consoleInputDecoration(
                     label: '교실 태그 (특별실 이름)',
                     hint: '예: 물리실험실, AI 정보실',
@@ -259,9 +330,10 @@ class _SpecialRoomScreenState extends State<SpecialRoomScreen> {
                 child: TextField(
                   key: const Key('special_room_teacher_abbr_field'),
                   controller: _tagTeacherAbbrCtrl,
+                  onChanged: (_) => setState(() {}),
                   decoration: consoleInputDecoration(
                     label: '담당 교사 약어',
-                    hint: '예: 김지호(수)',
+                    hint: '예: 김지호, 김과',
                   ),
                 ),
               ),
@@ -286,6 +358,193 @@ class _SpecialRoomScreenState extends State<SpecialRoomScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildTodayVisitingPreviewCard() {
+    final now = DateTime.now();
+    final weekdayIdx = _todayWeekdayIndex(now);
+    final weekdayLabel = TeacherConsoleConstants.weekdayLabels[weekdayIdx];
+    final todaySlots = _resolveTodayVisitingSlots(now);
+    final activeCount = todaySlots.where((s) => s != null).length;
+    final teacherAbbr = _tagTeacherAbbrCtrl.text.trim();
+
+    return ConsoleCard(
+      key: const Key('special_room_visiting_preview_card'),
+      borderColor: BodockColors.cyan.withValues(alpha: 0.38),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              const Text(
+                '오늘 특별실 방문 학급 시간표',
+                style: TextStyle(
+                  color: BodockColors.textPrimary,
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              ConsoleBadge(
+                label: '$weekdayLabel요일 기준',
+                color: BodockColors.cyan,
+                icon: Icons.calendar_today_rounded,
+              ),
+              ConsoleBadge(
+                label: '$activeCount교시 배정',
+                color: activeCount > 0
+                    ? BodockColors.success
+                    : BodockColors.textSecondary,
+              ),
+              if (teacherAbbr.isNotEmpty)
+                ConsoleBadge(
+                  label: '약어: $teacherAbbr',
+                  color: BodockColors.indigo,
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            _roomType == BodockSpecialRoomType.reservableSpecialRoom
+                ? '담당 교사 약어 역조회 결과에 예약제 특별실 예약을 우선 병합하여 실시간 표시합니다.'
+                : '담당 교사 약어(예: 김지호, 김과, 박물)로 학교 시간표를 역조회하며, 유형 3(예약제 특별실) 선택 시 예약이 우선 반영됩니다.',
+            style: const TextStyle(
+              color: BodockColors.textSecondary,
+              fontSize: 12,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Container(
+            decoration: BoxDecoration(
+              color: BodockColors.card,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: BodockColors.border),
+            ),
+            child: Table(
+              columnWidths: const {
+                0: FixedColumnWidth(68),
+                1: FlexColumnWidth(1.3),
+                2: FlexColumnWidth(1.6),
+                3: FlexColumnWidth(1.2),
+                4: FixedColumnWidth(96),
+              },
+              border: TableBorder.symmetric(
+                inside: BorderSide(
+                  color: BodockColors.border.withValues(alpha: 0.65),
+                  width: 0.8,
+                ),
+              ),
+              children: [
+                TableRow(
+                  decoration: BoxDecoration(
+                    color: BodockColors.surface.withValues(alpha: 0.85),
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(12),
+                    ),
+                  ),
+                  children: const [
+                    _PreviewHeaderCell('교시'),
+                    _PreviewHeaderCell('방문 학급'),
+                    _PreviewHeaderCell('과목'),
+                    _PreviewHeaderCell('담당 교사'),
+                    _PreviewHeaderCell('구분'),
+                  ],
+                ),
+                for (var idx = 0; idx < todaySlots.length; idx++)
+                  _buildPreviewRow(idx + 1, todaySlots[idx]),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  TableRow _buildPreviewRow(int period, BodockSpecialRoomSlot? slot) {
+    final isAssigned = slot != null;
+    final isReservation = slot?.isReservation ?? false;
+    return TableRow(
+      key: ValueKey('special_room_preview_period_$period'),
+      decoration: isReservation
+          ? BoxDecoration(
+              color: BodockColors.primary.withValues(alpha: 0.08),
+            )
+          : null,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          child: Text(
+            '$period교시',
+            style: TextStyle(
+              color: isAssigned
+                  ? BodockColors.cyan
+                  : BodockColors.textSecondary,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          child: Text(
+            isAssigned ? slot.classLabel : '공강 / 미배정',
+            style: TextStyle(
+              color: isAssigned
+                  ? BodockColors.textPrimary
+                  : BodockColors.textSecondary,
+              fontSize: 13,
+              fontWeight: isAssigned ? FontWeight.w800 : FontWeight.w500,
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          child: Text(
+            isAssigned && slot.subject.isNotEmpty ? slot.subject : '-',
+            style: TextStyle(
+              color: isAssigned
+                  ? BodockColors.textPrimary
+                  : BodockColors.textSecondary,
+              fontSize: 13,
+              fontWeight: isAssigned ? FontWeight.w700 : FontWeight.w400,
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          child: Text(
+            isAssigned && slot.teacher.isNotEmpty ? slot.teacher : '-',
+            style: const TextStyle(
+              color: BodockColors.textSecondary,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+          child: isAssigned
+              ? Align(
+                  alignment: Alignment.centerLeft,
+                  child: ConsoleBadge(
+                    label: isReservation ? '예약' : '정규',
+                    color: isReservation
+                        ? BodockColors.primary
+                        : BodockColors.success,
+                  ),
+                )
+              : const Text(
+                  '-',
+                  style: TextStyle(
+                    color: BodockColors.textSecondary,
+                    fontSize: 12.5,
+                  ),
+                ),
+        ),
+      ],
     );
   }
 
@@ -488,6 +747,27 @@ class _SpecialRoomScreenState extends State<SpecialRoomScreen> {
               );
             }),
         ],
+      ),
+    );
+  }
+}
+
+class _PreviewHeaderCell extends StatelessWidget {
+  const _PreviewHeaderCell(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+      child: Text(
+        label,
+        style: const TextStyle(
+          color: BodockColors.textSecondary,
+          fontSize: 12,
+          fontWeight: FontWeight.w800,
+        ),
       ),
     );
   }

@@ -1,6 +1,8 @@
+import 'package:bodock_tools/main.dart';
 import 'package:bodock_tools/services/deep_link_service.dart';
 import 'package:bodock_tools/services/pc_sync_service.dart';
 import 'package:bodock_tools/services/tray_service.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -69,5 +71,77 @@ void main() {
       expect(tray.isHiddenInTray, isFalse);
       expect(received, BodockTrayAction.showWindow);
     });
+
+    testWidgets(
+      'BodockDesktopConvenienceCard renders cleanly and toggles tray residency',
+      (tester) async {
+        final pcSync = PcSyncService();
+        final tray = BodockTrayService();
+        addTearDown(pcSync.dispose);
+        addTearDown(tray.dispose);
+
+        await pcSync.load();
+        await tray.initialize();
+        expect(tray.residentEnabled, isTrue);
+
+        var syncTapped = false;
+        var consoleTapped = false;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: SizedBox(
+                  width: 960,
+                  child: BodockDesktopConvenienceCard(
+                    pcSyncService: pcSync,
+                    trayService: tray,
+                    deepLinkRegistered: true,
+                    onSyncNow: () => syncTapped = true,
+                    onOpenTeacherWebConsole: () => consoleTapped = true,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('데스크톱 교사 편의 도구'), findsOneWidget);
+        expect(find.text('PC 폴더 동기화'), findsOneWidget);
+        expect(find.text('즉시 동기화'), findsOneWidget);
+        expect(find.text('시스템 트레이 상주'), findsOneWidget);
+        expect(find.text('boardest:// 프로토콜'), findsOneWidget);
+        expect(find.text('등록됨'), findsOneWidget);
+        expect(find.text('Bodock-Teacher.web.app 웹 콘솔'), findsOneWidget);
+
+        final traySwitch = find.byKey(const Key('bodock_tray_resident_switch'));
+        expect(traySwitch, findsOneWidget);
+        expect(tester.widget<Switch>(traySwitch).value, isTrue);
+
+        await tester.tap(traySwitch);
+        await tester.pumpAndSettle();
+        expect(tray.residentEnabled, isFalse);
+        expect(tester.widget<Switch>(traySwitch).value, isFalse);
+        expect(find.textContaining('상주 비활성'), findsOneWidget);
+
+        await tester.tap(traySwitch);
+        await tester.pumpAndSettle();
+        expect(tray.residentEnabled, isTrue);
+        expect(tester.widget<Switch>(traySwitch).value, isTrue);
+        expect(find.textContaining('상주 활성'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('bodock_pc_sync_now_button')));
+        await tester.tap(
+          find.byKey(const Key('bodock_teacher_web_console_button')),
+        );
+        await tester.pump();
+
+        expect(syncTapped, isTrue);
+        expect(consoleTapped, isTrue);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

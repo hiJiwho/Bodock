@@ -109,6 +109,11 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
   bool _showTodayPanel = true;
   String _sourceBadge = '로컬 저장';
   List<BodockTimetableAdjustment> _adjustments = [];
+  BodockSpecialRoomType _specialRoomType =
+      BodockSpecialRoomType.regularClassroom;
+  String _specialRoomName = '';
+  String _specialRoomTeacherAbbr = '';
+  List<BodockSpecialRoomReservation> _specialRoomReservations = const [];
   late DateTime _now;
   late int _selectedDayIdx;
   Timer? _tickTimer;
@@ -169,6 +174,65 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
     setState(() {
       _adjustments = loaded;
     });
+  }
+
+  bool get _isSpecialRoomMode =>
+      _specialRoomType != BodockSpecialRoomType.regularClassroom;
+
+  String get _specialRoomDisplayName =>
+      _specialRoomName.isNotEmpty ? _specialRoomName : _specialRoomType.label;
+
+  Future<void> _loadSpecialRoomState() async {
+    final settings = await BodockSpecialRoomService.loadSettings();
+    final reservations = await BodockSpecialRoomService.loadReservations();
+    if (!mounted) return;
+    setState(() {
+      _specialRoomType = settings.type;
+      _specialRoomName = settings.roomName.trim();
+      _specialRoomTeacherAbbr = settings.teacherAbbr.trim();
+      _specialRoomReservations = reservations;
+    });
+  }
+
+  List<List<BodockSpecialRoomSlot?>> _resolveSpecialRoomGrid() {
+    if (!_isSpecialRoomMode) return const [];
+    final classKey = '${widget.manager.grade}-${widget.manager.classNo}';
+    final schoolTimetables = <String, List<List<Map<String, dynamic>>>>{
+      classKey: _grid
+          .map(
+            (day) => day
+                .map(
+                  (e) => <String, dynamic>{
+                    'subject': e.subject,
+                    'teacher': e.teacher,
+                  },
+                )
+                .toList(),
+          )
+          .toList(),
+    };
+    final effectiveType = _specialRoomReservations.isNotEmpty
+        ? BodockSpecialRoomType.reservableSpecialRoom
+        : _specialRoomType;
+    return BodockSpecialRoomTimetableResolver.buildWeeklyGrid(
+      schoolTimetables: schoolTimetables,
+      teacherAbbr: _specialRoomTeacherAbbr,
+      type: effectiveType,
+      reservations: _specialRoomReservations,
+      maxPeriods: _periodCount,
+    );
+  }
+
+  BodockSpecialRoomSlot? _specialRoomSlotAt(
+    List<List<BodockSpecialRoomSlot?>> specialGrid,
+    int dayIdx,
+    int periodNum,
+  ) {
+    final pIdx = periodNum - 1;
+    if (dayIdx < 0 || dayIdx >= specialGrid.length) return null;
+    final row = specialGrid[dayIdx];
+    if (pIdx < 0 || pIdx >= row.length) return null;
+    return row[pIdx];
   }
 
   BodockTimetableAdjustment? _adjustmentFor(int dayIdx, int periodNum) {
@@ -483,6 +547,7 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
   Future<void> _initializeTimetable() async {
     await _loadPersistedGrid();
     await _loadAdjustments();
+    await _loadSpecialRoomState();
     // Apply cached live timetable from manager immediately if available
     final cached = _isTeacherMode
         ? widget.manager.cachedTeacherTimetable
@@ -1323,6 +1388,7 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
     final periodTimes = _computePeriodTimes(_periodCount);
     final currentPeriod = _currentPeriodNumber(periodTimes);
     final nextPeriod = _nextPeriodNumber(periodTimes);
+    final specialRoomGrid = _resolveSpecialRoomGrid();
 
     return Scaffold(
       backgroundColor: _kBgDark,
@@ -1363,6 +1429,29 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                 ),
               ),
             ),
+            if (_isSpecialRoomMode) ...[
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: _kBgDark,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: _kAccentCyan.withValues(alpha: 0.75),
+                  ),
+                ),
+                child: Text(
+                  '[특별실 · $_specialRoomDisplayName]',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                    color: _kAccentCyan,
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
         actions: [
@@ -1485,11 +1574,13 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                                 currentPeriod: currentPeriod,
                                 nextPeriod: nextPeriod,
                                 periodTimes: periodTimes,
+                                specialRoomGrid: specialRoomGrid,
                               )
                             : _buildTimetableGrid(
                                 todayIdx: todayIdx,
                                 currentPeriod: currentPeriod,
                                 periodTimes: periodTimes,
+                                specialRoomGrid: specialRoomGrid,
                               ),
                       ),
                     ],
@@ -1886,6 +1977,7 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
     required int? currentPeriod,
     required int? nextPeriod,
     required List<({int startMin, int endMin, String range})> periodTimes,
+    List<List<BodockSpecialRoomSlot?>> specialRoomGrid = const [],
   }) {
     final dayIdx = _selectedDayIdx.clamp(0, 4);
     final isViewingToday = dayIdx == todayIdx;
@@ -2041,7 +2133,9 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
               final periodNum = periodIdx + 1;
               final rawEntry = dayEntries[periodIdx];
               final adj = _adjustmentFor(dayIdx, periodNum);
-              final entry = adj == null
+              final specialSlot =
+                  _specialRoomSlotAt(specialRoomGrid, dayIdx, periodNum);
+              final baseEntry = adj == null
                   ? rawEntry
                   : _TimetableEntry(
                       subject: adj.subject.isNotEmpty
@@ -2052,12 +2146,23 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                           : rawEntry.teacher,
                       isChanged: true,
                     );
+              final entry = specialSlot == null
+                  ? baseEntry
+                  : _TimetableEntry(
+                      subject: specialSlot.subject.isNotEmpty
+                          ? specialSlot.subject
+                          : baseEntry.subject,
+                      teacher: specialSlot.teacher.isNotEmpty
+                          ? specialSlot.teacher
+                          : baseEntry.teacher,
+                      isChanged: baseEntry.isChanged,
+                    );
               final slot = periodTimes[periodIdx];
               final isNow = isViewingToday && currentPeriod == periodNum;
               final isNext =
                   isViewingToday && currentPeriod == null && nextPeriod == periodNum;
               final isPast = isViewingToday && nowMins >= slot.endMin;
-              final isEmpty = entry.subject.isEmpty;
+              final isEmpty = entry.subject.isEmpty && specialSlot == null;
 
               return Padding(
                 padding: EdgeInsets.only(
@@ -2184,6 +2289,35 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                                                 ),
                                               ),
                                             ),
+                                            if (specialSlot != null) ...[
+                                              const SizedBox(width: 8),
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 7,
+                                                  vertical: 2.5,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: _kBgDark,
+                                                  borderRadius:
+                                                      BorderRadius.circular(6),
+                                                  border: Border.all(
+                                                    color: _kAccentCyan
+                                                        .withValues(
+                                                      alpha: 0.75,
+                                                    ),
+                                                  ),
+                                                ),
+                                                child: Text(
+                                                  specialSlot.classLabel,
+                                                  style: const TextStyle(
+                                                    fontSize: 10.5,
+                                                    fontWeight: FontWeight.w900,
+                                                    color: _kAccentCyan,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
                                             if (adj != null) ...[
                                               const SizedBox(width: 8),
                                               Container(
@@ -2353,6 +2487,7 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
     required int todayIdx,
     required int? currentPeriod,
     required List<({int startMin, int endMin, String range})> periodTimes,
+    List<List<BodockSpecialRoomSlot?>> specialRoomGrid = const [],
   }) {
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -2489,7 +2624,12 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                           ...List.generate(5, (dayIdx) {
                             final rawEntry = _grid[dayIdx][periodIdx];
                             final adj = _adjustmentFor(dayIdx, periodNum);
-                            final entry = adj == null
+                            final specialSlot = _specialRoomSlotAt(
+                              specialRoomGrid,
+                              dayIdx,
+                              periodNum,
+                            );
+                            final baseEntry = adj == null
                                 ? rawEntry
                                 : _TimetableEntry(
                                     subject: adj.subject.isNotEmpty
@@ -2500,10 +2640,22 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                                         : rawEntry.teacher,
                                     isChanged: true,
                                   );
+                            final entry = specialSlot == null
+                                ? baseEntry
+                                : _TimetableEntry(
+                                    subject: specialSlot.subject.isNotEmpty
+                                        ? specialSlot.subject
+                                        : baseEntry.subject,
+                                    teacher: specialSlot.teacher.isNotEmpty
+                                        ? specialSlot.teacher
+                                        : baseEntry.teacher,
+                                    isChanged: baseEntry.isChanged,
+                                  );
                             final isCurrentCell =
                                 dayIdx == todayIdx && isCurrentRow;
                             final isTodayCol = dayIdx == todayIdx;
-                            final isEmpty = entry.subject.isEmpty;
+                            final isEmpty =
+                                entry.subject.isEmpty && specialSlot == null;
 
                             return Material(
                               color: isCurrentCell
@@ -2515,9 +2667,9 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                                 onTap: () => _editCell(dayIdx, periodIdx),
                                 child: Container(
                                   height: 76,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 6,
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: 5,
+                                    vertical: specialSlot != null ? 3 : 6,
                                   ),
                                   decoration: isCurrentCell
                                       ? BoxDecoration(
@@ -2542,6 +2694,39 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                                           mainAxisAlignment:
                                               MainAxisAlignment.center,
                                           children: [
+                                            if (specialSlot != null)
+                                              Container(
+                                                margin: const EdgeInsets.only(
+                                                  bottom: 2,
+                                                ),
+                                                padding: const EdgeInsets
+                                                    .symmetric(
+                                                  horizontal: 5,
+                                                  vertical: 1,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: _kBgDark,
+                                                  borderRadius:
+                                                      BorderRadius.circular(4),
+                                                  border: Border.all(
+                                                    color: _kAccentCyan
+                                                        .withValues(
+                                                      alpha: 0.75,
+                                                    ),
+                                                  ),
+                                                ),
+                                                child: Text(
+                                                  specialSlot.classLabel,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    fontSize: 9.5,
+                                                    fontWeight: FontWeight.w900,
+                                                    color: _kAccentCyan,
+                                                  ),
+                                                ),
+                                              ),
                                             if (adj != null)
                                               Container(
                                                 margin: const EdgeInsets.only(
@@ -2572,29 +2757,36 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                                                   ),
                                                 ),
                                               ),
-                                            Text(
-                                              entry.subject,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              textAlign: TextAlign.center,
-                                              style: TextStyle(
-                                                fontSize: 15,
-                                                fontWeight: FontWeight.w900,
-                                                color: entry.isChanged
-                                                    ? _kAccentCoral
-                                                    : (isCurrentCell
-                                                        ? _kAccentCyan
-                                                        : Colors.white),
+                                            if (entry.subject.isNotEmpty)
+                                              Text(
+                                                entry.subject,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                textAlign: TextAlign.center,
+                                                style: TextStyle(
+                                                  fontSize:
+                                                      specialSlot != null
+                                                          ? 13.5
+                                                          : 15,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: entry.isChanged
+                                                      ? _kAccentCoral
+                                                      : (isCurrentCell
+                                                          ? _kAccentCyan
+                                                          : Colors.white),
+                                                ),
                                               ),
-                                            ),
                                             if (entry.teacher.isNotEmpty) ...[
-                                              const SizedBox(height: 3),
+                                              SizedBox(
+                                                height:
+                                                    specialSlot != null ? 1 : 3,
+                                              ),
                                               Text(
                                                 entry.teacher,
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
                                                 style: TextStyle(
-                                                  fontSize: 10.5,
+                                                  fontSize: 10,
                                                   fontWeight: FontWeight.w700,
                                                   color: isCurrentCell
                                                       ? _kAccentMint

@@ -376,5 +376,100 @@ void main() {
 
       expect(find.byIcon(Icons.favorite_rounded), findsWidgets);
     });
+
+    testWidgets(
+        'BoardestTimetableView renders Special Room badge and visiting class overlay',
+        (tester) async {
+      tester.view.physicalSize = const Size(1200, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final now = DateTime.now();
+      final weekdayDate = (now.weekday >= 1 && now.weekday <= 5)
+          ? now
+          : now.subtract(Duration(days: now.weekday - 1));
+      final ymd =
+          '${weekdayDate.year}-${weekdayDate.month.toString().padLeft(2, '0')}-${weekdayDate.day.toString().padLeft(2, '0')}';
+
+      await BodockSpecialRoomService.saveSettings(
+        type: BodockSpecialRoomType.reservableSpecialRoom,
+        roomName: '제1과학실',
+        teacherAbbr: '김과',
+      );
+      await BodockSpecialRoomService.addReservation(
+        BodockSpecialRoomReservation(
+          id: 'res_overlay_1',
+          roomId: 'room_sci_1',
+          roomName: '제1과학실',
+          date: ymd,
+          period: 2,
+          grade: 2,
+          classNo: 4,
+          subject: '화학 실험',
+          teacherName: '박선생',
+        ),
+      );
+
+      final manager = BodockModuleManager();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: BoardestTimetableView(manager: manager),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('[특별실 · 제1과학실]'), findsOneWidget);
+      expect(find.text('2학년 4반'), findsWidgets);
+
+      await tester.tap(find.text('주간 (월~금)'));
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.text('2학년 4반'), findsWidgets);
+    });
+
+    testWidgets(
+        'BodockSpecialRoomPanel renders today visiting-class preview via resolver',
+        (tester) async {
+      tester.view.physicalSize = const Size(1000, 1000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final now = DateTime.now();
+      final weekdayDate = (now.weekday >= 1 && now.weekday <= 5)
+          ? now
+          : now.subtract(Duration(days: now.weekday - 1));
+      final ymd =
+          '${weekdayDate.year}-${weekdayDate.month.toString().padLeft(2, '0')}-${weekdayDate.day.toString().padLeft(2, '0')}';
+
+      await BodockSpecialRoomService.saveSettings(
+        type: BodockSpecialRoomType.reservableSpecialRoom,
+        roomName: '제1과학실',
+        teacherAbbr: '김과',
+      );
+      await BodockSpecialRoomService.addReservation(
+        BodockSpecialRoomReservation(
+          id: 'res_preview_1',
+          roomId: 'room_sci_1',
+          roomName: '제1과학실',
+          date: ymd,
+          period: 3,
+          grade: 3,
+          classNo: 2,
+          subject: '생명과학 실험',
+          teacherName: '최선생',
+        ),
+      );
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: BodockSpecialRoomPanel(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('오늘 특별실 방문 학급 미리보기'), findsOneWidget);
+      expect(find.text('3학년 2반'), findsWidgets);
+      expect(find.text('1학년 2반'), findsWidgets);
+    });
   });
 }

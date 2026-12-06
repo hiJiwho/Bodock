@@ -1740,43 +1740,54 @@ class WebWidgetCard extends StatelessWidget {
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.centerLeft,
-                        child: Container(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: compact ? 6 : 8,
-                            vertical: compact ? 1.5 : 2.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: style.accentColor.withValues(alpha: 0.16),
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color: style.accentColor.withValues(alpha: 0.42),
-                              width: 0.85,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: compact ? 6 : 8,
+                                vertical: compact ? 1.5 : 2.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color:
+                                    style.accentColor.withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: style.accentColor
+                                      .withValues(alpha: 0.42),
+                                  width: 0.85,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 5,
+                                    height: 5,
+                                    decoration: BoxDecoration(
+                                      color: style.accentColor,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    periodStatusLabel,
+                                    maxLines: 1,
+                                    style: TextStyle(
+                                      color: style.accentColor,
+                                      fontSize: compact ? 9.5 : 11.5,
+                                      fontWeight: FontWeight.w800,
+                                      shadows: style.textShadows,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                width: 5,
-                                height: 5,
-                                decoration: BoxDecoration(
-                                  color: style.accentColor,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                periodStatusLabel,
-                                maxLines: 1,
-                                style: TextStyle(
-                                  color: style.accentColor,
-                                  fontSize: compact ? 9.5 : 11.5,
-                                  fontWeight: FontWeight.w800,
-                                  shadows: style.textShadows,
-                                ),
-                              ),
-                            ],
-                          ),
+                            _SpecialRoomModePill(
+                              compact: compact,
+                              style: style,
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -5671,6 +5682,89 @@ class _BodockTeacherMsgBodyState extends State<_BodockTeacherMsgBody> {
               ],
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Reads [BodockSpecialRoomService.loadSettings] and displays a crisp
+/// `[특별실 · <방이름>]` pill when Special Classroom mode is active.
+class _SpecialRoomModePill extends StatefulWidget {
+  const _SpecialRoomModePill({
+    required this.compact,
+    required this.style,
+  });
+
+  final bool compact;
+  final WallpaperAdaptiveStyle style;
+
+  @override
+  State<_SpecialRoomModePill> createState() => _SpecialRoomModePillState();
+}
+
+class _SpecialRoomModePillState extends State<_SpecialRoomModePill> {
+  ({BodockSpecialRoomType type, String roomName, String teacherAbbr})?
+      _settings;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    final loaded = await BodockSpecialRoomService.loadSettings();
+    if (!mounted) return;
+    setState(() => _settings = loaded);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = _settings;
+    if (s == null || s.type == BodockSpecialRoomType.regularClassroom) {
+      return const SizedBox.shrink();
+    }
+    final roomLabel =
+        s.roomName.trim().isNotEmpty ? s.roomName.trim() : s.type.label;
+    const pillColor = Color(0xFFF59E0B);
+
+    return Padding(
+      padding: EdgeInsets.only(left: widget.compact ? 4 : 6),
+      child: Container(
+        key: const Key('bodock_current_class_special_room_pill'),
+        padding: EdgeInsets.symmetric(
+          horizontal: widget.compact ? 6 : 8,
+          vertical: widget.compact ? 1.5 : 2.5,
+        ),
+        decoration: BoxDecoration(
+          color: pillColor.withValues(alpha: 0.18),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: pillColor.withValues(alpha: 0.52),
+            width: 0.85,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.meeting_room_rounded,
+              size: widget.compact ? 10 : 12,
+              color: pillColor,
+            ),
+            const SizedBox(width: 3),
+            Text(
+              '특별실 · $roomLabel',
+              maxLines: 1,
+              style: TextStyle(
+                color: pillColor,
+                fontSize: widget.compact ? 9.5 : 11.5,
+                fontWeight: FontWeight.w800,
+                shadows: widget.style.textShadows,
+              ),
+            ),
+          ],
         ),
       ),
     );
