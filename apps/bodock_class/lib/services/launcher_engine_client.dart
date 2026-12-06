@@ -238,7 +238,7 @@ class LauncherEngineClient {
     bool hasVerticalHotseat = false,
   }) async {
     final resolvedHotseat =
-        hotseatCount ?? (countX >= 6 ? 6 : (countX >= 5 ? 5 : 4));
+        hotseatCount ?? (countX > countY ? 6 : (countX >= 5 ? 5 : 4));
     final res = await _callRpc({
       'method': 'initGrid',
       'countX': countX,
@@ -379,6 +379,26 @@ class LauncherEngineClient {
     return EngineWorkspaceState.fromJson(res, _backend);
   }
 
+  /// Resizes [itemId] and shifts its top-left `(cellX, cellY)` anchor atomically
+  /// so left/top resize handles can expand or shrink cleanly without drift.
+  Future<EngineWorkspaceState> resizeItemBounds({
+    required int itemId,
+    required int cellX,
+    required int cellY,
+    required int spanX,
+    required int spanY,
+  }) async {
+    final res = await _callRpc({
+      'method': 'resizeItemBounds',
+      'itemId': itemId,
+      'cellX': cellX,
+      'cellY': cellY,
+      'spanX': spanX,
+      'spanY': spanY,
+    });
+    return EngineWorkspaceState.fromJson(res, _backend);
+  }
+
   /// Drops [draggedItemId] directly onto [targetItemId]:
   /// - If [targetItemId] is a Folder, adds [draggedItemId] into that Folder.
   /// - If both are icons (non-widget, non-folder), combines them into a new Folder
@@ -469,14 +489,16 @@ class LauncherEngineClient {
 /// Deterministic AOSP-mirroring workspace used on Flutter Web and in widget tests
 /// when no native Android Java / desktop JVM engine host is present.
 class _FallbackWorkspaceMirror {
-  int _countX = 4;
-  int _countY = 5;
-  int _cellWidth = 96;
-  int _cellHeight = 110;
+  int _countX = 15;
+  int _countY = 9;
+  int _cellWidth = 64;
+  int _cellHeight = 64;
   bool _hasVerticalHotseat = false;
-  int _hotseatCount = 4;
+  int _hotseatCount = 6;
   final List<int> _screenOrder = [0];
   int _nextId = 30;
+
+  bool get _isFineGrid => _countX >= 9 || _countY >= 9;
 
   final List<LauncherItem> _items = [
     const LauncherItem(
@@ -487,8 +509,8 @@ class _FallbackWorkspaceMirror {
       screenId: 0,
       cellX: 0,
       cellY: 0,
-      spanX: 4,
-      spanY: 2,
+      spanX: 6,
+      spanY: 3,
       minSpanX: 1,
       minSpanY: 1,
       url: 'widget://bodock_big_clock',
@@ -575,7 +597,7 @@ class _FallbackWorkspaceMirror {
         final nextCountX = (req['countX'] as num?)?.toInt() ?? _countX;
         final nextCountY = (req['countY'] as num?)?.toInt() ?? _countY;
         final nextHotseat = (req['hotseatCount'] as num?)?.toInt() ??
-            (nextCountX >= 6 ? 6 : (nextCountX >= 5 ? 5 : 4));
+            (nextCountX > nextCountY ? 6 : (nextCountX >= 5 ? 5 : 4));
         final nextVertical = (req['hasVerticalHotseat'] as bool?) ?? false;
         _initGrid(
           countX: nextCountX,
@@ -613,6 +635,15 @@ class _FallbackWorkspaceMirror {
       case 'resizeItem':
         _resizeItem(
           itemId: (req['itemId'] as num?)?.toInt() ?? -1,
+          spanX: (req['spanX'] as num?)?.toInt() ?? 1,
+          spanY: (req['spanY'] as num?)?.toInt() ?? 1,
+        );
+        break;
+      case 'resizeItemBounds':
+        _resizeItemBounds(
+          itemId: (req['itemId'] as num?)?.toInt() ?? -1,
+          cellX: (req['cellX'] as num?)?.toInt() ?? 0,
+          cellY: (req['cellY'] as num?)?.toInt() ?? 0,
           spanX: (req['spanX'] as num?)?.toInt() ?? 1,
           spanY: (req['spanY'] as num?)?.toInt() ?? 1,
         );
@@ -696,7 +727,8 @@ class _FallbackWorkspaceMirror {
     final movable = existing.where((i) => !i.isPinnedSmartspace).toList();
     _items.clear();
 
-    // Place pinned At a Glance / Smartspace first at (0, 0) spanning the top row.
+    // Place pinned At a Glance / Smartspace first at (0, 0) spanning the top row(s).
+    final smartspaceSpanY = _countY >= 9 ? 2 : 1;
     for (final item in pinned) {
       final screenId =
           _screenOrder.contains(item.screenId) ? item.screenId : _screenOrder.first;
@@ -705,11 +737,15 @@ class _FallbackWorkspaceMirror {
         cellX: 0,
         cellY: 0,
         spanX: _countX,
-        spanY: 1,
+        spanY: smartspaceSpanY,
         minSpanX: math.min(item.minSpanX, _countX),
-        minSpanY: 1,
+        minSpanY: smartspaceSpanY,
       ));
     }
+
+    // Reflow largest items first so multi-cell widgets don't fragment onto extra pages
+    // when projecting across 15x9 <-> 9x15 orientations.
+    movable.sort((a, b) => (b.spanX * b.spanY).compareTo(a.spanX * a.spanY));
 
     for (final item in movable) {
       final spanX = math.min(item.spanX, _countX);
@@ -763,19 +799,8 @@ class _FallbackWorkspaceMirror {
   /// - Vertical: `cellX = 0, cellY = numHotseat - rank - 1, screenId = numHotseat - cellY - 1 == rank`
   ///   (rank 0 at bottom, rank numHotseat-1 at top).
   void _syncHotseatCount(int targetHotseatCount, bool hasVerticalHotseat) {
-    // No fake Gmail/Photos auto-injection in Bo-dock.
-
-    if (targetHotseatCount < 6 && _hotseat.length > targetHotseatCount) {
-      _hotseat.removeWhere((i) => i.packageName == 'com.google.android.gm');
-    }
-    if (targetHotseatCount < 5 && _hotseat.length > targetHotseatCount) {
-      _hotseat.removeWhere(
-        (i) => i.packageName == 'com.google.android.apps.maps',
-      );
-    }
-    while (_hotseat.length > targetHotseatCount) {
-      _hotseat.removeLast();
-    }
+    // Preserve all user hotseat items non-destructively when rotating 15x9 <-> 9x15.
+    _hotseatCount = math.max(targetHotseatCount, _hotseat.length);
 
     final numHotseat = _hotseat.length;
     for (var rank = 0; rank < numHotseat; rank++) {
@@ -824,9 +849,10 @@ class _FallbackWorkspaceMirror {
       );
       _hotseat.add(newHotseatItem);
       _hotseat.sort((a, b) => a.rank.compareTo(b.rank));
-      if (_hotseat.length > _hotseatCount) {
-        _hotseatCount = _hotseat.length;
-      }
+      _syncHotseatCount(
+        math.max(_hotseatCount, _hotseat.length),
+        _hasVerticalHotseat,
+      );
       return;
     }
 
@@ -835,8 +861,17 @@ class _FallbackWorkspaceMirror {
     final targetScreen = _screenOrder.contains(requestedScreen)
         ? requestedScreen
         : _screenOrder.first;
-    final spanX = ((req['spanX'] as num?)?.toInt() ?? 1).clamp(1, _countX);
-    final spanY = ((req['spanY'] as num?)?.toInt() ?? 1).clamp(1, _countY);
+    final resolvedItemType = (req['itemType'] as num?)?.toInt() ??
+        AospFavorites.itemTypeDeepShortcut;
+    final isWidgetItem =
+        resolvedItemType == AospFavorites.itemTypeAppWidget ||
+            resolvedItemType == AospFavorites.itemTypeCustomAppWidget;
+    final rawSpanX = (req['spanX'] as num?)?.toInt() ?? 1;
+    final rawSpanY = (req['spanY'] as num?)?.toInt() ?? 1;
+    final promoteIconTo2x2 =
+        _isFineGrid && !isWidgetItem && rawSpanX == 1 && rawSpanY == 1;
+    final spanX = (promoteIconTo2x2 ? 2 : rawSpanX).clamp(1, _countX);
+    final spanY = (promoteIconTo2x2 ? 2 : rawSpanY).clamp(1, _countY);
     final minSpanX = ((req['minSpanX'] as num?)?.toInt() ?? 1).clamp(1, spanX);
     final minSpanY = ((req['minSpanY'] as num?)?.toInt() ?? 1).clamp(1, spanY);
     final prefX = (req['cellX'] as num?)?.toInt() ?? -1;
@@ -845,8 +880,7 @@ class _FallbackWorkspaceMirror {
     final newItem = LauncherItem(
       id: _nextId++,
       title: (req['title'] as String?) ?? 'Untitled',
-      itemType: (req['itemType'] as num?)?.toInt() ??
-          AospFavorites.itemTypeDeepShortcut,
+      itemType: resolvedItemType,
       screenId: targetScreen,
       spanX: spanX,
       spanY: spanY,
@@ -956,6 +990,46 @@ class _FallbackWorkspaceMirror {
     }
   }
 
+  void _resizeItemBounds({
+    required int itemId,
+    required int cellX,
+    required int cellY,
+    required int spanX,
+    required int spanY,
+  }) {
+    final idx = _items.indexWhere((i) => i.id == itemId);
+    if (idx < 0) return;
+    final current = _items[idx];
+    if (current.isPinnedSmartspace) return;
+    final clampedX = spanX.clamp(1, _countX);
+    final clampedY = spanY.clamp(1, _countY);
+    final safeX = cellX.clamp(0, _countX - clampedX);
+    final safeY = cellY.clamp(0, _countY - clampedY);
+
+    final solution = _solvePushAside(
+      draggedItem: current,
+      targetScreenId: current.screenId,
+      targetX: safeX,
+      targetY: safeY,
+      targetSpanX: clampedX,
+      targetSpanY: clampedY,
+      originX: current.cellX,
+      originY: current.cellY,
+    );
+    if (solution != null) {
+      _applyPlacementMap(current.screenId, solution);
+      final updatedIdx = _items.indexWhere((i) => i.id == itemId);
+      if (updatedIdx >= 0) {
+        _items[updatedIdx] = _items[updatedIdx].copyWith(
+          cellX: safeX,
+          cellY: safeY,
+          spanX: clampedX,
+          spanY: clampedY,
+        );
+      }
+    }
+  }
+
   LauncherItem? _findTopLevelItem(int id) {
     for (final i in _items) {
       if (i.id == id) return i;
@@ -1032,6 +1106,8 @@ class _FallbackWorkspaceMirror {
         screenId: target.screenId,
         cellX: target.cellX,
         cellY: target.cellY,
+        spanX: target.spanX,
+        spanY: target.spanY,
         rank: target.rank,
         colorValue: target.colorValue,
         folderItems: [
@@ -1048,7 +1124,8 @@ class _FallbackWorkspaceMirror {
       return;
     }
 
-    final spot = _findVacantSpot(screenId, 1, 1);
+    final defaultSpan = _isFineGrid ? 2 : 1;
+    final spot = _findVacantSpot(screenId, defaultSpan, defaultSpan);
     _items.add(LauncherItem(
       id: _nextId++,
       title: cleanTitle,
@@ -1056,6 +1133,8 @@ class _FallbackWorkspaceMirror {
       screenId: spot.screenId,
       cellX: spot.cellX,
       cellY: spot.cellY,
+      spanX: defaultSpan,
+      spanY: defaultSpan,
       colorValue: 0xFF6366F1,
     ));
   }
@@ -1108,8 +1187,9 @@ class _FallbackWorkspaceMirror {
   /// Exact port of AOSP `FolderGridOrganizer.calculateGridSize(int count)`
   /// respecting `device_profiles.xml` folder limits (`4x4`/`4x5`->4x3, `5x5`->4x4, `6x5`->3x3).
   ({int countX, int countY}) _calculateFolderGridSize(int count) {
-    final maxCountX = _countX >= 6 ? 3 : 4;
-    final maxCountY = _countX >= 6 ? 3 : (_countX >= 5 ? 4 : 3);
+    final isCompact6x5 = _countX == 6 && _countY == 5;
+    final maxCountX = isCompact6x5 ? 3 : 4;
+    final maxCountY = isCompact6x5 ? 3 : ((_countX >= 5 || _countY >= 9) ? 4 : 3);
     final maxItemsPerPage = maxCountX * maxCountY;
 
     if (count <= 0) {
@@ -1156,8 +1236,10 @@ class _FallbackWorkspaceMirror {
     final dims = _calculateFolderGridSize(count);
     final cx = dims.countX;
     final cy = dims.countY;
-    final maxFolderCols = _countX >= 6 ? 3 : 4;
-    final maxFolderRows = _countX >= 6 ? 3 : (_countX >= 5 ? 4 : 3);
+    final isCompact6x5 = _countX == 6 && _countY == 5;
+    final maxFolderCols = isCompact6x5 ? 3 : 4;
+    final maxFolderRows =
+        isCompact6x5 ? 3 : ((_countX >= 5 || _countY >= 9) ? 4 : 3);
     final maxPerPage = maxFolderCols * maxFolderRows;
     final organized = <LauncherItem>[];
     for (var i = 0; i < count; i++) {
@@ -1183,10 +1265,13 @@ class _FallbackWorkspaceMirror {
     int spanX,
     int spanY,
   ) {
-    final adjX = pixelX - ((_cellWidth * (spanX - 1)) / 2).round();
-    final adjY = pixelY - ((_cellHeight * (spanY - 1)) / 2).round();
-    final cx = (adjX ~/ _cellWidth).clamp(0, _countX - spanX);
-    final cy = (adjY ~/ _cellHeight).clamp(0, _countY - spanY);
+    const borderSpace = 8;
+    final cellStep = _cellWidth + borderSpace;
+    final rowStep = _cellHeight + borderSpace;
+    final adjX = pixelX - ((cellStep * (spanX - 1)) / 2).round();
+    final adjY = pixelY - ((rowStep * (spanY - 1)) / 2).round();
+    final cx = (adjX ~/ cellStep).clamp(0, _countX - spanX);
+    final cy = (adjY ~/ rowStep).clamp(0, _countY - spanY);
     return (cellX: cx, cellY: cy);
   }
 

@@ -69,10 +69,52 @@ class _BodockRfwViewState extends State<BodockRfwView> {
       LibraryName(<String>['bodock', 'core']);
   static const LibraryName _mainLib = LibraryName(<String>['main']);
 
+  static const Set<String> _directNativeModuleIds = {
+    'mod-clock',
+    'mod-timetable',
+    'mod-meal',
+    'mod-cloud',
+    'mod-assessment',
+    'mod-board-tools',
+    'mod-pendock',
+    'mod-randomdock',
+    'mod-noisedock',
+    'mod-filesdock',
+    'mod-teacher',
+    'mod-mealcall-teacher',
+    'mod-msgdock-teacher',
+    'mod-assessment-teacher',
+    'mod-student',
+    'second-layer',
+  };
+
+  bool _isDirectNativeModule(String moduleId) =>
+      !widget.isWidgetMode && _directNativeModuleIds.contains(moduleId);
+
   @override
   void initState() {
     super.initState();
-    _initRuntime();
+    if (!_isDirectNativeModule(widget.module.id)) {
+      _initRuntime();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant BodockRfwView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.module.id != widget.module.id ||
+        oldWidget.isWidgetMode != widget.isWidgetMode ||
+        oldWidget.initialParams != widget.initialParams) {
+      _clockTimer?.cancel();
+      _clockTimer = null;
+      _countdownTimer?.cancel();
+      _countdownTimer = null;
+      _loaded = false;
+      _error = null;
+      if (!_isDirectNativeModule(widget.module.id)) {
+        _initRuntime();
+      }
+    }
   }
 
   @override
@@ -101,13 +143,13 @@ class _BodockRfwViewState extends State<BodockRfwView> {
         return;
       }
 
+      if (!mounted || _isDirectNativeModule(widget.module.id)) return;
       _runtime.update(_mainLib, parseLibraryFile(rfwSource));
       _seedInitialData();
       await _hydratePersistedData();
+      if (!mounted || _isDirectNativeModule(widget.module.id)) return;
       _startClockTicker();
-      if (mounted) {
-        setState(() => _loaded = true);
-      }
+      setState(() => _loaded = true);
     } catch (e) {
       if (mounted) {
         setState(() => _error = 'RFW 렌더링 오류: $e');
@@ -211,6 +253,9 @@ class _BodockRfwViewState extends State<BodockRfwView> {
       },
       'BodockRandomView': (BuildContext context, DataSource source) {
         return BodockRandomView(manager: widget.manager);
+      },
+      'BodockNoiseView': (BuildContext context, DataSource source) {
+        return BodockNoiseView(manager: widget.manager);
       },
       'BodockFilesView': (BuildContext context, DataSource source) {
         return BodockFilesView(manager: widget.manager);
@@ -660,14 +705,30 @@ class _BodockRfwViewState extends State<BodockRfwView> {
 
   Widget? _resolveDirectNativeModuleView() {
     if (widget.isWidgetMode) return null;
+    final mode =
+        widget.initialParams['mode']?.toString() ?? widget.manager.userRole;
     switch (widget.module.id) {
+      case 'mod-clock':
+        return BoardestClockView(manager: widget.manager);
+      case 'mod-timetable':
+        return BoardestTimetableView(manager: widget.manager, mode: mode);
+      case 'mod-meal':
+        return BoardestMealView(manager: widget.manager);
+      case 'mod-cloud':
+        return BoardestCloudView(manager: widget.manager, mode: mode);
+      case 'mod-assessment':
+        return BoardestAssessmentView(manager: widget.manager, mode: mode);
       case 'mod-pendock':
       case 'mod-board-tools':
         return BodockPenView(manager: widget.manager);
       case 'mod-randomdock':
         return BodockRandomView(manager: widget.manager);
+      case 'mod-noisedock':
+        return BodockNoiseView(manager: widget.manager);
       case 'mod-filesdock':
         return BodockFilesView(manager: widget.manager);
+      case 'mod-teacher':
+        return BoardestTeacherView(manager: widget.manager);
       case 'mod-mealcall-teacher':
         return BodockMealCallTeacherView(manager: widget.manager);
       case 'mod-msgdock-teacher':
@@ -677,6 +738,8 @@ class _BodockRfwViewState extends State<BodockRfwView> {
           manager: widget.manager,
           mode: 'teacher',
         );
+      case 'mod-student':
+        return BoardestStudentView(manager: widget.manager);
       case 'second-layer':
         final url = widget.initialParams['url']?.toString() ??
             widget.module.url ??
@@ -705,6 +768,7 @@ class _BodockRfwViewState extends State<BodockRfwView> {
     'mod-pendock',
     'mod-board-tools',
     'mod-randomdock',
+    'mod-noisedock',
     'mod-filesdock',
     'mod-teacher',
     'mod-mealcall-teacher',
@@ -839,6 +903,7 @@ class _BodockNativeWebContainerState extends State<_BodockNativeWebContainer> {
   bool _canGoBack = false;
   bool _canGoForward = false;
   bool _windowsReady = false;
+  bool _disposed = false;
   String? _engineError;
 
   bool get _isFlutterWebViewPlatform =>
@@ -868,6 +933,7 @@ class _BodockNativeWebContainerState extends State<_BodockNativeWebContainer> {
 
   @override
   void dispose() {
+    _disposed = true;
     for (final sub in _winSubs) {
       sub.cancel();
     }
@@ -950,20 +1016,38 @@ class _BodockNativeWebContainerState extends State<_BodockNativeWebContainer> {
     }
 
     if (_isWindowsWebViewPlatform) {
+      ww.WebviewController? ctrl;
       try {
-        final ctrl = ww.WebviewController();
+        ctrl = ww.WebviewController();
         await ctrl.initialize();
+        if (_disposed || !mounted) {
+          unawaited(ctrl.dispose());
+          return;
+        }
         await ctrl.setBackgroundColor(BodockColors.background);
+        if (_disposed || !mounted) {
+          unawaited(ctrl.dispose());
+          return;
+        }
         await ctrl.setPopupWindowPolicy(ww.WebviewPopupWindowPolicy.sameWindow);
+        if (_disposed || !mounted) {
+          unawaited(ctrl.dispose());
+          return;
+        }
+        await ctrl.loadUrl(target);
+        if (_disposed || !mounted) {
+          unawaited(ctrl.dispose());
+          return;
+        }
         _winSubs.add(
           ctrl.url.listen((url) {
-            if (!mounted) return;
+            if (_disposed || !mounted) return;
             setState(() => _currentUrl = url);
           }),
         );
         _winSubs.add(
           ctrl.loadingState.listen((state) {
-            if (!mounted) return;
+            if (_disposed || !mounted) return;
             setState(() {
               _isLoading = state == ww.LoadingState.loading;
               _progress = _isLoading ? 0.55 : 1.0;
@@ -972,15 +1056,13 @@ class _BodockNativeWebContainerState extends State<_BodockNativeWebContainer> {
         );
         _winSubs.add(
           ctrl.historyChanged.listen((history) {
-            if (!mounted) return;
+            if (_disposed || !mounted) return;
             setState(() {
               _canGoBack = history.canGoBack;
               _canGoForward = history.canGoForward;
             });
           }),
         );
-        await ctrl.loadUrl(target);
-        if (!mounted) return;
         setState(() {
           _windowsController = ctrl;
           _windowsReady = true;
@@ -988,7 +1070,11 @@ class _BodockNativeWebContainerState extends State<_BodockNativeWebContainer> {
           _engineError = null;
         });
       } catch (e) {
-        if (!mounted) return;
+        if (_disposed && ctrl != null) {
+          unawaited(ctrl.dispose());
+          return;
+        }
+        if (_disposed || !mounted) return;
         setState(() {
           _windowsReady = false;
           _isLoading = false;

@@ -85,12 +85,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   LauncherGridOption? _pendingGridOption;
   bool _deviceProfileSynced = false;
   bool _userOverrodeGrid = false;
-  LauncherGridOption _portraitGridOption = LauncherGridOption.grid4x5;
-  LauncherGridOption _landscapeGridOption = LauncherGridOption.defaultLandscape;
+  LauncherGridOption _portraitGridOption = LauncherGridOption.grid9x15;
+  LauncherGridOption _landscapeGridOption = LauncherGridOption.grid15x9;
 
   // Workspace internal drag state
   int? _activeDraggedId;
   int? _resizingItemId;
+  bool _isResizingBusy = false;
+  ({int itemId, int deltaX, int deltaY})? _pendingResizeDelta;
+  ({int itemId, int cellX, int cellY, int spanX, int spanY})?
+      _pendingResizeBounds;
   ReorderPreviewResult? _previewResult;
   DateTime _lastPreviewAt = DateTime.fromMillisecondsSinceEpoch(0);
 
@@ -123,19 +127,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     Size size,
     bool isVerticalBar,
   ) {
-    if (isVerticalBar) {
-      if (size.width >= 900.0 && size.height >= 600.0) {
-        return LauncherGridOption.grid6x5;
-      }
-      return LauncherGridOption.grid5x5;
-    }
-    if (size.width >= 600.0) {
-      return LauncherGridOption.grid5x5;
-    }
-    if (size.height < 700.0) {
-      return LauncherGridOption.grid4x4;
-    }
-    return LauncherGridOption.grid4x5;
+    return isVerticalBar
+        ? LauncherGridOption.grid15x9
+        : LauncherGridOption.grid9x15;
   }
 
   static ({int cellWidth, int cellHeight}) _computeEngineCellSize(
@@ -150,8 +144,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     final usableH = isVerticalBar
         ? (size.height - 72.0).clamp(280.0, 1600.0)
         : (size.height - 196.0).clamp(360.0, 1200.0);
-    final cellW = (usableW / option.columns).round().clamp(72, 144);
-    final cellH = (usableH / option.rows).round().clamp(80, 144);
+    final cellW = (usableW / option.columns).clamp(28.0, 144.0).round();
+    final cellH = (usableH / option.rows).clamp(28.0, 144.0).round();
     return (cellWidth: cellW, cellHeight: cellH);
   }
 
@@ -227,13 +221,27 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     super.dispose();
   }
 
+  LauncherGridOption get _currentGridOption {
+    final state = _workspaceState;
+    if (state != null) {
+      return LauncherGridOption.fromDimensions(state.countX, state.countY);
+    }
+    return _preferences.gridOption;
+  }
+
+  Future<void> _saveWorkspaceState(
+    EngineWorkspaceState state, {
+    bool? isLandscape,
+  }) {
+    final landscape = isLandscape ?? _isVerticalBarLayout;
+    return WorkspacePersistenceService.saveStateForOrientation(
+      state,
+      isLandscape: landscape,
+    );
+  }
+
   Future<void> _bootstrap() async {
     var state = await _engine.connect();
-    final savedLayout = await WorkspacePersistenceService.loadRawLayout();
-    if (savedLayout != null) {
-      final restored = await _engine.restoreSavedLayout(savedLayout);
-      if (restored != null) state = restored;
-    }
     final apps = await _service.getInstalledApps();
     final sortedApps = await _sortAppsWithAospComparator(apps);
     if (!mounted) return;
@@ -248,6 +256,17 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     } else {
       _portraitGridOption = targetGrid;
     }
+
+    final savedLayout =
+        await WorkspacePersistenceService.loadStateForOrientation(
+              isLandscape: wantsVerticalBar,
+            ) ??
+            await WorkspacePersistenceService.loadRawLayout();
+    if (savedLayout != null) {
+      final restored = await _engine.restoreSavedLayout(savedLayout);
+      if (restored != null) state = restored;
+    }
+    if (!mounted) return;
 
     if (state.hasVerticalHotseat != wantsVerticalBar ||
         state.countX != targetGrid.columns ||
@@ -328,8 +347,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       return;
     }
 
+    final orientationChanged = current.hasVerticalHotseat != verticalBar;
+    if (orientationChanged) {
+      await _saveWorkspaceState(current, isLandscape: current.hasVerticalHotseat);
+    }
+
     final cellMetrics = _computeEngineCellSize(mediaSize, target, verticalBar);
-    final next = await _engine.initGrid(
+    var next = await _engine.initGrid(
       countX: target.columns,
       countY: target.rows,
       cellWidth: cellMetrics.cellWidth,
@@ -337,6 +361,23 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       hotseatCount: target.hotseatCount,
       hasVerticalHotseat: verticalBar,
     );
+    if (orientationChanged) {
+      final savedForOrientation =
+          await WorkspacePersistenceService.loadStateForOrientation(
+        isLandscape: verticalBar,
+      );
+      if (savedForOrientation != null) {
+        final savedCountX = (savedForOrientation['countX'] as num?)?.toInt();
+        final savedCountY = (savedForOrientation['countY'] as num?)?.toInt();
+        if (savedCountX == target.columns && savedCountY == target.rows) {
+          final restored =
+              await _engine.restoreSavedLayout(savedForOrientation);
+          if (restored != null) {
+            next = restored;
+          }
+        }
+      }
+    }
     if (!mounted ||
         _pendingVerticalBar != verticalBar ||
         _pendingGridOption != target) {
@@ -345,7 +386,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
     setState(() {
       _workspaceState = next;
-      WorkspacePersistenceService.saveState(next);
+      unawaited(_saveWorkspaceState(next, isLandscape: verticalBar));
       _isVerticalBarLayout = verticalBar;
       _deviceProfileSynced = true;
       _settings = _settings.copyWith(
@@ -481,17 +522,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     }
     final wk = item.widgetKind;
     if (wk != null && wk.startsWith('bodock_')) {
-      final targetMod = switch (wk) {
-        'bodock_big_clock' || 'bodock_remaining_time' => 'mod-clock',
-        'bodock_daily_timetable' || 'bodock_current_class' => 'mod-timetable',
-        'bodock_meal_today' || 'bodock_meal_tomorrow' => 'mod-meal',
-        'bodock_cloud_storage' => 'mod-cloud',
-        _ => null,
-      };
-      if (targetMod != null) {
-        widget.onOpenBodockModule?.call(targetMod);
-        return;
-      }
+      if (_openWidgetTarget(wk)) return;
     }
     final launched = await _service.launchItem(item);
     if (!mounted || launched) return;
@@ -502,6 +533,26 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         behavior: SnackBarBehavior.floating,
       ),
     );
+  }
+
+  bool _openWidgetTarget(String widgetKind) {
+    final targetMod = switch (widgetKind) {
+      'bodock_big_clock' || 'bodock_remaining_time' => 'mod-clock',
+      'bodock_daily_timetable' || 'bodock_current_class' => 'mod-timetable',
+      'bodock_meal_today' || 'bodock_meal_tomorrow' => 'mod-meal',
+      'bodock_cloud_storage' || 'bodock_teacher_otp' => 'mod-cloud',
+      'bodock_random_picker' => 'mod-randomdock',
+      'bodock_assessment_list' => 'mod-assessment',
+      'bodock_teacher_timetable' => 'mod-teacher',
+      'bodock_teacher_mealcall' => 'mod-mealcall-teacher',
+      'bodock_teacher_msg' => 'mod-msgdock-teacher',
+      _ => null,
+    };
+    if (targetMod != null) {
+      widget.onOpenBodockModule?.call(targetMod);
+      return true;
+    }
+    return false;
   }
 
   Future<void> _handleAppInfo(LauncherItem item) async {
@@ -621,7 +672,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         onRemoveChild: (child) async {
           final next = await _engine.removeItem(child.id);
           if (mounted) {
-            setState(() => _workspaceState = next); WorkspacePersistenceService.saveState(next);
+            setState(() => _workspaceState = next); unawaited(_saveWorkspaceState(next));
           }
         },
         onRenameFolder: (newTitle) async {
@@ -630,7 +681,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             title: newTitle,
           );
           if (mounted) {
-            setState(() => _workspaceState = next); WorkspacePersistenceService.saveState(next);
+            setState(() => _workspaceState = next); unawaited(_saveWorkspaceState(next));
           }
         },
       ),
@@ -681,7 +732,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     if (!mounted) return;
     setState(() {
       _workspaceState = next;
-      WorkspacePersistenceService.saveState(next);
+      unawaited(_saveWorkspaceState(next));
       _activeDraggedId = null;
       _previewResult = null;
       if (_resizingItemId == item.id) {
@@ -695,20 +746,128 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     int deltaX,
     int deltaY,
   ) async {
-    final state = _workspaceState;
-    if (state == null) return;
-    final nextSpanX = (item.spanX + deltaX).clamp(1, state.countX);
-    final nextSpanY = (item.spanY + deltaY).clamp(1, state.countY);
-    if (nextSpanX == item.spanX && nextSpanY == item.spanY) {
+    if (deltaX == 0 && deltaY == 0) return;
+    if (_isResizingBusy) {
+      final pending = _pendingResizeDelta;
+      if (pending != null && pending.itemId == item.id) {
+        _pendingResizeDelta = (
+          itemId: item.id,
+          deltaX: pending.deltaX + deltaX,
+          deltaY: pending.deltaY + deltaY,
+        );
+      } else {
+        _pendingResizeDelta = (
+          itemId: item.id,
+          deltaX: deltaX,
+          deltaY: deltaY,
+        );
+      }
+      _pendingResizeBounds = null;
       return;
     }
-    final next = await _engine.resizeItem(
+
+    _isResizingBusy = true;
+    _pendingResizeDelta = (
       itemId: item.id,
-      spanX: nextSpanX,
-      spanY: nextSpanY,
+      deltaX: deltaX,
+      deltaY: deltaY,
     );
-    if (mounted) {
-      setState(() => _workspaceState = next); WorkspacePersistenceService.saveState(next);
+    await _drainResizeQueue();
+  }
+
+  Future<void> _resizeWidgetBounds(
+    LauncherItem item,
+    int cellX,
+    int cellY,
+    int spanX,
+    int spanY,
+  ) async {
+    if (_isResizingBusy) {
+      _pendingResizeBounds = (
+        itemId: item.id,
+        cellX: cellX,
+        cellY: cellY,
+        spanX: spanX,
+        spanY: spanY,
+      );
+      _pendingResizeDelta = null;
+      return;
+    }
+
+    _isResizingBusy = true;
+    _pendingResizeBounds = (
+      itemId: item.id,
+      cellX: cellX,
+      cellY: cellY,
+      spanX: spanX,
+      spanY: spanY,
+    );
+    await _drainResizeQueue();
+  }
+
+  Future<void> _drainResizeQueue() async {
+    try {
+      while (mounted &&
+          (_pendingResizeBounds != null || _pendingResizeDelta != null)) {
+        final state = _workspaceState;
+        if (state == null) break;
+
+        final boundsOp = _pendingResizeBounds;
+        if (boundsOp != null) {
+          _pendingResizeBounds = null;
+          final latest = state.findItemById(boundsOp.itemId);
+          if (latest != null) {
+            final nextSpanX = boundsOp.spanX.clamp(1, state.countX);
+            final nextSpanY = boundsOp.spanY.clamp(1, state.countY);
+            final nextCellX =
+                boundsOp.cellX.clamp(0, state.countX - nextSpanX);
+            final nextCellY =
+                boundsOp.cellY.clamp(0, state.countY - nextSpanY);
+            if (nextCellX != latest.cellX ||
+                nextCellY != latest.cellY ||
+                nextSpanX != latest.spanX ||
+                nextSpanY != latest.spanY) {
+              final next = await _engine.resizeItemBounds(
+                itemId: latest.id,
+                cellX: nextCellX,
+                cellY: nextCellY,
+                spanX: nextSpanX,
+                spanY: nextSpanY,
+              );
+              if (!mounted) break;
+              setState(() => _workspaceState = next);
+              unawaited(_saveWorkspaceState(next));
+            }
+          }
+          continue;
+        }
+
+        final deltaOp = _pendingResizeDelta;
+        if (deltaOp != null) {
+          _pendingResizeDelta = null;
+          final latest = state.findItemById(deltaOp.itemId);
+          if (latest != null) {
+            final nextSpanX =
+                (latest.spanX + deltaOp.deltaX).clamp(1, state.countX);
+            final nextSpanY =
+                (latest.spanY + deltaOp.deltaY).clamp(1, state.countY);
+            if (nextSpanX != latest.spanX || nextSpanY != latest.spanY) {
+              final next = await _engine.resizeItem(
+                itemId: latest.id,
+                spanX: nextSpanX,
+                spanY: nextSpanY,
+              );
+              if (!mounted) break;
+              setState(() => _workspaceState = next);
+              unawaited(_saveWorkspaceState(next));
+            }
+          }
+        }
+      }
+    } finally {
+      _isResizingBusy = false;
+      _pendingResizeDelta = null;
+      _pendingResizeBounds = null;
     }
   }
 
@@ -751,7 +910,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     );
     if (!mounted) return;
     setState(() {
-      _workspaceState = next; WorkspacePersistenceService.saveState(next);
+      _workspaceState = next; unawaited(_saveWorkspaceState(next));
       _activeDraggedId = null;
       _previewResult = null;
     });
@@ -768,7 +927,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     );
     if (!mounted) return;
     setState(() {
-      _workspaceState = next; WorkspacePersistenceService.saveState(next);
+      _workspaceState = next; unawaited(_saveWorkspaceState(next));
       _activeDraggedId = null;
       _previewResult = null;
     });
@@ -833,8 +992,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         if (rect.inflate(16).contains(local)) {
           final countX = state.countX;
           final countY = state.countY;
-          final spanX = dragged.spanX.clamp(1, countX);
-          final spanY = dragged.spanY.clamp(1, countY);
+          final grid = LauncherGridOption.fromDimensions(countX, countY);
+          final baseSpanX =
+              !dragged.isWidget && grid.isFineGrid ? 2 : dragged.spanX;
+          final baseSpanY =
+              !dragged.isWidget && grid.isFineGrid ? 2 : dragged.spanY;
+          final spanX = baseSpanX.clamp(1, countX);
+          final spanY = baseSpanY.clamp(1, countY);
           final cellW = gridBox.size.width / countX;
           final cellH = gridBox.size.height / countY;
 
@@ -845,11 +1009,15 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           if (!dragged.isWidget && !dragged.isFolder) {
             for (final candidate in state.itemsForScreen(screenId)) {
               if (candidate.isWidget) continue;
-              if (candidate.cellX == rawX && candidate.cellY == rawY) {
-                final cx = (candidate.cellX + 0.5) * cellW;
-                final cy = (candidate.cellY + 0.5) * cellH;
-                if ((local.dx - cx).abs() <= cellW * 0.36 &&
-                    (local.dy - cy).abs() <= cellH * 0.36) {
+              final inBounds = rawX >= candidate.cellX &&
+                  rawX < candidate.cellX + candidate.spanX &&
+                  rawY >= candidate.cellY &&
+                  rawY < candidate.cellY + candidate.spanY;
+              if (inBounds) {
+                final cx = (candidate.cellX + candidate.spanX / 2.0) * cellW;
+                final cy = (candidate.cellY + candidate.spanY / 2.0) * cellH;
+                if ((local.dx - cx).abs() <= cellW * candidate.spanX * 0.36 &&
+                    (local.dy - cy).abs() <= cellH * candidate.spanY * 0.36) {
                   hoverTargetId = candidate.id;
                 }
                 break;
@@ -907,16 +1075,19 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           itemType: dragged.itemType,
           colorValue: dragged.colorValue,
         );
-        if (mounted) setState(() => _workspaceState = next); WorkspacePersistenceService.saveState(next);
+        if (mounted) setState(() => _workspaceState = next); unawaited(_saveWorkspaceState(next));
         return;
       }
       if (target != null && !target.isWidget) {
         final prevIds =
             (_workspaceState?.items ?? const []).map((e) => e.id).toSet();
+        final iconSpan = _currentGridOption.isFineGrid ? 2 : 1;
         final addedState = await _engine.addItem(
           title: dragged.title,
           itemType: dragged.itemType,
           screenId: screenId,
+          spanX: iconSpan,
+          spanY: iconSpan,
           packageName: dragged.packageName,
           url: dragged.url,
           iconBase64: dragged.iconBase64,
@@ -937,13 +1108,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           );
           if (mounted) {
             setState(() => _workspaceState = folderState);
-            WorkspacePersistenceService.saveState(folderState);
+            unawaited(_saveWorkspaceState(folderState));
           }
           return;
         }
         if (mounted) {
           setState(() => _workspaceState = addedState);
-          WorkspacePersistenceService.saveState(addedState);
+          unawaited(_saveWorkspaceState(addedState));
         }
         return;
       }
@@ -963,7 +1134,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         iconBase64: dragged.iconBase64,
         colorValue: dragged.colorValue,
       );
-      if (mounted) setState(() => _workspaceState = next); WorkspacePersistenceService.saveState(next);
+      if (mounted) setState(() => _workspaceState = next); unawaited(_saveWorkspaceState(next));
     }
   }
 
@@ -1059,7 +1230,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     );
     if (!mounted) return;
     setState(() => _workspaceState = next);
-    await WorkspacePersistenceService.saveState(next);
+    await _saveWorkspaceState(next);
   }
 
   void _openWallpaperStyleSheet() {
@@ -1113,7 +1284,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               _settings =
                   _settings.copyWith(gridColumns: cols, gridRows: rows);
               _preferences = _preferences.copyWith(gridOption: chosen);
-              _workspaceState = next; WorkspacePersistenceService.saveState(next);
+              _workspaceState = next; unawaited(_saveWorkspaceState(next));
               if (_currentPageIndex >= next.screenOrder.length) {
                 _currentPageIndex = 0;
               }
@@ -1166,7 +1337,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     );
     if (!mounted) return;
     setState(() => _workspaceState = next);
-    WorkspacePersistenceService.saveState(next);
+    unawaited(_saveWorkspaceState(next));
   }
 
   /// Unified launcher Back handler for Android system Back (`PopScope`) and
@@ -1366,8 +1537,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                       : _buildPortraitHome(
                           state: state,
                           settings: effectiveSettings,
+                          mediaSize: mediaSize,
                           showAppInfoTarget: showAppInfoTarget,
-                          mediaWidth: mediaSize.width,
                         ),
                 ),
               ),
@@ -1470,9 +1641,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   Widget _buildPortraitHome({
     required EngineWorkspaceState? state,
     required LauncherVisualSettings settings,
+    required Size mediaSize,
     required bool showAppInfoTarget,
-    required double mediaWidth,
   }) {
+    final mediaWidth = mediaSize.width;
     final maxWidth = mediaWidth >= 600.0
         ? AospThemeTokens.tabletAllAppsMaxWidthPortrait
         : AospThemeTokens.desktopWorkspaceMaxWidth;
@@ -1489,7 +1661,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   child: _buildWorkspacePageView(
                     state,
                     settings: settings,
-                    mediaSize: Size(mediaWidth, 915),
+                    mediaSize: mediaSize,
                     isVerticalBar: false,
                   ),
                 ),
@@ -1597,6 +1769,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                 _handleTapItem(folder, originRect: rect),
             onItemSecondaryTap: _handleItemContextMenu,
             onResizeDelta: _resizeWidgetByDelta,
+            onResizeBounds: _resizeWidgetBounds,
             onExitResize: () => setState(() => _resizingItemId = null),
             onEmptySpaceMenu: _handleEmptySpaceMenu,
             onDragStart: (item) => setState(() {
@@ -1936,17 +2109,22 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                           _handleTapItem(item);
                         },
                         onPinToHome: (item) async {
+                          final iconSpan =
+                              _currentGridOption.isFineGrid ? 2 : 1;
                           final next = await _engine.addItem(
                             title: item.title,
                             itemType: item.itemType,
                             screenId: _activeScreenId,
+                            spanX: iconSpan,
+                            spanY: iconSpan,
                             packageName: item.packageName,
                             url: item.url,
                             iconBase64: item.iconBase64,
                             colorValue: item.colorValue,
                           );
                           if (!mounted) return;
-                          setState(() => _workspaceState = next); WorkspacePersistenceService.saveState(next);
+                          setState(() => _workspaceState = next);
+                          unawaited(_saveWorkspaceState(next));
                           _closeAllAppsDrawer();
                         },
                         onPinToDock: (item) async {
@@ -2037,7 +2215,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                             colorValue: colorValue,
                           );
                           if (mounted) {
-                            setState(() => _workspaceState = next); WorkspacePersistenceService.saveState(next);
+                            setState(() => _workspaceState = next); unawaited(_saveWorkspaceState(next));
                           }
                         },
                         onStartDragWidgetToHome: ({
@@ -2079,12 +2257,27 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     final isWidget = item.isWidget;
     final s = settings.displayScale;
     final iconSize = settings.scaledIconSize;
+    final state = _workspaceState;
+    double cellW = (state?.cellWidth ?? 72).toDouble();
+    double cellH = (state?.cellHeight ?? 68).toDouble();
+    if (state != null && state.countX > 0 && state.countY > 0) {
+      final gridBox = _gridKeyForScreen(_activeScreenId)
+          .currentContext
+          ?.findRenderObject() as RenderBox?;
+      if (gridBox != null && gridBox.hasSize) {
+        cellW = gridBox.size.width / state.countX;
+        cellH = gridBox.size.height / state.countY;
+      }
+    }
+    final isFineGrid = _currentGridOption.isFineGrid;
+    final previewSpanX = !isWidget && isFineGrid ? 2 : item.spanX;
+    final previewSpanY = !isWidget && isFineGrid ? 2 : item.spanY;
     final width = isWidget
-        ? (item.spanX * 72.0 * s).clamp(120.0 * s, 320.0 * s)
-        : iconSize + 16.0 * s;
+        ? (previewSpanX * cellW).clamp(110.0 * s, 560.0 * s)
+        : (previewSpanX * cellW).clamp(iconSize + 12.0 * s, iconSize + 40.0 * s);
     final height = isWidget
-        ? (item.spanY * 68.0 * s).clamp(68.0 * s, 180.0 * s)
-        : iconSize + 16.0 * s;
+        ? (previewSpanY * cellH).clamp(64.0 * s, 420.0 * s)
+        : (previewSpanY * cellH).clamp(iconSize + 12.0 * s, iconSize + 40.0 * s);
 
     return Positioned(
       left: globalPos.dx - width / 2,

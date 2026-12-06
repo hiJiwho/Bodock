@@ -37,8 +37,8 @@ public class LauncherEngine {
     private final List<ItemInfo> mHotseatItems = new ArrayList<>();
     private final LabelComparator mLabelComparator = new LabelComparator();
 
-    private int mCellWidth = 96;
-    private int mCellHeight = 110;
+    private int mCellWidth = 64;
+    private int mCellHeight = 64;
     private int mBorderSpaceX = 8;
     private int mBorderSpaceY = 8;
     private int mNextItemId = 1;
@@ -46,7 +46,7 @@ public class LauncherEngine {
 
     public LauncherEngine(Context context) {
         mContext = context;
-        initGrid(4, 5, 96, 110, 4);
+        initGrid(15, 9, 64, 64, 6);
         seedDefaultWorkspace();
     }
 
@@ -65,8 +65,9 @@ public class LauncherEngine {
         int safeX = Math.max(2, countX);
         int safeY = Math.max(2, countY);
         int safeHotseat = Math.max(2, hotseatCount);
-        int folderCols = safeX >= 6 ? 3 : 4;
-        int folderRows = safeX >= 6 ? 3 : (safeX >= 5 ? 4 : 3);
+        boolean isCompactTablet6x5 = (safeX == 6 && safeY == 5);
+        int folderCols = isCompactTablet6x5 ? 3 : 4;
+        int folderRows = isCompactTablet6x5 ? 3 : ((safeX >= 5 || safeY >= 9) ? 4 : 3);
         mCellWidth = Math.max(24, cellWidth);
         mCellHeight = Math.max(24, cellHeight);
         mDeviceProfile = new DeviceProfile(
@@ -103,9 +104,10 @@ public class LauncherEngine {
                 pinned.cellX = 0;
                 pinned.cellY = 0;
                 pinned.spanX = safeX;
-                pinned.spanY = 1;
+                pinned.spanY = safeY >= 9 ? 2 : 1;
                 layout.addChild(pinned);
             }
+            desktopItems.sort((a, b) -> Integer.compare(b.spanX * b.spanY, a.spanX * a.spanY));
             for (ItemInfo item : desktopItems) {
                 CellLayout layout = mScreens.get(item.screenId);
                 if (layout == null) {
@@ -154,8 +156,8 @@ public class LauncherEngine {
         bigClock.packageName = "widget.bodock_big_clock";
         bigClock.url = "widget://bodock_big_clock";
         bigClock.colorValue = 0xFF00C2A8;
-        bigClock.spanX = 4;
-        bigClock.spanY = 2;
+        bigClock.spanX = 6;
+        bigClock.spanY = 3;
         bigClock.minSpanX = 2;
         bigClock.minSpanY = 1;
         addDesktopItem(bigClock, 0, 0, 0);
@@ -208,12 +210,7 @@ public class LauncherEngine {
      * and maps each slot via verbatim AOSP CellPosMapper(hasVerticalHotseat, numHotseat).
      */
     private void syncHotseatCount(int targetHotseatCount) {
-        // No fake Gmail/Maps auto-injection in Bo-dock.
-        while (mHotseatItems.size() > targetHotseatCount) {
-            ItemInfo removed = mHotseatItems.remove(mHotseatItems.size() - 1);
-            mItemsById.remove(removed.id);
-        }
-
+        // Preserve all user hotseat items non-destructively across 15x9 <-> 9x15 rotations.
         int numHotseat = mHotseatItems.size();
         boolean vertical = mDeviceProfile.isVerticalBarLayout();
         mCellPosMapper = new CellPosMapper(vertical, numHotseat);
@@ -506,9 +503,49 @@ public class LauncherEngine {
 
         int clampedX = Math.max(item.minSpanX, Math.min(newSpanX, mDeviceProfile.numColumns));
         int clampedY = Math.max(item.minSpanY, Math.min(newSpanY, mDeviceProfile.numRows));
+        int safeCellX = Math.max(0, Math.min(item.cellX, Math.max(0, mDeviceProfile.numColumns - clampedX)));
+        int safeCellY = Math.max(0, Math.min(item.cellY, Math.max(0, mDeviceProfile.numRows - clampedY)));
 
         int[] center = new int[2];
-        layout.regionToCenterPoint(item.cellX, item.cellY, clampedX, clampedY, center);
+        layout.regionToCenterPoint(safeCellX, safeCellY, clampedX, clampedY, center);
+        ItemConfiguration solution = layout.findReorderSolution(
+                center[0], center[1], clampedX, clampedY, clampedX, clampedY, dragView, true);
+
+        if (solution != null && solution.isSolution) {
+            layout.applySolution(solution, dragView);
+            Map<String, Object> state = getStateMap();
+            state.put("resized", true);
+            return state;
+        }
+        Map<String, Object> state = getStateMap();
+        state.put("resized", false);
+        return state;
+    }
+
+    public synchronized Map<String, Object> resizeItemBounds(
+            int itemId, int targetCellX, int targetCellY, int newSpanX, int newSpanY) {
+        ItemInfo item = mItemsById.get(itemId);
+        if (item == null || item.container != Favorites.CONTAINER_DESKTOP) {
+            return errorResponse("Item not found on desktop");
+        }
+        if (isPinnedSmartspace(item)) {
+            Map<String, Object> state = getStateMap();
+            state.put("resized", false);
+            return state;
+        }
+        CellLayout layout = mScreens.get(item.screenId);
+        View dragView = layout != null ? layout.getViewByItemId(itemId) : null;
+        if (layout == null || dragView == null) {
+            return errorResponse("View missing in CellLayout");
+        }
+
+        int clampedX = Math.max(item.minSpanX, Math.min(newSpanX, mDeviceProfile.numColumns));
+        int clampedY = Math.max(item.minSpanY, Math.min(newSpanY, mDeviceProfile.numRows));
+        int safeCellX = Math.max(0, Math.min(targetCellX, Math.max(0, mDeviceProfile.numColumns - clampedX)));
+        int safeCellY = Math.max(0, Math.min(targetCellY, Math.max(0, mDeviceProfile.numRows - clampedY)));
+
+        int[] center = new int[2];
+        layout.regionToCenterPoint(safeCellX, safeCellY, clampedX, clampedY, center);
         ItemConfiguration solution = layout.findReorderSolution(
                 center[0], center[1], clampedX, clampedY, clampedX, clampedY, dragView, true);
 
@@ -685,15 +722,15 @@ public class LauncherEngine {
                     return SimpleJson.stringify(res);
                 }
                 case "initGrid": {
-                    int countX = intArg(req, "countX", 4);
-                    int countY = intArg(req, "countY", 5);
-                    int defaultHotseat = countX >= 6 ? 6 : (countX >= 5 ? 5 : 4);
+                    int countX = intArg(req, "countX", 15);
+                    int countY = intArg(req, "countY", 9);
+                    int defaultHotseat = countX > countY ? 6 : (countX >= 5 ? 5 : 4);
                     boolean hasVerticalHotseat = boolArg(req, "hasVerticalHotseat", false);
                     initGrid(
                             countX,
                             countY,
-                            intArg(req, "cellWidth", 96),
-                            intArg(req, "cellHeight", 110),
+                            intArg(req, "cellWidth", 64),
+                            intArg(req, "cellHeight", 64),
                             intArg(req, "hotseatCount", defaultHotseat),
                             hasVerticalHotseat);
                     return SimpleJson.stringify(getStateMap());
@@ -754,6 +791,14 @@ public class LauncherEngine {
                 case "resizeItem": {
                     return SimpleJson.stringify(resizeItem(
                             intArg(req, "itemId", -1),
+                            intArg(req, "spanX", 1),
+                            intArg(req, "spanY", 1)));
+                }
+                case "resizeItemBounds": {
+                    return SimpleJson.stringify(resizeItemBounds(
+                            intArg(req, "itemId", -1),
+                            intArg(req, "cellX", 0),
+                            intArg(req, "cellY", 0),
                             intArg(req, "spanX", 1),
                             intArg(req, "spanY", 1)));
                 }

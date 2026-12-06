@@ -112,22 +112,125 @@ class _BodockStoreViewState extends State<BodockStoreView> {
   }
 
   Future<void> _updateAll() async {
+    final pending = List<BodockModuleManifest>.from(
+      widget.manager.availableUpdates,
+    );
+    if (pending.isEmpty) return;
+
     setState(() => _updatingAll = true);
+    final updated = <BodockModuleManifest>[];
+    final failed = <String>[];
     try {
-      final count = await widget.manager.updateAllModules();
+      for (final mod in pending) {
+        try {
+          await widget.manager.updateModule(mod);
+          final installed = widget.manager.getInstalled(mod.id) ?? mod;
+          updated.add(installed);
+          if (widget.onModuleInstalled != null) {
+            await widget.onModuleInstalled!(installed);
+          }
+        } catch (_) {
+          failed.add(bodockDisplayName(mod.id, fallback: mod.name));
+        }
+      }
+      if (!mounted) return;
+      final String message;
+      final Color? bgColor;
+      if (updated.isNotEmpty && failed.isEmpty) {
+        message = '모듈 ${updated.length}개 업데이트 완료!';
+        bgColor = null;
+      } else if (updated.isNotEmpty && failed.isNotEmpty) {
+        message =
+            '${updated.length}개 업데이트 완료, ${failed.length}개 실패 (${failed.join(', ')})';
+        bgColor = BodockColors.warning;
+      } else {
+        message = '모듈 업데이트 실패 (${failed.join(', ')})';
+        bgColor = BodockColors.danger;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: bgColor,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('모듈 $count개 업데이트 완료!')),
+          SnackBar(
+            content: Text('일괄 업데이트 중 오류: $e'),
+            backgroundColor: BodockColors.danger,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _updatingAll = false);
+    }
+  }
+
+  Future<void> _confirmAndUninstall(BodockModuleManifest mod) async {
+    final displayName = bodockDisplayName(mod.id, fallback: mod.name);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: BodockColors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: BodockColors.border),
+        ),
+        title: const Text(
+          '모듈 제거',
+          style: TextStyle(
+            color: BodockColors.textPrimary,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        content: Text(
+          '$displayName 모듈을 제거하시겠습니까?\n스토어에서 언제든 다시 설치할 수 있습니다.',
+          style: const TextStyle(color: BodockColors.textSecondary),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('취소'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: BodockColors.danger,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('제거'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _busyIds.add(mod.id));
+    try {
+      await widget.manager.uninstallModule(mod.id);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('$displayName 모듈이 제거되었습니다.'),
+            behavior: SnackBarBehavior.floating,
+          ),
         );
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('일괄 업데이트 중 오류: $e')),
+          SnackBar(
+            content: Text('$displayName 제거 실패: $e'),
+            backgroundColor: BodockColors.danger,
+            behavior: SnackBarBehavior.floating,
+          ),
         );
       }
     } finally {
-      if (mounted) setState(() => _updatingAll = false);
+      if (mounted) setState(() => _busyIds.remove(mod.id));
     }
   }
 
@@ -233,11 +336,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                         ),
                       ),
                     ),
-                    IconButton(
-                      tooltip: '스토어 및 업데이트 새로고침',
-                      icon: const Icon(Icons.refresh),
-                      onPressed: _loading || _updatingAll ? null : _refresh,
-                    ),
+
                   ],
                 ),
               ),
@@ -582,7 +681,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         IconButton(
           tooltip: '제거',
           icon: const Icon(Icons.delete_outline),
-          onPressed: () => widget.manager.uninstallModule(mod.id),
+          onPressed: () => _confirmAndUninstall(mod),
         ),
       ],
     );

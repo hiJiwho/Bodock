@@ -15,7 +15,7 @@ enum _BootstrapStep {
 /// First-boot Layer 0 bootstrap & Boardest-style OOBE screen
 /// (shared by Bo-dock Class & Bo-dock Tools):
 ///
-/// 1. Auto-download & verify all 10 required Layer 1A System Modules
+/// 1. Auto-download & verify all required Layer 1A System Modules
 ///    from `https://bdo.web.app/sysmod/registry.json`.
 /// 2. If `!manager.oobeCompleted`, Boardest OOBE Role Selection
 ///    (`teacher` 교사 / `student` 학생 / `class` 교실).
@@ -105,7 +105,7 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
 
     await widget.manager.loadLocalState();
 
-    // Fast boot: OOBE already completed and all 10 required system modules exist.
+    // Fast boot: OOBE already completed and all required system modules exist.
     if (widget.manager.oobeCompleted &&
         widget.manager.hasAllRequiredSystemModules) {
       if (mounted) {
@@ -114,7 +114,7 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
       return;
     }
 
-    // Step 1 (Auto): Download & verify all 10 required Layer 1A System Modules.
+    // Step 1 (Auto): Download & verify all required Layer 1A System Modules.
     try {
       await widget.manager.installRequiredSystemModules(
         onProgress: (status, progress, completed, total) {
@@ -312,17 +312,6 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
         }
       }
 
-      await widget.manager.saveOobeProfile(
-        role: _selectedRole,
-        schoolId: schoolId,
-        schoolName: _schoolNameController.text.trim(),
-        grade: _grade,
-        classNo: _classNo,
-        comciganCode: _comciganCode,
-        atptCode: _atptCode,
-        sdSchulCode: _sdSchulCode,
-      );
-
       final matched = _allFirstPartyCandidates
           .where((m) => m.supportsRole(_selectedRole))
           .toList();
@@ -340,7 +329,35 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
       if (!mounted) return;
       setState(() {
         _savingProfile = false;
-        _schoolIdError = '학교 프로필 저장 중 오류가 발생했습니다: $e';
+        _schoolIdError = '학교 정보 확인 중 오류가 발생했습니다: $e';
+      });
+    }
+  }
+
+  Future<void> _finalizeOobeProfile() async {
+    await widget.manager.saveOobeProfile(
+      role: _selectedRole,
+      schoolId: _schoolIdController.text.trim(),
+      schoolName: _schoolNameController.text.trim(),
+      grade: _grade,
+      classNo: _classNo,
+      comciganCode: _comciganCode,
+      atptCode: _atptCode,
+      sdSchulCode: _sdSchulCode,
+    );
+  }
+
+  Future<void> _skipModuleInstall() async {
+    setState(() => _savingProfile = true);
+    try {
+      await _finalizeOobeProfile();
+      if (!mounted) return;
+      widget.onReady();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _savingProfile = false;
+        _error = '학교 프로필 저장 중 오류가 발생했습니다: $e';
       });
     }
   }
@@ -386,17 +403,50 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
       return;
     }
 
+    try {
+      await _finalizeOobeProfile();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _step = _BootstrapStep.modulePicker;
+        _error = '학교 프로필 저장 중 오류가 발생했습니다: $e';
+      });
+      return;
+    }
+
+    if (!mounted) return;
+    widget.onReady();
+  }
+
+  void _continueOffline() {
+    if (!widget.manager.oobeCompleted ||
+        widget.manager.schoolId.trim().isEmpty) {
+      setState(() {
+        _error = null;
+        _subStatus = null;
+        if (widget.manager.schoolId.isNotEmpty &&
+            _schoolIdController.text.isEmpty) {
+          _schoolIdController.text = widget.manager.schoolId;
+        }
+        if (widget.manager.schoolName.isNotEmpty &&
+            _schoolNameController.text.isEmpty) {
+          _schoolNameController.text = widget.manager.schoolName;
+        }
+        _atptCode = widget.manager.atptCode;
+        _sdSchulCode = widget.manager.sdSchulCode;
+        _comciganCode = widget.manager.comciganCode;
+        _grade = widget.manager.grade;
+        _classNo = widget.manager.classNo;
+        _step = _BootstrapStep.roleSelection;
+      });
+      return;
+    }
     widget.onReady();
   }
 
   Widget _wrapMaterialHost(BuildContext context, Widget child) {
     final themed = Theme(
-      data: ThemeData(
-        useMaterial3: true,
-        brightness: Brightness.dark,
-        colorSchemeSeed: const Color(0xFF00F5D4),
-        scaffoldBackgroundColor: const Color(0xFF090D16),
-      ),
+      data: bodockThemeData(),
       child: child,
     );
     if (Localizations.of<MaterialLocalizations>(
@@ -419,7 +469,7 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
     return _wrapMaterialHost(
       context,
       Scaffold(
-        backgroundColor: const Color(0xFF090D16),
+        backgroundColor: BodockColors.background,
         body: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(28),
@@ -456,16 +506,16 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
-                color: const Color(0xFF00F5D4).withAlpha(30),
+                color: BodockColors.primary.withValues(alpha: 0.16),
                 borderRadius: BorderRadius.circular(20),
                 border: Border.all(
-                  color: const Color(0xFF00F5D4).withAlpha(110),
+                  color: BodockColors.cyan.withValues(alpha: 0.45),
                 ),
               ),
               child: Text(
                 'BOARDEST OOBE · STEP $currentStep / 3',
                 style: const TextStyle(
-                  color: Color(0xFF00F5D4),
+                  color: BodockColors.cyan,
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 0.6,
@@ -535,7 +585,7 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
           currentStep: 1,
           heading: '사용 역할을 선택해 주세요',
           subtitle:
-              '필수 시스템 모듈(${widget.manager.installedServices.length}개)이 준비되었습니다. 선택한 역할에 맞는 Boardest 환경과 스토어 모듈을 구성합니다.',
+              '핵심 시스템 모듈(${BodockModuleManager.requiredSystemModuleIds.length}개)이 준비되었습니다. 선택한 역할에 맞는 Boardest 환경과 스토어 모듈을 구성합니다.',
         ),
         const SizedBox(height: 20),
         for (final role in roles) ...[
@@ -552,8 +602,8 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
         const SizedBox(height: 12),
         FilledButton.icon(
           style: FilledButton.styleFrom(
-            backgroundColor: const Color(0xFF00F5D4),
-            foregroundColor: const Color(0xFF090D16),
+            backgroundColor: BodockColors.primary,
+            foregroundColor: Colors.white,
             padding: const EdgeInsets.symmetric(vertical: 15),
           ),
           onPressed: () {
@@ -721,10 +771,10 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: const Color(0xFF0F2937),
+              color: BodockColors.surface,
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
-                color: const Color(0xFF00F5D4).withAlpha(110),
+                color: BodockColors.primary.withValues(alpha: 0.45),
               ),
             ),
             child: Column(
@@ -768,14 +818,14 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
                             ? Icons.hourglass_top_rounded
                             : Icons.verified_user_rounded,
                         size: 16,
-                        color: const Color(0xFF00F5D4),
+                        color: BodockColors.cyan,
                       ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           _teacherAuthMessage!,
                           style: const TextStyle(
-                            color: Color(0xFF00F5D4),
+                            color: BodockColors.cyan,
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
                           ),
@@ -816,9 +866,9 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
         Container(
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
-            color: const Color(0xFF111827),
+            color: BodockColors.surface,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: const Color(0xFF1F2937)),
+            border: Border.all(color: BodockColors.border),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -834,6 +884,10 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
                       onChanged: (_) {
                         setState(() {
                           _schoolIdError = null;
+                          _lookupResult = null;
+                          _atptCode = '';
+                          _sdSchulCode = '';
+                          _comciganCode = 0;
                         });
                       },
                       decoration: InputDecoration(
@@ -842,10 +896,10 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
                         errorText: _schoolIdError,
                         prefixIcon: const Icon(
                           Icons.apartment_rounded,
-                          color: Color(0xFF00F5D4),
+                          color: BodockColors.cyan,
                         ),
                         filled: true,
-                        fillColor: const Color(0xFF0B1120),
+                        fillColor: BodockColors.background,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(12),
                         ),
@@ -858,12 +912,12 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
                     child: FilledButton.tonalIcon(
                       style: FilledButton.styleFrom(
                         backgroundColor: const Color(0xFF1E293B),
-                        foregroundColor: const Color(0xFF00F5D4),
+                        foregroundColor: BodockColors.cyan,
                         padding: const EdgeInsets.symmetric(horizontal: 14),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
                           side: BorderSide(
-                            color: const Color(0xFF00F5D4).withAlpha(90),
+                            color: BodockColors.cyan.withAlpha(90),
                           ),
                         ),
                       ),
@@ -876,7 +930,7 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
                               height: 16,
                               child: CircularProgressIndicator(
                                 strokeWidth: 2,
-                                color: Color(0xFF00F5D4),
+                                color: BodockColors.cyan,
                               ),
                             )
                           : const Icon(Icons.search_rounded, size: 18),
@@ -893,10 +947,10 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF0B1120),
+                    color: BodockColors.background,
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
-                      color: const Color(0xFF00F5D4).withAlpha(95),
+                      color: BodockColors.cyan.withAlpha(95),
                     ),
                   ),
                   child: Column(
@@ -907,13 +961,13 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
                           Icon(
                             Icons.cloud_done_rounded,
                             size: 15,
-                            color: Color(0xFF00F5D4),
+                            color: BodockColors.cyan,
                           ),
                           SizedBox(width: 6),
                           Text(
                             'Boardest Control 서버 연동 완료',
                             style: TextStyle(
-                              color: Color(0xFF00F5D4),
+                              color: BodockColors.cyan,
                               fontSize: 12,
                               fontWeight: FontWeight.bold,
                             ),
@@ -959,7 +1013,7 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
                     color: Color(0xFF94A3B8),
                   ),
                   filled: true,
-                  fillColor: const Color(0xFF0B1120),
+                  fillColor: BodockColors.background,
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),
@@ -1021,8 +1075,8 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
             Expanded(
               child: FilledButton(
                 style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFF00F5D4),
-                  foregroundColor: const Color(0xFF090D16),
+                  backgroundColor: BodockColors.primary,
+                  foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(vertical: 14),
                 ),
                 onPressed: (_savingProfile || _loggingInTeacher)
@@ -1034,7 +1088,7 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
                         height: 18,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: Color(0xFF090D16),
+                          color: BodockColors.background,
                         ),
                       )
                     : const Text(
@@ -1053,9 +1107,9 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: const Color(0xFF111827),
+        color: BodockColors.surface,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0xFF1F2937)),
+        border: Border.all(color: BodockColors.border),
       ),
       child: Text(
         '$label: $value',
@@ -1078,9 +1132,9 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: const Color(0xFF0B1120),
+        color: BodockColors.background,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFF1F2937)),
+        border: Border.all(color: BodockColors.border),
       ),
       child: Row(
         children: [
@@ -1156,8 +1210,8 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
           children: [
             FilledButton.icon(
               style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFF00F5D4),
-                foregroundColor: const Color(0xFF090D16),
+                backgroundColor: BodockColors.primary,
+                foregroundColor: Colors.white,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
               ),
@@ -1177,7 +1231,7 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 ),
-                onPressed: widget.onReady,
+                onPressed: _continueOffline,
                 child: const Text('오프라인으로 계속'),
               ),
             ],
@@ -1197,7 +1251,7 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(20),
             gradient: const LinearGradient(
-              colors: [Color(0xFF00F5D4), Color(0xFF7F5AF0)],
+              colors: [BodockColors.primary, BodockColors.cyan],
             ),
           ),
           alignment: Alignment.center,
@@ -1206,7 +1260,7 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
             style: TextStyle(
               fontSize: 36,
               fontWeight: FontWeight.w900,
-              color: Color(0xFF090D16),
+              color: Colors.white,
             ),
           ),
         ),
@@ -1226,7 +1280,7 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
             value: _progress.clamp(0.0, 1.0),
             minHeight: 8,
             backgroundColor: const Color(0xFF1E293B),
-            color: const Color(0xFF00F5D4),
+            color: BodockColors.cyan,
           ),
         ),
         const SizedBox(height: 12),
@@ -1261,15 +1315,15 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
           currentStep: 3,
           heading: '$roleAudience 공식 모듈 선택',
           subtitle:
-              '학교 ID(${widget.manager.schoolId}) · $roleAudience 역할에 최적화된 공식 퍼스트파티 모듈만 표시됩니다. 원치 않는 항목은 해제할 수 있습니다.',
+              '학교 ID(${_schoolIdController.text.trim().isNotEmpty ? _schoolIdController.text.trim() : widget.manager.schoolId}) · $roleAudience 역할에 최적화된 공식 퍼스트파티 모듈만 표시됩니다. 원치 않는 항목은 해제할 수 있습니다.',
         ),
         const SizedBox(height: 16),
         Container(
           constraints: const BoxConstraints(maxHeight: 320),
           decoration: BoxDecoration(
-            color: const Color(0xFF111827),
+            color: BodockColors.surface,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: const Color(0xFF1F2937)),
+            border: Border.all(color: BodockColors.border),
           ),
           child: _roleMatchedCandidates.isEmpty
               ? const Padding(
@@ -1290,8 +1344,8 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
                     final checked = _selectedIds.contains(mod.id);
                     return CheckboxListTile(
                       value: checked,
-                      activeColor: const Color(0xFF00F5D4),
-                      checkColor: const Color(0xFF090D16),
+                      activeColor: BodockColors.cyan,
+                      checkColor: BodockColors.background,
                       title: Text(
                         '${mod.name} (권장)',
                         style:
@@ -1324,24 +1378,36 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
           children: [
             OutlinedButton(
               style: OutlinedButton.styleFrom(
-                foregroundColor: const Color(0xFFCBD5E1),
-                side: const BorderSide(color: Color(0xFF334155)),
+                foregroundColor: BodockColors.textPrimary,
+                side: const BorderSide(color: BodockColors.border),
                 padding:
                     const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
               ),
-              onPressed: () =>
-                  setState(() => _step = _BootstrapStep.schoolRegistration),
+              onPressed: _savingProfile
+                  ? null
+                  : () =>
+                      setState(() => _step = _BootstrapStep.schoolRegistration),
               child: const Text('이전'),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 10),
+            TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: BodockColors.textSecondary,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+              ),
+              onPressed: _savingProfile ? null : _skipModuleInstall,
+              child: const Text('건너뛰기'),
+            ),
+            const SizedBox(width: 10),
             Expanded(
               child: FilledButton(
                 style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFF00F5D4),
-                  foregroundColor: const Color(0xFF090D16),
+                  backgroundColor: BodockColors.primary,
+                  foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(vertical: 14),
                 ),
-                onPressed: _installChosenModules,
+                onPressed: _savingProfile ? null : _installChosenModules,
                 child: Text(
                   '선택한 모듈 설치하고 시작 (${_selectedIds.length}/${_roleMatchedCandidates.length})',
                   style: const TextStyle(fontWeight: FontWeight.bold),

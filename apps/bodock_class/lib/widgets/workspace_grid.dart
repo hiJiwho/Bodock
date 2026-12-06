@@ -46,6 +46,7 @@ class WorkspaceGrid extends StatefulWidget {
     required this.onTapItem,
     required this.onItemSecondaryTap,
     required this.onResizeDelta,
+    this.onResizeBounds,
     required this.onExitResize,
     required this.onEmptySpaceMenu,
     required this.onDragStart,
@@ -82,6 +83,13 @@ class WorkspaceGrid extends StatefulWidget {
       onTapFolderWithRect;
   final void Function(LauncherItem item, Offset globalPos) onItemSecondaryTap;
   final void Function(LauncherItem item, int deltaX, int deltaY) onResizeDelta;
+  final void Function(
+    LauncherItem item,
+    int newCellX,
+    int newCellY,
+    int newSpanX,
+    int newSpanY,
+  )? onResizeBounds;
   final VoidCallback onExitResize;
   final ValueChanged<Offset> onEmptySpaceMenu;
   final ValueChanged<LauncherItem> onDragStart;
@@ -131,10 +139,17 @@ class _WorkspaceGridState extends State<WorkspaceGrid> {
     return math.min(scaleW, scaleH).clamp(0.85, 1.32);
   }
 
-  double _gapXForScale(double scale) =>
-      (widget.isVerticalBarLayout ? 18.0 : 10.0) * scale;
-  double _gapYForScale(double scale) =>
-      (widget.isVerticalBarLayout ? 12.0 : 10.0) * scale;
+  bool get _isFineGrid => widget.countX >= 9 || widget.countY >= 9;
+
+  double _gapXForScale(double scale) {
+    if (_isFineGrid) return 4.0 * scale;
+    return (widget.isVerticalBarLayout ? 18.0 : 10.0) * scale;
+  }
+
+  double _gapYForScale(double scale) {
+    if (_isFineGrid) return 4.0 * scale;
+    return (widget.isVerticalBarLayout ? 12.0 : 10.0) * scale;
+  }
 
   bool _canCombineIntoFolder(LauncherItem dragged, LauncherItem target) {
     if (dragged.id == target.id) return false;
@@ -155,11 +170,13 @@ class _WorkspaceGridState extends State<WorkspaceGrid> {
       if (!_canCombineIntoFolder(dragged, candidate)) continue;
       final left = candidate.cellX * (cellW + gapX);
       final top = candidate.cellY * (cellH + gapY);
-      final center = Offset(left + cellW / 2, top + cellH / 2);
+      final candW = candidate.spanX * cellW + (candidate.spanX - 1) * gapX;
+      final candH = candidate.spanY * cellH + (candidate.spanY - 1) * gapY;
+      final center = Offset(left + candW / 2, top + candH / 2);
       final dx = (localCenter.dx - center.dx).abs();
       final dy = (localCenter.dy - center.dy).abs();
-      // AOSP folder-creation zone: inner ~76% of the target icon cell.
-      if (dx <= cellW * 0.38 && dy <= cellH * 0.38) {
+      // AOSP folder-creation zone: inner ~76% of the target icon tile.
+      if (dx <= candW * 0.38 && dy <= candH * 0.38) {
         return candidate;
       }
     }
@@ -188,9 +205,11 @@ class _WorkspaceGridState extends State<WorkspaceGrid> {
     return LayoutBuilder(
       builder: (context, outerConstraints) {
         final scale = _computeBalancedScale(outerConstraints.biggest);
-        final layoutPadding = (widget.isVerticalBarLayout
-                ? AospThemeTokens.landscapeCellLayoutPadding
-                : AospThemeTokens.cellLayoutPadding) *
+        final layoutPadding = (_isFineGrid
+                ? 8.0
+                : (widget.isVerticalBarLayout
+                    ? AospThemeTokens.landscapeCellLayoutPadding
+                    : AospThemeTokens.cellLayoutPadding)) *
             scale;
 
         return AnimatedScale(
@@ -222,10 +241,10 @@ class _WorkspaceGridState extends State<WorkspaceGrid> {
                 final gapY = _gapYForScale(scale);
                 final cellW = ((gridWidth - (gapX * (widget.countX - 1))) /
                         widget.countX)
-                    .clamp(44.0, double.infinity);
+                    .clamp(16.0, double.infinity);
                 final cellH = ((gridHeight - (gapY * (widget.countY - 1))) /
                         widget.countY)
-                    .clamp(56.0, double.infinity);
+                    .clamp(16.0, double.infinity);
 
                 // Sort items so any currently resizing item renders on top
                 // of sibling widgets and icons.
@@ -467,6 +486,8 @@ class _WorkspaceGridState extends State<WorkspaceGrid> {
       item,
       cellW: cellW,
       cellH: cellH,
+      tileW: width,
+      tileH: height,
       scale: scale,
       isFolderDropTarget: isFolderHover,
     );
@@ -504,11 +525,17 @@ class _WorkspaceGridState extends State<WorkspaceGrid> {
               cellWidth: cellW,
               cellHeight: cellH,
               scale: scale,
+              cellX: cx,
+              cellY: cy,
               spanX: item.spanX,
               spanY: item.spanY,
               maxSpanX: widget.countX,
               maxSpanY: widget.countY,
               onResizeDelta: (dx, dy) => widget.onResizeDelta(item, dx, dy),
+              onResizeBounds: widget.onResizeBounds != null
+                  ? (nx, ny, nsx, nsy) =>
+                      widget.onResizeBounds!(item, nx, ny, nsx, nsy)
+                  : null,
               onExitResize: widget.onExitResize,
             ),
           ],
@@ -552,6 +579,8 @@ class _WorkspaceGridState extends State<WorkspaceGrid> {
             final anchor = _dragCurrentPos ??
                 _lastPointerDownPos ??
                 (details.offset + Offset(width / 2, height / 2));
+            _dragCurrentPos = null;
+            _dragStartPos = null;
             _isLocalWorkspaceDrag = false;
             _dragMovedSignificantly = false;
             setState(() => _folderHoverTargetId = null);
@@ -569,6 +598,8 @@ class _WorkspaceGridState extends State<WorkspaceGrid> {
                 item,
                 cellW: cellW,
                 cellH: cellH,
+                tileW: width,
+                tileH: height,
                 scale: scale,
               ),
             ),
@@ -583,15 +614,17 @@ class _WorkspaceGridState extends State<WorkspaceGrid> {
     );
   }
 
-  double _resolvedIconSize(double cellW, double cellH, double scale) {
-    final maxFromCell = math.min(cellW * 0.60, cellH * 0.54);
-    final scaled = (widget.settings.iconSize * scale).clamp(40.0, 66.0);
-    return math.min(scaled, maxFromCell).clamp(34.0, 66.0);
+  double _resolvedIconSize(double tileW, double tileH, double scale) {
+    final maxFromTile = math.min(tileW * 0.62, tileH * 0.56);
+    final scaled = (widget.settings.iconSize * scale).clamp(32.0, 66.0);
+    final floor = math.min(24.0, maxFromTile);
+    return math.min(scaled, maxFromTile).clamp(floor, 66.0);
   }
 
-  double _resolvedLabelSize(double cellH, double scale) {
-    final scaled = (widget.settings.iconTextSize * scale).clamp(11.0, 14.5);
-    if (cellH < 78) return math.min(scaled, 11.5);
+  double _resolvedLabelSize(double tileH, double scale) {
+    final scaled = (widget.settings.iconTextSize * scale).clamp(10.0, 14.5);
+    if (tileH < 64) return math.min(scaled, 10.5);
+    if (tileH < 78) return math.min(scaled, 11.5);
     return scaled;
   }
 
@@ -599,6 +632,8 @@ class _WorkspaceGridState extends State<WorkspaceGrid> {
     LauncherItem item, {
     required double cellW,
     required double cellH,
+    required double tileW,
+    required double tileH,
     required double scale,
     required bool isFolderDropTarget,
   }) {
@@ -647,12 +682,14 @@ class _WorkspaceGridState extends State<WorkspaceGrid> {
       return card;
     }
 
-    final drawablePadding = (widget.isVerticalBarLayout
-            ? AospThemeTokens.landscapeIconDrawablePadding
-            : AospThemeTokens.iconDrawablePadding) *
+    final drawablePadding = (_isFineGrid
+            ? 3.0
+            : (widget.isVerticalBarLayout
+                ? AospThemeTokens.landscapeIconDrawablePadding
+                : AospThemeTokens.iconDrawablePadding)) *
         scale;
-    final iconSize = _resolvedIconSize(cellW, cellH, scale);
-    final labelSize = _resolvedLabelSize(cellH, scale);
+    final iconSize = _resolvedIconSize(tileW, tileH, scale);
+    final labelSize = _resolvedLabelSize(tileH, scale);
 
     return Center(
       child: Builder(
@@ -691,6 +728,8 @@ class _WorkspaceGridState extends State<WorkspaceGrid> {
     LauncherItem item, {
     required double cellW,
     required double cellH,
+    required double tileW,
+    required double tileH,
     required double scale,
   }) {
     if (item.isWidget) {
@@ -724,7 +763,7 @@ class _WorkspaceGridState extends State<WorkspaceGrid> {
           child: LauncherIcon(
             item: item,
             showLabel: false,
-            iconSize: _resolvedIconSize(cellW, cellH, scale),
+            iconSize: _resolvedIconSize(tileW, tileH, scale),
             showNotificationDots: false,
             isDarkSurface: widget.settings.isDarkSurface,
             onTap: () {},
@@ -745,22 +784,29 @@ class _WorkspaceResizeOverlay extends StatefulWidget {
     required this.cellWidth,
     required this.cellHeight,
     required this.scale,
+    required this.cellX,
+    required this.cellY,
     required this.spanX,
     required this.spanY,
     required this.maxSpanX,
     required this.maxSpanY,
     required this.onResizeDelta,
+    this.onResizeBounds,
     required this.onExitResize,
   });
 
   final double cellWidth;
   final double cellHeight;
   final double scale;
+  final int cellX;
+  final int cellY;
   final int spanX;
   final int spanY;
   final int maxSpanX;
   final int maxSpanY;
   final void Function(int deltaX, int deltaY) onResizeDelta;
+  final void Function(int newCellX, int newCellY, int newSpanX, int newSpanY)?
+      onResizeBounds;
   final VoidCallback onExitResize;
 
   @override
@@ -786,7 +832,7 @@ class _WorkspaceResizeOverlayState extends State<_WorkspaceResizeOverlay> {
 
     if (signX != 0) {
       _accumX += delta.dx * signX;
-      final thresholdX = (widget.cellWidth * 0.52).clamp(26.0, 140.0);
+      final thresholdX = (widget.cellWidth * 0.52).clamp(14.0, 140.0);
       while (_accumX.abs() >= thresholdX) {
         final step = _accumX > 0 ? 1 : -1;
         _accumX -= step * thresholdX;
@@ -795,7 +841,7 @@ class _WorkspaceResizeOverlayState extends State<_WorkspaceResizeOverlay> {
     }
     if (signY != 0) {
       _accumY += delta.dy * signY;
-      final thresholdY = (widget.cellHeight * 0.52).clamp(26.0, 140.0);
+      final thresholdY = (widget.cellHeight * 0.52).clamp(14.0, 140.0);
       while (_accumY.abs() >= thresholdY) {
         final step = _accumY > 0 ? 1 : -1;
         _accumY -= step * thresholdY;
@@ -804,7 +850,19 @@ class _WorkspaceResizeOverlayState extends State<_WorkspaceResizeOverlay> {
     }
 
     if (stepX != 0 || stepY != 0) {
-      widget.onResizeDelta(stepX, stepY);
+      if (widget.onResizeBounds != null && (signX < 0 || signY < 0)) {
+        final nextSpanX = (widget.spanX + stepX).clamp(1, widget.maxSpanX);
+        final nextSpanY = (widget.spanY + stepY).clamp(1, widget.maxSpanY);
+        final actualDeltaX = nextSpanX - widget.spanX;
+        final actualDeltaY = nextSpanY - widget.spanY;
+        final nextCellX = (signX < 0 ? widget.cellX - actualDeltaX : widget.cellX)
+            .clamp(0, widget.maxSpanX - nextSpanX);
+        final nextCellY = (signY < 0 ? widget.cellY - actualDeltaY : widget.cellY)
+            .clamp(0, widget.maxSpanY - nextSpanY);
+        widget.onResizeBounds!(nextCellX, nextCellY, nextSpanX, nextSpanY);
+      } else {
+        widget.onResizeDelta(stepX, stepY);
+      }
     }
   }
 
@@ -958,8 +1016,9 @@ class _WorkspaceResizeOverlayState extends State<_WorkspaceResizeOverlay> {
           ),
 
           // Compact Floating Step Pill Bar: 가로 -/+ | 세로 -/+ | 완료
+          // Clamped inside top edge when cellY == 0 so it never clips above Row 0.
           Positioned(
-            top: -22 * s,
+            top: widget.cellY == 0 ? 6.0 * s : -22.0 * s,
             left: -4 * s,
             right: -4 * s,
             child: Center(

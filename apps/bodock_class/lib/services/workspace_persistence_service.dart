@@ -6,14 +6,18 @@ import '../models/launcher_item.dart';
 
 /// Persists and restores the Bo-dock home workspace layout (items, positions, spans,
 /// pages, hotseat, folders, and grid dimensions) to SharedPreferences so all user UI
-/// edits survive restarts.
+/// edits survive restarts and orientation rotations (`15×9` ↔ `9×15`).
 class WorkspacePersistenceService {
   static const String _layoutKey = 'bodock_workspace_layout_v1';
+  static const String _landscapeLayoutKey =
+      'bodock_workspace_layout_v2_landscape';
+  static const String _portraitLayoutKey =
+      'bodock_workspace_layout_v2_portrait';
 
-  static Future<void> saveState(EngineWorkspaceState state) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final payload = {
+  static String _keyForOrientation({required bool isLandscape}) =>
+      isLandscape ? _landscapeLayoutKey : _portraitLayoutKey;
+
+  static Map<String, dynamic> _encodeState(EngineWorkspaceState state) => {
         'countX': state.countX,
         'countY': state.countY,
         'hasVerticalHotseat': state.hasVerticalHotseat,
@@ -22,9 +26,56 @@ class WorkspacePersistenceService {
         'items': state.items.map(_encodeItem).toList(),
         'hotseat': state.hotseatItems.map(_encodeItem).toList(),
       };
-      await prefs.setString(_layoutKey, jsonEncode(payload));
+
+  /// Saves [state] to both the legacy key (for backwards compatibility) and the
+  /// matching orientation-specific key inferred from `state.countX > state.countY`.
+  static Future<void> saveState(EngineWorkspaceState state) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final encoded = jsonEncode(_encodeState(state));
+      final isLandscape = state.countX > state.countY;
+      await prefs.setString(_layoutKey, encoded);
+      await prefs.setString(
+        _keyForOrientation(isLandscape: isLandscape),
+        encoded,
+      );
     } catch (_) {}
   }
+
+  /// Saves [state] specifically for the requested orientation (`15×9` landscape or
+  /// `9×15` portrait) without overwriting the opposite orientation's saved coordinates.
+  static Future<void> saveStateForOrientation(
+    EngineWorkspaceState state, {
+    required bool isLandscape,
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final encoded = jsonEncode(_encodeState(state));
+      await prefs.setString(
+        _keyForOrientation(isLandscape: isLandscape),
+        encoded,
+      );
+      await prefs.setString(_layoutKey, encoded);
+    } catch (_) {}
+  }
+
+  /// Loads the saved raw layout map for the requested orientation (`isLandscape`),
+  /// returning `null` if no layout has been saved for that orientation yet.
+  static Future<Map<String, dynamic>?> loadStateForOrientation({
+    required bool isLandscape,
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_keyForOrientation(isLandscape: isLandscape));
+      if (raw == null || raw.isEmpty) return null;
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) return decoded;
+    } catch (_) {}
+    return null;
+  }
+
+  /// Backwards-compatible alias for [loadRawLayout].
+  static Future<Map<String, dynamic>?> loadState() => loadRawLayout();
 
   static Future<Map<String, dynamic>?> loadRawLayout() async {
     try {
@@ -40,6 +91,8 @@ class WorkspacePersistenceService {
   static Future<void> clearLayout() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_layoutKey);
+    await prefs.remove(_landscapeLayoutKey);
+    await prefs.remove(_portraitLayoutKey);
   }
 
   static Map<String, dynamic> _encodeItem(LauncherItem item) => {

@@ -3,8 +3,8 @@
 /// - Module models, syscalls, hot-swap manager, Boardest/NEIS/Comcigan & Teacher OAuth
 /// - Windows proxy/UA [BodockHttpOverrides] & [installBodockHttpOverrides]
 /// - L0 Kernel Auto-Updater ([BodockKernelUpdateService])
-/// - RFW view, Store UI, and Bootstrap OOBE screen
-/// - Native Dock Views (PenDock, RandomDock, FilesDock, CloudDock, ClockDock, TimetableDock, EatDock, TaskDock, TeacherDock, StudentDock)
+/// - RFW view, Module Launcher, Store UI, and Bootstrap OOBE screen
+/// - Native Dock Views (PenDock, RandomDock, NoiseDock, FilesDock, CloudDock, ClockDock, TimetableDock, EatDock, TaskDock, TeacherDock, StudentDock)
 library;
 
 export 'src/theme/bodock_design_system.dart';
@@ -24,3 +24,5 @@ export 'src/boardest_ui/boardest_meal_view.dart';
 export 'src/boardest_ui/boardest_assessment_view.dart';
 export 'src/boardest_ui/boardest_portal_views.dart';
 export 'src/boardest_ui/bodock_teacher_sync_views.dart';
+export 'src/boardest_ui/bodock_module_launcher.dart';
+export 'src/boardest_ui/tbp_resolver.dart';

@@ -211,8 +211,8 @@ class LauncherVisualSettings {
   const LauncherVisualSettings({
     this.wallpaper = AospWallpaperPreset.pixelOcean,
     this.isDarkSurface = true,
-    this.gridColumns = 4,
-    this.gridRows = 5,
+    this.gridColumns = 15,
+    this.gridRows = 9,
     this.displayScale = 1.0,
   });
 
@@ -346,13 +346,23 @@ class LauncherVisualSettings {
       ? AospThemeTokens.twoPaneSelectedHeaderDark
       : AospThemeTokens.twoPaneSelectedHeaderLight;
 
+  bool get isFineGrid => gridColumns >= 9 || gridRows >= 9;
+
   double get iconSize {
+    if (isFineGrid) return 54.0;
     if (gridColumns >= 6) return 58.0;
     if (gridColumns >= 5) return 56.0;
     return 54.0;
   }
 
-  double get iconTextSize => gridColumns >= 5 ? 14.0 : 13.0;
+  double get iconTextSize {
+    if (isFineGrid) return 12.5;
+    return gridColumns >= 5 ? 14.0 : 13.0;
+  }
+
+  double get iconDrawablePadding =>
+      isFineGrid ? 3.5 : AospThemeTokens.iconDrawablePadding;
+
   double get scaledIconSize => iconSize * displayScale;
   double get scaledIconTextSize => iconTextSize * displayScale;
 

@@ -18,6 +18,11 @@ enum BodockLayer {
   }
 }
 
+enum BodockPresentationMode {
+  modal,
+  fullScreen,
+}
+
 class BodockUiSpec {
   const BodockUiSpec({
     this.widgetFile,
@@ -51,6 +56,19 @@ class BodockUiSpec {
 class BodockModuleManifest {
   static const List<String> defaultRoles = ['teacher', 'student', 'class'];
 
+  static const Set<String> defaultModalModuleIds = {
+    'mod-clock',
+    'mod-randomdock',
+    'mod-noise',
+    'mod-noisedock',
+    'mod-mealcall-teacher',
+    'mod-msgdock-teacher',
+    'mod-assessment-teacher',
+    'mod-timetable',
+    'mod-meal',
+    'mod-assessment',
+  };
+
   const BodockModuleManifest({
     required this.id,
     required this.name,
@@ -69,6 +87,8 @@ class BodockModuleManifest {
     this.sha256,
     this.size = 0,
     this.localPath,
+    this.presentation,
+    this.raw = const {},
   });
 
   final String id;
@@ -88,6 +108,8 @@ class BodockModuleManifest {
   final String? sha256;
   final int size;
   final String? localPath;
+  final String? presentation;
+  final Map<String, dynamic> raw;
 
   bool get isService => layer == BodockLayer.sysmod;
   bool get hasWidget => ui?.widgetFile != null;
@@ -96,6 +118,20 @@ class BodockModuleManifest {
       url != null &&
       url!.isNotEmpty;
 
+  BodockPresentationMode get presentationMode {
+    final explicit =
+        (presentation ?? raw['presentation']?.toString())?.trim();
+    if (explicit != null && explicit.isNotEmpty) {
+      final lower = explicit.toLowerCase();
+      if (lower == 'modal') return BodockPresentationMode.modal;
+      if (lower == 'fullscreen') return BodockPresentationMode.fullScreen;
+    }
+    if (defaultModalModuleIds.contains(id)) {
+      return BodockPresentationMode.modal;
+    }
+    return BodockPresentationMode.fullScreen;
+  }
+
   bool supportsRole(String role) => roles.isEmpty || roles.contains(role);
 
   BodockModuleManifest copyWith({
@@ -103,6 +139,8 @@ class BodockModuleManifest {
     String? version,
     List<String>? roles,
     String? url,
+    String? presentation,
+    Map<String, dynamic>? raw,
   }) {
     return BodockModuleManifest(
       id: id,
@@ -122,6 +160,8 @@ class BodockModuleManifest {
       sha256: sha256,
       size: size,
       localPath: localPath ?? this.localPath,
+      presentation: presentation ?? this.presentation,
+      raw: raw ?? this.raw,
     );
   }
 
@@ -155,28 +195,34 @@ class BodockModuleManifest {
       sha256: json['sha256'] as String?,
       size: (json['size'] as num?)?.toInt() ?? 0,
       localPath: localPath ?? json['localPath'] as String?,
+      presentation: json['presentation'] as String?,
+      raw: Map<String, dynamic>.from(json),
     );
   }
 
-  Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        'version': version,
-        'layer': layer.name,
-        'entry': entry,
-        'category': category,
-        'description': description,
-        if (ui != null) 'ui': ui!.toJson(),
-        'icon': icon,
-        'accentColor': accentColor,
-        'permissions': permissions,
-        'roles': roles,
-        if (url != null) 'url': url,
-        if (downloadUrl != null) 'downloadUrl': downloadUrl,
-        if (sha256 != null) 'sha256': sha256,
-        'size': size,
-        if (localPath != null) 'localPath': localPath,
-      };
+  Map<String, dynamic> toJson() {
+    final resolvedPresentation = presentation ?? raw['presentation']?.toString();
+    return {
+      'id': id,
+      'name': name,
+      'version': version,
+      'layer': layer.name,
+      'entry': entry,
+      'category': category,
+      'description': description,
+      if (ui != null) 'ui': ui!.toJson(),
+      'icon': icon,
+      'accentColor': accentColor,
+      'permissions': permissions,
+      'roles': roles,
+      if (url != null) 'url': url,
+      if (downloadUrl != null) 'downloadUrl': downloadUrl,
+      if (sha256 != null) 'sha256': sha256,
+      'size': size,
+      if (localPath != null) 'localPath': localPath,
+      'presentation': ?resolvedPresentation,
+    };
+  }
 
   static String encodeList(List<BodockModuleManifest> items) =>
       jsonEncode(items.map((e) => e.toJson()).toList());

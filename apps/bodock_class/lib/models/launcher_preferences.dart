@@ -9,12 +9,14 @@ abstract final class AospPreferenceKeys {
   static const String gridOption = 'pref_grid_option';
 }
 
-/// Supported AOSP Launcher3 workspace grid profiles (`res/xml/device_profiles.xml`).
+/// Supported AOSP Launcher3 & Bo-dock ultra-fine workspace grid profiles.
 enum LauncherGridOption {
   grid4x4(columns: 4, rows: 4, hotseatCount: 4, label: '4×4'),
   grid4x5(columns: 4, rows: 5, hotseatCount: 4, label: '4×5'),
   grid5x5(columns: 5, rows: 5, hotseatCount: 5, label: '5×5'),
-  grid6x5(columns: 6, rows: 5, hotseatCount: 6, label: '6×5');
+  grid6x5(columns: 6, rows: 5, hotseatCount: 6, label: '6×5'),
+  grid15x9(columns: 15, rows: 9, hotseatCount: 6, label: '15×9'),
+  grid9x15(columns: 9, rows: 15, hotseatCount: 5, label: '9×15');
 
   const LauncherGridOption({
     required this.columns,
@@ -28,11 +30,17 @@ enum LauncherGridOption {
   final int hotseatCount;
   final String label;
 
-  /// Whether this is the wide landscape / tablet profile (`6_by_5` in AOSP `device_profiles.xml`).
-  bool get isLandscapeProfile => columns >= 6;
+  /// Whether this is a landscape-oriented grid profile (`columns > rows`).
+  bool get isLandscapeProfile => columns > rows;
 
-  /// Default landscape/tablet grid profile from AOSP `res/xml/device_profiles.xml`.
-  static const LauncherGridOption defaultLandscape = LauncherGridOption.grid6x5;
+  /// Whether this is an ultra-fine grid profile (`15×9` landscape or `9×15` portrait).
+  bool get isFineGrid => columns >= 9 || rows >= 9;
+
+  /// Default landscape/tablet/desktop ultra-fine grid profile (`15×9`).
+  static const LauncherGridOption defaultLandscape = LauncherGridOption.grid15x9;
+
+  /// Default portrait/phone ultra-fine grid profile (`9×15`).
+  static const LauncherGridOption defaultPortrait = LauncherGridOption.grid9x15;
 
   static LauncherGridOption fromDimensions(int columns, int rows) {
     for (final option in values) {
@@ -40,7 +48,7 @@ enum LauncherGridOption {
         return option;
       }
     }
-    return LauncherGridOption.grid4x5;
+    return columns > rows ? defaultLandscape : defaultPortrait;
   }
 }
 
@@ -53,7 +61,7 @@ class LauncherPreferences {
     this.swipeToAccessFeed = true,
     this.suggestionsOnHome = true,
     this.suggestionsInAllApps = true,
-    this.gridOption = LauncherGridOption.grid4x5,
+    this.gridOption = LauncherGridOption.defaultLandscape,
   });
 
   /// `pref_icon_badging`: Notification dots (planned NotificationListenerService hook).
@@ -74,7 +82,7 @@ class LauncherPreferences {
   /// Show predicted app suggestions row in All Apps drawer.
   final bool suggestionsInAllApps;
 
-  /// Workspace grid size (`4×4`, `4×5`, `5×5`).
+  /// Workspace grid size (`15×9`, `9×15`, or legacy `4×4`/`4×5`/`5×5`/`6×5`).
   final LauncherGridOption gridOption;
 
   int get gridColumns => gridOption.columns;
@@ -117,7 +125,7 @@ class LauncherPreferences {
     final gridName = json[AospPreferenceKeys.gridOption] as String?;
     final grid = LauncherGridOption.values.firstWhere(
       (g) => g.name == gridName,
-      orElse: () => LauncherGridOption.grid4x5,
+      orElse: () => LauncherGridOption.defaultLandscape,
     );
     return LauncherPreferences(
       notificationDots:

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
@@ -91,6 +92,44 @@ class BodockTeacherAuthResult {
 /// from both the Layer 1A system module registry (`https://bdo.web.app/sysmod/registry.json`)
 /// and the public store registry (`https://hijiwho.github.io/Bodock-store/registry.json`)
 /// without reinstalling the launcher or tools binary.
+/// Lightweight immutable alert pushed from Firebase RTDB to a classroom Bo-dock client
+/// (e.g. meal call or teacher message).
+class BodockClassroomAlert {
+  const BodockClassroomAlert({
+    required this.id,
+    required this.type,
+    required this.title,
+    required this.body,
+    this.from = '',
+    required this.sentAtMs,
+    this.urgent = false,
+    this.docId = '',
+    this.messageId,
+  });
+
+  final String id;
+  final String type; // 'meal_call' | 'message'
+  final String title;
+  final String body;
+  final String from;
+  final int sentAtMs;
+  final bool urgent;
+  final String docId;
+  final String? messageId;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'type': type,
+        'title': title,
+        'body': body,
+        'from': from,
+        'sentAtMs': sentAtMs,
+        'urgent': urgent,
+        'docId': docId,
+        if (messageId != null) 'messageId': messageId,
+      };
+}
+
 class BodockModuleManager extends ChangeNotifier {
   BodockModuleManager({
     this.registryUrl = 'https://hijiwho.github.io/Bodock-store/registry.json',
@@ -351,10 +390,44 @@ class BodockModuleManager extends ChangeNotifier {
   String _teacherName = '';
   bool _oobeCompleted = false;
 
+  static const String _passkeyProofSalt = 'bst_passkey_v2_hmac_guard';
+  static const List<String> _cloudStandardFolders = [
+    'bst-save',
+    'bst-pen',
+    'bst-textbookpro',
+  ];
+
   // Cached live school widget payloads (persisted in memory + SharedPreferences)
   Map<String, dynamic>? _cachedTodayTimetable;
   Map<String, dynamic>? _cachedTodayMeal;
   Map<String, dynamic>? _cachedTomorrowMeal;
+  Map<String, dynamic>? _cachedTeacherTimetable;
+
+  // Shared reactive CloudDock state & background RTDB polling
+  bool _cloudConnected = false;
+  bool _cloudCreatingQr = false;
+  bool _cloudLoadingFiles = false;
+  bool _cloudUsingLiveDrive = false;
+  String? _cloudTeacherName;
+  String? _cloudId;
+  String? _cloudDriveToken;
+  String? _cloudQrUrl;
+  String? _cloudSessionId;
+  String _cloudQrStatusText = 'QR 1초 페어링 세션 준비 중...';
+  String? _cloudOtp;
+  String _cloudSelectedFolder = 'bst-save';
+  final Map<String, List<Map<String, dynamic>>> _cloudDriveFiles = {};
+  Timer? _cloudQrPollTimer;
+  DateTime? _cloudQrStartedAt;
+
+  // Classroom RTDB real-time alert listener state
+  BodockClassroomAlert? _activeClassroomAlert;
+  final List<BodockClassroomAlert> _classroomAlertHistory = [];
+  Timer? _classroomAlertTimer;
+  DateTime? _lastClassroomCheckInAt;
+  final Set<String> _seenClassroomAlertIds = {};
+  final Set<String> _dismissedClassroomAlertIds = {};
+  bool _disposed = false;
 
   BodockRegistry? get registry => _registry;
   BodockRegistry? get sysmodRegistry => _sysmodRegistry;
@@ -380,6 +453,51 @@ class BodockModuleManager extends ChangeNotifier {
   Map<String, dynamic>? get cachedTodayTimetable => _cachedTodayTimetable;
   Map<String, dynamic>? get cachedTodayMeal => _cachedTodayMeal;
   Map<String, dynamic>? get cachedTomorrowMeal => _cachedTomorrowMeal;
+  Map<String, dynamic>? get cachedTeacherTimetable => _cachedTeacherTimetable;
+
+  // Shared Reactive CloudDock getters
+  bool get cloudConnected => _cloudConnected;
+  bool get cloudCreatingQr => _cloudCreatingQr;
+  bool get cloudLoadingFiles => _cloudLoadingFiles;
+  bool get cloudUsingLiveDrive => _cloudUsingLiveDrive;
+  String? get cloudTeacherName => _cloudTeacherName;
+  String? get cloudId => _cloudId;
+  String? get cloudDriveToken => _cloudDriveToken;
+  String? get cloudQrUrl => _cloudQrUrl;
+  String? get cloudSessionId => _cloudSessionId;
+  String get cloudQrStatusText => _cloudQrStatusText;
+  String? get cloudOtp => _cloudOtp;
+  int get cloudOtpRemainingSeconds => 60 - DateTime.now().second;
+  String get cloudSelectedFolder => _cloudSelectedFolder;
+  Map<String, List<Map<String, dynamic>>> get cloudDriveFiles =>
+      Map.unmodifiable(_cloudDriveFiles);
+  List<Map<String, dynamic>> get currentCloudFolderFiles =>
+      _cloudDriveFiles[_cloudSelectedFolder] ?? const [];
+
+  // Classroom real-time alert getters
+  BodockClassroomAlert? get activeClassroomAlert => _activeClassroomAlert;
+  List<BodockClassroomAlert> get classroomAlertHistory =>
+      List.unmodifiable(_classroomAlertHistory);
+
+  void _safeNotifyListeners() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
+  @override
+  void notifyListeners() {
+    if (_disposed) return;
+    super.notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _stopCloudQrPolling();
+    stopClassroomAlertPolling();
+    super.dispose();
+  }
 
   static String roleLabel(String role) {
     switch (role) {
@@ -460,6 +578,8 @@ class BodockModuleManager extends ChangeNotifier {
       sha256: m.sha256,
       size: m.size,
       localPath: m.localPath,
+      presentation: m.presentation,
+      raw: m.raw,
     );
   }
 
@@ -1487,13 +1607,20 @@ class BodockModuleManager extends ChangeNotifier {
     // 5. sys-drive
     syscalls.registerService('sys-drive', (method, params) async {
       const standardFolders = ['bst-save', 'bst-pen', 'bst-textbookpro'];
+      final paramToken = params['accessToken']?.toString().trim();
       final sessionRes = await syscalls.ipcCall('sys-auth', 'getSession', {});
       final session = sessionRes is Map ? sessionRes['session'] : null;
       final sessionToken =
-          session is Map ? session['accessToken']?.toString() : null;
-      final accessToken = (sessionToken != null && sessionToken.isNotEmpty)
-          ? sessionToken
-          : (_teacherDriveToken.isNotEmpty ? _teacherDriveToken : null);
+          session is Map ? session['accessToken']?.toString().trim() : null;
+      final accessToken = (paramToken != null && paramToken.isNotEmpty)
+          ? paramToken
+          : ((_cloudDriveToken != null && _cloudDriveToken!.isNotEmpty)
+              ? _cloudDriveToken
+              : ((sessionToken != null && sessionToken.isNotEmpty)
+                  ? sessionToken
+                  : (_teacherDriveToken.isNotEmpty
+                      ? _teacherDriveToken
+                      : null)));
 
       switch (method) {
         case 'ensureStandardFolders':
@@ -1529,25 +1656,19 @@ class BodockModuleManager extends ChangeNotifier {
                 .toList(),
             'origin': 'local-fallback',
           };
+        case 'listFolder':
         case 'listFiles':
           final folder = params['folder']?.toString() ?? 'bst-save';
           if (accessToken != null && accessToken.isNotEmpty) {
             try {
-              final q = Uri.encodeComponent('trashed=false');
-              final resp = await syscalls.netFetch(
-                '$_driveApiBase/files?q=$q&pageSize=20&fields=files(id,name,mimeType,modifiedTime)',
-                headers: {'Authorization': 'Bearer $accessToken'},
-              );
-              if (resp['status'] == 200) {
-                final decoded =
-                    jsonDecode(resp['body'] as String) as Map<String, dynamic>;
-                return {
-                  'ok': true,
-                  'folder': folder,
-                  'files': decoded['files'] ?? const [],
-                  'origin': 'drive',
-                };
-              }
+              final driveFiles =
+                  await _fetchGoogleDriveFolderFiles(folder, accessToken);
+              return {
+                'ok': true,
+                'folder': folder,
+                'files': driveFiles,
+                'origin': 'drive',
+              };
             } catch (_) {}
           }
           final fallbackFiles = folder == 'bst-textbookpro'
@@ -1580,6 +1701,24 @@ class BodockModuleManager extends ChangeNotifier {
             'folder': folder,
             'files': fallbackFiles,
             'origin': 'local-fallback',
+          };
+        case 'downloadFile':
+          final fileId =
+              params['fileId']?.toString() ?? params['id']?.toString() ?? '';
+          final fileName = params['fileName']?.toString() ??
+              params['name']?.toString() ??
+              'file';
+          if (fileId.isEmpty) {
+            return {'ok': false, 'error': 'fileId is required'};
+          }
+          final downloadedPath = await downloadDriveFile(
+            fileId: fileId,
+            fileName: fileName,
+          );
+          return {
+            'ok': downloadedPath != null,
+            'localPath': ?downloadedPath,
+            'path': ?downloadedPath,
           };
         case 'createMirroredFolder':
           final name = params['name']?.toString() ?? 'untitled';
@@ -1682,6 +1821,8 @@ class BodockModuleManager extends ChangeNotifier {
     syscalls.registerService('sys-pdf', (method, params) async {
       switch (method) {
         case 'openPdf':
+          final nativeRes = await _tryOpenLocalFileFromParams(params);
+          if (nativeRes != null) return nativeRes;
           await syscalls.openModule('second-layer', {
             'url': params['url']?.toString() ?? 'https://bdo.web.app/pdf-pen/',
             'title': params['title']?.toString() ?? 'PDF · 판서 뷰어',
@@ -1704,6 +1845,8 @@ class BodockModuleManager extends ChangeNotifier {
             {'folder': 'bst-textbookpro'},
           );
         case 'openTextbook':
+          final nativeRes = await _tryOpenLocalFileFromParams(params);
+          if (nativeRes != null) return nativeRes;
           final textbookId = params['id']?.toString() ?? 'tbp_math_1';
           final title = params['title']?.toString() ?? 'TextBook Pro 스마트 교과서';
           final url =
@@ -1722,6 +1865,8 @@ class BodockModuleManager extends ChangeNotifier {
 
     // 9. sys-ppt-overlay
     syscalls.registerService('sys-ppt-overlay', (method, params) async {
+      final nativeRes = await _tryOpenLocalFileFromParams(params);
+      if (nativeRes != null) return nativeRes;
       switch (method) {
         case 'startOverlay':
           _pptOverlayActive = true;
@@ -1761,6 +1906,8 @@ class BodockModuleManager extends ChangeNotifier {
     syscalls.registerService('sys-hwp', (method, params) async {
       switch (method) {
         case 'openHwp':
+          final nativeRes = await _tryOpenLocalFileFromParams(params);
+          if (nativeRes != null) return nativeRes;
           final url =
               params['url']?.toString() ?? 'https://bdo.web.app/hwp-viewer/';
           final title = params['title']?.toString() ?? 'HWPDock 한글 뷰어';
@@ -1993,11 +2140,11 @@ class BodockModuleManager extends ChangeNotifier {
   }) async {
     final prefs = await SharedPreferences.getInstance();
     var changed = false;
-    if (requestedYmd == todayYmd || offsetDays == 0) {
+    if (requestedYmd == todayYmd) {
       _cachedTodayMeal = result;
       await prefs.setString(_cacheTodayMealPrefKey, jsonEncode(result));
       changed = true;
-    } else if (requestedYmd == tomorrowYmd || offsetDays == 1) {
+    } else if (requestedYmd == tomorrowYmd) {
       _cachedTomorrowMeal = result;
       await prefs.setString(_cacheTomorrowMealPrefKey, jsonEncode(result));
       changed = true;
@@ -2016,6 +2163,14 @@ class BodockModuleManager extends ChangeNotifier {
     final isWeekend =
         rawWeekday == DateTime.saturday || rawWeekday == DateTime.sunday;
     final weekday = isWeekend ? 1 : rawWeekday.clamp(1, 5);
+    final todayIsWeekend =
+        now.weekday == DateTime.saturday || now.weekday == DateTime.sunday;
+    final todayExpectedWeekday =
+        todayIsWeekend ? 1 : now.weekday.clamp(1, 5);
+    final isOwnCurrentTimetable = offset == 0 &&
+        grade == _grade &&
+        classNo == _classNo &&
+        weekday == todayExpectedWeekday;
 
     var code = (params['comciganCode'] as num?)?.toInt() ?? _comciganCode;
     if (code == 0 && _schoolName.isNotEmpty) {
@@ -2067,7 +2222,9 @@ class BodockModuleManager extends ChangeNotifier {
               'updatedAt': DateTime.now().millisecondsSinceEpoch,
             };
             await syscalls.kvSet('sys-neis', cacheKey, result);
-            await _storeTimetableCache(result);
+            if (isOwnCurrentTimetable) {
+              await _storeTimetableCache(result);
+            }
             return result;
           }
         }
@@ -2131,7 +2288,9 @@ class BodockModuleManager extends ChangeNotifier {
               'updatedAt': DateTime.now().millisecondsSinceEpoch,
             };
             await syscalls.kvSet('sys-neis', cacheKey, result);
-            await _storeTimetableCache(result);
+            if (isOwnCurrentTimetable) {
+              await _storeTimetableCache(result);
+            }
             return result;
           }
         }
@@ -2172,7 +2331,9 @@ class BodockModuleManager extends ChangeNotifier {
       );
       if (neisResult != null) {
         await syscalls.kvSet('sys-neis', cacheKey, neisResult);
-        await _storeTimetableCache(neisResult);
+        if (isOwnCurrentTimetable) {
+          await _storeTimetableCache(neisResult);
+        }
         return neisResult;
       }
     }
@@ -2180,8 +2341,10 @@ class BodockModuleManager extends ChangeNotifier {
     // 3. Cached fallback
     final cached = await syscalls.kvGet('sys-neis', cacheKey);
     if (cached is Map<String, dynamic>) {
-      _cachedTodayTimetable = cached;
-      notifyListeners();
+      if (isOwnCurrentTimetable) {
+        _cachedTodayTimetable = cached;
+        notifyListeners();
+      }
       return cached;
     }
 
@@ -2797,27 +2960,77 @@ class BodockModuleManager extends ChangeNotifier {
       }
     }
 
+    final archive = ZipDecoder().decodeBytes(bytes);
     final root = await _modulesRootDir();
     final modDir =
         Directory('${root.path}${Platform.pathSeparator}${manifest.id}');
-    if (await modDir.exists()) {
-      await modDir.delete(recursive: true);
-    }
-    await modDir.create(recursive: true);
+    final ts = DateTime.now().microsecondsSinceEpoch;
+    final stagingDir = Directory(
+      '${root.path}${Platform.pathSeparator}.staging_${manifest.id}_$ts',
+    );
+    await stagingDir.create(recursive: true);
 
-    final archive = ZipDecoder().decodeBytes(bytes);
-    for (final file in archive) {
-      final outPath = '${modDir.path}${Platform.pathSeparator}${file.name}';
-      if (file.isFile) {
-        final outFile = File(outPath);
-        await outFile.parent.create(recursive: true);
-        await outFile.writeAsBytes(file.content as List<int>);
-      } else {
-        await Directory(outPath).create(recursive: true);
+    try {
+      for (final file in archive) {
+        final rawEntryName = file.name.replaceAll('\\', '/');
+        if (rawEntryName.isEmpty ||
+            rawEntryName.startsWith('/') ||
+            RegExp(r'^[a-zA-Z]:').hasMatch(rawEntryName)) {
+          throw StateError(
+            'Invalid zip entry path in ${manifest.id}: ${file.name}',
+          );
+        }
+        final outPath =
+            '${stagingDir.path}${Platform.pathSeparator}${rawEntryName.replaceAll('/', Platform.pathSeparator)}';
+        if (!_isPathWithin(stagingDir.path, outPath)) {
+          throw StateError(
+            'Zip-slip path traversal detected in ${manifest.id}: ${file.name}',
+          );
+        }
+        if (file.isFile) {
+          final outFile = File(outPath);
+          await outFile.parent.create(recursive: true);
+          await outFile.writeAsBytes(file.content as List<int>);
+        } else {
+          await Directory(outPath).create(recursive: true);
+        }
       }
+
+      Directory? backupDir;
+      if (await modDir.exists()) {
+        backupDir = Directory(
+          '${root.path}${Platform.pathSeparator}.backup_${manifest.id}_$ts',
+        );
+        await modDir.rename(backupDir.path);
+      }
+
+      try {
+        await stagingDir.rename(modDir.path);
+      } catch (e) {
+        if (backupDir != null && await backupDir.exists() && !await modDir.exists()) {
+          try {
+            await backupDir.rename(modDir.path);
+          } catch (_) {}
+        }
+        rethrow;
+      }
+
+      if (backupDir != null && await backupDir.exists()) {
+        try {
+          await backupDir.delete(recursive: true);
+        } catch (_) {}
+      }
+    } catch (_) {
+      if (await stagingDir.exists()) {
+        try {
+          await stagingDir.delete(recursive: true);
+        } catch (_) {}
+      }
+      rethrow;
     }
 
-    final installed = manifest.copyWith(localPath: modDir.path);
+    final installed =
+        _withBodockBrandName(manifest).copyWith(localPath: modDir.path);
     _installed[installed.id] = installed;
     _availableUpdates.remove(installed.id);
     await _persistInstalled();
@@ -3001,6 +3214,1328 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     return builtInRfwSource(moduleId);
   }
 
+  // ───────────────────────────────────────────────────────────────────────────
+  // Wave 3A-1 A: Shared Reactive CloudDock State & Background Polling
+  // ───────────────────────────────────────────────────────────────────────────
+
+  static String _randomHex(int byteLength) {
+    final rand = Random.secure();
+    final bytes = List<int>.generate(byteLength, (_) => rand.nextInt(256));
+    return bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  }
+
+  static String? _extractTokenString(dynamic raw) {
+    if (raw == null) return null;
+    if (raw is String) {
+      final trimmed = raw.trim();
+      return trimmed.isNotEmpty ? trimmed : null;
+    }
+    if (raw is Map) {
+      for (final key in const ['accessToken', 'token', 'driveToken']) {
+        final v = raw[key]?.toString().trim();
+        if (v != null && v.isNotEmpty) return v;
+      }
+    }
+    return null;
+  }
+
+  Future<String?> _hydrateCloudDriveToken() async {
+    try {
+      final rawTeacher =
+          await syscalls.kvGet('sys-auth', 'teacher_drive_token');
+      final teacherTok = _extractTokenString(rawTeacher);
+      if (teacherTok != null && teacherTok.isNotEmpty) {
+        _cloudDriveToken = teacherTok;
+        return teacherTok;
+      }
+
+      final session = await syscalls.kvGet('sys-auth', 'session_v1');
+      if (session is Map) {
+        final tName = session['teacherName']?.toString().trim();
+        if (tName != null && tName.isNotEmpty) {
+          _cloudTeacherName = tName;
+        }
+        final cid = session['cloudId']?.toString().trim();
+        if (cid != null && cid.isNotEmpty) {
+          _cloudId = cid;
+        }
+      }
+      final sessionTok = _extractTokenString(session);
+      if (sessionTok != null && sessionTok.isNotEmpty) {
+        _cloudDriveToken = sessionTok;
+        return sessionTok;
+      }
+
+      final rawClass = await syscalls.kvGet('sys-auth', 'class_drive_token');
+      final classTok = _extractTokenString(rawClass);
+      if (classTok != null && classTok.isNotEmpty) {
+        _cloudDriveToken = classTok;
+        return classTok;
+      }
+    } catch (_) {}
+
+    if (_teacherDriveToken.isNotEmpty) {
+      _cloudDriveToken = _teacherDriveToken;
+      return _teacherDriveToken;
+    }
+    return _cloudDriveToken;
+  }
+
+  Future<String> _computeCurrentSteganoOtp() async {
+    final cid = (_cloudId != null &&
+            _cloudId!.length == 2 &&
+            int.tryParse(_cloudId!) != null)
+        ? _cloudId!
+        : '07';
+    final now = DateTime.now();
+    final seed = '${_schoolId.isEmpty ? 'bodock' : _schoolId}:${now.year}${now.month}${now.day}${now.hour}${now.minute}';
+    final hash = sha256.convert(utf8.encode(seed)).bytes;
+    final totpNum = ((hash[0] << 8) | hash[1]) % 10000;
+    final totp = totpNum.toString().padLeft(4, '0');
+    try {
+      final res = await syscalls.ipcCall('sys-auth', 'encodeOtp', {
+        'cloudId': cid,
+        'totp': totp,
+      });
+      if (res is Map && res['code'] != null) {
+        return res['code'].toString();
+      }
+    } catch (_) {}
+    return '${cid.padLeft(2, '0')}$totp';
+  }
+
+  void _stopCloudQrPolling() {
+    _cloudQrPollTimer?.cancel();
+    _cloudQrPollTimer = null;
+  }
+
+  Future<void> _deleteCloudRtdbSession(String sessionId) async {
+    try {
+      await http
+          .delete(Uri.parse('$_rtdbBaseUrl/passkey/sessions/$sessionId.json'))
+          .timeout(const Duration(seconds: 4));
+    } catch (_) {}
+  }
+
+  Future<void> ensureCloudSessionStarted() async {
+    final token = await _hydrateCloudDriveToken();
+    _cloudOtp = await _computeCurrentSteganoOtp();
+
+    if (token != null && token.isNotEmpty) {
+      _cloudDriveToken = token;
+      _cloudConnected = true;
+      _cloudTeacherName ??= _teacherName.isNotEmpty ? _teacherName : null;
+      _cloudQrStatusText = 'Google Drive 연결됨';
+      _safeNotifyListeners();
+      if (_cloudDriveFiles.isEmpty) {
+        await refreshCloudDriveFiles();
+      }
+      return;
+    }
+
+    if (_cloudConnected) {
+      _safeNotifyListeners();
+      if (_cloudDriveFiles.isEmpty) {
+        await refreshCloudDriveFiles();
+      }
+      return;
+    }
+
+    if (_cloudCreatingQr) return;
+    if (_cloudQrUrl != null &&
+        _cloudSessionId != null &&
+        _cloudQrPollTimer != null &&
+        _cloudQrPollTimer!.isActive) {
+      _safeNotifyListeners();
+      return;
+    }
+
+    await _createCloudQrSession();
+  }
+
+  Future<void> refreshCloudQrSession() async {
+    _stopCloudQrPolling();
+    _cloudSessionId = null;
+    _cloudQrUrl = null;
+    await _createCloudQrSession();
+  }
+
+  Future<void> _createCloudQrSession() async {
+    _stopCloudQrPolling();
+    _cloudCreatingQr = true;
+    _cloudQrStatusText = 'Firebase RTDB 패스키 세션 생성 중...';
+    _safeNotifyListeners();
+
+    final sessionId = 'bst_${_randomHex(12)}';
+    final challenge = _randomHex(16);
+    final challengeCommitment =
+        sha256.convert(utf8.encode('$sessionId:$challenge')).toString();
+
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final resolvedSchoolName =
+        _schoolName.isNotEmpty ? _schoolName : 'Boardest Smart School';
+    final resolvedSchoolId = _schoolId;
+    final deviceLabel = '$_grade-$_classNo';
+
+    final payload = <String, dynamic>{
+      'challengeCommitment': challengeCommitment,
+      'createdAt': now,
+      'expiresAt': now + 120000,
+      'school': resolvedSchoolName,
+      'schoolId': resolvedSchoolId,
+      'room': deviceLabel,
+      'status': 'waiting',
+    };
+
+    final pairUrl =
+        'https://clouddock.web.app/connect?key=$sessionId&c=$challenge'
+        '&school=${Uri.encodeComponent(resolvedSchoolName)}'
+        '&device=${Uri.encodeComponent(deviceLabel)}'
+        '&schoolId=${Uri.encodeComponent(resolvedSchoolId)}';
+
+    var rtdbReady = false;
+    try {
+      final resp = await http
+          .put(
+            Uri.parse('$_rtdbBaseUrl/passkey/sessions/$sessionId.json'),
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode(payload),
+          )
+          .timeout(const Duration(seconds: 6));
+      rtdbReady = resp.statusCode >= 200 && resp.statusCode < 300;
+    } catch (_) {
+      rtdbReady = false;
+    }
+
+    _cloudSessionId = sessionId;
+    _cloudQrUrl = pairUrl;
+    _cloudOtp = await _computeCurrentSteganoOtp();
+    _cloudQrStartedAt = DateTime.now();
+    _cloudCreatingQr = false;
+    _cloudQrStatusText = rtdbReady
+        ? 'QR 스캔 대기 중 (1.5초 간격 실시간 승인 확인)'
+        : '오프라인 세션 생성됨 (네트워크 연결 후 새로고침)';
+    _safeNotifyListeners();
+
+    if (rtdbReady && !_disposed) {
+      _startCloudQrPolling(sessionId, challenge);
+    }
+  }
+
+  void _startCloudQrPolling(String sessionId, String challenge) {
+    _stopCloudQrPolling();
+    _cloudQrPollTimer =
+        Timer.periodic(const Duration(milliseconds: 1500), (_) async {
+      if (_disposed) {
+        _stopCloudQrPolling();
+        return;
+      }
+      final startedAt = _cloudQrStartedAt;
+      if (startedAt != null &&
+          DateTime.now().difference(startedAt).inSeconds >= 120) {
+        _stopCloudQrPolling();
+        _cloudQrStatusText = 'QR 세션이 만료되었습니다. 새로고침 버튼을 눌러 재발급하세요.';
+        _safeNotifyListeners();
+        return;
+      }
+
+      try {
+        final resp = await http
+            .get(Uri.parse('$_rtdbBaseUrl/passkey/sessions/$sessionId.json'))
+            .timeout(const Duration(seconds: 4));
+        if (resp.statusCode != 200 || resp.body.isEmpty || resp.body == 'null') {
+          return;
+        }
+        final decoded = jsonDecode(resp.body);
+        if (decoded is! Map<String, dynamic>) return;
+        final status = decoded['status']?.toString() ?? 'waiting';
+
+        if (status == 'approved') {
+          _stopCloudQrPolling();
+          await _handleCloudQrApproved(sessionId, challenge, decoded);
+        } else if (status == 'rejected') {
+          _stopCloudQrPolling();
+          unawaited(_deleteCloudRtdbSession(sessionId));
+          _cloudQrStatusText = '교사 기기에서 연결 요청이 거절되었습니다.';
+          _safeNotifyListeners();
+        }
+      } catch (_) {
+        // Ignore transient network errors and retry on next tick.
+      }
+    });
+  }
+
+  Future<void> _handleCloudQrApproved(
+    String sessionId,
+    String challenge,
+    Map<String, dynamic> data,
+  ) async {
+    final accessToken =
+        (data['accessToken'] ?? data['token'])?.toString().trim() ?? '';
+    final receivedProof = data['proof']?.toString().trim() ?? '';
+
+    if (accessToken.isEmpty || accessToken == 'web_qr_approved_token') {
+      unawaited(_deleteCloudRtdbSession(sessionId));
+      _cloudQrStatusText = '유효한 Google Drive 토큰이 포함되지 않아 차단되었습니다.';
+      _safeNotifyListeners();
+      return;
+    }
+
+    if (receivedProof.isNotEmpty) {
+      final expectedProof = sha256
+          .convert(
+            utf8.encode('$sessionId:$challenge:$accessToken:$_passkeyProofSalt'),
+          )
+          .toString();
+      if (receivedProof != expectedProof) {
+        unawaited(_deleteCloudRtdbSession(sessionId));
+        _cloudQrStatusText = '보안 서명(proof) 검증에 실패하여 승인이 차단되었습니다.';
+        _safeNotifyListeners();
+        return;
+      }
+    }
+
+    // One-time burn RTDB session node
+    unawaited(_deleteCloudRtdbSession(sessionId));
+
+    final teacherName =
+        (data['teacherName'] ?? data['teacher'] ?? '교사').toString().trim();
+    await syscalls.kvSet('sys-auth', 'class_drive_token', accessToken);
+    await syscalls.ipcCall('sys-auth', 'setSession', {
+      'cloudId': 'QR',
+      'accessToken': accessToken,
+      'teacherName': teacherName,
+      'connectedAt': DateTime.now().millisecondsSinceEpoch,
+    });
+
+    _cloudDriveToken = accessToken;
+    _cloudConnected = true;
+    _cloudId = 'QR';
+    _cloudTeacherName = teacherName;
+    _cloudQrStatusText = 'QR 1초 페어링 승인 완료! Google Drive 교안을 불러옵니다.';
+    _safeNotifyListeners();
+
+    await refreshCloudDriveFiles();
+    _safeNotifyListeners();
+  }
+
+  Future<bool> authenticateCloudOtp(String code) async {
+    final trimmed = code.trim();
+    if (trimmed.length != 6 || int.tryParse(trimmed) == null) {
+      return false;
+    }
+    try {
+      final decoded = await syscalls.ipcCall('sys-auth', 'decodeOtp', {
+        'code': trimmed,
+      });
+      if (decoded is! Map) return false;
+      final cid = decoded['cloudId']?.toString() ?? '00';
+      final totp = decoded['totp']?.toString() ?? '';
+      final bucket = (decoded['minuteBucket'] as num?)?.toInt() ?? 0;
+
+      _stopCloudQrPolling();
+      await syscalls.ipcCall('sys-auth', 'setSession', {
+        'cloudId': cid,
+        'totp': totp,
+        'minuteBucket': bucket,
+        if (_cloudDriveToken != null && _cloudDriveToken!.isNotEmpty)
+          'accessToken': _cloudDriveToken,
+        'connectedAt': DateTime.now().millisecondsSinceEpoch,
+      });
+
+      _cloudConnected = true;
+      _cloudId = cid;
+      _cloudOtp = trimmed;
+      _cloudQrStatusText = 'Cloud #$cid Stegano OTP 인증 완료';
+      _safeNotifyListeners();
+
+      await refreshCloudDriveFiles();
+      _safeNotifyListeners();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void selectCloudFolder(String folder) {
+    _cloudSelectedFolder = folder;
+    _safeNotifyListeners();
+    if ((_cloudDriveFiles[folder] ?? const []).isEmpty) {
+      unawaited(refreshCloudDriveFiles(folder: folder));
+    }
+  }
+
+  Future<void> refreshCloudDriveFiles({String? folder}) async {
+    final targets = folder != null ? <String>[folder] : _cloudStandardFolders;
+    _cloudLoadingFiles = true;
+    _safeNotifyListeners();
+
+    var anyLiveDrive = false;
+    try {
+      await Future.wait(
+        targets.map((targetFolder) async {
+          try {
+            final res = await syscalls.ipcCall('sys-drive', 'listFolder', {
+              'folder': targetFolder,
+              if (_cloudDriveToken != null && _cloudDriveToken!.isNotEmpty)
+                'accessToken': _cloudDriveToken,
+            });
+            if (res is Map) {
+              if (res['origin'] == 'drive') {
+                anyLiveDrive = true;
+              }
+              final rawFiles = res['files'];
+              final parsed = <Map<String, dynamic>>[];
+              if (rawFiles is List) {
+                for (final item in rawFiles) {
+                  if (item is Map) {
+                    parsed.add(
+                      item.map((k, v) => MapEntry(k.toString(), v)),
+                    );
+                  }
+                }
+              }
+              _cloudDriveFiles[targetFolder] = parsed;
+            }
+          } catch (_) {
+            _cloudDriveFiles.putIfAbsent(targetFolder, () => const []);
+          }
+        }),
+      );
+      if (folder == null || anyLiveDrive) {
+        _cloudUsingLiveDrive = anyLiveDrive;
+      }
+    } finally {
+      _cloudLoadingFiles = false;
+      _safeNotifyListeners();
+    }
+  }
+
+  Future<void> disconnectCloudSession() async {
+    _stopCloudQrPolling();
+    _cloudConnected = false;
+    _cloudDriveToken = null;
+    _cloudTeacherName = null;
+    _cloudId = null;
+    _cloudUsingLiveDrive = false;
+    _cloudDriveFiles.clear();
+    _cloudSessionId = null;
+    _cloudQrUrl = null;
+    _cloudQrStatusText = '연결이 해제되었습니다. 새 QR 세션을 생성합니다...';
+
+    await syscalls.kvRemove('sys-auth', 'session_v1');
+    await syscalls.kvRemove('sys-auth', 'class_drive_token');
+    await syscalls.kvRemove('sys-auth', 'teacher_drive_token');
+    _safeNotifyListeners();
+
+    await refreshCloudQrSession();
+  }
+
+  Future<List<Map<String, dynamic>>> _fetchGoogleDriveFolderFiles(
+    String folderName,
+    String accessToken,
+  ) async {
+    final headers = <String, String>{
+      'Authorization': 'Bearer $accessToken',
+      'Accept': 'application/json',
+    };
+
+    const textbookAliases = [
+      'bst-textbookpro',
+      'bst-tbp',
+      'bst-tbs',
+      '교과서',
+      'textbook',
+    ];
+    final candidateNames =
+        folderName == 'bst-textbookpro' ? textbookAliases : <String>[folderName];
+
+    final folderIds = <String>[];
+    for (final candidate in candidateNames) {
+      final escaped = candidate.replaceAll("'", "\\'");
+      final folderQuery =
+          "name='$escaped' and mimeType='application/vnd.google-apps.folder' and trashed=false";
+      final folderUri = Uri.parse(
+        '$_driveApiBase/files?q=${Uri.encodeQueryComponent(folderQuery)}&fields=files(id,name)&pageSize=5',
+      );
+      final folderResp = await http
+          .get(folderUri, headers: headers)
+          .timeout(const Duration(seconds: 10));
+      if (folderResp.statusCode == 401 || folderResp.statusCode == 403) {
+        throw StateError('Drive auth error (${folderResp.statusCode})');
+      }
+      if (folderResp.statusCode == 200) {
+        final body = jsonDecode(folderResp.body);
+        if (body is Map && body['files'] is List) {
+          for (final item in body['files'] as List) {
+            if (item is Map && item['id'] != null) {
+              final fid = item['id'].toString();
+              if (!folderIds.contains(fid)) folderIds.add(fid);
+            }
+          }
+        }
+      }
+    }
+
+    final seenIds = <String>{};
+    final parsed = <Map<String, dynamic>>[];
+
+    Future<void> queryAndCollect(String fileQuery) async {
+      final filesUri = Uri.parse(
+        '$_driveApiBase/files?q=${Uri.encodeQueryComponent(fileQuery)}&fields=files(id,name,mimeType,size,modifiedTime,webViewLink)&pageSize=50&orderBy=modifiedTime%20desc',
+      );
+      final filesResp = await http
+          .get(filesUri, headers: headers)
+          .timeout(const Duration(seconds: 12));
+      if (filesResp.statusCode != 200) {
+        throw StateError('Drive files error (HTTP ${filesResp.statusCode})');
+      }
+      final decoded = jsonDecode(filesResp.body);
+      final rawFiles = decoded is Map ? decoded['files'] : null;
+      if (rawFiles is List) {
+        for (final item in rawFiles) {
+          if (item is Map) {
+            final map = item.map((k, v) => MapEntry(k.toString(), v));
+            final id = map['id']?.toString() ?? map['name']?.toString() ?? '';
+            if (id.isNotEmpty && seenIds.add(id)) {
+              parsed.add(map);
+            }
+          }
+        }
+      }
+    }
+
+    if (folderIds.isNotEmpty) {
+      final parentExpr = folderIds.map((id) => "'$id' in parents").join(' or ');
+      await queryAndCollect('($parentExpr) and trashed=false');
+    }
+
+    if (parsed.isEmpty && folderName == 'bst-textbookpro') {
+      await queryAndCollect(
+        "(name contains '.tbp' or name contains '.pdf' or name contains '.hwp' or name contains '.pptx') and trashed=false",
+      );
+    } else if (parsed.isEmpty && folderIds.isEmpty) {
+      await queryAndCollect('trashed=false');
+    }
+
+    return parsed;
+  }
+
+  /// Downloads a Google Drive file (`alt=media`) to `<systemTemp>/bodock_cache/<fileId>_<safeName>`
+  /// and returns the local file path (or `null` on failure).
+  Future<String?> downloadDriveFile({
+    required String fileId,
+    required String fileName,
+  }) async {
+    final res = await downloadDriveFileToTemp(fileId, fileName);
+    if (res['ok'] == true && res['localPath'] is String) {
+      return res['localPath'] as String;
+    }
+    return null;
+  }
+
+  Future<Map<String, dynamic>> downloadDriveFileToTemp(
+    String fileId,
+    String fileName,
+  ) async {
+    final token = (_cloudDriveToken != null && _cloudDriveToken!.isNotEmpty)
+        ? _cloudDriveToken!
+        : _teacherDriveToken;
+    if (token.isEmpty) {
+      return {'ok': false, 'error': 'Google Drive 인증 토큰이 없습니다.'};
+    }
+    if (kIsWeb) {
+      return {'ok': false, 'error': '웹 환경에서는 임시 파일 다운로드를 지원하지 않습니다.'};
+    }
+
+    try {
+      final safeName = fileName
+          .replaceAll(RegExp(r'[/\\:*?"<>|]'), '_')
+          .replaceAll('..', '_')
+          .trim();
+      final finalName = safeName.isEmpty ? 'file' : safeName;
+      final safeId = fileId.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+
+      final cacheDir = Directory(
+        '${Directory.systemTemp.path}${Platform.pathSeparator}bodock_cache',
+      );
+      if (!await cacheDir.exists()) {
+        await cacheDir.create(recursive: true);
+      }
+
+      final uri = Uri.parse(
+        '$_driveApiBase/files/${Uri.encodeComponent(fileId)}?alt=media',
+      );
+      final resp = await http
+          .get(uri, headers: {'Authorization': 'Bearer $token'})
+          .timeout(const Duration(seconds: 30));
+      if (resp.statusCode < 200 || resp.statusCode >= 300) {
+        return {
+          'ok': false,
+          'error': 'Drive 다운로드 실패 (HTTP ${resp.statusCode})',
+        };
+      }
+
+      final outFile = File(
+        '${cacheDir.path}${Platform.pathSeparator}${safeId}_$finalName',
+      );
+      await outFile.writeAsBytes(resp.bodyBytes);
+      return {'ok': true, 'localPath': outFile.path};
+    } catch (e) {
+      return {'ok': false, 'error': e.toString()};
+    }
+  }
+
+  Future<bool> openNativeFile(String localPath) async {
+    if (kIsWeb || localPath.trim().isEmpty) return false;
+    try {
+      if (Platform.isWindows) {
+        await Process.start(
+          'cmd',
+          ['/c', 'start', '', localPath],
+          runInShell: true,
+          mode: ProcessStartMode.detached,
+        );
+        return true;
+      }
+      if (Platform.isMacOS) {
+        await Process.start(
+          'open',
+          [localPath],
+          mode: ProcessStartMode.detached,
+        );
+        return true;
+      }
+      if (Platform.isLinux) {
+        await Process.start(
+          'xdg-open',
+          [localPath],
+          mode: ProcessStartMode.detached,
+        );
+        return true;
+      }
+      if (Platform.isAndroid) {
+        return false;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  Future<Map<String, dynamic>?> _tryOpenLocalFileFromParams(
+    Map<String, dynamic> params,
+  ) async {
+    final candidates = <String>[
+      params['localPath']?.toString().trim() ?? '',
+      params['path']?.toString().trim() ?? '',
+      params['filePath']?.toString().trim() ?? '',
+    ];
+    final rawUrl = params['url']?.toString().trim() ?? '';
+    if (rawUrl.isNotEmpty &&
+        !rawUrl.startsWith('http://') &&
+        !rawUrl.startsWith('https://')) {
+      if (rawUrl.startsWith('file://')) {
+        try {
+          candidates.add(Uri.parse(rawUrl).toFilePath());
+        } catch (_) {
+          candidates.add(rawUrl);
+        }
+      } else {
+        candidates.add(rawUrl);
+      }
+    }
+
+    final nonEmptyCandidates = candidates.where((c) => c.isNotEmpty).toList();
+    if (nonEmptyCandidates.isEmpty) return null;
+
+    if (kIsWeb) {
+      final candidate = nonEmptyCandidates.first;
+      return {
+        'ok': false,
+        'error': '로컬 파일을 찾을 수 없습니다: $candidate',
+        'nativeOpened': false,
+      };
+    }
+
+    for (final candidate in nonEmptyCandidates) {
+      try {
+        if (File(candidate).existsSync()) {
+          final bool opened = await openNativeFile(candidate);
+          return {
+            'ok': opened,
+            'launchedNative': opened,
+            'nativeOpened': opened,
+            'path': candidate,
+            'localPath': candidate,
+          };
+        }
+      } catch (_) {}
+    }
+
+    final candidate = nonEmptyCandidates.first;
+    return {
+      'ok': false,
+      'error': '로컬 파일을 찾을 수 없습니다: $candidate',
+      'nativeOpened': false,
+    };
+  }
+
+  Future<void> openCloudFile(Map<String, dynamic> file) async {
+    final localPath = file['localPath']?.toString().trim() ?? '';
+    if (localPath.isNotEmpty) {
+      await openNativeFile(localPath);
+      return;
+    }
+
+    final name = file['name']?.toString().trim() ?? '수업 자료';
+    final mimeType = file['mimeType']?.toString().trim() ?? '';
+    final fileId = file['id']?.toString().trim() ?? '';
+    final url = file['url']?.toString().trim() ?? '';
+    final webViewLink = file['webViewLink']?.toString().trim() ?? '';
+    final isCanva = name.toLowerCase().endsWith('.canva.bst');
+    final isGoogleWorkspaceDoc =
+        mimeType.startsWith('application/vnd.google-apps.');
+
+    final token = (_cloudDriveToken != null && _cloudDriveToken!.isNotEmpty)
+        ? _cloudDriveToken!
+        : _teacherDriveToken;
+
+    if (fileId.isNotEmpty &&
+        token.isNotEmpty &&
+        file['isBuiltIn'] != true &&
+        !isCanva &&
+        !isGoogleWorkspaceDoc) {
+      final dl = await downloadDriveFileToTemp(fileId, name);
+      if (dl['ok'] == true && dl['localPath'] is String) {
+        await openNativeFile(dl['localPath'] as String);
+        return;
+      }
+    }
+
+    final targetUrl = url.isNotEmpty
+        ? url
+        : (webViewLink.isNotEmpty ? webViewLink : '');
+    if (targetUrl.startsWith('http://') || targetUrl.startsWith('https://')) {
+      if (syscalls.onOpenModule != null) {
+        await syscalls.openModule('second-layer', {
+          'url': targetUrl,
+          'title': name,
+          'targetModuleId': 'mod-cloud',
+        });
+      } else {
+        await _launchExternalBrowser(targetUrl);
+      }
+    }
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // Wave 3A-1 B: Classroom RTDB Real-Time Alert Listener & Auto Check-in
+  // ───────────────────────────────────────────────────────────────────────────
+
+  void startClassroomAlertPolling() {
+    if (_userRole != 'class' || _schoolId.trim().isEmpty || _disposed) return;
+    stopClassroomAlertPolling();
+
+    unawaited(_pollClassroomAlerts());
+    _classroomAlertTimer = Timer.periodic(
+      const Duration(seconds: 6),
+      (_) => unawaited(_pollClassroomAlerts()),
+    );
+  }
+
+  void stopClassroomAlertPolling() {
+    _classroomAlertTimer?.cancel();
+    _classroomAlertTimer = null;
+  }
+
+  void dismissClassroomAlert() {
+    final currentId = _activeClassroomAlert?.id;
+    if (currentId != null && currentId.isNotEmpty) {
+      _dismissedClassroomAlertIds.add(currentId);
+      _seenClassroomAlertIds.add(currentId);
+    }
+    _activeClassroomAlert = null;
+    _safeNotifyListeners();
+  }
+
+  void _enqueueClassroomAlert(BodockClassroomAlert alert) {
+    if (_dismissedClassroomAlertIds.contains(alert.id) ||
+        !_seenClassroomAlertIds.add(alert.id)) {
+      return;
+    }
+    _activeClassroomAlert = alert;
+    _classroomAlertHistory.insert(0, alert);
+    if (_classroomAlertHistory.length > 50) {
+      _classroomAlertHistory.removeRange(50, _classroomAlertHistory.length);
+    }
+    _safeNotifyListeners();
+  }
+
+  Future<void> respondToClassroomAlert(
+    BodockClassroomAlert alert, {
+    required String response,
+    String? responseText,
+  }) async {
+    final targetDocId = alert.docId.isNotEmpty
+        ? alert.docId
+        : '${_schoolId.trim().toLowerCase()}_${_grade}_$_classNo';
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+
+    try {
+      if (alert.type == 'meal_call') {
+        await http
+            .patch(
+              Uri.parse('$_rtdbBaseUrl/eat_calls/$targetDocId.json'),
+              headers: const {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'called': false,
+                'response': response,
+                'acknowledged': true,
+              }),
+            )
+            .timeout(const Duration(seconds: 6));
+      } else {
+        await http
+            .patch(
+              Uri.parse('$_rtdbBaseUrl/eat_calls/$targetDocId.json'),
+              headers: const {'Content-Type': 'application/json'},
+              body: jsonEncode({'acknowledged': true}),
+            )
+            .timeout(const Duration(seconds: 6));
+        final respKey = Uri.encodeComponent(alert.messageId ?? alert.id);
+        await http
+            .put(
+              Uri.parse('$_rtdbBaseUrl/message_responses/$respKey.json'),
+              headers: const {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'response': response,
+                'responseText': responseText ?? '',
+                'respondedAt': nowMs,
+                'classLabel': '$_grade-$_classNo',
+              }),
+            )
+            .timeout(const Duration(seconds: 6));
+      }
+    } catch (_) {}
+
+    _dismissedClassroomAlertIds.add(alert.id);
+    if (_activeClassroomAlert?.id == alert.id) {
+      _activeClassroomAlert = null;
+    }
+    _safeNotifyListeners();
+  }
+
+  Future<void> _pollClassroomAlerts() async {
+    if (_disposed || _userRole != 'class' || _schoolId.trim().isEmpty) return;
+    final cleanSchoolId = _schoolId.trim().toLowerCase();
+    final sid = Uri.encodeComponent(cleanSchoolId);
+    final docId = '${cleanSchoolId}_${_grade}_$_classNo';
+    final now = DateTime.now();
+    final nowMs = now.millisecondsSinceEpoch;
+    const staleWindowMs = 2 * 60 * 60 * 1000;
+
+    // Periodic classroom presence check-in (every 60s)
+    if (_lastClassroomCheckInAt == null ||
+        now.difference(_lastClassroomCheckInAt!).inSeconds >= 60) {
+      _lastClassroomCheckInAt = now;
+      unawaited(
+        http
+            .patch(
+              Uri.parse('$_rtdbBaseUrl/eat_calls/$docId.json'),
+              headers: const {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'schoolCode': cleanSchoolId,
+                'schoolName': _schoolName,
+                'grade': _grade,
+                'classNum': _classNo,
+                'isOnline': true,
+                'lastActive': nowMs,
+              }),
+            )
+            .timeout(const Duration(seconds: 5))
+            .catchError((_) => http.Response('', 500)),
+      );
+    }
+
+    Future<dynamic> fetchRtdbJson(String relPath) async {
+      try {
+        final resp = await http
+            .get(Uri.parse('$_rtdbBaseUrl/$relPath'))
+            .timeout(const Duration(seconds: 5));
+        if (resp.statusCode == 200 &&
+            resp.body.isNotEmpty &&
+            resp.body != 'null') {
+          return jsonDecode(resp.body);
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    final results = await Future.wait([
+      fetchRtdbJson('eat_calls/$docId.json'),
+      fetchRtdbJson('meal_calls/$sid/latest.json'),
+      fetchRtdbJson('messages/$sid/$_grade-$_classNo/latest.json'),
+      fetchRtdbJson('messages/$sid/ALL/latest.json'),
+    ]);
+
+    if (_disposed) return;
+
+    // 1. Primary classroom node: /eat_calls/$docId.json
+    final primary = results[0];
+    if (primary is Map<String, dynamic>) {
+      if (primary['called'] == true) {
+        final rawSent = _parseIntValue(
+          primary['lastCalledAt'] ??
+              primary['calledAt'] ??
+              primary['timestamp'],
+        );
+        final sentAtMs = rawSent > 0 ? rawSent : nowMs;
+        if (nowMs - sentAtMs <= staleWindowMs) {
+          _enqueueClassroomAlert(
+            BodockClassroomAlert(
+              id: 'meal_${docId}_$sentAtMs',
+              type: 'meal_call',
+              title: (primary['title']?.toString().trim().isNotEmpty ?? false)
+                  ? primary['title'].toString().trim()
+                  : '급식 호출',
+              body: (primary['mealMessage']?.toString().trim().isNotEmpty ??
+                      false)
+                  ? primary['mealMessage'].toString().trim()
+                  : '$_grade학년 $_classNo반 급식실로 이동해 주세요.',
+              from: primary['calledBy']?.toString() ?? '급식실',
+              sentAtMs: sentAtMs,
+              urgent: true,
+              docId: docId,
+            ),
+          );
+        }
+      }
+
+      final msgBody = primary['message']?.toString().trim() ?? '';
+      if (msgBody.isNotEmpty && primary['acknowledged'] != true) {
+        final rawSent = _parseIntValue(
+          primary['messageSentAt'] ??
+              primary['sentAt'] ??
+              primary['timestamp'],
+        );
+        final sentAtMs = rawSent > 0 ? rawSent : nowMs;
+        if (nowMs - sentAtMs <= staleWindowMs) {
+          final msgId = primary['messageId']?.toString();
+          final alertId = (msgId != null && msgId.isNotEmpty)
+              ? 'msg_$msgId'
+              : 'msg_${docId}_$sentAtMs';
+          _enqueueClassroomAlert(
+            BodockClassroomAlert(
+              id: alertId,
+              type: 'message',
+              title: (primary['messageTitle']?.toString().trim().isNotEmpty ??
+                      false)
+                  ? primary['messageTitle'].toString().trim()
+                  : '선생님 메시지',
+              body: msgBody,
+              from: primary['messageFrom']?.toString() ?? '교무실',
+              sentAtMs: sentAtMs,
+              urgent: primary['urgent'] == true,
+              docId: docId,
+              messageId: msgId,
+            ),
+          );
+        }
+      }
+    }
+
+    // 2. Legacy /meal_calls/$schoolId/latest.json
+    final legacyMeal = results[1];
+    if (legacyMeal is Map<String, dynamic>) {
+      final targetGrade = _parseIntValue(legacyMeal['grade']);
+      final targetClass =
+          _parseIntValue(legacyMeal['classNum'] ?? legacyMeal['classNo']);
+      final matchesClass = (targetGrade == 0 && targetClass == 0) ||
+          (targetGrade == _grade &&
+              (targetClass == 0 || targetClass == _classNo));
+      if (matchesClass) {
+        final sentAtMs = _parseIntValue(
+          legacyMeal['sentAt'] ??
+              legacyMeal['timestamp'] ??
+              legacyMeal['lastCalledAt'],
+        );
+        if (sentAtMs > 0 && nowMs - sentAtMs <= staleWindowMs) {
+          _enqueueClassroomAlert(
+            BodockClassroomAlert(
+              id: 'legacy_meal_${cleanSchoolId}_$sentAtMs',
+              type: 'meal_call',
+              title: legacyMeal['title']?.toString() ?? '급식 호출',
+              body: legacyMeal['body']?.toString() ??
+                  legacyMeal['message']?.toString() ??
+                  '$_grade학년 $_classNo반 급식실로 이동해 주세요.',
+              from: legacyMeal['from']?.toString() ?? '급식실',
+              sentAtMs: sentAtMs,
+              urgent: true,
+              docId: docId,
+            ),
+          );
+        }
+      }
+    }
+
+    // 3. Legacy /messages/$schoolId/$grade-$classNo/latest.json & ALL/latest.json
+    for (var i = 2; i <= 3; i++) {
+      final legacyMsg = results[i];
+      if (legacyMsg is! Map<String, dynamic>) continue;
+      final body =
+          (legacyMsg['body'] ?? legacyMsg['message'])?.toString().trim() ?? '';
+      if (body.isEmpty) continue;
+      final sentAtMs =
+          _parseIntValue(legacyMsg['sentAt'] ?? legacyMsg['timestamp']);
+      if (sentAtMs > 0 && nowMs - sentAtMs <= staleWindowMs) {
+        final msgId =
+            legacyMsg['messageId']?.toString() ?? legacyMsg['id']?.toString();
+        final alertId = (msgId != null && msgId.isNotEmpty)
+            ? 'legacy_msg_$msgId'
+            : 'legacy_msg_${i}_$sentAtMs';
+        _enqueueClassroomAlert(
+          BodockClassroomAlert(
+            id: alertId,
+            type: 'message',
+            title: legacyMsg['title']?.toString() ?? '선생님 메시지',
+            body: body,
+            from: legacyMsg['from']?.toString() ?? '교무실',
+            sentAtMs: sentAtMs,
+            urgent: legacyMsg['urgent'] == true,
+            docId: docId,
+            messageId: msgId,
+          ),
+        );
+      }
+    }
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // Wave 3A-1 C: Teacher Personal Timetable
+  // ───────────────────────────────────────────────────────────────────────────
+
+  static String _normalizeTeacherName(String raw) => raw
+      .replaceAll('선생님', '')
+      .replaceAll('*', '')
+      .replaceAll(RegExp(r'\s+'), '')
+      .trim();
+
+  static bool _matchesTeacherName(String candidate, String target) {
+    final c = _normalizeTeacherName(candidate);
+    final t = _normalizeTeacherName(target);
+    if (c.isEmpty || t.isEmpty) return false;
+    if (c == t) return true;
+    if (c.length >= 2 && t.length >= 2 && c.substring(0, 2) == t.substring(0, 2)) {
+      return true;
+    }
+    return c.contains(t) || t.contains(c);
+  }
+
+  /// Scans the Comcigan school timetable across grades & classes for [teacherQuery]
+  /// and returns normalized periods for [weekday] plus [availableTeachers].
+  Future<Map<String, dynamic>> fetchTeacherPersonalTimetable({
+    String? teacherQuery,
+    int? weekday,
+  }) async {
+    final now = DateTime.now();
+    final rawWeekday = weekday ?? now.weekday;
+    final isWeekend =
+        rawWeekday == DateTime.saturday || rawWeekday == DateTime.sunday;
+    final targetWeekday = isWeekend ? 1 : rawWeekday.clamp(1, 5);
+    final query = (teacherQuery ?? _teacherName).trim();
+
+    final base = await fetchTeacherTimetable(
+      teacherNameOverride: query,
+      offset: 0,
+    );
+
+    final rawWeekly = base['weekly'] is Map
+        ? Map<String, dynamic>.from(base['weekly'] as Map)
+        : const <String, dynamic>{};
+
+    final days = List<List<Map<String, dynamic>>>.generate(5, (dIdx) {
+      final key = '${dIdx + 1}';
+      final rawList = rawWeekly[key];
+      if (rawList is! List) return <Map<String, dynamic>>[];
+      return rawList.whereType<Map>().map((item) {
+        final g = (item['grade'] as num?)?.toInt() ?? 0;
+        final c = (item['classNum'] ?? item['classNo']) is num
+            ? ((item['classNum'] ?? item['classNo']) as num).toInt()
+            : 0;
+        final rawTeacher = item['teacher']?.toString() ?? '';
+        final cleanTeacher = _normalizeTeacherName(rawTeacher);
+        return <String, dynamic>{
+          'period': (item['period'] as num?)?.toInt() ?? 0,
+          'subject': item['subject']?.toString() ?? '',
+          'grade': g,
+          'classNum': c,
+          'classLabel': item['classLabel']?.toString() ?? '$g-$c반',
+          'teacher': cleanTeacher,
+          'rawTeacher': rawTeacher,
+          if (item['classroom'] != null) 'classroom': item['classroom'],
+          'isChanged': item['isChanged'] == true,
+        };
+      }).toList()
+        ..sort((a, b) =>
+            ((a['period'] as num?)?.toInt() ?? 0)
+                .compareTo((b['period'] as num?)?.toInt() ?? 0));
+    });
+
+    final availableTeachers = (base['allTeachers'] is List)
+        ? ((base['allTeachers'] as List)
+            .map((e) => _normalizeTeacherName(e.toString()))
+            .where((e) => e.isNotEmpty)
+            .toSet()
+            .toList()
+          ..sort())
+        : <String>[];
+
+    return {
+      'ok': true,
+      'teacherQuery': query,
+      'weekday': targetWeekday,
+      'isWeekend': isWeekend,
+      'schoolName': _schoolName,
+      'comciganCode': _comciganCode,
+      'periods': days[targetWeekday - 1],
+      'days': days,
+      'availableTeachers': availableTeachers,
+      'origin': base['origin'] ?? 'comcigan',
+    };
+  }
+
+  Future<Map<String, dynamic>> fetchTeacherTimetable({
+    String? teacherNameOverride,
+    int offset = 0,
+  }) async {
+    final targetTeacher = (teacherNameOverride ?? _teacherName).trim();
+
+    var code = _comciganCode;
+    if (code == 0 && _schoolName.isNotEmpty) {
+      code = await _searchComciganSchoolCode(_schoolName);
+      if (code > 0) {
+        _comciganCode = code;
+        await _persistProfile();
+      }
+    }
+
+    Map<String, dynamic>? rawComcigan;
+    if (code > 0 && !kIsWeb) {
+      try {
+        rawComcigan = await _comciganClient.fetchTimetableRaw(
+          code,
+          weekOffset: offset,
+        );
+      } catch (_) {}
+    }
+
+    if (rawComcigan == null && code > 0) {
+      try {
+        final uri = Uri.parse(
+          '$_comciganBaseUrl/api/comcigan/lookup?code=$code&offset=$offset',
+        );
+        final resp =
+            await bodockHttpGet(uri, timeout: const Duration(seconds: 10));
+        if (resp.statusCode >= 200 && resp.statusCode < 300) {
+          final decoded = jsonDecode(resp.body);
+          if (decoded is Map<String, dynamic>) {
+            final workerData = decoded['data'];
+            if (workerData is Map && workerData['rawJson'] is Map) {
+              rawComcigan = _DirectComciganClient._normalizeComciganMap(
+                Map<String, dynamic>.from(workerData['rawJson'] as Map),
+              );
+            } else {
+              rawComcigan = _DirectComciganClient._normalizeComciganMap(decoded);
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    final weekly = <String, List<Map<String, dynamic>>>{
+      '1': [],
+      '2': [],
+      '3': [],
+      '4': [],
+      '5': [],
+    };
+    final allTeachersSet = <String>{};
+    var showingHomeroomFallback = false;
+
+    if (rawComcigan != null) {
+      final rawTeacherList =
+          (rawComcigan['자료446'] ?? rawComcigan['자료131']) as List<dynamic>? ??
+              const [];
+      for (final item in rawTeacherList) {
+        final cleaned = item.toString().replaceAll('*', '').trim();
+        if (cleaned.isNotEmpty && cleaned != '0') {
+          allTeachersSet.add(cleaned);
+        }
+      }
+
+      // Determine grade/class counts
+      final classCountsByGrade = <int, int>{};
+      final rawClassCounts = rawComcigan['학급수'];
+      if (rawClassCounts is List) {
+        for (var g = 1; g < rawClassCounts.length; g++) {
+          final count = _parseIntValue(rawClassCounts[g]);
+          if (count > 0) classCountsByGrade[g] = count;
+        }
+      }
+      if (classCountsByGrade.isEmpty) {
+        final grid = rawComcigan['자료147'] ?? rawComcigan['자료481'];
+        if (grid is List) {
+          for (var g = 1; g < grid.length; g++) {
+            final gRow = grid[g];
+            if (gRow is List && gRow.length > 1) {
+              classCountsByGrade[g] = gRow.length - 1;
+            }
+          }
+        }
+      }
+
+      if (targetTeacher.isNotEmpty) {
+        for (final entry in classCountsByGrade.entries) {
+          final g = entry.key;
+          final maxClass = entry.value;
+          for (var c = 1; c <= maxClass; c++) {
+            final days = _comciganClient.parseWeeklyDays(
+              rawComcigan,
+              grade: g,
+              classNo: c,
+            );
+            for (var d = 0; d < 5; d++) {
+              for (final lesson in days[d]) {
+                final t = lesson['teacher']?.toString() ?? '';
+                if (_matchesTeacherName(t, targetTeacher)) {
+                  weekly['${d + 1}']!.add({
+                    ...lesson,
+                    'grade': g,
+                    'classNo': c,
+                    'classLabel': '$g-$c',
+                  });
+                }
+              }
+            }
+          }
+        }
+      }
+
+      for (final key in weekly.keys) {
+        weekly[key]!.sort(
+          (a, b) =>
+              ((a['period'] as num?)?.toInt() ?? 0)
+                  .compareTo((b['period'] as num?)?.toInt() ?? 0),
+        );
+      }
+
+      final hasAnyMatch = weekly.values.any((list) => list.isNotEmpty);
+      if (!hasAnyMatch) {
+        showingHomeroomFallback = true;
+        final homeroomDays = _comciganClient.parseWeeklyDays(
+          rawComcigan,
+          grade: _grade,
+          classNo: _classNo,
+        );
+        for (var d = 0; d < 5; d++) {
+          weekly['${d + 1}'] = homeroomDays[d]
+              .map(
+                (lesson) => <String, dynamic>{
+                  ...lesson,
+                  'grade': _grade,
+                  'classNo': _classNo,
+                  'classLabel': '$_grade-$_classNo',
+                },
+              )
+              .toList();
+        }
+      }
+    } else {
+      showingHomeroomFallback = true;
+      final fallbackTt = await fetchTimetable(
+        grade: _grade,
+        classNo: _classNo,
+        offset: offset,
+      );
+      final rawDays = fallbackTt['days'];
+      if (rawDays is List && rawDays.length == 5) {
+        for (var d = 0; d < 5; d++) {
+          final dayList = rawDays[d];
+          if (dayList is List) {
+            weekly['${d + 1}'] = dayList
+                .whereType<Map>()
+                .map(
+                  (e) => <String, dynamic>{
+                    ...e.map((k, v) => MapEntry(k.toString(), v)),
+                    'grade': _grade,
+                    'classNo': _classNo,
+                    'classLabel': '$_grade-$_classNo',
+                  },
+                )
+                .toList();
+          }
+        }
+      }
+    }
+
+    final now = DateTime.now();
+    final isWeekend =
+        now.weekday == DateTime.saturday || now.weekday == DateTime.sunday;
+    final todayKey = isWeekend ? '1' : '${now.weekday}';
+    var todayPeriods = weekly[todayKey] ?? const <Map<String, dynamic>>[];
+    if (todayPeriods.isEmpty) {
+      for (var d = 1; d <= 5; d++) {
+        if ((weekly['$d'] ?? const []).isNotEmpty) {
+          todayPeriods = weekly['$d']!;
+          break;
+        }
+      }
+    }
+
+    final allTeachers = allTeachersSet.toList()..sort();
+    final result = <String, dynamic>{
+      'ok': true,
+      'teacher': targetTeacher,
+      'todayPeriods': todayPeriods,
+      'weekly': weekly,
+      'allTeachers': allTeachers,
+      'showingHomeroomFallback': showingHomeroomFallback,
+      'schoolName': _schoolName,
+      'offset': offset,
+      'updatedAt': DateTime.now().millisecondsSinceEpoch,
+    };
+
+    if (offset == 0) {
+      _cachedTeacherTimetable = result;
+      _safeNotifyListeners();
+    }
+    return result;
+  }
+
+  static bool _isPathWithin(String parentDir, String childPath) {
+    final normParent = _normalizePathSegments(parentDir);
+    final normChild = _normalizePathSegments(childPath);
+    if (normChild.length < normParent.length) return false;
+    for (var i = 0; i < normParent.length; i++) {
+      if (normChild[i] != normParent[i]) return false;
+    }
+    return true;
+  }
+
+  static List<String> _normalizePathSegments(String rawPath) {
+    final unified = rawPath.replaceAll('\\', '/');
+    final parts = unified.split('/');
+    final stack = <String>[];
+    for (final part in parts) {
+      if (part.isEmpty || part == '.') continue;
+      if (part == '..') {
+        if (stack.isNotEmpty) stack.removeLast();
+      } else {
+        stack.add(part);
+      }
+    }
+    return stack;
+  }
+
   Future<void> _persistInstalled() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
@@ -3091,9 +4626,26 @@ class _DirectComciganClient {
     return decodedBlocks.join('\n');
   }
 
-  Future<void> init({bool force = false}) async {
-    if (kIsWeb) return;
-    if (!force && _baseUrl != null && _hourToken != null) return;
+  Future<void>? _initFuture;
+
+  Future<void> init({bool force = false}) {
+    if (kIsWeb) return Future.value();
+    if (!force && _baseUrl != null && _hourToken != null) {
+      return Future.value();
+    }
+    if (!force && _initFuture != null) {
+      return _initFuture!;
+    }
+    final future = _performInit();
+    _initFuture = future;
+    return future.whenComplete(() {
+      if (identical(_initFuture, future)) {
+        _initFuture = null;
+      }
+    });
+  }
+
+  Future<void> _performInit() async {
     try {
       var resolvedUri = Uri.parse('http://comci.net:4082/st');
       try {
