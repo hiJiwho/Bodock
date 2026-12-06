@@ -31,7 +31,7 @@ packages:
       path: "../../packages/bodock_kernel"
       relative: true
     source: path
-    version: "0.7.3"
+    version: "0.8.0"
   boolean_selector:
     dependency: transitive
     description:

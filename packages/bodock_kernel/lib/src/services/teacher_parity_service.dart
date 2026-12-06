@@ -449,6 +449,200 @@ class BodockSpecialRoomService {
   }
 }
 
+/// Resolved timetable slot for a special classroom (특별실) showing which
+/// visiting class (`X학년 Y반`) is scheduled or reserved for a weekday and period.
+class BodockSpecialRoomSlot {
+  const BodockSpecialRoomSlot({
+    required this.weekdayIndex,
+    required this.period,
+    required this.grade,
+    required this.classNo,
+    required this.subject,
+    required this.teacher,
+    this.isReservation = false,
+    this.reservationId,
+    this.roomName = '',
+  });
+
+  /// 0 = 월, 1 = 화, 2 = 수, 3 = 목, 4 = 금
+  final int weekdayIndex;
+
+  /// 1-indexed period (1..10)
+  final int period;
+  final int grade;
+  final int classNo;
+  final String subject;
+  final String teacher;
+  final bool isReservation;
+  final String? reservationId;
+  final String roomName;
+
+  /// Visiting class label formatted as `X학년 Y반`.
+  String get classLabel => '$grade학년 $classNo반';
+
+  Map<String, dynamic> toJson() => {
+        'weekdayIndex': weekdayIndex,
+        'period': period,
+        'grade': grade,
+        'classNo': classNo,
+        'classLabel': classLabel,
+        'subject': subject,
+        'teacher': teacher,
+        'isReservation': isReservation,
+        if (reservationId != null) 'reservationId': reservationId,
+        if (roomName.isNotEmpty) 'roomName': roomName,
+      };
+}
+
+/// Resolves special classroom weekly timetables by reverse-looking up visiting
+/// classes (`X학년 Y반`) from a school-wide Comcigan timetable map and merging
+/// [BodockSpecialRoomReservation] overrides for reservable special rooms.
+class BodockSpecialRoomTimetableResolver {
+  BodockSpecialRoomTimetableResolver._();
+
+  /// Reverse-lookups the visiting class (`X학년 Y반`) for [teacherAbbr] at
+  /// [weekdayIndex] (0..4, Mon..Fri) and 1-indexed [period] (1..10), matching
+  /// Boardest's `findClassByTeacherAndPeriod`.
+  ///
+  /// [schoolTimetables] is keyed by `"grade-classNo"` -> weekday `0..4` ->
+  /// period `0..9` -> `{subject, teacher}`.
+  static BodockSpecialRoomSlot? findVisitingClass(
+    Map<String, List<List<Map<String, dynamic>>>> schoolTimetables,
+    String teacherAbbr,
+    int weekdayIndex,
+    int period,
+  ) {
+    final target = teacherAbbr.replaceAll('*', '').trim();
+    if (target.isEmpty || weekdayIndex < 0 || weekdayIndex > 4 || period < 1) {
+      return null;
+    }
+    final periodIndex = period - 1;
+
+    for (final entry in schoolTimetables.entries) {
+      final parsed = _parseClassKey(entry.key);
+      if (parsed == null) continue;
+
+      final days = entry.value;
+      if (weekdayIndex >= days.length) continue;
+      final periods = days[weekdayIndex];
+      if (periodIndex >= periods.length) continue;
+
+      final cell = periods[periodIndex];
+      final cellTeacher = (cell['teacher'] ?? '').toString().trim();
+      if (!_matchesTeacher(cellTeacher, target)) continue;
+
+      final cellSubject = (cell['subject'] ?? '').toString().trim();
+      return BodockSpecialRoomSlot(
+        weekdayIndex: weekdayIndex,
+        period: period,
+        grade: parsed.grade,
+        classNo: parsed.classNo,
+        subject: cellSubject,
+        teacher: cellTeacher,
+      );
+    }
+    return null;
+  }
+
+  /// Builds a 5-day (Mon..Fri) x [maxPeriods] special-room timetable grid.
+  ///
+  /// Base slots are reverse-looked up from [schoolTimetables] using
+  /// [teacherAbbr]. When [type] is [BodockSpecialRoomType.reservableSpecialRoom],
+  /// matching [reservations] take priority and override Comcigan slots.
+  static List<List<BodockSpecialRoomSlot?>> buildWeeklyGrid({
+    required Map<String, List<List<Map<String, dynamic>>>> schoolTimetables,
+    required String teacherAbbr,
+    BodockSpecialRoomType type = BodockSpecialRoomType.fixedTeacherSpecialRoom,
+    List<BodockSpecialRoomReservation> reservations = const [],
+    String? roomId,
+    DateTime? weekStartMonday,
+    int maxPeriods = 8,
+  }) {
+    final periodCount = maxPeriods.clamp(1, 10);
+    final grid = List<List<BodockSpecialRoomSlot?>>.generate(
+      5,
+      (dayIdx) => List<BodockSpecialRoomSlot?>.generate(
+        periodCount,
+        (pIdx) => findVisitingClass(
+          schoolTimetables,
+          teacherAbbr,
+          dayIdx,
+          pIdx + 1,
+        ),
+      ),
+    );
+
+    if (type != BodockSpecialRoomType.reservableSpecialRoom ||
+        reservations.isEmpty) {
+      return grid;
+    }
+
+    final normalizedRoomId = roomId?.trim() ?? '';
+    final weekStart = weekStartMonday != null
+        ? DateTime(
+            weekStartMonday.year,
+            weekStartMonday.month,
+            weekStartMonday.day,
+          )
+        : null;
+    final weekEnd = weekStart?.add(const Duration(days: 4));
+
+    for (final res in reservations) {
+      if (normalizedRoomId.isNotEmpty && res.roomId.trim() != normalizedRoomId) {
+        continue;
+      }
+      final parsedDate = DateTime.tryParse(res.date.trim());
+      if (parsedDate == null) continue;
+      final resDay = DateTime(parsedDate.year, parsedDate.month, parsedDate.day);
+
+      if (weekStart != null && weekEnd != null) {
+        if (resDay.isBefore(weekStart) || resDay.isAfter(weekEnd)) {
+          continue;
+        }
+      }
+
+      final dayIdx = resDay.weekday - 1;
+      if (dayIdx < 0 || dayIdx >= 5) continue;
+      final periodIdx = res.period - 1;
+      if (periodIdx < 0 || periodIdx >= periodCount) continue;
+
+      grid[dayIdx][periodIdx] = BodockSpecialRoomSlot(
+        weekdayIndex: dayIdx,
+        period: res.period,
+        grade: res.grade,
+        classNo: res.classNo,
+        subject: res.subject,
+        teacher: res.teacherName,
+        isReservation: true,
+        reservationId: res.id,
+        roomName: res.roomName,
+      );
+    }
+
+    return grid;
+  }
+
+  static ({int grade, int classNo})? _parseClassKey(String key) {
+    final parts = key.trim().split('-');
+    if (parts.length != 2) return null;
+    final grade = int.tryParse(parts[0].trim());
+    final classNo = int.tryParse(parts[1].trim());
+    if (grade == null || classNo == null || grade <= 0 || classNo <= 0) {
+      return null;
+    }
+    return (grade: grade, classNo: classNo);
+  }
+
+  static bool _matchesTeacher(String cellTeacher, String targetAbbr) {
+    final cell = cellTeacher.replaceAll('*', '').trim();
+    if (cell.isEmpty || targetAbbr.isEmpty) return false;
+    if (cell == targetAbbr) return true;
+    if (targetAbbr.length >= 2 && cell.contains(targetAbbr)) return true;
+    if (cell.length >= 2 && targetAbbr.contains(cell)) return true;
+    return false;
+  }
+}
+
 /// Curated Korean textbook metadata entry for Textbook Photo Lookup & Cover Binding.
 class BodockTextbookCatalogEntry {
   const BodockTextbookCatalogEntry({

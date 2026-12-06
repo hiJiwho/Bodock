@@ -1,11 +1,11 @@
 {
-  "name": "Bo-dock Teacher — 교사용 통합 웹 콘솔",
-  "short_name": "Bo-dock Teacher",
+  "name": "Bodock-Teacher.web.app — Bo-dock 교사용 통합 웹 콘솔 (v0.8.0.0)",
+  "short_name": "Bodock-Teacher",
   "start_url": ".",
   "display": "standalone",
   "background_color": "#0A0D14",
   "theme_color": "#0A0D14",
-  "description": "Bo-dock 교사용 통합 웹 콘솔 — 시간표, 교실 쪽지, 급식 호출, 수행평가, 교과서 사진 검색, 특별실 관리",
+  "description": "Bodock-Teacher.web.app — Bo-dock 교사용 통합 웹 콘솔 (v0.8.0.0)",
   "orientation": "any",
   "prefer_related_applications": false
 }

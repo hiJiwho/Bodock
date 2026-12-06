@@ -176,14 +176,131 @@ class LauncherIcon extends StatelessWidget {
     return null;
   }
 
+  static bool _isFirstPartyOrSystemModule(String moduleId) {
+    final normalized = moduleId.trim().toLowerCase();
+    return normalized.startsWith('sys-') ||
+        BodockPluginBrand.registry.containsKey(normalized);
+  }
+
+  Widget _buildThirdPartyModuleIcon(
+    LauncherItem target,
+    String moduleId,
+    double size,
+  ) {
+    final brand = BodockPluginBrand.of(moduleId, fallbackName: target.title);
+    final base = target.accentColor;
+    final tint = Color.lerp(base, Colors.white, 0.16)!;
+    final shade = Color.lerp(base, Colors.black, 0.18)!;
+    final radius = size * 0.28;
+    final decodedBytes = _decodeBase64(target.iconBase64);
+    final showThirdPartyBadge = size >= 32;
+    final badgeText =
+        (brand.badgeText != null && brand.badgeText!.isNotEmpty)
+            ? brand.badgeText!
+            : '3RD';
+    final effectiveIcon = target.iconData ??
+        (brand.icon != Icons.widgets_rounded
+            ? brand.icon
+            : Icons.extension_rounded);
+
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Container(
+            width: size,
+            height: size,
+            decoration: BoxDecoration(
+              gradient: decodedBytes == null
+                  ? LinearGradient(
+                      colors: [tint, base, shade],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    )
+                  : null,
+              borderRadius: BorderRadius.circular(radius),
+              border: Border.all(
+                color: base.withValues(alpha: 0.78),
+                width: 1.4,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: base.withValues(alpha: 0.30),
+                  blurRadius: size * 0.26,
+                  offset: Offset(0, size * 0.09),
+                ),
+              ],
+            ),
+            child: decodedBytes != null
+                ? ClipRRect(
+                    borderRadius: BorderRadius.circular(
+                      (radius - 1.2).clamp(0.0, radius),
+                    ),
+                    child: Image.memory(
+                      decodedBytes,
+                      width: size,
+                      height: size,
+                      fit: BoxFit.cover,
+                      gaplessPlayback: true,
+                      filterQuality: FilterQuality.medium,
+                    ),
+                  )
+                : Center(
+                    child: Icon(
+                      effectiveIcon,
+                      size: size * (showThirdPartyBadge ? 0.46 : 0.54),
+                      color: Colors.white,
+                    ),
+                  ),
+          ),
+          if (showThirdPartyBadge)
+            Positioned(
+              right: -3,
+              bottom: -3,
+              child: Container(
+                key: Key('bodock_third_party_badge_$moduleId'),
+                padding: EdgeInsets.symmetric(
+                  horizontal: size >= 40 ? 5 : 3.5,
+                  vertical: 1.5,
+                ),
+                decoration: BoxDecoration(
+                  color: BodockColors.background,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: base.withValues(alpha: 0.90),
+                    width: 1.1,
+                  ),
+                ),
+                child: Text(
+                  badgeText,
+                  style: TextStyle(
+                    color: tint,
+                    fontSize: size >= 40 ? 8.5 : 7.5,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.4,
+                    height: 1.1,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildAppCircle(LauncherItem target, double size) {
     final bodockModId = _extractBodockModuleId(target);
     if (bodockModId != null) {
-      return BodockPluginLogo(
-        moduleId: bodockModId,
-        size: size,
-        showBadge: size >= 32,
-      );
+      if (_isFirstPartyOrSystemModule(bodockModId)) {
+        return BodockPluginLogo(
+          moduleId: bodockModId,
+          size: size,
+          showBadge: size >= 32,
+        );
+      }
+      return _buildThirdPartyModuleIcon(target, bodockModId, size);
     }
 
     final decodedBytes = _decodeBase64(target.iconBase64);

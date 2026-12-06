@@ -9,7 +9,26 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600;700&family=Noto+Sans+KR:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round&display=block" rel="stylesheet">
+  <script>
+    (function () {
+      var root = document.documentElement;
+      if (!('fonts' in document)) { root.classList.add('icons-ready'); return; }
+      root.classList.add('icons-loading');
+      var done = false;
+      function markReady() {
+        if (done) return;
+        done = true;
+        root.classList.remove('icons-loading');
+        root.classList.add('icons-ready');
+      }
+      Promise.race([
+        document.fonts.load('24px "Material Icons Round"'),
+        document.fonts.ready
+      ]).then(markReady, markReady);
+      setTimeout(markReady, 900);
+    })();
+  </script>
   <style>
     :root {
       --bg: #0A0D14;
@@ -37,6 +56,24 @@
     }
 
     * { margin: 0; padding: 0; box-sizing: border-box; }
+    .material-icons-round {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1;
+      overflow: hidden;
+      white-space: nowrap;
+      vertical-align: middle;
+      text-align: center;
+      flex-shrink: 0;
+      direction: ltr;
+      font-feature-settings: 'liga';
+      -webkit-font-feature-settings: 'liga';
+      text-rendering: optimizeLegibility;
+      -webkit-font-smoothing: antialiased;
+    }
+    html.icons-loading .material-icons-round { opacity: 0; }
+    html.icons-ready .material-icons-round { opacity: 1; transition: opacity 0.16s ease-out; }
     html { scroll-behavior: smooth; }
     body {
       font-family: "Noto Sans KR", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
@@ -213,12 +250,16 @@
     /* Scroll Reveal */
     .reveal {
       opacity: 0;
-      transform: translateY(26px);
-      transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1), transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+      transform: translateY(14px);
+      transition: opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1), transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: opacity, transform;
     }
     .reveal.visible {
       opacity: 1;
       transform: translateY(0);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .reveal { opacity: 1 !important; transform: none !important; transition: none !important; }
     }
 
     /* Hero */
@@ -450,6 +491,9 @@
       flex: 0 0 auto;
       width: 44px;
       height: 44px;
+      padding: 0;
+      font-size: 0;
+      overflow: hidden;
       border-radius: 13px;
       display: grid;
       place-items: center;
@@ -464,7 +508,15 @@
       box-shadow: 0 12px 24px rgba(59, 130, 246, 0.4);
       z-index: 5;
     }
-    .dock-app .material-icons-round { font-size: 22px; }
+    .dock-app .material-icons-round {
+      display: block;
+      width: 22px;
+      height: 22px;
+      font-size: 22px;
+      line-height: 22px;
+      overflow: hidden;
+      text-align: center;
+    }
     .dock-sep {
       width: 1px;
       height: 28px;
@@ -1395,6 +1447,213 @@
     }
     .sdk-step-link:hover { color: #FFFFFF; }
 
+    /* Teacher Web Highlight Banner & OS Auto-Detect */
+    .btn-teacher-web {
+      background: linear-gradient(135deg, #6366F1 0%, #3B82F6 52%, #22D3EE 100%);
+      color: #FFFFFF;
+      box-shadow: 0 10px 30px rgba(99, 102, 241, 0.42);
+    }
+    .btn-teacher-web:hover {
+      box-shadow: 0 14px 36px rgba(34, 211, 238, 0.45);
+    }
+    .teacher-web-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      flex-wrap: wrap;
+      padding: 20px 24px;
+      margin-bottom: 20px;
+      border-radius: var(--radius-lg);
+      background:
+        radial-gradient(circle at 85% 20%, rgba(34, 211, 238, 0.2), transparent 55%),
+        linear-gradient(135deg, rgba(99, 102, 241, 0.22), rgba(59, 130, 246, 0.16), rgba(15, 23, 42, 0.92));
+      border: 1px solid rgba(129, 140, 248, 0.45);
+      box-shadow: 0 14px 38px rgba(59, 130, 246, 0.18);
+    }
+    .teacher-web-info {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      min-width: 0;
+    }
+    .teacher-web-icon {
+      width: 48px;
+      height: 48px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, #818CF8, #22D3EE);
+      color: #060911;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      box-shadow: 0 8px 22px rgba(99, 102, 241, 0.4);
+    }
+    .teacher-web-icon .material-icons-round { font-size: 25px; }
+    .teacher-web-info h3 {
+      font-size: 1.08rem;
+      font-weight: 800;
+      color: #FFFFFF;
+      margin-bottom: 3px;
+    }
+    .teacher-web-info p {
+      font-size: 0.84rem;
+      color: var(--text-secondary);
+    }
+    .os-detect-bar {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      margin-bottom: 14px;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+    }
+    .os-detect-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: rgba(34, 211, 238, 0.12);
+      border: 1px solid rgba(34, 211, 238, 0.34);
+      color: #67E8F9;
+      font-weight: 700;
+      font-size: 0.76rem;
+    }
+    .os-auto-tag {
+      font-size: 0.65rem;
+      font-weight: 800;
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: rgba(52, 211, 153, 0.22);
+      color: #6EE7B7;
+      border: 1px solid rgba(52, 211, 153, 0.4);
+    }
+
+    /* Interactive Module Store Catalog Controls */
+    .store-toolbar {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      margin-bottom: 22px;
+      padding: 18px 20px;
+      border-radius: 20px;
+      background: rgba(15, 22, 36, 0.75);
+      border: 1px solid var(--border);
+    }
+    .store-top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .tier-tabs {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .tier-btn {
+      padding: 9px 15px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--text-muted);
+      font-family: inherit;
+      font-size: 0.84rem;
+      font-weight: 800;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      transition: all 0.2s;
+    }
+    .tier-btn:hover { color: var(--text); border-color: var(--border-strong); }
+    .tier-btn.active {
+      background: linear-gradient(135deg, rgba(59, 130, 246, 0.28), rgba(129, 140, 248, 0.24));
+      border-color: rgba(96, 165, 250, 0.58);
+      color: #FFFFFF;
+    }
+    .store-search-wrap {
+      position: relative;
+      flex: 1 1 260px;
+      max-width: 360px;
+    }
+    .store-search-wrap .material-icons-round {
+      position: absolute;
+      left: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      font-size: 18px;
+      color: var(--text-muted);
+      pointer-events: none;
+    }
+    .store-search-input {
+      width: 100%;
+      padding: 10px 14px 10px 38px;
+      border-radius: 12px;
+      border: 1px solid var(--border-strong);
+      background: rgba(6, 10, 18, 0.82);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.85rem;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .store-search-input:focus {
+      border-color: var(--cyan);
+      box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.16);
+    }
+    .mod-badges {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    .source-tag {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.66rem;
+      font-weight: 800;
+      padding: 3px 8px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .source-official {
+      background: rgba(52, 211, 153, 0.14);
+      border: 1px solid rgba(52, 211, 153, 0.38);
+      color: #6EE7B7;
+    }
+    .source-community {
+      background: rgba(251, 191, 36, 0.14);
+      border: 1px solid rgba(251, 191, 36, 0.38);
+      color: #FDE68A;
+    }
+    .mod-footer-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-top: 8px;
+      border-top: 1px solid rgba(148, 163, 184, 0.1);
+      font-size: 0.74rem;
+      color: var(--text-muted);
+    }
+    .mod-footer-row code {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.7rem;
+      color: #93C5FD;
+    }
+    .store-empty {
+      grid-column: 1 / -1;
+      text-align: center;
+      padding: 40px 20px;
+      color: var(--text-muted);
+      background: rgba(15, 22, 36, 0.6);
+      border: 1px dashed var(--border-strong);
+      border-radius: 18px;
+    }
+
     /* Responsive */
     @media (max-width: 980px) {
       .edition-grid { grid-template-columns: 1fr; }
@@ -1439,20 +1698,20 @@
       <nav class="nav-group">
         <a class="nav-link" href="#download"><span class="material-icons-round">download</span>다운로드</a>
         <a class="nav-link" href="#guide"><span class="material-icons-round">menu_book</span>교사용 가이드</a>
-        <a class="nav-link" href="#modules"><span class="material-icons-round">apps</span>모듈 쇼케이스</a>
+        <a class="nav-link" href="#module-store"><span class="material-icons-round">storefront</span>모듈 스토어</a>
         <a class="nav-link" href="#sdk"><span class="material-icons-round">code</span>개발자 SDK</a>
         <a class="nav-link" href="https://clouddock.web.app/connect" target="_blank" rel="noopener"><span class="material-icons-round">qr_code_scanner</span>CloudDock 연결</a>
-        <a class="nav-link nav-cta" href="https://hijiwho.github.io/Bodock-store/" target="_blank" rel="noopener"><span class="material-icons-round">storefront</span>모듈 스토어</a>
+        <a class="nav-link nav-cta" href="https://bodock-teacher.web.app" target="_blank" rel="noopener"><span class="material-icons-round">co_present</span>Bo-dock Teacher Web</a>
       </nav>
     </div>
   </header>
 
   <main class="container" id="top">
     <!-- Hero -->
-    <section class="hero reveal">
+    <section class="hero reveal visible">
       <div class="hero-pill">
         <span class="pulse-dot"></span>
-        BO-DOCK v0.7.1.0 (Beta) · AOSP Launcher3 · Windows · macOS · Android
+        BO-DOCK v0.8.0.0 (Beta) · AOSP Launcher3 · Windows · macOS · Android · Web
       </div>
       <h1 class="hero-title">
         교실 전자칠판과 교사 기기를 하나로,<br>
@@ -1463,6 +1722,9 @@
         모든 퍼스트파티 독 모듈을 무음 핫스왑으로 즉시 확장하세요.
       </p>
       <div class="hero-actions">
+        <a class="btn btn-teacher-web" href="https://bodock-teacher.web.app" target="_blank" rel="noopener">
+          <span class="material-icons-round">co_present</span>Bo-dock Teacher Web 바로 실행
+        </a>
         <a class="btn btn-primary" href="#download">
           <span class="material-icons-round">download</span>포터블 바로 다운로드
         </a>
@@ -1529,11 +1791,11 @@
       </div>
     </section>
 
-    <!-- Bo-dock v7 Highlights -->
+    <!-- Bo-dock v0.8.0.0 Highlights -->
     <section class="section reveal" id="whats-new">
-      <div class="section-eyebrow"><span class="material-icons-round" style="font-size:15px">auto_awesome</span>WHAT'S NEW IN BO-DOCK v0.7.1.0 (BETA)</div>
-      <h2 class="section-title">Bo-dock v0.7.1.0 (Beta) 핵심 업그레이드</h2>
-      <p class="section-sub">교실 전자칠판과 교사 기기의 실사용 완성도를 끌어올린 v0.7.1.0 (Beta) 주요 신기능 6가지를 만나보세요.</p>
+      <div class="section-eyebrow"><span class="material-icons-round" style="font-size:15px">auto_awesome</span>WHAT'S NEW IN BO-DOCK v0.8.0.0 (BETA)</div>
+      <h2 class="section-title">Bo-dock v0.8.0.0 (Beta) 핵심 업그레이드</h2>
+      <p class="section-sub">교실 전자칠판과 교사 기기·Teacher Web의 실사용 완성도를 끌어올린 v0.8.0.0 (Beta) 주요 신기능 6가지를 만나보세요.</p>
 
       <div class="v7-grid">
         <article class="glow-card v7-card">
@@ -1541,7 +1803,7 @@
             <div class="v7-icon" style="background:linear-gradient(135deg,#3B82F6,#22D3EE)">
               <span class="material-icons-round">grid_on</span>
             </div>
-            <span class="v7-badge">v7 GRID</span>
+            <span class="v7-badge">v0.8 GRID</span>
           </div>
           <h3>초정밀 <code>15×9</code> / <code>9×15</code> 격자 &amp; 반응형 위젯</h3>
           <p>화면 회전을 독립 기억하고 어떤 크기로 늘려도 깨지지 않는 글래스 위젯으로 가로 전자칠판과 세로 태블릿 모두 완벽 대응합니다.</p>
@@ -1552,7 +1814,7 @@
             <div class="v7-icon" style="background:linear-gradient(135deg,#22D3EE,#10B981)">
               <span class="material-icons-round">system_update_alt</span>
             </div>
-            <span class="v7-badge">v7 SYNC</span>
+            <span class="v7-badge">v0.8 SYNC</span>
           </div>
           <h3>무음 자동 모듈 업데이트</h3>
           <p>버전 차이 걱정 없이 앱 실행 시 최신 모듈을 백그라운드에서 자동 동기화해 수업 흐름을 방해하지 않습니다.</p>
@@ -1563,7 +1825,7 @@
             <div class="v7-icon" style="background:linear-gradient(135deg,#818CF8,#3B82F6)">
               <span class="material-icons-round">picture_in_picture_alt</span>
             </div>
-            <span class="v7-badge">v7 MODAL</span>
+            <span class="v7-badge">v0.8 MODAL</span>
           </div>
           <h3>팝업 모달 유틸리티</h3>
           <p><code>RandomDock</code> · <code>NoiseDock</code> · <code>ClockDock</code> · <code>MealCallDock</code> · <code>MsgDock</code>를 런처 위 즉시 팝업으로 띄워 빠르게 제어합니다.</p>
@@ -1574,7 +1836,7 @@
             <div class="v7-icon" style="background:linear-gradient(135deg,#EC4899,#8B5CF6)">
               <span class="material-icons-round">draw</span>
             </div>
-            <span class="v7-badge">v7 NATIVE</span>
+            <span class="v7-badge">v0.8 NATIVE</span>
           </div>
           <h3>네이티브 <code>FilesDock</code> &amp; <code>PenDock</code> 풀 패리티</h3>
           <p>로컬·USB·Drive 네이티브 탐색과 2차 베지어 필기·필름스트립·<code>.bstpen</code> 저장까지 모든 플랫폼에서 동일한 품질을 제공합니다.</p>
@@ -1585,7 +1847,7 @@
             <div class="v7-icon" style="background:linear-gradient(135deg,#06B6D4,#2563EB)">
               <span class="material-icons-round">cloud_done</span>
             </div>
-            <span class="v7-badge">v7 LIVE WIDGET</span>
+            <span class="v7-badge">v0.8 LIVE WIDGET</span>
           </div>
           <h3><code>CloudDock</code> 라이브 위젯 &amp; <code>RandomDock</code> 홈 위젯</h3>
           <p>연결 전 QR/OTP로 즉시 페어링하고, 연결 후에는 실시간 Google Drive 교안 파일을 홈 화면에서 1탭으로 실행합니다.</p>
@@ -1596,7 +1858,7 @@
             <div class="v7-icon" style="background:linear-gradient(135deg,#6366F1,#A855F7)">
               <span class="material-icons-round">co_present</span>
             </div>
-            <span class="v7-badge">v7 TEACHER</span>
+            <span class="v7-badge">v0.8 TEACHER</span>
           </div>
           <h3>교사 모드 완전 모듈화</h3>
           <p>개인 시간표 · 60초 OTP · 원탭 급식 호출 · 교실 쪽지 홈 위젯 4종을 교사 기기 홈에 자유롭게 배치해 사용하세요.</p>
@@ -1657,19 +1919,44 @@
         </div>
       </div>
 
+      <div class="teacher-web-banner">
+        <div class="teacher-web-info">
+          <div class="teacher-web-icon">
+            <span class="material-icons-round">co_present</span>
+          </div>
+          <div>
+            <h3>Bo-dock Teacher Web — 설치 없이 브라우저에서 즉시 실행</h3>
+            <p>교무실 PC · iPad · iPhone · 크롬북 어디서나 <code>bodock-teacher.web.app</code>으로 급식 호출, 교실 쪽지, CloudDock 60초 OTP를 바로 제어하세요.</p>
+          </div>
+        </div>
+        <a class="btn btn-teacher-web" href="https://bodock-teacher.web.app" target="_blank" rel="noopener">
+          <span class="material-icons-round">open_in_new</span>Bo-dock Teacher Web 열기
+        </a>
+      </div>
+
       <div class="download-panel">
+        <div class="os-detect-bar">
+          <span class="os-detect-pill" id="osDetectBadge">
+            <span class="material-icons-round" style="font-size:15px">devices</span>
+            현재 OS 자동 감지 중...
+          </span>
+        </div>
         <div class="os-tabs" role="tablist" aria-label="운영체제 선택">
           <button class="os-tab" data-os="windows" onclick="selectOs('windows')" role="tab">
             <span class="material-icons-round" style="font-size:18px">desktop_windows</span>
-            Windows 포터블 ZIP <span class="os-ext">.zip</span>
+            Windows <span class="os-ext">.zip</span>
           </button>
           <button class="os-tab" data-os="macos" onclick="selectOs('macos')" role="tab">
             <span class="material-icons-round" style="font-size:18px">laptop_mac</span>
-            macOS 포터블 .app ZIP <span class="os-ext">.zip</span>
+            macOS <span class="os-ext">.zip</span>
           </button>
           <button class="os-tab" data-os="android" onclick="selectOs('android')" role="tab">
             <span class="material-icons-round" style="font-size:18px">android</span>
-            Android APK <span class="os-ext">.apk</span>
+            Android <span class="os-ext">.apk</span>
+          </button>
+          <button class="os-tab" data-os="web" onclick="selectOs('web')" role="tab">
+            <span class="material-icons-round" style="font-size:18px">language</span>
+            Web (Teacher Web) <span class="os-ext">PWA</span>
           </button>
         </div>
 
@@ -1677,13 +1964,13 @@
           <div>
             <div class="dl-title" id="dlTitle">Bo-dock Launcher (교실용) · Windows 포터블 ZIP</div>
             <div class="dl-meta">
-              <span class="material-icons-round" style="font-size:15px">inventory_2</span>
-              <span id="dlMeta">bodock-launcher-windows.zip · Portable Direct Download</span>
+              <span class="material-icons-round" style="font-size:15px" id="dlMetaIcon">inventory_2</span>
+              <span id="dlMeta">bodock-launcher-windows.zip · v0.8.0.0 (Beta) Portable Direct Download</span>
             </div>
             <div class="dl-note" id="dlNote"></div>
           </div>
           <a class="dl-cta" id="dlBtn" href="#">
-            <span class="material-icons-round">download</span>즉시 다운로드
+            <span class="material-icons-round" id="dlBtnIcon">download</span><span id="dlBtnText">즉시 다운로드</span>
           </a>
         </div>
       </div>
@@ -1882,7 +2169,7 @@
             </ul>
             <div class="guide-nav-row">
               <button class="guide-nav-btn" onclick="selectGuideStep(3)"><span class="material-icons-round" style="font-size:16px">arrow_back</span>이전</button>
-              <a class="guide-nav-btn" href="#modules" style="border-color:rgba(59,130,246,0.45);color:#93C5FD">17개 모듈 전체 살펴보기 <span class="material-icons-round" style="font-size:16px">south</span></a>
+              <a class="guide-nav-btn" href="#module-store" style="border-color:rgba(59,130,246,0.45);color:#93C5FD">모듈 스토어 카탈로그 살펴보기 <span class="material-icons-round" style="font-size:16px">south</span></a>
             </div>
           </div>
           <div class="guide-visual">
@@ -1906,20 +2193,44 @@
       </div>
     </section>
 
-    <!-- First-Party Dock Modules Showcase -->
-    <section class="section reveal" id="modules">
-      <div class="section-eyebrow"><span class="material-icons-round" style="font-size:15px">widgets</span>FIRST-PARTY DOCK MODULES</div>
-      <h2 class="section-title">퍼스트파티 Dock 모듈 17종 상세 쇼케이스</h2>
-      <p class="section-sub">교실용 전자칠판부터 교사용 원격 제어까지, 역할별 필터로 모든 공식 모듈의 고유 기능과 로고를 확인하세요.</p>
+    <!-- Interactive Module Store Catalog (Official & 3rd-Party) -->
+    <span id="modules" style="position:relative;top:-84px;display:block;height:0;visibility:hidden;"></span>
+    <section class="section reveal" id="module-store">
+      <div class="section-eyebrow"><span class="material-icons-round" style="font-size:15px">storefront</span>INTERACTIVE MODULE STORE CATALOG</div>
+      <h2 class="section-title">Bo-dock 모듈 스토어 (공식 17종 &amp; 서드파티 확장)</h2>
+      <p class="section-sub">퍼스트파티 공식 Dock 모듈 17종과 커뮤니티 서드파티 확장 모듈을 한눈에 검색·필터링하세요. 새 모듈을 직접 제작·배포하려면 <a href="#sdk" style="color:var(--cyan);font-weight:700;text-decoration:none;">개발자 SDK</a>를 확인하세요.</p>
 
-      <div class="filter-bar">
-        <div class="filter-pills" role="tablist" aria-label="모듈 역할 필터">
-          <button class="filter-btn active" data-filter="all" onclick="filterModules('all')">전체 <span class="filter-count" id="cntAll">17</span></button>
-          <button class="filter-btn" data-filter="교실용" onclick="filterModules('교실용')">교실용 <span class="filter-count" id="cntClass">0</span></button>
-          <button class="filter-btn" data-filter="교사용" onclick="filterModules('교사용')">교사용 <span class="filter-count" id="cntTeacher">0</span></button>
-          <button class="filter-btn" data-filter="공통" onclick="filterModules('공통')">공통 <span class="filter-count" id="cntCommon">0</span></button>
+      <div class="store-toolbar">
+        <div class="store-top-row">
+          <div class="tier-tabs" role="tablist" aria-label="모듈 출처 필터">
+            <button type="button" class="tier-btn active" data-tier="all" onclick="filterTier('all')">
+              <span class="material-icons-round" style="font-size:16px">apps</span>전체 모듈 <span class="filter-count" id="cntTierAll">21</span>
+            </button>
+            <button type="button" class="tier-btn" data-tier="official" onclick="filterTier('official')">
+              <span class="material-icons-round" style="font-size:16px;color:var(--emerald)">verified</span>공식 퍼스트파티 <span class="filter-count" id="cntTierOfficial">17</span>
+            </button>
+            <button type="button" class="tier-btn" data-tier="thirdparty" onclick="filterTier('thirdparty')">
+              <span class="material-icons-round" style="font-size:16px;color:var(--amber)">extension</span>서드파티 · 커뮤니티 <span class="filter-count" id="cntTierThird">4</span>
+            </button>
+          </div>
+          <div class="store-search-wrap">
+            <span class="material-icons-round">search</span>
+            <input type="search" id="moduleSearchInput" class="store-search-input" placeholder="모듈명·기능·태그 검색 (예: 급식, 판서, 퀴즈)..." oninput="onModuleSearch(this.value)" aria-label="모듈 검색">
+          </div>
         </div>
-        <span style="font-size:0.8rem;color:var(--text-muted)">RFW+JS 네이티브 렌더링 · 무음 핫스왑 자동 업데이트</span>
+
+        <div class="filter-bar" style="margin-bottom:0">
+          <div class="filter-pills" role="tablist" aria-label="모듈 역할 필터">
+            <button type="button" class="filter-btn active" data-filter="all" onclick="filterModules('all')">전체 역할 <span class="filter-count" id="cntAll">21</span></button>
+            <button type="button" class="filter-btn" data-filter="교실용" onclick="filterModules('교실용')">교실용 <span class="filter-count" id="cntClass">0</span></button>
+            <button type="button" class="filter-btn" data-filter="교사용" onclick="filterModules('교사용')">교사용 <span class="filter-count" id="cntTeacher">0</span></button>
+            <button type="button" class="filter-btn" data-filter="공통" onclick="filterModules('공통')">공통 <span class="filter-count" id="cntCommon">0</span></button>
+          </div>
+          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:0.8rem;color:var(--text-muted)">
+            <span>RFW+JS · WebView 샌드박스 · 무음 핫스왑</span>
+            <a href="https://hijiwho.github.io/Bodock-store/" target="_blank" rel="noopener" style="color:#93C5FD;text-decoration:none;font-weight:700;display:inline-flex;align-items:center;gap:4px;">GitHub 스토어 저장소 <span class="material-icons-round" style="font-size:14px">open_in_new</span></a>
+          </div>
+        </div>
       </div>
 
       <div class="modules-grid" id="modulesGrid"></div>
@@ -1936,14 +2247,14 @@
         <div class="glow-card sdk-download-card">
           <div class="sdk-dl-header">
             <span class="guide-step-badge" style="margin:0"><span class="material-icons-round" style="font-size:15px">sdk</span>OFFICIAL SDK PACKAGE</span>
-            <span class="sdk-ver-pill">v0.7.0.0 (Beta) · Zero-Deps</span>
+            <span class="sdk-ver-pill">v0.8.0.0 (Beta) · Zero-Deps</span>
           </div>
           <div>
             <h3>1-Click Bo-dock SDK 시작하기</h3>
             <p style="margin-top:6px">CLI 스캐폴딩(<code>bodock-cli.mjs</code>), 브라우저 Mock 런타임, TypeScript 타입 정의가 모두 포함된 공식 개발 키트를 바로 받으세요.</p>
           </div>
-          <a class="dl-cta sdk-dl-btn" href="https://bodock.web.app/sdk/bodock-sdk-v0.7.0.0.zip" download>
-            <span class="material-icons-round">folder_zip</span>Bo-dock SDK v0.7.0.0 (Beta) 다운로드 (.zip)
+          <a class="dl-cta sdk-dl-btn" href="https://bodock.web.app/sdk/bodock-sdk-v1.0.0.zip" download>
+            <span class="material-icons-round">folder_zip</span>Bo-dock SDK v0.8.0.0 (Beta) 다운로드 (.zip)
           </a>
 
           <div class="sdk-cdn-list">
@@ -1996,7 +2307,7 @@
 
 <span class="tok-cm"># 3. 스토어 테스트 및 배포용 .bodock 패키지 빌드</span>
 <span class="tok-fn">node</span> bodock-cli.mjs <span class="tok-kw">pack</span> ./ext-my-app
-<span class="tok-cm"># → dist/ext-my-app-0.7.0.0.bodock 생성 완료!</span></code></pre>
+<span class="tok-cm"># → dist/ext-my-app-0.8.0.0.bodock 생성 완료!</span></code></pre>
 
           <pre class="sdk-code-panel" id="sdkPanel-api"><code><span class="tok-cm">// HTML에서 &lt;script src="https://bodock.web.app/sdk/bodock-sdk.js"&gt;&lt;/script&gt; 로드</span>
 <span class="tok-kw">async function</span> <span class="tok-fn">bootClassroomApp</span>() {
@@ -2013,7 +2324,7 @@
           <pre class="sdk-code-panel" id="sdkPanel-manifest"><code>{
   <span class="tok-key">"id"</span>: <span class="tok-str">"ext-my-app"</span>,
   <span class="tok-key">"name"</span>: <span class="tok-str">"우리반 퀴즈 보드"</span>,
-  <span class="tok-key">"version"</span>: <span class="tok-str">"0.7.0.0"</span>,
+  <span class="tok-key">"version"</span>: <span class="tok-str">"0.8.0.0"</span>,
   <span class="tok-key">"description"</span>: <span class="tok-str">"전자칠판에서 바로 띄우는 실시간 학급 퀴즈 모달"</span>,
   <span class="tok-key">"entry"</span>: <span class="tok-str">"index.html"</span>,
   <span class="tok-key">"layer"</span>: <span class="tok-str">"secondmod"</span>,
@@ -2099,23 +2410,33 @@
     <footer>
       <div>Copyright © 2026 <strong>hiJiwho · Bo-dock Platform</strong></div>
       <div class="footer-links">
+        <a href="https://bodock-teacher.web.app" target="_blank" rel="noopener">Bo-dock Teacher Web</a>
+        <a href="#module-store">모듈 스토어</a>
         <a href="#sdk">개발자 SDK</a>
         <a href="https://clouddock.web.app/connect" target="_blank" rel="noopener">CloudDock 연결</a>
-        <a href="https://hijiwho.github.io/Bodock-store/" target="_blank" rel="noopener">모듈 업로드 가이드</a>
         <a href="https://hijiwho.github.io/Bodock-store/registry.json" target="_blank" rel="noopener">스토어 레지스트리</a>
-        <a href="https://github.com/hiJiwho/Bodock-releases/releases/latest" target="_blank" rel="noopener">GitHub Releases (v0.7.1.0 Beta)</a>
+        <a href="https://github.com/hiJiwho/Bodock-releases/releases/latest" target="_blank" rel="noopener">GitHub Releases (v0.8.0.0 Beta)</a>
       </div>
     </footer>
   </main>
 
   <script>
     const RELEASE_BASE = 'https://github.com/hiJiwho/Bodock-releases/releases/download/latest';
+    const TEACHER_WEB_URL = 'https://bodock-teacher.web.app';
+    const APP_VERSION = 'v0.8.0.0 (Beta)';
 
-    const EXT = { windows: 'zip', macos: 'zip', android: 'apk' };
+    const EXT = { windows: 'zip', macos: 'zip', android: 'apk', web: 'pwa' };
     const OS_LABEL = {
       windows: 'Windows 포터블 ZIP',
       macos: 'macOS 포터블 .app ZIP',
       android: 'Android APK',
+      web: 'Bo-dock Teacher Web (설치 없는 브라우저 PWA)',
+    };
+    const OS_SHORT = {
+      windows: 'Windows',
+      macos: 'macOS',
+      android: 'Android',
+      web: 'Web (iOS/ChromeOS/Linux)',
     };
     const PRODUCT_LABEL = {
       launcher: 'Bo-dock Launcher (교실용)',
@@ -2126,11 +2447,13 @@
         windows: '포터블 ZIP 압축 해제 후 바로 실행하세요. 설정에서 Windows 부팅 바탕화면 점령 모드와 8방향 위젯 커스텀을 켤 수 있습니다.',
         macos: '포터블 ZIP 압축 해제 후 .app을 바로 실행하거나 Applications 폴더로 옮겨 교실 런처로 사용하세요.',
         android: 'APK 설치 후 Android 기본 홈 화면 앱으로 지정하면 전자칠판·태블릿 전용 AOSP 홈 런처로 동작합니다.',
+        web: '설치 없이 브라우저에서 바로 교사용 원격 제어·CloudDock 60초 OTP·급식 호출을 실행하려면 Bo-dock Teacher Web을 이용하세요.',
       },
       tools: {
         windows: '포터블 ZIP 압축 해제 후 개인 PC에서 바로 실행하세요. 교실 급식 호출(MealCallDock)·쪽지(MsgDock)·수행평가(TaskDock) 원격 제어 및 .lnk 바로가기를 지원합니다.',
         macos: '포터블 ZIP 압축 해제 후 .app을 실행하세요. macOS 개인 환경에서 교실 실시간 제어와 모듈 단독 실행을 지원합니다.',
         android: 'APK 설치 후 개인 홈 화면을 유지한 채 교사용 원격 제어 허브 및 모듈별 독립 홈 바로가기를 생성해 사용합니다.',
+        web: 'iOS · iPadOS · 크롬북 · 교무실 브라우저에서 별도 설치 없이 즉시 실행되는 공식 Bo-dock Teacher Web PWA입니다.',
       },
     };
 
@@ -2307,15 +2630,99 @@
       },
     ];
 
+    const THIRD_PARTY_MODULES = [
+      {
+        id: 'ext-quiz-board',
+        name: '우리반 퀴즈 보드',
+        role: '교실용',
+        category: '서드파티 · 수업 참여',
+        icon: 'quiz',
+        gradient: 'linear-gradient(135deg, #F59E0B, #EC4899)',
+        desc: '전자칠판 모달에서 OX·객관식 학급 퀴즈를 즉시 진행하고 정답 통계를 실시간으로 보여주는 커뮤니티 확장 모듈입니다.',
+        tags: ['서드파티 WebView', '학급 퀴즈', 'BodockSDK v0.8'],
+        source: 'thirdparty',
+        author: '@bodock-community',
+        version: 'v0.8.0.0',
+      },
+      {
+        id: 'ext-pomodoro-focus',
+        name: '집중 뽀모도로 타이머',
+        role: '공통',
+        category: '서드파티 · 학습 집중',
+        icon: 'timer',
+        gradient: 'linear-gradient(135deg, #EF4444, #F97316)',
+        desc: '자습·모둠 활동 시간에 25분 집중 / 5분 휴식 사이클과 시각적 원형 타이머를 제공하는 경량 서드파티 모듈입니다.',
+        tags: ['서드파티 WebView', '집중 타이머', 'KV 저장소'],
+        source: 'thirdparty',
+        author: '@school-makers',
+        version: 'v0.8.0.0',
+      },
+      {
+        id: 'ext-seat-planner',
+        name: '스마트 자리 배치',
+        role: '교사용',
+        category: '서드파티 · 학급 경영',
+        icon: 'event_seat',
+        gradient: 'linear-gradient(135deg, #14B8A6, #3B82F6)',
+        desc: '시력 보호 구역·모둠 구성·이전 짝 제외 조건을 반영해 원클릭으로 교실 자리 배치표를 생성·저장합니다.',
+        tags: ['서드파티 WebView', '학급 경영', 'PNG 내보내기'],
+        source: 'thirdparty',
+        author: '@teacher-labs',
+        version: 'v0.8.0.0',
+      },
+      {
+        id: 'ext-reading-log',
+        name: '학급 독서 챌린지',
+        role: '공통',
+        category: '서드파티 · 독서 교육',
+        icon: 'auto_stories',
+        gradient: 'linear-gradient(135deg, #8B5CF6, #06B6D4)',
+        desc: '학급 공동 독서 목표 권수와 아침 독서 기록을 보드 위젯으로 공유하는 오픈소스 커뮤니티 모듈입니다.',
+        tags: ['서드파티 WebView', '독서 기록', 'Bodock-store PR'],
+        source: 'thirdparty',
+        author: '@open-edu-kr',
+        version: 'v0.8.0.0',
+      },
+    ];
+
+    const ALL_CATALOG_MODULES = [
+      ...MODULES.map(m => ({ ...m, source: 'official', author: 'Bo-dock Official', version: 'v0.8.0.0' })),
+      ...THIRD_PARTY_MODULES,
+    ];
+
     let currentProduct = 'launcher';
-    let currentOs = detectOs();
+    const detectedOs = detectOs();
+    let currentOs = detectedOs;
     let currentFilter = 'all';
+    let currentTier = 'all';
+    let currentSearch = '';
 
     function detectOs() {
-      const ua = navigator.userAgent.toLowerCase();
+      const ua = (navigator.userAgent || '').toLowerCase();
+      const platform = (navigator.platform || '').toLowerCase();
       if (ua.includes('android')) return 'android';
-      if (ua.includes('mac')) return 'macos';
-      return 'windows';
+      if (ua.includes('iphone') || ua.includes('ipad') || ua.includes('ipod') || (platform === 'macintel' && navigator.maxTouchPoints > 1)) return 'web';
+      if (ua.includes('cros')) return 'web';
+      if (ua.includes('mac') || platform.includes('mac')) return 'macos';
+      if (ua.includes('win') || platform.includes('win')) return 'windows';
+      return 'web';
+    }
+
+    function renderOsDetectBadge() {
+      const badge = document.getElementById('osDetectBadge');
+      if (badge) {
+        badge.innerHTML = `<span class="material-icons-round" style="font-size:15px">devices</span>자동 감지된 환경: <strong>${OS_SHORT[detectedOs]}</strong> · 최적 실행 방식을 선택했습니다`;
+      }
+      document.querySelectorAll('.os-tab').forEach(btn => {
+        const existing = btn.querySelector('.os-auto-tag');
+        if (existing) existing.remove();
+        if (btn.dataset.os === detectedOs) {
+          const tag = document.createElement('span');
+          tag.className = 'os-auto-tag';
+          tag.textContent = '감지됨';
+          btn.appendChild(tag);
+        }
+      });
     }
 
     function renderDownload() {
@@ -2325,11 +2732,34 @@
         btn.classList.toggle('active', btn.dataset.os === currentOs);
       });
 
+      const dlBtn = document.getElementById('dlBtn');
+      const dlBtnIcon = document.getElementById('dlBtnIcon');
+      const dlBtnText = document.getElementById('dlBtnText');
+      const dlMetaIcon = document.getElementById('dlMetaIcon');
+
+      if (currentOs === 'web') {
+        document.getElementById('dlTitle').textContent = `Bo-dock Teacher Web · 브라우저 즉시 실행 (${APP_VERSION})`;
+        document.getElementById('dlMeta').textContent = `${TEACHER_WEB_URL} · 설치 없는 교사용 웹 앱 (PWA)`;
+        document.getElementById('dlNote').textContent = NOTES[currentProduct].web;
+        dlBtn.href = TEACHER_WEB_URL;
+        dlBtn.target = '_blank';
+        dlBtn.rel = 'noopener';
+        if (dlBtnIcon) dlBtnIcon.textContent = 'open_in_new';
+        if (dlBtnText) dlBtnText.textContent = 'Teacher Web 실행';
+        if (dlMetaIcon) dlMetaIcon.textContent = 'language';
+        return;
+      }
+
       const file = `bodock-${currentProduct}-${currentOs}.${EXT[currentOs]}`;
       document.getElementById('dlTitle').textContent = `${PRODUCT_LABEL[currentProduct]} · ${OS_LABEL[currentOs]}`;
-      document.getElementById('dlMeta').textContent = `${file} · Portable Direct Download`;
+      document.getElementById('dlMeta').textContent = `${file} · ${APP_VERSION} Portable Direct Download`;
       document.getElementById('dlNote').textContent = NOTES[currentProduct][currentOs];
-      document.getElementById('dlBtn').href = `${RELEASE_BASE}/${file}`;
+      dlBtn.href = `${RELEASE_BASE}/${file}`;
+      dlBtn.removeAttribute('target');
+      dlBtn.removeAttribute('rel');
+      if (dlBtnIcon) dlBtnIcon.textContent = 'download';
+      if (dlBtnText) dlBtnText.textContent = '즉시 다운로드';
+      if (dlMetaIcon) dlMetaIcon.textContent = 'inventory_2';
     }
 
     function selectProduct(product) {
@@ -2381,6 +2811,11 @@
           label.innerHTML = `<span class="material-icons-round" style="font-size:16px">${mod.icon}</span><strong>${mod.name}</strong> · ${mod.role} · ${mod.category}`;
         });
         btn.addEventListener('click', () => {
+          currentTier = 'all';
+          currentSearch = '';
+          const searchEl = document.getElementById('moduleSearchInput');
+          if (searchEl) searchEl.value = '';
+          document.querySelectorAll('.tier-btn').forEach(b => b.classList.toggle('active', b.dataset.tier === 'all'));
           filterModules('all');
           const target = document.getElementById(`mod-${mod.id}`);
           if (target) {
@@ -2393,11 +2828,34 @@
       });
     }
 
+    function getFilteredModules() {
+      const q = currentSearch.trim().toLowerCase();
+      return ALL_CATALOG_MODULES.filter(m => {
+        if (currentTier !== 'all' && m.source !== currentTier) return false;
+        if (currentFilter !== 'all' && m.role !== currentFilter) return false;
+        if (q) {
+          const hay = `${m.name} ${m.category} ${m.desc} ${m.role} ${m.author} ${m.tags.join(' ')}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+    }
+
     function renderModules() {
       const grid = document.getElementById('modulesGrid');
-      const filtered = currentFilter === 'all' ? MODULES : MODULES.filter(m => m.role === currentFilter);
+      const filtered = getFilteredModules();
 
-      grid.innerHTML = filtered.map(mod => `
+      if (filtered.length === 0) {
+        grid.innerHTML = `<div class="store-empty"><span class="material-icons-round" style="font-size:28px;color:var(--cyan);margin-bottom:8px;">search_off</span><div>조건에 맞는 모듈이 없습니다. 검색어나 필터를 초기화해 보세요.</div></div>`;
+        return;
+      }
+
+      grid.innerHTML = filtered.map(mod => {
+        const isOfficial = mod.source === 'official';
+        const srcBadge = isOfficial
+          ? '<span class="source-tag source-official">공식 1st</span>'
+          : '<span class="source-tag source-community">서드파티</span>';
+        return `
         <article class="glow-card mod-card" id="mod-${mod.id}">
           <div class="mod-head">
             <div class="mod-brand">
@@ -2409,14 +2867,21 @@
                 <div class="mod-cat">${mod.category}</div>
               </div>
             </div>
-            <span class="role-tag ${roleClass(mod.role)}">${mod.role}</span>
+            <div class="mod-badges">
+              ${srcBadge}
+              <span class="role-tag ${roleClass(mod.role)}">${mod.role}</span>
+            </div>
           </div>
           <p class="mod-desc">${mod.desc}</p>
           <div class="mod-tags">
             ${mod.tags.map(t => `<span class="mod-tag">${t}</span>`).join('')}
           </div>
-        </article>
-      `).join('');
+          <div class="mod-footer-row">
+            <span>${mod.author}</span>
+            <code>${mod.version}</code>
+          </div>
+        </article>`;
+      }).join('');
 
       attachCardTilt();
     }
@@ -2429,11 +2894,32 @@
       renderModules();
     }
 
+    function filterTier(tier) {
+      currentTier = tier;
+      document.querySelectorAll('.tier-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.tier === tier);
+      });
+      updateFilterCounts();
+      renderModules();
+    }
+
+    function onModuleSearch(val) {
+      currentSearch = val || '';
+      renderModules();
+    }
+
     function updateFilterCounts() {
-      document.getElementById('cntAll').textContent = MODULES.length;
-      document.getElementById('cntClass').textContent = MODULES.filter(m => m.role === '교실용').length;
-      document.getElementById('cntTeacher').textContent = MODULES.filter(m => m.role === '교사용').length;
-      document.getElementById('cntCommon').textContent = MODULES.filter(m => m.role === '공통').length;
+      const base = currentTier === 'all'
+        ? ALL_CATALOG_MODULES
+        : ALL_CATALOG_MODULES.filter(m => m.source === currentTier);
+      const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+      setTxt('cntTierAll', ALL_CATALOG_MODULES.length);
+      setTxt('cntTierOfficial', ALL_CATALOG_MODULES.filter(m => m.source === 'official').length);
+      setTxt('cntTierThird', ALL_CATALOG_MODULES.filter(m => m.source === 'thirdparty').length);
+      setTxt('cntAll', base.length);
+      setTxt('cntClass', base.filter(m => m.role === '교실용').length);
+      setTxt('cntTeacher', base.filter(m => m.role === '교사용').length);
+      setTxt('cntCommon', base.filter(m => m.role === '공통').length);
     }
 
     /* SDK 3-Tab Code Preview & 1-Click Copy */
@@ -2520,22 +3006,53 @@
       if (elDate) elDate.textContent = `${now.getMonth() + 1}월 ${now.getDate()}일 (${days[now.getDay()]}) · 배경 밝기 자동 반투명 위젯`;
     }
 
-    /* Scroll Reveal via IntersectionObserver */
+    /* Reliable Scroll Reveal (never stuck invisible during fast scrolling) */
     function initReveal() {
-      const targets = document.querySelectorAll('.reveal');
-      if (!('IntersectionObserver' in window)) {
-        targets.forEach(el => el.classList.add('visible'));
-        return;
-      }
-      const io = new IntersectionObserver((entries) => {
-        entries.forEach(entry => {
-          if (entry.isIntersecting) {
-            entry.target.classList.add('visible');
-            io.unobserve(entry.target);
+      const targets = Array.from(document.querySelectorAll('.reveal'));
+      const revealAllVisible = () => {
+        const vh = window.innerHeight || document.documentElement.clientHeight || 800;
+        targets.forEach(el => {
+          if (el.classList.contains('visible')) return;
+          const rect = el.getBoundingClientRect();
+          if (rect.top <= vh * 1.15) {
+            el.classList.add('visible');
           }
         });
-      }, { threshold: 0.08 });
-      targets.forEach(el => io.observe(el));
+      };
+
+      revealAllVisible();
+
+      if ('IntersectionObserver' in window) {
+        const io = new IntersectionObserver((entries) => {
+          entries.forEach(entry => {
+            if (entry.isIntersecting || entry.boundingClientRect.top <= (window.innerHeight || 800)) {
+              entry.target.classList.add('visible');
+              io.unobserve(entry.target);
+            }
+          });
+        }, { threshold: 0.01, rootMargin: '0px 0px 120px 0px' });
+        targets.forEach(el => {
+          if (!el.classList.contains('visible')) io.observe(el);
+        });
+      } else {
+        targets.forEach(el => el.classList.add('visible'));
+      }
+
+      let rafPending = false;
+      const onScrollCheck = () => {
+        if (rafPending) return;
+        rafPending = true;
+        requestAnimationFrame(() => {
+          rafPending = false;
+          revealAllVisible();
+        });
+      };
+      window.addEventListener('scroll', onScrollCheck, { passive: true });
+      window.addEventListener('resize', onScrollCheck, { passive: true });
+      window.addEventListener('hashchange', () => setTimeout(revealAllVisible, 60));
+      setTimeout(() => {
+        targets.forEach(el => el.classList.add('visible'));
+      }, 1600);
     }
 
     /* Keyboard Support for Edition Cards */
@@ -2555,6 +3072,7 @@
     renderHeroDock();
     updateFilterCounts();
     renderModules();
+    renderOsDetectBadge();
     renderDownload();
     attachCardTilt();
     initReveal();

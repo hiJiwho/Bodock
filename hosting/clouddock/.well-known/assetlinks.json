@@ -1,0 +1,46 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls",
+      "delegate_permission/common.get_login_creds"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.bodock.bodock_tools",
+      "sha256_cert_fingerprints": [
+        "REPLACE_WITH_BODOCK_TOOLS_RELEASE_SHA256_FINGERPRINT"
+      ]
+    }
+  },
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls",
+      "delegate_permission/common.get_login_creds"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.launcher3.launcher3_app",
+      "sha256_cert_fingerprints": [
+        "REPLACE_WITH_BODOCK_CLASS_RELEASE_SHA256_FINGERPRINT"
+      ]
+    }
+  },
+  {
+    "relation": [
+      "delegate_permission/common.get_login_creds"
+    ],
+    "target": {
+      "namespace": "web",
+      "site": "https://clouddock.web.app"
+    }
+  },
+  {
+    "relation": [
+      "delegate_permission/common.get_login_creds"
+    ],
+    "target": {
+      "namespace": "web",
+      "site": "https://bodock-teacher.web.app"
+    }
+  }
+]

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import '../runtime/bodock_module_manager.dart';
+import '../services/document_tools_service.dart';
 import '../theme/bodock_design_system.dart';
 
 enum _FileSource { local, usb, cloud }
@@ -224,6 +225,13 @@ class _BodockFilesViewState extends State<BodockFilesView> {
 
   // Active directory / folder entries
   List<_BrowserEntry> _entries = const [];
+
+  // Quick action services & per-file status caches
+  final BodockDocumentConverter _docConverter = BodockDocumentConverter();
+  final BodockPowerPointBridge _pptBridge = BodockPowerPointBridge();
+  final Map<String, bool> _pdfCompletedMap = {};
+  final Map<String, bool> _pdfHasPenSidecarMap = {};
+  final Set<String> _convertingPaths = {};
 
   @override
   void initState() {
@@ -503,11 +511,13 @@ class _BodockFilesViewState extends State<BodockFilesView> {
       dirs.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
       files.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
+      final loaded = [...dirs, ...files];
       if (!mounted) return;
       setState(() {
-        _entries = [...dirs, ...files];
+        _entries = loaded;
         _loading = false;
       });
+      _refreshPdfQuickStates(loaded);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -2392,6 +2402,618 @@ class _BodockFilesViewState extends State<BodockFilesView> {
     );
   }
 
+  bool _isPdfEntry(_BrowserEntry entry) {
+    if (entry.isDirectory) return false;
+    final lower = entry.name.toLowerCase();
+    return lower.endsWith('.pdf') || entry.fileType == 'pdf';
+  }
+
+  bool _isHwpEntry(_BrowserEntry entry) {
+    if (entry.isDirectory) return false;
+    final lower = entry.name.toLowerCase();
+    return lower.endsWith('.hwp') ||
+        lower.endsWith('.hwpx') ||
+        entry.fileType == 'hwp';
+  }
+
+  bool _isPptEntry(_BrowserEntry entry) {
+    if (entry.isDirectory) return false;
+    final lower = entry.name.toLowerCase();
+    return lower.endsWith('.pptx') ||
+        lower.endsWith('.ppt') ||
+        entry.fileType == 'ppt';
+  }
+
+  Future<void> _refreshPdfQuickStates(List<_BrowserEntry> entries) async {
+    final pdfEntries = entries.where(_isPdfEntry).toList();
+    if (pdfEntries.isEmpty) return;
+
+    final completedUpdates = <String, bool>{};
+    final sidecarUpdates = <String, bool>{};
+    for (final entry in pdfEntries) {
+      try {
+        completedUpdates[entry.path] =
+            await BodockPdfAnnotatorService.isPdfCompleted(entry.path);
+        if (entry.source != _FileSource.cloud) {
+          sidecarUpdates[entry.path] = await File(
+            BodockPdfAnnotatorService.sidecarPathFor(entry.path),
+          ).exists();
+        }
+      } catch (_) {}
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _pdfCompletedMap.addAll(completedUpdates);
+      _pdfHasPenSidecarMap.addAll(sidecarUpdates);
+    });
+  }
+
+  Future<void> _togglePdfCompleted(_BrowserEntry entry) async {
+    final current = _pdfCompletedMap[entry.path] ??
+        await BodockPdfAnnotatorService.isPdfCompleted(entry.path);
+    final next = !current;
+    await BodockPdfAnnotatorService.setPdfCompleted(entry.path, next);
+    if (!mounted) return;
+    setState(() {
+      _pdfCompletedMap[entry.path] = next;
+    });
+    _toast(
+      next
+          ? 'PDF 학습 완료로 표시했습니다: ${entry.name}'
+          : 'PDF 완료 표시를 해제했습니다: ${entry.name}',
+      next ? BodockColors.success : BodockColors.textSecondary,
+    );
+  }
+
+  Future<void> _openPdfAnnotatorStatusDialog(_BrowserEntry entry) async {
+    var isCompleted = _pdfCompletedMap[entry.path] ??
+        await BodockPdfAnnotatorService.isPdfCompleted(entry.path);
+    final isLocalOrUsb = entry.source != _FileSource.cloud;
+    final sidecarPath = BodockPdfAnnotatorService.sidecarPathFor(entry.path);
+    var sidecarExists = isLocalOrUsb && await File(sidecarPath).exists();
+    var pageStrokes = sidecarExists
+        ? await BodockPdfAnnotatorService.loadSidecar(entry.path)
+        : <int, List<BodockPdfStroke>>{};
+
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            final pageCount = pageStrokes.length;
+            final strokeCount = pageStrokes.values
+                .fold<int>(0, (sum, list) => sum + list.length);
+
+            return AlertDialog(
+              backgroundColor: BodockColors.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: BorderSide(
+                  color: BodockColors.cyan.withValues(alpha: 0.35),
+                ),
+              ),
+              title: Row(
+                children: [
+                  const Icon(
+                    Icons.draw_rounded,
+                    color: BodockColors.cyan,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'PDF 필기 (.file.pen) 상태',
+                      style: const TextStyle(
+                        color: BodockColors.textPrimary,
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    entry.name,
+                    style: const TextStyle(
+                      color: BodockColors.textPrimary,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: BodockColors.card,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: BodockColors.border),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          isLocalOrUsb
+                              ? (sidecarExists
+                                  ? '필기 사이드카(.file.pen) 감지됨'
+                                  : '필기 사이드카(.file.pen) 없음')
+                              : '클라우드 파일은 로컬 다운로드 후 .file.pen 필기를 지원합니다.',
+                          style: TextStyle(
+                            color: sidecarExists
+                                ? BodockColors.success
+                                : BodockColors.textSecondary,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        if (isLocalOrUsb) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            '필기 페이지: $pageCount쪽 · 총 획 수: $strokeCount개',
+                            style: const TextStyle(
+                              color: BodockColors.textSecondary,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    activeThumbColor: BodockColors.success,
+                    title: const Text(
+                      'PDF 완료 상태',
+                      style: TextStyle(
+                        color: BodockColors.textPrimary,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    subtitle: Text(
+                      isCompleted ? '완료됨 (pdf_completed 저장됨)' : '미완료',
+                      style: const TextStyle(
+                        color: BodockColors.textSecondary,
+                        fontSize: 12,
+                      ),
+                    ),
+                    value: isCompleted,
+                    onChanged: (val) async {
+                      await BodockPdfAnnotatorService.setPdfCompleted(
+                        entry.path,
+                        val,
+                      );
+                      setDialogState(() => isCompleted = val);
+                      if (mounted) {
+                        setState(() => _pdfCompletedMap[entry.path] = val);
+                      }
+                    },
+                  ),
+                ],
+              ),
+              actions: [
+                if (isLocalOrUsb && !sidecarExists)
+                  TextButton.icon(
+                    onPressed: () async {
+                      try {
+                        await BodockPdfAnnotatorService.saveSidecar(
+                          pdfPath: entry.path,
+                          pageStrokes: const {},
+                          currentPage: 1,
+                        );
+                        setDialogState(() {
+                          sidecarExists = true;
+                          pageStrokes = {};
+                        });
+                        if (mounted) {
+                          setState(() {
+                            _pdfHasPenSidecarMap[entry.path] = true;
+                          });
+                        }
+                      } catch (e) {
+                        if (mounted) {
+                          _toast('.file.pen 생성 실패: $e', BodockColors.danger);
+                        }
+                      }
+                    },
+                    icon: const Icon(Icons.note_add_rounded, size: 16),
+                    label: const Text('.file.pen 초기화'),
+                  ),
+                TextButton(
+                  onPressed: () => Navigator.of(dialogCtx).pop(),
+                  child: const Text(
+                    '닫기',
+                    style: TextStyle(color: BodockColors.textSecondary),
+                  ),
+                ),
+                FilledButton(
+                  onPressed: () {
+                    Navigator.of(dialogCtx).pop();
+                    _onEntryTap(entry);
+                  },
+                  child: const Text('PDF 열기'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Future<void> _convertHwpEntryToPdf(_BrowserEntry entry) async {
+    if (_convertingPaths.contains(entry.path)) return;
+    setState(() => _convertingPaths.add(entry.path));
+    try {
+      String? localPath = entry.path;
+      if (entry.source == _FileSource.cloud) {
+        final id = entry.cloudId;
+        if (id == null || id.isEmpty) {
+          _toast('클라우드 파일 ID를 확인할 수 없습니다.', BodockColors.danger);
+          return;
+        }
+        localPath = await _downloadDriveFileToTemp(
+          id,
+          entry.name,
+          mimeType: entry.mimeType,
+        );
+        if (localPath == null) {
+          _toast('CloudDock Drive 인증 토큰이 필요합니다.', BodockColors.warning);
+          return;
+        }
+      }
+
+      final outputDir = File(localPath).parent.path;
+      final convertedPdfPath = await _docConverter.convertHwpToPdf(
+        hwpPath: localPath,
+        outputDir: outputDir,
+      );
+
+      if (!mounted) return;
+      if (convertedPdfPath != null) {
+        await BodockDocumentConverter.setHwpCompleted(localPath, true);
+        _toast(
+          'HWP→PDF 변환 완료: ${_baseName(convertedPdfPath)}',
+          BodockColors.success,
+        );
+        if (entry.source == _FileSource.local) {
+          await _loadDirectory(_currentLocalPath, source: _FileSource.local);
+        } else if (entry.source == _FileSource.usb && _currentUsbPath.isNotEmpty) {
+          await _loadDirectory(_currentUsbPath, source: _FileSource.usb);
+        }
+      } else {
+        _toast(
+          '오프라인 HWP→PDF 변환 실패 (Windows 한컴 HWP COM 또는 LibreOffice 필요)',
+          BodockColors.warning,
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        _toast('HWP→PDF 변환 오류: $e', BodockColors.danger);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _convertingPaths.remove(entry.path));
+      }
+    }
+  }
+
+  Future<void> _openPptControlDialog(_BrowserEntry entry) async {
+    var slideState = await _pptBridge.getSlideShowState();
+    var busy = false;
+
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            Future<void> refreshState() async {
+              setDialogState(() => busy = true);
+              final next = await _pptBridge.getSlideShowState();
+              if (ctx.mounted) {
+                setDialogState(() {
+                  slideState = next;
+                  busy = false;
+                });
+              }
+            }
+
+            Future<void> runStep(Future<bool> Function() action) async {
+              setDialogState(() => busy = true);
+              await action();
+              final next = await _pptBridge.getSlideShowState();
+              if (ctx.mounted) {
+                setDialogState(() {
+                  slideState = next;
+                  busy = false;
+                });
+              }
+            }
+
+            return AlertDialog(
+              backgroundColor: BodockColors.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: BorderSide(
+                  color: BodockColors.warning.withValues(alpha: 0.4),
+                ),
+              ),
+              title: Row(
+                children: [
+                  const Icon(
+                    Icons.slideshow_rounded,
+                    color: BodockColors.warning,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'PowerPoint 슬라이드 제어',
+                      style: TextStyle(
+                        color: BodockColors.textPrimary,
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  if (busy)
+                    const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: BodockColors.warning,
+                      ),
+                    ),
+                ],
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    entry.name,
+                    style: const TextStyle(
+                      color: BodockColors.textPrimary,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: BodockColors.card,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: BodockColors.border),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              slideState.isRunning
+                                  ? Icons.play_circle_filled_rounded
+                                  : Icons.pause_circle_outline_rounded,
+                              size: 16,
+                              color: slideState.isRunning
+                                  ? BodockColors.success
+                                  : BodockColors.textSecondary,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              slideState.isRunning
+                                  ? '슬라이드 쇼 진행 중'
+                                  : (_pptBridge.isSupported
+                                      ? '실행 중인 슬라이드 쇼 없음'
+                                      : 'Windows COM 전용'),
+                              style: TextStyle(
+                                color: slideState.isRunning
+                                    ? BodockColors.success
+                                    : BodockColors.textPrimary,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (slideState.presentationName.isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            '발표 파일: ${slideState.presentationName}',
+                            style: const TextStyle(
+                              color: BodockColors.textSecondary,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                        if (slideState.isRunning) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            '슬라이드: ${slideState.currentSlide} / ${slideState.totalSlides} · 애니메이션: ${slideState.animationClickIndex}/${slideState.animationClickCount}',
+                            style: const TextStyle(
+                              color: BodockColors.cyan,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                        if (slideState.error != null &&
+                            slideState.error!.trim().isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            slideState.error!,
+                            style: const TextStyle(
+                              color: BodockColors.warning,
+                              fontSize: 11.5,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: !busy && slideState.isRunning
+                              ? () => runStep(_pptBridge.previousSlide)
+                              : null,
+                          icon: const Icon(Icons.chevron_left_rounded, size: 18),
+                          label: const Text('이전'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: !busy && slideState.isRunning
+                              ? () => runStep(_pptBridge.nextSlide)
+                              : null,
+                          icon: const Icon(Icons.chevron_right_rounded, size: 18),
+                          label: const Text('다음'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton.icon(
+                  onPressed: busy ? null : refreshState,
+                  icon: const Icon(Icons.refresh_rounded, size: 16),
+                  label: const Text('상태 새로고침'),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.of(dialogCtx).pop(),
+                  child: const Text(
+                    '닫기',
+                    style: TextStyle(color: BodockColors.textSecondary),
+                  ),
+                ),
+                FilledButton(
+                  onPressed: () {
+                    Navigator.of(dialogCtx).pop();
+                    _onEntryTap(entry);
+                  },
+                  child: const Text('PPT 열기'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  List<Widget> _buildQuickActionButtons(_BrowserEntry entry) {
+    if (_isPdfEntry(entry)) {
+      final isCompleted = _pdfCompletedMap[entry.path] == true;
+      final hasPen = _pdfHasPenSidecarMap[entry.path] == true;
+      return [
+        Tooltip(
+          message: hasPen ? 'PDF 필기(.file.pen) 있음 · 상태 보기' : 'PDF 필기(.file.pen) 상태',
+          child: FilledButton.tonalIcon(
+            onPressed: () => _openPdfAnnotatorStatusDialog(entry),
+            style: FilledButton.styleFrom(
+              backgroundColor: (hasPen ? BodockColors.cyan : BodockColors.surface)
+                  .withValues(alpha: hasPen ? 0.2 : 0.9),
+              foregroundColor:
+                  hasPen ? BodockColors.cyan : BodockColors.textSecondary,
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+              visualDensity: VisualDensity.compact,
+            ),
+            icon: const Icon(Icons.draw_rounded, size: 14),
+            label: Text(
+              hasPen ? '필기됨' : '필기',
+              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+            ),
+          ),
+        ),
+        const SizedBox(width: 4),
+        IconButton(
+          tooltip: isCompleted ? 'PDF 완료 해제' : 'PDF 완료 표시',
+          visualDensity: VisualDensity.compact,
+          onPressed: () => _togglePdfCompleted(entry),
+          icon: Icon(
+            isCompleted
+                ? Icons.check_circle_rounded
+                : Icons.radio_button_unchecked_rounded,
+            size: 20,
+            color: isCompleted ? BodockColors.success : BodockColors.textSecondary,
+          ),
+        ),
+        const SizedBox(width: 4),
+      ];
+    }
+
+    if (_isHwpEntry(entry)) {
+      final isConverting = _convertingPaths.contains(entry.path);
+      return [
+        Tooltip(
+          message: '오프라인 HWP→PDF 변환',
+          child: FilledButton.tonalIcon(
+            onPressed: isConverting ? null : () => _convertHwpEntryToPdf(entry),
+            style: FilledButton.styleFrom(
+              backgroundColor: BodockColors.cyan.withValues(alpha: 0.16),
+              foregroundColor: BodockColors.cyan,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              visualDensity: VisualDensity.compact,
+            ),
+            icon: isConverting
+                ? const SizedBox(
+                    width: 13,
+                    height: 13,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: BodockColors.cyan,
+                    ),
+                  )
+                : const Icon(Icons.picture_as_pdf_rounded, size: 14),
+            label: Text(
+              isConverting ? '변환 중' : 'PDF 변환',
+              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+      ];
+    }
+
+    if (_isPptEntry(entry)) {
+      return [
+        Tooltip(
+          message: 'Windows PowerPoint 슬라이드 제어 상태',
+          child: FilledButton.tonalIcon(
+            onPressed: () => _openPptControlDialog(entry),
+            style: FilledButton.styleFrom(
+              backgroundColor: BodockColors.warning.withValues(alpha: 0.16),
+              foregroundColor: BodockColors.warning,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              visualDensity: VisualDensity.compact,
+            ),
+            icon: const Icon(Icons.slideshow_rounded, size: 14),
+            label: const Text(
+              '슬라이드 제어',
+              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+      ];
+    }
+
+    return const [];
+  }
+
   Widget _buildEntryTile(_BrowserEntry entry) {
     final style = _styleForEntry(entry);
     final metaParts = <String>[
@@ -2445,23 +3067,29 @@ class _BodockFilesViewState extends State<BodockFilesView> {
                 Icons.chevron_right_rounded,
                 color: BodockColors.textSecondary,
               )
-            : FilledButton.tonal(
-                onPressed: () => _onEntryTap(entry),
-                style: FilledButton.styleFrom(
-                  backgroundColor: style.color.withValues(alpha: 0.16),
-                  foregroundColor: style.color,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ..._buildQuickActionButtons(entry),
+                  FilledButton.tonal(
+                    onPressed: () => _onEntryTap(entry),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: style.color.withValues(alpha: 0.16),
+                      foregroundColor: style.color,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                    ),
+                    child: Text(
+                      style.actionLabel,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 12,
+                      ),
+                    ),
                   ),
-                ),
-                child: Text(
-                  style.actionLabel,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 12,
-                  ),
-                ),
+                ],
               ),
       ),
     );

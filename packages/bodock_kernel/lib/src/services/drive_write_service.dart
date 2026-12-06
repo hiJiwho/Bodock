@@ -3,6 +3,28 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+/// Canonical Firebase Hosting authorized domain for Boardest CloudDock OAuth connect.
+const String kBoardestCloudConnectUrl = 'https://boardest-cloud-connect.web.app';
+
+/// Canonical Firebase Hosting authorized domain for Boardest Teacher OAuth login.
+const String kBoardestTeacherOAuthUrl = 'https://boardest-teacher-oauth.web.app';
+
+/// Canonical Cloudflare Worker endpoint for Google OAuth2 refresh token exchange.
+const String kBoardestTokenRefreshWorkerUrl =
+    'https://boardest-cloud-token.jiwho.workers.dev/api/auth/token/refresh';
+
+/// Top-level helper delegating to [BodockDriveWriteService.isTokenNearExpiry].
+bool isTokenNearExpiry(
+  int expiresAtMs, {
+  int bufferMs = 5 * 60 * 1000,
+  int? nowMs,
+}) =>
+    BodockDriveWriteService.isTokenNearExpiry(
+      expiresAtMs,
+      bufferMs: bufferMs,
+      nowMs: nowMs,
+    );
+
 /// Callback used to refresh an expired Google OAuth2 access token using a refresh token.
 typedef BodockTokenRefresher = Future<BodockTokenRefreshResult?> Function(
   String refreshToken,
@@ -77,11 +99,28 @@ class BodockDriveCascadeDeleteResult {
 class BodockDriveWriteService {
   BodockDriveWriteService({
     http.Client? httpClient,
-    this.oauthWorkerUrl = 'https://boardest-cloud-token.jiwho.workers.dev/api/auth/token/refresh',
+    this.oauthWorkerUrl = kBoardestTokenRefreshWorkerUrl,
     this.oauthClientId,
     this.oauthClientSecret,
     this.customRefresher,
   }) : _client = httpClient ?? http.Client();
+
+  static const String cloudConnectUrl = kBoardestCloudConnectUrl;
+  static const String teacherOAuthUrl = kBoardestTeacherOAuthUrl;
+  static const String tokenRefreshWorkerUrl = kBoardestTokenRefreshWorkerUrl;
+
+  /// Returns true when a Google OAuth2 access token expiring at [expiresAtMs]
+  /// (epoch milliseconds) is already expired or within [bufferMs] (default 5 min)
+  /// of expiring.
+  static bool isTokenNearExpiry(
+    int expiresAtMs, {
+    int bufferMs = 5 * 60 * 1000,
+    int? nowMs,
+  }) {
+    if (expiresAtMs <= 0) return true;
+    final currentMs = nowMs ?? DateTime.now().millisecondsSinceEpoch;
+    return (expiresAtMs - currentMs) <= bufferMs;
+  }
 
   static const String _driveFilesApi =
       'https://www.googleapis.com/drive/v3/files';

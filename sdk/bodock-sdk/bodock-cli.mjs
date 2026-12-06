@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Bo-dock Third-Party Module CLI (v0.7.0.0)
+ * Bo-dock Third-Party Module CLI (v0.8.0.0)
  * Zero-dependency Node.js 18+ CLI for scaffolding, validating, and packing .bodock modules.
  *
  * Commands:
@@ -18,11 +18,11 @@ import { execFileSync } from 'node:child_process';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const SDK_VERSION = '0.7.0.0';
+const SDK_VERSION = '0.8.0.0';
 const VALID_LAYERS = new Set(['sysmod', 'firstmod', 'secondmod']);
 const VALID_PRESENTATIONS = new Set(['modal', 'fullScreen', 'fullscreen']);
 const ID_REGEX = /^[a-z0-9][a-z0-9-_]{1,63}$/;
-const SEMVER_REGEX = /^\d+\.\d+\.\d+(?:\.\d+)?(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+const SEMVER_REGEX = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*))?(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 
 function printUsage() {
   console.log(`
@@ -210,7 +210,7 @@ function validateModuleDir(moduleDir) {
   }
 
   if (typeof manifest.version !== 'string' || !SEMVER_REGEX.test(manifest.version)) {
-    errors.push('Field "version" must be a valid SemVer string (e.g. "0.7.0.0").');
+    errors.push('Field "version" must be a valid 3-part or 4-part SemVer string (e.g. "0.8.0.0").');
   }
 
   if (typeof manifest.layer !== 'string' || !VALID_LAYERS.has(manifest.layer)) {

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'models/teacher_console_models.dart';
 import 'screens/assessment_notice_screen.dart';
 import 'screens/dashboard_screen.dart';
+import 'screens/files_archive_screen.dart';
 import 'screens/meal_call_screen.dart';
 import 'screens/message_screen.dart';
 import 'screens/special_room_screen.dart';
@@ -45,9 +46,9 @@ class BodockTeacherWebApp extends StatelessWidget {
   }
 }
 
-/// Responsive 7-tab Teacher Console Shell:
+/// Responsive 8-tab Teacher Console Shell:
 /// - Desktop/Web (`>= 800px`): persistent left sidebar
-/// - Mobile (`< 800px`): bottom navigation bar covering all 7 tabs
+/// - Mobile (`< 800px`): bottom navigation bar covering all 8 tabs
 class TeacherConsoleShell extends StatefulWidget {
   const TeacherConsoleShell({
     super.key,
@@ -63,7 +64,7 @@ class TeacherConsoleShell extends StatefulWidget {
       index: 0,
       label: '대시보드',
       shortLabel: '대시보드',
-      subtitle: '시간표 · Cloud Connect',
+      subtitle: '시간표 · OAuth · Cloud',
       icon: Icons.dashboard_rounded,
       accentColor: BodockColors.primary,
     ),
@@ -87,7 +88,7 @@ class TeacherConsoleShell extends StatefulWidget {
       index: 3,
       label: '수행평가 · 공지',
       shortLabel: '수행평가',
-      subtitle: 'D-Day · 행사 카드',
+      subtitle: 'D-Day · 48h 만료 공지',
       icon: Icons.assignment_turned_in_rounded,
       accentColor: BodockColors.pink,
     ),
@@ -114,6 +115,14 @@ class TeacherConsoleShell extends StatefulWidget {
       subtitle: '유형 0~3 · 예약 관리',
       icon: Icons.meeting_room_rounded,
       accentColor: BodockColors.success,
+    ),
+    TeacherNavTab(
+      index: 7,
+      label: '파일 · 판서함',
+      shortLabel: '파일함',
+      subtitle: 'Drive · TBP · 판서 보관함',
+      icon: Icons.folder_copy_rounded,
+      accentColor: BodockColors.purple,
     ),
   ];
 
@@ -155,6 +164,8 @@ class _TeacherConsoleShellState extends State<TeacherConsoleShell> {
         return TextbookLookupScreen(session: widget.session);
       case 6:
         return SpecialRoomScreen(session: widget.session);
+      case 7:
+        return FilesArchiveScreen(session: widget.session);
       default:
         return DashboardScreen(
           session: widget.session,
@@ -213,7 +224,7 @@ class _TeacherConsoleShellState extends State<TeacherConsoleShell> {
                 const SizedBox(width: 10),
                 const Expanded(
                   child: Text(
-                    'Bo-dock Teacher',
+                    'Bodock-Teacher.web.app',
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: BodockColors.textPrimary,
@@ -284,7 +295,7 @@ class _TeacherConsoleShellState extends State<TeacherConsoleShell> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Bo-dock Teacher',
+                          'Bodock-Teacher',
                           style: TextStyle(
                             color: BodockColors.textPrimary,
                             fontSize: 15.5,
@@ -294,10 +305,10 @@ class _TeacherConsoleShellState extends State<TeacherConsoleShell> {
                         ),
                         SizedBox(height: 2),
                         Text(
-                          '교사용 통합 웹 콘솔',
+                          '교사용 통합 웹 콘솔 (${TeacherConsoleConstants.appVersion})',
                           style: TextStyle(
                             color: BodockColors.cyan,
-                            fontSize: 11.5,
+                            fontSize: 11,
                             fontWeight: FontWeight.w700,
                           ),
                         ),

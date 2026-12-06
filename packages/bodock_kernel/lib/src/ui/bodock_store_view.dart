@@ -29,6 +29,8 @@ class BodockStoreView extends StatefulWidget {
 class _BodockStoreViewState extends State<BodockStoreView> {
   String _filter = 'all';
   bool _showAllRoles = false;
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
   final Set<String> _busyIds = {};
   bool _loading = false;
   bool _updatingAll = false;
@@ -38,6 +40,295 @@ class _BodockStoreViewState extends State<BodockStoreView> {
   void initState() {
     super.initState();
     _refresh();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  bool _matchesSearch(BodockModuleManifest m) {
+    final q = _searchQuery.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    final displayName = bodockDisplayName(m.id, fallback: m.name).toLowerCase();
+    return m.name.toLowerCase().contains(q) ||
+        displayName.contains(q) ||
+        m.id.toLowerCase().contains(q) ||
+        m.description.toLowerCase().contains(q) ||
+        m.developer.toLowerCase().contains(q) ||
+        m.category.toLowerCase().contains(q);
+  }
+
+  static ({String label, String description, IconData icon}) _permissionInfo(
+    String rawPermission,
+  ) {
+    final normalized = rawPermission.trim().toLowerCase();
+    final key = normalized.startsWith('sys.')
+        ? normalized.substring(4)
+        : normalized;
+    switch (key) {
+      case 'kv':
+      case 'storage':
+        return (
+          label: '로컬 데이터 저장소 (KV)',
+          description: '이 모듈 전용 저장소에 설정 및 데이터를 읽고 씁니다.',
+          icon: Icons.storage_rounded,
+        );
+      case 'toast':
+      case 'ui.toast':
+        return (
+          label: '화면 알림 (토스트)',
+          description: '화면 하단에 간단한 알림 메시지를 표시합니다.',
+          icon: Icons.notifications_none_rounded,
+        );
+      case 'net':
+      case 'network':
+        return (
+          label: '외부 네트워크 통신',
+          description: '커널 네트워크 브리지를 통해 외부 서버와 통신합니다.',
+          icon: Icons.public_rounded,
+        );
+      case 'fs':
+      case 'file':
+        return (
+          label: '파일 시스템 접근',
+          description: '로컬 파일 및 모듈 데이터 디렉터리에 접근합니다.',
+          icon: Icons.folder_outlined,
+        );
+      case 'drive':
+        return (
+          label: 'Google Drive 연동',
+          description: '연결된 Google Drive 파일 및 폴더에 접근합니다.',
+          icon: Icons.cloud_outlined,
+        );
+      case 'school':
+        return (
+          label: '학교·학급 프로필',
+          description: '현재 설정된 학교명, 학년·반 및 역할 정보를 읽습니다.',
+          icon: Icons.school_outlined,
+        );
+      case 'rtdb':
+        return (
+          label: '실시간 데이터베이스 (RTDB)',
+          description: '학급·교사 간 실시간 알림 및 데이터를 동기화합니다.',
+          icon: Icons.sync_rounded,
+        );
+      case 'neis':
+        return (
+          label: 'NEIS 시간표·급식 조회',
+          description: '학교 시간표, 급식 식단 및 학사 일정을 조회합니다.',
+          icon: Icons.restaurant_menu_rounded,
+        );
+      case 'auth':
+        return (
+          label: '계정 인증 정보',
+          description: '현재 로그인된 사용자 인증 상태를 확인합니다.',
+          icon: Icons.verified_user_outlined,
+        );
+      case 'openmodule':
+      case 'os':
+        return (
+          label: '다른 모듈 실행',
+          description: '설치된 다른 Bo-dock 모듈이나 창을 엽니다.',
+          icon: Icons.open_in_new_rounded,
+        );
+      case 'ipc':
+        return (
+          label: '시스템 서비스 호출 (IPC)',
+          description: '내부 시스템 모듈(Layer 1A)과 통신합니다.',
+          icon: Icons.hub_outlined,
+        );
+      case 'theme':
+        return (
+          label: '테마 정보 참조',
+          description: '현재 적용된 Bo-dock 화면 테마 정보를 읽습니다.',
+          icon: Icons.palette_outlined,
+        );
+      default:
+        return (
+          label: '추가 권한 ($rawPermission)',
+          description: '모듈이 요청한 사용자 지정 권한입니다.',
+          icon: Icons.security_rounded,
+        );
+    }
+  }
+
+  Future<bool> _confirmThirdPartyPermissions(
+    BodockModuleManifest module,
+  ) async {
+    final displayName = bodockDisplayName(module.id, fallback: module.name);
+    final developer = module.developer.trim();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: BodockColors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(
+            color: BodockColors.cyan.withValues(alpha: 0.4),
+          ),
+        ),
+        title: const Row(
+          children: [
+            Icon(
+              Icons.shield_outlined,
+              color: BodockColors.cyan,
+              size: 22,
+            ),
+            SizedBox(width: 8),
+            Text(
+              '권한 요청 확인',
+              style: TextStyle(
+                color: BodockColors.textPrimary,
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ],
+        ),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '"$displayName" (v${module.version}) 서드파티 모듈이 설치 시 다음 권한을 요청합니다.',
+                  style: const TextStyle(
+                    color: BodockColors.textSecondary,
+                    fontSize: 13,
+                    height: 1.4,
+                  ),
+                ),
+                if (developer.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    '개발자: $developer',
+                    style: const TextStyle(
+                      color: BodockColors.textSecondary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 14),
+                for (final perm in module.permissions)
+                  Builder(
+                    builder: (_) {
+                      final info = _permissionInfo(perm);
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: BodockColors.background,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: BodockColors.border),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              info.icon,
+                              size: 18,
+                              color: BodockColors.cyan,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          info.label,
+                                          style: const TextStyle(
+                                            color: BodockColors.textPrimary,
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: BodockColors.surface,
+                                          borderRadius:
+                                              BorderRadius.circular(6),
+                                          border: Border.all(
+                                            color: BodockColors.cyan
+                                                .withValues(alpha: 0.35),
+                                          ),
+                                        ),
+                                        child: Text(
+                                          perm,
+                                          style: const TextStyle(
+                                            color: BodockColors.cyan,
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    info.description,
+                                    style: const TextStyle(
+                                      color: BodockColors.textSecondary,
+                                      fontSize: 11.5,
+                                      height: 1.35,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                const SizedBox(height: 4),
+                const Text(
+                  '신뢰할 수 있는 개발자의 모듈인 경우에만 허용 후 설치하세요.',
+                  style: TextStyle(
+                    color: BodockColors.textSecondary,
+                    fontSize: 11.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('취소'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: BodockColors.cyan,
+              foregroundColor: BodockColors.background,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text(
+              '허용 후 설치',
+              style: TextStyle(fontWeight: FontWeight.w800),
+            ),
+          ),
+        ],
+      ),
+    );
+    return confirmed == true;
   }
 
   Future<void> _refresh() async {
@@ -285,6 +576,149 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                                     if (!submitting) handleInstall();
                                   },
                                 ),
+                                const SizedBox(height: 10),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 10,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: BodockColors.background
+                                        .withValues(alpha: 0.7),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: BodockColors.border,
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        mode == 'file'
+                                            ? '로컬 사이드로딩 안내: bodock-cli.mjs pack 명령으로 생성한 .bodock(또는 .zip) 파일의 전체 경로를 입력하세요.'
+                                            : 'URL 설치 안내: manifest.json, .bodock 패키지 URL 또는 로컬 개발 서버 주소를 입력하세요.',
+                                        style: const TextStyle(
+                                          color: BodockColors.textSecondary,
+                                          fontSize: 11.5,
+                                          height: 1.35,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Wrap(
+                                        spacing: 6,
+                                        runSpacing: 6,
+                                        children: mode == 'file'
+                                            ? [
+                                                ActionChip(
+                                                  avatar: const Icon(
+                                                    Icons.auto_fix_high_rounded,
+                                                    size: 14,
+                                                    color: BodockColors.cyan,
+                                                  ),
+                                                  label: const Text(
+                                                    '예시 경로 채우기',
+                                                    style: TextStyle(
+                                                      fontSize: 11.5,
+                                                    ),
+                                                  ),
+                                                  visualDensity:
+                                                      VisualDensity.compact,
+                                                  onPressed: submitting
+                                                      ? null
+                                                      : () {
+                                                          const sample =
+                                                              './ext-demo-0.8.0.0.bodock';
+                                                          inputController.value =
+                                                              const TextEditingValue(
+                                                            text: sample,
+                                                            selection:
+                                                                TextSelection
+                                                                    .collapsed(
+                                                              offset:
+                                                                  sample.length,
+                                                            ),
+                                                          );
+                                                          setDialogState(() {
+                                                            dialogError = null;
+                                                          });
+                                                        },
+                                                ),
+                                                ActionChip(
+                                                  avatar: const Icon(
+                                                    Icons.folder_outlined,
+                                                    size: 14,
+                                                    color: BodockColors.cyan,
+                                                  ),
+                                                  label: const Text(
+                                                    'Downloads 예시',
+                                                    style: TextStyle(
+                                                      fontSize: 11.5,
+                                                    ),
+                                                  ),
+                                                  visualDensity:
+                                                      VisualDensity.compact,
+                                                  onPressed: submitting
+                                                      ? null
+                                                      : () {
+                                                          const sample =
+                                                              '/tmp/ext-demo-0.8.0.0.bodock';
+                                                          inputController.value =
+                                                              const TextEditingValue(
+                                                            text: sample,
+                                                            selection:
+                                                                TextSelection
+                                                                    .collapsed(
+                                                              offset:
+                                                                  sample.length,
+                                                            ),
+                                                          );
+                                                          setDialogState(() {
+                                                            dialogError = null;
+                                                          });
+                                                        },
+                                                ),
+                                              ]
+                                            : [
+                                                ActionChip(
+                                                  avatar: const Icon(
+                                                    Icons.terminal_rounded,
+                                                    size: 14,
+                                                    color: BodockColors.cyan,
+                                                  ),
+                                                  label: const Text(
+                                                    '로컬 개발 서버 예시',
+                                                    style: TextStyle(
+                                                      fontSize: 11.5,
+                                                    ),
+                                                  ),
+                                                  visualDensity:
+                                                      VisualDensity.compact,
+                                                  onPressed: submitting
+                                                      ? null
+                                                      : () {
+                                                          const sample =
+                                                              'http://127.0.0.1:8787/manifest.json';
+                                                          inputController.value =
+                                                              const TextEditingValue(
+                                                            text: sample,
+                                                            selection:
+                                                                TextSelection
+                                                                    .collapsed(
+                                                              offset:
+                                                                  sample.length,
+                                                            ),
+                                                          );
+                                                          setDialogState(() {
+                                                            dialogError = null;
+                                                          });
+                                                        },
+                                                ),
+                                              ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
                                 if (dialogError != null) ...[
                                   const SizedBox(height: 10),
                                   Text(
@@ -374,6 +808,10 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     BodockModuleManifest module, {
     required bool isUpdate,
   }) async {
+    if (!isUpdate && module.isThirdParty && module.permissions.isNotEmpty) {
+      final allowed = await _confirmThirdPartyPermissions(module);
+      if (!allowed || !mounted) return;
+    }
     setState(() => _busyIds.add(module.id));
     try {
       if (isUpdate) {
@@ -616,6 +1054,65 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                   ],
                 ),
               ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                child: TextField(
+                  controller: _searchController,
+                  onChanged: (value) => setState(() => _searchQuery = value),
+                  style: const TextStyle(
+                    color: BodockColors.textPrimary,
+                    fontSize: 13.5,
+                  ),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    filled: true,
+                    fillColor: BodockColors.surface,
+                    hintText: '모듈 이름, ID, 설명, 개발자, 카테고리 검색...',
+                    hintStyle: const TextStyle(
+                      color: BodockColors.textSecondary,
+                      fontSize: 13,
+                    ),
+                    prefixIcon: const Icon(
+                      Icons.search_rounded,
+                      color: BodockColors.cyan,
+                      size: 20,
+                    ),
+                    suffixIcon: _searchQuery.isNotEmpty
+                        ? IconButton(
+                            tooltip: '검색어 지우기',
+                            icon: const Icon(
+                              Icons.close_rounded,
+                              color: BodockColors.textSecondary,
+                              size: 18,
+                            ),
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() => _searchQuery = '');
+                            },
+                          )
+                        : null,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 11,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(color: BodockColors.border),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(color: BodockColors.border),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(
+                        color: BodockColors.cyan,
+                        width: 1.4,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
               if (updates.isNotEmpty) _buildUpdateBanner(updates),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
@@ -808,16 +1305,37 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       }
       if (!_showAllRoles &&
           (m.layer == BodockLayer.firstmod || m.isThirdParty)) {
-        return m.supportsRole(currentRole);
+        if (!m.supportsRole(currentRole)) {
+          return false;
+        }
       }
-      return true;
+      return _matchesSearch(m);
     }).toList();
 
     if (filtered.isEmpty) {
-      return const Center(
-        child: Text(
-          '표시할 모듈이 없습니다.',
-          style: TextStyle(color: Color(0xFF94A3B8)),
+      final hasQuery = _searchQuery.trim().isNotEmpty;
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              hasQuery
+                  ? '"${_searchQuery.trim()}"에 해당하는 모듈이 없습니다.'
+                  : '표시할 모듈이 없습니다.',
+              style: const TextStyle(color: Color(0xFF94A3B8)),
+            ),
+            if (hasQuery) ...[
+              const SizedBox(height: 8),
+              TextButton.icon(
+                onPressed: () {
+                  _searchController.clear();
+                  setState(() => _searchQuery = '');
+                },
+                icon: const Icon(Icons.close_rounded, size: 16),
+                label: const Text('검색어 지우기'),
+              ),
+            ],
+          ],
         ),
       );
     }
@@ -842,19 +1360,20 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     for (final m in allCatalog.where((m) => m.isService)) {
       sysMap[m.id] = m;
     }
-    final systemModules = sysMap.values.toList()
+    final filteredUpdates = updates.where(_matchesSearch).toList();
+    final systemModules = sysMap.values.where(_matchesSearch).toList()
       ..sort((a, b) => a.id.compareTo(b.id));
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        if (updates.isNotEmpty) ...[
+        if (filteredUpdates.isNotEmpty) ...[
           Text(
-            '업데이트 대기 중 (${updates.length}개)',
+            '업데이트 대기 중 (${filteredUpdates.length}개)',
             style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 8),
-          for (final mod in updates) ...[
+          for (final mod in filteredUpdates) ...[
             _buildModuleCard(mod),
             const SizedBox(height: 8),
           ],
@@ -990,24 +1509,28 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                   runSpacing: 4,
                   children: [
                     for (final perm in permissions)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: BodockColors.surface,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: BodockColors.cyan.withValues(alpha: 0.35),
+                      Tooltip(
+                        message:
+                            '${_permissionInfo(perm).label}: ${_permissionInfo(perm).description}',
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
                           ),
-                        ),
-                        child: Text(
-                          perm,
-                          style: const TextStyle(
-                            color: BodockColors.cyan,
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w600,
+                          decoration: BoxDecoration(
+                            color: BodockColors.surface,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: BodockColors.cyan.withValues(alpha: 0.35),
+                            ),
+                          ),
+                          child: Text(
+                            perm,
+                            style: const TextStyle(
+                              color: BodockColors.cyan,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
                       ),

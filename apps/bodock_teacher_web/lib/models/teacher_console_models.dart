@@ -2,7 +2,11 @@ import 'package:flutter/material.dart';
 
 /// Shared endpoints and constants for Bo-dock Teacher Web Console.
 abstract final class TeacherConsoleConstants {
-  static const String appTitle = 'Bo-dock Teacher — 교사용 통합 웹 콘솔';
+  static const String appTitle =
+      'Bodock-Teacher.web.app — Bo-dock 교사용 통합 웹 콘솔 (v0.8.0.0)';
+  static const String appVersion = 'v0.8.0.0';
+  static const String teacherOAuthUrl =
+      'https://boardest-teacher-oauth.web.app';
   static const String cloudConnectUrl = 'https://boardest-cloud-connect.web.app';
   static const String rtdbBaseUrl =
       'https://jiwhosboardest-default-rtdb.firebaseio.com';
@@ -11,7 +15,7 @@ abstract final class TeacherConsoleConstants {
   static const List<String> weekdayLabels = ['월', '화', '수', '목', '금'];
 }
 
-/// Active teacher session profile shared across all 7 console tabs.
+/// Active teacher session profile shared across all 8 console tabs.
 class TeacherSession {
   const TeacherSession({
     this.teacherName = '김지호 선생님',
@@ -48,7 +52,7 @@ class TeacherSession {
   }
 }
 
-/// Navigation metadata for each of the 7 non-modular teacher console tabs.
+/// Navigation metadata for each of the 8 non-modular teacher console tabs.
 class TeacherNavTab {
   const TeacherNavTab({
     required this.index,
@@ -192,6 +196,7 @@ class AssessmentItem {
 }
 
 /// Persisted school announcement / event card for Tab 4 (수행평가 · 공지).
+/// Supports 48-hour automatic expiry tracking and pruning.
 class SchoolNoticeItem {
   const SchoolNoticeItem({
     required this.id,
@@ -199,13 +204,66 @@ class SchoolNoticeItem {
     required this.title,
     required this.content,
     required this.dateLabel,
+    this.createdAtIso,
+    this.expiresAtIso,
   });
+
+  static const Duration defaultTtl = Duration(hours: 48);
 
   final String id;
   final String category; // '공지' | '행사' | '긴급'
   final String title;
   final String content;
   final String dateLabel;
+  final String? createdAtIso;
+  final String? expiresAtIso;
+
+  /// Resolves the expiry timestamp (defaults to createdAt + 48 hours).
+  DateTime? resolvedExpiresAt() {
+    if (expiresAtIso != null && expiresAtIso!.isNotEmpty) {
+      final parsed = DateTime.tryParse(expiresAtIso!);
+      if (parsed != null) return parsed;
+    }
+    if (createdAtIso != null && createdAtIso!.isNotEmpty) {
+      final created = DateTime.tryParse(createdAtIso!);
+      if (created != null) return created.add(defaultTtl);
+    }
+    return null;
+  }
+
+  /// Returns true if this notice has exceeded its 48-hour expiry window.
+  bool isExpired([DateTime? referenceTime]) {
+    final expires = resolvedExpiresAt();
+    if (expires == null) return false;
+    final now = referenceTime ?? DateTime.now();
+    return !expires.isAfter(now);
+  }
+
+  /// Remaining duration before 48-hour expiry (clamped to zero when expired).
+  Duration remainingUntilExpiry([DateTime? referenceTime]) {
+    final expires = resolvedExpiresAt();
+    if (expires == null) return defaultTtl;
+    final now = referenceTime ?? DateTime.now();
+    final diff = expires.difference(now);
+    return diff.isNegative ? Duration.zero : diff;
+  }
+
+  /// Human-readable Korean badge text for the 48-hour expiry indicator.
+  String expiryBadgeLabel([DateTime? referenceTime]) {
+    if (isExpired(referenceTime)) {
+      return '48시간 만료됨';
+    }
+    final remaining = remainingUntilExpiry(referenceTime);
+    final hours = remaining.inHours;
+    final minutes = remaining.inMinutes % 60;
+    if (hours <= 0) {
+      return '만료 임박 ($minutes분 남음)';
+    }
+    if (hours <= 6) {
+      return '만료 임박 ($hours시간 남음)';
+    }
+    return '48h 만료 · $hours시간 남음';
+  }
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -213,6 +271,8 @@ class SchoolNoticeItem {
         'title': title,
         'content': content,
         'dateLabel': dateLabel,
+        if (createdAtIso != null) 'createdAtIso': createdAtIso,
+        if (expiresAtIso != null) 'expiresAtIso': expiresAtIso,
       };
 
   factory SchoolNoticeItem.fromJson(Map<String, dynamic> json) {
@@ -222,6 +282,57 @@ class SchoolNoticeItem {
       title: json['title']?.toString() ?? '',
       content: json['content']?.toString() ?? '',
       dateLabel: json['dateLabel']?.toString() ?? '',
+      createdAtIso: json['createdAtIso']?.toString(),
+      expiresAtIso: json['expiresAtIso']?.toString(),
+    );
+  }
+}
+
+/// Drive file / whiteboard archive record for Tab 8 (파일 · 판서함).
+class DriveArchiveItem {
+  const DriveArchiveItem({
+    required this.id,
+    required this.title,
+    required this.fileName,
+    required this.fileType,
+    required this.sizeLabel,
+    required this.updatedAtLabel,
+    this.folderName = 'Bo-dock Drive',
+    this.pointerJson,
+  });
+
+  final String id;
+  final String title;
+  final String fileName;
+  final String fileType; // 'PDF' | 'PPT' | 'HWP' | 'TBP 교과서' | '판서'
+  final String sizeLabel;
+  final String updatedAtLabel;
+  final String folderName;
+  final Map<String, dynamic>? pointerJson;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'fileName': fileName,
+        'fileType': fileType,
+        'sizeLabel': sizeLabel,
+        'updatedAtLabel': updatedAtLabel,
+        'folderName': folderName,
+        if (pointerJson != null) 'pointerJson': pointerJson,
+      };
+
+  factory DriveArchiveItem.fromJson(Map<String, dynamic> json) {
+    final rawPointer = json['pointerJson'];
+    return DriveArchiveItem(
+      id: json['id']?.toString() ?? '',
+      title: json['title']?.toString() ?? '',
+      fileName: json['fileName']?.toString() ?? '',
+      fileType: json['fileType']?.toString() ?? 'PDF',
+      sizeLabel: json['sizeLabel']?.toString() ?? '1.2 MB',
+      updatedAtLabel: json['updatedAtLabel']?.toString() ?? '',
+      folderName: json['folderName']?.toString() ?? 'Bo-dock Drive',
+      pointerJson:
+          rawPointer is Map ? Map<String, dynamic>.from(rawPointer) : null,
     );
   }
 }

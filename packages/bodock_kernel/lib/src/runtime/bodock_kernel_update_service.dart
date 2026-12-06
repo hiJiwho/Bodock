@@ -192,11 +192,11 @@ class BodockKernelUpdateInfo {
 /// `https://api.github.com/repos/hiJiwho/Bodock-releases/releases/tags/latest`,
 /// downloads the platform asset, and launches the OS-specific updater.
 /// Global Bo-dock pre-beta application & microkernel display version.
-const String kBodockAppVersion = '0.7.3.0';
+const String kBodockAppVersion = '0.8.0.0';
 
 class BodockKernelUpdateService {
-  static const String kBodockAppVersion = '0.7.3.0';
-  static const String kernelVersion = '0.7.3.0';
+  static const String kBodockAppVersion = '0.8.0.0';
+  static const String kernelVersion = '0.8.0.0';
   static const String currentVersion = kBodockAppVersion;
   static const int currentBuildNumber = 0;
   static const String defaultVersionUrl =

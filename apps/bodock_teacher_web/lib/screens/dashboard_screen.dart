@@ -5,11 +5,18 @@ import 'package:flutter/services.dart';
 import '../models/teacher_console_models.dart';
 import '../widgets/console_widgets.dart';
 
+/// Timetable view mode on Tab 1 (대시보드).
+enum DashboardTimetableMode {
+  myTeaching,
+  homeroomClass,
+}
+
 /// Tab 1: 대시보드
-/// - 오늘 교사 시간표 요약
-/// - Cloud Connect OAuth/QR 바로가기 (https://boardest-cloud-connect.web.app)
-/// - 빠른 작업 카드 (나머지 6개 탭 바로가기)
-class DashboardScreen extends StatelessWidget {
+/// - Firebase OAuth (https://boardest-teacher-oauth.web.app) &
+///   Cloud Connect (https://boardest-cloud-connect.web.app) 퀵런치 카드
+/// - 빠른 작업 카드 (나머지 7개 탭 바로가기)
+/// - `내 수업 시간표` / `담임 학급 시간표` 전환 토글
+class DashboardScreen extends StatefulWidget {
   const DashboardScreen({
     super.key,
     required this.session,
@@ -19,7 +26,14 @@ class DashboardScreen extends StatelessWidget {
   final TeacherSession session;
   final ValueChanged<int> onNavigateTab;
 
-  static const List<TeacherScheduleSlot> _todaySchedule = [
+  @override
+  State<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends State<DashboardScreen> {
+  DashboardTimetableMode _timetableMode = DashboardTimetableMode.myTeaching;
+
+  static const List<TeacherScheduleSlot> _myTeachingSchedule = [
     TeacherScheduleSlot(
       period: 1,
       timeRange: '08:50 - 09:40',
@@ -51,7 +65,66 @@ class DashboardScreen extends StatelessWidget {
     ),
   ];
 
-  void _openCloudConnectDialog(BuildContext context) {
+  List<TeacherScheduleSlot> get _homeroomSchedule {
+    final homeroom =
+        '${widget.session.homeroomGrade}학년 ${widget.session.homeroomClass}반';
+    final room =
+        '${widget.session.homeroomGrade}-${widget.session.homeroomClass} 교실';
+    return [
+      TeacherScheduleSlot(
+        period: 1,
+        timeRange: '08:50 - 09:40',
+        classLabel: homeroom,
+        subject: '공통수학 1 (담임)',
+        room: room,
+        isHighlight: true,
+      ),
+      TeacherScheduleSlot(
+        period: 2,
+        timeRange: '09:50 - 10:40',
+        classLabel: homeroom,
+        subject: '문학',
+        room: room,
+      ),
+      TeacherScheduleSlot(
+        period: 3,
+        timeRange: '10:50 - 11:40',
+        classLabel: homeroom,
+        subject: '영어 I',
+        room: room,
+      ),
+      TeacherScheduleSlot(
+        period: 4,
+        timeRange: '11:50 - 12:40',
+        classLabel: homeroom,
+        subject: '물리학 I',
+        room: '물리실험실',
+      ),
+      TeacherScheduleSlot(
+        period: 5,
+        timeRange: '13:30 - 14:20',
+        classLabel: homeroom,
+        subject: '한국사',
+        room: room,
+      ),
+      TeacherScheduleSlot(
+        period: 6,
+        timeRange: '14:30 - 15:20',
+        classLabel: homeroom,
+        subject: '정보',
+        room: 'AI 정보실',
+      ),
+    ];
+  }
+
+  void _openQuickLaunchDialog(
+    BuildContext context, {
+    required String title,
+    required String description,
+    required String url,
+    required IconData icon,
+    required Color accent,
+  }) {
     showDialog<void>(
       context: context,
       builder: (ctx) {
@@ -61,16 +134,18 @@ class DashboardScreen extends StatelessWidget {
             borderRadius: BorderRadius.circular(18),
             side: const BorderSide(color: BodockColors.border),
           ),
-          title: const Row(
+          title: Row(
             children: [
-              Icon(Icons.qr_code_2_rounded, color: BodockColors.cyan),
-              SizedBox(width: 8),
-              Text(
-                'Cloud Connect OAuth / QR',
-                style: TextStyle(
-                  color: BodockColors.textPrimary,
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
+              Icon(icon, color: accent),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                    color: BodockColors.textPrimary,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
             ],
@@ -79,9 +154,9 @@ class DashboardScreen extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                '교실 전자칠판(Bo-dock Class)과 Google Drive · 교사 계정을 즉시 페어링합니다.',
-                style: TextStyle(
+              Text(
+                description,
+                style: const TextStyle(
                   color: BodockColors.textSecondary,
                   fontSize: 13,
                 ),
@@ -93,14 +168,12 @@ class DashboardScreen extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: BodockColors.card,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: BodockColors.cyan.withValues(alpha: 0.45),
-                  ),
+                  border: Border.all(color: accent.withValues(alpha: 0.45)),
                 ),
-                child: const SelectableText(
-                  TeacherConsoleConstants.cloudConnectUrl,
+                child: SelectableText(
+                  url,
                   style: TextStyle(
-                    color: BodockColors.cyan,
+                    color: accent,
                     fontSize: 13.5,
                     fontWeight: FontWeight.w700,
                   ),
@@ -115,16 +188,12 @@ class DashboardScreen extends StatelessWidget {
             ),
             FilledButton.icon(
               onPressed: () async {
-                await Clipboard.setData(
-                  const ClipboardData(
-                    text: TeacherConsoleConstants.cloudConnectUrl,
-                  ),
-                );
+                await Clipboard.setData(ClipboardData(text: url));
                 if (!ctx.mounted) return;
                 Navigator.of(ctx).pop();
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Cloud Connect 주소가 클립보드에 복사되었습니다.'),
+                  SnackBar(
+                    content: Text('$title 주소가 클립보드에 복사되었습니다.'),
                     backgroundColor: BodockColors.primary,
                     behavior: SnackBarBehavior.floating,
                   ),
@@ -143,7 +212,7 @@ class DashboardScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final now = DateTime.now();
     final dateHeader =
-        '${now.year}년 ${now.month}월 ${now.day}일 · ${session.schoolName}';
+        '${now.year}년 ${now.month}월 ${now.day}일 · ${widget.session.schoolName}';
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
@@ -154,16 +223,16 @@ class DashboardScreen extends StatelessWidget {
             icon: Icons.dashboard_rounded,
             title: '교사 대시보드',
             subtitle:
-                '${session.teacherName} (${session.homeroomGrade}학년 ${session.homeroomClass}반 담임) · $dateHeader',
+                '${widget.session.teacherName} (${widget.session.homeroomGrade}학년 ${widget.session.homeroomClass}반 담임) · $dateHeader',
             accentColor: BodockColors.primary,
             trailing: const ConsoleBadge(
-              label: 'ONLINE',
+              label: 'ONLINE · ${TeacherConsoleConstants.appVersion}',
               color: BodockColors.success,
               icon: Icons.circle,
             ),
           ),
           const SizedBox(height: 18),
-          _buildCloudConnectBanner(context),
+          _buildAuthAndConnectQuickLaunchRow(context),
           const SizedBox(height: 18),
           _buildQuickActionsGrid(),
           const SizedBox(height: 18),
@@ -173,134 +242,176 @@ class DashboardScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildCloudConnectBanner(BuildContext context) {
-    return ConsoleCard(
-      borderColor: BodockColors.cyan.withValues(alpha: 0.45),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final isWide = constraints.maxWidth >= 560;
-          final info = Column(
+  Widget _buildAuthAndConnectQuickLaunchRow(BuildContext context) {
+    final oauthCard = _buildQuickLaunchCard(
+      context,
+      cardKey: const Key('firebase_oauth_card'),
+      badgeLabel: 'FIREBASE OAUTH',
+      secondaryBadgeLabel: 'Google 인증',
+      title: 'Firebase OAuth 교사 로그인',
+      description: '교사용 Google 계정 · Drive 쓰기 권한 및 토큰 갱신을 안전하게 인증합니다.',
+      url: TeacherConsoleConstants.teacherOAuthUrl,
+      accentColor: BodockColors.indigo,
+      icon: Icons.verified_user_rounded,
+      actionLabel: 'OAuth 열기',
+    );
+
+    final cloudConnectCard = _buildQuickLaunchCard(
+      context,
+      cardKey: const Key('cloud_connect_card'),
+      badgeLabel: 'CLOUD CONNECT',
+      secondaryBadgeLabel: 'OAuth · QR',
+      title: 'Cloud Connect OAuth / QR 바로가기',
+      description: '전자칠판 QR 스캔 및 Google OAuth 연동으로 수업 자료와 교실 화면을 실시간 동기화합니다.',
+      url: TeacherConsoleConstants.cloudConnectUrl,
+      accentColor: BodockColors.cyan,
+      icon: Icons.qr_code_scanner_rounded,
+      actionLabel: 'Cloud Connect 열기',
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth >= 760) {
+          return Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Row(
-                children: [
-                  ConsoleBadge(
-                    label: 'CLOUD CONNECT',
-                    color: BodockColors.cyan,
-                    icon: Icons.cloud_done_rounded,
-                  ),
-                  SizedBox(width: 8),
-                  ConsoleBadge(
-                    label: 'OAuth · QR',
-                    color: BodockColors.indigo,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              const Text(
-                'Cloud Connect OAuth / QR 바로가기',
-                style: TextStyle(
-                  color: BodockColors.textPrimary,
-                  fontSize: 16.5,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 4),
-              const Text(
-                '전자칠판 QR 스캔 및 Google OAuth 연동으로 수업 자료와 교실 화면을 실시간 동기화합니다.',
-                style: TextStyle(
-                  color: BodockColors.textSecondary,
-                  fontSize: 12.5,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                TeacherConsoleConstants.cloudConnectUrl,
-                style: TextStyle(
-                  color: BodockColors.cyan.withValues(alpha: 0.92),
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
+              Expanded(child: oauthCard),
+              const SizedBox(width: 14),
+              Expanded(child: cloudConnectCard),
             ],
           );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            oauthCard,
+            const SizedBox(height: 14),
+            cloudConnectCard,
+          ],
+        );
+      },
+    );
+  }
 
-          final actions = Wrap(
+  Widget _buildQuickLaunchCard(
+    BuildContext context, {
+    required Key cardKey,
+    required String badgeLabel,
+    required String secondaryBadgeLabel,
+    required String title,
+    required String description,
+    required String url,
+    required Color accentColor,
+    required IconData icon,
+    required String actionLabel,
+  }) {
+    return ConsoleCard(
+      key: cardKey,
+      borderColor: accentColor.withValues(alpha: 0.45),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              ConsoleBadge(
+                label: badgeLabel,
+                color: accentColor,
+                icon: icon,
+              ),
+              ConsoleBadge(
+                label: secondaryBadgeLabel,
+                color: BodockColors.primary,
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            title,
+            style: const TextStyle(
+              color: BodockColors.textPrimary,
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            description,
+            style: const TextStyle(
+              color: BodockColors.textSecondary,
+              fontSize: 12.5,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            url,
+            style: TextStyle(
+              color: accentColor.withValues(alpha: 0.92),
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
               FilledButton.icon(
-                onPressed: () => _openCloudConnectDialog(context),
+                onPressed: () => _openQuickLaunchDialog(
+                  context,
+                  title: title,
+                  description: description,
+                  url: url,
+                  icon: icon,
+                  accent: accentColor,
+                ),
                 style: FilledButton.styleFrom(
-                  backgroundColor: BodockColors.primary,
+                  backgroundColor: accentColor,
                   foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 12,
+                    horizontal: 14,
+                    vertical: 11,
                   ),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),
                 ),
-                icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
-                label: const Text(
-                  'Cloud Connect 열기',
-                  style: TextStyle(fontWeight: FontWeight.w800),
+                icon: Icon(icon, size: 17),
+                label: Text(
+                  actionLabel,
+                  style: const TextStyle(fontWeight: FontWeight.w800),
                 ),
               ),
               OutlinedButton.icon(
                 onPressed: () async {
-                  await Clipboard.setData(
-                    const ClipboardData(
-                      text: TeacherConsoleConstants.cloudConnectUrl,
-                    ),
-                  );
+                  await Clipboard.setData(ClipboardData(text: url));
                   if (!context.mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('URL 복사 완료: ${TeacherConsoleConstants.cloudConnectUrl}'),
+                    SnackBar(
+                      content: Text('URL 복사 완료: $url'),
                       backgroundColor: BodockColors.primaryDeep,
                       behavior: SnackBarBehavior.floating,
                     ),
                   );
                 },
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: BodockColors.cyan,
-                  side: BorderSide(
-                    color: BodockColors.cyan.withValues(alpha: 0.55),
-                  ),
+                  foregroundColor: accentColor,
+                  side: BorderSide(color: accentColor.withValues(alpha: 0.55)),
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
+                    horizontal: 12,
+                    vertical: 11,
                   ),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),
                 ),
-                icon: const Icon(Icons.link_rounded, size: 17),
+                icon: const Icon(Icons.link_rounded, size: 16),
                 label: const Text('링크 복사'),
               ),
             ],
-          );
-
-          if (isWide) {
-            return Row(
-              children: [
-                Expanded(child: info),
-                const SizedBox(width: 16),
-                actions,
-              ],
-            );
-          }
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              info,
-              const SizedBox(height: 14),
-              actions,
-            ],
-          );
-        },
+          ),
+        ],
       ),
     );
   }
@@ -330,7 +441,7 @@ class DashboardScreen extends StatelessWidget {
       (
         tabIndex: 3,
         title: '수행평가 · 공지',
-        desc: 'D-Day 일정 및 학교 행사 등록',
+        desc: 'D-Day 일정 및 48시간 만료 공지',
         icon: Icons.assignment_turned_in_rounded,
         color: BodockColors.pink,
       ),
@@ -355,6 +466,13 @@ class DashboardScreen extends StatelessWidget {
         icon: Icons.meeting_room_rounded,
         color: BodockColors.success,
       ),
+      (
+        tabIndex: 7,
+        title: '파일 · 판서함',
+        desc: 'Drive · 32-hex TBP · 판서 관리',
+        icon: Icons.folder_copy_rounded,
+        color: BodockColors.purple,
+      ),
     ];
 
     return Column(
@@ -376,7 +494,7 @@ class DashboardScreen extends StatelessWidget {
             return SizedBox(
               width: 240,
               child: InkWell(
-                onTap: () => onNavigateTab(item.tabIndex),
+                onTap: () => widget.onNavigateTab(item.tabIndex),
                 borderRadius: BorderRadius.circular(16),
                 child: Container(
                   padding: const EdgeInsets.all(15),
@@ -441,37 +559,78 @@ class DashboardScreen extends StatelessWidget {
   }
 
   Widget _buildTodayTimetableSummary() {
+    final isMyTeaching = _timetableMode == DashboardTimetableMode.myTeaching;
+    final activeSlots = isMyTeaching ? _myTeachingSchedule : _homeroomSchedule;
+    final headerTitle = isMyTeaching
+        ? '내 수업 시간표 요약'
+        : '${widget.session.homeroomGrade}학년 ${widget.session.homeroomClass}반 담임 학급 시간표';
+
     return ConsoleCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            alignment: WrapAlignment.spaceBetween,
             children: [
-              const Icon(
-                Icons.view_week_rounded,
-                color: BodockColors.indigo,
-                size: 20,
-              ),
-              const SizedBox(width: 8),
-              const Expanded(
-                child: Text(
-                  '오늘 교사 시간표 요약',
-                  style: TextStyle(
-                    color: BodockColors.textPrimary,
-                    fontSize: 15.5,
-                    fontWeight: FontWeight.w800,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.view_week_rounded,
+                    color: BodockColors.indigo,
+                    size: 20,
                   ),
-                ),
+                  const SizedBox(width: 8),
+                  Text(
+                    headerTitle,
+                    style: const TextStyle(
+                      color: BodockColors.textPrimary,
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
               ),
-              TextButton.icon(
-                onPressed: () => onNavigateTab(4),
-                icon: const Icon(Icons.edit_calendar_rounded, size: 16),
-                label: const Text('시간표 조정'),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  ChoiceChip(
+                    key: const Key('timetable_mode_my_teaching'),
+                    selected: isMyTeaching,
+                    onSelected: (_) => setState(
+                      () => _timetableMode = DashboardTimetableMode.myTeaching,
+                    ),
+                    label: const Text('내 수업 시간표'),
+                    backgroundColor: BodockColors.card,
+                    selectedColor: BodockColors.primary.withValues(alpha: 0.25),
+                  ),
+                  ChoiceChip(
+                    key: const Key('timetable_mode_homeroom'),
+                    selected: !isMyTeaching,
+                    onSelected: (_) => setState(
+                      () =>
+                          _timetableMode = DashboardTimetableMode.homeroomClass,
+                    ),
+                    label: const Text('담임 학급 시간표'),
+                    backgroundColor: BodockColors.card,
+                    selectedColor: BodockColors.cyan.withValues(alpha: 0.25),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => widget.onNavigateTab(4),
+                    icon: const Icon(Icons.edit_calendar_rounded, size: 16),
+                    label: const Text('시간표 조정'),
+                  ),
+                ],
               ),
             ],
           ),
           const SizedBox(height: 12),
-          ..._todaySchedule.map((slot) {
+          ...activeSlots.map((slot) {
             return Container(
               margin: const EdgeInsets.only(bottom: 10),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -533,8 +692,8 @@ class DashboardScreen extends StatelessWidget {
                     ),
                   ),
                   if (slot.isHighlight)
-                    const ConsoleBadge(
-                      label: '다음 수업',
+                    ConsoleBadge(
+                      label: isMyTeaching ? '다음 수업' : '1교시 시작',
                       color: BodockColors.cyan,
                     ),
                 ],

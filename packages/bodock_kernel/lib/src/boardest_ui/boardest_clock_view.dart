@@ -69,6 +69,12 @@ class _BoardestClockViewState extends State<BoardestClockView>
   Timer? _stopwatchTimer;
   final List<String> _laps = [];
 
+  // Quick D-Day state
+  static const String _dDayKvNamespace = 'boardest_clock';
+  static const String _dDayKvKey = 'quick_dday';
+  String _dDayTitle = '';
+  DateTime? _dDayTargetDate;
+
   @override
   void initState() {
     super.initState();
@@ -78,6 +84,7 @@ class _BoardestClockViewState extends State<BoardestClockView>
     if (widget.manager.cachedTodayTimetable == null) {
       unawaited(widget.manager.fetchTimetable());
     }
+    unawaited(_loadDDay());
     _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) {
         setState(() {
@@ -99,6 +106,186 @@ class _BoardestClockViewState extends State<BoardestClockView>
     _stopwatchTimer?.cancel();
     _toolTabController.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadDDay() async {
+    try {
+      final raw = await widget.manager.syscalls
+          .kvGet(_dDayKvNamespace, _dDayKvKey);
+      if (raw is Map) {
+        final title = raw['title']?.toString().trim() ?? '';
+        final dateStr = raw['date']?.toString().trim() ?? '';
+        final parsed = dateStr.isNotEmpty ? DateTime.tryParse(dateStr) : null;
+        if (mounted) {
+          setState(() {
+            _dDayTitle = title;
+            _dDayTargetDate = parsed;
+          });
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveDDay(String title, DateTime? targetDate) async {
+    setState(() {
+      _dDayTitle = title.trim();
+      _dDayTargetDate = targetDate;
+    });
+    try {
+      await widget.manager.syscalls.kvSet(_dDayKvNamespace, _dDayKvKey, {
+        'title': _dDayTitle,
+        'date': targetDate != null ? _formatYmd(targetDate) : '',
+      });
+    } catch (_) {}
+  }
+
+  String _formatYmd(DateTime d) {
+    final y = d.year.toString().padLeft(4, '0');
+    final m = d.month.toString().padLeft(2, '0');
+    final day = d.day.toString().padLeft(2, '0');
+    return '$y-$m-$day';
+  }
+
+  String _dDayBadgeLabel() {
+    final target = _dDayTargetDate;
+    if (target == null) return 'D-Day 설정';
+    final today = DateTime(_now.year, _now.month, _now.day);
+    final goal = DateTime(target.year, target.month, target.day);
+    final diff = goal.difference(today).inDays;
+    final tag = diff == 0
+        ? 'D-Day'
+        : (diff > 0 ? 'D-$diff' : 'D+${diff.abs()}');
+    return _dDayTitle.isNotEmpty ? '$_dDayTitle $tag' : tag;
+  }
+
+  Future<void> _showDDayEditDialog() async {
+    final titleCtrl = TextEditingController(text: _dDayTitle);
+    DateTime pickedDate =
+        _dDayTargetDate ?? DateTime.now().add(const Duration(days: 14));
+
+    final result = await showDialog<({String title, DateTime? date, bool cleared})>(
+      context: context,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            return AlertDialog(
+              backgroundColor: _kPanelEmerald,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+                side: BorderSide(color: _kAccentCyan.withValues(alpha: 0.35)),
+              ),
+              title: const Row(
+                children: [
+                  Icon(Icons.edit_calendar_rounded, color: _kAccentAmber, size: 20),
+                  SizedBox(width: 8),
+                  Text(
+                    'D-Day 빠른 설정',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: titleCtrl,
+                    style: const TextStyle(color: Colors.white, fontSize: 14),
+                    decoration: InputDecoration(
+                      hintText: '일정 이름 (예: 중간고사, 기말고사, 수능)',
+                      hintStyle: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.45),
+                      ),
+                      filled: true,
+                      fillColor: _kClockCardBg,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final picked = await showDatePicker(
+                        context: ctx,
+                        initialDate: pickedDate,
+                        firstDate: DateTime.now().subtract(const Duration(days: 365)),
+                        lastDate: DateTime.now().add(const Duration(days: 1825)),
+                      );
+                      if (picked != null) {
+                        setDialogState(() => pickedDate = picked);
+                      }
+                    },
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: _kAccentCyan,
+                      side: BorderSide(color: _kAccentCyan.withValues(alpha: 0.45)),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    icon: const Icon(Icons.calendar_today_rounded, size: 16),
+                    label: Text(
+                      '목표 날짜: ${_formatYmd(pickedDate)}',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ],
+              ),
+              actions: [
+                if (_dDayTargetDate != null)
+                  TextButton(
+                    onPressed: () => Navigator.of(dialogCtx).pop(
+                      (title: '', date: null, cleared: true),
+                    ),
+                    child: const Text(
+                      '초기화',
+                      style: TextStyle(color: _kAccentCoral),
+                    ),
+                  ),
+                TextButton(
+                  onPressed: () => Navigator.of(dialogCtx).pop(),
+                  child: const Text(
+                    '취소',
+                    style: TextStyle(color: Colors.white70),
+                  ),
+                ),
+                ElevatedButton(
+                  onPressed: () => Navigator.of(dialogCtx).pop(
+                    (title: titleCtrl.text.trim(), date: pickedDate, cleared: false),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _kAccentCyan,
+                    foregroundColor: _kBgDark,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  child: const Text(
+                    '저장',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    titleCtrl.dispose();
+
+    if (result != null && mounted) {
+      if (result.cleared) {
+        await _saveDDay('', null);
+      } else {
+        await _saveDDay(result.title, result.date);
+      }
+    }
   }
 
   String _formatDate(DateTime d) {
@@ -809,27 +996,82 @@ class _BoardestClockViewState extends State<BoardestClockView>
                   ),
                 ],
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
-                decoration: BoxDecoration(
-                  color: period.accent.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: period.accent.withValues(alpha: 0.45),
-                    width: 1.2,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
+              Flexible(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  alignment: WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Icon(Icons.flag_rounded, size: 13, color: period.accent),
-                    const SizedBox(width: 5),
-                    Text(
-                      period.badge,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: period.accent,
+                    Tooltip(
+                      message: 'D-Day 편집',
+                      child: InkWell(
+                        onTap: _showDDayEditDialog,
+                        borderRadius: BorderRadius.circular(20),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _kAccentAmber.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: _kAccentAmber.withValues(alpha: 0.48),
+                              width: 1.2,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.edit_calendar_rounded,
+                                size: 13,
+                                color: _kAccentAmber,
+                              ),
+                              const SizedBox(width: 5),
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 150),
+                                child: Text(
+                                  _dDayBadgeLabel(),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    color: _kAccentAmber,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: period.accent.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: period.accent.withValues(alpha: 0.45),
+                          width: 1.2,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.flag_rounded, size: 13, color: period.accent),
+                          const SizedBox(width: 5),
+                          Text(
+                            period.badge,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: period.accent,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],

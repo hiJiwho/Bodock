@@ -1,6 +1,6 @@
 name: bodock_kernel
 description: Bo-dock Layer 0 Microkernel — RFW renderer, Syscalls (net/fs/os/ipc), Hot-swap Module Manager, and Store UI.
-version: 0.7.3
+version: 0.8.0
 publish_to: none
 
 environment:

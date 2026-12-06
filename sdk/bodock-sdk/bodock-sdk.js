@@ -1,5 +1,5 @@
 /*!
- * Bo-dock Third-Party Module SDK v0.7.0.0
+ * Bo-dock Third-Party Module SDK v0.8.0.0
  * Zero-dependency UMD/global SDK with automatic Local Dev Mock Mode.
  * Copyright (c) 2026 Bo-dock Project. MIT License.
  */
@@ -21,7 +21,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : this), function (globalScope) {
   'use strict';
 
-  var SDK_VERSION = '0.7.0.0';
+  var SDK_VERSION = '0.8.0.0';
   var KV_PREFIX = 'bodock_sdk_kv_';
   var memoryStore = Object.create(null);
 

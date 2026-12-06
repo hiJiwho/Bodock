@@ -9,7 +9,7 @@ import '../widgets/console_widgets.dart';
 
 /// Tab 4: 수행평가 · 공지
 /// - 수행평가 등록 / D-Day 목록
-/// - 학교 공지 / 행사 카드 등록 · 삭제
+/// - 학교 공지 / 행사 카드 등록 · 삭제 · 48시간 만료 배지 및 자동 정리(pruning)
 class AssessmentNoticeScreen extends StatefulWidget {
   const AssessmentNoticeScreen({
     super.key,
@@ -39,6 +39,7 @@ class _AssessmentNoticeScreenState extends State<AssessmentNoticeScreen> {
 
   final List<AssessmentItem> _assessments = [];
   final List<SchoolNoticeItem> _notices = [];
+  int _lastPrunedCount = 0;
 
   @override
   void initState() {
@@ -68,6 +69,9 @@ class _AssessmentNoticeScreenState extends State<AssessmentNoticeScreen> {
       final rawA = prefs.getString(_assessmentsPrefKey);
       final rawN = prefs.getString(_noticesPrefKey);
       if (!mounted) return;
+      final now = DateTime.now();
+      var prunedOnLoad = 0;
+
       setState(() {
         if (rawA != null && rawA.isNotEmpty) {
           final list = jsonDecode(rawA);
@@ -86,18 +90,27 @@ class _AssessmentNoticeScreenState extends State<AssessmentNoticeScreen> {
         if (rawN != null && rawN.isNotEmpty) {
           final list = jsonDecode(rawN);
           if (list is List) {
+            final parsed = list
+                .whereType<Map>()
+                .map(
+                  (m) => SchoolNoticeItem.fromJson(
+                    Map<String, dynamic>.from(m),
+                  ),
+                )
+                .toList();
+            final active = parsed.where((n) => !n.isExpired(now)).toList();
+            prunedOnLoad = parsed.length - active.length;
             _notices
               ..clear()
-              ..addAll(
-                list.whereType<Map>().map(
-                      (m) => SchoolNoticeItem.fromJson(
-                        Map<String, dynamic>.from(m),
-                      ),
-                    ),
-              );
+              ..addAll(active);
+            _lastPrunedCount = prunedOnLoad;
           }
         }
       });
+
+      if (prunedOnLoad > 0) {
+        await _saveData();
+      }
     } catch (_) {}
   }
 
@@ -150,6 +163,7 @@ class _AssessmentNoticeScreenState extends State<AssessmentNoticeScreen> {
     if (title.isEmpty) return;
 
     final now = DateTime.now();
+    final expiresAt = now.add(SchoolNoticeItem.defaultTtl);
     final notice = SchoolNoticeItem(
       id: 'notice_${now.millisecondsSinceEpoch}',
       category: _noticeCategory,
@@ -157,6 +171,8 @@ class _AssessmentNoticeScreenState extends State<AssessmentNoticeScreen> {
       content: body,
       dateLabel:
           '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}',
+      createdAtIso: now.toIso8601String(),
+      expiresAtIso: expiresAt.toIso8601String(),
     );
 
     setState(() {
@@ -165,6 +181,28 @@ class _AssessmentNoticeScreenState extends State<AssessmentNoticeScreen> {
       _noticeBodyCtrl.clear();
     });
     await _saveData();
+  }
+
+  Future<void> _pruneExpiredNotices() async {
+    final now = DateTime.now();
+    final before = _notices.length;
+    setState(() {
+      _notices.removeWhere((n) => n.isExpired(now));
+      _lastPrunedCount = before - _notices.length;
+    });
+    await _saveData();
+
+    if (!mounted) return;
+    final msg = _lastPrunedCount > 0
+        ? '48시간 만료 공지 $_lastPrunedCount건을 정리했습니다.'
+        : '만료된 공지가 없습니다 (모든 공지 48시간 이내 활성).';
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        backgroundColor: BodockColors.indigo,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   Future<void> _deleteNotice(String id) async {
@@ -182,8 +220,13 @@ class _AssessmentNoticeScreenState extends State<AssessmentNoticeScreen> {
           const ConsolePageHeader(
             icon: Icons.assignment_turned_in_rounded,
             title: '수행평가 · 공지',
-            subtitle: '수행평가 D-Day 일정 관리 및 학교 공지 · 행사 카드 등록',
+            subtitle: '수행평가 D-Day 일정 관리 및 48시간 자동 만료 학교 공지 · 행사 카드',
             accentColor: BodockColors.pink,
+            trailing: ConsoleBadge(
+              label: '48시간 자동 만료',
+              color: BodockColors.warning,
+              icon: Icons.timer_outlined,
+            ),
           ),
           const SizedBox(height: 16),
           _buildAssessmentSection(),
@@ -350,27 +393,65 @@ class _AssessmentNoticeScreenState extends State<AssessmentNoticeScreen> {
 
   Widget _buildNoticeSection() {
     const categories = ['공지', '행사', '긴급'];
+    final now = DateTime.now();
+
     return ConsoleCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            alignment: WrapAlignment.spaceBetween,
             children: [
-              const Icon(Icons.campaign_outlined,
-                  color: BodockColors.indigo, size: 20),
-              const SizedBox(width: 8),
-              const Text(
-                '학교 공지 / 행사 카드',
-                style: TextStyle(
-                  color: BodockColors.textPrimary,
-                  fontSize: 15.5,
-                  fontWeight: FontWeight.w800,
-                ),
+              const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.campaign_outlined,
+                    color: BodockColors.indigo,
+                    size: 20,
+                  ),
+                  SizedBox(width: 8),
+                  Text(
+                    '학교 공지 / 행사 카드',
+                    style: TextStyle(
+                      color: BodockColors.textPrimary,
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
               ),
-              const Spacer(),
-              ConsoleBadge(
-                label: '${_notices.length}건',
-                color: BodockColors.indigo,
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  ConsoleBadge(
+                    label: '${_notices.length}건 활성',
+                    color: BodockColors.indigo,
+                  ),
+                  if (_lastPrunedCount > 0)
+                    ConsoleBadge(
+                      label: '만료 $_lastPrunedCount건 정리됨',
+                      color: BodockColors.warning,
+                      icon: Icons.auto_delete_rounded,
+                    ),
+                  OutlinedButton.icon(
+                    key: const Key('prune_expired_notices_button'),
+                    onPressed: _pruneExpiredNotices,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: BodockColors.warning,
+                      side: BorderSide(
+                        color: BodockColors.warning.withValues(alpha: 0.55),
+                      ),
+                    ),
+                    icon: const Icon(Icons.cleaning_services_rounded, size: 15),
+                    label: const Text('48h 만료 공지 정리'),
+                  ),
+                ],
               ),
             ],
           ),
@@ -391,6 +472,7 @@ class _AssessmentNoticeScreenState extends State<AssessmentNoticeScreen> {
           ),
           const SizedBox(height: 10),
           TextField(
+            key: const Key('notice_title_field'),
             controller: _noticeTitleCtrl,
             decoration: consoleInputDecoration(
               label: '공지 · 행사 제목',
@@ -399,6 +481,7 @@ class _AssessmentNoticeScreenState extends State<AssessmentNoticeScreen> {
           ),
           const SizedBox(height: 10),
           TextField(
+            key: const Key('notice_body_field'),
             controller: _noticeBodyCtrl,
             maxLines: 2,
             decoration: consoleInputDecoration(
@@ -410,6 +493,7 @@ class _AssessmentNoticeScreenState extends State<AssessmentNoticeScreen> {
           Align(
             alignment: Alignment.centerRight,
             child: FilledButton.icon(
+              key: const Key('notice_submit_button'),
               onPressed: _addNotice,
               style: FilledButton.styleFrom(
                 backgroundColor: BodockColors.indigo,
@@ -435,13 +519,25 @@ class _AssessmentNoticeScreenState extends State<AssessmentNoticeScreen> {
                   : (notice.category == '행사'
                       ? BodockColors.cyan
                       : BodockColors.indigo);
+              final expired = notice.isExpired(now);
+              final remaining = notice.remainingUntilExpiry(now);
+              final expiryColor = expired
+                  ? BodockColors.danger
+                  : (remaining.inHours <= 6
+                      ? BodockColors.warning
+                      : BodockColors.success);
+
               return Container(
                 margin: const EdgeInsets.only(bottom: 8),
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   color: BodockColors.card,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: BodockColors.border),
+                  border: Border.all(
+                    color: expired
+                        ? BodockColors.danger.withValues(alpha: 0.6)
+                        : BodockColors.border,
+                  ),
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -452,13 +548,25 @@ class _AssessmentNoticeScreenState extends State<AssessmentNoticeScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            notice.title,
-                            style: const TextStyle(
-                              color: BodockColors.textPrimary,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w800,
-                            ),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                notice.title,
+                                style: const TextStyle(
+                                  color: BodockColors.textPrimary,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              ConsoleBadge(
+                                label: notice.expiryBadgeLabel(now),
+                                color: expiryColor,
+                                icon: Icons.schedule_rounded,
+                              ),
+                            ],
                           ),
                           if (notice.content.isNotEmpty) ...[
                             const SizedBox(height: 3),

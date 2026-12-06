@@ -22,7 +22,7 @@ import 'home_screen.dart';
 /// - Hosts the AOSP Launcher3 HomeScreen with ultra-fine 15×9 / 9×15 grid
 /// - Dispatches modules via [BodockModuleLauncher] (popup modals vs full-screen)
 /// - Renders Classroom RTDB live alert banners & collapsible Teacher Quick Bar
-/// - Exposes categorized dark-glass Settings & keyboard shortcuts (`Ctrl+K`, `Ctrl+,`, `Esc`).
+/// - Exposes categorized dark-glass Settings & keyboard shortcuts (`Ctrl+K`, `Ctrl+,`, `Ctrl+Shift+S`, `Ctrl+Shift+T`, `Ctrl+Shift+W`, `Esc`).
 class BodockClassShell extends StatefulWidget {
   const BodockClassShell({super.key});
 
@@ -2252,6 +2252,21 @@ class _BodockClassShellState extends State<BodockClassShell> {
             _openQuickModuleSearchDialog,
         const SingleActivator(LogicalKeyboardKey.comma, control: true):
             _openBodockSettings,
+        const SingleActivator(
+          LogicalKeyboardKey.keyS,
+          control: true,
+          shift: true,
+        ): _openStore,
+        const SingleActivator(
+          LogicalKeyboardKey.keyT,
+          control: true,
+          shift: true,
+        ): () => _openModuleById('mod-teacher', const {}),
+        const SingleActivator(
+          LogicalKeyboardKey.keyW,
+          control: true,
+          shift: true,
+        ): _floatingController.closeAll,
         const SingleActivator(LogicalKeyboardKey.escape): () {
           if (_manager.activeClassroomAlert != null) {
             _manager.dismissClassroomAlert();
