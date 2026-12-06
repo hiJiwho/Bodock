@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -1664,6 +1665,11 @@ class WebWidgetCard extends StatelessWidget {
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
+                          if (manager?.getTextbookCoverForSubject(subjectName) !=
+                              null)
+                            _buildBoundTextbookCoverImage(
+                              manager!.getTextbookCoverForSubject(subjectName)!,
+                            ),
                           Positioned(
                             left: 0,
                             top: 0,
@@ -1830,6 +1836,28 @@ class WebWidgetCard extends StatelessWidget {
         );
       },
     );
+  }
+
+  Widget _buildBoundTextbookCoverImage(String coverRef) {
+    final trimmed = coverRef.trim();
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return Image.network(
+        trimmed,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+      );
+    }
+    if (!kIsWeb && trimmed.isNotEmpty) {
+      final file = File(trimmed);
+      if (file.existsSync()) {
+        return Image.file(
+          file,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+        );
+      }
+    }
+    return const SizedBox.shrink();
   }
 
   (IconData, Color, Color) _subjectVisualFor(String subject) {

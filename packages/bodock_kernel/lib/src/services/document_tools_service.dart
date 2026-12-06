@@ -1,0 +1,437 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Represents a single normalized stroke on a PDF document page (`.file.pen` compatible).
+class BodockPdfStroke {
+  const BodockPdfStroke({
+    required this.points,
+    required this.colorArgb,
+    required this.strokeWidth,
+    this.isHighlighter = false,
+  });
+
+  final List<List<double>> points;
+  final int colorArgb;
+  final double strokeWidth;
+  final bool isHighlighter;
+
+  Map<String, dynamic> toJson() => {
+        'points': points,
+        'color': colorArgb,
+        'width': strokeWidth,
+        'highlighter': isHighlighter,
+      };
+
+  factory BodockPdfStroke.fromJson(Map<String, dynamic> json) {
+    final rawPts = json['points'] as List<dynamic>? ?? const [];
+    final pts = <List<double>>[];
+    for (final p in rawPts) {
+      if (p is List && p.length >= 2) {
+        pts.add([
+          (p[0] as num).toDouble(),
+          (p[1] as num).toDouble(),
+        ]);
+      } else if (p is Map) {
+        pts.add([
+          ((p['x'] ?? 0) as num).toDouble(),
+          ((p['y'] ?? 0) as num).toDouble(),
+        ]);
+      }
+    }
+    return BodockPdfStroke(
+      points: pts,
+      colorArgb: (json['color'] as num?)?.toInt() ?? 0xFFEF4444,
+      strokeWidth: (json['width'] as num?)?.toDouble() ?? 3.5,
+      isHighlighter: json['highlighter'] == true,
+    );
+  }
+}
+
+/// Manages page-indexed PDF annotations stored in Boardest-compatible `.file.pen` sidecars
+/// plus `pdf_completed_<hash>` completion markers.
+class BodockPdfAnnotatorService {
+  BodockPdfAnnotatorService._();
+
+  static String sidecarPathFor(String pdfPath) => '$pdfPath.file.pen';
+
+  static String completionKeyFor(String pdfPath) {
+    final digest = sha256.convert(utf8.encode(pdfPath.trim())).toString();
+    return 'pdf_completed_${digest.substring(0, 16)}';
+  }
+
+  /// Serializes page-indexed strokes into `.file.pen` JSON string.
+  static String encodeFilePen({
+    required String sourcePath,
+    required Map<int, List<BodockPdfStroke>> pageStrokes,
+    int currentPage = 1,
+  }) {
+    final pagesMap = <String, dynamic>{};
+    for (final entry in pageStrokes.entries) {
+      pagesMap['${entry.key}'] = entry.value.map((s) => s.toJson()).toList();
+    }
+    return const JsonEncoder.withIndent('  ').convert({
+      'format': 'boardest.file.pen',
+      'version': 2,
+      'source': sourcePath,
+      'currentPage': currentPage,
+      'updatedAt': DateTime.now().toIso8601String(),
+      'pages': pagesMap,
+    });
+  }
+
+  /// Parses `.file.pen` JSON string back into page-indexed strokes.
+  static Map<int, List<BodockPdfStroke>> decodeFilePen(String rawJson) {
+    final decoded = jsonDecode(rawJson);
+    if (decoded is! Map<String, dynamic>) return {};
+    final pages = decoded['pages'];
+    if (pages is! Map) return {};
+    final result = <int, List<BodockPdfStroke>>{};
+    for (final entry in pages.entries) {
+      final pageIndex = int.tryParse(entry.key.toString());
+      if (pageIndex == null) continue;
+      final list = entry.value as List<dynamic>? ?? const [];
+      result[pageIndex] = list
+          .whereType<Map>()
+          .map((m) => BodockPdfStroke.fromJson(Map<String, dynamic>.from(m)))
+          .toList();
+    }
+    return result;
+  }
+
+  /// Saves annotations to `<pdfPath>.file.pen`.
+  static Future<File> saveSidecar({
+    required String pdfPath,
+    required Map<int, List<BodockPdfStroke>> pageStrokes,
+    int currentPage = 1,
+  }) async {
+    final file = File(sidecarPathFor(pdfPath));
+    final payload = encodeFilePen(
+      sourcePath: pdfPath,
+      pageStrokes: pageStrokes,
+      currentPage: currentPage,
+    );
+    await file.writeAsString(payload, flush: true);
+    return file;
+  }
+
+  /// Loads annotations from `<pdfPath>.file.pen` if present.
+  static Future<Map<int, List<BodockPdfStroke>>> loadSidecar(
+    String pdfPath,
+  ) async {
+    final file = File(sidecarPathFor(pdfPath));
+    if (!await file.exists()) return {};
+    try {
+      final raw = await file.readAsString();
+      return decodeFilePen(raw);
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<void> setPdfCompleted(String pdfPath, bool completed) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(completionKeyFor(pdfPath), completed);
+  }
+
+  static Future<bool> isPdfCompleted(String pdfPath) async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(completionKeyFor(pdfPath)) ?? false;
+  }
+}
+
+/// Snapshot of an active PowerPoint slide show retrieved via Windows COM.
+class BodockPptSlideState {
+  const BodockPptSlideState({
+    required this.isRunning,
+    this.presentationName = '',
+    this.currentSlide = 0,
+    this.totalSlides = 0,
+    this.animationClickIndex = 0,
+    this.animationClickCount = 0,
+    this.error,
+  });
+
+  final bool isRunning;
+  final String presentationName;
+  final int currentSlide;
+  final int totalSlides;
+  final int animationClickIndex;
+  final int animationClickCount;
+  final String? error;
+
+  factory BodockPptSlideState.fromJson(Map<String, dynamic> json) {
+    return BodockPptSlideState(
+      isRunning: json['isRunning'] == true,
+      presentationName: json['presentationName']?.toString() ?? '',
+      currentSlide: (json['currentSlide'] as num?)?.toInt() ?? 0,
+      totalSlides: (json['totalSlides'] as num?)?.toInt() ?? 0,
+      animationClickIndex: (json['animationClickIndex'] as num?)?.toInt() ?? 0,
+      animationClickCount: (json['animationClickCount'] as num?)?.toInt() ?? 0,
+      error: json['error']?.toString(),
+    );
+  }
+}
+
+/// Process runner signature for testable OS bridge calls.
+typedef BodockProcessRunner = Future<ProcessResult> Function(
+  String executable,
+  List<String> arguments,
+);
+
+/// Windows COM PowerPoint automation bridge (`PowerPoint.Application`)
+/// supporting slide show state polling, slide navigation, and animation step tracking.
+class BodockPowerPointBridge {
+  BodockPowerPointBridge({
+    BodockProcessRunner? processRunner,
+    bool? isWindowsOverride,
+  })  : _runProcess = processRunner ?? Process.run,
+        _isWindowsOverride = isWindowsOverride;
+
+  final BodockProcessRunner _runProcess;
+  final bool? _isWindowsOverride;
+
+  bool get isSupported => _isWindowsOverride ?? Platform.isWindows;
+
+  Future<BodockPptSlideState> getSlideShowState() async {
+    if (!isSupported) {
+      return const BodockPptSlideState(
+        isRunning: false,
+        error: 'PowerPoint COM 브리지는 Windows에서만 지원됩니다.',
+      );
+    }
+    const script = r'''
+try {
+  $ppt = [Runtime.InteropServices.Marshal]::GetActiveObject("PowerPoint.Application")
+  if ($ppt.SlideShowWindows.Count -gt 0) {
+    $view = $ppt.SlideShowWindows.Item(1).View
+    $pres = $ppt.SlideShowWindows.Item(1).Presentation
+    $obj = @{
+      isRunning = $true
+      presentationName = $pres.Name
+      currentSlide = $view.CurrentShowPosition
+      totalSlides = $pres.Slides.Count
+      animationClickIndex = $view.GetClickIndex()
+      animationClickCount = $view.GetClickCount()
+    }
+    $obj | ConvertTo-Json -Compress
+  } else {
+    @{ isRunning = $false } | ConvertTo-Json -Compress
+  }
+} catch {
+  @{ isRunning = $false; error = $_.Exception.Message } | ConvertTo-Json -Compress
+}
+''';
+    try {
+      final res = await _runProcess(
+        'powershell',
+        ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', script],
+      );
+      final out = res.stdout.toString().trim();
+      if (out.isEmpty) {
+        return const BodockPptSlideState(isRunning: false);
+      }
+      final decoded = jsonDecode(out) as Map<String, dynamic>;
+      return BodockPptSlideState.fromJson(decoded);
+    } catch (e) {
+      return BodockPptSlideState(isRunning: false, error: '$e');
+    }
+  }
+
+  Future<bool> nextSlide() => _invokeViewCommand(r'$view.Next()');
+
+  Future<bool> previousSlide() => _invokeViewCommand(r'$view.Previous()');
+
+  Future<bool> gotoSlide(int slideNumber) {
+    final safe = slideNumber < 1 ? 1 : slideNumber;
+    return _invokeViewCommand('\$view.GotoSlide($safe)');
+  }
+
+  Future<bool> _invokeViewCommand(String command) async {
+    if (!isSupported) return false;
+    final script = '''
+try {
+  \$ppt = [Runtime.InteropServices.Marshal]::GetActiveObject("PowerPoint.Application")
+  if (\$ppt.SlideShowWindows.Count -gt 0) {
+    \$view = \$ppt.SlideShowWindows.Item(1).View
+    $command
+    Write-Output "OK"
+  }
+} catch {}
+''';
+    try {
+      final res = await _runProcess(
+        'powershell',
+        ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', script],
+      );
+      return res.exitCode == 0 && res.stdout.toString().contains('OK');
+    } catch (_) {
+      return false;
+    }
+  }
+}
+
+/// Offline HWP / HWPX → PDF converter using Hancom HWP COM on Windows or
+/// LibreOffice headless (`soffice --headless --convert-to pdf`) cross-platform,
+/// plus `hwp_completed_<hash>` completion persistence.
+class BodockDocumentConverter {
+  BodockDocumentConverter({
+    BodockProcessRunner? processRunner,
+    bool? isWindowsOverride,
+  })  : _runProcess = processRunner ?? Process.run,
+        _isWindowsOverride = isWindowsOverride;
+
+  final BodockProcessRunner _runProcess;
+  final bool? _isWindowsOverride;
+
+  bool get _isWindows => _isWindowsOverride ?? Platform.isWindows;
+
+  static String hwpCompletionKeyFor(String hwpPath) {
+    final digest = sha256.convert(utf8.encode(hwpPath.trim())).toString();
+    return 'hwp_completed_${digest.substring(0, 16)}';
+  }
+
+  static Future<void> setHwpCompleted(String hwpPath, bool completed) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(hwpCompletionKeyFor(hwpPath), completed);
+  }
+
+  static Future<bool> isHwpCompleted(String hwpPath) async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(hwpCompletionKeyFor(hwpPath)) ?? false;
+  }
+
+  /// Converts an offline `.hwp` or `.hwpx` file at [hwpPath] to PDF in [outputDir].
+  /// Returns the generated PDF path on success, or `null` if no offline converter is available.
+  Future<String?> convertHwpToPdf({
+    required String hwpPath,
+    required String outputDir,
+  }) async {
+    final input = File(hwpPath);
+    if (!await input.exists()) return null;
+
+    final outDir = Directory(outputDir);
+    if (!await outDir.exists()) {
+      await outDir.create(recursive: true);
+    }
+
+    final baseName = input.uri.pathSegments.last.replaceAll(
+      RegExp(r'\.(hwpx|hwp)$', caseSensitive: false),
+      '',
+    );
+    final expectedPdf =
+        '${outDir.path}${Platform.pathSeparator}$baseName.pdf';
+
+    // 1. On Windows, try Hancom HWP COM automation first.
+    if (_isWindows) {
+      final escapedIn = hwpPath.replaceAll("'", "''");
+      final escapedOut = expectedPdf.replaceAll("'", "''");
+      final comScript = '''
+try {
+  \$hwp = New-Object -ComObject HWPFrame.HwpObject
+  \$hwp.RegisterModule("FilePathCheckDLL", "FilePathCheckerModule") | Out-Null
+  \$hwp.Open('$escapedIn') | Out-Null
+  \$hwp.SaveAs('$escapedOut', 'PDF') | Out-Null
+  \$hwp.Quit()
+  Write-Output "OK"
+} catch {}
+''';
+      try {
+        final res = await _runProcess(
+          'powershell',
+          ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', comScript],
+        );
+        if (res.exitCode == 0 &&
+            res.stdout.toString().contains('OK') &&
+            await File(expectedPdf).exists()) {
+          return expectedPdf;
+        }
+      } catch (_) {}
+    }
+
+    // 2. Fallback to LibreOffice headless (`soffice`).
+    try {
+      final res = await _runProcess(
+        'soffice',
+        ['--headless', '--convert-to', 'pdf', '--outdir', outDir.path, hwpPath],
+      );
+      if (res.exitCode == 0 && await File(expectedPdf).exists()) {
+        return expectedPdf;
+      }
+    } catch (_) {}
+
+    return null;
+  }
+}
+
+/// Binds subjects (e.g. `수학`, `영어`, `통합과학`) to textbook cover image paths or URLs
+/// for the `bodock_current_class` textbook card widget.
+class BodockTextbookCoverService {
+  BodockTextbookCoverService._();
+
+  static const String _prefKey = 'bodock_textbook_covers_v1';
+
+  static String _normalizeSubject(String subject) => subject
+      .replaceAll(RegExp(r'^[A-Za-z0-9]{1,3}\s*[_/\-·]\s*'), '')
+      .replaceAll(RegExp(r'\s+'), '')
+      .toLowerCase();
+
+  static Future<Map<String, String>> loadAll() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_prefKey);
+      if (raw == null || raw.isEmpty) return {};
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        return decoded.map(
+          (k, v) => MapEntry(k.toString(), v.toString()),
+        );
+      }
+    } catch (_) {}
+    return {};
+  }
+
+  static Future<void> bindCover({
+    required String subject,
+    required String coverPathOrUrl,
+  }) async {
+    final norm = _normalizeSubject(subject);
+    if (norm.isEmpty) return;
+    final map = await loadAll();
+    map[norm] = coverPathOrUrl.trim();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_prefKey, jsonEncode(map));
+  }
+
+  static Future<String?> resolveCoverForSubject(String subject) async {
+    final norm = _normalizeSubject(subject);
+    if (norm.isEmpty) return null;
+    final map = await loadAll();
+    if (map.containsKey(norm)) return map[norm];
+    for (final entry in map.entries) {
+      if (norm.contains(entry.key) || entry.key.contains(norm)) {
+        return entry.value;
+      }
+    }
+    return null;
+  }
+
+  /// Synchronously resolves a cover from an in-memory map (used inside widgets).
+  static String? matchFromMap(
+    Map<String, String> covers,
+    String subject,
+  ) {
+    final norm = _normalizeSubject(subject);
+    if (norm.isEmpty || covers.isEmpty) return null;
+    if (covers.containsKey(norm)) return covers[norm];
+    for (final entry in covers.entries) {
+      final k = _normalizeSubject(entry.key);
+      if (k.isNotEmpty && (norm.contains(k) || k.contains(norm))) {
+        return entry.value;
+      }
+    }
+    return null;
+  }
+}

@@ -37,6 +37,9 @@ class _BodockClassShellState extends State<BodockClassShell> {
       'bodock_win_boot_autostart_enabled_v1';
 
   late final BodockModuleManager _manager;
+  final BodockFloatingWindowController _floatingController =
+      BodockFloatingWindowController();
+  final BodockSleepScheduler _sleepScheduler = BodockSleepScheduler();
   final BodockCustomizationService _customization =
       BodockCustomizationService();
   final PlatformLauncherService _launcherService = PlatformLauncherService();
@@ -55,6 +58,7 @@ class _BodockClassShellState extends State<BodockClassShell> {
     _manager.addListener(_onManagerChanged);
     _loadCustomizationAndWallpaperStyle();
     _initPlatformPreferences();
+    unawaited(_sleepScheduler.loadPreferences().then((_) => _sleepScheduler.start()));
     _checkKernelUpdate(silent: true);
   }
 
@@ -62,6 +66,8 @@ class _BodockClassShellState extends State<BodockClassShell> {
   void dispose() {
     _manager.removeListener(_onManagerChanged);
     _manager.stopClassroomAlertPolling();
+    _floatingController.dispose();
+    _sleepScheduler.dispose();
     _customization.dispose();
     super.dispose();
   }
@@ -1532,9 +1538,17 @@ class _BodockClassShellState extends State<BodockClassShell> {
   List<BodockModuleManifest> _collectDrawerModules() {
     final byId = <String, BodockModuleManifest>{};
 
+    bool isHiddenModule(BodockModuleManifest mod) =>
+        mod.isService ||
+        mod.id == 'sys-store' ||
+        mod.id == 'second-layer' ||
+        mod.id.startsWith('sys-') ||
+        BodockModuleManager.hiddenStudentModuleIds.contains(mod.id) ||
+        BodockModuleManager.hiddenLegacyModuleIds.contains(mod.id);
+
     // 1. Core role-appropriate modules first.
     for (final mod in _manager.installedAppsForCurrentRole) {
-      if (mod.isService || mod.id == 'sys-store') continue;
+      if (isHiddenModule(mod)) continue;
       byId[mod.id] = mod;
     }
 
@@ -1542,12 +1556,11 @@ class _BodockClassShellState extends State<BodockClassShell> {
     // secondmod / custom module) are included purely by `module.id` regardless
     // of version or custom role metadata.
     for (final mod in _manager.installedModules) {
-      if (mod.isService || mod.id == 'sys-store') continue;
+      if (isHiddenModule(mod)) continue;
       if (byId.containsKey(mod.id)) continue;
       if (mod.isThirdParty) {
         byId[mod.id] = mod;
-      } else if (!BodockModuleManager.hiddenStudentModuleIds.contains(mod.id) &&
-          mod.supportsRole(_manager.userRole)) {
+      } else if (mod.supportsRole(_manager.userRole)) {
         byId[mod.id] = mod;
       }
     }
@@ -2013,7 +2026,10 @@ class _BodockClassShellState extends State<BodockClassShell> {
             final activeAlert = _manager.activeClassroomAlert;
             final isTeacherMode = _manager.userRole == 'teacher';
 
-            return Stack(
+            return BodockFloatingWidgetHost(
+              manager: _manager,
+              controller: _floatingController,
+              child: Stack(
               children: [
                 BodockDrawerModuleScope(
                   manager: _manager,
@@ -2057,6 +2073,7 @@ class _BodockClassShellState extends State<BodockClassShell> {
                 if (activeAlert != null)
                   _buildClassroomAlertBanner(activeAlert),
               ],
+            ),
             );
           },
         ),

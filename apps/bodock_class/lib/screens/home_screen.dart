@@ -2136,6 +2136,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                       constraints: BoxConstraints(maxWidth: sheetMaxWidth),
                       child: AllAppsDrawer(
                         apps: [...widget.bodockModuleItems, ..._installedApps],
+                        bodockManager: widget.bodockManager,
+                        onOpenBodockModule: widget.onOpenBodockModule,
                         predictedApps: predicted,
                         settings: settings,
                         showSuggestions: _preferences.suggestionsInAllApps,

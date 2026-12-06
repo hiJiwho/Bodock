@@ -3,8 +3,12 @@
 /// - Module models, syscalls, hot-swap manager, Boardest/NEIS/Comcigan & Teacher OAuth
 /// - Windows proxy/UA [BodockHttpOverrides] & [installBodockHttpOverrides]
 /// - L0 Kernel Auto-Updater ([BodockKernelUpdateService])
-/// - Services ([BellScheduleCalculator], [MealDishParser]) & Local QR View ([BodockLocalQrView])
-/// - RFW view, Module Launcher, Store UI, and Bootstrap OOBE screen
+/// - Services ([BellScheduleCalculator], [MealDishParser], [BodockCp949Decoder],
+///   [BodockDriveWriteService], [BodockPdfAnnotatorService], [BodockPowerPointBridge],
+///   [BodockDocumentConverter], [BodockTextbookCoverService],
+///   [BoardestLegacyMigrationLoader], [BodockSleepScheduler])
+/// - Local QR View ([BodockLocalQrView])
+/// - RFW view, Module Launcher (+ Floating Widget Mode), Store UI, and Bootstrap OOBE screen
 /// - Native Dock Views (PenDock, RandomDock, NoiseDock, FilesDock, CloudDock, ClockDock, TimetableDock, EatDock, TaskDock, TeacherDock, StudentDock)
 library;
 
@@ -16,6 +20,11 @@ export 'src/runtime/bodock_kernel_update_service.dart';
 export 'src/runtime/bodock_rfw_view.dart';
 export 'src/services/bell_schedule_calculator.dart';
 export 'src/services/meal_dish_parser.dart';
+export 'src/services/cp949_decoder.dart';
+export 'src/services/drive_write_service.dart';
+export 'src/services/document_tools_service.dart';
+export 'src/services/boardest_migration_loader.dart';
+export 'src/services/sleep_scheduler_service.dart';
 export 'src/ui/bodock_store_view.dart';
 export 'src/ui/bodock_bootstrap_screen.dart';
 export 'src/ui/bodock_local_qr_view.dart';

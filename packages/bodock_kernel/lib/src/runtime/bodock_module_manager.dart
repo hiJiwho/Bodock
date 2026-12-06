@@ -14,6 +14,10 @@ import '../models/bodock_module.dart';
 import '../theme/bodock_design_system.dart';
 import '../syscalls/bodock_syscalls.dart';
 import 'bodock_kernel_update_service.dart';
+import '../services/boardest_migration_loader.dart';
+import '../services/cp949_decoder.dart';
+import '../services/document_tools_service.dart';
+import '../services/drive_write_service.dart';
 
 /// Result of looking up a school in Boardest Control Firestore (`control_configs/{schoolId}`)
 /// and resolving its NEIS & Comcigan identifiers.
@@ -160,8 +164,8 @@ class BodockModuleManager extends ChangeNotifier {
     _registerBuiltInBridgeServices();
   }
 
-  static const String kBodockAppVersion = '0.7.1.0';
-  static const String kernelVersion = '0.7.1.0';
+  static const String kBodockAppVersion = '0.7.2.0';
+  static const String kernelVersion = '0.7.2.0';
 
   static const String _installedPrefKey = 'bodock_installed_modules_v1';
   static const String _customIconsPrefKey = 'bodock_custom_icons_v1';
@@ -209,6 +213,12 @@ class BodockModuleManager extends ChangeNotifier {
     'mod-timetable-student',
   };
 
+  /// Deprecated legacy module IDs hidden from drawers/store to prevent duplicates
+  /// (e.g. `mod-board-tools` duplicated `PenDock` alongside `mod-pendock`).
+  static const Set<String> hiddenLegacyModuleIds = {
+    'mod-board-tools',
+  };
+
   /// Mandatory Layer 1A System Modules downloaded automatically on first boot.
   static const List<String> requiredSystemModuleIds = [
     'sys-store',
@@ -231,7 +241,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-clock',
       name: 'ClockDock',
-      version: '0.7.1.0',
+      version: '0.7.2.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'classroom',
@@ -244,7 +254,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-timetable',
       name: 'TimetableDock',
-      version: '0.7.1.0',
+      version: '0.7.2.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'classroom',
@@ -257,7 +267,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-meal',
       name: 'EatDock',
-      version: '0.7.1.0',
+      version: '0.7.2.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'classroom',
@@ -270,7 +280,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-cloud',
       name: 'CloudDock',
-      version: '0.7.1.0',
+      version: '0.7.2.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'cloud',
@@ -283,7 +293,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-assessment',
       name: 'TaskDock',
-      version: '0.7.1.0',
+      version: '0.7.2.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'study',
@@ -296,7 +306,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-pendock',
       name: 'PenDock',
-      version: '0.7.1.0',
+      version: '0.7.2.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'tools',
@@ -309,7 +319,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-randomdock',
       name: 'RandomDock',
-      version: '0.7.1.0',
+      version: '0.7.2.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'tools',
@@ -322,7 +332,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-filesdock',
       name: 'FilesDock',
-      version: '0.7.1.0',
+      version: '0.7.2.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'files',
@@ -335,7 +345,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-teacher',
       name: 'TeacherDock',
-      version: '0.7.1.0',
+      version: '0.7.2.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'portal',
@@ -348,7 +358,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-mealcall-teacher',
       name: 'MealCallDock',
-      version: '0.7.1.0',
+      version: '0.7.2.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'portal',
@@ -361,7 +371,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-msgdock-teacher',
       name: 'MsgDock',
-      version: '0.7.1.0',
+      version: '0.7.2.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'portal',
@@ -374,7 +384,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-assessment-teacher',
       name: 'TaskDock · 교사',
-      version: '0.7.1.0',
+      version: '0.7.2.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'study',
@@ -387,7 +397,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'sys-hwp',
       name: 'HWP Viewer Plugin',
-      version: '0.7.1.0',
+      version: '0.7.2.0',
       layer: BodockLayer.sysmod,
       entry: 'logic.js',
       category: 'system',
@@ -402,6 +412,22 @@ class BodockModuleManager extends ChangeNotifier {
   final String sysmodRegistryUrl;
   final BodockSyscalls syscalls;
   final _DirectComciganClient _comciganClient = _DirectComciganClient();
+  final BodockDriveWriteService _driveWriteService = BodockDriveWriteService();
+  Map<String, String> _textbookCovers = {};
+
+  Map<String, String> get textbookCovers => Map.unmodifiable(_textbookCovers);
+
+  String? getTextbookCoverForSubject(String subject) =>
+      BodockTextbookCoverService.matchFromMap(_textbookCovers, subject);
+
+  Future<void> bindTextbookCover(String subject, String pathOrUrl) async {
+    await BodockTextbookCoverService.bindCover(
+      subject: subject,
+      coverPathOrUrl: pathOrUrl,
+    );
+    _textbookCovers = await BodockTextbookCoverService.loadAll();
+    notifyListeners();
+  }
 
   BodockRegistry? _registry;
   BodockRegistry? _sysmodRegistry;
@@ -590,7 +616,12 @@ class BodockModuleManager extends ChangeNotifier {
       _installed.values.toList()..sort((a, b) => a.id.compareTo(b.id));
 
   List<BodockModuleManifest> get installedFirstPartyApps => _installed.values
-      .where((m) => m.layer == BodockLayer.firstmod)
+      .where(
+        (m) =>
+            m.layer == BodockLayer.firstmod &&
+            !hiddenStudentModuleIds.contains(m.id) &&
+            !hiddenLegacyModuleIds.contains(m.id),
+      )
       .toList()
     ..sort((a, b) => a.name.compareTo(b.name));
 
@@ -600,6 +631,7 @@ class BodockModuleManager extends ChangeNotifier {
         (m) =>
             !m.isService &&
             !hiddenStudentModuleIds.contains(m.id) &&
+            !hiddenLegacyModuleIds.contains(m.id) &&
             m.supportsRole(_userRole),
       )
       .toList()
@@ -642,7 +674,9 @@ class BodockModuleManager extends ChangeNotifier {
     for (final m in _installed.values) {
       map.putIfAbsent(m.id, () => _withBodockBrandName(m));
     }
-    map.removeWhere((id, _) => hiddenStudentModuleIds.contains(id));
+    map.removeWhere((id, _) =>
+        hiddenStudentModuleIds.contains(id) ||
+        hiddenLegacyModuleIds.contains(id));
     final list = map.values.toList()..sort((a, b) => a.id.compareTo(b.id));
     return list;
   }
@@ -672,22 +706,23 @@ class BodockModuleManager extends ChangeNotifier {
   /// 3. Synthesizes a clean fallback manifest for known built-in native Dock modules
   ///    so launching never fails due to version mismatch.
   BodockModuleManifest? findModuleById(String id) {
-    final installed = _installed[id];
+    final canonicalId = id == 'mod-board-tools' ? 'mod-pendock' : id;
+    final installed = _installed[canonicalId];
     if (installed != null) return installed;
 
     for (final m in allCatalogModules) {
-      if (m.id == id) return m;
+      if (m.id == canonicalId) return m;
     }
 
-    if (_knownBuiltInNativeModuleIds.contains(id)) {
+    if (_knownBuiltInNativeModuleIds.contains(canonicalId)) {
       for (final builtIn in builtInCatalogModules) {
-        if (builtIn.id == id) return builtIn;
+        if (builtIn.id == canonicalId) return builtIn;
       }
       if (id == 'mod-noisedock') {
         return const BodockModuleManifest(
           id: 'mod-noisedock',
           name: 'NoiseDock',
-          version: '0.7.1.0',
+          version: '0.7.2.0',
           layer: BodockLayer.firstmod,
           entry: 'logic.js',
           category: 'tools',
@@ -702,7 +737,7 @@ class BodockModuleManager extends ChangeNotifier {
         return const BodockModuleManifest(
           id: 'second-layer',
           name: '웹 뷰어',
-          version: '0.7.1.0',
+          version: '0.7.2.0',
           layer: BodockLayer.sysmod,
           entry: 'logic.js',
           category: 'system',
@@ -714,7 +749,7 @@ class BodockModuleManager extends ChangeNotifier {
       return BodockModuleManifest(
         id: id,
         name: bodockDisplayName(id, fallback: id),
-        version: '0.7.1.0',
+        version: '0.7.2.0',
         layer: BodockLayer.firstmod,
         entry: 'logic.js',
         ui: const BodockUiSpec(
@@ -775,6 +810,8 @@ class BodockModuleManager extends ChangeNotifier {
 
   Future<void> _persistProfile() async {
     final payload = _buildProfilePayload();
+    await BoardestLegacyMigrationLoader.runOnce();
+    _textbookCovers = await BodockTextbookCoverService.loadAll();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_oobeProfilePrefKey, jsonEncode(payload));
     await syscalls.kvSet('sys-school', _sysSchoolProfileKvKey, payload);
@@ -2030,8 +2067,113 @@ class BodockModuleManager extends ChangeNotifier {
             'localPath': ?downloadedPath,
             'path': ?downloadedPath,
           };
+        case 'refreshToken':
+          final rt = params['refreshToken']?.toString().trim() ??
+              _cloudRefreshToken ??
+              '';
+          if (rt.isEmpty) {
+            return {'ok': false, 'error': 'refreshToken is not available'};
+          }
+          final refreshed = await _driveWriteService.refreshAccessToken(rt);
+          if (refreshed == null) {
+            return {'ok': false, 'error': 'Failed to refresh access token'};
+          }
+          _cloudDriveToken = refreshed.accessToken;
+          if (refreshed.refreshToken != null &&
+              refreshed.refreshToken!.isNotEmpty) {
+            _cloudRefreshToken = refreshed.refreshToken;
+          }
+          notifyListeners();
+          return {
+            'ok': true,
+            'accessToken': refreshed.accessToken,
+            'expiresIn': refreshed.expiresInSeconds,
+          };
+        case 'uploadFile':
+        case 'uploadPen':
+        case 'uploadTbp':
+          if (accessToken == null || accessToken.isEmpty) {
+            return {'ok': false, 'error': 'Google Drive access token required'};
+          }
+          final fileName = params['name']?.toString() ??
+              params['fileName']?.toString() ??
+              (method == 'uploadPen'
+                  ? 'note_${DateTime.now().millisecondsSinceEpoch}.pen'
+                  : 'file_${DateTime.now().millisecondsSinceEpoch}.bin');
+          final rawContent = params['content']?.toString() ?? '';
+          final base64Data = params['base64']?.toString() ?? '';
+          final bytes = base64Data.isNotEmpty
+              ? base64Decode(base64Data)
+              : Uint8List.fromList(utf8.encode(rawContent));
+          final folder = params['folder']?.toString() ??
+              (method == 'uploadPen'
+                  ? 'bst-pen'
+                  : (method == 'uploadTbp' ? 'bst-textbookpro' : 'bst-save'));
+          final mimeType = params['mimeType']?.toString() ??
+              (fileName.endsWith('.pen') || fileName.endsWith('.bstpen')
+                  ? 'application/json'
+                  : 'application/octet-stream');
+          final upRes = await _driveWriteService.uploadFile(
+            fileName: fileName,
+            bytes: bytes,
+            accessToken: accessToken,
+            refreshToken: _cloudRefreshToken,
+            mimeType: mimeType,
+            folderName: folder,
+            existingFileId: params['fileId']?.toString(),
+            onTokenRefreshed: (refreshed) async {
+              _cloudDriveToken = refreshed.accessToken;
+              notifyListeners();
+            },
+          );
+          return upRes.toJson();
+        case 'deleteFile':
+        case 'deleteTbpCascade':
+          if (accessToken == null || accessToken.isEmpty) {
+            return {'ok': false, 'error': 'Google Drive access token required'};
+          }
+          final delId =
+              params['fileId']?.toString() ?? params['id']?.toString() ?? '';
+          if (delId.isEmpty) {
+            return {'ok': false, 'error': 'fileId is required'};
+          }
+          final delName = params['fileName']?.toString() ??
+              params['name']?.toString();
+          final cascadeRes = await _driveWriteService.deleteWithCascade(
+            fileId: delId,
+            fileName: delName,
+            accessToken: accessToken,
+            refreshToken: _cloudRefreshToken,
+            pointerJson: params['pointerJson'] is Map
+                ? Map<String, dynamic>.from(params['pointerJson'] as Map)
+                : null,
+            onTokenRefreshed: (refreshed) async {
+              _cloudDriveToken = refreshed.accessToken;
+              notifyListeners();
+            },
+          );
+          return cascadeRes.toJson();
         case 'createMirroredFolder':
           final name = params['name']?.toString() ?? 'untitled';
+          if (accessToken != null && accessToken.isNotEmpty) {
+            final folderId = await _driveWriteService.ensureFolder(
+              folderName: name,
+              accessToken: accessToken,
+              refreshToken: _cloudRefreshToken,
+              onTokenRefreshed: (refreshed) async {
+                _cloudDriveToken = refreshed.accessToken;
+                notifyListeners();
+              },
+            );
+            if (folderId != null && folderId.isNotEmpty) {
+              return {
+                'ok': true,
+                'id': folderId,
+                'name': name,
+                'parent': params['parent'] ?? 'bst-pen',
+              };
+            }
+          }
           return {
             'ok': true,
             'id': 'mirror_${name.hashCode.abs()}',
@@ -3900,7 +4042,7 @@ class BodockModuleManager extends ChangeNotifier {
     final manifest = BodockModuleManifest(
       id: 'ext_$shortHash',
       name: hostLabel,
-      version: '0.7.1.0',
+      version: '0.7.2.0',
       layer: BodockLayer.secondmod,
       entry: 'index.html',
       category: 'thirdparty',
@@ -5765,12 +5907,7 @@ class _DirectComciganClient {
   /// Cleans broken UTF-8/CP949 replacement characters, NUL bytes, and control noise
   /// from Comcigan text fields.
   static String _fixMojibake(String s) {
-    return s
-        .replaceAll('\uFFFD', '')
-        .replaceAll('\x00', '')
-        .replaceAll(RegExp(r'[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]'), '')
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
+    return BodockCp949Decoder.repairMojibake(s);
   }
 
   /// Parses Comcigan `일과시간` entries (e.g. `["1(08:40)", "2(09:40)", ...]`)
@@ -6254,7 +6391,9 @@ class _DirectComciganClient {
 
         var subjectName = '';
         if (sbForIndex >= 0 && sbForIndex < subjectList.length) {
-          subjectName = _fixMojibake(subjectList[sbForIndex]);
+          final parsedElective =
+              BodockComciganElectiveParser.parse(subjectList[sbForIndex]);
+          subjectName = parsedElective.displayLabel;
         }
         if (subjectName.isEmpty) continue;
 

@@ -4,11 +4,18 @@ import 'package:bodock_kernel/bodock_kernel.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'services/deep_link_service.dart';
 import 'services/module_shortcut_service.dart';
+import 'services/pc_sync_service.dart';
+import 'services/tray_service.dart';
 
 String? _parseModuleArg(List<String> args) {
   for (var i = 0; i < args.length; i++) {
-    final arg = args[i];
+    final arg = args[i].trim();
+    if (arg.startsWith('boardest://') || arg.startsWith('bodock://')) {
+      final route = BodockDeepLinkService.parse(arg);
+      if (route != null) return route.targetModuleId;
+    }
     if (arg.startsWith('--module=')) {
       final value = arg.substring('--module='.length).trim();
       return value.isEmpty ? null : value;
@@ -24,6 +31,7 @@ String? _parseModuleArg(List<String> args) {
 void main(List<String> args) {
   WidgetsFlutterBinding.ensureInitialized();
   installBodockHttpOverrides();
+  unawaited(BodockDeepLinkService.registerWindowsProtocols());
   runApp(BodockToolsApp(initialModuleId: _parseModuleArg(args)));
 }
 
@@ -53,6 +61,8 @@ class BodockToolsHome extends StatefulWidget {
 }
 
 class _BodockToolsHomeState extends State<BodockToolsHome> {
+  final PcSyncService pcSyncService = PcSyncService();
+  final BodockTrayService trayService = BodockTrayService();
   static const List<String> _dayLabels = ['월', '화', '수', '목', '금'];
 
   static const List<({String id, String label, String subtitle})>
@@ -130,6 +140,8 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
   @override
   void initState() {
     super.initState();
+    unawaited(pcSyncService.load());
+    unawaited(trayService.initialize());
     _launchTargetId = widget.initialModuleId;
     _manager = BodockModuleManager(
       syscalls: BodockSyscalls(onOpenModule: _openModuleById),
@@ -151,6 +163,8 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
 
   @override
   void dispose() {
+    pcSyncService.dispose();
+    trayService.dispose();
     _ticker?.cancel();
     _hubSearchController.dispose();
     _manager.dispose();

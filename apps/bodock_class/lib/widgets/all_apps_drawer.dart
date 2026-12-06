@@ -129,8 +129,13 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
     }
   }
 
-  /// Extracts the pure, version-agnostic Bo-dock `module.id` from a [LauncherItem].
+  /// Extracts the pure, version-agnostic, canonical Bo-dock `module.id` from a [LauncherItem].
+  /// Returns `null` for OS system apps (Windows `win:`, macOS `mac:`, Android packages).
   String? _extractBodockModuleId(LauncherItem item) {
+    final pkg = item.packageName?.trim() ?? '';
+    if (pkg.startsWith('win:') || pkg.startsWith('mac:')) {
+      return null;
+    }
     final rawUrl = item.url?.trim() ?? '';
     if (rawUrl.startsWith('bodock://')) {
       var id = rawUrl.substring('bodock://'.length).trim();
@@ -138,16 +143,37 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
       if (queryIdx >= 0) id = id.substring(0, queryIdx);
       final verIdx = id.indexOf('@');
       if (verIdx >= 0) id = id.substring(0, verIdx);
-      if (id.isNotEmpty) return id;
+      id = id.replaceAll(RegExp(r'/+$'), '');
+      if (id.isNotEmpty) return BodockModuleLauncher.normalizeModuleId(id);
     }
-    final pkg = item.packageName?.trim() ?? '';
     if (pkg.startsWith('bodock.module.')) {
       var id = pkg.substring('bodock.module.'.length).trim();
       final verIdx = id.indexOf('@');
       if (verIdx >= 0) id = id.substring(0, verIdx);
-      if (id.isNotEmpty) return id;
+      id = id.replaceAll(RegExp(r'/+$'), '');
+      if (id.isNotEmpty) return BodockModuleLauncher.normalizeModuleId(id);
     }
     return null;
+  }
+
+  bool _isHiddenOrLegacyBodockItem(LauncherItem item) {
+    final rawUrl = item.url?.trim() ?? '';
+    final pkg = item.packageName?.trim() ?? '';
+    if (rawUrl == 'bodock://mod-board-tools' ||
+        pkg == 'bodock.module.mod-board-tools') {
+      return true;
+    }
+    final modId = _extractBodockModuleId(item);
+    if (modId == null) return false;
+    if (BodockModuleManager.hiddenStudentModuleIds.contains(modId) ||
+        BodockModuleManager.hiddenLegacyModuleIds.contains(modId)) {
+      return true;
+    }
+    if (modId == 'second-layer' ||
+        (modId.startsWith('sys-') && modId != 'sys-store')) {
+      return true;
+    }
+    return false;
   }
 
   /// Looks up a [BodockModuleManifest] purely by `module.id` regardless of version.
@@ -186,12 +212,26 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
   }
 
   List<LauncherItem> _filterApps(BodockModuleManager? manager) {
-    final base = widget.apps.where((item) {
-      final isBodock = _extractBodockModuleId(item) != null;
-      if (_drawerCategory == 1) return isBodock;
-      if (_drawerCategory == 2) return !isBodock;
-      return true;
-    }).toList();
+    final seenBodockIds = <String>{};
+    final seenSystemKeys = <String>{};
+    final base = <LauncherItem>[];
+    for (final item in widget.apps) {
+      if (_isHiddenOrLegacyBodockItem(item)) continue;
+      final modId = _extractBodockModuleId(item);
+      final isBodock = modId != null;
+      if (_drawerCategory == 1 && !isBodock) continue;
+      if (_drawerCategory == 2 && isBodock) continue;
+      if (isBodock) {
+        if (!seenBodockIds.add(modId)) continue;
+      } else {
+        final sysKey =
+            (item.packageName?.trim().isNotEmpty == true)
+                ? item.packageName!.trim().toLowerCase()
+                : '${item.id}_${item.title.toLowerCase()}';
+        if (!seenSystemKeys.add(sysKey)) continue;
+      }
+      base.add(item);
+    }
     final normalized = _query.trim().toLowerCase();
     if (normalized.isEmpty) {
       return base;
@@ -999,13 +1039,17 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
       subtitle: developer.isNotEmpty ? developer : null,
       onTap: () {
         _dismissDrawer();
-        if (modId != null &&
-            modId != 'sys-store' &&
-            onOpenBodockModule != null) {
-          onOpenBodockModule(modId);
-        } else {
-          widget.onLaunch(item);
-        }
+        // Defer module launch until the next frame so the drawer dismiss/unfocus
+        // transition does not race with or swallow showGeneralDialog on Windows.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (modId != null &&
+              modId != 'sys-store' &&
+              onOpenBodockModule != null) {
+            onOpenBodockModule(modId);
+          } else {
+            widget.onLaunch(item);
+          }
+        });
       },
       onStartDragToHome: widget.onStartDragToHome,
       onOpenMenu: (globalPos) => _showItemMenu(item, globalPos),
