@@ -122,22 +122,7 @@ abstract final class BodockModuleLauncher {
       return;
     }
 
-    BodockModuleManifest? module = manager.installedModules
-        .where((m) => m.id == moduleId)
-        .firstOrNull;
-
-    if (module == null && moduleId == 'second-layer') {
-      module = manager.allCatalogModules
-              .where((m) => m.id == 'second-layer')
-              .firstOrNull ??
-          const BodockModuleManifest(
-            id: 'second-layer',
-            name: '웹 뷰어',
-            version: '1.0.0',
-            layer: BodockLayer.sysmod,
-            entry: 'logic.js',
-          );
-    }
+    final module = manager.findModuleById(moduleId);
 
     if (module == null) {
       final messenger = ScaffoldMessenger.maybeOf(context);
@@ -185,16 +170,11 @@ abstract final class BodockModuleLauncher {
         'title': resolvedParams['title'] ?? module.name,
         'moduleId': resolvedParams['moduleId'] ?? module.id,
       };
-      targetModule = manager.installedModules
-              .where((m) => m.id == 'second-layer')
-              .firstOrNull ??
-          manager.allCatalogModules
-              .where((m) => m.id == 'second-layer')
-              .firstOrNull ??
+      targetModule = manager.findModuleById('second-layer') ??
           BodockModuleManifest(
             id: 'second-layer',
             name: module.name,
-            version: '1.0.0',
+            version: '0.7.0.0',
             layer: BodockLayer.sysmod,
             entry: 'logic.js',
           );

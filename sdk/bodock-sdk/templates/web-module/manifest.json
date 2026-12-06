@@ -1,0 +1,25 @@
+{
+  "id": "ext-starter-web",
+  "name": "Bo-dock Web Starter",
+  "version": "0.7.0.0",
+  "layer": "secondmod",
+  "category": "tools",
+  "description": "학교 프로필, 오늘의 급식, KV 메모 카운터를 포함한 Bo-dock 웹 모듈 스타터",
+  "entry": "index.html",
+  "icon": "widgets",
+  "accentColor": "#3B82F6",
+  "permissions": [
+    "sys.fs",
+    "sys.ipc"
+  ],
+  "roles": [
+    "class",
+    "teacher",
+    "student"
+  ],
+  "developer": {
+    "name": "Bo-dock Developer",
+    "github": "@bodock-dev"
+  },
+  "presentation": "fullScreen"
+}

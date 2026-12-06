@@ -6,10 +6,14 @@ enum BodockLayer {
   secondmod;
 
   static BodockLayer fromString(String? raw) {
-    switch (raw) {
+    switch (raw?.trim().toLowerCase()) {
       case 'sysmod':
         return BodockLayer.sysmod;
       case 'secondmod':
+      case 'thirdparty':
+      case 'third-party':
+      case 'third_party':
+      case 'community':
         return BodockLayer.secondmod;
       case 'firstmod':
       default:
@@ -81,6 +85,9 @@ class BodockModuleManifest {
     this.icon = 'widgets',
     this.accentColor = '#00F5D4',
     this.permissions = const [],
+    this.developer = '',
+    this.website = '',
+    this.minKernelVersion = '',
     this.roles = defaultRoles,
     this.url,
     this.downloadUrl,
@@ -102,6 +109,9 @@ class BodockModuleManifest {
   final String icon;
   final String accentColor;
   final List<String> permissions;
+  final String developer;
+  final String website;
+  final String minKernelVersion;
   final List<String> roles;
   final String? url;
   final String? downloadUrl;
@@ -112,6 +122,8 @@ class BodockModuleManifest {
   final Map<String, dynamic> raw;
 
   bool get isService => layer == BodockLayer.sysmod;
+  bool get isThirdParty =>
+      layer != BodockLayer.sysmod && layer != BodockLayer.firstmod;
   bool get hasWidget => ui?.widgetFile != null;
   bool get isUrlOnly =>
       (downloadUrl == null || downloadUrl!.isEmpty) &&
@@ -135,6 +147,13 @@ class BodockModuleManifest {
   bool supportsRole(String role) => roles.isEmpty || roles.contains(role);
 
   BodockModuleManifest copyWith({
+    String? name,
+    BodockLayer? layer,
+    String? description,
+    List<String>? permissions,
+    String? developer,
+    String? website,
+    String? minKernelVersion,
     String? localPath,
     String? version,
     List<String>? roles,
@@ -144,16 +163,19 @@ class BodockModuleManifest {
   }) {
     return BodockModuleManifest(
       id: id,
-      name: name,
+      name: name ?? this.name,
       version: version ?? this.version,
-      layer: layer,
+      layer: layer ?? this.layer,
       entry: entry,
       category: category,
-      description: description,
+      description: description ?? this.description,
       ui: ui,
       icon: icon,
       accentColor: accentColor,
-      permissions: permissions,
+      permissions: permissions ?? this.permissions,
+      developer: developer ?? this.developer,
+      website: website ?? this.website,
+      minKernelVersion: minKernelVersion ?? this.minKernelVersion,
       roles: roles ?? this.roles,
       url: url ?? this.url,
       downloadUrl: downloadUrl,
@@ -175,7 +197,7 @@ class BodockModuleManifest {
     return BodockModuleManifest(
       id: json['id'] as String? ?? 'unknown',
       name: json['name'] as String? ?? (json['id'] as String? ?? 'Module'),
-      version: json['version'] as String? ?? '1.0.0',
+      version: json['version'] as String? ?? '0.7.0.0',
       layer: BodockLayer.fromString(json['layer'] as String?),
       entry: json['entry'] as String? ?? 'logic.js',
       category: json['category'] as String? ?? 'tools',
@@ -189,6 +211,9 @@ class BodockModuleManifest {
               ?.map((e) => e.toString())
               .toList() ??
           const [],
+      developer: (json['developer'] ?? json['author'] ?? '').toString(),
+      website: (json['website'] ?? json['homepage'] ?? '').toString(),
+      minKernelVersion: (json['minKernelVersion'] ?? '').toString(),
       roles: parsedRoles,
       url: json['url'] as String?,
       downloadUrl: json['downloadUrl'] as String?,
@@ -214,6 +239,9 @@ class BodockModuleManifest {
       'icon': icon,
       'accentColor': accentColor,
       'permissions': permissions,
+      if (developer.isNotEmpty) 'developer': developer,
+      if (website.isNotEmpty) 'website': website,
+      if (minKernelVersion.isNotEmpty) 'minKernelVersion': minKernelVersion,
       'roles': roles,
       if (url != null) 'url': url,
       if (downloadUrl != null) 'downloadUrl': downloadUrl,

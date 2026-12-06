@@ -57,6 +57,10 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
   final TextEditingController _schoolNameController = TextEditingController();
   int _grade = 1;
   int _classNo = 1;
+  bool _dedicatedRoom = false;
+  final TextEditingController _roomIdController = TextEditingController();
+  String? _roomIdError;
+  int _cafeteriaNum = 1;
   String? _schoolIdError;
   bool _savingProfile = false;
 
@@ -89,6 +93,7 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
   void dispose() {
     _schoolIdController.dispose();
     _schoolNameController.dispose();
+    _roomIdController.dispose();
     super.dispose();
   }
 
@@ -105,9 +110,23 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
 
     await widget.manager.loadLocalState();
 
-    // Fast boot: OOBE already completed and all required system modules exist.
+    // Silent forced boot-time auto-update on every launch (strictly capped at 5s).
     if (widget.manager.oobeCompleted &&
         widget.manager.hasAllRequiredSystemModules) {
+      if (mounted) {
+        setState(() {
+          _status = 'Bo-dock 준비 중...';
+          _subStatus = null;
+          _progress = 0.55;
+        });
+      }
+      try {
+        await widget.manager
+            .silentSyncAndForceUpdateAll(timeout: const Duration(seconds: 5))
+            .timeout(const Duration(seconds: 5), onTimeout: () => 0);
+      } catch (_) {
+        // Offline or slow network: proceed directly to boot without blocking.
+      }
       if (mounted) {
         widget.onReady();
       }
@@ -290,8 +309,20 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
       return;
     }
 
+    final showGradeClass =
+        _selectedRole == 'student' || _selectedRole == 'class';
+    if (showGradeClass &&
+        _dedicatedRoom &&
+        _roomIdController.text.trim().isEmpty) {
+      setState(() {
+        _roomIdError = '전용 교실 ID를 입력해 주세요 (예: music1, science2).';
+      });
+      return;
+    }
+
     setState(() {
       _schoolIdError = null;
+      _roomIdError = null;
       _savingProfile = true;
     });
 
@@ -335,6 +366,7 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
   }
 
   Future<void> _finalizeOobeProfile() async {
+    final roomId = _dedicatedRoom ? _roomIdController.text.trim() : '';
     await widget.manager.saveOobeProfile(
       role: _selectedRole,
       schoolId: _schoolIdController.text.trim(),
@@ -345,6 +377,11 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
       atptCode: _atptCode,
       sdSchulCode: _sdSchulCode,
     );
+    await widget.manager.syscalls.ipcCall('sys-school', 'setProfile', {
+      'dedicatedRoom': _dedicatedRoom,
+      'roomId': roomId,
+      'cafeteriaNum': _cafeteriaNum,
+    });
   }
 
   Future<void> _skipModuleInstall() async {
@@ -609,6 +646,7 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
           onPressed: () {
             setState(() {
               _schoolIdError = null;
+              _roomIdError = null;
               _teacherAuthError = null;
               _step = _BootstrapStep.schoolRegistration;
             });
@@ -751,6 +789,12 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
         ? _schoolIdController.text.trim().toLowerCase()
         : 'school-id';
     final classCode = '$_grade${_classNo.toString().padLeft(2, '0')}';
+    final previewRoomId = _roomIdController.text.trim().isNotEmpty
+        ? _roomIdController.text.trim().toLowerCase()
+        : 'room-id';
+    final classroomIdentifier = _dedicatedRoom
+        ? '$previewRoomId@$previewSchoolId.boardest.local'
+        : '$classCode@$previewSchoolId.boardest.local';
     final hasResolvedMetadata = _lookupResult?.found == true ||
         _atptCode.isNotEmpty ||
         _comciganCode > 0;
@@ -1021,32 +1065,169 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
               ),
               if (showGradeClass) ...[
                 const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildNumberStepper(
-                        label: '학년',
-                        value: _grade,
-                        min: 1,
-                        max: 6,
-                        onChanged: (v) => setState(() => _grade = v),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: BodockColors.background,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: _dedicatedRoom
+                          ? BodockColors.cyan.withValues(alpha: 0.65)
+                          : BodockColors.border,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.meeting_room_rounded,
+                        size: 18,
+                        color: _dedicatedRoom
+                            ? BodockColors.cyan
+                            : const Color(0xFF94A3B8),
+                      ),
+                      const SizedBox(width: 10),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '전용 교실 / 교과 교실 모드',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            Text(
+                              '음악실·과학실 등 교과 전용실 ID로 연동합니다',
+                              style: TextStyle(
+                                color: Color(0xFF94A3B8),
+                                fontSize: 11,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Switch(
+                        value: _dedicatedRoom,
+                        activeThumbColor: BodockColors.cyan,
+                        onChanged: (v) {
+                          setState(() {
+                            _dedicatedRoom = v;
+                            _roomIdError = null;
+                          });
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                if (_dedicatedRoom)
+                  TextField(
+                    controller: _roomIdController,
+                    style: const TextStyle(color: Colors.white),
+                    onChanged: (_) => setState(() => _roomIdError = null),
+                    decoration: InputDecoration(
+                      labelText: '전용 교실 ID (roomId)',
+                      hintText: '예: music1, science2, art1',
+                      errorText: _roomIdError,
+                      prefixIcon: const Icon(
+                        Icons.tag_rounded,
+                        color: BodockColors.cyan,
+                      ),
+                      filled: true,
+                      fillColor: BodockColors.background,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _buildNumberStepper(
-                        label: '반',
-                        value: _classNo,
-                        min: 1,
-                        max: 20,
-                        onChanged: (v) => setState(() => _classNo = v),
+                  )
+                else
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildNumberStepper(
+                          label: '학년',
+                          value: _grade,
+                          min: 1,
+                          max: 6,
+                          onChanged: (v) => setState(() => _grade = v),
+                        ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _buildNumberStepper(
+                          label: '반',
+                          value: _classNo,
+                          min: 1,
+                          max: 30,
+                          onChanged: (v) => setState(() => _classNo = v),
+                        ),
+                      ),
+                    ],
+                  ),
+                const SizedBox(height: 12),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: BodockColors.background,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: BodockColors.border),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.restaurant_rounded,
+                        size: 16,
+                        color: Color(0xFF94A3B8),
+                      ),
+                      const SizedBox(width: 8),
+                      const Text(
+                        '급식실 번호',
+                        style: TextStyle(
+                          color: Color(0xFF94A3B8),
+                          fontSize: 13,
+                        ),
+                      ),
+                      const Spacer(),
+                      Wrap(
+                        spacing: 6,
+                        children: [
+                          for (final numVal in const [1, 2, 3, 4])
+                            ChoiceChip(
+                              label: Text('$numVal'),
+                              selected: _cafeteriaNum == numVal,
+                              showCheckmark: false,
+                              visualDensity: VisualDensity.compact,
+                              materialTapTargetSize:
+                                  MaterialTapTargetSize.shrinkWrap,
+                              selectedColor: BodockColors.primary,
+                              backgroundColor: BodockColors.surface,
+                              side: BorderSide(
+                                color: _cafeteriaNum == numVal
+                                    ? BodockColors.cyan
+                                    : BodockColors.border,
+                              ),
+                              labelStyle: TextStyle(
+                                color: _cafeteriaNum == numVal
+                                    ? Colors.white
+                                    : const Color(0xFFCBD5E1),
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                              onSelected: (_) =>
+                                  setState(() => _cafeteriaNum = numVal),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  '연동 계정 식별자: $classCode@$previewSchoolId.boardest.local',
+                  '연동 계정 식별자: $classroomIdentifier',
                   style: const TextStyle(
                     color: Color(0xFF64748B),
                     fontSize: 11,

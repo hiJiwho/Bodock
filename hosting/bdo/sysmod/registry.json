@@ -6,7 +6,7 @@
     {
       "id": "second-layer",
       "name": "Second-Layer 웹 호스트",
-      "version": "1.0.0",
+      "version": "0.7.1.0",
       "layer": "sysmod",
       "category": "system",
       "description": "2nd/3rd-party 웹 모듈용 격리 WebView 호스트 및 시스템 API 권한 게이트웨이 (시스템 기본 탑재)",
@@ -30,16 +30,17 @@
       "provides": [
         "second-layer"
       ],
-      "bundle": "second-layer-1.0.0.bodock",
-      "sha256": "12e589d19c11ef718893af6038a84f043ac19cdda7eeaebe87068f836cdd52d6",
-      "size": 2301,
-      "updatedAt": "2026-12-05T06:47:19.212Z",
-      "downloadUrl": "https://bdo.web.app/sysmod/second-layer-1.0.0.bodock"
+      "bundle": "second-layer-0.7.1.0.bodock",
+      "sha256": "82d15ba324d6e2f9ab4bb1db5498153b21d5e4330710404d3befa3a064fa3a8f",
+      "size": 2304,
+      "sizeBytes": 2304,
+      "updatedAt": "2026-12-06T09:38:00.000Z",
+      "downloadUrl": "https://bdo.web.app/sysmod/second-layer-0.7.1.0.bodock"
     },
     {
       "id": "sys-auth",
       "name": "Bo-dock 3원화 인증 서비스",
-      "version": "1.0.0",
+      "version": "0.7.1.0",
       "layer": "sysmod",
       "description": "Web QR 1초 승인, Boardest 6자리 Steganography OTP, Google OAuth 2.0 PKCE & Passkey 세션 관리",
       "entry": "service.js",
@@ -52,16 +53,18 @@
         "sys-auth"
       ],
       "autoStart": true,
-      "bundle": "sys-auth-1.0.0.bodock",
-      "sha256": "4b0088f8414e009998b0c3b03fe488ebe89eaedff9a9a05b9f914e8561a3d0c8",
-      "size": 2574,
-      "updatedAt": "2026-12-05T06:47:19.242Z",
-      "downloadUrl": "https://bdo.web.app/sysmod/sys-auth-1.0.0.bodock"
+      "required": true,
+      "bundle": "sys-auth-0.7.1.0.bodock",
+      "sha256": "7ac743a15e76655d34b11b5258a94acb293341a8827e19c73c0eadd33dc2aedc",
+      "size": 3131,
+      "sizeBytes": 3131,
+      "updatedAt": "2026-12-06T09:38:00.000Z",
+      "downloadUrl": "https://bdo.web.app/sysmod/sys-auth-0.7.1.0.bodock"
     },
     {
       "id": "sys-drive",
       "name": "Bo-dock Google Drive 교안 서비스",
-      "version": "1.0.0",
+      "version": "0.7.1.0",
       "layer": "sysmod",
       "description": "Google Drive bst-save(수업 교안), bst-pen(학급별 판서), bst-textbookpro(TBP 교과서) 통합 동기화 서비스",
       "entry": "service.js",
@@ -74,16 +77,18 @@
         "sys-drive"
       ],
       "autoStart": true,
-      "bundle": "sys-drive-1.0.0.bodock",
-      "sha256": "8bce8363ffacb71135de57b11c3108ff5dee553a674d875fce25920e255000a0",
-      "size": 2590,
-      "updatedAt": "2026-12-05T06:47:19.274Z",
-      "downloadUrl": "https://bdo.web.app/sysmod/sys-drive-1.0.0.bodock"
+      "required": true,
+      "bundle": "sys-drive-0.7.1.0.bodock",
+      "sha256": "52ba69994f6c022b01871ef9499790b9b52854993ed1213e9e1012dee195616c",
+      "size": 2593,
+      "sizeBytes": 2593,
+      "updatedAt": "2026-12-06T09:38:00.000Z",
+      "downloadUrl": "https://bdo.web.app/sysmod/sys-drive-0.7.1.0.bodock"
     },
     {
       "id": "sys-hwp",
       "name": "HWP · HWPX 문서 뷰어 시스템 툴",
-      "version": "1.0.0",
+      "version": "0.7.1.0",
       "layer": "sysmod",
       "description": "교실 전자칠판 HWP/HWPX 문서 열람, 텍스트·표 렌더링 및 투명 판서 연동 시스템 뷰어 엔진",
       "entry": "logic.js",
@@ -97,16 +102,17 @@
       ],
       "autoStart": true,
       "required": true,
-      "bundle": "sys-hwp-1.0.0.bodock",
-      "sha256": "f71a9a1cb2dfaf0bd0a288a88c696253ed77e59635144cbb58d9298507cb1d84",
-      "size": 1615,
-      "updatedAt": "2026-12-05T14:04:48.668Z",
-      "downloadUrl": "https://bdo.web.app/sysmod/sys-hwp-1.0.0.bodock"
+      "bundle": "sys-hwp-0.7.1.0.bodock",
+      "sha256": "d06fb17ebe20127a387d24633136581f8e1a209b9c8dc7f010b6243ab511900e",
+      "size": 1618,
+      "sizeBytes": 1618,
+      "updatedAt": "2026-12-06T09:38:00.000Z",
+      "downloadUrl": "https://bdo.web.app/sysmod/sys-hwp-0.7.1.0.bodock"
     },
     {
       "id": "sys-neis",
       "name": "Bo-dock 학교 정보(NEIS·컴시간) 서비스",
-      "version": "1.0.0",
+      "version": "0.7.1.0",
       "layer": "sysmod",
       "description": "나이스 급식·학사일정 API 및 컴시간 시간표 조회 + 로컬 캐시 우선 서비스",
       "entry": "service.js",
@@ -119,16 +125,18 @@
         "sys-neis"
       ],
       "autoStart": true,
-      "bundle": "sys-neis-1.0.0.bodock",
-      "sha256": "a38af784a3abdbab5aacca24a7d4a22fb465e494daea30883265d1615420abb3",
-      "size": 2747,
-      "updatedAt": "2026-12-05T06:47:19.305Z",
-      "downloadUrl": "https://bdo.web.app/sysmod/sys-neis-1.0.0.bodock"
+      "required": true,
+      "bundle": "sys-neis-0.7.1.0.bodock",
+      "sha256": "0287f5c84083723065890d8b5496949cc4eadf666391e8b366e2907ea3d661c3",
+      "size": 2749,
+      "sizeBytes": 2749,
+      "updatedAt": "2026-12-06T09:38:00.000Z",
+      "downloadUrl": "https://bdo.web.app/sysmod/sys-neis-0.7.1.0.bodock"
     },
     {
       "id": "sys-pdf",
       "name": "PDF 뷰어 · 판서 시스템 툴",
-      "version": "1.0.0",
+      "version": "0.7.1.0",
       "layer": "sysmod",
       "description": "교실 전자칠판 PDF 열람 및 학급별 판서(bst-pen) 시스템 뷰어 엔진",
       "entry": "service.js",
@@ -142,16 +150,17 @@
       ],
       "autoStart": true,
       "required": true,
-      "bundle": "sys-pdf-1.0.0.bodock",
-      "sha256": "781bd888122a3fe7fc915877901f9c433ef55932546675578a38c31032eff299",
-      "size": 1411,
-      "updatedAt": "2026-12-05T06:47:19.337Z",
-      "downloadUrl": "https://bdo.web.app/sysmod/sys-pdf-1.0.0.bodock"
+      "bundle": "sys-pdf-0.7.1.0.bodock",
+      "sha256": "ec6cbf757402866952783e34d5a9bb070a968dac08da0d4a4ea9e7a80fcbf3f9",
+      "size": 1415,
+      "sizeBytes": 1415,
+      "updatedAt": "2026-12-06T09:38:00.000Z",
+      "downloadUrl": "https://bdo.web.app/sysmod/sys-pdf-0.7.1.0.bodock"
     },
     {
       "id": "sys-ppt-overlay",
       "name": "PPT · HWP 오버레이 시스템 툴",
-      "version": "1.0.0",
+      "version": "0.7.1.0",
       "layer": "sysmod",
       "description": "PowerPoint 슬라이드 애니메이션 추적 및 HWP/PPT 화면 위 실시간 투명 판서 오버레이 엔진",
       "entry": "service.js",
@@ -165,16 +174,17 @@
       ],
       "autoStart": true,
       "required": true,
-      "bundle": "sys-ppt-overlay-1.0.0.bodock",
-      "sha256": "de92681625b72bbf0fbb51012e210873a1a261368a75bb71f5fbc572d8f847af",
-      "size": 1410,
-      "updatedAt": "2026-12-05T06:47:19.372Z",
-      "downloadUrl": "https://bdo.web.app/sysmod/sys-ppt-overlay-1.0.0.bodock"
+      "bundle": "sys-ppt-overlay-0.7.1.0.bodock",
+      "sha256": "93697b30f4b7e96ae844f10cc1c97060aa33c9abd9291e33b034c84f7e73a52b",
+      "size": 1414,
+      "sizeBytes": 1414,
+      "updatedAt": "2026-12-06T09:38:00.000Z",
+      "downloadUrl": "https://bdo.web.app/sysmod/sys-ppt-overlay-0.7.1.0.bodock"
     },
     {
       "id": "sys-rtdb",
       "name": "Bo-dock Firebase RTDB 서비스",
-      "version": "1.0.0",
+      "version": "0.7.1.0",
       "layer": "sysmod",
       "description": "Firebase Zero-Waste 원칙 기반 실시간 통신(1회 출석 신고, 24시간 온라인 판별, 급식 호출, 쪽지, 수행평가)",
       "entry": "service.js",
@@ -187,16 +197,18 @@
         "sys-rtdb"
       ],
       "autoStart": true,
-      "bundle": "sys-rtdb-1.0.0.bodock",
-      "sha256": "acf55b5a065c97a42c114294deb4255d5e952595d7fcdbc3efd5c2a431835827",
-      "size": 2457,
-      "updatedAt": "2026-12-05T06:47:19.401Z",
-      "downloadUrl": "https://bdo.web.app/sysmod/sys-rtdb-1.0.0.bodock"
+      "required": true,
+      "bundle": "sys-rtdb-0.7.1.0.bodock",
+      "sha256": "4b163b34c9913d6d0c6443ebb2a2c792feb332890799aa98840c5776e8ed96e0",
+      "size": 2459,
+      "sizeBytes": 2459,
+      "updatedAt": "2026-12-06T09:38:00.000Z",
+      "downloadUrl": "https://bdo.web.app/sysmod/sys-rtdb-0.7.1.0.bodock"
     },
     {
       "id": "sys-school",
       "name": "학교 정보 관리 서비스",
-      "version": "1.0.0",
+      "version": "0.7.1.0",
       "layer": "sysmod",
       "description": "TeacherDock 학교 관리 플러그인 — 학교·학급·전용교실 프로필, 교시 종소리 시간표, NEIS·컴시간 설정 및 절전 스케줄러 관리",
       "entry": "service.js",
@@ -210,40 +222,44 @@
       ],
       "autoStart": true,
       "required": true,
-      "bundle": "sys-school-1.0.0.bodock",
-      "sha256": "4649b4ef08eed25e18abce91008e56f7ff8dfa83ed90bbd31286c57ccc38672e",
-      "size": 1736,
-      "updatedAt": "2026-12-05T14:04:48.668Z",
-      "downloadUrl": "https://bdo.web.app/sysmod/sys-school-1.0.0.bodock"
+      "bundle": "sys-school-0.7.1.0.bodock",
+      "sha256": "a1d2a42e863e80239af758da04b0dd21435df4fca2dbcdbd54f1c1e740b4102e",
+      "size": 2566,
+      "sizeBytes": 2566,
+      "updatedAt": "2026-12-06T09:38:00.000Z",
+      "downloadUrl": "https://bdo.web.app/sysmod/sys-school-0.7.1.0.bodock"
     },
     {
       "id": "sys-store",
       "name": "Bo-dock 스토어 서비스",
-      "version": "1.0.0",
+      "version": "0.7.1.0",
       "layer": "sysmod",
       "description": "모듈 레지스트리 조회, 버전 비교, 무음 핫스왑 다운로드 및 설치 관리 서비스",
       "entry": "service.js",
       "permissions": [
         "sys.net",
         "sys.fs",
-        "sys.ipc"
+        "sys.ipc",
+        "sys.os"
       ],
       "provides": [
         "sys-store"
       ],
       "autoStart": true,
+      "required": true,
       "registryUrl": "https://bodock.web.app/registry.json",
       "cdnBaseUrl": "https://bdo.web.app/modules",
-      "bundle": "sys-store-1.0.0.bodock",
-      "sha256": "f336b5ef1b3aa7e2dc8673ce03d462dfcac1b09ff0ecda77a3d3124df136aa6b",
-      "size": 2289,
-      "updatedAt": "2026-12-05T06:47:19.466Z",
-      "downloadUrl": "https://bdo.web.app/sysmod/sys-store-1.0.0.bodock"
+      "bundle": "sys-store-0.7.1.0.bodock",
+      "sha256": "23ea6834adb8f7cf7cc1176d35fa589e7630c090edf7c8616a871c7e523fa4fe",
+      "size": 2291,
+      "sizeBytes": 2291,
+      "updatedAt": "2026-12-06T09:38:00.000Z",
+      "downloadUrl": "https://bdo.web.app/sysmod/sys-store-0.7.1.0.bodock"
     },
     {
       "id": "sys-tbp",
       "name": "TBP 스마트 교과서 뷰어",
-      "version": "1.0.0",
+      "version": "0.7.1.0",
       "layer": "sysmod",
       "description": "bst-textbookpro 전자 저작물 교과서 패키지 및 핫스팟 렌더링 시스템 툴",
       "entry": "service.js",
@@ -257,11 +273,12 @@
       ],
       "autoStart": true,
       "required": true,
-      "bundle": "sys-tbp-1.0.0.bodock",
-      "sha256": "88466c21fa77adf5ae4408b5974aed0ce6fd3108b99f3bd4dc715eee4875ad37",
-      "size": 1414,
-      "updatedAt": "2026-12-05T06:47:19.498Z",
-      "downloadUrl": "https://bdo.web.app/sysmod/sys-tbp-1.0.0.bodock"
+      "bundle": "sys-tbp-0.7.1.0.bodock",
+      "sha256": "cdefa21e6fad1aa961b75c9c0d6aa72028df9a668dc34dc19bdd3d4b9cb099cc",
+      "size": 1418,
+      "sizeBytes": 1418,
+      "updatedAt": "2026-12-06T09:38:00.000Z",
+      "downloadUrl": "https://bdo.web.app/sysmod/sys-tbp-0.7.1.0.bodock"
     }
   ]
 }

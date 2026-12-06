@@ -405,6 +405,20 @@ class _WorkspaceGridState extends State<WorkspaceGrid> {
                                 gapY: gapY,
                                 scale: scale,
                               ),
+                            if (widget.resizingItemId != null)
+                              for (final item in orderedItems)
+                                if (item.id == widget.resizingItemId &&
+                                    item.isWidget)
+                                  _buildResizeOverlayPositioned(
+                                    item,
+                                    cellW: cellW,
+                                    cellH: cellH,
+                                    gapX: gapX,
+                                    gapY: gapY,
+                                    gridWidth: gridWidth,
+                                    gridHeight: gridHeight,
+                                    scale: scale,
+                                  ),
                           ],
                         ),
                       );
@@ -458,6 +472,87 @@ class _WorkspaceGridState extends State<WorkspaceGrid> {
     );
   }
 
+  Widget _buildResizeOverlayPositioned(
+    LauncherItem item, {
+    required double cellW,
+    required double cellH,
+    required double gapX,
+    required double gapY,
+    required double gridWidth,
+    required double gridHeight,
+    required double scale,
+  }) {
+    final usePreview = _folderHoverTargetId == null;
+    final previewPlacement =
+        usePreview ? widget.previewResult?.placements[item.id] : null;
+    final cx = previewPlacement?.cellX ?? item.cellX;
+    final cy = previewPlacement?.cellY ?? item.cellY;
+    final sx = previewPlacement?.spanX ?? item.spanX;
+    final sy = previewPlacement?.spanY ?? item.spanY;
+
+    final left = cx * (cellW + gapX);
+    final top = cy * (cellH + gapY);
+    final width = sx * cellW + ((sx - 1) * gapX);
+    final height = sy * cellH + ((sy - 1) * gapY);
+
+    final s = scale.clamp(0.85, 1.32);
+    final handlePad = 19.0 * s;
+    final showPillAbove = cy > 0 && top >= 36.0 * s;
+    final topPad = showPillAbove ? 38.0 * s : handlePad;
+
+    final minOverlayW = math.min(gridWidth, 256.0 * s);
+    var overlayLeft = (left - handlePad).clamp(0.0, gridWidth);
+    var overlayRight = (left + width + handlePad).clamp(0.0, gridWidth);
+    if (overlayRight - overlayLeft < minOverlayW) {
+      final center = left + width / 2.0;
+      overlayLeft = (center - minOverlayW / 2.0)
+          .clamp(0.0, math.max(0.0, gridWidth - minOverlayW));
+      overlayRight = (overlayLeft + minOverlayW).clamp(0.0, gridWidth);
+    }
+    final overlayTop = (top - topPad).clamp(0.0, gridHeight);
+    final overlayBottom = (top + height + handlePad).clamp(0.0, gridHeight);
+
+    final overlayWidth = (overlayRight - overlayLeft).clamp(1.0, gridWidth);
+    final overlayHeight = (overlayBottom - overlayTop).clamp(1.0, gridHeight);
+
+    final frameLeft = left - overlayLeft;
+    final frameTop = top - overlayTop;
+
+    return AnimatedPositioned(
+      key: ValueKey('workspace_resize_overlay_${item.id}'),
+      duration: const Duration(milliseconds: 140),
+      curve: Curves.easeOutCubic,
+      left: overlayLeft,
+      top: overlayTop,
+      width: overlayWidth,
+      height: overlayHeight,
+      child: _WorkspaceResizeOverlay(
+        cellWidth: cellW,
+        cellHeight: cellH,
+        scale: scale,
+        cellX: cx,
+        cellY: cy,
+        spanX: item.spanX,
+        spanY: item.spanY,
+        maxSpanX: widget.countX,
+        maxSpanY: widget.countY,
+        frameLeft: frameLeft,
+        frameTop: frameTop,
+        frameWidth: width,
+        frameHeight: height,
+        overlayWidth: overlayWidth,
+        overlayHeight: overlayHeight,
+        showPillAbove: showPillAbove,
+        onResizeDelta: (dx, dy) => widget.onResizeDelta(item, dx, dy),
+        onResizeBounds: widget.onResizeBounds != null
+            ? (nx, ny, nsx, nsy) =>
+                widget.onResizeBounds!(item, nx, ny, nsx, nsy)
+            : null,
+        onExitResize: widget.onExitResize,
+      ),
+    );
+  }
+
   Widget _buildPositionedItem(
     LauncherItem item, {
     required double cellW,
@@ -505,9 +600,10 @@ class _WorkspaceGridState extends State<WorkspaceGrid> {
       );
     }
 
-    // While resizing a widget, render the glowing #00F5D4 4-edge interactive
-    // resize frame directly without LongPressDraggable so edge pan drags are
-    // silky smooth and never stolen by drag-and-drop.
+    // While resizing a widget, block all accidental taps on the underlying
+    // widget card with AbsorbPointer; the interactive 8-handle resize overlay
+    // and floating pill bar render as an expanded sibling in the outer Stack so
+    // every handle and button stays inside its hit-test bounds.
     if (isResizing && item.isWidget) {
       return AnimatedPositioned(
         key: ValueKey('workspace_item_${item.id}'),
@@ -517,28 +613,9 @@ class _WorkspaceGridState extends State<WorkspaceGrid> {
         top: top,
         width: width,
         height: height,
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Positioned.fill(child: childWidget),
-            _WorkspaceResizeOverlay(
-              cellWidth: cellW,
-              cellHeight: cellH,
-              scale: scale,
-              cellX: cx,
-              cellY: cy,
-              spanX: item.spanX,
-              spanY: item.spanY,
-              maxSpanX: widget.countX,
-              maxSpanY: widget.countY,
-              onResizeDelta: (dx, dy) => widget.onResizeDelta(item, dx, dy),
-              onResizeBounds: widget.onResizeBounds != null
-                  ? (nx, ny, nsx, nsy) =>
-                      widget.onResizeBounds!(item, nx, ny, nsx, nsy)
-                  : null,
-              onExitResize: widget.onExitResize,
-            ),
-          ],
+        child: AbsorbPointer(
+          absorbing: isResizing,
+          child: childWidget,
         ),
       );
     }
@@ -790,6 +867,13 @@ class _WorkspaceResizeOverlay extends StatefulWidget {
     required this.spanY,
     required this.maxSpanX,
     required this.maxSpanY,
+    required this.frameLeft,
+    required this.frameTop,
+    required this.frameWidth,
+    required this.frameHeight,
+    required this.overlayWidth,
+    required this.overlayHeight,
+    required this.showPillAbove,
     required this.onResizeDelta,
     this.onResizeBounds,
     required this.onExitResize,
@@ -804,6 +888,13 @@ class _WorkspaceResizeOverlay extends StatefulWidget {
   final int spanY;
   final int maxSpanX;
   final int maxSpanY;
+  final double frameLeft;
+  final double frameTop;
+  final double frameWidth;
+  final double frameHeight;
+  final double overlayWidth;
+  final double overlayHeight;
+  final bool showPillAbove;
   final void Function(int deltaX, int deltaY) onResizeDelta;
   final void Function(int newCellX, int newCellY, int newSpanX, int newSpanY)?
       onResizeBounds;
@@ -849,17 +940,47 @@ class _WorkspaceResizeOverlayState extends State<_WorkspaceResizeOverlay> {
       }
     }
 
+    // Prevent left/top edge expansion from spilling rightward/downward when
+    // already flush against cellX == 0 or cellY == 0.
+    if (signX < 0 && stepX > 0) {
+      stepX = math.min(stepX, widget.cellX);
+      if (widget.cellX == 0 && _accumX > 0) _accumX = 0.0;
+    }
+    if (signY < 0 && stepY > 0) {
+      stepY = math.min(stepY, widget.cellY);
+      if (widget.cellY == 0 && _accumY > 0) _accumY = 0.0;
+    }
+
     if (stepX != 0 || stepY != 0) {
       if (widget.onResizeBounds != null && (signX < 0 || signY < 0)) {
-        final nextSpanX = (widget.spanX + stepX).clamp(1, widget.maxSpanX);
-        final nextSpanY = (widget.spanY + stepY).clamp(1, widget.maxSpanY);
+        final maxAllowedSpanX = math.max(
+          1,
+          signX < 0
+              ? widget.cellX + widget.spanX
+              : widget.maxSpanX - widget.cellX,
+        );
+        final maxAllowedSpanY = math.max(
+          1,
+          signY < 0
+              ? widget.cellY + widget.spanY
+              : widget.maxSpanY - widget.cellY,
+        );
+        final nextSpanX = (widget.spanX + stepX).clamp(1, maxAllowedSpanX);
+        final nextSpanY = (widget.spanY + stepY).clamp(1, maxAllowedSpanY);
         final actualDeltaX = nextSpanX - widget.spanX;
         final actualDeltaY = nextSpanY - widget.spanY;
-        final nextCellX = (signX < 0 ? widget.cellX - actualDeltaX : widget.cellX)
-            .clamp(0, widget.maxSpanX - nextSpanX);
-        final nextCellY = (signY < 0 ? widget.cellY - actualDeltaY : widget.cellY)
-            .clamp(0, widget.maxSpanY - nextSpanY);
-        widget.onResizeBounds!(nextCellX, nextCellY, nextSpanX, nextSpanY);
+        final nextCellX =
+            (signX < 0 ? widget.cellX - actualDeltaX : widget.cellX)
+                .clamp(0, widget.maxSpanX - nextSpanX);
+        final nextCellY =
+            (signY < 0 ? widget.cellY - actualDeltaY : widget.cellY)
+                .clamp(0, widget.maxSpanY - nextSpanY);
+        if (nextCellX != widget.cellX ||
+            nextCellY != widget.cellY ||
+            nextSpanX != widget.spanX ||
+            nextSpanY != widget.spanY) {
+          widget.onResizeBounds!(nextCellX, nextCellY, nextSpanX, nextSpanY);
+        }
       } else {
         widget.onResizeDelta(stepX, stepY);
       }
@@ -874,13 +995,33 @@ class _WorkspaceResizeOverlayState extends State<_WorkspaceResizeOverlay> {
   @override
   Widget build(BuildContext context) {
     final s = widget.scale.clamp(0.85, 1.32);
+    final handleSize = 38.0 * s;
+    final halfHandle = handleSize / 2.0;
 
-    return Positioned.fill(
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          // Glowing Electric Cobalt/Cyan border frame
-          IgnorePointer(
+    final fLeft = widget.frameLeft;
+    final fTop = widget.frameTop;
+    final fRight = widget.frameLeft + widget.frameWidth;
+    final fBottom = widget.frameTop + widget.frameHeight;
+    final fCenterX = widget.frameLeft + widget.frameWidth / 2.0;
+    final fCenterY = widget.frameTop + widget.frameHeight / 2.0;
+
+    double clampHandleX(double centerX) => (centerX - halfHandle)
+        .clamp(0.0, math.max(0.0, widget.overlayWidth - handleSize));
+    double clampHandleY(double centerY) => (centerY - halfHandle)
+        .clamp(0.0, math.max(0.0, widget.overlayHeight - handleSize));
+
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        // Glowing Electric Cobalt/Cyan border frame + tap-to-exit body shield
+        Positioned(
+          left: fLeft,
+          top: fTop,
+          width: widget.frameWidth,
+          height: widget.frameHeight,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.onExitResize,
             child: Container(
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(22 * s),
@@ -898,129 +1039,111 @@ class _WorkspaceResizeOverlayState extends State<_WorkspaceResizeOverlay> {
               ),
             ),
           ),
+        ),
 
-          // 4 Edge Handles
-          Align(
-            alignment: Alignment.centerRight,
-            child: Transform.translate(
-              offset: Offset(10 * s, 0),
-              child: _buildEdgeHandle(
-                key: const Key('workspace_resize_handle_right'),
-                scale: s,
-                horizontal: true,
-                onTap: () => widget.onResizeDelta(1, 0),
-                onPanUpdate: (d) => _onDragUpdate(d.delta, signX: 1),
-                onPanEnd: _resetAccum,
-              ),
-            ),
+        // 4 Edge Handles (fully inside expanded overlay hit-test bounds)
+        Positioned(
+          left: clampHandleX(fRight),
+          top: clampHandleY(fCenterY),
+          child: _buildEdgeHandle(
+            key: const Key('workspace_resize_handle_right'),
+            scale: s,
+            horizontal: true,
+            onTap: () => widget.onResizeDelta(1, 0),
+            onPanUpdate: (d) => _onDragUpdate(d.delta, signX: 1),
+            onPanEnd: _resetAccum,
           ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Transform.translate(
-              offset: Offset(-10 * s, 0),
-              child: _buildEdgeHandle(
-                key: const Key('workspace_resize_handle_left'),
-                scale: s,
-                horizontal: true,
-                onTap: () => widget.onResizeDelta(-1, 0),
-                onPanUpdate: (d) => _onDragUpdate(d.delta, signX: -1),
-                onPanEnd: _resetAccum,
-              ),
-            ),
+        ),
+        Positioned(
+          left: clampHandleX(fLeft),
+          top: clampHandleY(fCenterY),
+          child: _buildEdgeHandle(
+            key: const Key('workspace_resize_handle_left'),
+            scale: s,
+            horizontal: true,
+            onTap: () => widget.onResizeDelta(-1, 0),
+            onPanUpdate: (d) => _onDragUpdate(d.delta, signX: -1),
+            onPanEnd: _resetAccum,
           ),
-          Align(
-            alignment: Alignment.bottomCenter,
-            child: Transform.translate(
-              offset: Offset(0, 10 * s),
-              child: _buildEdgeHandle(
-                key: const Key('workspace_resize_handle_bottom'),
-                scale: s,
-                horizontal: false,
-                onTap: () => widget.onResizeDelta(0, 1),
-                onPanUpdate: (d) => _onDragUpdate(d.delta, signY: 1),
-                onPanEnd: _resetAccum,
-              ),
-            ),
+        ),
+        Positioned(
+          left: clampHandleX(fCenterX),
+          top: clampHandleY(fBottom),
+          child: _buildEdgeHandle(
+            key: const Key('workspace_resize_handle_bottom'),
+            scale: s,
+            horizontal: false,
+            onTap: () => widget.onResizeDelta(0, 1),
+            onPanUpdate: (d) => _onDragUpdate(d.delta, signY: 1),
+            onPanEnd: _resetAccum,
           ),
-          Align(
-            alignment: Alignment.topCenter,
-            child: Transform.translate(
-              offset: Offset(0, -10 * s),
-              child: _buildEdgeHandle(
-                key: const Key('workspace_resize_handle_top'),
-                scale: s,
-                horizontal: false,
-                onTap: () => widget.onResizeDelta(0, -1),
-                onPanUpdate: (d) => _onDragUpdate(d.delta, signY: -1),
-                onPanEnd: _resetAccum,
-              ),
-            ),
+        ),
+        Positioned(
+          left: clampHandleX(fCenterX),
+          top: clampHandleY(fTop),
+          child: _buildEdgeHandle(
+            key: const Key('workspace_resize_handle_top'),
+            scale: s,
+            horizontal: false,
+            onTap: () => widget.onResizeDelta(0, -1),
+            onPanUpdate: (d) => _onDragUpdate(d.delta, signY: -1),
+            onPanEnd: _resetAccum,
           ),
+        ),
 
-          // 4 Corner Handles
-          Align(
-            alignment: Alignment.topLeft,
-            child: Transform.translate(
-              offset: Offset(-10 * s, -10 * s),
-              child: _buildCornerHandle(
-                key: const Key('workspace_resize_handle_top_left'),
-                scale: s,
-                onTap: () => widget.onResizeDelta(-1, -1),
-                onPanUpdate: (d) =>
-                    _onDragUpdate(d.delta, signX: -1, signY: -1),
-                onPanEnd: _resetAccum,
-              ),
-            ),
+        // 4 Corner Handles (fully inside expanded overlay hit-test bounds)
+        Positioned(
+          left: clampHandleX(fLeft),
+          top: clampHandleY(fTop),
+          child: _buildCornerHandle(
+            key: const Key('workspace_resize_handle_top_left'),
+            scale: s,
+            onTap: () => widget.onResizeDelta(-1, -1),
+            onPanUpdate: (d) => _onDragUpdate(d.delta, signX: -1, signY: -1),
+            onPanEnd: _resetAccum,
           ),
-          Align(
-            alignment: Alignment.topRight,
-            child: Transform.translate(
-              offset: Offset(10 * s, -10 * s),
-              child: _buildCornerHandle(
-                key: const Key('workspace_resize_handle_top_right'),
-                scale: s,
-                onTap: () => widget.onResizeDelta(1, -1),
-                onPanUpdate: (d) =>
-                    _onDragUpdate(d.delta, signX: 1, signY: -1),
-                onPanEnd: _resetAccum,
-              ),
-            ),
+        ),
+        Positioned(
+          left: clampHandleX(fRight),
+          top: clampHandleY(fTop),
+          child: _buildCornerHandle(
+            key: const Key('workspace_resize_handle_top_right'),
+            scale: s,
+            onTap: () => widget.onResizeDelta(1, -1),
+            onPanUpdate: (d) => _onDragUpdate(d.delta, signX: 1, signY: -1),
+            onPanEnd: _resetAccum,
           ),
-          Align(
-            alignment: Alignment.bottomLeft,
-            child: Transform.translate(
-              offset: Offset(-10 * s, 10 * s),
-              child: _buildCornerHandle(
-                key: const Key('workspace_resize_handle_bottom_left'),
-                scale: s,
-                onTap: () => widget.onResizeDelta(-1, 1),
-                onPanUpdate: (d) =>
-                    _onDragUpdate(d.delta, signX: -1, signY: 1),
-                onPanEnd: _resetAccum,
-              ),
-            ),
+        ),
+        Positioned(
+          left: clampHandleX(fLeft),
+          top: clampHandleY(fBottom),
+          child: _buildCornerHandle(
+            key: const Key('workspace_resize_handle_bottom_left'),
+            scale: s,
+            onTap: () => widget.onResizeDelta(-1, 1),
+            onPanUpdate: (d) => _onDragUpdate(d.delta, signX: -1, signY: 1),
+            onPanEnd: _resetAccum,
           ),
-          Align(
-            alignment: Alignment.bottomRight,
-            child: Transform.translate(
-              offset: Offset(10 * s, 10 * s),
-              child: _buildCornerHandle(
-                key: const Key('workspace_resize_handle_bottom_right'),
-                scale: s,
-                onTap: () => widget.onResizeDelta(1, 1),
-                onPanUpdate: (d) =>
-                    _onDragUpdate(d.delta, signX: 1, signY: 1),
-                onPanEnd: _resetAccum,
-              ),
-            ),
+        ),
+        Positioned(
+          left: clampHandleX(fRight),
+          top: clampHandleY(fBottom),
+          child: _buildCornerHandle(
+            key: const Key('workspace_resize_handle_bottom_right'),
+            scale: s,
+            onTap: () => widget.onResizeDelta(1, 1),
+            onPanUpdate: (d) => _onDragUpdate(d.delta, signX: 1, signY: 1),
+            onPanEnd: _resetAccum,
           ),
+        ),
 
-          // Compact Floating Step Pill Bar: 가로 -/+ | 세로 -/+ | 완료
-          // Clamped inside top edge when cellY == 0 so it never clips above Row 0.
-          Positioned(
-            top: widget.cellY == 0 ? 6.0 * s : -22.0 * s,
-            left: -4 * s,
-            right: -4 * s,
+        // Compact Floating Step Pill Bar: 가로 -/+ | 세로 -/+ | 완료
+        // Rendered inside the expanded overlay's layout box so all buttons
+        // receive taps 100% reliably.
+        Positioned(
+          top: widget.showPillAbove ? 2.0 * s : (fTop + 6.0 * s),
+          left: 0.0,
+          right: 0.0,
             child: Center(
               child: FittedBox(
                 fit: BoxFit.scaleDown,
@@ -1130,8 +1253,7 @@ class _WorkspaceResizeOverlayState extends State<_WorkspaceResizeOverlay> {
               ),
             ),
           ),
-        ],
-      ),
+      ],
     );
   }
 

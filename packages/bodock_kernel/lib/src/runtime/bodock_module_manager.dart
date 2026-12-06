@@ -62,6 +62,12 @@ class BodockTeacherAuthResult {
     this.teacherName = '',
     this.schoolId = '',
     this.schoolName = '',
+    this.teacherId = '',
+    this.schoolCode = '',
+    this.grade,
+    this.classNum,
+    this.cafeteriaNum = '',
+    this.roomId = '',
     this.schoolLookup,
     this.error,
   });
@@ -72,6 +78,12 @@ class BodockTeacherAuthResult {
   final String teacherName;
   final String schoolId;
   final String schoolName;
+  final String teacherId;
+  final String schoolCode;
+  final int? grade;
+  final int? classNum;
+  final String cafeteriaNum;
+  final String roomId;
   final BodockSchoolLookupResult? schoolLookup;
   final String? error;
 
@@ -82,6 +94,12 @@ class BodockTeacherAuthResult {
         'teacherName': teacherName,
         'schoolId': schoolId,
         'schoolName': schoolName,
+        if (teacherId.isNotEmpty) 'teacherId': teacherId,
+        if (schoolCode.isNotEmpty) 'schoolCode': schoolCode,
+        if (grade != null) 'grade': grade,
+        if (classNum != null) 'classNum': classNum,
+        if (cafeteriaNum.isNotEmpty) 'cafeteriaNum': cafeteriaNum,
+        if (roomId.isNotEmpty) 'roomId': roomId,
         if (schoolLookup != null) 'schoolLookup': schoolLookup!.toJson(),
         if (error != null) 'error': error,
       };
@@ -142,10 +160,31 @@ class BodockModuleManager extends ChangeNotifier {
     _registerBuiltInBridgeServices();
   }
 
+  static const String kBodockAppVersion = '0.7.1.0';
+  static const String kernelVersion = '0.7.1.0';
+
   static const String _installedPrefKey = 'bodock_installed_modules_v1';
   static const String _customIconsPrefKey = 'bodock_custom_icons_v1';
   static const String _oobeProfilePrefKey = 'bodock_oobe_profile_v1';
   static const String _sysSchoolProfileKvKey = 'sys_school_profile_v1';
+  static const String _sysAuthSessionMirrorKey = 'sys_auth_session_v1';
+  static const String _firestoreUsersBaseUrl =
+      'https://firestore.googleapis.com/v1/projects/jiwhosboardest/databases/(default)/documents/users';
+  static const List<String> _allTimeSettingsKeys = [
+    'firstPeriodStart',
+    'lessonDuration',
+    'breakDuration',
+    'lunchDuration',
+    'lunchAfterPeriod',
+    'periodStartTimes',
+    'morningAssemblyStart',
+    'morningAssemblyEnd',
+    'morningAssemblyBeforeMinutes',
+    'afternoonAssemblyStart',
+    'afternoonAssemblyEnd',
+    'afternoonAssemblyAfterMinutes',
+    'afternoonAssemblyDuration',
+  ];
   static const String _cacheTodayTimetablePrefKey =
       'bodock_cache_today_timetable_v1';
   static const String _cacheTodayMealPrefKey = 'bodock_cache_today_meal_v1';
@@ -192,7 +231,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-clock',
       name: 'ClockDock',
-      version: '2.0.0',
+      version: '0.7.1.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'classroom',
@@ -205,7 +244,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-timetable',
       name: 'TimetableDock',
-      version: '2.0.0',
+      version: '0.7.1.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'classroom',
@@ -218,7 +257,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-meal',
       name: 'EatDock',
-      version: '2.0.0',
+      version: '0.7.1.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'classroom',
@@ -231,7 +270,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-cloud',
       name: 'CloudDock',
-      version: '2.0.0',
+      version: '0.7.1.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'cloud',
@@ -244,7 +283,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-assessment',
       name: 'TaskDock',
-      version: '2.0.0',
+      version: '0.7.1.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'study',
@@ -257,7 +296,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-pendock',
       name: 'PenDock',
-      version: '2.0.0',
+      version: '0.7.1.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'tools',
@@ -270,7 +309,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-randomdock',
       name: 'RandomDock',
-      version: '2.0.0',
+      version: '0.7.1.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'tools',
@@ -283,7 +322,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-filesdock',
       name: 'FilesDock',
-      version: '2.0.0',
+      version: '0.7.1.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'files',
@@ -296,7 +335,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-teacher',
       name: 'TeacherDock',
-      version: '2.0.0',
+      version: '0.7.1.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'portal',
@@ -309,7 +348,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-mealcall-teacher',
       name: 'MealCallDock',
-      version: '2.0.0',
+      version: '0.7.1.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'portal',
@@ -322,7 +361,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-msgdock-teacher',
       name: 'MsgDock',
-      version: '2.0.0',
+      version: '0.7.1.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'portal',
@@ -335,7 +374,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-assessment-teacher',
       name: 'TaskDock · 교사',
-      version: '2.0.0',
+      version: '0.7.1.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'study',
@@ -348,7 +387,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'sys-hwp',
       name: 'HWP Viewer Plugin',
-      version: '1.0.0',
+      version: '0.7.1.0',
       layer: BodockLayer.sysmod,
       entry: 'logic.js',
       category: 'system',
@@ -388,6 +427,11 @@ class BodockModuleManager extends ChangeNotifier {
   String _teacherDriveToken = '';
   String _teacherEmail = '';
   String _teacherName = '';
+  bool _dedicatedRoom = false;
+  String _roomId = '';
+  String _cafeteriaNum = '1';
+  String _teacherId = '';
+  String _schoolCode = '';
   bool _oobeCompleted = false;
 
   static const String _passkeyProofSalt = 'bst_passkey_v2_hmac_guard';
@@ -409,8 +453,11 @@ class BodockModuleManager extends ChangeNotifier {
   bool _cloudLoadingFiles = false;
   bool _cloudUsingLiveDrive = false;
   String? _cloudTeacherName;
+  String? _cloudTeacherEmail;
   String? _cloudId;
   String? _cloudDriveToken;
+  String? _cloudRefreshToken;
+  String? _cloudFolderId;
   String? _cloudQrUrl;
   String? _cloudSessionId;
   String _cloudQrStatusText = 'QR 1초 페어링 세션 준비 중...';
@@ -419,6 +466,7 @@ class BodockModuleManager extends ChangeNotifier {
   final Map<String, List<Map<String, dynamic>>> _cloudDriveFiles = {};
   Timer? _cloudQrPollTimer;
   DateTime? _cloudQrStartedAt;
+  bool _isCloudPolling = false;
 
   // Classroom RTDB real-time alert listener state
   BodockClassroomAlert? _activeClassroomAlert;
@@ -446,6 +494,11 @@ class BodockModuleManager extends ChangeNotifier {
   String get teacherDriveToken => _teacherDriveToken;
   String get teacherEmail => _teacherEmail;
   String get teacherName => _teacherName;
+  bool get dedicatedRoom => _dedicatedRoom;
+  String get roomId => _roomId;
+  String get cafeteriaNum => _cafeteriaNum;
+  String get teacherId => _teacherId;
+  String get schoolCode => _schoolCode;
   bool get isTeacherSignedIn =>
       _teacherEmail.isNotEmpty || _teacherDriveToken.isNotEmpty;
   bool get oobeCompleted => _oobeCompleted;
@@ -461,8 +514,11 @@ class BodockModuleManager extends ChangeNotifier {
   bool get cloudLoadingFiles => _cloudLoadingFiles;
   bool get cloudUsingLiveDrive => _cloudUsingLiveDrive;
   String? get cloudTeacherName => _cloudTeacherName;
+  String? get cloudTeacherEmail => _cloudTeacherEmail;
   String? get cloudId => _cloudId;
   String? get cloudDriveToken => _cloudDriveToken;
+  String? get cloudRefreshToken => _cloudRefreshToken;
+  String? get cloudFolderId => _cloudFolderId;
   String? get cloudQrUrl => _cloudQrUrl;
   String? get cloudSessionId => _cloudSessionId;
   String get cloudQrStatusText => _cloudQrStatusText;
@@ -494,7 +550,11 @@ class BodockModuleManager extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    final activeSid = _cloudSessionId;
     _stopCloudQrPolling();
+    if (activeSid != null && activeSid.isNotEmpty) {
+      unawaited(_deleteCloudRtdbSession(activeSid));
+    }
     stopClassroomAlertPolling();
     super.dispose();
   }
@@ -560,27 +620,7 @@ class BodockModuleManager extends ChangeNotifier {
   BodockModuleManifest _withBodockBrandName(BodockModuleManifest m) {
     final brandedName = bodockDisplayName(m.id, fallback: m.name);
     if (brandedName == m.name) return m;
-    return BodockModuleManifest(
-      id: m.id,
-      name: brandedName,
-      version: m.version,
-      layer: m.layer,
-      entry: m.entry,
-      category: m.category,
-      description: m.description,
-      ui: m.ui,
-      icon: m.icon,
-      accentColor: m.accentColor,
-      permissions: m.permissions,
-      roles: m.roles,
-      url: m.url,
-      downloadUrl: m.downloadUrl,
-      sha256: m.sha256,
-      size: m.size,
-      localPath: m.localPath,
-      presentation: m.presentation,
-      raw: m.raw,
-    );
+    return m.copyWith(name: brandedName);
   }
 
   List<BodockModuleManifest> get allCatalogModules {
@@ -599,6 +639,9 @@ class BodockModuleManager extends ChangeNotifier {
         map[branded.id] = branded;
       }
     }
+    for (final m in _installed.values) {
+      map.putIfAbsent(m.id, () => _withBodockBrandName(m));
+    }
     map.removeWhere((id, _) => hiddenStudentModuleIds.contains(id));
     final list = map.values.toList()..sort((a, b) => a.id.compareTo(b.id));
     return list;
@@ -606,25 +649,129 @@ class BodockModuleManager extends ChangeNotifier {
 
   BodockModuleManifest? getInstalled(String id) => _installed[id];
 
+  static const Set<String> _knownBuiltInNativeModuleIds = {
+    'mod-clock',
+    'mod-timetable',
+    'mod-meal',
+    'mod-cloud',
+    'mod-assessment',
+    'mod-pendock',
+    'mod-randomdock',
+    'mod-filesdock',
+    'mod-noisedock',
+    'mod-teacher',
+    'mod-mealcall-teacher',
+    'mod-msgdock-teacher',
+    'mod-assessment-teacher',
+    'second-layer',
+  };
+
+  /// Version-agnostic module lookup:
+  /// 1. Searches [installedModules] by exact `m.id == id` (never filtering by version).
+  /// 2. Falls back to [allCatalogModules] by `m.id == id`.
+  /// 3. Synthesizes a clean fallback manifest for known built-in native Dock modules
+  ///    so launching never fails due to version mismatch.
+  BodockModuleManifest? findModuleById(String id) {
+    final installed = _installed[id];
+    if (installed != null) return installed;
+
+    for (final m in allCatalogModules) {
+      if (m.id == id) return m;
+    }
+
+    if (_knownBuiltInNativeModuleIds.contains(id)) {
+      for (final builtIn in builtInCatalogModules) {
+        if (builtIn.id == id) return builtIn;
+      }
+      if (id == 'mod-noisedock') {
+        return const BodockModuleManifest(
+          id: 'mod-noisedock',
+          name: 'NoiseDock',
+          version: '0.7.1.0',
+          layer: BodockLayer.firstmod,
+          entry: 'logic.js',
+          category: 'tools',
+          description: '실시간 교실 소음 측정기 · 데시벨 경고',
+          ui: BodockUiSpec(widgetFile: 'widget.rfwtxt', appFile: 'app.rfwtxt'),
+          icon: 'graphic_eq',
+          accentColor: '#14B8A6',
+          roles: ['class', 'teacher'],
+        );
+      }
+      if (id == 'second-layer') {
+        return const BodockModuleManifest(
+          id: 'second-layer',
+          name: '웹 뷰어',
+          version: '0.7.1.0',
+          layer: BodockLayer.sysmod,
+          entry: 'logic.js',
+          category: 'system',
+          description: 'Bo-dock 세컨드/서드파티 인앱 웹 컨테이너',
+          icon: 'language',
+          accentColor: '#00F5D4',
+        );
+      }
+      return BodockModuleManifest(
+        id: id,
+        name: bodockDisplayName(id, fallback: id),
+        version: '0.7.1.0',
+        layer: BodockLayer.firstmod,
+        entry: 'logic.js',
+        ui: const BodockUiSpec(
+          widgetFile: 'widget.rfwtxt',
+          appFile: 'app.rfwtxt',
+        ),
+      );
+    }
+
+    return null;
+  }
+
   String? getCustomIconPath(String targetId) => _customIconPaths[targetId];
 
-  Map<String, dynamic> _buildProfilePayload() => {
-        'role': _userRole,
-        'schoolId': _schoolId,
-        'schoolName': _schoolName,
-        'comciganCode': _comciganCode,
-        'atptCode': _atptCode,
-        'sdSchulCode': _sdSchulCode,
-        'schoolKind': _schoolKind,
-        'timeSettings': _timeSettings,
-        'grade': _grade,
-        'classNo': _classNo,
-        'teacherDriveToken': _teacherDriveToken,
-        'teacherEmail': _teacherEmail,
-        'teacherName': _teacherName,
-        'oobeCompleted': _oobeCompleted,
-        'dedicatedRoom': false,
-      };
+  Map<String, dynamic> _buildProfilePayload() {
+    final effectiveSchoolCode =
+        _schoolCode.isNotEmpty ? _schoolCode : _sdSchulCode;
+    return {
+      'role': _userRole,
+      'schoolId': _schoolId,
+      'schoolName': _schoolName,
+      'comciganCode': _comciganCode,
+      'atptCode': _atptCode,
+      'officeCode': _atptCode,
+      'sdSchulCode': _sdSchulCode,
+      'schoolCode': effectiveSchoolCode,
+      'schoolKind': _schoolKind,
+      'timeSettings': _timeSettings,
+      'bellSchedule': _timeSettings,
+      'grade': _grade,
+      'classNo': _classNo,
+      'teacherDriveToken': _teacherDriveToken,
+      'teacherEmail': _teacherEmail,
+      'teacherName': _teacherName,
+      'teacherId': _teacherId,
+      'dedicatedRoom': _dedicatedRoom,
+      'roomId': _roomId,
+      'cafeteriaNum': _cafeteriaNum,
+      'oobeCompleted': _oobeCompleted,
+    };
+  }
+
+  Future<void> _setAuthSessionKv(Map<String, dynamic> session) async {
+    await syscalls.kvSet('sys-auth', 'session_v1', session);
+    await syscalls.kvSet('sys-auth', _sysAuthSessionMirrorKey, session);
+  }
+
+  Future<dynamic> _getAuthSessionKv() async {
+    final primary = await syscalls.kvGet('sys-auth', 'session_v1');
+    if (primary != null) return primary;
+    return syscalls.kvGet('sys-auth', _sysAuthSessionMirrorKey);
+  }
+
+  Future<void> _removeAuthSessionKv() async {
+    await syscalls.kvRemove('sys-auth', 'session_v1');
+    await syscalls.kvRemove('sys-auth', _sysAuthSessionMirrorKey);
+  }
 
   Future<void> _persistProfile() async {
     final payload = _buildProfilePayload();
@@ -682,13 +829,7 @@ class BodockModuleManager extends ChangeNotifier {
       final rawTimeSettings = _extractFirestoreValue(fields['timeSettings']);
       final timeSettings = <String, dynamic>{};
       if (rawTimeSettings is Map) {
-        for (final key in const [
-          'lessonDuration',
-          'breakDuration',
-          'lunchDuration',
-          'lunchAfterPeriod',
-          'firstPeriodStart',
-        ]) {
+        for (final key in _allTimeSettingsKeys) {
           if (rawTimeSettings.containsKey(key) &&
               rawTimeSettings[key] != null) {
             timeSettings[key] = rawTimeSettings[key];
@@ -863,6 +1004,17 @@ class BodockModuleManager extends ChangeNotifier {
 
       final completer = Completer<BodockTeacherAuthResult>();
       final sub = server.listen((HttpRequest req) async {
+        req.response.headers.set('Access-Control-Allow-Origin', '*');
+        req.response.headers
+            .set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+        req.response.headers.set('Access-Control-Allow-Headers', '*');
+
+        if (req.method.toUpperCase() == 'OPTIONS') {
+          req.response.statusCode = HttpStatus.noContent;
+          await req.response.close();
+          return;
+        }
+
         final path = req.uri.path;
         if (path != '/oauth-callback' && !path.endsWith('/oauth-callback')) {
           req.response
@@ -880,6 +1032,13 @@ class BodockModuleManager extends ChangeNotifier {
         final teacherName = (q['teacherName'] ?? q['name'] ?? '').trim();
         final schoolId = (q['schoolId'] ?? '').trim().toLowerCase();
         final schoolName = (q['schoolName'] ?? '').trim();
+        final teacherId = (q['teacherId'] ?? '').trim();
+        final schoolCode = (q['schoolCode'] ?? '').trim();
+        final grade = int.tryParse((q['grade'] ?? '').trim());
+        final classNum =
+            int.tryParse((q['classNum'] ?? q['classNo'] ?? '').trim());
+        final cafeteriaNum = (q['cafeteriaNum'] ?? '').trim();
+        final roomId = (q['roomId'] ?? '').trim();
 
         final ok = authStatus == 'success' ||
             (authStatus.isEmpty && (token.isNotEmpty || email.isNotEmpty));
@@ -904,6 +1063,12 @@ class BodockModuleManager extends ChangeNotifier {
                 teacherName: teacherName,
                 schoolId: schoolId,
                 schoolName: schoolName,
+                teacherId: teacherId,
+                schoolCode: schoolCode,
+                grade: grade,
+                classNum: classNum,
+                cafeteriaNum: cafeteriaNum,
+                roomId: roomId,
               ),
             );
           } else {
@@ -939,13 +1104,33 @@ class BodockModuleManager extends ChangeNotifier {
       _teacherName = result.teacherName;
       if (result.schoolId.isNotEmpty) _schoolId = result.schoolId;
       if (result.schoolName.isNotEmpty) _schoolName = result.schoolName;
+      if (result.teacherId.isNotEmpty) _teacherId = result.teacherId;
+      if (result.schoolCode.isNotEmpty) {
+        _schoolCode = result.schoolCode;
+        if (_sdSchulCode.isEmpty) _sdSchulCode = result.schoolCode;
+      }
+      if (result.grade != null && result.grade! > 0) _grade = result.grade!;
+      if (result.classNum != null && result.classNum! > 0) {
+        _classNo = result.classNum!;
+      }
+      if (result.cafeteriaNum.isNotEmpty) _cafeteriaNum = result.cafeteriaNum;
+      if (result.roomId.isNotEmpty) {
+        _roomId = result.roomId;
+        _dedicatedRoom = true;
+      }
 
-      await syscalls.kvSet('sys-auth', 'session_v1', {
+      await _setAuthSessionKv({
         'accessToken': _teacherDriveToken,
         'email': _teacherEmail,
         'teacherName': _teacherName,
+        'teacherId': _teacherId,
         'schoolId': _schoolId,
         'schoolName': _schoolName,
+        'schoolCode': _schoolCode,
+        'grade': _grade,
+        'classNum': _classNo,
+        'cafeteriaNum': _cafeteriaNum,
+        'roomId': _roomId,
         'provider': 'boardest-teacher-oauth',
         'updatedAt': DateTime.now().millisecondsSinceEpoch,
       });
@@ -968,6 +1153,12 @@ class BodockModuleManager extends ChangeNotifier {
         teacherName: _teacherName,
         schoolId: _schoolId,
         schoolName: _schoolName,
+        teacherId: _teacherId,
+        schoolCode: _schoolCode,
+        grade: _grade,
+        classNum: _classNo,
+        cafeteriaNum: _cafeteriaNum,
+        roomId: _roomId,
         schoolLookup: lookup,
       );
     } catch (e) {
@@ -1084,6 +1275,95 @@ class BodockModuleManager extends ChangeNotifier {
     ]);
   }
 
+  /// Fetches Boardest user settings from Firestore (`users/{email}`) and hydrates
+  /// compatible local fields (`timeSettings`, `cafeteriaNum`, `teacherId`, `dedicatedRoom`, `roomId`).
+  /// Fails gracefully (returns `null`) when offline or when the document does not exist (404).
+  Future<Map<String, dynamic>?> restoreBoardestUserSettings() async {
+    final sid = _schoolId.trim().toLowerCase();
+    if (sid.isEmpty) return null;
+
+    final prefix = (_dedicatedRoom && _roomId.trim().isNotEmpty)
+        ? _roomId.trim()
+        : '$_grade${_classNo.toString().padLeft(2, '0')}';
+    final email = '$prefix@$sid.boardest.local';
+
+    try {
+      final uri = Uri.parse(
+        '$_firestoreUsersBaseUrl/${Uri.encodeComponent(email)}',
+      );
+      final resp = await bodockHttpGet(uri, timeout: const Duration(seconds: 8));
+      if (resp.statusCode < 200 || resp.statusCode >= 300) return null;
+
+      final doc = jsonDecode(resp.body);
+      if (doc is! Map<String, dynamic>) return null;
+      final fields = doc['fields'] as Map<String, dynamic>? ?? const {};
+
+      Map<String, dynamic>? parsedSettings;
+      final rawSettingsJson = _extractFirestoreValue(fields['settingsJson']);
+      if (rawSettingsJson is String && rawSettingsJson.trim().isNotEmpty) {
+        final decoded = jsonDecode(rawSettingsJson);
+        if (decoded is Map) {
+          parsedSettings =
+              decoded.map((k, v) => MapEntry(k.toString(), v));
+        }
+      } else if (rawSettingsJson is Map) {
+        parsedSettings =
+            rawSettingsJson.map((k, v) => MapEntry(k.toString(), v));
+      } else if (fields.isNotEmpty) {
+        parsedSettings = <String, dynamic>{};
+        fields.forEach((k, v) {
+          parsedSettings![k] = _extractFirestoreValue(v);
+        });
+      }
+
+      if (parsedSettings == null || parsedSettings.isEmpty) return null;
+
+      var changed = false;
+      final rawTs = parsedSettings['timeSettings'];
+      if (rawTs is Map) {
+        final mergedTs = Map<String, dynamic>.from(_timeSettings);
+        for (final key in _allTimeSettingsKeys) {
+          if (rawTs.containsKey(key) && rawTs[key] != null) {
+            mergedTs[key] = rawTs[key];
+            changed = true;
+          }
+        }
+        _timeSettings = mergedTs;
+      }
+
+      final caf = parsedSettings['cafeteriaNum']?.toString().trim();
+      if (caf != null && caf.isNotEmpty) {
+        _cafeteriaNum = caf;
+        changed = true;
+      }
+
+      final tid = parsedSettings['teacherId']?.toString().trim();
+      if (tid != null && tid.isNotEmpty) {
+        _teacherId = tid;
+        changed = true;
+      }
+
+      if (parsedSettings['dedicatedRoom'] is bool) {
+        _dedicatedRoom = parsedSettings['dedicatedRoom'] as bool;
+        changed = true;
+      }
+
+      final rid = parsedSettings['roomId']?.toString().trim();
+      if (rid != null && rid.isNotEmpty) {
+        _roomId = rid;
+        changed = true;
+      }
+
+      if (changed) {
+        await _persistProfile();
+        _safeNotifyListeners();
+      }
+      return parsedSettings;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Saves the Boardest-style OOBE profile to SharedPreferences (`bodock_oobe_profile_v1`)
   /// and syncs it with the `sys-school` IPC service.
   Future<void> saveOobeProfile({
@@ -1095,11 +1375,16 @@ class BodockModuleManager extends ChangeNotifier {
     int? comciganCode,
     String? atptCode,
     String? sdSchulCode,
+    String? schoolCode,
     String? schoolKind,
     Map<String, dynamic>? timeSettings,
     String? teacherDriveToken,
     String? teacherEmail,
     String? teacherName,
+    bool? dedicatedRoom,
+    String? roomId,
+    String? cafeteriaNum,
+    String? teacherId,
   }) async {
     _userRole = validRoles.contains(role) ? role : 'class';
     _schoolId = schoolId.trim().toLowerCase();
@@ -1111,15 +1396,23 @@ class BodockModuleManager extends ChangeNotifier {
     if (comciganCode != null) _comciganCode = comciganCode;
     if (atptCode != null) _atptCode = atptCode.trim();
     if (sdSchulCode != null) _sdSchulCode = sdSchulCode.trim();
+    if (schoolCode != null) _schoolCode = schoolCode.trim();
     if (schoolKind != null) _schoolKind = schoolKind.trim();
     if (timeSettings != null) _timeSettings = Map<String, dynamic>.from(timeSettings);
     if (teacherDriveToken != null) _teacherDriveToken = teacherDriveToken.trim();
     if (teacherEmail != null) _teacherEmail = teacherEmail.trim();
     if (teacherName != null) _teacherName = teacherName.trim();
+    if (dedicatedRoom != null) _dedicatedRoom = dedicatedRoom;
+    if (roomId != null) _roomId = roomId.trim();
+    if (cafeteriaNum != null && cafeteriaNum.trim().isNotEmpty) {
+      _cafeteriaNum = cafeteriaNum.trim();
+    }
+    if (teacherId != null) _teacherId = teacherId.trim();
     _oobeCompleted = true;
 
     await _persistProfile();
     notifyListeners();
+    unawaited(restoreBoardestUserSettings());
   }
 
   /// Resets the persisted OOBE profile so the OOBE wizard runs again on next boot.
@@ -1130,6 +1423,7 @@ class BodockModuleManager extends ChangeNotifier {
     _comciganCode = 0;
     _atptCode = '';
     _sdSchulCode = '';
+    _schoolCode = '';
     _schoolKind = '';
     _timeSettings = {};
     _bootRefreshTriggered = false;
@@ -1138,6 +1432,10 @@ class BodockModuleManager extends ChangeNotifier {
     _teacherDriveToken = '';
     _teacherEmail = '';
     _teacherName = '';
+    _dedicatedRoom = false;
+    _roomId = '';
+    _cafeteriaNum = '1';
+    _teacherId = '';
     _oobeCompleted = false;
     _cachedTodayTimetable = null;
     _cachedTodayMeal = null;
@@ -1149,7 +1447,7 @@ class BodockModuleManager extends ChangeNotifier {
     await prefs.remove(_cacheTodayMealPrefKey);
     await prefs.remove(_cacheTomorrowMealPrefKey);
     await syscalls.kvRemove('sys-school', _sysSchoolProfileKvKey);
-    await syscalls.kvRemove('sys-auth', 'session_v1');
+    await _removeAuthSessionKv();
     notifyListeners();
   }
 
@@ -1264,6 +1562,12 @@ class BodockModuleManager extends ChangeNotifier {
         _teacherDriveToken = decoded['teacherDriveToken']?.toString() ?? '';
         _teacherEmail = decoded['teacherEmail']?.toString() ?? '';
         _teacherName = decoded['teacherName']?.toString() ?? '';
+        _dedicatedRoom = decoded['dedicatedRoom'] == true;
+        _roomId = decoded['roomId']?.toString() ?? '';
+        final savedCafeteria = decoded['cafeteriaNum']?.toString().trim() ?? '';
+        _cafeteriaNum = savedCafeteria.isNotEmpty ? savedCafeteria : '1';
+        _teacherId = decoded['teacherId']?.toString() ?? '';
+        _schoolCode = decoded['schoolCode']?.toString() ?? '';
         _oobeCompleted = decoded['oobeCompleted'] == true;
         await syscalls.kvSet(
           'sys-school',
@@ -1350,20 +1654,17 @@ class BodockModuleManager extends ChangeNotifier {
       }
     });
 
-    // 2. sys-neis (Real live NEIS Meal + Comcigan Timetable with clean offline fallback)
+    // 2. sys-neis (Real live NEIS Meal + Comcigan Timetable + SchoolSchedule with clean offline fallback)
     syscalls.registerService('sys-neis', (method, params) async {
       switch (method) {
         case 'getMeal':
           return _handleGetMeal(params);
+        case 'getMonthMeals':
+          return _handleGetMonthMeals(params);
         case 'getTimetable':
           return _handleGetTimetable(params);
         case 'getSchedule':
-          return {
-            'events': [
-              {'dDay': 'D-3', 'title': '정보 알고리즘 수행평가'},
-              {'dDay': 'D-7', 'title': '과학 실험 보고서 제출'},
-            ],
-          };
+          return _handleGetSchedule(params);
         default:
           return {'ok': true, 'service': 'sys-neis', 'method': method};
       }
@@ -1381,7 +1682,7 @@ class BodockModuleManager extends ChangeNotifier {
 
       switch (method) {
         case 'getSession':
-          final session = await syscalls.kvGet('sys-auth', 'session_v1');
+          final session = await _getAuthSessionKv();
           return {
             'authenticated': session != null || isTeacherSignedIn,
             'session': session ??
@@ -1390,13 +1691,14 @@ class BodockModuleManager extends ChangeNotifier {
                         'accessToken': _teacherDriveToken,
                         'email': _teacherEmail,
                         'teacherName': _teacherName,
+                        'teacherId': _teacherId,
                         'schoolId': _schoolId,
                         'schoolName': _schoolName,
                       }
                     : null),
           };
         case 'setSession':
-          await syscalls.kvSet('sys-auth', 'session_v1', params);
+          await _setAuthSessionKv(params);
           return {'ok': true, 'authenticated': true};
         case 'startTeacherGoogleLogin':
           final auth = await startTeacherGoogleLogin();
@@ -1405,7 +1707,7 @@ class BodockModuleManager extends ChangeNotifier {
           _teacherDriveToken = '';
           _teacherEmail = '';
           _teacherName = '';
-          await syscalls.kvRemove('sys-auth', 'session_v1');
+          await _removeAuthSessionKv();
           await _persistProfile();
           notifyListeners();
           return {'ok': true, 'authenticated': false};
@@ -1669,6 +1971,14 @@ class BodockModuleManager extends ChangeNotifier {
                 'files': driveFiles,
                 'origin': 'drive',
               };
+            } on _DriveAuthExpiredException catch (e) {
+              return {
+                'ok': false,
+                'folder': folder,
+                'files': const <Map<String, dynamic>>[],
+                'origin': 'auth-expired',
+                'error': e.message,
+              };
             } catch (_) {}
           }
           final fallbackFiles = folder == 'bst-textbookpro'
@@ -1757,6 +2067,16 @@ class BodockModuleManager extends ChangeNotifier {
             'schoolName':
                 _schoolName.isNotEmpty ? _schoolName : 'Bo-dock 스마트 스쿨',
           };
+        case 'getBellSchedule':
+          return {
+            'ok': true,
+            'schoolId': _schoolId,
+            'schoolName': _schoolName,
+            'timeSettings': Map<String, dynamic>.from(_timeSettings),
+            'bellSchedule': Map<String, dynamic>.from(_timeSettings),
+            for (final key in _allTimeSettingsKeys)
+              if (_timeSettings.containsKey(key)) key: _timeSettings[key],
+          };
         case 'setProfile':
           final roleRaw = params['role']?.toString();
           if (roleRaw != null && validRoles.contains(roleRaw)) {
@@ -1771,11 +2091,16 @@ class BodockModuleManager extends ChangeNotifier {
           if (params['comciganCode'] != null) {
             _comciganCode = _parseIntValue(params['comciganCode']);
           }
-          if (params['atptCode'] != null) {
-            _atptCode = params['atptCode'].toString().trim();
+          if (params['atptCode'] != null || params['officeCode'] != null) {
+            _atptCode =
+                (params['atptCode'] ?? params['officeCode']).toString().trim();
           }
           if (params['sdSchulCode'] != null) {
             _sdSchulCode = params['sdSchulCode'].toString().trim();
+          }
+          if (params['schoolCode'] != null) {
+            _schoolCode = params['schoolCode'].toString().trim();
+            if (_sdSchulCode.isEmpty) _sdSchulCode = _schoolCode;
           }
           if (params['schoolKind'] != null) {
             _schoolKind = params['schoolKind'].toString().trim();
@@ -1783,6 +2108,9 @@ class BodockModuleManager extends ChangeNotifier {
           if (params['timeSettings'] is Map) {
             _timeSettings =
                 Map<String, dynamic>.from(params['timeSettings'] as Map);
+          } else if (params['bellSchedule'] is Map) {
+            _timeSettings =
+                Map<String, dynamic>.from(params['bellSchedule'] as Map);
           }
           if (params['grade'] is num) {
             _grade = (params['grade'] as num).toInt();
@@ -1798,6 +2126,19 @@ class BodockModuleManager extends ChangeNotifier {
           }
           if (params['teacherName'] != null) {
             _teacherName = params['teacherName'].toString().trim();
+          }
+          if (params['teacherId'] != null) {
+            _teacherId = params['teacherId'].toString().trim();
+          }
+          if (params['dedicatedRoom'] is bool) {
+            _dedicatedRoom = params['dedicatedRoom'] as bool;
+          }
+          if (params['roomId'] != null) {
+            _roomId = params['roomId'].toString().trim();
+          }
+          if (params['cafeteriaNum'] != null &&
+              params['cafeteriaNum'].toString().trim().isNotEmpty) {
+            _cafeteriaNum = params['cafeteriaNum'].toString().trim();
           }
           if (params['oobeCompleted'] is bool) {
             _oobeCompleted = params['oobeCompleted'] as bool;
@@ -2152,6 +2493,242 @@ class BodockModuleManager extends ChangeNotifier {
     if (changed) notifyListeners();
   }
 
+  /// Convenience helper to fetch & cache a full month of NEIS meals.
+  Future<Map<String, dynamic>> fetchMonthMeals({int? year, int? month}) async {
+    final res = await syscalls.ipcCall('sys-neis', 'getMonthMeals', {
+      'year': ?year,
+      'month': ?month,
+    });
+    return res is Map<String, dynamic> ? res : <String, dynamic>{};
+  }
+
+  Future<Map<String, dynamic>> _handleGetMonthMeals(
+    Map<String, dynamic> params,
+  ) async {
+    final now = DateTime.now();
+    final year = (params['year'] as num?)?.toInt() ?? now.year;
+    final month = ((params['month'] as num?)?.toInt() ?? now.month).clamp(1, 12);
+    final ym = '$year${month.toString().padLeft(2, '0')}';
+    final lastDay = DateTime(year, month + 1, 0).day;
+    final fromYmd = '${ym}01';
+    final toYmd = '$ym${lastDay.toString().padLeft(2, '0')}';
+
+    var officeCode =
+        (params['atptCode'] ?? params['officeCode'])?.toString().trim() ?? '';
+    var schoolCode =
+        (params['sdSchulCode'] ?? params['schoolCode'])?.toString().trim() ??
+            '';
+    if (officeCode.isEmpty) officeCode = _atptCode;
+    if (schoolCode.isEmpty) schoolCode = _sdSchulCode;
+
+    if ((officeCode.isEmpty || schoolCode.isEmpty) && _schoolName.isNotEmpty) {
+      final resolved = await _resolveNeisSchoolCodes(_schoolName);
+      if (resolved != null) {
+        officeCode = resolved.$1;
+        schoolCode = resolved.$2;
+        _atptCode = officeCode;
+        _sdSchulCode = schoolCode;
+        if (resolved.$3.isNotEmpty) _schoolKind = resolved.$3;
+        await _persistProfile();
+      }
+    }
+
+    final cacheKey =
+        'neis_month_meals_${officeCode.isNotEmpty ? officeCode : 'demo'}_${schoolCode.isNotEmpty ? schoolCode : 'demo'}_$ym';
+
+    if (officeCode.isNotEmpty && schoolCode.isNotEmpty) {
+      try {
+        final apiKey = (params['apiKey']?.toString().trim().isNotEmpty ?? false)
+            ? params['apiKey'].toString().trim()
+            : _neisApiKey;
+        final uri = Uri.parse(
+          '$_neisBaseUrl/mealServiceDietInfo?KEY=${Uri.encodeQueryComponent(apiKey)}'
+          '&Type=json&pIndex=1&pSize=100'
+          '&ATPT_OFCDC_SC_CODE=${Uri.encodeQueryComponent(officeCode)}'
+          '&SD_SCHUL_CODE=${Uri.encodeQueryComponent(schoolCode)}'
+          '&MLSV_FROM_YMD=${Uri.encodeQueryComponent(fromYmd)}'
+          '&MLSV_TO_YMD=${Uri.encodeQueryComponent(toYmd)}',
+        );
+        final resp =
+            await bodockHttpGet(uri, timeout: const Duration(seconds: 12));
+        if (resp.statusCode >= 200 && resp.statusCode < 300) {
+          final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
+          final info = decoded['mealServiceDietInfo'] as List<dynamic>?;
+          final byDate = <String, Map<String, dynamic>>{};
+          if (info != null && info.length > 1) {
+            final rows =
+                (info[1] as Map<String, dynamic>)['row'] as List<dynamic>? ??
+                    const [];
+            for (final rawRow in rows.whereType<Map<String, dynamic>>()) {
+              final rowYmd = rawRow['MLSV_YMD']?.toString().trim() ?? '';
+              if (rowYmd.length != 8) continue;
+              final mealCode = rawRow['MMEAL_SC_CODE']?.toString().trim() ?? '';
+              if (!byDate.containsKey(rowYmd) || mealCode == '2') {
+                final dishes = (rawRow['DDISH_NM']?.toString() ?? '')
+                    .split(RegExp(r'<br\s*/?>', caseSensitive: false))
+                    .map((s) => s.trim())
+                    .where((s) => s.isNotEmpty)
+                    .toList();
+                byDate[rowYmd] = {
+                  'ymd': rowYmd,
+                  'mealType': rawRow['MMEAL_SC_NM']?.toString().trim() ?? '중식',
+                  'mealCode': mealCode,
+                  'dishes': dishes,
+                  'calories': rawRow['CAL_INFO']?.toString().trim() ?? '',
+                };
+              }
+            }
+          }
+
+          final sortedKeys = byDate.keys.toList()..sort();
+          final result = <String, dynamic>{
+            'year': year,
+            'month': month,
+            'ym': ym,
+            'schoolName': _schoolName,
+            'meals': byDate,
+            'days': sortedKeys.map((k) => byDate[k]!).toList(),
+            'origin': 'neis',
+            'updatedAt': DateTime.now().millisecondsSinceEpoch,
+          };
+          await syscalls.kvSet('sys-neis', cacheKey, result);
+          return result;
+        }
+      } catch (_) {}
+    }
+
+    final cached = await syscalls.kvGet('sys-neis', cacheKey);
+    if (cached is Map<String, dynamic>) {
+      return cached;
+    }
+
+    return <String, dynamic>{
+      'year': year,
+      'month': month,
+      'ym': ym,
+      'schoolName': _schoolName,
+      'meals': const <String, dynamic>{},
+      'days': const <Map<String, dynamic>>[],
+      'origin': 'offline',
+    };
+  }
+
+  /// Queries official NEIS `SchoolSchedule` API, filters weekends, and falls back gracefully offline.
+  Future<Map<String, dynamic>> _handleGetSchedule(
+    Map<String, dynamic> params,
+  ) async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final rawFrom = params['fromYmd']?.toString().trim() ?? '';
+    final rawTo = params['toYmd']?.toString().trim() ?? '';
+    final fromYmd = rawFrom.length == 8 ? rawFrom : _formatYmd(today);
+    final toYmd = rawTo.length == 8
+        ? rawTo
+        : _formatYmd(today.add(const Duration(days: 30)));
+
+    var officeCode =
+        (params['atptCode'] ?? params['officeCode'])?.toString().trim() ?? '';
+    var schoolCode =
+        (params['sdSchulCode'] ?? params['schoolCode'])?.toString().trim() ??
+            '';
+    if (officeCode.isEmpty) officeCode = _atptCode;
+    if (schoolCode.isEmpty) schoolCode = _sdSchulCode;
+
+    if ((officeCode.isEmpty || schoolCode.isEmpty) && _schoolName.isNotEmpty) {
+      final resolved = await _resolveNeisSchoolCodes(_schoolName);
+      if (resolved != null) {
+        officeCode = resolved.$1;
+        schoolCode = resolved.$2;
+        _atptCode = officeCode;
+        _sdSchulCode = schoolCode;
+        if (resolved.$3.isNotEmpty) _schoolKind = resolved.$3;
+        await _persistProfile();
+      }
+    }
+
+    final cacheKey =
+        'neis_schedule_${officeCode.isNotEmpty ? officeCode : 'demo'}_${schoolCode.isNotEmpty ? schoolCode : 'demo'}_${fromYmd}_$toYmd';
+
+    if (officeCode.isNotEmpty && schoolCode.isNotEmpty) {
+      try {
+        final apiKey = (params['apiKey']?.toString().trim().isNotEmpty ?? false)
+            ? params['apiKey'].toString().trim()
+            : _neisApiKey;
+        final uri = Uri.parse(
+          '$_neisBaseUrl/SchoolSchedule?KEY=${Uri.encodeQueryComponent(apiKey)}'
+          '&Type=json&pIndex=1&pSize=100'
+          '&ATPT_OFCDC_SC_CODE=${Uri.encodeQueryComponent(officeCode)}'
+          '&SD_SCHUL_CODE=${Uri.encodeQueryComponent(schoolCode)}'
+          '&AA_FROM_YMD=${Uri.encodeQueryComponent(fromYmd)}'
+          '&AA_TO_YMD=${Uri.encodeQueryComponent(toYmd)}',
+        );
+        final resp =
+            await bodockHttpGet(uri, timeout: const Duration(seconds: 12));
+        if (resp.statusCode >= 200 && resp.statusCode < 300) {
+          final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
+          final info = decoded['SchoolSchedule'] as List<dynamic>?;
+          final events = <Map<String, dynamic>>[];
+          if (info != null && info.length > 1) {
+            final rows =
+                (info[1] as Map<String, dynamic>)['row'] as List<dynamic>? ??
+                    const [];
+            for (final row in rows.whereType<Map<String, dynamic>>()) {
+              final ymd = row['AA_YMD']?.toString().trim() ?? '';
+              final dt = _tryParseYmd(ymd);
+              if (dt == null) continue;
+              if (dt.weekday == DateTime.saturday ||
+                  dt.weekday == DateTime.sunday) {
+                continue;
+              }
+              final title = row['EVENT_NM']?.toString().trim() ?? '';
+              if (title.isEmpty || title == '토요휴업일') continue;
+
+              final diff = dt.difference(today).inDays;
+              final dDay = diff == 0
+                  ? 'D-Day'
+                  : (diff > 0 ? 'D-$diff' : 'D+${-diff}');
+              events.add({
+                'ymd': ymd,
+                'date':
+                    '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}',
+                'dDay': dDay,
+                'title': title,
+                'content': row['EVENT_CNTNT']?.toString().trim() ?? '',
+                'eventType': row['SBTR_DD_SC_NM']?.toString().trim() ?? '',
+              });
+            }
+          }
+          events.sort((a, b) =>
+              (a['ymd']?.toString() ?? '').compareTo(b['ymd']?.toString() ?? ''));
+
+          final result = <String, dynamic>{
+            'schoolName': _schoolName,
+            'fromYmd': fromYmd,
+            'toYmd': toYmd,
+            'events': events,
+            'origin': 'neis',
+            'updatedAt': DateTime.now().millisecondsSinceEpoch,
+          };
+          await syscalls.kvSet('sys-neis', cacheKey, result);
+          return result;
+        }
+      } catch (_) {}
+    }
+
+    final cached = await syscalls.kvGet('sys-neis', cacheKey);
+    if (cached is Map<String, dynamic>) {
+      return cached;
+    }
+
+    return <String, dynamic>{
+      'schoolName': _schoolName,
+      'fromYmd': fromYmd,
+      'toYmd': toYmd,
+      'events': const <Map<String, dynamic>>[],
+      'origin': 'offline',
+    };
+  }
+
   Future<Map<String, dynamic>> _handleGetTimetable(
     Map<String, dynamic> params,
   ) async {
@@ -2171,6 +2748,40 @@ class BodockModuleManager extends ChangeNotifier {
         grade == _grade &&
         classNo == _classNo &&
         weekday == todayExpectedWeekday;
+
+    if (params['mode']?.toString().trim().toLowerCase() == 'teacher') {
+      final teacherRes = await fetchTeacherTimetable(
+        teacherNameOverride: params['teacher']?.toString() ??
+            params['teacherName']?.toString(),
+        offset: offset,
+      );
+      final weeklyMap =
+          teacherRes['weekly'] as Map<String, dynamic>? ?? const {};
+      final teacherDays = List<List<Map<String, dynamic>>>.generate(5, (i) {
+        final rawDay = weeklyMap['${i + 1}'];
+        if (rawDay is List) {
+          return rawDay
+              .whereType<Map>()
+              .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
+              .toList();
+        }
+        return const <Map<String, dynamic>>[];
+      });
+      final teacherPeriods = _pickDisplayPeriods(
+        teacherDays,
+        weekday: weekday,
+        isWeekend: isWeekend,
+      );
+      return <String, dynamic>{
+        ...teacherRes,
+        'mode': 'teacher',
+        'weekday': weekday,
+        'isWeekend': isWeekend,
+        'days': teacherDays,
+        'periods': teacherPeriods,
+        'origin': 'comcigan',
+      };
+    }
 
     var code = (params['comciganCode'] as num?)?.toInt() ?? _comciganCode;
     if (code == 0 && _schoolName.isNotEmpty) {
@@ -2205,6 +2816,16 @@ class BodockModuleManager extends ChangeNotifier {
             isWeekend: isWeekend,
           );
           if (periods.isNotEmpty) {
+            final periodStartTimes =
+                _DirectComciganClient.parsePeriodStartTimes(rawDirect);
+            if (periodStartTimes.isNotEmpty &&
+                _timeSettings['periodStartTimes'] == null) {
+              _timeSettings = {
+                ..._timeSettings,
+                'periodStartTimes': periodStartTimes,
+              };
+              unawaited(_persistProfile());
+            }
             final result = <String, dynamic>{
               'grade': grade,
               'classNo': classNo,
@@ -2213,10 +2834,14 @@ class BodockModuleManager extends ChangeNotifier {
               'comciganCode': code,
               'schoolName': _schoolName.isNotEmpty
                   ? _schoolName
-                  : (rawDirect['학교명']?.toString() ?? ''),
+                  : _DirectComciganClient._fixMojibake(
+                      rawDirect['학교명']?.toString() ?? '',
+                    ),
               'schoolKind': _schoolKind,
               'days': days,
               'periods': periods,
+              if (periodStartTimes.isNotEmpty)
+                'periodStartTimes': periodStartTimes,
               'origin': 'comcigan',
               'source': 'comcigan-direct',
               'updatedAt': DateTime.now().millisecondsSinceEpoch,
@@ -2534,8 +3159,9 @@ class BodockModuleManager extends ChangeNotifier {
   }) {
     if (decoded is! Map<String, dynamic>) return const [];
 
-    // 1. Worker `__parsed__` format (supports map or list nesting)
-    final parsed = decoded['__parsed__'];
+    // 1. Worker `__parsed__` / `data.parsed` format (supports map or list nesting)
+    final parsed = decoded['__parsed__'] ??
+        (decoded['data'] is Map ? (decoded['data'] as Map)['parsed'] : null);
     if (parsed != null) {
       final fromParsed = _extractFromParsedComcigan(
         parsed,
@@ -2903,6 +3529,149 @@ class BodockModuleManager extends ChangeNotifier {
     return updatedCount;
   }
 
+  /// Silently checks both registries and force-updates all required system modules,
+  /// installed first-party / third-party modules, and missing core Dock modules
+  /// for the active [userRole]. Designed for fast, non-blocking boot-time sync:
+  /// never throws when offline and bounds concurrency per module.
+  Future<int> silentSyncAndForceUpdateAll({
+    Duration timeout = const Duration(seconds: 6),
+  }) async {
+    final deadline = DateTime.now().add(timeout);
+
+    BodockRegistry? sysReg;
+    BodockRegistry? storeReg;
+
+    await Future.wait([
+      () async {
+        try {
+          sysReg = await fetchSysmodRegistry(force: true).timeout(timeout);
+        } catch (_) {
+          // Offline or timeout: continue gracefully with cached state.
+        }
+      }(),
+      () async {
+        try {
+          storeReg = await fetchRegistry(force: true).timeout(timeout);
+        } catch (_) {
+          // Offline or timeout: continue gracefully with cached state.
+        }
+      }(),
+    ]);
+
+    final combinedRemote = <String, BodockModuleManifest>{};
+    for (final m in sysReg?.modules ?? const <BodockModuleManifest>[]) {
+      combinedRemote[m.id] = m;
+    }
+    for (final m in storeReg?.modules ?? const <BodockModuleManifest>[]) {
+      final prev = combinedRemote[m.id];
+      if (prev == null || isNewerVersion(m.version, prev.version)) {
+        combinedRemote[m.id] = m;
+      }
+    }
+
+    final targets = <String, BodockModuleManifest>{};
+
+    // 1. Check ALL required sysmod modules (install missing + force-update differing versions).
+    for (final reqId in requiredSystemModuleIds) {
+      final remote = combinedRemote[reqId];
+      if (remote == null) continue;
+      final local = _installed[reqId];
+      if (local == null ||
+          isNewerVersion(remote.version, local.version) ||
+          remote.version != local.version) {
+        targets[reqId] = remote;
+      }
+    }
+    for (final remote in sysReg?.modules ?? const <BodockModuleManifest>[]) {
+      if (remote.layer != BodockLayer.sysmod) continue;
+      final local = _installed[remote.id];
+      if (local == null ||
+          isNewerVersion(remote.version, local.version) ||
+          remote.version != local.version) {
+        targets[remote.id] = remote;
+      }
+    }
+
+    // 2. Check ALL installed firstmod and third-party modules.
+    for (final entry in _installed.entries) {
+      final id = entry.key;
+      final local = entry.value;
+      final remote = combinedRemote[id];
+      if (remote == null) continue;
+      if (local.layer == BodockLayer.firstmod ||
+          remote.layer == BodockLayer.firstmod) {
+        if (isNewerVersion(remote.version, local.version) ||
+            remote.version != local.version) {
+          targets[id] = remote;
+        }
+      } else if (local.isThirdParty || remote.isThirdParty) {
+        if (isNewerVersion(remote.version, local.version)) {
+          targets[id] = remote;
+        }
+      }
+    }
+
+    // 3. Silently install any missing core Dock modules for the current userRole.
+    final coreDockIds = <String>[
+      'mod-clock',
+      'mod-timetable',
+      'mod-meal',
+      'mod-cloud',
+      'mod-assessment',
+      'mod-pendock',
+      'mod-randomdock',
+      'mod-filesdock',
+      'mod-noisedock',
+      if (_userRole == 'teacher') ...[
+        'mod-teacher',
+        'mod-mealcall-teacher',
+        'mod-msgdock-teacher',
+        'mod-assessment-teacher',
+      ],
+    ];
+    for (final coreId in coreDockIds) {
+      if (_installed.containsKey(coreId) || targets.containsKey(coreId)) {
+        continue;
+      }
+      final candidate = combinedRemote[coreId] ?? findModuleById(coreId);
+      if (candidate != null) {
+        targets[coreId] = candidate;
+      }
+    }
+
+    if (targets.isEmpty) {
+      return 0;
+    }
+
+    final queue = targets.values.toList();
+    var cursor = 0;
+    var updatedCount = 0;
+    const maxConcurrency = 4;
+    final workerCount =
+        queue.length < maxConcurrency ? queue.length : maxConcurrency;
+
+    Future<void> runWorker() async {
+      while (true) {
+        if (DateTime.now().isAfter(deadline)) return;
+        if (cursor >= queue.length) return;
+        final mod = queue[cursor++];
+        try {
+          final remaining = deadline.difference(DateTime.now());
+          if (remaining <= Duration.zero) return;
+          await installModule(mod).timeout(remaining);
+          _availableUpdates.remove(mod.id);
+          updatedCount++;
+        } catch (_) {
+          // Individual module failure never blocks remaining updates.
+        }
+      }
+    }
+
+    await Future.wait(List.generate(workerCount, (_) => runWorker()));
+    notifyListeners();
+    return updatedCount;
+  }
+
   Future<Directory> _modulesRootDir() async {
     final base = await getApplicationSupportDirectory();
     final dir = Directory('${base.path}${Platform.pathSeparator}bodock_modules');
@@ -3050,6 +3819,253 @@ class BodockModuleManager extends ChangeNotifier {
       return installModule(fromSys);
     }
     throw StateError('Module not found in registries: $id');
+  }
+
+  /// Installs a third-party module from a remote URL:
+  /// - `.json` URL: fetches `manifest.json`, parses [BodockModuleManifest]
+  ///   (defaulting to [BodockLayer.secondmod]), and installs it.
+  /// - `.bodock` / `.zip` URL: downloads bytes, validates `manifest.json` +
+  ///   zip-slip containment, and installs into the local modules directory.
+  /// - Any other `http(s)://` URL: registers a clean WebView `secondmod` app.
+  Future<BodockModuleManifest> installThirdPartyFromUrl(String inputUrl) async {
+    final trimmed = inputUrl.trim();
+    if (trimmed.isEmpty) {
+      throw ArgumentError('설치할 URL을 입력해 주세요.');
+    }
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null ||
+        (uri.scheme != 'http' && uri.scheme != 'https') ||
+        uri.host.isEmpty) {
+      throw ArgumentError('유효한 http:// 또는 https:// URL을 입력해 주세요.');
+    }
+
+    final lowerPath = uri.path.toLowerCase();
+
+    if (lowerPath.endsWith('.json')) {
+      final resp = await bodockHttpGet(
+        uri,
+        timeout: const Duration(seconds: 15),
+      );
+      if (resp.statusCode < 200 || resp.statusCode >= 300) {
+        throw HttpException(
+          'manifest.json 다운로드 실패 (HTTP ${resp.statusCode})',
+          uri: uri,
+        );
+      }
+      final decoded = jsonDecode(resp.body);
+      if (decoded is! Map<String, dynamic>) {
+        throw const FormatException('유효한 manifest.json 객체가 아닙니다.');
+      }
+      final normalized = Map<String, dynamic>.from(decoded);
+      if (normalized['layer'] == null ||
+          normalized['layer'].toString().trim().isEmpty) {
+        normalized['layer'] = BodockLayer.secondmod.name;
+      }
+      final rawUrl = normalized['url']?.toString().trim();
+      if (rawUrl != null && rawUrl.isNotEmpty && !rawUrl.contains('://')) {
+        normalized['url'] = uri.resolve(rawUrl).toString();
+      }
+      final rawDl = normalized['downloadUrl']?.toString().trim();
+      if (rawDl != null && rawDl.isNotEmpty && !rawDl.contains('://')) {
+        normalized['downloadUrl'] = uri.resolve(rawDl).toString();
+      }
+      var manifest = BodockModuleManifest.fromJson(normalized);
+      if (!manifest.isThirdParty && normalized['layer'] == 'secondmod') {
+        manifest = manifest.copyWith(layer: BodockLayer.secondmod);
+      }
+      return installModule(manifest);
+    }
+
+    if (lowerPath.endsWith('.bodock') || lowerPath.endsWith('.zip')) {
+      final resp = await bodockHttpGet(
+        uri,
+        timeout: const Duration(seconds: 25),
+      );
+      if (resp.statusCode < 200 || resp.statusCode >= 300) {
+        throw HttpException(
+          '패키지 다운로드 실패 (HTTP ${resp.statusCode})',
+          uri: uri,
+        );
+      }
+      return _extractAndInstallThirdPartyArchive(
+        resp.bodyBytes,
+        sourceUrl: trimmed,
+      );
+    }
+
+    // Plain https:// web app URL -> register as a clean secondmod WebView module.
+    final digest = sha256.convert(utf8.encode(trimmed)).toString();
+    final shortHash = digest.substring(0, 10);
+    final hostLabel = uri.host.isNotEmpty ? uri.host : 'Web Module';
+    final manifest = BodockModuleManifest(
+      id: 'ext_$shortHash',
+      name: hostLabel,
+      version: '0.7.1.0',
+      layer: BodockLayer.secondmod,
+      entry: 'index.html',
+      category: 'thirdparty',
+      description: '서드파티 웹 앱 ($trimmed)',
+      url: trimmed,
+      developer: hostLabel,
+      website: '${uri.scheme}://${uri.host}',
+      roles: BodockModuleManifest.defaultRoles,
+    );
+    return installModule(manifest);
+  }
+
+  /// Sideloads a local `.bodock` or `.zip` archive from [localFilePath],
+  /// validating `manifest.json` and zip-slip path containment before extraction.
+  Future<BodockModuleManifest> installThirdPartyFromLocalFile(
+    String localFilePath,
+  ) async {
+    var cleanedPath = localFilePath.trim();
+    if ((cleanedPath.startsWith('"') && cleanedPath.endsWith('"')) ||
+        (cleanedPath.startsWith("'") && cleanedPath.endsWith("'"))) {
+      cleanedPath = cleanedPath.substring(1, cleanedPath.length - 1).trim();
+    }
+    if (cleanedPath.isEmpty) {
+      throw ArgumentError('로컬 .bodock 파일 경로를 입력해 주세요.');
+    }
+    final file = File(cleanedPath);
+    if (!await file.exists()) {
+      throw FileSystemException('파일을 찾을 수 없습니다.', cleanedPath);
+    }
+    final bytes = await file.readAsBytes();
+    if (bytes.isEmpty) {
+      throw const FormatException('비어 있는 패키지 파일입니다.');
+    }
+    return _extractAndInstallThirdPartyArchive(bytes);
+  }
+
+  Future<BodockModuleManifest> _extractAndInstallThirdPartyArchive(
+    List<int> bytes, {
+    String? sourceUrl,
+  }) async {
+    final archive = ZipDecoder().decodeBytes(bytes);
+
+    ArchiveFile? manifestEntry;
+    for (final file in archive) {
+      if (!file.isFile) continue;
+      final normalized = file.name.replaceAll('\\', '/');
+      if (normalized == 'manifest.json') {
+        manifestEntry = file;
+        break;
+      }
+      if (manifestEntry == null &&
+          normalized.endsWith('/manifest.json') &&
+          !normalized.contains('..')) {
+        manifestEntry = file;
+      }
+    }
+
+    if (manifestEntry == null) {
+      throw const FormatException('패키지 안에 manifest.json이 없습니다.');
+    }
+
+    final manifestText = utf8.decode(manifestEntry.content as List<int>);
+    final decoded = jsonDecode(manifestText);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('manifest.json 형식이 올바르지 않습니다.');
+    }
+
+    final normalizedJson = Map<String, dynamic>.from(decoded);
+    if (normalizedJson['layer'] == null ||
+        normalizedJson['layer'].toString().trim().isEmpty ||
+        normalizedJson['layer'].toString().trim().toLowerCase() == 'sysmod') {
+      normalizedJson['layer'] = BodockLayer.secondmod.name;
+    }
+    if (sourceUrl != null &&
+        (normalizedJson['downloadUrl'] == null ||
+            normalizedJson['downloadUrl'].toString().isEmpty)) {
+      normalizedJson['downloadUrl'] = sourceUrl;
+    }
+
+    final parsedManifest = BodockModuleManifest.fromJson(normalizedJson);
+    final safeId = parsedManifest.id.trim();
+    if (safeId.isEmpty ||
+        safeId == 'unknown' ||
+        safeId.contains('/') ||
+        safeId.contains('\\') ||
+        safeId.contains('..')) {
+      throw FormatException('유효하지 않은 모듈 ID입니다: ${parsedManifest.id}');
+    }
+
+    final root = await _modulesRootDir();
+    final modDir = Directory('${root.path}${Platform.pathSeparator}$safeId');
+    final ts = DateTime.now().microsecondsSinceEpoch;
+    final stagingDir = Directory(
+      '${root.path}${Platform.pathSeparator}.staging_${safeId}_$ts',
+    );
+    await stagingDir.create(recursive: true);
+
+    try {
+      for (final file in archive) {
+        final rawEntryName = file.name.replaceAll('\\', '/');
+        if (rawEntryName.isEmpty ||
+            rawEntryName.startsWith('/') ||
+            RegExp(r'^[a-zA-Z]:').hasMatch(rawEntryName)) {
+          throw StateError(
+            'Invalid zip entry path in $safeId: ${file.name}',
+          );
+        }
+        final outPath =
+            '${stagingDir.path}${Platform.pathSeparator}${rawEntryName.replaceAll('/', Platform.pathSeparator)}';
+        if (!_isPathWithin(stagingDir.path, outPath)) {
+          throw StateError(
+            'Zip-slip path traversal detected in $safeId: ${file.name}',
+          );
+        }
+        if (file.isFile) {
+          final outFile = File(outPath);
+          await outFile.parent.create(recursive: true);
+          await outFile.writeAsBytes(file.content as List<int>);
+        } else {
+          await Directory(outPath).create(recursive: true);
+        }
+      }
+
+      Directory? backupDir;
+      if (await modDir.exists()) {
+        backupDir = Directory(
+          '${root.path}${Platform.pathSeparator}.backup_${safeId}_$ts',
+        );
+        await modDir.rename(backupDir.path);
+      }
+
+      try {
+        await stagingDir.rename(modDir.path);
+      } catch (_) {
+        if (backupDir != null &&
+            await backupDir.exists() &&
+            !await modDir.exists()) {
+          try {
+            await backupDir.rename(modDir.path);
+          } catch (_) {}
+        }
+        rethrow;
+      }
+
+      if (backupDir != null && await backupDir.exists()) {
+        try {
+          await backupDir.delete(recursive: true);
+        } catch (_) {}
+      }
+    } catch (_) {
+      if (await stagingDir.exists()) {
+        try {
+          await stagingDir.delete(recursive: true);
+        } catch (_) {}
+      }
+      rethrow;
+    }
+
+    final installed =
+        _withBodockBrandName(parsedManifest).copyWith(localPath: modDir.path);
+    _installed[installed.id] = installed;
+    _availableUpdates.remove(installed.id);
+    await _persistInstalled();
+    notifyListeners();
+    return installed;
   }
 
   Future<void> uninstallModule(String id) async {
@@ -3249,7 +4265,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
         return teacherTok;
       }
 
-      final session = await syscalls.kvGet('sys-auth', 'session_v1');
+      final session = await _getAuthSessionKv();
       if (session is Map) {
         final tName = session['teacherName']?.toString().trim();
         if (tName != null && tName.isNotEmpty) {
@@ -3354,7 +4370,11 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
   }
 
   Future<void> refreshCloudQrSession() async {
+    final prevSid = _cloudSessionId;
     _stopCloudQrPolling();
+    if (prevSid != null && prevSid.isNotEmpty) {
+      unawaited(_deleteCloudRtdbSession(prevSid));
+    }
     _cloudSessionId = null;
     _cloudQrUrl = null;
     await _createCloudQrSession();
@@ -3391,7 +4411,8 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
         'https://clouddock.web.app/connect?key=$sessionId&c=$challenge'
         '&school=${Uri.encodeComponent(resolvedSchoolName)}'
         '&device=${Uri.encodeComponent(deviceLabel)}'
-        '&schoolId=${Uri.encodeComponent(resolvedSchoolId)}';
+        '&schoolId=${Uri.encodeComponent(resolvedSchoolId)}'
+        '&t=$now';
 
     var rtdbReady = false;
     try {
@@ -3424,6 +4445,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
 
   void _startCloudQrPolling(String sessionId, String challenge) {
     _stopCloudQrPolling();
+    _isCloudPolling = false;
     _cloudQrPollTimer =
         Timer.periodic(const Duration(milliseconds: 1500), (_) async {
       if (_disposed) {
@@ -3434,11 +4456,14 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
       if (startedAt != null &&
           DateTime.now().difference(startedAt).inSeconds >= 120) {
         _stopCloudQrPolling();
+        unawaited(_deleteCloudRtdbSession(sessionId));
         _cloudQrStatusText = 'QR 세션이 만료되었습니다. 새로고침 버튼을 눌러 재발급하세요.';
         _safeNotifyListeners();
         return;
       }
 
+      if (_isCloudPolling) return;
+      _isCloudPolling = true;
       try {
         final resp = await http
             .get(Uri.parse('$_rtdbBaseUrl/passkey/sessions/$sessionId.json'))
@@ -3461,6 +4486,8 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
         }
       } catch (_) {
         // Ignore transient network errors and retry on next tick.
+      } finally {
+        _isCloudPolling = false;
       }
     });
   }
@@ -3468,8 +4495,9 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
   Future<void> _handleCloudQrApproved(
     String sessionId,
     String challenge,
-    Map<String, dynamic> data,
-  ) async {
+    Map<String, dynamic> data, {
+    bool persistSession = false,
+  }) async {
     final accessToken =
         (data['accessToken'] ?? data['token'])?.toString().trim() ?? '';
     final receivedProof = data['proof']?.toString().trim() ?? '';
@@ -3481,13 +4509,14 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
       return;
     }
 
-    if (receivedProof.isNotEmpty) {
+    // Mandatory HMAC/SHA-256 proof verification whenever a challenge was issued
+    if (challenge.isNotEmpty) {
       final expectedProof = sha256
           .convert(
             utf8.encode('$sessionId:$challenge:$accessToken:$_passkeyProofSalt'),
           )
           .toString();
-      if (receivedProof != expectedProof) {
+      if (receivedProof.isEmpty || receivedProof != expectedProof) {
         unawaited(_deleteCloudRtdbSession(sessionId));
         _cloudQrStatusText = '보안 서명(proof) 검증에 실패하여 승인이 차단되었습니다.';
         _safeNotifyListeners();
@@ -3495,20 +4524,49 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
       }
     }
 
+    // School ID isolation check
+    final teacherSchoolId =
+        (data['schoolId'] ?? '').toString().trim().toLowerCase();
+    if (_schoolId.isNotEmpty &&
+        teacherSchoolId.isNotEmpty &&
+        _schoolId.toLowerCase() != teacherSchoolId) {
+      unawaited(_deleteCloudRtdbSession(sessionId));
+      _cloudQrStatusText = '다른 학교 계정은 연결할 수 없습니다.';
+      _safeNotifyListeners();
+      return;
+    }
+
     // One-time burn RTDB session node
     unawaited(_deleteCloudRtdbSession(sessionId));
 
     final teacherName =
         (data['teacherName'] ?? data['teacher'] ?? '교사').toString().trim();
-    await syscalls.kvSet('sys-auth', 'class_drive_token', accessToken);
-    await syscalls.ipcCall('sys-auth', 'setSession', {
-      'cloudId': 'QR',
-      'accessToken': accessToken,
-      'teacherName': teacherName,
-      'connectedAt': DateTime.now().millisecondsSinceEpoch,
-    });
+    final refreshToken = data['refreshToken']?.toString().trim();
+    final folderId = data['folderId']?.toString().trim();
+    final teacherEmail =
+        (data['teacherEmail'] ?? data['email'])?.toString().trim();
+
+    // Zero-Persistence default on `class` role: keep tokens in RAM only unless explicitly persisted.
+    final shouldPersist = _userRole != 'class' || persistSession;
+    if (shouldPersist) {
+      await syscalls.kvSet('sys-auth', 'class_drive_token', accessToken);
+      await syscalls.ipcCall('sys-auth', 'setSession', {
+        'cloudId': 'QR',
+        'accessToken': accessToken,
+        'teacherName': teacherName,
+        if (teacherEmail != null && teacherEmail.isNotEmpty)
+          'teacherEmail': teacherEmail,
+        'connectedAt': DateTime.now().millisecondsSinceEpoch,
+      });
+    }
 
     _cloudDriveToken = accessToken;
+    _cloudRefreshToken =
+        (refreshToken != null && refreshToken.isNotEmpty) ? refreshToken : null;
+    _cloudFolderId =
+        (folderId != null && folderId.isNotEmpty) ? folderId : null;
+    _cloudTeacherEmail =
+        (teacherEmail != null && teacherEmail.isNotEmpty) ? teacherEmail : null;
     _cloudConnected = true;
     _cloudId = 'QR';
     _cloudTeacherName = teacherName;
@@ -3519,40 +4577,117 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     _safeNotifyListeners();
   }
 
-  Future<bool> authenticateCloudOtp(String code) async {
-    final trimmed = code.trim();
-    if (trimmed.length != 6 || int.tryParse(trimmed) == null) {
+  Future<bool> authenticateCloudOtp(
+    String code, {
+    bool persistSession = false,
+  }) async {
+    final clean = code.trim();
+    if (clean.length != 6 || int.tryParse(clean) == null) {
+      _cloudQrStatusText = '6자리 숫자 OTP 코드를 입력해 주세요.';
+      _safeNotifyListeners();
       return false;
     }
+
     try {
-      final decoded = await syscalls.ipcCall('sys-auth', 'decodeOtp', {
-        'code': trimmed,
-      });
-      if (decoded is! Map) return false;
-      final cid = decoded['cloudId']?.toString() ?? '00';
-      final totp = decoded['totp']?.toString() ?? '';
-      final bucket = (decoded['minuteBucket'] as num?)?.toInt() ?? 0;
+      final resp = await http
+          .get(Uri.parse('$_rtdbBaseUrl/passkey/sessions/otp_$clean.json'))
+          .timeout(const Duration(seconds: 6));
+      if (resp.statusCode != 200 || resp.body.isEmpty || resp.body == 'null') {
+        _cloudQrStatusText = '승인되지 않았거나 만료된 OTP 코드입니다.';
+        _safeNotifyListeners();
+        return false;
+      }
+
+      final data = jsonDecode(resp.body);
+      if (data is! Map<String, dynamic>) {
+        _cloudQrStatusText = '잘못된 OTP 세션 응답입니다.';
+        _safeNotifyListeners();
+        return false;
+      }
+
+      final status = (data['status'] ?? '').toString().trim().toLowerCase();
+      final accessToken =
+          (data['accessToken'] ?? data['token'])?.toString().trim() ?? '';
+      if (status != 'approved' ||
+          accessToken.isEmpty ||
+          accessToken == 'web_qr_approved_token') {
+        _cloudQrStatusText = '교사 기기에서 승인되지 않은 OTP 코드입니다.';
+        _safeNotifyListeners();
+        return false;
+      }
+
+      // School ID isolation check
+      final teacherSchoolId =
+          (data['schoolId'] ?? '').toString().trim().toLowerCase();
+      if (_schoolId.isNotEmpty &&
+          teacherSchoolId.isNotEmpty &&
+          _schoolId.toLowerCase() != teacherSchoolId) {
+        unawaited(_deleteCloudRtdbSession('otp_$clean'));
+        _cloudQrStatusText = '다른 학교 계정은 연결할 수 없습니다.';
+        _safeNotifyListeners();
+        return false;
+      }
+
+      // One-time burn RTDB OTP node on pickup
+      unawaited(_deleteCloudRtdbSession('otp_$clean'));
+
+      String cid = data['cloudId']?.toString().trim() ?? '';
+      if (cid.isEmpty) {
+        try {
+          final decoded = await syscalls.ipcCall('sys-auth', 'decodeOtp', {
+            'code': clean,
+          });
+          if (decoded is Map && decoded['cloudId'] != null) {
+            cid = decoded['cloudId'].toString();
+          }
+        } catch (_) {}
+      }
+      if (cid.isEmpty) cid = 'OTP';
+
+      final teacherName =
+          (data['teacherName'] ?? data['teacher'] ?? '교사').toString().trim();
+      final refreshToken = data['refreshToken']?.toString().trim();
+      final folderId = data['folderId']?.toString().trim();
+      final teacherEmail =
+          (data['teacherEmail'] ?? data['email'])?.toString().trim();
 
       _stopCloudQrPolling();
-      await syscalls.ipcCall('sys-auth', 'setSession', {
-        'cloudId': cid,
-        'totp': totp,
-        'minuteBucket': bucket,
-        if (_cloudDriveToken != null && _cloudDriveToken!.isNotEmpty)
-          'accessToken': _cloudDriveToken,
-        'connectedAt': DateTime.now().millisecondsSinceEpoch,
-      });
 
+      final shouldPersist = _userRole != 'class' || persistSession;
+      if (shouldPersist) {
+        await syscalls.kvSet('sys-auth', 'class_drive_token', accessToken);
+        await syscalls.ipcCall('sys-auth', 'setSession', {
+          'cloudId': cid,
+          'accessToken': accessToken,
+          'teacherName': teacherName,
+          if (teacherEmail != null && teacherEmail.isNotEmpty)
+            'teacherEmail': teacherEmail,
+          'connectedAt': DateTime.now().millisecondsSinceEpoch,
+        });
+      }
+
+      _cloudDriveToken = accessToken;
+      _cloudRefreshToken = (refreshToken != null && refreshToken.isNotEmpty)
+          ? refreshToken
+          : null;
+      _cloudFolderId =
+          (folderId != null && folderId.isNotEmpty) ? folderId : null;
+      _cloudTeacherEmail = (teacherEmail != null && teacherEmail.isNotEmpty)
+          ? teacherEmail
+          : null;
       _cloudConnected = true;
       _cloudId = cid;
-      _cloudOtp = trimmed;
-      _cloudQrStatusText = 'Cloud #$cid Stegano OTP 인증 완료';
+      _cloudTeacherName = teacherName;
+      _cloudOtp = clean;
+      _cloudQrStatusText = 'Cloud #$cid OTP 인증 완료! Google Drive 교안을 불러옵니다.';
       _safeNotifyListeners();
 
       await refreshCloudDriveFiles();
       _safeNotifyListeners();
       return true;
     } catch (_) {
+      _cloudQrStatusText = 'OTP 검증 중 네트워크 오류가 발생했습니다. 다시 시도해 주세요.';
+      _safeNotifyListeners();
       return false;
     }
   }
@@ -3615,6 +4750,9 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     _stopCloudQrPolling();
     _cloudConnected = false;
     _cloudDriveToken = null;
+    _cloudRefreshToken = null;
+    _cloudFolderId = null;
+    _cloudTeacherEmail = null;
     _cloudTeacherName = null;
     _cloudId = null;
     _cloudUsingLiveDrive = false;
@@ -3623,7 +4761,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     _cloudQrUrl = null;
     _cloudQrStatusText = '연결이 해제되었습니다. 새 QR 세션을 생성합니다...';
 
-    await syscalls.kvRemove('sys-auth', 'session_v1');
+    await _removeAuthSessionKv();
     await syscalls.kvRemove('sys-auth', 'class_drive_token');
     await syscalls.kvRemove('sys-auth', 'teacher_drive_token');
     _safeNotifyListeners();
@@ -3647,30 +4785,59 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
       '교과서',
       'textbook',
     ];
-    final candidateNames =
-        folderName == 'bst-textbookpro' ? textbookAliases : <String>[folderName];
+    const saveAliases = [
+      'bst-save',
+      'boardest-cloud-connect',
+      'bst-cld',
+    ];
+    final candidateNames = folderName == 'bst-textbookpro'
+        ? textbookAliases
+        : (folderName == 'bst-save' ? saveAliases : <String>[folderName]);
 
-    final folderIds = <String>[];
-    for (final candidate in candidateNames) {
-      final escaped = candidate.replaceAll("'", "\\'");
-      final folderQuery =
-          "name='$escaped' and mimeType='application/vnd.google-apps.folder' and trashed=false";
-      final folderUri = Uri.parse(
-        '$_driveApiBase/files?q=${Uri.encodeQueryComponent(folderQuery)}&fields=files(id,name)&pageSize=5',
+    final tbpEntityFolderRe = RegExp(r'^[0-9a-fA-F]{32}$');
+
+    void handleUnauthorized() {
+      _cloudDriveToken = null;
+      _cloudConnected = false;
+      _cloudUsingLiveDrive = false;
+      _cloudQrStatusText = 'Google Drive 세션이 만료되었습니다. QR 코드를 다시 스캔해 주세요.';
+      _safeNotifyListeners();
+      throw const _DriveAuthExpiredException(
+        'Google Drive 세션이 만료되었습니다. 다시 연결해 주세요.',
       );
-      final folderResp = await http
-          .get(folderUri, headers: headers)
-          .timeout(const Duration(seconds: 10));
-      if (folderResp.statusCode == 401 || folderResp.statusCode == 403) {
-        throw StateError('Drive auth error (${folderResp.statusCode})');
-      }
-      if (folderResp.statusCode == 200) {
-        final body = jsonDecode(folderResp.body);
-        if (body is Map && body['files'] is List) {
-          for (final item in body['files'] as List) {
-            if (item is Map && item['id'] != null) {
-              final fid = item['id'].toString();
-              if (!folderIds.contains(fid)) folderIds.add(fid);
+    }
+
+    final driveFolderIds = <String>[];
+    final appDataFolderIds = <String>[];
+
+    for (final space in const ['drive', 'appDataFolder']) {
+      for (final candidate in candidateNames) {
+        final escaped = candidate.replaceAll("'", "\\'");
+        final folderQuery =
+            "name='$escaped' and mimeType='application/vnd.google-apps.folder' and trashed=false";
+        final folderUri = Uri.parse(
+          '$_driveApiBase/files?spaces=$space&q=${Uri.encodeQueryComponent(folderQuery)}&fields=files(id,name)&pageSize=5',
+        );
+        final folderResp = await http
+            .get(folderUri, headers: headers)
+            .timeout(const Duration(seconds: 10));
+        if (folderResp.statusCode == 401) {
+          handleUnauthorized();
+        }
+        if (folderResp.statusCode == 403) {
+          if (space == 'appDataFolder') continue;
+          throw StateError('Drive auth error (403)');
+        }
+        if (folderResp.statusCode == 200) {
+          final body = jsonDecode(folderResp.body);
+          if (body is Map && body['files'] is List) {
+            for (final item in body['files'] as List) {
+              if (item is Map && item['id'] != null) {
+                final fid = item['id'].toString();
+                final targetList =
+                    space == 'appDataFolder' ? appDataFolderIds : driveFolderIds;
+                if (!targetList.contains(fid)) targetList.add(fid);
+              }
             }
           }
         }
@@ -3680,14 +4847,18 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     final seenIds = <String>{};
     final parsed = <Map<String, dynamic>>[];
 
-    Future<void> queryAndCollect(String fileQuery) async {
+    Future<void> queryAndCollect(String fileQuery, {String space = 'drive'}) async {
       final filesUri = Uri.parse(
-        '$_driveApiBase/files?q=${Uri.encodeQueryComponent(fileQuery)}&fields=files(id,name,mimeType,size,modifiedTime,webViewLink)&pageSize=50&orderBy=modifiedTime%20desc',
+        '$_driveApiBase/files?spaces=$space&q=${Uri.encodeQueryComponent(fileQuery)}&fields=files(id,name,mimeType,size,modifiedTime,webViewLink)&pageSize=50&orderBy=modifiedTime%20desc',
       );
       final filesResp = await http
           .get(filesUri, headers: headers)
           .timeout(const Duration(seconds: 12));
+      if (filesResp.statusCode == 401) {
+        handleUnauthorized();
+      }
       if (filesResp.statusCode != 200) {
+        if (space == 'appDataFolder') return;
         throw StateError('Drive files error (HTTP ${filesResp.statusCode})');
       }
       final decoded = jsonDecode(filesResp.body);
@@ -3696,7 +4867,14 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
         for (final item in rawFiles) {
           if (item is Map) {
             final map = item.map((k, v) => MapEntry(k.toString(), v));
-            final id = map['id']?.toString() ?? map['name']?.toString() ?? '';
+            final name = map['name']?.toString().trim() ?? '';
+            final mime = map['mimeType']?.toString().trim() ?? '';
+            if (name.toLowerCase().endsWith('.file.pen')) continue;
+            if (mime == 'application/vnd.google-apps.folder' &&
+                tbpEntityFolderRe.hasMatch(name)) {
+              continue;
+            }
+            final id = map['id']?.toString() ?? name;
             if (id.isNotEmpty && seenIds.add(id)) {
               parsed.add(map);
             }
@@ -3705,17 +4883,34 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
       }
     }
 
-    if (folderIds.isNotEmpty) {
-      final parentExpr = folderIds.map((id) => "'$id' in parents").join(' or ');
-      await queryAndCollect('($parentExpr) and trashed=false');
+    if (driveFolderIds.isNotEmpty) {
+      final parentExpr =
+          driveFolderIds.map((id) => "'$id' in parents").join(' or ');
+      await queryAndCollect('($parentExpr) and trashed=false', space: 'drive');
+    }
+    if (appDataFolderIds.isNotEmpty) {
+      final parentExpr =
+          appDataFolderIds.map((id) => "'$id' in parents").join(' or ');
+      await queryAndCollect(
+        '($parentExpr) and trashed=false',
+        space: 'appDataFolder',
+      );
     }
 
     if (parsed.isEmpty && folderName == 'bst-textbookpro') {
       await queryAndCollect(
         "(name contains '.tbp' or name contains '.pdf' or name contains '.hwp' or name contains '.pptx') and trashed=false",
+        space: 'drive',
       );
-    } else if (parsed.isEmpty && folderIds.isEmpty) {
-      await queryAndCollect('trashed=false');
+      await queryAndCollect(
+        "(name contains '.tbp' or name contains '.pdf' or name contains '.hwp' or name contains '.pptx') and trashed=false",
+        space: 'appDataFolder',
+      );
+    } else if (parsed.isEmpty &&
+        driveFolderIds.isEmpty &&
+        appDataFolderIds.isEmpty) {
+      await queryAndCollect("'root' in parents and trashed=false", space: 'drive');
+      await queryAndCollect('trashed=false', space: 'appDataFolder');
     }
 
     return parsed;
@@ -3882,8 +5077,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
   Future<void> openCloudFile(Map<String, dynamic> file) async {
     final localPath = file['localPath']?.toString().trim() ?? '';
     if (localPath.isNotEmpty) {
-      await openNativeFile(localPath);
-      return;
+      if (await openNativeFile(localPath)) return;
     }
 
     final name = file['name']?.toString().trim() ?? '수업 자료';
@@ -3906,8 +5100,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
         !isGoogleWorkspaceDoc) {
       final dl = await downloadDriveFileToTemp(fileId, name);
       if (dl['ok'] == true && dl['localPath'] is String) {
-        await openNativeFile(dl['localPath'] as String);
-        return;
+        if (await openNativeFile(dl['localPath'] as String)) return;
       }
     }
 
@@ -4553,6 +5746,14 @@ class _ParsedSemver {
   final int? buildNumber;
 }
 
+class _DriveAuthExpiredException implements Exception {
+  const _DriveAuthExpiredException(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 /// Direct Comcigan (`http://comci.net:4082/st` / `http://xn--s39aj90b0nb2xw6xh.kr`)
 /// scraper ported from Boardest's `ComciganService`.
 /// Supports dynamic `_route` / `_searchPrefix` / `_scPrefix` extraction,
@@ -4560,6 +5761,51 @@ class _ParsedSemver {
 /// and pure-Dart AES-256-CBC decryption of `enc5:` / `enc1:` payloads.
 class _DirectComciganClient {
   static const String _defaultUrl = 'http://xn--s39aj90b0nb2xw6xh.kr';
+
+  /// Cleans broken UTF-8/CP949 replacement characters, NUL bytes, and control noise
+  /// from Comcigan text fields.
+  static String _fixMojibake(String s) {
+    return s
+        .replaceAll('\uFFFD', '')
+        .replaceAll('\x00', '')
+        .replaceAll(RegExp(r'[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]'), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+  }
+
+  /// Parses Comcigan `일과시간` entries (e.g. `["1(08:40)", "2(09:40)", ...]`)
+  /// into a normalized `periodStartTimes` map (`{"1": "08:40", "2": "09:40"}`).
+  static Map<String, String> parsePeriodStartTimes(
+    Map<String, dynamic> rawInput,
+  ) {
+    final data = _normalizeComciganMap(rawInput);
+    final rawTimes = data['일과시간'];
+    if (rawTimes is! List) return const {};
+
+    final result = <String, String>{};
+    final labeledRe = RegExp(r'(\d+)\s*\(\s*(\d{1,2}):(\d{2})\s*\)');
+    final plainTimeRe = RegExp(r'(\d{1,2}):(\d{2})');
+
+    for (var i = 0; i < rawTimes.length; i++) {
+      final entry = _fixMojibake(rawTimes[i]?.toString() ?? '');
+      if (entry.isEmpty) continue;
+      final labeled = labeledRe.firstMatch(entry);
+      if (labeled != null) {
+        final period = labeled.group(1)!;
+        final hh = labeled.group(2)!.padLeft(2, '0');
+        final mm = labeled.group(3)!;
+        result[period] = '$hh:$mm';
+        continue;
+      }
+      final plain = plainTimeRe.firstMatch(entry);
+      if (plain != null) {
+        final hh = plain.group(1)!.padLeft(2, '0');
+        final mm = plain.group(2)!;
+        result['${i + 1}'] = '$hh:$mm';
+      }
+    }
+    return result;
+  }
 
   String? _baseUrl;
   String? _hourToken;
@@ -5003,12 +6249,12 @@ class _DirectComciganClient {
 
         var teacherName = '';
         if (th >= 0 && th < teacherList.length) {
-          teacherName = teacherList[th].replaceAll('*', '').trim();
+          teacherName = _fixMojibake(teacherList[th].replaceAll('*', ''));
         }
 
         var subjectName = '';
         if (sbForIndex >= 0 && sbForIndex < subjectList.length) {
-          subjectName = subjectList[sbForIndex].trim();
+          subjectName = _fixMojibake(subjectList[sbForIndex]);
         }
         if (subjectName.isEmpty) continue;
 
@@ -5037,7 +6283,7 @@ class _DirectComciganClient {
             final parts = roomData.split('_');
             final roomNum = int.tryParse(parts[0]);
             if (roomNum != null && roomNum > 0 && parts.length > 1) {
-              classroom = parts[1].trim();
+              classroom = _fixMojibake(parts[1]);
             }
           }
         }

@@ -2687,7 +2687,7 @@ class BoardestStudentView extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               const Text(
-                'Bo-dock v7 교실 전자칠판 모드 및 TeacherDock 교사 워크스페이스를 이용해 주세요.',
+                'Bo-dock v0.7.0.0 교실 전자칠판 모드 및 TeacherDock 교사 워크스페이스를 이용해 주세요.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: BodockColors.textSecondary,

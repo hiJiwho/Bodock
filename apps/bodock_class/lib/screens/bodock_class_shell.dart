@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:io';
 import 'dart:ui' show ImageFilter;
 
@@ -10,8 +11,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/launcher_item.dart';
 import '../services/bodock_customization_service.dart';
 import '../services/platform_launcher_service.dart';
+import '../services/remote_wallpaper_service.dart';
 import '../services/wallpaper_luminance_service.dart';
 import '../services/windows_desktop_shell_service.dart';
+import '../widgets/all_apps_drawer.dart';
 import 'home_screen.dart';
 
 /// Top-level Bo-dock Launcher shell:
@@ -38,6 +41,7 @@ class _BodockClassShellState extends State<BodockClassShell> {
       BodockCustomizationService();
   final PlatformLauncherService _launcherService = PlatformLauncherService();
   WallpaperAdaptiveStyle _wallpaperStyle = WallpaperAdaptiveStyle.darkDefault;
+  String? _remoteDefaultWallpaperPath;
   bool _ready = false;
   bool _bootAutoStart = false;
   bool _teacherQuickBarCollapsed = false;
@@ -48,6 +52,7 @@ class _BodockClassShellState extends State<BodockClassShell> {
     _manager = BodockModuleManager(
       syscalls: BodockSyscalls(onOpenModule: _openModuleById),
     );
+    _manager.addListener(_onManagerChanged);
     _loadCustomizationAndWallpaperStyle();
     _initPlatformPreferences();
     _checkKernelUpdate(silent: true);
@@ -55,9 +60,15 @@ class _BodockClassShellState extends State<BodockClassShell> {
 
   @override
   void dispose() {
+    _manager.removeListener(_onManagerChanged);
     _manager.stopClassroomAlertPolling();
     _customization.dispose();
     super.dispose();
+  }
+
+  void _onManagerChanged() {
+    if (!mounted) return;
+    setState(() {});
   }
 
   void _syncClassroomAlertPolling() {
@@ -68,9 +79,45 @@ class _BodockClassShellState extends State<BodockClassShell> {
     }
   }
 
+  /// Effective wallpaper precedence:
+  /// 1) User's explicitly selected local custom photo (if non-empty & exists)
+  /// 2) GitHub-synced default wallpaper (if non-empty & exists)
+  /// 3) Built-in Material You tonal preset (`null`)
+  String? get _effectiveWallpaperPath {
+    final custom = _customization.customWallpaperPath;
+    if (_customization.fileExists(custom)) {
+      return custom!.trim();
+    }
+    final remote = _remoteDefaultWallpaperPath;
+    if (_customization.fileExists(remote)) {
+      return remote!.trim();
+    }
+    return null;
+  }
+
   Future<void> _loadCustomizationAndWallpaperStyle() async {
     await _customization.load();
-    await _refreshWallpaperStyle(_customization.customWallpaperPath);
+    final cachedRemote =
+        await RemoteWallpaperService.instance.getCachedDefaultWallpaperPath();
+    if (mounted && cachedRemote != null && cachedRemote.isNotEmpty) {
+      setState(() {
+        _remoteDefaultWallpaperPath = cachedRemote;
+      });
+    }
+    await _refreshWallpaperStyle(_effectiveWallpaperPath);
+    unawaited(_syncRemoteDefaultWallpaper());
+  }
+
+  Future<void> _syncRemoteDefaultWallpaper() async {
+    final syncedPath =
+        await RemoteWallpaperService.instance.syncDefaultWallpaper();
+    if (!mounted || syncedPath == null || syncedPath.isEmpty) return;
+    setState(() {
+      _remoteDefaultWallpaperPath = syncedPath;
+    });
+    if (!_customization.fileExists(_customization.customWallpaperPath)) {
+      await _refreshWallpaperStyle(syncedPath);
+    }
   }
 
   Future<void> _refreshWallpaperStyle(String? imagePath) async {
@@ -472,7 +519,7 @@ class _BodockClassShellState extends State<BodockClassShell> {
 
   Future<void> _restoreDefaultWallpaper() async {
     await _customization.setCustomWallpaperPath(null);
-    await _refreshWallpaperStyle(null);
+    await _refreshWallpaperStyle(_effectiveWallpaperPath);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('기본 배경화면으로 복원되었습니다.')),
@@ -673,7 +720,6 @@ class _BodockClassShellState extends State<BodockClassShell> {
   Future<void> _openQuickModuleSearchDialog() async {
     if (!mounted) return;
     final ctrl = TextEditingController();
-    final allItems = _buildBodockDrawerItems();
     try {
       await showGeneralDialog<void>(
         context: context,
@@ -681,183 +727,270 @@ class _BodockClassShellState extends State<BodockClassShell> {
         barrierLabel: '모듈 빠른 검색 닫기',
         barrierColor: Colors.black.withValues(alpha: 0.58),
         transitionDuration: const Duration(milliseconds: 160),
-        pageBuilder: (dialogCtx, _, _) => StatefulBuilder(
-          builder: (dialogCtx, setDlgState) {
-            final query = ctrl.text.trim().toLowerCase();
-            final filtered = query.isEmpty
-                ? allItems
-                : allItems.where((item) {
-                    final titleMatch =
-                        item.title.toLowerCase().contains(query);
-                    final urlMatch =
-                        (item.url ?? '').toLowerCase().contains(query);
-                    return titleMatch || urlMatch;
-                  }).toList();
+        pageBuilder: (dialogCtx, _, _) => AnimatedBuilder(
+          animation: _manager,
+          builder: (dialogCtx, _) => StatefulBuilder(
+            builder: (dialogCtx, setDlgState) {
+              final allEntries = _buildQuickLauncherEntries();
+              final query = ctrl.text.trim().toLowerCase();
+              final filtered = query.isEmpty
+                  ? allEntries
+                  : allEntries.where((entry) {
+                      if (entry.title.toLowerCase().contains(query)) {
+                        return true;
+                      }
+                      if (entry.rawName.toLowerCase().contains(query)) {
+                        return true;
+                      }
+                      if (entry.moduleId.toLowerCase().contains(query)) {
+                        return true;
+                      }
+                      if (entry.developer.isNotEmpty &&
+                          entry.developer.toLowerCase().contains(query)) {
+                        return true;
+                      }
+                      if (entry.isThirdParty &&
+                          (query.contains('서드파티') ||
+                              query.contains('3rd') ||
+                              query.contains('third'))) {
+                        return true;
+                      }
+                      return false;
+                    }).toList();
 
-            void launchItem(LauncherItem item) {
-              Navigator.pop(dialogCtx);
-              final url = item.url ?? '';
-              if (url.startsWith('bodock://')) {
-                final modId = url.substring('bodock://'.length);
-                _openModuleById(modId, const {});
+              void launchEntry(_QuickLauncherEntry entry) {
+                Navigator.pop(dialogCtx);
+                if (entry.moduleId == 'sys-store') {
+                  _openStore();
+                } else {
+                  _openModuleById(entry.moduleId, const {});
+                }
               }
-            }
 
-            return SafeArea(
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 64, left: 16, right: 16),
-                  child: ConstrainedBox(
-                    constraints:
-                        const BoxConstraints(maxWidth: 540, maxHeight: 480),
-                    child: Material(
-                      type: MaterialType.transparency,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(22),
-                        child: BackdropFilter(
-                          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                          child: Container(
-                            decoration: BoxDecoration(
-                              color: BodockColors.surface.withValues(alpha: 0.94),
-                              borderRadius: BorderRadius.circular(22),
-                              border: Border.all(
-                                color: BodockColors.cyan.withValues(alpha: 0.35),
-                                width: 1.2,
+              return SafeArea(
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 64, left: 16, right: 16),
+                    child: ConstrainedBox(
+                      constraints:
+                          const BoxConstraints(maxWidth: 540, maxHeight: 480),
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(22),
+                          child: BackdropFilter(
+                            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color:
+                                    BodockColors.surface.withValues(alpha: 0.94),
+                                borderRadius: BorderRadius.circular(22),
+                                border: Border.all(
+                                  color:
+                                      BodockColors.cyan.withValues(alpha: 0.35),
+                                  width: 1.2,
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.45),
+                                    blurRadius: 32,
+                                    offset: const Offset(0, 14),
+                                  ),
+                                ],
                               ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.45),
-                                  blurRadius: 32,
-                                  offset: const Offset(0, 14),
-                                ),
-                              ],
-                            ),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    16,
-                                    12,
-                                    12,
-                                    10,
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      const Icon(
-                                        Icons.search_rounded,
-                                        color: BodockColors.cyan,
-                                      ),
-                                      const SizedBox(width: 10),
-                                      Expanded(
-                                        child: TextField(
-                                          controller: ctrl,
-                                          autofocus: true,
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 15,
-                                          ),
-                                          decoration: const InputDecoration(
-                                            hintText:
-                                                'Bo-dock 모듈 빠른 검색 및 실행 (Ctrl+K)',
-                                            hintStyle: TextStyle(
-                                              color: Color(0xFF94A3B8),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      16,
+                                      12,
+                                      12,
+                                      10,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        const Icon(
+                                          Icons.search_rounded,
+                                          color: BodockColors.cyan,
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: TextField(
+                                            controller: ctrl,
+                                            autofocus: true,
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 15,
                                             ),
-                                            border: InputBorder.none,
-                                            isDense: true,
-                                          ),
-                                          onChanged: (_) => setDlgState(() {}),
-                                          onSubmitted: (_) {
-                                            if (filtered.isNotEmpty) {
-                                              launchItem(filtered.first);
-                                            }
-                                          },
-                                        ),
-                                      ),
-                                      IconButton(
-                                        tooltip: '닫기',
-                                        icon: const Icon(
-                                          Icons.close_rounded,
-                                          size: 20,
-                                          color: Color(0xFF94A3B8),
-                                        ),
-                                        onPressed: () =>
-                                            Navigator.pop(dialogCtx),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                Divider(
-                                  height: 1,
-                                  color: Colors.white.withValues(alpha: 0.1),
-                                ),
-                                Flexible(
-                                  child: filtered.isEmpty
-                                      ? const Padding(
-                                          padding: EdgeInsets.all(24),
-                                          child: Text(
-                                            '일치하는 모듈이 없습니다.',
-                                            style: TextStyle(
-                                              color: Color(0xFF94A3B8),
+                                            decoration: const InputDecoration(
+                                              hintText:
+                                                  '모듈 이름, ID, 개발자 검색 및 실행 (Ctrl+K)',
+                                              hintStyle: TextStyle(
+                                                color: Color(0xFF94A3B8),
+                                              ),
+                                              border: InputBorder.none,
+                                              isDense: true,
                                             ),
+                                            onChanged: (_) =>
+                                                setDlgState(() {}),
+                                            onSubmitted: (_) {
+                                              if (filtered.isNotEmpty) {
+                                                launchEntry(filtered.first);
+                                              }
+                                            },
                                           ),
-                                        )
-                                      : ListView.builder(
-                                          shrinkWrap: true,
-                                          padding: const EdgeInsets.symmetric(
-                                            vertical: 6,
-                                          ),
-                                          itemCount: filtered.length,
-                                          itemBuilder: (_, idx) {
-                                            final item = filtered[idx];
-                                            return ListTile(
-                                              dense: true,
-                                              leading: Container(
-                                                width: 34,
-                                                height: 34,
-                                                decoration: BoxDecoration(
-                                                  color: Color(item.colorValue)
-                                                      .withValues(alpha: 0.2),
-                                                  borderRadius:
-                                                      BorderRadius.circular(10),
-                                                ),
-                                                child: Icon(
-                                                  item.iconData ??
-                                                      Icons.widgets_rounded,
-                                                  size: 18,
-                                                  color: Color(item.colorValue),
-                                                ),
-                                              ),
-                                              title: Text(
-                                                item.title,
-                                                style: const TextStyle(
-                                                  color: Colors.white,
-                                                  fontWeight: FontWeight.w600,
-                                                  fontSize: 14,
-                                                ),
-                                              ),
-                                              subtitle: Text(
-                                                (item.url ?? '').replaceFirst(
-                                                  'bodock://',
-                                                  '',
-                                                ),
-                                                style: const TextStyle(
-                                                  color: Color(0xFF94A3B8),
-                                                  fontSize: 11.5,
-                                                ),
-                                              ),
-                                              trailing: const Icon(
-                                                Icons.arrow_forward_ios_rounded,
-                                                size: 13,
-                                                color: Color(0xFF64748B),
-                                              ),
-                                              onTap: () => launchItem(item),
-                                            );
-                                          },
                                         ),
-                                ),
-                              ],
+                                        IconButton(
+                                          tooltip: '닫기',
+                                          icon: const Icon(
+                                            Icons.close_rounded,
+                                            size: 20,
+                                            color: Color(0xFF94A3B8),
+                                          ),
+                                          onPressed: () =>
+                                              Navigator.pop(dialogCtx),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Divider(
+                                    height: 1,
+                                    color: Colors.white.withValues(alpha: 0.1),
+                                  ),
+                                  Flexible(
+                                    child: filtered.isEmpty
+                                        ? const Padding(
+                                            padding: EdgeInsets.all(24),
+                                            child: Text(
+                                              '일치하는 모듈이 없습니다.',
+                                              style: TextStyle(
+                                                color: Color(0xFF94A3B8),
+                                              ),
+                                            ),
+                                          )
+                                        : ListView.builder(
+                                            shrinkWrap: true,
+                                            padding: const EdgeInsets.symmetric(
+                                              vertical: 6,
+                                            ),
+                                            itemCount: filtered.length,
+                                            itemBuilder: (_, idx) {
+                                              final entry = filtered[idx];
+                                              final metaParts = <String>[
+                                                entry.moduleId,
+                                                if (entry.developer.isNotEmpty)
+                                                  entry.developer,
+                                                if (entry.version.isNotEmpty)
+                                                  'v${entry.version}',
+                                              ];
+                                              return ListTile(
+                                                dense: true,
+                                                leading: Container(
+                                                  width: 34,
+                                                  height: 34,
+                                                  decoration: BoxDecoration(
+                                                    color: Color(
+                                                      entry.colorValue,
+                                                    ).withValues(alpha: 0.2),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                      10,
+                                                    ),
+                                                  ),
+                                                  child: Icon(
+                                                    entry.iconData,
+                                                    size: 18,
+                                                    color:
+                                                        Color(entry.colorValue),
+                                                  ),
+                                                ),
+                                                title: Row(
+                                                  children: [
+                                                    Flexible(
+                                                      child: Text(
+                                                        entry.title,
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                        style: const TextStyle(
+                                                          color: Colors.white,
+                                                          fontWeight:
+                                                              FontWeight.w600,
+                                                          fontSize: 14,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    if (entry.isThirdParty) ...[
+                                                      const SizedBox(width: 8),
+                                                      Container(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .symmetric(
+                                                          horizontal: 7,
+                                                          vertical: 2,
+                                                        ),
+                                                        decoration:
+                                                            BoxDecoration(
+                                                          color: const Color(
+                                                            0xFF10B981,
+                                                          ).withValues(
+                                                            alpha: 0.16,
+                                                          ),
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(99),
+                                                          border: Border.all(
+                                                            color: const Color(
+                                                              0xFF22D3EE,
+                                                            ).withValues(
+                                                              alpha: 0.45,
+                                                            ),
+                                                            width: 0.8,
+                                                          ),
+                                                        ),
+                                                        child: const Text(
+                                                          '서드파티',
+                                                          maxLines: 1,
+                                                          softWrap: false,
+                                                          style: TextStyle(
+                                                            color: Color(
+                                                              0xFF34D399,
+                                                            ),
+                                                            fontSize: 10,
+                                                            fontWeight:
+                                                                FontWeight.w700,
+                                                            height: 1.1,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ],
+                                                ),
+                                                subtitle: Text(
+                                                  metaParts.join(' · '),
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    color: Color(0xFF94A3B8),
+                                                    fontSize: 11.5,
+                                                  ),
+                                                ),
+                                                trailing: const Icon(
+                                                  Icons
+                                                      .arrow_forward_ios_rounded,
+                                                  size: 13,
+                                                  color: Color(0xFF64748B),
+                                                ),
+                                                onTap: () => launchEntry(entry),
+                                              );
+                                            },
+                                          ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -865,9 +998,9 @@ class _BodockClassShellState extends State<BodockClassShell> {
                     ),
                   ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
       );
     } finally {
@@ -937,7 +1070,9 @@ class _BodockClassShellState extends State<BodockClassShell> {
           final wallpaperSubtitle =
               currentWallpaper != null && currentWallpaper.isNotEmpty
                   ? '현재: ${currentWallpaper.split(RegExp(r'[/\\]')).last}'
-                  : '내 기기의 원하는 사진으로 자유롭게 배경화면 변경';
+                  : (_customization.fileExists(_remoteDefaultWallpaperPath)
+                      ? '기본 배경화면 적용 중 (GitHub 자동 동기화)'
+                      : '내 기기의 원하는 사진으로 자유롭게 배경화면 변경');
           final isSignedIn = _manager.isTeacherSignedIn;
           final teacherEmail = _manager.teacherEmail;
           final roleSummary =
@@ -1391,6 +1526,78 @@ class _BodockClassShellState extends State<BodockClassShell> {
     );
   }
 
+  /// Collects ALL installed non-service modules (both official `firstmod` for
+  /// the active role and ALL third-party `secondmod` / custom modules),
+  /// deduplicated purely by `module.id` regardless of version string.
+  List<BodockModuleManifest> _collectDrawerModules() {
+    final byId = <String, BodockModuleManifest>{};
+
+    // 1. Core role-appropriate modules first.
+    for (final mod in _manager.installedAppsForCurrentRole) {
+      if (mod.isService || mod.id == 'sys-store') continue;
+      byId[mod.id] = mod;
+    }
+
+    // 2. Ensure ALL installed non-service modules (including every third-party
+    // secondmod / custom module) are included purely by `module.id` regardless
+    // of version or custom role metadata.
+    for (final mod in _manager.installedModules) {
+      if (mod.isService || mod.id == 'sys-store') continue;
+      if (byId.containsKey(mod.id)) continue;
+      if (mod.isThirdParty) {
+        byId[mod.id] = mod;
+      } else if (!BodockModuleManager.hiddenStudentModuleIds.contains(mod.id) &&
+          mod.supportsRole(_manager.userRole)) {
+        byId[mod.id] = mod;
+      }
+    }
+
+    final result = byId.values.toList()
+      ..sort((a, b) {
+        if (a.isThirdParty != b.isThirdParty) {
+          return a.isThirdParty ? 1 : -1;
+        }
+        final nameA = bodockDisplayName(a.id, fallback: a.name);
+        final nameB = bodockDisplayName(b.id, fallback: b.name);
+        return nameA.compareTo(nameB);
+      });
+    return result;
+  }
+
+  List<_QuickLauncherEntry> _buildQuickLauncherEntries() {
+    final entries = <_QuickLauncherEntry>[
+      const _QuickLauncherEntry(
+        moduleId: 'sys-store',
+        title: 'Bo-dock 스토어',
+        rawName: 'Bo-dock Store',
+        developer: 'Bo-dock',
+        version: '',
+        isThirdParty: false,
+        iconData: Icons.storefront_rounded,
+        colorValue: 0xFF3B82F6,
+      ),
+    ];
+    for (final mod in _collectDrawerModules()) {
+      final brand = BodockPluginBrand.of(mod.id, fallbackName: mod.name);
+      final dev = mod.developer.trim().isNotEmpty
+          ? mod.developer.trim()
+          : (mod.raw['developer'] ?? mod.raw['author'] ?? '').toString().trim();
+      entries.add(
+        _QuickLauncherEntry(
+          moduleId: mod.id,
+          title: bodockDisplayName(mod.id, fallback: mod.name),
+          rawName: mod.name,
+          developer: dev,
+          version: mod.version,
+          isThirdParty: mod.isThirdParty,
+          iconData: brand.icon,
+          colorValue: brand.gradientStart.toARGB32(),
+        ),
+      );
+    }
+    return entries;
+  }
+
   List<LauncherItem> _buildBodockDrawerItems() {
     var id = -9000;
     final items = <LauncherItem>[
@@ -1404,7 +1611,7 @@ class _BodockClassShellState extends State<BodockClassShell> {
         colorValue: 0xFF3B82F6,
       ),
     ];
-    for (final mod in _manager.installedAppsForCurrentRole) {
+    for (final mod in _collectDrawerModules()) {
       final brand = BodockPluginBrand.of(mod.id, fallbackName: mod.name);
       items.add(
         LauncherItem(
@@ -1808,16 +2015,21 @@ class _BodockClassShellState extends State<BodockClassShell> {
 
             return Stack(
               children: [
-                HomeScreen(
-                  bodockManager: _manager,
-                  wallpaperStyle: _wallpaperStyle,
-                  bodockModuleItems: _buildBodockDrawerItems(),
-                  customWallpaperPath: _customization.customWallpaperPath,
-                  onPickWallpaper: _openChangeWallpaperPicker,
-                  onOpenBodockSettings: _openBodockSettings,
-                  onOpenBodockStore: _openStore,
+                BodockDrawerModuleScope(
+                  manager: _manager,
                   onOpenBodockModule: (moduleId) =>
                       _openModuleById(moduleId, const {}),
+                  child: HomeScreen(
+                    bodockManager: _manager,
+                    wallpaperStyle: _wallpaperStyle,
+                    bodockModuleItems: _buildBodockDrawerItems(),
+                    customWallpaperPath: _effectiveWallpaperPath,
+                    onPickWallpaper: _openChangeWallpaperPicker,
+                    onOpenBodockSettings: _openBodockSettings,
+                    onOpenBodockStore: _openStore,
+                    onOpenBodockModule: (moduleId) =>
+                        _openModuleById(moduleId, const {}),
+                  ),
                 ),
                 if (photos.isNotEmpty)
                   Positioned(
@@ -1851,4 +2063,26 @@ class _BodockClassShellState extends State<BodockClassShell> {
       ),
     );
   }
+}
+
+class _QuickLauncherEntry {
+  const _QuickLauncherEntry({
+    required this.moduleId,
+    required this.title,
+    required this.rawName,
+    required this.developer,
+    required this.version,
+    required this.isThirdParty,
+    required this.iconData,
+    required this.colorValue,
+  });
+
+  final String moduleId;
+  final String title;
+  final String rawName;
+  final String developer;
+  final String version;
+  final bool isThirdParty;
+  final IconData iconData;
+  final int colorValue;
 }

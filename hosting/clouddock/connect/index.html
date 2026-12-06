@@ -2,9 +2,9 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-  <title>CloudDock Connect — 교실 1초 페어링</title>
+  <title>CloudDock Connect — Bo-dock v0.7.0.0 (Beta) 교실 1초 페어링</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
@@ -12,9 +12,9 @@
     :root {
       --bg: #0A0D14;
       --surface: #111726;
-      --surface-elevated: rgba(17, 23, 38, 0.9);
-      --panel: rgba(10, 13, 20, 0.72);
-      --border: rgba(148, 163, 184, 0.15);
+      --surface-elevated: rgba(17, 23, 38, 0.92);
+      --panel: rgba(10, 13, 20, 0.74);
+      --border: rgba(148, 163, 184, 0.16);
       --cobalt: #3B82F6;
       --cyan: #22D3EE;
       --indigo: #818CF8;
@@ -41,7 +41,7 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      padding: 20px 16px 32px;
+      padding: 18px 14px 28px;
       position: relative;
       overflow-x: hidden;
       background-image:
@@ -66,33 +66,40 @@
       position: relative;
       z-index: 1;
       width: 100%;
-      max-width: 460px;
+      max-width: 472px;
     }
 
     .topbar {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      margin-bottom: 14px;
-      padding: 0 4px;
+      gap: 10px;
+      margin-bottom: 12px;
+      padding: 0 2px;
     }
 
     .brand-link {
+      min-height: 48px;
       display: inline-flex;
       align-items: center;
       gap: 10px;
       text-decoration: none;
       color: var(--text);
+      border-radius: 12px;
+      padding: 4px 6px 4px 2px;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
     }
 
     .brand-mark {
-      width: 34px;
-      height: 34px;
+      width: 36px;
+      height: 36px;
       border-radius: 10px;
       background: linear-gradient(135deg, rgba(34, 211, 238, 0.22), rgba(59, 130, 246, 0.3));
       border: 1px solid rgba(34, 211, 238, 0.4);
       display: grid;
       place-items: center;
+      flex-shrink: 0;
     }
 
     .brand-name {
@@ -103,7 +110,7 @@
 
     .brand-sub {
       font-family: "JetBrains Mono", monospace;
-      font-size: 11px;
+      font-size: 10.5px;
       color: var(--cyan);
       font-weight: 700;
     }
@@ -112,14 +119,30 @@
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 5px 11px;
+      padding: 7px 12px;
       border-radius: 999px;
-      background: rgba(17, 23, 38, 0.9);
+      background: rgba(17, 23, 38, 0.92);
       border: 1px solid var(--border);
       font-family: "JetBrains Mono", monospace;
-      font-size: 11px;
+      font-size: 11.5px;
       font-weight: 700;
       color: var(--cyan);
+      flex-shrink: 0;
+    }
+
+    .status-chip.warn {
+      border-color: rgba(251, 191, 36, 0.42);
+      color: var(--amber);
+    }
+
+    .status-chip.expired {
+      border-color: rgba(248, 113, 113, 0.42);
+      color: var(--danger);
+    }
+
+    .status-chip.ok {
+      border-color: rgba(52, 211, 153, 0.45);
+      color: var(--success);
     }
 
     .status-dot {
@@ -128,6 +151,12 @@
       border-radius: 50%;
       background: var(--cyan);
       box-shadow: 0 0 8px var(--cyan);
+      flex-shrink: 0;
+    }
+
+    .status-dot.warn {
+      background: var(--amber);
+      box-shadow: 0 0 8px var(--amber);
     }
 
     .status-dot.expired {
@@ -144,11 +173,138 @@
       background: var(--surface-elevated);
       border: 1px solid var(--border);
       border-radius: 24px;
-      padding: 26px 24px 24px;
+      padding: 22px 22px 22px;
       backdrop-filter: blur(22px);
       box-shadow:
         0 26px 65px rgba(0, 0, 0, 0.6),
         0 0 0 1px rgba(255, 255, 255, 0.03) inset;
+    }
+
+    /* 3-Step Live Visual Progress Stepper */
+    .stepper {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 13px 10px 12px;
+      margin-bottom: 16px;
+      list-style: none;
+    }
+
+    .step-node {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 7px;
+      position: relative;
+    }
+
+    .step-node:not(:last-child)::after {
+      content: "";
+      position: absolute;
+      top: 13px;
+      left: calc(50% + 16px);
+      width: calc(100% - 26px);
+      height: 2px;
+      background: rgba(148, 163, 184, 0.22);
+      border-radius: 2px;
+      transition: background-color 0.25s ease;
+    }
+
+    .step-node.done:not(:last-child)::after {
+      background: linear-gradient(90deg, var(--success), var(--cyan));
+    }
+
+    .step-circle {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 12px;
+      font-weight: 800;
+      border: 1.5px solid rgba(148, 163, 184, 0.3);
+      background: rgba(15, 23, 42, 0.9);
+      color: var(--text-dim);
+      position: relative;
+      z-index: 1;
+      transition: all 0.22s ease;
+    }
+
+    .step-node.active .step-circle {
+      border-color: var(--cyan);
+      background: rgba(34, 211, 238, 0.16);
+      color: var(--cyan);
+      box-shadow: 0 0 0 4px rgba(34, 211, 238, 0.14);
+    }
+
+    .step-node.done .step-circle {
+      border-color: var(--success);
+      background: rgba(52, 211, 153, 0.18);
+      color: var(--success);
+    }
+
+    .step-node.error .step-circle {
+      border-color: var(--danger);
+      background: rgba(248, 113, 113, 0.16);
+      color: var(--danger);
+    }
+
+    .step-title {
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1.32;
+      color: var(--text-dim);
+      word-break: keep-all;
+      transition: color 0.2s ease;
+    }
+
+    .step-node.active .step-title {
+      color: var(--text);
+    }
+
+    .step-node.done .step-title {
+      color: #A7F3D0;
+    }
+
+    .step-node.error .step-title {
+      color: #FECACA;
+    }
+
+    /* TTL Progress Bar */
+    .ttl-bar-wrap {
+      height: 4px;
+      width: 100%;
+      background: rgba(148, 163, 184, 0.14);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-bottom: 16px;
+    }
+
+    .ttl-bar-fill {
+      height: 100%;
+      width: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--cyan), var(--cobalt));
+      transition: width 0.9s linear, background-color 0.25s ease;
+    }
+
+    .ttl-bar-fill.warn {
+      background: var(--amber);
+    }
+
+    .ttl-bar-fill.expired {
+      width: 0% !important;
+      background: var(--danger);
+    }
+
+    .ttl-bar-fill.ok {
+      width: 100% !important;
+      background: var(--success);
     }
 
     /* Mode Switcher */
@@ -160,19 +316,25 @@
       border: 1px solid var(--border);
       border-radius: 14px;
       padding: 5px;
-      margin-bottom: 22px;
+      margin-bottom: 20px;
     }
 
     .mode-tab {
+      min-height: 48px;
       border: none;
       background: transparent;
       color: var(--text-muted);
       font-family: inherit;
-      font-size: 13px;
+      font-size: 13.5px;
       font-weight: 700;
       padding: 10px 8px;
       border-radius: 10px;
       cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
       transition: all 0.18s ease;
     }
 
@@ -184,20 +346,22 @@
 
     .card-head {
       text-align: center;
-      margin-bottom: 20px;
+      margin-bottom: 18px;
     }
 
     .card-head h1 {
-      font-size: 22px;
+      font-size: 21px;
       font-weight: 900;
       letter-spacing: -0.025em;
       margin-bottom: 7px;
+      word-break: keep-all;
     }
 
     .card-head p {
       font-size: 13.5px;
       color: var(--text-muted);
       line-height: 1.55;
+      word-break: keep-all;
     }
 
     /* Session Info Panel */
@@ -205,8 +369,8 @@
       background: var(--panel);
       border: 1px solid var(--border);
       border-radius: 16px;
-      padding: 14px 16px;
-      margin-bottom: 18px;
+      padding: 13px 15px;
+      margin-bottom: 16px;
     }
 
     .info-row {
@@ -245,11 +409,11 @@
       display: none;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      gap: 10px;
       background: rgba(59, 130, 246, 0.1);
       border: 1px solid rgba(59, 130, 246, 0.32);
       border-radius: 14px;
-      padding: 12px 14px;
+      padding: 10px 12px;
       margin-bottom: 16px;
     }
 
@@ -265,8 +429,8 @@
     }
 
     .avatar {
-      width: 36px;
-      height: 36px;
+      width: 38px;
+      height: 38px;
       border-radius: 11px;
       background: linear-gradient(135deg, var(--cobalt), var(--indigo));
       color: #FFF;
@@ -295,16 +459,19 @@
     }
 
     .switch-btn {
+      min-height: 48px;
       background: transparent;
-      border: 1px solid rgba(148, 163, 184, 0.25);
+      border: 1px solid rgba(148, 163, 184, 0.28);
       color: var(--text-muted);
       font-family: inherit;
-      font-size: 11.5px;
+      font-size: 12.5px;
       font-weight: 700;
-      padding: 6px 10px;
-      border-radius: 9px;
+      padding: 0 14px;
+      border-radius: 11px;
       cursor: pointer;
       flex-shrink: 0;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
       transition: all 0.15s ease;
     }
 
@@ -320,7 +487,7 @@
 
     .field-label {
       display: block;
-      font-size: 12px;
+      font-size: 12.5px;
       font-weight: 700;
       color: var(--text-muted);
       margin-bottom: 7px;
@@ -328,13 +495,14 @@
 
     .text-input {
       width: 100%;
+      min-height: 48px;
       background: var(--panel);
       border: 1.5px solid var(--border);
       border-radius: 13px;
-      padding: 13px 14px;
+      padding: 12px 14px;
       color: var(--text);
       font-family: "JetBrains Mono", monospace;
-      font-size: 13.5px;
+      font-size: 16px;
       outline: none;
       transition: border-color 0.15s ease, box-shadow 0.15s ease;
     }
@@ -348,22 +516,24 @@
     .otp-group {
       display: grid;
       grid-template-columns: repeat(6, 1fr);
-      gap: 8px;
+      gap: 7px;
       margin-bottom: 14px;
     }
 
     .otp-digit {
       width: 100%;
+      min-height: 54px;
       aspect-ratio: 0.88;
       background: var(--panel);
       border: 1.5px solid var(--border);
       border-radius: 13px;
       text-align: center;
       font-family: "JetBrains Mono", monospace;
-      font-size: 24px;
+      font-size: 23px;
       font-weight: 800;
       color: var(--cyan);
       outline: none;
+      touch-action: manipulation;
       transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
     }
 
@@ -382,7 +552,7 @@
       border: 1px solid rgba(34, 211, 238, 0.22);
       border-radius: 12px;
       padding: 10px 13px;
-      margin-bottom: 18px;
+      margin-bottom: 16px;
       font-family: "JetBrains Mono", monospace;
       font-size: 12px;
       color: var(--text-muted);
@@ -392,10 +562,11 @@
       color: var(--cyan);
     }
 
-    /* Action Buttons */
+    /* Action Buttons (all >= 48px touch target) */
     .btn {
       width: 100%;
-      padding: 15px 18px;
+      min-height: 52px;
+      padding: 14px 18px;
       border-radius: 14px;
       border: none;
       font-family: inherit;
@@ -406,13 +577,24 @@
       align-items: center;
       justify-content: center;
       gap: 10px;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
       transition: transform 0.16s ease, box-shadow 0.16s ease, opacity 0.16s ease;
     }
 
     .btn:disabled {
-      opacity: 0.5;
+      opacity: 0.48;
       cursor: not-allowed;
       transform: none !important;
+    }
+
+    .btn:focus-visible,
+    .mode-tab:focus-visible,
+    .switch-btn:focus-visible,
+    .brand-link:focus-visible,
+    .footer-link:focus-visible {
+      outline: 2px solid var(--cyan);
+      outline-offset: 2px;
     }
 
     .btn-google {
@@ -437,9 +619,10 @@
     }
 
     .btn-ghost {
+      min-height: 48px;
       margin-top: 10px;
       background: transparent;
-      border: 1px solid rgba(248, 113, 113, 0.32);
+      border: 1px solid rgba(248, 113, 113, 0.34);
       color: #FCA5A5;
       padding: 12px 16px;
       font-size: 13.5px;
@@ -449,14 +632,53 @@
       background: rgba(248, 113, 113, 0.1);
     }
 
+    .retry-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .btn-retry {
+      min-height: 48px;
+      padding: 11px 12px;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 700;
+      background: rgba(59, 130, 246, 0.16);
+      border: 1px solid rgba(59, 130, 246, 0.42);
+      color: #DBEAFE;
+    }
+
+    .btn-retry:hover:not(:disabled) {
+      background: rgba(59, 130, 246, 0.26);
+    }
+
+    .btn-retry-alt {
+      min-height: 48px;
+      padding: 11px 12px;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 700;
+      background: rgba(148, 163, 184, 0.1);
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      color: var(--text);
+    }
+
+    .btn-retry-alt:hover:not(:disabled) {
+      border-color: var(--cyan);
+      color: var(--cyan);
+    }
+
     /* Status Alert */
     .status-box {
       margin-top: 16px;
       border-radius: 14px;
-      padding: 13px 14px;
+      padding: 14px 15px;
       font-size: 13px;
-      line-height: 1.55;
+      line-height: 1.58;
       font-weight: 600;
+      word-break: keep-all;
       display: none;
     }
 
@@ -471,8 +693,8 @@
     }
 
     .status-box.success {
-      background: rgba(52, 211, 153, 0.12);
-      border: 1px solid rgba(52, 211, 153, 0.38);
+      background: rgba(52, 211, 153, 0.13);
+      border: 1px solid rgba(52, 211, 153, 0.4);
       color: #A7F3D0;
     }
 
@@ -484,15 +706,60 @@
 
     .scope-note {
       margin-top: 18px;
-      padding-top: 16px;
-      border-top: 1px solid rgba(148, 163, 184, 0.1);
+      padding-top: 15px;
+      border-top: 1px solid rgba(148, 163, 184, 0.11);
       font-size: 11.5px;
       color: var(--text-dim);
       line-height: 1.55;
+      word-break: keep-all;
     }
 
     .scope-note strong {
       color: var(--text-muted);
+    }
+
+    .app-footer {
+      margin-top: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .footer-link {
+      min-height: 48px;
+      padding: 0 14px;
+      border-radius: 12px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      font-size: 12.5px;
+      font-weight: 700;
+      text-decoration: none;
+      color: #93C5FD;
+      background: rgba(17, 23, 38, 0.8);
+      border: 1px solid rgba(59, 130, 246, 0.24);
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+      transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .footer-link:hover {
+      color: var(--text);
+      border-color: rgba(34, 211, 238, 0.48);
+      background: rgba(59, 130, 246, 0.16);
+    }
+
+    .footer-link.muted {
+      color: var(--text-muted);
+      border-color: var(--border);
+    }
+
+    .footer-link.muted:hover {
+      color: var(--cyan);
+      border-color: rgba(34, 211, 238, 0.35);
     }
 
     .hidden {
@@ -506,10 +773,47 @@
       border-top-color: currentColor;
       border-radius: 50%;
       animation: spin 0.75s linear infinite;
+      flex-shrink: 0;
+    }
+
+    .btn-indigo .spinner {
+      border-color: rgba(255, 255, 255, 0.28);
+      border-top-color: #FFFFFF;
     }
 
     @keyframes spin {
       to { transform: rotate(360deg); }
+    }
+
+    @media (max-width: 420px) {
+      .card {
+        padding: 18px 16px 18px;
+        border-radius: 20px;
+      }
+      .step-title {
+        font-size: 10.5px;
+      }
+      .retry-actions {
+        grid-template-columns: 1fr;
+      }
+      .otp-group {
+        gap: 6px;
+      }
+      .otp-digit {
+        font-size: 21px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .btn,
+      .mode-tab,
+      .step-circle,
+      .ttl-bar-fill {
+        transition: none;
+      }
+      .spinner {
+        animation: none;
+      }
     }
   </style>
 </head>
@@ -526,7 +830,7 @@
         </span>
         <div>
           <div class="brand-name">CloudDock</div>
-          <div class="brand-sub">BO-DOCK PAIRING</div>
+          <div class="brand-sub">BO-DOCK v0.7.0.0 (Beta) PAIRING</div>
         </div>
       </a>
       <div class="status-chip" id="timerChip">
@@ -536,6 +840,27 @@
     </div>
 
     <main class="card">
+      <!-- 3-Step Visual Progress Indicator -->
+      <ol class="stepper" id="pairingStepper" aria-label="CloudDock 연결 진행 단계">
+        <li class="step-node active" id="step1">
+          <span class="step-circle" id="step1Badge">1</span>
+          <span class="step-title">1. QR 스캔 완료</span>
+        </li>
+        <li class="step-node" id="step2">
+          <span class="step-circle" id="step2Badge">2</span>
+          <span class="step-title">2. Google Drive 인증</span>
+        </li>
+        <li class="step-node" id="step3">
+          <span class="step-circle" id="step3Badge">3</span>
+          <span class="step-title">3. 칠판 위젯에 파일 자동 표시!</span>
+        </li>
+      </ol>
+
+      <!-- 120s TTL Progress Bar -->
+      <div class="ttl-bar-wrap hidden" id="ttlBarWrap" aria-hidden="true">
+        <div class="ttl-bar-fill" id="ttlBarFill"></div>
+      </div>
+
       <div class="mode-tabs" role="tablist">
         <button class="mode-tab active" id="tabQr" role="tab" aria-selected="true" onclick="switchMode('qr')">
           QR 1초 페어링
@@ -561,7 +886,7 @@
       <section id="panelQr">
         <div class="card-head">
           <h1 id="qrTitle">교실 CloudDock 연결 승인</h1>
-          <p id="qrDesc">Google 계정으로 로그인하면 교실 전자칠판 CloudDock이 1초 만에 수업 자료와 연동됩니다.</p>
+          <p id="qrDesc">Google 계정으로 인증하면 교실 홈 화면 CloudDock 라이브 위젯에 수업 자료가 1초 만에 자동 표시됩니다.</p>
         </div>
 
         <div class="info-panel" id="sessionInfoPanel">
@@ -597,7 +922,8 @@
         </div>
 
         <button class="btn btn-google" id="qrApproveBtn" type="button" onclick="handleQrApprove()">
-          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+          <span class="spinner hidden" id="qrApproveSpinner" aria-hidden="true"></span>
+          <svg id="qrApproveIcon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
             <path fill="currentColor" d="M21.35 11.1h-9.18v2.92h5.27c-.23 1.38-1.56 4.04-5.27 4.04-3.17 0-5.76-2.63-5.76-5.87s2.59-5.87 5.76-5.87c1.81 0 3.02.77 3.71 1.43l2.53-2.44C16.79 3.79 14.7 2.86 12.17 2.86 7.03 2.86 2.86 7.03 2.86 12.19s4.17 9.33 9.31 9.33c5.38 0 8.95-3.78 8.95-9.11 0-.61-.07-1.08-.15-1.31z"/>
           </svg>
           <span id="qrApproveLabel">Google 로그인 및 교실 연결 승인</span>
@@ -612,7 +938,7 @@
       <section id="panelOtp" class="hidden">
         <div class="card-head">
           <h1>6자리 Stegano OTP 연결</h1>
-          <p>교실 화면 또는 교사 앱에 표시된 6자리 숫자를 입력하고 Google 계정으로 인증해 연결합니다.</p>
+          <p>교실 홈 화면 CloudDock 위젯 또는 교사 앱에 표시된 6자리 숫자를 입력하고 Google 계정으로 인증하세요.</p>
         </div>
 
         <div class="otp-group" id="otpInputs" aria-label="6자리 Stegano OTP 입력">
@@ -631,17 +957,36 @@
         </div>
 
         <button class="btn btn-indigo" id="otpConnectBtn" type="button" onclick="handleOtpConnect()">
+          <span class="spinner hidden" id="otpConnectSpinner" aria-hidden="true"></span>
           <span id="otpConnectLabel">Google 로그인 및 OTP 연결 승인</span>
         </button>
       </section>
 
       <div class="status-box" id="statusBox" role="status" aria-live="polite"></div>
 
+      <!-- Clean Retry / Fallback Actions on Expiration or Error -->
+      <div class="retry-actions hidden" id="retryActions">
+        <button class="btn btn-retry" id="retryCheckBtn" type="button" onclick="handleRetrySessionCheck()">
+          세션 상태 다시 확인
+        </button>
+        <button class="btn btn-retry-alt" id="switchOtpFallbackBtn" type="button" onclick="switchMode('otp')">
+          6자리 OTP로 연결
+        </button>
+      </div>
+
       <div class="scope-note">
         <strong>Zero-Persistence · 최소 권한 원칙</strong><br>
         Google Drive 읽기(<code style="font-family:'JetBrains Mono',monospace;">drive.readonly</code>) 및 수업 파일(<code style="font-family:'JetBrains Mono',monospace;">drive.file</code>) 권한만 요청하며, 발급된 OAuth 토큰은 이 기기에 저장되지 않고 교실 CloudDock RAM으로 1회성 전달 후 즉시 소멸됩니다.
       </div>
     </main>
+
+    <footer class="app-footer">
+      <a class="footer-link" href="https://bodock.web.app" target="_blank" rel="noopener">
+        <span>Bo-dock 홈 (bodock.web.app)</span>
+        <span aria-hidden="true">↗</span>
+      </a>
+      <a class="footer-link muted" href="/">CloudDock 안내</a>
+    </footer>
   </div>
 
   <!-- Firebase Compat SDK (project: jiwhosboardest) -->
@@ -651,6 +996,7 @@
   <script>
     const RTDB_BASE = "https://jiwhosboardest-default-rtdb.firebaseio.com/passkey/sessions";
     const PROOF_SALT = "bst_passkey_v2_hmac_guard";
+    const SESSION_TTL_MS = 120000;
     const DRIVE_SCOPES = [
       "https://www.googleapis.com/auth/drive.readonly",
       "https://www.googleapis.com/auth/drive.file"
@@ -690,10 +1036,12 @@
     const tsParam = params.get("t") || params.get("time");
 
     let expiresAtMs = tsParam && !isNaN(parseInt(tsParam, 10))
-      ? parseInt(tsParam, 10) + 120000
+      ? parseInt(tsParam, 10) + SESSION_TTL_MS
       : null;
     let isExpired = false;
     let isCompleted = false;
+    let isRejected = false;
+    let isSubmitting = false;
     let currentMode = "qr";
     let countdownTimer = null;
 
@@ -703,6 +1051,11 @@
       teacherName: "",
       teacherEmail: ""
     };
+
+    const CHECK_SVG =
+      '<svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true">' +
+      '<path d="M4.5 10.5L8.2 14.2L15.8 6.5" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>' +
+      "</svg>";
 
     // ── Utilities ──────────────────────────────────────────────
     async function sha256Hex(message) {
@@ -724,10 +1077,98 @@
       box.innerHTML = html;
     }
 
+    function setRetryActionsVisible(visible) {
+      document.getElementById("retryActions").classList.toggle("hidden", !visible);
+    }
+
+    function setButtonBusy(btnId, spinnerId, iconId, busy) {
+      const btn = document.getElementById(btnId);
+      const spinner = document.getElementById(spinnerId);
+      const icon = iconId ? document.getElementById(iconId) : null;
+      if (btn) btn.disabled = busy;
+      if (spinner) spinner.classList.toggle("hidden", !busy);
+      if (icon) icon.classList.toggle("hidden", busy);
+    }
+
     function updateTimerChip(label, stateClass) {
-      document.getElementById("timerLabel").textContent = label;
+      const chip = document.getElementById("timerChip");
       const dot = document.getElementById("timerDot");
+      document.getElementById("timerLabel").textContent = label;
+      chip.className = "status-chip" + (stateClass ? " " + stateClass : "");
       dot.className = "status-dot" + (stateClass ? " " + stateClass : "");
+    }
+
+    function updateTtlBar(remSec, stateClass) {
+      const wrap = document.getElementById("ttlBarWrap");
+      const fill = document.getElementById("ttlBarFill");
+      if (!expiresAtMs && !isCompleted) {
+        wrap.classList.add("hidden");
+        return;
+      }
+      wrap.classList.remove("hidden");
+      fill.className = "ttl-bar-fill" + (stateClass ? " " + stateClass : "");
+      if (stateClass === "ok") {
+        fill.style.width = "100%";
+      } else if (stateClass === "expired") {
+        fill.style.width = "0%";
+      } else {
+        const pct = Math.max(0, Math.min(100, (remSec / (SESSION_TTL_MS / 1000)) * 100));
+        fill.style.width = pct.toFixed(1) + "%";
+      }
+    }
+
+    function setStepState(stepNum, state) {
+      const node = document.getElementById("step" + stepNum);
+      const badge = document.getElementById("step" + stepNum + "Badge");
+      if (!node || !badge) return;
+      node.className = "step-node" + (state ? " " + state : "");
+      if (state === "done") {
+        badge.innerHTML = CHECK_SVG;
+      } else {
+        badge.textContent = String(stepNum);
+      }
+    }
+
+    function updateProgressStepper() {
+      const step1Ready = currentMode === "qr"
+        ? Boolean(sessionKey)
+        : /^\d{6}$/.test(getOtpCode());
+      const step2Done = Boolean(authState.accessToken && authState.teacherEmail);
+
+      if (isCompleted) {
+        setStepState(1, "done");
+        setStepState(2, "done");
+        setStepState(3, "done");
+        return;
+      }
+
+      if (isExpired || isRejected) {
+        setStepState(1, step1Ready ? "error" : "error");
+        setStepState(2, step2Done ? "done" : "");
+        setStepState(3, "");
+        return;
+      }
+
+      if (isSubmitting) {
+        setStepState(1, "done");
+        setStepState(2, step2Done ? "done" : "active");
+        setStepState(3, step2Done ? "active" : "");
+        return;
+      }
+
+      if (!step1Ready) {
+        setStepState(1, "active");
+        setStepState(2, "");
+        setStepState(3, "");
+      } else if (!step2Done) {
+        setStepState(1, "done");
+        setStepState(2, "active");
+        setStepState(3, "");
+      } else {
+        setStepState(1, "done");
+        setStepState(2, "done");
+        setStepState(3, "active");
+      }
     }
 
     function updateTeacherUI() {
@@ -745,6 +1186,7 @@
         document.getElementById("qrApproveLabel").textContent = "Google 로그인 및 교실 연결 승인";
         document.getElementById("otpConnectLabel").textContent = "Google 로그인 및 OTP 연결 승인";
       }
+      updateProgressStepper();
     }
 
     function renderSessionInfo() {
@@ -768,17 +1210,22 @@
         document.getElementById("manualKeyBox").classList.remove("hidden");
         document.getElementById("qrRejectBtn").classList.add("hidden");
       }
+      updateProgressStepper();
     }
 
     function onManualKeyInput() {
       const val = document.getElementById("manualKeyInput").value.trim();
       sessionKey = val;
       document.getElementById("infoSessionKey").textContent = val || "미입력";
-      if (val) {
-        document.getElementById("qrRejectBtn").classList.remove("hidden");
-      } else {
-        document.getElementById("qrRejectBtn").classList.add("hidden");
+      document.getElementById("qrRejectBtn").classList.toggle("hidden", !val);
+      if (val && isExpired) {
+        isExpired = false;
+        document.getElementById("qrApproveBtn").disabled = false;
+        document.getElementById("qrRejectBtn").disabled = false;
+        setRetryActionsVisible(false);
+        setStatus("", "");
       }
+      updateProgressStepper();
     }
 
     function switchMode(mode) {
@@ -790,12 +1237,33 @@
       document.getElementById("tabOtp").setAttribute("aria-selected", String(!isQr));
       document.getElementById("panelQr").classList.toggle("hidden", !isQr);
       document.getElementById("panelOtp").classList.toggle("hidden", isQr);
-      if (!isCompleted) setStatus("", "");
+      if (!isCompleted) {
+        setStatus("", "");
+        setRetryActionsVisible(isQr && isExpired);
+      }
       if (!isQr) {
         updateOtpPreview();
         const firstEmpty = Array.from(document.querySelectorAll(".otp-digit")).find(i => !i.value);
         if (firstEmpty) firstEmpty.focus();
       }
+      updateProgressStepper();
+    }
+
+    function markSessionExpired(customHtml) {
+      isExpired = true;
+      if (countdownTimer) clearInterval(countdownTimer);
+      updateTimerChip("세션 만료", "expired");
+      updateTtlBar(0, "expired");
+      document.getElementById("qrApproveBtn").disabled = true;
+      document.getElementById("qrRejectBtn").disabled = true;
+      setRetryActionsVisible(true);
+      setStatus(
+        "error",
+        customHtml ||
+          "<strong>QR 세션 유효시간(120초)이 만료되었습니다.</strong><br>" +
+          "교실 칠판 홈 화면의 <strong>CloudDock 라이브 위젯</strong>에서 QR 새로고침 버튼을 누른 뒤 다시 스캔하거나, 6자리 OTP로 연결해 주세요."
+      );
+      updateProgressStepper();
     }
 
     // ── Countdown & RTDB Session Hydration ─────────────────────
@@ -804,7 +1272,7 @@
       if (!expiresAtMs) return;
 
       const tick = () => {
-        if (isCompleted) {
+        if (isCompleted || isRejected) {
           clearInterval(countdownTimer);
           return;
         }
@@ -812,17 +1280,11 @@
         if (remSec > 0) {
           const m = Math.floor(remSec / 60);
           const s = String(remSec % 60).padStart(2, "0");
-          updateTimerChip(`${m}:${s} 남음`, "");
+          const stateClass = remSec <= 30 ? "warn" : "";
+          updateTimerChip(`${m}:${s} 남음`, stateClass);
+          updateTtlBar(remSec, stateClass);
         } else {
-          isExpired = true;
-          clearInterval(countdownTimer);
-          updateTimerChip("세션 만료", "expired");
-          document.getElementById("qrApproveBtn").disabled = true;
-          document.getElementById("qrRejectBtn").disabled = true;
-          setStatus(
-            "error",
-            "유효시간(2분)이 만료된 QR 세션입니다.<br>교실 CloudDock 화면에서 QR을 새로고침한 뒤 다시 스캔해 주세요."
-          );
+          markSessionExpired();
         }
       };
 
@@ -830,13 +1292,26 @@
       countdownTimer = setInterval(tick, 1000);
     }
 
-    async function hydrateRtdbSession() {
+    async function hydrateRtdbSession(isManualRetry = false) {
       if (!sessionKey) return;
       try {
-        const res = await fetch(`${RTDB_BASE}/${encodeURIComponent(sessionKey)}.json`);
-        if (!res.ok) return;
+        const res = await fetch(`${RTDB_BASE}/${encodeURIComponent(sessionKey)}.json`, {
+          cache: "no-store"
+        });
+        if (!res.ok) {
+          if (isManualRetry) {
+            setStatus("error", `세션 상태를 확인하지 못했습니다 (HTTP ${res.status}). 네트워크 연결 후 다시 시도해 주세요.`);
+          }
+          return;
+        }
         const data = await res.json();
-        if (!data || typeof data !== "object") return;
+        if (!data || typeof data !== "object") {
+          markSessionExpired(
+            "<strong>만료되었거나 이미 사용된 QR 세션입니다.</strong><br>" +
+            "교실 칠판 홈 화면의 <strong>CloudDock 위젯</strong>에서 새 QR 코드를 생성한 뒤 다시 스캔해 주세요."
+          );
+          return;
+        }
 
         if (!schoolName && data.school) schoolName = String(data.school);
         if (!deviceLabel && (data.room || data.device)) deviceLabel = String(data.room || data.device);
@@ -845,19 +1320,69 @@
 
         if (data.status === "approved") {
           isCompleted = true;
+          isExpired = false;
           updateTimerChip("승인 완료", "ok");
+          updateTtlBar(120, "ok");
           document.getElementById("qrApproveBtn").disabled = true;
           document.getElementById("qrRejectBtn").classList.add("hidden");
-          setStatus("success", "이미 연결이 승인된 세션입니다. 교실 화면을 확인해 주세요.");
+          setRetryActionsVisible(false);
+          setStatus(
+            "success",
+            "<strong>이미 연결이 승인된 세션입니다.</strong><br>교실 칠판 CloudDock 위젯에 수업 파일이 자동으로 표시됩니다."
+          );
+          updateProgressStepper();
+          return;
+        }
+
+        if (data.status === "rejected") {
+          isRejected = true;
+          updateTimerChip("연결 거절", "expired");
+          updateTtlBar(0, "expired");
+          document.getElementById("qrApproveBtn").disabled = true;
+          document.getElementById("qrRejectBtn").classList.add("hidden");
+          setRetryActionsVisible(true);
+          setStatus("error", "거절 처리된 세션입니다. 교실 칠판에서 QR을 새로고침한 뒤 다시 스캔해 주세요.");
+          updateProgressStepper();
           return;
         }
 
         if (data.expiresAt && !isNaN(Number(data.expiresAt))) {
           expiresAtMs = Number(data.expiresAt);
+          if (Date.now() >= expiresAtMs) {
+            markSessionExpired();
+            return;
+          }
+          isExpired = false;
+          document.getElementById("qrApproveBtn").disabled = false;
+          document.getElementById("qrRejectBtn").disabled = false;
+          setRetryActionsVisible(false);
+          if (isManualRetry) {
+            setStatus("info", "유효한 교실 세션이 확인되었습니다. 아래 버튼을 눌러 Google Drive 인증을 진행해 주세요.");
+          }
           startCountdown();
+          updateProgressStepper();
         }
       } catch (_) {
-        // Non-fatal: still allow approval attempt
+        if (isManualRetry) {
+          setStatus("error", "네트워크 상태를 확인한 뒤 다시 시도해 주세요.");
+        }
+      }
+    }
+
+    async function handleRetrySessionCheck() {
+      if (!sessionKey) {
+        window.location.reload();
+        return;
+      }
+      const btn = document.getElementById("retryCheckBtn");
+      btn.disabled = true;
+      btn.textContent = "세션 확인 중...";
+      setStatus("info", "교실 CloudDock 세션 상태를 다시 확인하고 있습니다...");
+      try {
+        await hydrateRtdbSession(true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "세션 상태 다시 확인";
       }
     }
 
@@ -903,7 +1428,10 @@
           return null;
         }
         if (err && (err.code === "auth/popup-closed-by-user" || err.code === "auth/cancelled-popup-request")) {
-          throw new Error("Google 로그인이 취소되었습니다.");
+          throw new Error("Google 로그인이 취소되었습니다. 버튼을 다시 눌러 인증해 주세요.");
+        }
+        if (err && err.code === "auth/network-request-failed") {
+          throw new Error("네트워크 연결이 불안정합니다. Wi-Fi 또는 모바일 데이터를 확인한 뒤 다시 시도해 주세요.");
         }
         throw err;
       }
@@ -933,8 +1461,8 @@
 
     // ── QR 1-Second Pairing Approval ───────────────────────────
     async function handleQrApprove() {
-      if (isExpired) {
-        setStatus("error", "만료된 QR 세션입니다. 교실 화면에서 새 QR 코드를 생성해 주세요.");
+      if (isExpired || (expiresAtMs && Date.now() >= expiresAtMs)) {
+        markSessionExpired();
         return;
       }
       if (!sessionKey) {
@@ -942,20 +1470,30 @@
         if (inputVal) {
           sessionKey = inputVal;
         } else {
-          setStatus("error", "교실 화면의 QR 코드를 스캔하거나 세션 키를 입력해 주세요.");
+          setStatus("error", "교실 칠판 CloudDock 위젯의 QR 코드를 스캔하거나 세션 키를 입력해 주세요.");
           return;
         }
       }
 
-      const btn = document.getElementById("qrApproveBtn");
-      btn.disabled = true;
+      isSubmitting = true;
+      setButtonBusy("qrApproveBtn", "qrApproveSpinner", "qrApproveIcon", true);
+      setRetryActionsVisible(false);
+      updateProgressStepper();
       setStatus("info", "Google 계정 및 Drive 권한 확인 중...");
 
       try {
         const signed = await ensureGoogleSignIn(false);
         if (!signed) return; // Redirect flow in progress
 
-        setStatus("info", "SHA-256 보안 서명 생성 및 교실 CloudDock 전송 중...");
+        if (expiresAtMs && Date.now() >= expiresAtMs) {
+          isSubmitting = false;
+          setButtonBusy("qrApproveBtn", "qrApproveSpinner", "qrApproveIcon", false);
+          markSessionExpired();
+          return;
+        }
+
+        updateProgressStepper();
+        setStatus("info", "SHA-256 보안 서명 생성 및 교실 CloudDock 위젯으로 전송 중...");
         const proof = await sha256Hex(`${sessionKey}:${qrChallenge}:${signed.accessToken}:${PROOF_SALT}`);
 
         const payload = {
@@ -976,16 +1514,24 @@
 
         await writeRtdbSession(sessionKey, payload);
 
+        isSubmitting = false;
         isCompleted = true;
+        setButtonBusy("qrApproveBtn", "qrApproveSpinner", "qrApproveIcon", false);
+        document.getElementById("qrApproveBtn").disabled = true;
+        document.getElementById("qrApproveLabel").textContent = "교실 연결 완료";
         updateTimerChip("연결 완료", "ok");
+        updateTtlBar(120, "ok");
         document.getElementById("qrRejectBtn").classList.add("hidden");
+        updateProgressStepper();
         setStatus(
           "success",
           `<strong>교실 CloudDock 연결이 완료되었습니다!</strong><br>` +
-          `${signed.teacherName} 선생님의 Google Drive 수업 자료가 1초 내에 칠판 화면에 표시됩니다.`
+          `${signed.teacherName} 선생님의 Google Drive 수업 자료가 1초 내에 칠판 홈 위젯에 자동 표시됩니다.`
         );
       } catch (err) {
-        btn.disabled = false;
+        isSubmitting = false;
+        setButtonBusy("qrApproveBtn", "qrApproveSpinner", "qrApproveIcon", false);
+        updateProgressStepper();
         setStatus("error", "연결 오류: " + (err && err.message ? err.message : String(err)));
       }
     }
@@ -1000,13 +1546,16 @@
           source: "clouddock",
           timestamp: Date.now()
         });
-        isCompleted = true;
+        isRejected = true;
         updateTimerChip("연결 거절", "expired");
+        updateTtlBar(0, "expired");
         document.getElementById("qrApproveBtn").disabled = true;
+        setRetryActionsVisible(true);
+        updateProgressStepper();
         setStatus("error", "교실 연결 요청을 거절했습니다. 칠판 세션이 안전하게 종료됩니다.");
       } catch (err) {
         btn.disabled = false;
-        setStatus("error", "거절 전송 실패: " + err.message);
+        setStatus("error", "거절 전송 실패: " + (err && err.message ? err.message : String(err)));
       }
     }
 
@@ -1043,6 +1592,7 @@
         document.getElementById("otpCloudId").textContent = "--";
         document.getElementById("otpTotp").textContent = "----";
       }
+      updateProgressStepper();
     }
 
     function initOtpInputs() {
@@ -1086,14 +1636,16 @@
         return;
       }
 
-      const btn = document.getElementById("otpConnectBtn");
-      btn.disabled = true;
+      isSubmitting = true;
+      setButtonBusy("otpConnectBtn", "otpConnectSpinner", null, true);
+      updateProgressStepper();
       setStatus("info", "Google 계정 확인 및 Stegano OTP 복호화 중...");
 
       try {
         const signed = await ensureGoogleSignIn(false);
         if (!signed) return; // Redirect flow in progress
 
+        updateProgressStepper();
         const decoded = decodeSteganoOtp(code);
         const otpSessionKey = sessionKey || `otp_${code}`;
         const proof = await sha256Hex(`${otpSessionKey}:${qrChallenge || code}:${signed.accessToken}:${PROOF_SALT}`);
@@ -1120,15 +1672,23 @@
 
         await writeRtdbSession(otpSessionKey, payload);
 
+        isSubmitting = false;
         isCompleted = true;
+        setButtonBusy("otpConnectBtn", "otpConnectSpinner", null, false);
+        document.getElementById("otpConnectBtn").disabled = true;
+        document.getElementById("otpConnectLabel").textContent = "OTP 연결 완료";
         updateTimerChip("OTP 연결됨", "ok");
+        updateTtlBar(120, "ok");
+        updateProgressStepper();
         setStatus(
           "success",
           `<strong>Stegano OTP 연결 승인 완료!</strong><br>` +
-          `Cloud #${decoded.cloudId} (버킷 #${decoded.minuteBucket}) · ${signed.teacherName} 선생님의 Drive 세션이 전송되었습니다.`
+          `Cloud #${decoded.cloudId} (버킷 #${decoded.minuteBucket}) · ${signed.teacherName} 선생님의 Drive 수업 자료가 칠판 위젯에 자동 표시됩니다.`
         );
       } catch (err) {
-        btn.disabled = false;
+        isSubmitting = false;
+        setButtonBusy("otpConnectBtn", "otpConnectSpinner", null, false);
+        updateProgressStepper();
         setStatus("error", "OTP 연결 실패: " + (err && err.message ? err.message : String(err)));
       }
     }
@@ -1149,7 +1709,7 @@
         startCountdown();
       }
       if (sessionKey) {
-        hydrateRtdbSession();
+        hydrateRtdbSession(false);
       }
 
       // Handle Google OAuth redirect return if popup was blocked
@@ -1162,7 +1722,7 @@
             teacherEmail: (redirectResult.user && redirectResult.user.email) || ""
           };
           updateTeacherUI();
-          setStatus("info", "Google 로그인이 완료되었습니다. 버튼을 눌러 교실 연결을 마무리하세요.");
+          setStatus("info", "Google 로그인이 완료되었습니다. 버튼을 눌러 교실 칠판 위젯 연결을 마무리하세요.");
         }
       } catch (err) {
         setStatus("error", "로그인 처리 중 오류: " + (err && err.message ? err.message : String(err)));

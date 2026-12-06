@@ -155,7 +155,6 @@ class WebWidgetCard extends StatelessWidget {
   static const Set<String> _interactiveBodockWidgetKinds = {
     'bodock_random_picker',
     'bodock_cloud_storage',
-    'bodock_teacher_timetable',
     'bodock_teacher_otp',
     'bodock_teacher_mealcall',
     'bodock_teacher_msg',
@@ -411,11 +410,34 @@ class WebWidgetCard extends StatelessWidget {
       (acc, e) => e.period > acc ? e.period : acc,
     );
 
-    // Build timeline slots for periods 1..maxPeriod
+    final isWeekend = time.weekday >= DateTime.saturday;
+
+    DateTime? parseCustomPeriodStart(dynamic rawTimes, int period) {
+      String? raw;
+      if (rawTimes is Map) {
+        final v = rawTimes['$period'] ?? rawTimes[period];
+        if (v != null) raw = v.toString().trim();
+      } else if (rawTimes is List && period >= 1 && period <= rawTimes.length) {
+        final v = rawTimes[period - 1];
+        if (v != null) raw = v.toString().trim();
+      }
+      if (raw == null || raw.isEmpty) return null;
+      final segs = raw.split(':');
+      if (segs.length < 2) return null;
+      final h = int.tryParse(segs[0].trim());
+      final m = int.tryParse(segs[1].trim());
+      if (h == null || m == null || h < 0 || h > 23 || m < 0 || m > 59) {
+        return null;
+      }
+      return DateTime(time.year, time.month, time.day, h, m);
+    }
+
+    // Build timeline slots for periods 1..maxPeriod (honoring periodStartTimes when present)
+    final rawPeriodStartTimes = ts['periodStartTimes'];
     final slots = <_PeriodSlot>[];
     var cursor = DateTime(time.year, time.month, time.day, startHour, startMinute);
     for (var p = 1; p <= maxPeriod; p++) {
-      final start = cursor;
+      final start = parseCustomPeriodStart(rawPeriodStartTimes, p) ?? cursor;
       final end = start.add(Duration(minutes: lessonDuration));
       slots.add(_PeriodSlot(period: p, start: start, end: end));
       if (p == lunchAfterPeriod) {
@@ -438,7 +460,12 @@ class WebWidgetCard extends StatelessWidget {
     final firstStart = slots.first.start;
     final lastEnd = slots.last.end;
 
-    if (time.isBefore(firstStart)) {
+    if (isWeekend) {
+      final dayLabel = time.weekday == DateTime.saturday ? '토요일' : '일요일';
+      statusText = '주말 ($dayLabel) · 정규 수업 없음';
+      shortRemain = '주말';
+      progress = 0.0;
+    } else if (time.isBefore(firstStart)) {
       final diff = firstStart.difference(time);
       remainSecTotal = diff.inSeconds.clamp(0, 86400);
       final rm = (remainSecTotal / 60).ceil();
@@ -488,7 +515,7 @@ class WebWidgetCard extends StatelessWidget {
             statusText = isLunch
                 ? '점심시간 종료까지 $rm분 ${rs.toString().padLeft(2, '0')}초'
                 : '${nextSlot.period}교시 시작까지 $rm분 ${rs.toString().padLeft(2, '0')}초';
-            shortRemain = isLunch ? '점심 $rm분' : '쉬는시간 $rm분분'.replaceFirst('분분', '분');
+            shortRemain = isLunch ? '점심 $rm분' : '쉬는시간 $rm분';
             break;
           }
         }
@@ -503,9 +530,11 @@ class WebWidgetCard extends StatelessWidget {
       return null;
     }
 
-    final activeEntry = findPeriod(activePeriod);
-    final nextEntry = findPeriod(nextPeriodNum);
-    final displayEntry = activeEntry ?? nextEntry ?? effectivePeriods.first;
+    final activeEntry = isWeekend ? null : findPeriod(activePeriod);
+    final nextEntry = isWeekend ? null : findPeriod(nextPeriodNum);
+    final displayEntry = isWeekend
+        ? const _LivePeriodEntry(period: 0, subject: '주말 휴무', teacher: '')
+        : (activeEntry ?? nextEntry ?? effectivePeriods.first);
 
     final timeRangeByPeriod = <int, String>{};
     for (final s in slots) {
@@ -705,9 +734,16 @@ class WebWidgetCard extends StatelessWidget {
         final brand = BodockPluginBrand.registry['mod-teacher'];
         accent = const Color(0xFF818CF8);
         badgeIcon = brand?.icon ?? Icons.school_rounded;
-        title = veryCompact ? '교사 시간표' : 'TeacherDock · 오늘 시간표';
+        final isWeekend = time.weekday >= DateTime.saturday;
+        title = veryCompact
+            ? '교사 시간표'
+            : (isWeekend
+                ? 'TeacherDock · 오늘 시간표 (주말)'
+                : 'TeacherDock · 오늘 시간표');
         final tName = (manager?.teacherName ?? '').trim();
-        trailingBadge = tName.isNotEmpty ? '$tName 선생님' : '$weekday요일';
+        trailingBadge = tName.isNotEmpty
+            ? '$tName 선생님'
+            : (isWeekend ? '$weekday요일 (주말)' : '$weekday요일');
         break;
       case 'bodock_teacher_otp':
         accent = const Color(0xFF22D3EE);
@@ -2161,16 +2197,18 @@ class WebWidgetCard extends StatelessWidget {
       ),
       child: Row(
         children: [
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              '$hh:$mm',
-              style: TextStyle(
-                color: settings.primaryColor,
-                fontSize: (compact ? 30 : 38) * s,
-                fontWeight: FontWeight.w500,
-                letterSpacing: -1.0 * s,
-                height: 1.0,
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                '$hh:$mm',
+                style: TextStyle(
+                  color: settings.primaryColor,
+                  fontSize: (compact ? 30 : 38) * s,
+                  fontWeight: FontWeight.w500,
+                  letterSpacing: -1.0 * s,
+                  height: 1.0,
+                ),
               ),
             ),
           ),
@@ -3307,45 +3345,47 @@ class _BodockRandomPickerBodyState extends State<_BodockRandomPickerBody> {
 
   Widget _buildMicro(double maxW, double maxH) {
     final accent = _activeAccent;
-    return Stack(
-      fit: StackFit.expand,
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.isResizing ? null : _drawStudent,
-          child: Center(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    _displayNumber,
-                    style: TextStyle(
-                      color: widget.style.primaryTextColor,
-                      fontSize: 34,
-                      fontWeight: FontWeight.w900,
-                      height: 1.0,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                      shadows: widget.style.textShadows,
+        Expanded(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.isResizing ? null : _drawStudent,
+            child: Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      _displayNumber,
+                      style: TextStyle(
+                        color: widget.style.primaryTextColor,
+                        fontSize: 34,
+                        fontWeight: FontWeight.w900,
+                        height: 1.0,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                        shadows: widget.style.textShadows,
+                      ),
                     ),
-                  ),
-                  Text(
-                    _modeLabel,
-                    style: TextStyle(
-                      color: accent,
-                      fontSize: 9.5,
-                      fontWeight: FontWeight.w800,
+                    Text(
+                      _modeLabel,
+                      style: TextStyle(
+                        color: accent,
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
         ),
-        Positioned(
-          top: 0,
-          right: 0,
+        const SizedBox(width: 4),
+        Align(
+          alignment: Alignment.topRight,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: widget.isResizing ? null : _rollDice,
@@ -3885,7 +3925,7 @@ class _BodockRandomPickerBodyState extends State<_BodockRandomPickerBody> {
 }
 
 /// Live reactive `CloudDock` (`bodock_cloud_storage`) Home Widget:
-/// - State A (Disconnected): Real scannable QR code (`api.qrserver.com`) +
+/// - State A (Disconnected): 100% local offline QR code (`BodockLocalQrView`) +
 ///   6-digit Stegano OTP + 1-tap refresh QR button
 /// - State B (Connected): Folder switcher chips (`bst-save`, `bst-pen`,
 ///   `bst-textbookpro`) + live Google Drive file list with 1-tap open
@@ -3916,6 +3956,7 @@ class _BodockCloudLiveBodyState extends State<_BodockCloudLiveBody> {
   ];
 
   bool _sessionKickstarted = false;
+  bool _wasConnected = false;
 
   void _ensureSessionStartedIfNeeded(BodockModuleManager m) {
     if (_sessionKickstarted ||
@@ -3980,22 +4021,28 @@ class _BodockCloudLiveBodyState extends State<_BodockCloudLiveBody> {
     return AnimatedBuilder(
       animation: m,
       builder: (context, _) {
-        if (!m.cloudConnected) {
-          _ensureSessionStartedIfNeeded(m);
-          return _buildDisconnectedView(
-            qrUrl: m.cloudQrUrl,
-            otp: m.cloudOtp ?? '------',
-            creatingQr: m.cloudCreatingQr,
-            statusText: m.cloudQrStatusText,
-            onRefreshQr: () {
-              if (!widget.isResizing) {
-                unawaited(m.refreshCloudQrSession());
-              }
-            },
-          );
+        if (m.cloudConnected) {
+          _wasConnected = true;
+          _sessionKickstarted = false;
+          return _buildConnectedView(m);
         }
 
-        return _buildConnectedView(m);
+        if (_wasConnected && m.cloudQrUrl == null) {
+          _wasConnected = false;
+          _sessionKickstarted = false;
+        }
+        _ensureSessionStartedIfNeeded(m);
+        return _buildDisconnectedView(
+          qrUrl: m.cloudQrUrl,
+          otp: m.cloudOtp ?? '------',
+          creatingQr: m.cloudCreatingQr,
+          statusText: m.cloudQrStatusText,
+          onRefreshQr: () {
+            if (!widget.isResizing) {
+              unawaited(m.refreshCloudQrSession());
+            }
+          },
+        );
       },
     );
   }
@@ -4228,15 +4275,13 @@ class _BodockCloudLiveBodyState extends State<_BodockCloudLiveBody> {
     required double size,
   }) {
     const cyan = Color(0xFF38BDF8);
-    final validUrl = qrUrl != null && qrUrl.trim().isNotEmpty;
-    final imgUrl = validUrl
-        ? 'https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=4&data=${Uri.encodeComponent(qrUrl.trim())}'
-        : null;
+    final trimmedUrl = qrUrl?.trim() ?? '';
+    final spinnerSize = (size * 0.4).clamp(10.0, 20.0);
+    final iconSize = (size * 0.45).clamp(10.0, 32.0);
 
     return Container(
       width: size,
       height: size,
-      padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(10),
@@ -4248,31 +4293,32 @@ class _BodockCloudLiveBodyState extends State<_BodockCloudLiveBody> {
           ),
         ],
       ),
+      clipBehavior: Clip.antiAlias,
       child: creatingQr
-          ? const Center(
+          ? Center(
               child: SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2, color: cyan),
+                width: spinnerSize,
+                height: spinnerSize,
+                child: const CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: cyan,
+                ),
               ),
             )
-          : (imgUrl != null
-              ? Image.network(
-                  imgUrl,
+          : (trimmedUrl.isNotEmpty
+              ? FittedBox(
                   fit: BoxFit.contain,
-                  errorBuilder: (_, _, _) => const Center(
-                    child: Icon(
-                      Icons.qr_code_2_rounded,
-                      color: Color(0xFF0F172A),
-                      size: 32,
-                    ),
+                  child: BodockLocalQrView(
+                    data: trimmedUrl,
+                    size: size,
+                    padding: (size * 0.06).clamp(3.0, 8.0),
                   ),
                 )
-              : const Center(
+              : Center(
                   child: Icon(
                     Icons.qr_code_2_rounded,
-                    color: Color(0xFF0F172A),
-                    size: 32,
+                    color: const Color(0xFF0F172A),
+                    size: iconSize,
                   ),
                 )),
     );
@@ -4761,6 +4807,7 @@ class _BodockTeacherTimetableBodyState
         if (bh < 68 || bw < 105) {
           final focusPeriod = (activeP ?? nextP ?? 1).clamp(1, 7);
           final label = _formatSlotLabel(todayCells[focusPeriod - 1]);
+          final isWeekend = widget.now.weekday >= DateTime.saturday;
           return Center(
             child: FittedBox(
               fit: BoxFit.scaleDown,
@@ -4768,7 +4815,7 @@ class _BodockTeacherTimetableBodyState
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    '$focusPeriod교시',
+                    isWeekend ? '$focusPeriod교시 (주말)' : '$focusPeriod교시',
                     style: TextStyle(
                       color: widget.accent,
                       fontSize: 10.5,
@@ -5018,26 +5065,29 @@ class _BodockTeacherOtpBodyState extends State<_BodockTeacherOtpBody> {
                   ),
                   if (bw >= 135) ...[
                     const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: urgentColor.withValues(alpha: 0.20),
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(
-                          color: urgentColor.withValues(alpha: 0.55),
-                          width: 0.8,
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
                         ),
-                      ),
-                      child: Text(
-                        '$remaining초',
-                        style: TextStyle(
-                          color: urgentColor,
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w800,
-                          fontFeatures: const [FontFeature.tabularFigures()],
+                        decoration: BoxDecoration(
+                          color: urgentColor.withValues(alpha: 0.20),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: urgentColor.withValues(alpha: 0.55),
+                            width: 0.8,
+                          ),
+                        ),
+                        child: Text(
+                          '$remaining초',
+                          style: TextStyle(
+                            color: urgentColor,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                         ),
                       ),
                     ),
@@ -5196,6 +5246,7 @@ class _BodockTeacherMealCallBodyState
     extends State<_BodockTeacherMealCallBody> {
   bool _sending = false;
   bool _sentSuccess = false;
+  bool _sendFailed = false;
   String? _lastSentAt;
   Timer? _feedbackTimer;
 
@@ -5207,21 +5258,32 @@ class _BodockTeacherMealCallBodyState
 
   Future<void> _dispatchMealCall() async {
     if (widget.isResizing || _sending) return;
-    setState(() => _sending = true);
+    setState(() {
+      _sending = true;
+      _sentSuccess = false;
+      _sendFailed = false;
+    });
     final m = widget.manager;
-    final schoolCode =
-        (m?.schoolId ?? '').trim().isNotEmpty ? m!.schoolId.trim() : 'default';
-    final grade = m?.grade ?? 0;
-    final classNo = m?.classNo ?? 0;
-    final targetClass = (grade > 0 && classNo > 0) ? '$grade-$classNo' : 'ALL';
+    var ok = false;
+    if (m != null) {
+      final schoolCode =
+          m.schoolId.trim().isNotEmpty ? m.schoolId.trim() : 'default';
+      final grade = m.grade;
+      final classNo = m.classNo;
+      final targetClass =
+          (grade > 0 && classNo > 0) ? '$grade-$classNo' : 'ALL';
 
-    try {
-      await m?.syscalls.ipcCall('sys-rtdb', 'sendMealCall', {
-        'schoolCode': schoolCode,
-        'targetClass': targetClass,
-        'message': '지금 급식실로 이동해 주세요!',
-      });
-    } catch (_) {}
+      try {
+        final res = await m.syscalls.ipcCall('sys-rtdb', 'sendMealCall', {
+          'schoolCode': schoolCode,
+          'targetClass': targetClass,
+          'message': '지금 급식실로 이동해 주세요!',
+        });
+        ok = res is Map && res['ok'] == true;
+      } catch (_) {
+        ok = false;
+      }
+    }
 
     if (!mounted) return;
     final now = DateTime.now();
@@ -5229,12 +5291,20 @@ class _BodockTeacherMealCallBodyState
         '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
     setState(() {
       _sending = false;
-      _sentSuccess = true;
-      _lastSentAt = hhmm;
+      _sentSuccess = ok;
+      _sendFailed = !ok;
+      if (ok) {
+        _lastSentAt = hhmm;
+      }
     });
     _feedbackTimer?.cancel();
     _feedbackTimer = Timer(const Duration(milliseconds: 2600), () {
-      if (mounted) setState(() => _sentSuccess = false);
+      if (mounted) {
+        setState(() {
+          _sentSuccess = false;
+          _sendFailed = false;
+        });
+      }
     });
   }
 
@@ -5247,7 +5317,10 @@ class _BodockTeacherMealCallBodyState
         ? widget.schedule.classBadge
         : '전체 학급';
     const emerald = Color(0xFF10B981);
-    final btnColor = _sentSuccess ? emerald : widget.accent;
+    const errorRed = Color(0xFFEF4444);
+    final btnColor = _sentSuccess
+        ? emerald
+        : (_sendFailed ? errorRed : widget.accent);
 
     return LayoutBuilder(
       builder: (context, c) {
@@ -5294,13 +5367,17 @@ class _BodockTeacherMealCallBodyState
                       Icon(
                         _sentSuccess
                             ? Icons.check_circle_rounded
-                            : Icons.campaign_rounded,
+                            : (_sendFailed
+                                ? Icons.error_outline_rounded
+                                : Icons.campaign_rounded),
                         size: 16,
                         color: Colors.white,
                       ),
                     const SizedBox(width: 5),
                     Text(
-                      _sentSuccess ? '호출 완료!' : '급식 호출',
+                      _sentSuccess
+                          ? '호출 완료!'
+                          : (_sendFailed ? '전송 실패' : '급식 호출'),
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 12.5,
@@ -5415,6 +5492,7 @@ class _BodockTeacherMsgBodyState extends State<_BodockTeacherMsgBody> {
   ];
 
   int? _sentIndex;
+  int? _failedIndex;
   Timer? _feedbackTimer;
 
   @override
@@ -5427,29 +5505,49 @@ class _BodockTeacherMsgBodyState extends State<_BodockTeacherMsgBody> {
     if (widget.isResizing) return;
     final phrase = _phrases[index].$1;
     final m = widget.manager;
-    final schoolCode =
-        (m?.schoolId ?? '').trim().isNotEmpty ? m!.schoolId.trim() : 'default';
-    final grade = m?.grade ?? 0;
-    final classNo = m?.classNo ?? 0;
-    final targetClass = (grade > 0 && classNo > 0) ? '$grade-$classNo' : 'ALL';
-    final sender =
-        (m?.teacherName ?? '').trim().isNotEmpty ? m!.teacherName.trim() : '교사';
+    var ok = false;
+    if (m != null) {
+      final schoolCode =
+          m.schoolId.trim().isNotEmpty ? m.schoolId.trim() : 'default';
+      final grade = m.grade;
+      final classNo = m.classNo;
+      final targetClass =
+          (grade > 0 && classNo > 0) ? '$grade-$classNo' : 'ALL';
+      final sender =
+          m.teacherName.trim().isNotEmpty ? m.teacherName.trim() : '교사';
 
-    try {
-      await m?.syscalls.ipcCall('sys-rtdb', 'sendClassMessage', {
-        'schoolCode': schoolCode,
-        'targetClass': targetClass,
-        'message': phrase,
-        'sender': sender,
-        'priority': 'normal',
-      });
-    } catch (_) {}
+      try {
+        final res = await m.syscalls.ipcCall('sys-rtdb', 'sendClassMessage', {
+          'schoolCode': schoolCode,
+          'targetClass': targetClass,
+          'message': phrase,
+          'sender': sender,
+          'priority': 'normal',
+        });
+        ok = res is Map && res['ok'] == true;
+      } catch (_) {
+        ok = false;
+      }
+    }
 
     if (!mounted) return;
-    setState(() => _sentIndex = index);
+    setState(() {
+      if (ok) {
+        _sentIndex = index;
+        _failedIndex = null;
+      } else {
+        _failedIndex = index;
+        _sentIndex = null;
+      }
+    });
     _feedbackTimer?.cancel();
     _feedbackTimer = Timer(const Duration(milliseconds: 2000), () {
-      if (mounted) setState(() => _sentIndex = null);
+      if (mounted) {
+        setState(() {
+          _sentIndex = null;
+          _failedIndex = null;
+        });
+      }
     });
   }
 
@@ -5488,8 +5586,10 @@ class _BodockTeacherMsgBodyState extends State<_BodockTeacherMsgBody> {
 
   Widget _buildPhraseButton(int index, {required bool compact}) {
     final isSent = _sentIndex == index;
+    final isFailed = _failedIndex == index;
     const emerald = Color(0xFF10B981);
-    final color = isSent ? emerald : widget.accent;
+    const errorAmber = Color(0xFFF59E0B);
+    final color = isSent ? emerald : (isFailed ? errorAmber : widget.accent);
     final phrase = _phrases[index];
 
     return GestureDetector(
@@ -5501,10 +5601,10 @@ class _BodockTeacherMsgBodyState extends State<_BodockTeacherMsgBody> {
           vertical: 2,
         ),
         decoration: BoxDecoration(
-          color: color.withValues(alpha: isSent ? 0.28 : 0.16),
+          color: color.withValues(alpha: (isSent || isFailed) ? 0.28 : 0.16),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: color.withValues(alpha: isSent ? 0.85 : 0.45),
+            color: color.withValues(alpha: (isSent || isFailed) ? 0.85 : 0.45),
             width: 0.9,
           ),
         ),
@@ -5515,13 +5615,15 @@ class _BodockTeacherMsgBodyState extends State<_BodockTeacherMsgBody> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
-                isSent ? Icons.check_rounded : phrase.$2,
+                isSent
+                    ? Icons.check_rounded
+                    : (isFailed ? Icons.error_outline_rounded : phrase.$2),
                 size: compact ? 12 : 14,
                 color: color,
               ),
               const SizedBox(width: 5),
               Text(
-                isSent ? '전송됨!' : phrase.$1,
+                isSent ? '전송됨!' : (isFailed ? '전송 실패' : phrase.$1),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(

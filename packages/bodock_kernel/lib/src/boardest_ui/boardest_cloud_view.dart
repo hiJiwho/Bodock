@@ -5,6 +5,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
 import '../runtime/bodock_module_manager.dart';
 import '../theme/bodock_design_system.dart';
+import '../ui/bodock_local_qr_view.dart';
 
 /// Reactive CloudDock View synced in real time with `BodockModuleManager`
 /// (and the `bodock_cloud_storage` Home Widget) via `AnimatedBuilder`.
@@ -35,6 +36,8 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
   final TextEditingController _otpController = TextEditingController();
   bool _submittingOtp = false;
   String? _otpError;
+  String? _driveError;
+  bool _driveSessionExpired = false;
   String? _openingFileId;
 
   static const List<({String id, String label, IconData icon, Color color})>
@@ -112,6 +115,17 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
     });
   }
 
+  bool _isAuthExpiredError(String text) {
+    final lower = text.toLowerCase();
+    return lower.contains('401') ||
+        lower.contains('403') ||
+        lower.contains('unauthorized') ||
+        lower.contains('drive auth') ||
+        lower.contains('세션이 만료') ||
+        lower.contains('토큰이 만료') ||
+        lower.contains('인증이 만료');
+  }
+
   Future<void> _submitOtp() async {
     final code = _otpController.text.replaceAll(RegExp(r'\s+'), '');
     if (code.length != 6 || int.tryParse(code) == null) {
@@ -127,16 +141,59 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
       if (!mounted) return;
       final ok = result is bool ? result : widget.manager.cloudConnected;
       if (ok) {
+        setState(() {
+          _otpError = null;
+          _driveError = null;
+          _driveSessionExpired = false;
+        });
         _otpController.clear();
         _showToast('Stegano OTP 인증 완료! CloudDock이 실시간 동기화되었습니다.', _green);
       } else {
-        setState(() => _otpError = 'OTP 인증에 실패했습니다. 코드를 다시 확인해 주세요.');
+        setState(
+          () => _otpError =
+              'OTP 인증에 실패했습니다. 6자리 코드를 다시 확인하거나 교사 기기에서 최신 OTP를 확인해 주세요.',
+        );
       }
     } catch (e) {
       if (!mounted) return;
-      setState(() => _otpError = 'OTP 인증 오류: $e');
+      final msg = e.toString();
+      setState(() {
+        _otpError = _isAuthExpiredError(msg)
+            ? '인증 세션이 만료되었거나 권한이 거부되었습니다 (HTTP 401). QR을 새로고침하여 다시 연결해 주세요.'
+            : 'OTP 인증 오류: $msg';
+      });
     } finally {
       if (mounted) setState(() => _submittingOtp = false);
+    }
+  }
+
+  Future<void> _handleRefreshFiles(BodockModuleManager m, String folder) async {
+    setState(() {
+      _driveError = null;
+      _driveSessionExpired = false;
+    });
+    try {
+      await m.refreshCloudDriveFiles(folder: folder);
+      if (!mounted) return;
+      final hasToken = _str(m.cloudDriveToken).isNotEmpty;
+      final statusExpired = _isAuthExpiredError(_str(m.cloudQrStatusText));
+      if (statusExpired || (hasToken && !m.cloudUsingLiveDrive)) {
+        setState(() {
+          _driveSessionExpired = true;
+          _driveError =
+              'Google Drive 세션이 만료되었거나(HTTP 401) 인증에 실패했습니다. 교사 기기에서 QR 또는 OTP로 다시 연결해 주세요.';
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      final msg = e.toString();
+      final expired = _isAuthExpiredError(msg);
+      setState(() {
+        _driveSessionExpired = expired;
+        _driveError = expired
+            ? 'Google Drive 세션이 만료되었습니다 (HTTP 401). 교사 기기에서 QR 또는 OTP로 다시 연결해 주세요.'
+            : 'Google Drive 파일 동기화 실패: $msg';
+      });
     }
   }
 
@@ -152,11 +209,111 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
       }
     } catch (e) {
       if (mounted) {
-        _showToast('파일 열기 실패: $e', BodockColors.danger);
+        final msg = e.toString();
+        final expired = _isAuthExpiredError(msg);
+        setState(() {
+          _driveSessionExpired = expired;
+          _driveError = expired
+              ? 'Google Drive 세션이 만료되어 파일을 열 수 없습니다 (HTTP 401). 다시 연결해 주세요.'
+              : '파일 열기 실패: $msg';
+        });
+        _showToast(
+          expired ? 'Drive 세션 만료 (HTTP 401) — 다시 연결해 주세요.' : '파일 열기 실패: $msg',
+          BodockColors.danger,
+        );
       }
     } finally {
       if (mounted) setState(() => _openingFileId = null);
     }
+  }
+
+  Widget _buildErrorBanner({
+    required String title,
+    required String message,
+    IconData icon = Icons.error_outline_rounded,
+    String? actionLabel,
+    VoidCallback? onAction,
+    VoidCallback? onDismiss,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: BodockColors.danger.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: BodockColors.danger.withValues(alpha: 0.55),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(icon, color: BodockColors.danger, size: 20),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    color: BodockColors.danger,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  message,
+                  style: const TextStyle(
+                    color: BodockColors.textPrimary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (actionLabel != null && onAction != null) ...[
+            const SizedBox(width: 8),
+            OutlinedButton(
+              onPressed: onAction,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: BodockColors.danger,
+                side: BorderSide(
+                  color: BodockColors.danger.withValues(alpha: 0.7),
+                ),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                minimumSize: const Size(0, 32),
+              ),
+              child: Text(
+                actionLabel,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
+          if (onDismiss != null)
+            IconButton(
+              tooltip: '닫기',
+              onPressed: onDismiss,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+              icon: const Icon(
+                Icons.close_rounded,
+                color: BodockColors.textSecondary,
+                size: 16,
+              ),
+            ),
+        ],
+      ),
+    );
   }
 
   void _showToast(String text, Color color) {
@@ -205,8 +362,9 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
                         tooltip: '파일 목록 새로고침',
                         onPressed: m.cloudLoadingFiles
                             ? null
-                            : () => m.refreshCloudDriveFiles(
-                                  folder: m.cloudSelectedFolder,
+                            : () => _handleRefreshFiles(
+                                  m,
+                                  m.cloudSelectedFolder,
                                 ),
                         icon: m.cloudLoadingFiles
                             ? const SizedBox(
@@ -276,9 +434,11 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
     final statusText = _str(m.cloudQrStatusText).isNotEmpty
         ? _str(m.cloudQrStatusText)
         : 'QR 1초 패스키 세션 대기 중...';
-    final qrImageUrl = qrUrl.isNotEmpty
-        ? 'https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=6&data=${Uri.encodeComponent(qrUrl)}'
-        : '';
+    final statusHasError = _isAuthExpiredError(statusText) ||
+        statusText.contains('만료') ||
+        statusText.contains('차단') ||
+        statusText.contains('거절') ||
+        statusText.contains('실패');
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -336,34 +496,16 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
                 ),
               ],
             ),
-            child: m.cloudCreatingQr || qrImageUrl.isEmpty
+            child: m.cloudCreatingQr || qrUrl.isEmpty
                 ? const Center(
                     child: CircularProgressIndicator(color: _primary),
                   )
                 : ClipRRect(
                     borderRadius: BorderRadius.circular(10),
-                    child: Image.network(
-                      qrImageUrl,
-                      width: 228,
-                      height: 228,
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, _, _) => const Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.qr_code_2_rounded,
-                                size: 48, color: Colors.black54),
-                            SizedBox(height: 6),
-                            Text(
-                              'QR 이미지를 불러올 수 없습니다',
-                              style: TextStyle(
-                                color: Colors.black54,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                    child: BodockLocalQrView(
+                      data: qrUrl,
+                      size: 228,
+                      padding: 8,
                     ),
                   ),
           ),
@@ -372,17 +514,23 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
-              color: _cardDark,
+              color: statusHasError
+                  ? BodockColors.danger.withValues(alpha: 0.14)
+                  : _cardDark,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: BodockColors.border),
+              border: Border.all(
+                color: statusHasError
+                    ? BodockColors.danger.withValues(alpha: 0.55)
+                    : BodockColors.border,
+              ),
             ),
             child: Column(
               children: [
                 Text(
                   statusText,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: _cyan,
+                  style: TextStyle(
+                    color: statusHasError ? BodockColors.danger : _cyan,
                     fontSize: 12.5,
                     fontWeight: FontWeight.w700,
                   ),
@@ -527,14 +675,12 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
             onSubmitted: (_) => _submitOtp(),
           ),
           if (_otpError != null) ...[
-            const SizedBox(height: 6),
-            Text(
-              _otpError!,
-              style: const TextStyle(
-                color: BodockColors.danger,
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-              ),
+            const SizedBox(height: 10),
+            _buildErrorBanner(
+              title: 'OTP 인증 실패',
+              message: _otpError!,
+              icon: Icons.gpp_bad_rounded,
+              onDismiss: () => setState(() => _otpError = null),
             ),
           ],
           const SizedBox(height: 12),
@@ -638,10 +784,52 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
         ? _str(m.cloudSelectedFolder)
         : 'bst-save';
     final files = m.currentCloudFolderFiles;
+    final statusText = _str(m.cloudQrStatusText);
+    final statusExpired401 = _isAuthExpiredError(statusText);
+    final tokenFallbackExpired =
+        hasToken && !m.cloudUsingLiveDrive && !m.cloudLoadingFiles;
+    final isExpired401 =
+        _driveSessionExpired || statusExpired401 || tokenFallbackExpired;
+    final driveBannerMessage = _driveError ??
+        (statusExpired401
+            ? statusText
+            : (tokenFallbackExpired
+                ? 'Google Drive 인증 세션이 만료되었거나(HTTP 401) 실시간 동기화에 실패했습니다. 교사 기기에서 QR 또는 OTP로 다시 연결해 주세요.'
+                : null));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (driveBannerMessage != null) ...[
+          _buildErrorBanner(
+            title: isExpired401
+                ? 'Google Drive 세션 만료 (HTTP 401)'
+                : 'CloudDock 동기화 오류',
+            message: driveBannerMessage,
+            icon: isExpired401
+                ? Icons.lock_clock_rounded
+                : Icons.cloud_off_rounded,
+            actionLabel: isExpired401 ? '다시 연결' : '재시도',
+            onAction: () async {
+              if (isExpired401) {
+                setState(() {
+                  _driveError = null;
+                  _driveSessionExpired = false;
+                });
+                await m.disconnectCloudSession();
+                if (mounted) {
+                  _showToast('세션을 초기화했습니다. QR 또는 OTP로 다시 연결해 주세요.', _orange);
+                }
+              } else {
+                await _handleRefreshFiles(m, selectedFolder);
+              }
+            },
+            onDismiss: isExpired401
+                ? null
+                : () => setState(() => _driveError = null),
+          ),
+          const SizedBox(height: 14),
+        ],
         // Connected teacher badge + disconnect
         Container(
           padding: const EdgeInsets.all(16),
@@ -727,9 +915,7 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
                   OutlinedButton.icon(
                     onPressed: m.cloudLoadingFiles
                         ? null
-                        : () => m.refreshCloudDriveFiles(
-                              folder: selectedFolder,
-                            ),
+                        : () => _handleRefreshFiles(m, selectedFolder),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: _cyan,
                       side: BorderSide(color: _cyan.withValues(alpha: 0.5)),
@@ -741,6 +927,10 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
                   const SizedBox(width: 8),
                   OutlinedButton.icon(
                     onPressed: () async {
+                      setState(() {
+                        _driveError = null;
+                        _driveSessionExpired = false;
+                      });
                       await m.disconnectCloudSession();
                       if (mounted) {
                         _showToast('CloudDock 세션 연결이 해제되었습니다.', _orange);
@@ -856,8 +1046,7 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
                 ),
                 const SizedBox(height: 10),
                 OutlinedButton.icon(
-                  onPressed: () =>
-                      m.refreshCloudDriveFiles(folder: selectedFolder),
+                  onPressed: () => _handleRefreshFiles(m, selectedFolder),
                   icon: const Icon(Icons.refresh_rounded, size: 16),
                   label: const Text('다시 불러오기'),
                 ),

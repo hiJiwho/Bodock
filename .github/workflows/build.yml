@@ -135,12 +135,19 @@ jobs:
         with:
           path: all-assets
           merge-multiple: true
-      - name: Publish rolling latest GitHub Release for direct OS downloads
+      - name: Publish rolling latest GitHub Release to hiJiwho/Bodock-releases
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN || secrets.STORE_MIRROR_TOKEN }}
+          RELEASE_REPO: hiJiwho/Bodock-releases
         run: |
-          gh release delete latest --yes --cleanup-tag || true
+          if [ -z "$GH_TOKEN" ]; then
+            echo "Error: Neither RELEASE_REPO_TOKEN nor STORE_MIRROR_TOKEN is set." >&2
+            exit 1
+          fi
+          gh release delete latest --repo "$RELEASE_REPO" --yes --cleanup-tag || true
           gh release create latest all-assets/* \
-            --title "Bo-dock Latest BETA (Android · Windows · macOS)" \
+            --repo "$RELEASE_REPO" \
+            --target main \
+            --title "Bo-dock v0.7.1.0 Pre-Beta (Android · Windows · macOS)" \
             --notes "Direct download builds & Online Installers for Bo-dock Launcher and Bo-dock Tools (Android APK, Windows ZIP & Online Installer .exe, macOS ZIP & Online Installer .app.zip)." \
             --latest

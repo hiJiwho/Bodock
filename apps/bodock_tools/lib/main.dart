@@ -230,23 +230,7 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
     if (!mounted) return;
     final normalizedId = targetId.trim();
     if (normalizedId.isEmpty) return;
-    if (normalizedId == 'sys-store') {
-      _switchToStore();
-      return;
-    }
-    final target = _manager.getInstalled(normalizedId);
-    if (target == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('모듈($normalizedId)이 설치되어 있지 않아 스토어를 엽니다.'),
-          backgroundColor: BodockColors.elevated,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      _switchToStore();
-      return;
-    }
-    await _openModule(target);
+    await _openModuleById(normalizedId, const {});
   }
 
   Future<void> _openModuleById(
@@ -267,14 +251,7 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
     BodockModuleManifest module, {
     Map<String, dynamic> params = const {},
   }) async {
-    if (!mounted) return;
-    await BodockModuleLauncher.open(
-      context,
-      _manager,
-      module,
-      params: params,
-      onOpenStore: _switchToStore,
-    );
+    await _openModuleById(module.id, params);
   }
 
   Future<void> _onModuleInstalled(BodockModuleManifest module) async {
@@ -436,10 +413,38 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
         builder: (_) => _QuickModuleLaunchDialog(manager: _manager),
       );
       if (selected != null && mounted) {
-        await _openModule(selected);
+        await _openModuleById(selected.id, const {});
       }
     } finally {
       _quickLaunchOpen = false;
+    }
+  }
+
+  Future<void> _openThirdPartyInstallDialog() async {
+    if (!mounted) return;
+    final installed = await showDialog<BodockModuleManifest>(
+      context: context,
+      builder: (_) => _ThirdPartyInstallDialog(
+        manager: _manager,
+        onOpenStore: _switchToStore,
+      ),
+    );
+    if (installed != null && mounted) {
+      unawaited(_onModuleInstalled(installed));
+      final displayName = bodockDisplayName(
+        installed.id,
+        fallback: installed.name,
+      );
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('서드파티 모듈 "$displayName"이(가) 설치되었습니다.'),
+          behavior: SnackBarBehavior.floating,
+          action: SnackBarAction(
+            label: '열기',
+            onPressed: () => unawaited(_openModuleById(installed.id, const {})),
+          ),
+        ),
+      );
     }
   }
 
@@ -2174,7 +2179,36 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
   // Tab 1: 모듈 허브 (Grouped & Searchable)
   // ─────────────────────────────────────────────────────────────────────────
 
+  bool _isThirdPartyModule(BodockModuleManifest mod) {
+    final id = mod.id.toLowerCase();
+    return mod.layer == BodockLayer.secondmod ||
+        id.startsWith('ext-') ||
+        id.startsWith('ext_');
+  }
+
+  String _developerLabelFor(BodockModuleManifest mod) {
+    for (final key in const [
+      'developer',
+      'author',
+      'publisher',
+      'vendor',
+      'maintainer',
+    ]) {
+      final value = mod.raw[key]?.toString().trim() ?? '';
+      if (value.isNotEmpty) return value;
+    }
+    final rawUrl = mod.url?.trim() ?? '';
+    if (rawUrl.isNotEmpty) {
+      final host = Uri.tryParse(rawUrl)?.host ?? '';
+      if (host.isNotEmpty) return host;
+    }
+    return '커뮤니티 개발자';
+  }
+
   String _hubCategoryFor(BodockModuleManifest mod) {
+    if (_isThirdPartyModule(mod)) {
+      return '서드파티 모듈';
+    }
     final id = mod.id.toLowerCase();
     if (_classroomControlIds.contains(id)) {
       return '교실 제어';
@@ -2189,6 +2223,7 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
 
   Widget _buildModuleHub() {
     final allApps = _manager.installedAppsForCurrentRole;
+    final thirdPartyCount = allApps.where(_isThirdPartyModule).length;
     final query = _hubSearchQuery.trim().toLowerCase();
     final filtered = query.isEmpty
         ? allApps
@@ -2196,17 +2231,24 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
             final display =
                 bodockDisplayName(mod.id, fallback: mod.name).toLowerCase();
             final brand = BodockPluginBrand.of(mod.id);
+            final isThirdParty = _isThirdPartyModule(mod);
+            final dev =
+                isThirdParty ? _developerLabelFor(mod).toLowerCase() : '';
             return display.contains(query) ||
                 mod.id.toLowerCase().contains(query) ||
                 mod.name.toLowerCase().contains(query) ||
                 mod.description.toLowerCase().contains(query) ||
-                brand.tagline.toLowerCase().contains(query);
+                brand.tagline.toLowerCase().contains(query) ||
+                (dev.isNotEmpty && dev.contains(query)) ||
+                (isThirdParty &&
+                    ('서드파티'.contains(query) || 'third'.contains(query)));
           }).toList();
 
     final groups = <String, List<BodockModuleManifest>>{
       '교실 제어': [],
       '수업 · 판서 도구': [],
       '학교 생활 · 유틸': [],
+      '서드파티 모듈': [],
     };
     for (final mod in filtered) {
       groups[_hubCategoryFor(mod)]!.add(mod);
@@ -2226,13 +2268,110 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 10,
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          const Icon(
+                            Icons.apps_rounded,
+                            color: BodockColors.cyan,
+                            size: 20,
+                          ),
+                          const Text(
+                            '모듈 허브',
+                            style: TextStyle(
+                              color: BodockColors.textPrimary,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: BodockColors.cyan.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              '총 ${allApps.length}개',
+                              style: const TextStyle(
+                                color: BodockColors.cyan,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          if (thirdPartyCount > 0)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color:
+                                    BodockColors.warning.withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: BodockColors.warning
+                                      .withValues(alpha: 0.4),
+                                ),
+                              ),
+                              child: Text(
+                                '서드파티 $thirdPartyCount',
+                                style: const TextStyle(
+                                  color: BodockColors.warning,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      FilledButton.icon(
+                        onPressed: _openThirdPartyInstallDialog,
+                        style: FilledButton.styleFrom(
+                          backgroundColor:
+                              BodockColors.warning.withValues(alpha: 0.16),
+                          foregroundColor: BodockColors.warning,
+                          side: BorderSide(
+                            color: BodockColors.warning.withValues(alpha: 0.5),
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 11,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        icon: const Icon(Icons.extension_rounded, size: 17),
+                        label: const Text(
+                          '서드파티 설치',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
                   TextField(
                     controller: _hubSearchController,
                     onChanged: (value) =>
                         setState(() => _hubSearchQuery = value),
                     style: const TextStyle(color: BodockColors.textPrimary),
                     decoration: InputDecoration(
-                      hintText: '모듈 이름, 기능, ID 검색... (예: 급식, 판서, 클라우드)',
+                      hintText: '모듈 이름, 기능, 개발자, ID 검색... (예: 급식, 판서, 서드파티)',
                       hintStyle:
                           const TextStyle(color: BodockColors.textSecondary),
                       prefixIcon: const Icon(
@@ -2343,6 +2482,7 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
     final (icon, accent) = switch (title) {
       '교실 제어' => (Icons.tune_rounded, BodockColors.cyan),
       '수업 · 판서 도구' => (Icons.draw_rounded, BodockColors.primary),
+      '서드파티 모듈' => (Icons.extension_rounded, BodockColors.warning),
       _ => (Icons.auto_awesome_rounded, BodockColors.indigo),
     };
 
@@ -2355,12 +2495,16 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
             children: [
               Icon(icon, size: 18, color: accent),
               const SizedBox(width: 8),
-              Text(
-                title,
-                style: const TextStyle(
-                  color: BodockColors.textPrimary,
-                  fontSize: 15.5,
-                  fontWeight: FontWeight.w800,
+              Flexible(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: BodockColors.textPrimary,
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
               const SizedBox(width: 8),
@@ -2400,6 +2544,9 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
                   final displayName =
                       bodockDisplayName(mod.id, fallback: mod.name);
                   final brand = BodockPluginBrand.of(mod.id);
+                  final isThirdParty = _isThirdPartyModule(mod);
+                  final developerLabel =
+                      isThirdParty ? _developerLabelFor(mod) : null;
                   final isModal =
                       mod.presentationMode == BodockPresentationMode.modal;
                   final badgeLabel = isModal ? '팝업' : '전체화면';
@@ -2413,7 +2560,7 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
                       borderRadius: BorderRadius.circular(18),
                       child: InkWell(
                         borderRadius: BorderRadius.circular(18),
-                        onTap: () => _openModule(mod),
+                        onTap: () => _openModuleById(mod.id, const {}),
                         onLongPress: () async {
                           final ok =
                               await ModuleShortcutService.createModuleShortcut(
@@ -2437,7 +2584,9 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(18),
                             border: Border.all(
-                              color: brand.gradientStart.withValues(alpha: 0.28),
+                              color: isThirdParty
+                                  ? BodockColors.warning.withValues(alpha: 0.36)
+                                  : brand.gradientStart.withValues(alpha: 0.28),
                             ),
                           ),
                           child: Row(
@@ -2462,7 +2611,34 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
                                             ),
                                           ),
                                         ),
-                                        const SizedBox(width: 6),
+                                        if (isThirdParty) ...[
+                                          const SizedBox(width: 6),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 6.5,
+                                              vertical: 2.5,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: BodockColors.warning
+                                                  .withValues(alpha: 0.16),
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                              border: Border.all(
+                                                color: BodockColors.warning
+                                                    .withValues(alpha: 0.48),
+                                              ),
+                                            ),
+                                            child: const Text(
+                                              '서드파티',
+                                              style: TextStyle(
+                                                color: BodockColors.warning,
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                        const SizedBox(width: 5),
                                         Container(
                                           padding: const EdgeInsets.symmetric(
                                             horizontal: 7,
@@ -2503,15 +2679,69 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
                                         fontSize: 11.5,
                                       ),
                                     ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      'v${mod.version} · ${mod.id}',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Colors.white38,
-                                        fontSize: 10.5,
-                                      ),
+                                    const SizedBox(height: 5),
+                                    Wrap(
+                                      spacing: 6,
+                                      runSpacing: 4,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
+                                        if (developerLabel != null)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 6.5,
+                                              vertical: 2,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: BodockColors.elevated,
+                                              borderRadius:
+                                                  BorderRadius.circular(7),
+                                              border: Border.all(
+                                                color: BodockColors.warning
+                                                    .withValues(alpha: 0.32),
+                                              ),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                const Icon(
+                                                  Icons.code_rounded,
+                                                  size: 11,
+                                                  color: BodockColors.warning,
+                                                ),
+                                                const SizedBox(width: 4),
+                                                ConstrainedBox(
+                                                  constraints:
+                                                      const BoxConstraints(
+                                                    maxWidth: 130,
+                                                  ),
+                                                  child: Text(
+                                                    developerLabel,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: const TextStyle(
+                                                      color: BodockColors
+                                                          .textPrimary,
+                                                      fontSize: 10,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        Text(
+                                          'v${mod.version} · ${mod.id}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: Colors.white38,
+                                            fontSize: 10.5,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ],
                                 ),
@@ -2565,6 +2795,7 @@ class _BodockSettingsDialogState extends State<_BodockSettingsDialog> {
   bool _lookingUpSchool = false;
   bool _savingProfile = false;
   bool _signingInGoogle = false;
+  bool _updatingModules = false;
   String? _statusMessage;
   bool _statusIsError = false;
 
@@ -2708,6 +2939,59 @@ class _BodockSettingsDialogState extends State<_BodockSettingsDialog> {
       }
     } finally {
       if (mounted) setState(() => _signingInGoogle = false);
+    }
+  }
+
+  Future<void> _runSilentModuleUpdates() async {
+    if (_updatingModules) return;
+    setState(() {
+      _updatingModules = true;
+      _statusMessage = null;
+    });
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    try {
+      final updates = await widget.manager.checkAllUpdates();
+      String message;
+      bool isError = false;
+      if (updates.isEmpty) {
+        message = '모든 설치된 모듈이 최신 버전입니다.';
+      } else {
+        final updatedCount = await widget.manager.updateAllModules();
+        if (updatedCount > 0) {
+          message = '$updatedCount개 모듈이 무음 업데이트되었습니다.';
+        } else {
+          message = '업데이트 가능한 모듈(${updates.length}개)을 적용하지 못했습니다.';
+          isError = true;
+        }
+      }
+      if (mounted) {
+        setState(() {
+          _statusMessage = message;
+          _statusIsError = isError;
+        });
+      }
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(message),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (e) {
+      final message = '모듈 업데이트 확인 중 오류: $e';
+      if (mounted) {
+        setState(() {
+          _statusMessage = message;
+          _statusIsError = true;
+        });
+      }
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(message),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _updatingModules = false);
     }
   }
 
@@ -3072,6 +3356,25 @@ class _BodockSettingsDialogState extends State<_BodockSettingsDialog> {
                           label: const Text('시간표 새로고침'),
                         ),
                         OutlinedButton.icon(
+                          onPressed: _updatingModules
+                              ? null
+                              : _runSilentModuleUpdates,
+                          icon: _updatingModules
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: BodockColors.cyan,
+                                  ),
+                                )
+                              : const Icon(
+                                  Icons.system_update_rounded,
+                                  size: 17,
+                                ),
+                          label: const Text('모듈 무음 업데이트 지금 확인'),
+                        ),
+                        OutlinedButton.icon(
                           onPressed: () async {
                             Navigator.of(context).pop();
                             await widget.onCheckKernelUpdate();
@@ -3319,6 +3622,280 @@ class _QuickModuleLaunchDialogState extends State<_QuickModuleLaunchDialog> {
                     ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Third-Party Module Quick Install Dialog (URL / .bodock bundle or Store)
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _ThirdPartyInstallDialog extends StatefulWidget {
+  const _ThirdPartyInstallDialog({
+    required this.manager,
+    required this.onOpenStore,
+  });
+
+  final BodockModuleManager manager;
+  final VoidCallback onOpenStore;
+
+  @override
+  State<_ThirdPartyInstallDialog> createState() =>
+      _ThirdPartyInstallDialogState();
+}
+
+class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
+  final TextEditingController _nameCtrl = TextEditingController();
+  final TextEditingController _urlCtrl = TextEditingController();
+  final TextEditingController _developerCtrl = TextEditingController();
+
+  bool _installing = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _urlCtrl.dispose();
+    _developerCtrl.dispose();
+    super.dispose();
+  }
+
+  String _buildModuleId(String name, Uri uri) {
+    final asciiSlug = name
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    if (asciiSlug.isNotEmpty) {
+      return 'ext-$asciiSlug';
+    }
+    final hostSlug = uri.host
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    final ts = DateTime.now().millisecondsSinceEpoch % 100000;
+    return hostSlug.isNotEmpty ? 'ext-$hostSlug-$ts' : 'ext-mod-$ts';
+  }
+
+  Future<void> _install() async {
+    final name = _nameCtrl.text.trim();
+    final rawUrl = _urlCtrl.text.trim();
+    final developer = _developerCtrl.text.trim();
+
+    if (name.isEmpty) {
+      setState(() => _error = '모듈 이름을 입력해 주세요.');
+      return;
+    }
+    final uri = Uri.tryParse(rawUrl);
+    if (uri == null ||
+        !(uri.scheme == 'http' || uri.scheme == 'https') ||
+        uri.host.isEmpty) {
+      setState(() => _error = '올바른 http:// 또는 https:// 주소를 입력해 주세요.');
+      return;
+    }
+
+    setState(() {
+      _installing = true;
+      _error = null;
+    });
+
+    try {
+      final lowerPath = uri.path.toLowerCase();
+      final isBundle =
+          lowerPath.endsWith('.bodock') || lowerPath.endsWith('.zip');
+      final moduleId = _buildModuleId(name, uri);
+      final devName = developer.isNotEmpty ? developer : uri.host;
+
+      final manifest = BodockModuleManifest(
+        id: moduleId,
+        name: name,
+        version: '0.7.0.0',
+        layer: BodockLayer.secondmod,
+        entry: 'logic.js',
+        category: 'thirdparty',
+        description: '서드파티 모듈 · ${uri.host}',
+        url: isBundle ? null : rawUrl,
+        downloadUrl: isBundle ? rawUrl : null,
+        raw: <String, dynamic>{
+          'developer': devName,
+          'sourceUrl': rawUrl,
+        },
+      );
+
+      final installed = await widget.manager.installModule(manifest);
+      if (!mounted) return;
+      Navigator.of(context).pop(installed);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _installing = false;
+          _error = '서드파티 모듈 설치 실패: $e';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: BodockColors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: BodockColors.warning.withValues(alpha: 0.45)),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 500),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    Icons.extension_rounded,
+                    color: BodockColors.warning,
+                    size: 22,
+                  ),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Text(
+                      '서드파티 모듈 설치',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: BodockColors.textPrimary,
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed:
+                        _installing ? null : () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                '외부 웹 앱 URL 또는 .bodock 패키지 URL을 직접 등록하거나 스토어에서 서드파티 모듈을 탐색할 수 있습니다.',
+                style: TextStyle(
+                  color: BodockColors.textSecondary,
+                  fontSize: 12,
+                ),
+              ),
+              const SizedBox(height: 14),
+              if (_error != null) ...[
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(
+                    color: BodockColors.danger.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: BodockColors.danger.withValues(alpha: 0.45),
+                    ),
+                  ),
+                  child: Text(
+                    _error!,
+                    style: const TextStyle(
+                      color: BodockColors.danger,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+              TextField(
+                controller: _nameCtrl,
+                enabled: !_installing,
+                decoration: const InputDecoration(
+                  labelText: '모듈 이름',
+                  hintText: '예: 학급 퀴즈 보드',
+                  isDense: true,
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _urlCtrl,
+                enabled: !_installing,
+                keyboardType: TextInputType.url,
+                decoration: const InputDecoration(
+                  labelText: '웹 앱 또는 .bodock URL',
+                  hintText: 'https://example.com 또는 https://.../mod.bodock',
+                  isDense: true,
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _developerCtrl,
+                enabled: !_installing,
+                decoration: const InputDecoration(
+                  labelText: '개발자 / 제작자 (선택)',
+                  hintText: '예: 김선생 Lab',
+                  isDense: true,
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _installing
+                        ? null
+                        : () {
+                            Navigator.of(context).pop();
+                            widget.onOpenStore();
+                          },
+                    icon: const Icon(Icons.storefront_rounded, size: 16),
+                    label: const Text('스토어에서 탐색'),
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      TextButton(
+                        onPressed: _installing
+                            ? null
+                            : () => Navigator.of(context).pop(),
+                        child: const Text('취소'),
+                      ),
+                      FilledButton.icon(
+                        onPressed: _installing ? null : _install,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: BodockColors.warning,
+                          foregroundColor: BodockColors.background,
+                        ),
+                        icon: _installing
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: BodockColors.background,
+                                ),
+                              )
+                            : const Icon(Icons.download_rounded, size: 17),
+                        label: const Text(
+                          '설치',
+                          style: TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

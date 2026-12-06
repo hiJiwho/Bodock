@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/gestures.dart';
+import 'package:bodock_kernel/bodock_kernel.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/launcher_item.dart';
@@ -18,6 +19,27 @@ import 'launcher_icon.dart';
 /// - Right-edge interactive A–Z fast scroller rail with `75dp × 62dp` popup bubble
 /// - AOSP `PreDragCondition` (`16dp` drag threshold): long-press & drag any icon
 ///   to immediately hand off live drag to Home workspace (`ALL_APPS -> SPRING_LOADED`).
+/// Inherited scope that exposes the live [BodockModuleManager] and
+/// version-agnostic module launcher callback to [AllAppsDrawer] across
+/// intermediate widgets without altering [HomeScreen].
+class BodockDrawerModuleScope extends InheritedNotifier<BodockModuleManager> {
+  const BodockDrawerModuleScope({
+    super.key,
+    required BodockModuleManager manager,
+    required this.onOpenBodockModule,
+    required super.child,
+  }) : super(notifier: manager);
+
+  final ValueChanged<String> onOpenBodockModule;
+
+  BodockModuleManager get manager => notifier!;
+
+  static BodockDrawerModuleScope? maybeOf(BuildContext context) {
+    return context
+        .dependOnInheritedWidgetOfExactType<BodockDrawerModuleScope>();
+  }
+}
+
 class AllAppsDrawer extends StatefulWidget {
   const AllAppsDrawer({
     super.key,
@@ -35,6 +57,8 @@ class AllAppsDrawer extends StatefulWidget {
     this.showNotificationDots = true,
     this.autoFocusSearch = false,
     this.isTabletLayout,
+    this.bodockManager,
+    this.onOpenBodockModule,
   });
 
   final List<LauncherItem> apps;
@@ -51,6 +75,8 @@ class AllAppsDrawer extends StatefulWidget {
   final bool showNotificationDots;
   final bool autoFocusSearch;
   final bool? isTabletLayout;
+  final BodockModuleManager? bodockManager;
+  final ValueChanged<String>? onOpenBodockModule;
 
   @override
   State<AllAppsDrawer> createState() => _AllAppsDrawerState();
@@ -103,10 +129,65 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
     }
   }
 
-  List<LauncherItem> _filterApps() {
+  /// Extracts the pure, version-agnostic Bo-dock `module.id` from a [LauncherItem].
+  String? _extractBodockModuleId(LauncherItem item) {
+    final rawUrl = item.url?.trim() ?? '';
+    if (rawUrl.startsWith('bodock://')) {
+      var id = rawUrl.substring('bodock://'.length).trim();
+      final queryIdx = id.indexOf('?');
+      if (queryIdx >= 0) id = id.substring(0, queryIdx);
+      final verIdx = id.indexOf('@');
+      if (verIdx >= 0) id = id.substring(0, verIdx);
+      if (id.isNotEmpty) return id;
+    }
+    final pkg = item.packageName?.trim() ?? '';
+    if (pkg.startsWith('bodock.module.')) {
+      var id = pkg.substring('bodock.module.'.length).trim();
+      final verIdx = id.indexOf('@');
+      if (verIdx >= 0) id = id.substring(0, verIdx);
+      if (id.isNotEmpty) return id;
+    }
+    return null;
+  }
+
+  /// Looks up a [BodockModuleManifest] purely by `module.id` regardless of version.
+  BodockModuleManifest? _resolveManifest(
+    BodockModuleManager? manager,
+    String? moduleId,
+  ) {
+    if (manager == null || moduleId == null || moduleId.isEmpty) return null;
+    if (moduleId == 'sys-store') return null;
+    return manager.findModuleById(moduleId);
+  }
+
+  bool _isThirdPartyModule(
+    String? moduleId,
+    BodockModuleManifest? manifest,
+  ) {
+    if (manifest != null) return manifest.isThirdParty;
+    if (moduleId == null || moduleId.isEmpty || moduleId == 'sys-store') {
+      return false;
+    }
+    if (BodockPluginBrand.registry.containsKey(moduleId)) return false;
+    if (moduleId.startsWith('sys-') || moduleId.startsWith('mod-')) {
+      return false;
+    }
+    return true;
+  }
+
+  String _developerLabel(BodockModuleManifest? manifest) {
+    if (manifest == null) return '';
+    final dev = manifest.developer.trim();
+    if (dev.isNotEmpty) return dev;
+    final rawDev = (manifest.raw['developer'] ?? manifest.raw['author'] ?? '')
+        .toString()
+        .trim();
+    return rawDev;
+  }
+
+  List<LauncherItem> _filterApps(BodockModuleManager? manager) {
     final base = widget.apps.where((item) {
-      final isBodock = (item.url?.startsWith('bodock://') ?? false) ||
-          (item.packageName?.startsWith('bodock.module.') ?? false);
+      final isBodock = _extractBodockModuleId(item) != null;
       if (_drawerCategory == 1) return isBodock;
       if (_drawerCategory == 2) return !isBodock;
       return true;
@@ -116,9 +197,27 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
       return base;
     }
     return base.where((item) {
-      return item.title.toLowerCase().contains(normalized) ||
+      if (item.title.toLowerCase().contains(normalized) ||
           (item.packageName?.toLowerCase().contains(normalized) ?? false) ||
-          (item.url?.toLowerCase().contains(normalized) ?? false);
+          (item.url?.toLowerCase().contains(normalized) ?? false)) {
+        return true;
+      }
+      final modId = _extractBodockModuleId(item);
+      if (modId == null) return false;
+      if (modId.toLowerCase().contains(normalized)) return true;
+      final manifest = _resolveManifest(manager, modId);
+      if (manifest != null) {
+        if (manifest.name.toLowerCase().contains(normalized)) return true;
+        final dev = _developerLabel(manifest).toLowerCase();
+        if (dev.isNotEmpty && dev.contains(normalized)) return true;
+      }
+      if (_isThirdPartyModule(modId, manifest) &&
+          (normalized.contains('서드파티') ||
+              normalized.contains('3rd') ||
+              normalized.contains('third'))) {
+        return true;
+      }
+      return false;
     }).toList();
   }
 
@@ -235,10 +334,31 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
           )
         : AospThemeTokens.desktopWorkspaceMaxWidth;
 
-    final filtered = _filterApps();
+    final scope = BodockDrawerModuleScope.maybeOf(context);
+    final manager = widget.bodockManager ?? scope?.manager;
+    final openBodockModule =
+        widget.onOpenBodockModule ?? scope?.onOpenBodockModule;
+
+    final filtered = _filterApps(manager);
+    final officialBodockItems = <LauncherItem>[];
+    final thirdPartyBodockItems = <LauncherItem>[];
+    if (_drawerCategory == 1) {
+      for (final item in filtered) {
+        final modId = _extractBodockModuleId(item);
+        final manifest = _resolveManifest(manager, modId);
+        if (_isThirdPartyModule(modId, manifest)) {
+          thirdPartyBodockItems.add(item);
+        } else {
+          officialBodockItems.add(item);
+        }
+      }
+    }
+    final showCategorizedBodock =
+        _drawerCategory == 1 && thirdPartyBodockItems.isNotEmpty;
+
     final columns = isTablet ? 6 : widget.settings.gridColumns.clamp(4, 5);
     final cellHeight =
-        isTablet ? 118.0 * s : AospThemeTokens.allAppsCellHeight;
+        isTablet ? 122.0 * s : AospThemeTokens.allAppsCellHeight + 6.0;
     final tileIconSize = isTablet ? 60.0 * s : widget.settings.iconSize;
     final tileFontSize = isTablet ? 14.0 * s : widget.settings.iconTextSize;
     final horizontalPad = isTablet ? 24.0 * s : 16.0;
@@ -246,7 +366,8 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
     final gridMainSpacing = isTablet ? 12.0 * s : 4.0;
     final searchHeight = AospThemeTokens.allAppsSearchBarHeight * s;
 
-    final showPredicted = _query.trim().isEmpty && widget.showSuggestions;
+    final showPredicted =
+        _query.trim().isEmpty && widget.showSuggestions && _drawerCategory == 0;
     final predictedSource = widget.predictedApps ?? widget.apps;
     final predictedRow = showPredicted
         ? predictedSource.take(columns).toList()
@@ -553,6 +674,9 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
                                                         isPredicted: true,
                                                         iconSize: tileIconSize,
                                                         fontSize: tileFontSize,
+                                                        manager: manager,
+                                                        onOpenBodockModule:
+                                                            openBodockModule,
                                                       ),
                                                     ),
                                                   ),
@@ -586,31 +710,124 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
                                           ),
                                         ),
                                       ],
-                                      SliverPadding(
-                                        padding: EdgeInsets.fromLTRB(
-                                          horizontalPad,
-                                          8,
-                                          horizontalPad + 12,
-                                          24,
-                                        ),
-                                        sliver: SliverGrid(
-                                          gridDelegate:
-                                              SliverGridDelegateWithFixedCrossAxisCount(
-                                            crossAxisCount: columns,
-                                            mainAxisExtent: cellHeight,
-                                            crossAxisSpacing: gridCrossSpacing,
-                                            mainAxisSpacing: gridMainSpacing,
-                                          ),
-                                          delegate: SliverChildBuilderDelegate(
-                                            (context, index) => _buildAppTile(
-                                              filtered[index],
-                                              iconSize: tileIconSize,
-                                              fontSize: tileFontSize,
+                                      if (showCategorizedBodock) ...[
+                                        if (officialBodockItems.isNotEmpty) ...[
+                                          SliverToBoxAdapter(
+                                            child: _buildModuleSectionHeader(
+                                              title: '공식 Bo-dock 모듈',
+                                              count: officialBodockItems.length,
+                                              icon: Icons.verified_rounded,
+                                              accentColor:
+                                                  const Color(0xFF38BDF8),
+                                              horizontalPad: horizontalPad,
                                             ),
-                                            childCount: filtered.length,
+                                          ),
+                                          SliverPadding(
+                                            padding: EdgeInsets.fromLTRB(
+                                              horizontalPad,
+                                              4,
+                                              horizontalPad + 12,
+                                              12,
+                                            ),
+                                            sliver: SliverGrid(
+                                              gridDelegate:
+                                                  SliverGridDelegateWithFixedCrossAxisCount(
+                                                crossAxisCount: columns,
+                                                mainAxisExtent: cellHeight,
+                                                crossAxisSpacing:
+                                                    gridCrossSpacing,
+                                                mainAxisSpacing:
+                                                    gridMainSpacing,
+                                              ),
+                                              delegate:
+                                                  SliverChildBuilderDelegate(
+                                                (context, index) =>
+                                                    _buildAppTile(
+                                                  officialBodockItems[index],
+                                                  iconSize: tileIconSize,
+                                                  fontSize: tileFontSize,
+                                                  manager: manager,
+                                                  onOpenBodockModule:
+                                                      openBodockModule,
+                                                ),
+                                                childCount:
+                                                    officialBodockItems.length,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                        SliverToBoxAdapter(
+                                          child: _buildModuleSectionHeader(
+                                            title: '서드파티 모듈',
+                                            count: thirdPartyBodockItems.length,
+                                            icon: Icons.extension_rounded,
+                                            accentColor:
+                                                const Color(0xFF10B981),
+                                            horizontalPad: horizontalPad,
                                           ),
                                         ),
-                                      ),
+                                        SliverPadding(
+                                          padding: EdgeInsets.fromLTRB(
+                                            horizontalPad,
+                                            4,
+                                            horizontalPad + 12,
+                                            24,
+                                          ),
+                                          sliver: SliverGrid(
+                                            gridDelegate:
+                                                SliverGridDelegateWithFixedCrossAxisCount(
+                                              crossAxisCount: columns,
+                                              mainAxisExtent: cellHeight,
+                                              crossAxisSpacing:
+                                                  gridCrossSpacing,
+                                              mainAxisSpacing: gridMainSpacing,
+                                            ),
+                                            delegate:
+                                                SliverChildBuilderDelegate(
+                                              (context, index) => _buildAppTile(
+                                                thirdPartyBodockItems[index],
+                                                iconSize: tileIconSize,
+                                                fontSize: tileFontSize,
+                                                manager: manager,
+                                                onOpenBodockModule:
+                                                    openBodockModule,
+                                              ),
+                                              childCount:
+                                                  thirdPartyBodockItems.length,
+                                            ),
+                                          ),
+                                        ),
+                                      ] else
+                                        SliverPadding(
+                                          padding: EdgeInsets.fromLTRB(
+                                            horizontalPad,
+                                            8,
+                                            horizontalPad + 12,
+                                            24,
+                                          ),
+                                          sliver: SliverGrid(
+                                            gridDelegate:
+                                                SliverGridDelegateWithFixedCrossAxisCount(
+                                              crossAxisCount: columns,
+                                              mainAxisExtent: cellHeight,
+                                              crossAxisSpacing:
+                                                  gridCrossSpacing,
+                                              mainAxisSpacing: gridMainSpacing,
+                                            ),
+                                            delegate:
+                                                SliverChildBuilderDelegate(
+                                              (context, index) => _buildAppTile(
+                                                filtered[index],
+                                                iconSize: tileIconSize,
+                                                fontSize: tileFontSize,
+                                                manager: manager,
+                                                onOpenBodockModule:
+                                                    openBodockModule,
+                                              ),
+                                              childCount: filtered.length,
+                                            ),
+                                          ),
+                                        ),
                                     ],
                                   ),
                                 ),
@@ -700,22 +917,95 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
     );
   }
 
+  Widget _buildModuleSectionHeader({
+    required String title,
+    required int count,
+    required IconData icon,
+    required Color accentColor,
+    required double horizontalPad,
+  }) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        horizontalPad,
+        10,
+        horizontalPad + 12,
+        6,
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 15, color: accentColor),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: widget.settings.onSurface,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.2,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
+            decoration: BoxDecoration(
+              color: accentColor.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(99),
+              border: Border.all(
+                color: accentColor.withValues(alpha: 0.35),
+                width: 0.8,
+              ),
+            ),
+            child: Text(
+              '$count',
+              style: TextStyle(
+                color: accentColor,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildAppTile(
     LauncherItem item, {
     bool isPredicted = false,
     required double iconSize,
     required double fontSize,
+    BodockModuleManager? manager,
+    ValueChanged<String>? onOpenBodockModule,
   }) {
+    final modId = _extractBodockModuleId(item);
+    final manifest = _resolveManifest(manager, modId);
+    final isThirdParty = _isThirdPartyModule(modId, manifest);
+    final developer = _developerLabel(manifest);
+
     return _AllAppsDraggableTile(
-      key: ValueKey('all_apps_${isPredicted ? 'pred_' : ''}${item.id}_${item.title}'),
+      key: ValueKey(
+        'all_apps_${isPredicted ? 'pred_' : ''}${item.id}_${item.title}_${manifest?.version ?? ''}',
+      ),
       item: item,
       settings: widget.settings,
       iconSize: iconSize,
       labelFontSize: fontSize,
       showNotificationDots: widget.showNotificationDots,
+      isThirdParty: isThirdParty,
+      subtitle: developer.isNotEmpty ? developer : null,
       onTap: () {
         _dismissDrawer();
-        widget.onLaunch(item);
+        if (modId != null &&
+            modId != 'sys-store' &&
+            onOpenBodockModule != null) {
+          onOpenBodockModule(modId);
+        } else {
+          widget.onLaunch(item);
+        }
       },
       onStartDragToHome: widget.onStartDragToHome,
       onOpenMenu: (globalPos) => _showItemMenu(item, globalPos),
@@ -809,6 +1099,8 @@ class _AllAppsDraggableTile extends StatefulWidget {
     required this.iconSize,
     required this.labelFontSize,
     required this.showNotificationDots,
+    this.isThirdParty = false,
+    this.subtitle,
     required this.onTap,
     required this.onStartDragToHome,
     required this.onOpenMenu,
@@ -819,6 +1111,8 @@ class _AllAppsDraggableTile extends StatefulWidget {
   final double iconSize;
   final double labelFontSize;
   final bool showNotificationDots;
+  final bool isThirdParty;
+  final String? subtitle;
   final VoidCallback onTap;
   final void Function(LauncherItem app, Offset globalPos)? onStartDragToHome;
   final ValueChanged<Offset> onOpenMenu;
@@ -935,20 +1229,89 @@ class _AllAppsDraggableTileState extends State<_AllAppsDraggableTile> {
           scale: _holdActivated ? 1.06 : 1.0,
           duration: const Duration(milliseconds: 110),
           curve: Curves.easeOutCubic,
-          child: LauncherIcon(
-            item: widget.item,
-            labelColor: widget.settings.onSurface,
-            iconSize: widget.iconSize,
-            labelFontSize: widget.labelFontSize,
-            showNotificationDots: widget.showNotificationDots,
-            isDarkSurface: widget.settings.isDarkSurface,
-            onTap: () {
-              if (_suppressNextTap) {
-                _suppressNextTap = false;
-                return;
-              }
-              widget.onTap();
-            },
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: LauncherIcon(
+                      item: widget.item,
+                      labelColor: widget.settings.onSurface,
+                      iconSize: widget.subtitle != null
+                          ? (widget.iconSize * 0.92).clamp(32.0, widget.iconSize)
+                          : widget.iconSize,
+                      labelFontSize: widget.labelFontSize,
+                      showNotificationDots: widget.showNotificationDots,
+                      isDarkSurface: widget.settings.isDarkSurface,
+                      onTap: () {
+                        if (_suppressNextTap) {
+                          _suppressNextTap = false;
+                          return;
+                        }
+                        widget.onTap();
+                      },
+                    ),
+                  ),
+                  if (widget.subtitle != null && widget.subtitle!.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      child: Text(
+                        widget.subtitle!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: widget.settings.onSurfaceVariant
+                              .withValues(alpha: 0.85),
+                          fontSize: (widget.labelFontSize - 2.5).clamp(9.0, 11.0),
+                          height: 1.15,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              if (widget.isThirdParty)
+                Positioned(
+                  top: 2,
+                  right: 2,
+                  child: IgnorePointer(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 1.5,
+                      ),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFF06B6D4), Color(0xFF10B981)],
+                        ),
+                        borderRadius: BorderRadius.circular(99),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.28),
+                            blurRadius: 4,
+                            offset: const Offset(0, 1),
+                          ),
+                        ],
+                      ),
+                      child: const Text(
+                        '서드파티',
+                        maxLines: 1,
+                        softWrap: false,
+                        style: TextStyle(
+                          color: Color(0xFF042F2E),
+                          fontSize: 8.5,
+                          height: 1.05,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.2,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
           ),
         ),
       ),

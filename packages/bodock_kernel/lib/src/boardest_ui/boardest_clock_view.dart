@@ -32,21 +32,7 @@ class _SchoolPeriodSlot {
   final bool isBreak;
 }
 
-const List<_SchoolPeriodSlot> _kDailySchedule = [
-  _SchoolPeriodSlot(period: 1, label: '1교시', startMinutes: 8 * 60 + 50, endMinutes: 9 * 60 + 35, isBreak: false),
-  _SchoolPeriodSlot(period: null, label: '쉬는 시간', startMinutes: 9 * 60 + 35, endMinutes: 9 * 60 + 45, isBreak: true),
-  _SchoolPeriodSlot(period: 2, label: '2교시', startMinutes: 9 * 60 + 45, endMinutes: 10 * 60 + 30, isBreak: false),
-  _SchoolPeriodSlot(period: null, label: '쉬는 시간', startMinutes: 10 * 60 + 30, endMinutes: 10 * 60 + 40, isBreak: true),
-  _SchoolPeriodSlot(period: 3, label: '3교시', startMinutes: 10 * 60 + 40, endMinutes: 11 * 60 + 25, isBreak: false),
-  _SchoolPeriodSlot(period: null, label: '쉬는 시간', startMinutes: 11 * 60 + 25, endMinutes: 11 * 60 + 35, isBreak: true),
-  _SchoolPeriodSlot(period: 4, label: '4교시', startMinutes: 11 * 60 + 35, endMinutes: 12 * 60 + 20, isBreak: false),
-  _SchoolPeriodSlot(period: null, label: '점심 시간', startMinutes: 12 * 60 + 20, endMinutes: 13 * 60 + 20, isBreak: true),
-  _SchoolPeriodSlot(period: 5, label: '5교시', startMinutes: 13 * 60 + 20, endMinutes: 14 * 60 + 5, isBreak: false),
-  _SchoolPeriodSlot(period: null, label: '쉬는 시간', startMinutes: 14 * 60 + 5, endMinutes: 14 * 60 + 15, isBreak: true),
-  _SchoolPeriodSlot(period: 6, label: '6교시', startMinutes: 14 * 60 + 15, endMinutes: 15 * 60, isBreak: false),
-  _SchoolPeriodSlot(period: null, label: '쉬는 시간', startMinutes: 15 * 60, endMinutes: 15 * 60 + 10, isBreak: true),
-  _SchoolPeriodSlot(period: 7, label: '7교시', startMinutes: 15 * 60 + 10, endMinutes: 15 * 60 + 55, isBreak: false),
-];
+
 
 /// Ported Boardest Giant Clock (`BstGiantClock`) + Lesson Info Card (`BstLessonInfoCard`)
 /// + Interactive Countdown Timer & Stopwatch screen.
@@ -121,6 +107,221 @@ class _BoardestClockViewState extends State<BoardestClockView>
     return '${d.month}월 ${d.day}일 ($wd)';
   }
 
+  int? _parseInt(Object? raw) {
+    if (raw is num) return raw.toInt();
+    if (raw is String) return int.tryParse(raw.trim());
+    return null;
+  }
+
+  int? _parseTimeToMinutes(Object? raw) {
+    if (raw == null) return null;
+    final s = raw.toString().trim();
+    if (s.isEmpty) return null;
+    final parts = s.split(':');
+    if (parts.length < 2) return null;
+    final h = int.tryParse(parts[0].trim());
+    final m = int.tryParse(parts[1].trim());
+    if (h == null || m == null || h < 0 || h > 23 || m < 0 || m > 59) {
+      return null;
+    }
+    return h * 60 + m;
+  }
+
+  String _formatMinutes(int totalMinutes) {
+    final h = (totalMinutes ~/ 60).toString().padLeft(2, '0');
+    final m = (totalMinutes % 60).toString().padLeft(2, '0');
+    return '$h:$m';
+  }
+
+  Map<int, int> _parsePeriodStartTimes(Object? raw) {
+    final result = <int, int>{};
+    if (raw is Map) {
+      raw.forEach((key, value) {
+        final p = _parseInt(key);
+        final mins = _parseTimeToMinutes(value);
+        if (p != null && p >= 1 && p <= 10 && mins != null) {
+          result[p] = mins;
+        }
+      });
+    } else if (raw is List) {
+      for (var i = 0; i < raw.length && i < 10; i++) {
+        final mins = _parseTimeToMinutes(raw[i]);
+        if (mins != null) {
+          result[i + 1] = mins;
+        }
+      }
+    }
+    return result;
+  }
+
+  List<_SchoolPeriodSlot> _buildDailySchedule(
+    Map<int, ({String subject, String teacher})> livePeriods,
+  ) {
+    final ts = widget.manager.timeSettings;
+    final schoolKind = widget.manager.schoolKind;
+    final defaultLessonDur = schoolKind.contains('고등')
+        ? 50
+        : (schoolKind.contains('초등') ? 40 : 45);
+
+    final lessonDur =
+        (_parseInt(ts['lessonDuration']) ?? defaultLessonDur).clamp(10, 120);
+    final breakDur = (_parseInt(ts['breakDuration']) ?? 10).clamp(0, 60);
+    final lunchDur = (_parseInt(ts['lunchDuration']) ?? 60).clamp(0, 120);
+    final lunchAfter =
+        (_parseInt(ts['lunchAfterPeriod']) ?? 4).clamp(1, 10);
+    final customStarts = _parsePeriodStartTimes(ts['periodStartTimes']);
+    final firstStart = customStarts[1] ??
+        _parseTimeToMinutes(ts['firstPeriodStart']) ??
+        (8 * 60 + 50);
+
+    final morningStart = _parseTimeToMinutes(ts['morningAssemblyStart']);
+    final morningEnd = _parseTimeToMinutes(ts['morningAssemblyEnd']);
+    final afternoonStart = _parseTimeToMinutes(ts['afternoonAssemblyStart']);
+    final afternoonEnd = _parseTimeToMinutes(ts['afternoonAssemblyEnd']);
+
+    var periodCount = _parseInt(
+          ts['maxPeriods'] ?? ts['periodCount'] ?? ts['totalPeriods'],
+        ) ??
+        7;
+    for (final p in customStarts.keys) {
+      if (p > periodCount) periodCount = p;
+    }
+    for (final p in livePeriods.keys) {
+      if (p > periodCount) periodCount = p;
+    }
+    periodCount = periodCount.clamp(1, 10);
+
+    // Compute exact start/end minutes for each period 1..periodCount
+    final periodSlots = <_SchoolPeriodSlot>[];
+    var cursor = firstStart;
+    for (var p = 1; p <= periodCount; p++) {
+      final pStart = customStarts[p] ?? cursor;
+      final pEnd = pStart + lessonDur;
+      periodSlots.add(
+        _SchoolPeriodSlot(
+          period: p,
+          label: '$p교시',
+          startMinutes: pStart,
+          endMinutes: pEnd,
+          isBreak: false,
+        ),
+      );
+      cursor = pEnd + (p == lunchAfter ? lunchDur : breakDur);
+    }
+
+    final schedule = <_SchoolPeriodSlot>[];
+
+    // Morning assembly (조회)
+    if (morningStart != null &&
+        morningEnd != null &&
+        morningEnd > morningStart) {
+      schedule.add(
+        _SchoolPeriodSlot(
+          period: null,
+          label: '조회',
+          startMinutes: morningStart,
+          endMinutes: morningEnd,
+          isBreak: true,
+        ),
+      );
+      if (periodSlots.isNotEmpty && morningEnd < periodSlots.first.startMinutes) {
+        schedule.add(
+          _SchoolPeriodSlot(
+            period: null,
+            label: '수업 준비',
+            startMinutes: morningEnd,
+            endMinutes: periodSlots.first.startMinutes,
+            isBreak: true,
+          ),
+        );
+      }
+    }
+
+    // Interleave periods with breaks & lunch (with 10-minute lunch prep-break split)
+    for (var i = 0; i < periodSlots.length; i++) {
+      final current = periodSlots[i];
+      schedule.add(current);
+      if (i < periodSlots.length - 1) {
+        final next = periodSlots[i + 1];
+        final gap = next.startMinutes - current.endMinutes;
+        if (gap > 0) {
+          if (current.period == lunchAfter) {
+            if (gap > 10) {
+              final prepStart = next.startMinutes - 10;
+              schedule.add(
+                _SchoolPeriodSlot(
+                  period: null,
+                  label: '점심 시간',
+                  startMinutes: current.endMinutes,
+                  endMinutes: prepStart,
+                  isBreak: true,
+                ),
+              );
+              schedule.add(
+                _SchoolPeriodSlot(
+                  period: null,
+                  label: '쉬는 시간',
+                  startMinutes: prepStart,
+                  endMinutes: next.startMinutes,
+                  isBreak: true,
+                ),
+              );
+            } else {
+              schedule.add(
+                _SchoolPeriodSlot(
+                  period: null,
+                  label: '점심 시간',
+                  startMinutes: current.endMinutes,
+                  endMinutes: next.startMinutes,
+                  isBreak: true,
+                ),
+              );
+            }
+          } else {
+            schedule.add(
+              _SchoolPeriodSlot(
+                period: null,
+                label: '쉬는 시간',
+                startMinutes: current.endMinutes,
+                endMinutes: next.startMinutes,
+                isBreak: true,
+              ),
+            );
+          }
+        }
+      }
+    }
+
+    // Afternoon assembly (종례)
+    if (afternoonStart != null &&
+        afternoonEnd != null &&
+        afternoonEnd > afternoonStart) {
+      final lastEnd = periodSlots.isNotEmpty ? periodSlots.last.endMinutes : 0;
+      if (lastEnd > 0 && afternoonStart > lastEnd) {
+        schedule.add(
+          _SchoolPeriodSlot(
+            period: null,
+            label: '종례 준비',
+            startMinutes: lastEnd,
+            endMinutes: afternoonStart,
+            isBreak: true,
+          ),
+        );
+      }
+      schedule.add(
+        _SchoolPeriodSlot(
+          period: null,
+          label: '종례',
+          startMinutes: afternoonStart,
+          endMinutes: afternoonEnd,
+          isBreak: true,
+        ),
+      );
+    }
+
+    return schedule;
+  }
+
   ({
     int? currentPeriod,
     int? nextPeriod,
@@ -130,7 +331,10 @@ class _BoardestClockViewState extends State<BoardestClockView>
     String? shortRemaining,
     double progress,
     Color accent,
-  }) _computePeriodStatus(DateTime now) {
+  }) _computePeriodStatus(
+    DateTime now, {
+    Map<int, ({String subject, String teacher})>? livePeriods,
+  }) {
     if (now.weekday == DateTime.saturday || now.weekday == DateTime.sunday) {
       final secOfDay = now.hour * 3600 + now.minute * 60 + now.second;
       return (
@@ -145,20 +349,38 @@ class _BoardestClockViewState extends State<BoardestClockView>
       );
     }
 
+    final schedule = _buildDailySchedule(livePeriods ?? _extractLivePeriods());
+    if (schedule.isEmpty) {
+      return (
+        currentPeriod: null,
+        nextPeriod: null,
+        badge: '일과 중',
+        statusText: '일과 시간표 준비 중',
+        remainingText: '현재 시간 기준',
+        shortRemaining: null,
+        progress: 0.0,
+        accent: _kAccentCyan,
+      );
+    }
+
     final nowSeconds = now.hour * 3600 + now.minute * 60 + now.second;
-    final firstStart = _kDailySchedule.first.startMinutes * 60;
-    final lastEnd = _kDailySchedule.last.endMinutes * 60;
+    final firstSlot = schedule.first;
+    final lastSlot = schedule.last;
+    final firstStart = firstSlot.startMinutes * 60;
+    final lastEnd = lastSlot.endMinutes * 60;
 
     if (nowSeconds < firstStart) {
       final diff = firstStart - nowSeconds;
       final mins = diff ~/ 60;
       final secs = diff % 60;
+      final firstStartStr = _formatMinutes(firstSlot.startMinutes);
       return (
         currentPeriod: null,
         nextPeriod: 1,
         badge: '등교 · 조회',
-        statusText: '1교시 시작 대기 중 (08:50)',
-        remainingText: '1교시까지 $mins분 ${secs.toString().padLeft(2, '0')}초 남음',
+        statusText: '${firstSlot.label} 시작 대기 중 ($firstStartStr)',
+        remainingText:
+            '${firstSlot.label}까지 $mins분 ${secs.toString().padLeft(2, '0')}초 남음',
         shortRemaining: '$mins분 남음',
         progress: 0.0,
         accent: _kAccentCyan,
@@ -166,20 +388,21 @@ class _BoardestClockViewState extends State<BoardestClockView>
     }
 
     if (nowSeconds >= lastEnd) {
+      final lastEndStr = _formatMinutes(lastSlot.endMinutes);
       return (
         currentPeriod: null,
         nextPeriod: null,
         badge: '방과 후',
         statusText: '오늘 정규 수업이 모두 종료되었습니다',
-        remainingText: '일과 완료 · 7교시 종료 (15:55)',
+        remainingText: '일과 완료 · ${lastSlot.label} 종료 ($lastEndStr)',
         shortRemaining: null,
         progress: 1.0,
         accent: _kAccentTeal,
       );
     }
 
-    for (var i = 0; i < _kDailySchedule.length; i++) {
-      final slot = _kDailySchedule[i];
+    for (var i = 0; i < schedule.length; i++) {
+      final slot = schedule[i];
       final startSec = slot.startMinutes * 60;
       final endSec = slot.endMinutes * 60;
       if (nowSeconds >= startSec && nowSeconds < endSec) {
@@ -189,21 +412,19 @@ class _BoardestClockViewState extends State<BoardestClockView>
         final remMin = rem ~/ 60;
         final remSec = rem % 60;
         int? nextP;
-        for (var j = i + 1; j < _kDailySchedule.length; j++) {
-          if (_kDailySchedule[j].period != null) {
-            nextP = _kDailySchedule[j].period;
+        for (var j = i + 1; j < schedule.length; j++) {
+          if (schedule[j].period != null) {
+            nextP = schedule[j].period;
             break;
           }
         }
-        final sH = (slot.startMinutes ~/ 60).toString().padLeft(2, '0');
-        final sM = (slot.startMinutes % 60).toString().padLeft(2, '0');
-        final eH = (slot.endMinutes ~/ 60).toString().padLeft(2, '0');
-        final eM = (slot.endMinutes % 60).toString().padLeft(2, '0');
+        final startStr = _formatMinutes(slot.startMinutes);
+        final endStr = _formatMinutes(slot.endMinutes);
         return (
           currentPeriod: slot.period,
           nextPeriod: nextP,
           badge: slot.label,
-          statusText: '${slot.label} 진행 중 ($sH:$sM ~ $eH:$eM)',
+          statusText: '${slot.label} 진행 중 ($startStr ~ $endStr)',
           remainingText:
               '${slot.label} 종료까지 $remMin분 ${remSec.toString().padLeft(2, '0')}초 남음',
           shortRemaining: '$remMin분 남음',
@@ -717,8 +938,8 @@ class _BoardestClockViewState extends State<BoardestClockView>
 
   /// Verbatim Boardest `BstLessonInfoCard` wired to live NEIS/Comcigan timetable.
   Widget _buildBstLessonInfoCard() {
-    final period = _computePeriodStatus(_now);
     final livePeriods = _extractLivePeriods();
+    final period = _computePeriodStatus(_now, livePeriods: livePeriods);
     final isWeekend =
         _now.weekday == DateTime.saturday || _now.weekday == DateTime.sunday;
 

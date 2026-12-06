@@ -15,14 +15,29 @@ const Color _kAccentAmber = BodockColors.warning;
 const Color _kAccentHighlight = Color(0xFFFBBF24);
 const Color _kAccentOrange = BodockColors.orange;
 
+const String _kAllergyKvNamespace = 'mod-meal';
+const String _kAllergyKvKey = 'selected_allergies_v1';
+
 const Map<int, String> _kAllergyFilterChips = {
   1: '1.난류',
   2: '2.우유',
+  3: '3.메밀',
+  4: '4.땅콩',
   5: '5.대두',
   6: '6.밀',
+  7: '7.고등어',
+  8: '8.게',
   9: '9.새우',
   10: '10.돼지고기',
+  11: '11.복숭아',
+  12: '12.토마토',
+  13: '13.아황산류',
+  14: '14.호두',
+  15: '15.닭고기',
   16: '16.쇠고기',
+  17: '17.오징어',
+  18: '18.조개류',
+  19: '19.잣',
 };
 
 const Map<int, String> _kAllAllergyNames = {
@@ -82,6 +97,109 @@ class _ParsedDish {
     );
   }
 
+  static List<int> parseAllergenToken(dynamic entry) {
+    if (entry == null) return const [];
+    if (entry is num) {
+      final numVal = entry.toInt();
+      return (numVal >= 1 && numVal <= 19) ? [numVal] : const [];
+    }
+    final text = entry.toString().trim();
+    if (text.isEmpty) return const [];
+
+    final directNum = int.tryParse(text);
+    if (directNum != null) {
+      return (directNum >= 1 && directNum <= 19) ? [directNum] : const [];
+    }
+
+    final found = <int>{};
+    for (final match in RegExp(r'\d+').allMatches(text)) {
+      final n = int.tryParse(match.group(0) ?? '');
+      if (n != null && n >= 1 && n <= 19) {
+        found.add(n);
+      }
+    }
+
+    final normalized = text.replaceAll(RegExp(r'\s+'), '');
+    if (normalized.contains('난류') ||
+        normalized.contains('계란') ||
+        normalized.contains('달걀')) {
+      found.add(1);
+    }
+    if (normalized.contains('우유') || normalized.contains('유제품')) {
+      found.add(2);
+    }
+    if (normalized.contains('메밀')) {
+      found.add(3);
+    }
+    if (normalized.contains('땅콩')) {
+      found.add(4);
+    }
+    if (normalized.contains('대두') ||
+        (normalized.contains('콩') && !normalized.contains('땅콩'))) {
+      found.add(5);
+    }
+    if (normalized.contains('글루텐') ||
+        normalized == '밀' ||
+        normalized.contains('밀가루') ||
+        (normalized.contains('밀') && !normalized.contains('메밀'))) {
+      found.add(6);
+    }
+    if (normalized.contains('고등어')) {
+      found.add(7);
+    }
+    if (normalized.contains('갑각')) {
+      found.addAll(const [8, 9]);
+    }
+    if (normalized == '게' ||
+        normalized.contains('꽃게') ||
+        normalized.contains('대게') ||
+        normalized.contains('게살')) {
+      found.add(8);
+    }
+    if (normalized.contains('새우')) {
+      found.add(9);
+    }
+    if (normalized.contains('돼지') || normalized.contains('돈육')) {
+      found.add(10);
+    }
+    if (normalized.contains('복숭아')) {
+      found.add(11);
+    }
+    if (normalized.contains('토마토')) {
+      found.add(12);
+    }
+    if (normalized.contains('아황산')) {
+      found.add(13);
+    }
+    if (normalized.contains('호두')) {
+      found.add(14);
+    }
+    if (normalized.contains('닭') || normalized.contains('계육')) {
+      found.add(15);
+    }
+    if (normalized.contains('쇠고기') ||
+        normalized.contains('소고기') ||
+        normalized.contains('우육')) {
+      found.add(16);
+    }
+    if (normalized.contains('오징어')) {
+      found.add(17);
+    }
+    if (normalized.contains('조개') ||
+        normalized.contains('굴') ||
+        normalized.contains('전복') ||
+        normalized.contains('홍합') ||
+        normalized.contains('바지락')) {
+      found.add(18);
+    }
+    if (normalized.contains('잣')) {
+      found.add(19);
+    }
+
+    final sorted = found.toList()..sort();
+    return sorted;
+  }
+
   static _ParsedDish? fromDynamic(dynamic item) {
     if (item == null) return null;
     if (item is String) {
@@ -99,17 +217,22 @@ class _ParsedDish {
       final rawAllergies = map['allergies'] ?? map['allergyCodes'];
       if (rawAllergies is List) {
         for (final entry in rawAllergies) {
-          final numVal = entry is num
-              ? entry.toInt()
-              : int.tryParse(entry.toString().trim());
-          if (numVal != null &&
-              numVal >= 1 &&
-              numVal <= 19 &&
-              !extraCodes.contains(numVal)) {
-            extraCodes.add(numVal);
+          for (final code in parseAllergenToken(entry)) {
+            if (!extraCodes.contains(code)) {
+              extraCodes.add(code);
+            }
+          }
+        }
+      } else if (rawAllergies is String && rawAllergies.trim().isNotEmpty) {
+        for (final token in rawAllergies.split(RegExp(r'[,/·\s]+'))) {
+          for (final code in parseAllergenToken(token)) {
+            if (!extraCodes.contains(code)) {
+              extraCodes.add(code);
+            }
           }
         }
       }
+      extraCodes.sort();
       return _ParsedDish(
         raw: parsed.raw,
         name: parsed.name,
@@ -329,8 +452,47 @@ class _BoardestMealViewState extends State<BoardestMealView> {
     );
   }
 
+  Future<void> _restoreSelectedAllergies() async {
+    try {
+      final saved = await widget.manager.syscalls.kvGet(
+        _kAllergyKvNamespace,
+        _kAllergyKvKey,
+      );
+      final restored = <int>{};
+      final rawList = saved is List
+          ? saved
+          : (saved is Map && saved['codes'] is List
+              ? saved['codes'] as List
+              : null);
+      if (rawList != null) {
+        for (final item in rawList) {
+          restored.addAll(_ParsedDish.parseAllergenToken(item));
+        }
+      }
+      if (mounted && restored.isNotEmpty) {
+        setState(() {
+          _selectedAllergies
+            ..clear()
+            ..addAll(restored);
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _persistSelectedAllergies() async {
+    final sorted = _selectedAllergies.toList()..sort();
+    try {
+      await widget.manager.syscalls.kvSet(
+        _kAllergyKvNamespace,
+        _kAllergyKvKey,
+        sorted,
+      );
+    } catch (_) {}
+  }
+
   Future<void> _loadAllData() async {
     await Future.wait([
+      _restoreSelectedAllergies(),
       _refreshMealsFromNeis(showToast: false),
       _refreshRtdbMealCall(),
     ]);
@@ -357,7 +519,35 @@ class _BoardestMealViewState extends State<BoardestMealView> {
       ]);
 
       final todayRes = results[0];
-      final tomorrowRes = results[1];
+      var tomorrowRes = results[1];
+
+      // Weekend / holiday duplicate-day guard: if Today and Tomorrow resolved to
+      // the same NEIS date (e.g. Saturday & Sunday both resolving to Monday),
+      // advance offsetDays (2, 3, 4) so the two cards never show identical menus.
+      final todayYmd =
+          todayRes is Map ? (todayRes['ymd'] ?? todayRes['date'])?.toString().trim() ?? '' : '';
+      var tomorrowYmd = tomorrowRes is Map
+          ? (tomorrowRes['ymd'] ?? tomorrowRes['date'])?.toString().trim() ?? ''
+          : '';
+      if (todayYmd.isNotEmpty && tomorrowYmd == todayYmd) {
+        for (final nextOffset in const [2, 3, 4]) {
+          try {
+            final candidate = await widget.manager.syscalls.ipcCall(
+              'sys-neis',
+              'getMeal',
+              {'offsetDays': nextOffset},
+            );
+            final candidateYmd = candidate is Map
+                ? (candidate['ymd'] ?? candidate['date'])?.toString().trim() ?? ''
+                : '';
+            if (candidateYmd.isNotEmpty && candidateYmd != todayYmd) {
+              tomorrowRes = candidate;
+              tomorrowYmd = candidateYmd;
+              break;
+            }
+          } catch (_) {}
+        }
+      }
 
       if (mounted) {
         setState(() {
@@ -602,6 +792,17 @@ class _BoardestMealViewState extends State<BoardestMealView> {
     return 'Boardest 스마트 스쿨';
   }
 
+  void _openMonthlyCalendarDialog() {
+    showDialog<void>(
+      context: context,
+      builder: (_) => _MonthlyMealCalendarDialog(
+        manager: widget.manager,
+        selectedAllergies: Set<int>.from(_selectedAllergies),
+        schoolName: _displaySchoolName,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final schoolTitle = _displaySchoolName;
@@ -676,6 +877,29 @@ class _BoardestMealViewState extends State<BoardestMealView> {
           ],
         ),
         actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: TextButton(
+              onPressed: _openMonthlyCalendarDialog,
+              style: TextButton.styleFrom(
+                backgroundColor: _kActiveEmerald.withValues(alpha: 0.65),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  side: BorderSide(color: _kAccentTeal.withValues(alpha: 0.5)),
+                ),
+              ),
+              child: const Text(
+                '📆 월간 식단표',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.only(right: 12),
             child: TextButton.icon(
@@ -1029,7 +1253,7 @@ class _BoardestMealViewState extends State<BoardestMealView> {
               const SizedBox(width: 6),
               const Expanded(
                 child: Text(
-                  '알레르기 필터 (선택 시 해당 메뉴 강조)',
+                  '알레르기 필터 19종 (선택 시 해당 메뉴 강조 · 자동 저장)',
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w800,
@@ -1038,64 +1262,80 @@ class _BoardestMealViewState extends State<BoardestMealView> {
                 ),
               ),
               if (_selectedAllergies.isNotEmpty)
-                TextButton(
-                  onPressed: () {
-                    setState(() {
-                      _selectedAllergies.clear();
-                    });
-                  },
-                  style: TextButton.styleFrom(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  child: const Text(
-                    '선택 해제',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: _kAccentAmber,
-                    ),
-                  ),
+                _buildBadgePill(
+                  '${_selectedAllergies.length}개 선택됨',
+                  _kAccentAmber,
                 ),
             ],
           ),
           const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: _kAllergyFilterChips.entries.map((entry) {
-              final selected = _selectedAllergies.contains(entry.key);
-              return FilterChip(
-                label: Text(
-                  entry.value,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    color: selected ? _kBgDark : Colors.white,
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                if (_selectedAllergies.isNotEmpty) ...[
+                  ActionChip(
+                    avatar: const Icon(
+                      Icons.restart_alt_rounded,
+                      size: 15,
+                      color: _kBgDark,
+                    ),
+                    label: const Text(
+                      '초기화',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w900,
+                        color: _kBgDark,
+                      ),
+                    ),
+                    backgroundColor: _kAccentAmber,
+                    side: const BorderSide(color: _kAccentAmber),
+                    onPressed: () {
+                      setState(() {
+                        _selectedAllergies.clear();
+                      });
+                      _persistSelectedAllergies();
+                    },
                   ),
-                ),
-                selected: selected,
-                selectedColor: _kAccentCyan,
-                checkmarkColor: _kBgDark,
-                backgroundColor: _kTileEmerald,
-                side: BorderSide(
-                  color: selected
-                      ? _kAccentCyan
-                      : _kAccentTeal.withValues(alpha: 0.3),
-                ),
-                onSelected: (isSelected) {
-                  setState(() {
-                    if (isSelected) {
-                      _selectedAllergies.add(entry.key);
-                    } else {
-                      _selectedAllergies.remove(entry.key);
-                    }
-                  });
-                },
-              );
-            }).toList(),
+                  const SizedBox(width: 8),
+                ],
+                ..._kAllergyFilterChips.entries.map((entry) {
+                  final selected = _selectedAllergies.contains(entry.key);
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: FilterChip(
+                      label: Text(
+                        entry.value,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: selected ? _kBgDark : Colors.white,
+                        ),
+                      ),
+                      selected: selected,
+                      selectedColor: _kAccentCyan,
+                      checkmarkColor: _kBgDark,
+                      backgroundColor: _kTileEmerald,
+                      side: BorderSide(
+                        color: selected
+                            ? _kAccentCyan
+                            : _kAccentTeal.withValues(alpha: 0.3),
+                      ),
+                      onSelected: (isSelected) {
+                        setState(() {
+                          if (isSelected) {
+                            _selectedAllergies.add(entry.key);
+                          } else {
+                            _selectedAllergies.remove(entry.key);
+                          }
+                        });
+                        _persistSelectedAllergies();
+                      },
+                    ),
+                  );
+                }),
+              ],
+            ),
           ),
         ],
       ),
@@ -1310,6 +1550,880 @@ class _BoardestMealViewState extends State<BoardestMealView> {
                       ),
                     ),
                   ),
+                ),
+              );
+            }),
+        ],
+      ),
+    );
+  }
+}
+class _MonthlyMealCalendarDialog extends StatefulWidget {
+  const _MonthlyMealCalendarDialog({
+    required this.manager,
+    required this.selectedAllergies,
+    required this.schoolName,
+  });
+
+  final BodockModuleManager manager;
+  final Set<int> selectedAllergies;
+  final String schoolName;
+
+  @override
+  State<_MonthlyMealCalendarDialog> createState() =>
+      _MonthlyMealCalendarDialogState();
+}
+
+class _MonthlyMealCalendarDialogState
+    extends State<_MonthlyMealCalendarDialog> {
+  static const List<String> _kWeekdays = ['일', '월', '화', '수', '목', '금', '토'];
+
+  late int _year;
+  late int _month;
+  bool _isLoading = true;
+  bool _isOfflineFallback = false;
+  String? _statusMessage;
+  Map<String, _MealDayData> _mealsByYmd = {};
+  String? _selectedYmd;
+
+  @override
+  void initState() {
+    super.initState();
+    final now = DateTime.now();
+    _year = now.year;
+    _month = now.month;
+    _selectedYmd = _formatYmd(now);
+    _fetchMonthMeals(_year, _month);
+  }
+
+  String _formatYmd(DateTime d) {
+    final m = d.month.toString().padLeft(2, '0');
+    final day = d.day.toString().padLeft(2, '0');
+    return '${d.year}$m$day';
+  }
+
+  String _formatYmdParts(int year, int month, int day) {
+    return '$year${month.toString().padLeft(2, '0')}${day.toString().padLeft(2, '0')}';
+  }
+
+  DateTime? _tryParseYmd(String? raw) {
+    if (raw == null) return null;
+    final digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.length != 8) return null;
+    final y = int.tryParse(digits.substring(0, 4));
+    final m = int.tryParse(digits.substring(4, 6));
+    final d = int.tryParse(digits.substring(6, 8));
+    if (y == null || m == null || d == null) return null;
+    return DateTime(y, m, d);
+  }
+
+  String _normalizeCalories(dynamic rawCal) {
+    final text = rawCal?.toString().trim() ?? '';
+    if (text.isEmpty) return '열량 정보 없음';
+    if (text.toLowerCase().contains('kcal')) return text;
+    return '$text Kcal';
+  }
+
+  _MealDayData? _parseDayEntry(String ymd, dynamic rawEntry) {
+    if (rawEntry is! Map) return null;
+    final map = Map<String, dynamic>.from(rawEntry);
+    final dishes = <_ParsedDish>[];
+
+    final rawList = map['dishes'] ?? map['menu'] ?? map['items'];
+    if (rawList is List) {
+      for (final item in rawList) {
+        final parsed = _ParsedDish.fromDynamic(item);
+        if (parsed != null) dishes.add(parsed);
+      }
+    } else if (map['DDISH_NM'] != null) {
+      final rawStr = map['DDISH_NM'].toString();
+      for (final line in rawStr.split(RegExp(r'<br\s*/?>', caseSensitive: false))) {
+        final parsed = _ParsedDish.fromDynamic(line);
+        if (parsed != null) dishes.add(parsed);
+      }
+    }
+
+    if (dishes.isEmpty) return null;
+
+    final parsedDate = _tryParseYmd(ymd);
+    final weekdayStr = parsedDate != null
+        ? _kWeekdays[parsedDate.weekday % 7]
+        : '';
+    final dateLabel = map['dateLabel']?.toString().trim().isNotEmpty == true
+        ? map['dateLabel'].toString().trim()
+        : (parsedDate != null
+            ? '${parsedDate.month}월 ${parsedDate.day}일 ($weekdayStr) 점심'
+            : ymd);
+    final originRaw =
+        (map['origin'] ?? map['source'] ?? 'neis').toString().toLowerCase();
+    final origin = originRaw.contains('cache')
+        ? 'NEIS 캐시'
+        : (originRaw == 'fallback' || originRaw == 'default'
+            ? '기본 식단'
+            : 'NEIS LIVE');
+
+    return _MealDayData(
+      dateLabel: dateLabel,
+      calories: _normalizeCalories(
+        map['calories'] ?? map['calInfo'] ?? map['CAL_INFO'] ?? map['kcal'],
+      ),
+      dishes: dishes,
+      origin: origin,
+    );
+  }
+
+  Map<String, _MealDayData> _extractMonthMeals(
+    dynamic raw,
+    int targetYear,
+    int targetMonth,
+  ) {
+    final result = <String, _MealDayData>{};
+    final monthPrefix =
+        '$targetYear${targetMonth.toString().padLeft(2, '0')}';
+
+    void addIfValid(String? rawKey, dynamic entry) {
+      String? ymd;
+      if (rawKey != null) {
+        final digits = rawKey.replaceAll(RegExp(r'[^0-9]'), '');
+        if (digits.length == 8) {
+          ymd = digits;
+        } else {
+          final dayNum = int.tryParse(digits);
+          if (dayNum != null && dayNum >= 1 && dayNum <= 31) {
+            ymd = _formatYmdParts(targetYear, targetMonth, dayNum);
+          }
+        }
+      }
+      if (ymd == null && entry is Map) {
+        final candidate =
+            (entry['ymd'] ?? entry['MLSV_YMD'] ?? entry['date'])?.toString();
+        if (candidate != null) {
+          final digits = candidate.replaceAll(RegExp(r'[^0-9]'), '');
+          if (digits.length == 8) ymd = digits;
+        } else if (entry['day'] != null) {
+          final dayNum = int.tryParse(entry['day'].toString());
+          if (dayNum != null && dayNum >= 1 && dayNum <= 31) {
+            ymd = _formatYmdParts(targetYear, targetMonth, dayNum);
+          }
+        }
+      }
+      if (ymd == null || !ymd.startsWith(monthPrefix)) return;
+      final parsed = _parseDayEntry(ymd, entry);
+      if (parsed != null) {
+        result[ymd] = parsed;
+      }
+    }
+
+    if (raw is List) {
+      for (final item in raw) {
+        addIfValid(null, item);
+      }
+      return result;
+    }
+
+    if (raw is Map) {
+      final map = Map<String, dynamic>.from(raw);
+      final container =
+          map['days'] ?? map['meals'] ?? map['items'] ?? map['rows'];
+      if (container is Map) {
+        container.forEach((k, v) => addIfValid(k.toString(), v));
+      } else if (container is List) {
+        for (final item in container) {
+          addIfValid(null, item);
+        }
+      } else {
+        map.forEach((k, v) {
+          if (v is Map) {
+            addIfValid(k, v);
+          }
+        });
+      }
+    }
+    return result;
+  }
+
+  void _mergeCachedFallbackMeals(
+    Map<String, _MealDayData> target,
+    int year,
+    int month,
+  ) {
+    final monthPrefix = '$year${month.toString().padLeft(2, '0')}';
+    for (final cached in [
+      widget.manager.cachedTodayMeal,
+      widget.manager.cachedTomorrowMeal,
+    ]) {
+      if (cached != null) {
+        final rawYmd =
+            (cached['ymd'] ?? cached['date'])
+                    ?.toString()
+                    .replaceAll(RegExp(r'[^0-9]'), '') ??
+                '';
+        if (rawYmd.length == 8 &&
+            rawYmd.startsWith(monthPrefix) &&
+            !target.containsKey(rawYmd)) {
+          final parsed = _parseDayEntry(rawYmd, cached);
+          if (parsed != null) {
+            target[rawYmd] = parsed;
+          }
+        }
+      }
+    }
+  }
+
+  Future<void> _fetchMonthMeals(int year, int month) async {
+    setState(() {
+      _isLoading = true;
+      _isOfflineFallback = false;
+      _statusMessage = null;
+    });
+
+    final parsedMeals = <String, _MealDayData>{};
+    var offlineOrEmpty = false;
+    String? notice;
+
+    try {
+      final res = await widget.manager.syscalls.ipcCall(
+        'sys-neis',
+        'getMonthMeals',
+        {'year': year, 'month': month},
+      );
+      parsedMeals.addAll(_extractMonthMeals(res, year, month));
+      if (parsedMeals.isEmpty) {
+        offlineOrEmpty = true;
+        _mergeCachedFallbackMeals(parsedMeals, year, month);
+        notice = parsedMeals.isNotEmpty
+            ? '월간 식단표 전체 데이터를 가져오지 못해 캐시된 급식만 표시합니다.'
+            : '$year년 $month월 등록된 급식 데이터가 없거나 오프라인 상태입니다.';
+      }
+    } catch (_) {
+      offlineOrEmpty = true;
+      _mergeCachedFallbackMeals(parsedMeals, year, month);
+      notice = parsedMeals.isNotEmpty
+          ? '오프라인 모드 · 로컬에 캐시된 급식만 표시합니다.'
+          : '월간 식단표를 불러올 수 없습니다 (오프라인 또는 NEIS 미연결).';
+    }
+
+    if (!mounted) return;
+    final now = DateTime.now();
+    final todayYmd = _formatYmd(now);
+    final monthPrefix = '$year${month.toString().padLeft(2, '0')}';
+    String? nextSelected = _selectedYmd;
+    if (nextSelected == null || !nextSelected.startsWith(monthPrefix)) {
+      if (now.year == year && now.month == month) {
+        nextSelected = todayYmd;
+      } else if (parsedMeals.isNotEmpty) {
+        final sortedKeys = parsedMeals.keys.toList()..sort();
+        nextSelected = sortedKeys.first;
+      } else {
+        nextSelected = _formatYmdParts(year, month, 1);
+      }
+    }
+
+    setState(() {
+      _mealsByYmd = parsedMeals;
+      _selectedYmd = nextSelected;
+      _isOfflineFallback = offlineOrEmpty;
+      _statusMessage = notice;
+      _isLoading = false;
+    });
+  }
+
+  void _changeMonth(int delta) {
+    final next = DateTime(_year, _month + delta, 1);
+    setState(() {
+      _year = next.year;
+      _month = next.month;
+      _selectedYmd = null;
+    });
+    _fetchMonthMeals(_year, _month);
+  }
+
+  void _jumpToToday() {
+    final now = DateTime.now();
+    setState(() {
+      _year = now.year;
+      _month = now.month;
+      _selectedYmd = _formatYmd(now);
+    });
+    _fetchMonthMeals(_year, _month);
+  }
+
+  int _allergenMatchCount(_MealDayData? meal) {
+    if (meal == null || widget.selectedAllergies.isEmpty) return 0;
+    return meal.dishes
+        .where((d) => d.allergyCodes.any(widget.selectedAllergies.contains))
+        .length;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final todayYmd = _formatYmd(now);
+    final firstDay = DateTime(_year, _month, 1);
+    final leadingBlanks = firstDay.weekday % 7; // Sun=0 .. Sat=6
+    final daysInMonth = DateTime(_year, _month + 1, 0).day;
+    final totalCells = ((leadingBlanks + daysInMonth + 6) ~/ 7) * 7;
+    final selectedMeal =
+        _selectedYmd != null ? _mealsByYmd[_selectedYmd!] : null;
+
+    return Dialog(
+      backgroundColor: _kPanelEmerald,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(24),
+        side: BorderSide(
+          color: _kAccentCyan.withValues(alpha: 0.28),
+          width: 1.2,
+        ),
+      ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 740,
+          maxHeight: MediaQuery.of(context).size.height * 0.88,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Dialog Header
+              Row(
+                children: [
+                  const Text(
+                    '📆 월간 식단표',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w900,
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _kActiveEmerald.withValues(alpha: 0.7),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: _kAccentCyan.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Text(
+                        widget.schoolName,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: _kAccentCyan,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    tooltip: '닫기',
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close_rounded, color: Colors.white70),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              // Month Navigation Bar
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: _kMealCardBg,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: _kAccentTeal.withValues(alpha: 0.22),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    IconButton(
+                      tooltip: '이전 달',
+                      onPressed: _isLoading ? null : () => _changeMonth(-1),
+                      icon: const Icon(
+                        Icons.chevron_left_rounded,
+                        color: _kAccentCyan,
+                      ),
+                    ),
+                    Expanded(
+                      child: Text(
+                        '$_year년 $_month월',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w900,
+                          color: Colors.white,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _isLoading ? null : _jumpToToday,
+                      style: TextButton.styleFrom(
+                        backgroundColor: _kActiveEmerald.withValues(alpha: 0.7),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                          side: BorderSide(
+                            color: _kAccentCyan.withValues(alpha: 0.4),
+                          ),
+                        ),
+                      ),
+                      child: const Text(
+                        '오늘',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: _kAccentCyan,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    IconButton(
+                      tooltip: '다음 달',
+                      onPressed: _isLoading ? null : () => _changeMonth(1),
+                      icon: const Icon(
+                        Icons.chevron_right_rounded,
+                        color: _kAccentCyan,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (widget.selectedAllergies.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.warning_amber_rounded,
+                      size: 14,
+                      color: _kAccentAmber,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        '선택한 알레르기(${widget.selectedAllergies.map((c) => _kAllAllergyNames[c] ?? '$c').join(', ')}) 포함 날짜가 주황색으로 강조됩니다.',
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: _kAccentAmber,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              if (_statusMessage != null) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _isOfflineFallback
+                        ? _kAccentAmber.withValues(alpha: 0.12)
+                        : _kTileEmerald.withValues(alpha: 0.5),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: _isOfflineFallback
+                          ? _kAccentAmber.withValues(alpha: 0.4)
+                          : Colors.white12,
+                    ),
+                  ),
+                  child: Text(
+                    _statusMessage!,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: _isOfflineFallback
+                          ? _kAccentAmber
+                          : const Color(0xFFCBD5E1),
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Weekday headers (Sun..Sat)
+                      Row(
+                        children: List.generate(7, (idx) {
+                          final color = idx == 0
+                              ? const Color(0xFFF87171)
+                              : (idx == 6
+                                  ? const Color(0xFF38BDF8)
+                                  : const Color(0xFF94A3B8));
+                          return Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.only(bottom: 6),
+                              child: Text(
+                                _kWeekdays[idx],
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                  color: color,
+                                ),
+                              ),
+                            ),
+                          );
+                        }),
+                      ),
+                      if (_isLoading)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 42),
+                          child: Center(
+                            child: CircularProgressIndicator(
+                              color: _kAccentCyan,
+                            ),
+                          ),
+                        )
+                      else
+                        GridView.builder(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          itemCount: totalCells,
+                          gridDelegate:
+                              const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 7,
+                            mainAxisSpacing: 6,
+                            crossAxisSpacing: 6,
+                            childAspectRatio: 1.05,
+                          ),
+                          itemBuilder: (context, index) {
+                            final dayNum = index - leadingBlanks + 1;
+                            if (dayNum < 1 || dayNum > daysInMonth) {
+                              return const SizedBox.shrink();
+                            }
+                            final ymd = _formatYmdParts(_year, _month, dayNum);
+                            final meal = _mealsByYmd[ymd];
+                            final hasMeal = meal != null && meal.dishes.isNotEmpty;
+                            final allergyMatches = _allergenMatchCount(meal);
+                            final isToday = ymd == todayYmd;
+                            final isSelected = ymd == _selectedYmd;
+                            final col = index % 7;
+                            final dayTextColor = col == 0
+                                ? const Color(0xFFF87171)
+                                : (col == 6
+                                    ? const Color(0xFF38BDF8)
+                                    : Colors.white);
+
+                            return Material(
+                              color: isSelected
+                                  ? _kActiveEmerald
+                                  : (allergyMatches > 0
+                                      ? _kAccentAmber.withValues(alpha: 0.16)
+                                      : (hasMeal
+                                          ? _kTileEmerald.withValues(alpha: 0.75)
+                                          : _kMealCardBg.withValues(alpha: 0.6))),
+                              borderRadius: BorderRadius.circular(12),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(12),
+                                onTap: () {
+                                  setState(() {
+                                    _selectedYmd = ymd;
+                                  });
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.all(5),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: isSelected
+                                          ? _kAccentCyan
+                                          : (allergyMatches > 0
+                                              ? _kAccentAmber
+                                              : (isToday
+                                                  ? _kAccentCyan
+                                                      .withValues(alpha: 0.55)
+                                                  : Colors.white
+                                                      .withValues(alpha: 0.06))),
+                                      width: isSelected || allergyMatches > 0
+                                          ? 1.5
+                                          : 1,
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Text(
+                                            '$dayNum',
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: isToday || isSelected
+                                                  ? FontWeight.w900
+                                                  : FontWeight.w700,
+                                              color: isToday
+                                                  ? _kAccentCyan
+                                                  : dayTextColor,
+                                              fontFeatures: const [
+                                                FontFeature.tabularFigures(),
+                                              ],
+                                            ),
+                                          ),
+                                          if (allergyMatches > 0)
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 4,
+                                                vertical: 1,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: _kAccentAmber,
+                                                borderRadius:
+                                                    BorderRadius.circular(4),
+                                              ),
+                                              child: Text(
+                                                '$allergyMatches',
+                                                style: const TextStyle(
+                                                  fontSize: 9,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: _kBgDark,
+                                                ),
+                                              ),
+                                            )
+                                          else if (hasMeal)
+                                            Container(
+                                              width: 6,
+                                              height: 6,
+                                              decoration: const BoxDecoration(
+                                                color: _kAccentCyan,
+                                                shape: BoxShape.circle,
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                      if (hasMeal) ...[
+                                        const Spacer(),
+                                        Text(
+                                          meal.dishes.first.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 9.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: allergyMatches > 0
+                                                ? _kAccentAmber
+                                                : const Color(0xFFCBD5E1),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      const SizedBox(height: 14),
+                      // Selected Day Full Menu & Calories Panel
+                      _buildSelectedDayDetail(selectedMeal),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSelectedDayDetail(_MealDayData? meal) {
+    final parsed = _tryParseYmd(_selectedYmd);
+    final headerTitle = meal?.dateLabel ??
+        (parsed != null
+            ? '${parsed.month}월 ${parsed.day}일 (${_kWeekdays[parsed.weekday % 7]}) 급식'
+            : '선택한 날짜 급식');
+    final allergyCount = _allergenMatchCount(meal);
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: _kMealCardBg,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: allergyCount > 0
+              ? _kAccentAmber.withValues(alpha: 0.55)
+              : _kAccentCyan.withValues(alpha: 0.2),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  headerTitle,
+                  style: const TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w900,
+                    color: _kAccentCyan,
+                  ),
+                ),
+              ),
+              if (meal != null) ...[
+                const SizedBox(width: 8),
+                Text(
+                  meal.calories,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF94A3B8),
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ],
+          ),
+          if (allergyCount > 0) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: _kAccentAmber.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: _kAccentAmber.withValues(alpha: 0.5)),
+              ),
+              child: Text(
+                '⚠️ 선택한 알레르기 성분이 포함된 메뉴 $allergyCount개',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: _kAccentAmber,
+                ),
+              ),
+            ),
+          ],
+          const Divider(height: 16, color: Colors.white12),
+          if (meal == null || meal.dishes.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Column(
+                children: [
+                  Icon(
+                    Icons.no_meals_rounded,
+                    size: 24,
+                    color: Colors.white.withValues(alpha: 0.35),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '등록된 급식 정보가 없습니다 (주말·휴일 또는 미운영)',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white.withValues(alpha: 0.55),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            ...meal.dishes.map((dish) {
+              final isMatch =
+                  dish.allergyCodes.any(widget.selectedAllergies.contains);
+              return Container(
+                margin: const EdgeInsets.only(bottom: 6),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                decoration: BoxDecoration(
+                  color: isMatch
+                      ? _kAccentAmber.withValues(alpha: 0.16)
+                      : Colors.white.withValues(alpha: 0.03),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: isMatch
+                        ? _kAccentAmber
+                        : Colors.white.withValues(alpha: 0.05),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    if (isMatch) ...[
+                      const Icon(
+                        Icons.warning_amber_rounded,
+                        size: 15,
+                        color: _kAccentAmber,
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                    Expanded(
+                      child: Text(
+                        dish.name,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          color: isMatch
+                              ? _kAccentAmber
+                              : const Color(0xFFF1F5F9),
+                        ),
+                      ),
+                    ),
+                    if (dish.allergyCodes.isNotEmpty) ...[
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Wrap(
+                          spacing: 4,
+                          runSpacing: 4,
+                          alignment: WrapAlignment.end,
+                          children: dish.allergyCodes.map((code) {
+                            final codeMatched =
+                                widget.selectedAllergies.contains(code);
+                            return Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                                vertical: 1.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: codeMatched
+                                    ? _kAccentAmber
+                                    : Colors.amber.withValues(alpha: 0.18),
+                                borderRadius: BorderRadius.circular(5),
+                                border: Border.all(
+                                  color: Colors.amber.withValues(alpha: 0.45),
+                                  width: 0.8,
+                                ),
+                              ),
+                              child: Text(
+                                '$code',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  color:
+                                      codeMatched ? _kBgDark : _kAccentAmber,
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               );
             }),

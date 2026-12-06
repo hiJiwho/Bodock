@@ -384,11 +384,21 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       return;
     }
 
+    var resetPageToZero = false;
     setState(() {
       _workspaceState = next;
       unawaited(_saveWorkspaceState(next, isLandscape: verticalBar));
       _isVerticalBarLayout = verticalBar;
       _deviceProfileSynced = true;
+      _resizingItemId = null;
+      _activeDraggedId = null;
+      _previewResult = null;
+      _externalDragItem = null;
+      _externalDragPos = null;
+      _externalHoverCell = null;
+      _externalHoverTargetId = null;
+      _externalHoverCancel = false;
+      _externalHoverAppInfo = false;
       _settings = _settings.copyWith(
         gridColumns: next.countX,
         gridRows: next.countY,
@@ -398,8 +408,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       );
       if (_currentPageIndex >= next.screenOrder.length) {
         _currentPageIndex = 0;
+        resetPageToZero = true;
       }
     });
+    if (resetPageToZero && _pageController.hasClients) {
+      _pageController.jumpToPage(0);
+    }
   }
 
   Future<List<LauncherItem>> _sortAppsWithAospComparator(
@@ -1002,17 +1016,25 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           final cellW = gridBox.size.width / countX;
           final cellH = gridBox.size.height / countY;
 
-          final rawX = (local.dx / cellW).floor().clamp(0, countX - spanX);
-          final rawY = (local.dy / cellH).floor().clamp(0, countY - spanY);
+          final rawX = ((local.dx / cellW) - (spanX / 2.0))
+              .round()
+              .clamp(0, countX - spanX);
+          final rawY = ((local.dy / cellH) - (spanY / 2.0))
+              .round()
+              .clamp(0, countY - spanY);
           hoverCell = (cellX: rawX, cellY: rawY, spanX: spanX, spanY: spanY);
 
           if (!dragged.isWidget && !dragged.isFolder) {
+            final pointerCellX =
+                (local.dx / cellW).floor().clamp(0, countX - 1);
+            final pointerCellY =
+                (local.dy / cellH).floor().clamp(0, countY - 1);
             for (final candidate in state.itemsForScreen(screenId)) {
               if (candidate.isWidget) continue;
-              final inBounds = rawX >= candidate.cellX &&
-                  rawX < candidate.cellX + candidate.spanX &&
-                  rawY >= candidate.cellY &&
-                  rawY < candidate.cellY + candidate.spanY;
+              final inBounds = pointerCellX >= candidate.cellX &&
+                  pointerCellX < candidate.cellX + candidate.spanX &&
+                  pointerCellY >= candidate.cellY &&
+                  pointerCellY < candidate.cellY + candidate.spanY;
               if (inBounds) {
                 final cx = (candidate.cellX + candidate.spanX / 2.0) * cellW;
                 final cy = (candidate.cellY + candidate.spanY / 2.0) * cellH;
@@ -1280,15 +1302,30 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               hasVerticalHotseat: _isVerticalBarLayout,
             );
             if (!mounted) return;
+            var resetPageToZero = false;
             setState(() {
               _settings =
                   _settings.copyWith(gridColumns: cols, gridRows: rows);
               _preferences = _preferences.copyWith(gridOption: chosen);
-              _workspaceState = next; unawaited(_saveWorkspaceState(next));
+              _workspaceState = next;
+              unawaited(_saveWorkspaceState(next));
+              _resizingItemId = null;
+              _activeDraggedId = null;
+              _previewResult = null;
+              _externalDragItem = null;
+              _externalDragPos = null;
+              _externalHoverCell = null;
+              _externalHoverTargetId = null;
+              _externalHoverCancel = false;
+              _externalHoverAppInfo = false;
               if (_currentPageIndex >= next.screenOrder.length) {
                 _currentPageIndex = 0;
+                resetPageToZero = true;
               }
             });
+            if (resetPageToZero && _pageController.hasClients) {
+              _pageController.jumpToPage(0);
+            }
           },
           onOpenWallpaperStyle: () {
             Navigator.of(routeContext).pop();
@@ -2205,17 +2242,24 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                           required int spanY,
                           required int colorValue,
                         }) async {
+                          final countX =
+                              _workspaceState?.countX ?? _settings.gridColumns;
+                          final countY =
+                              _workspaceState?.countY ?? _settings.gridRows;
+                          final clampedSpanX = spanX.clamp(1, countX);
+                          final clampedSpanY = spanY.clamp(1, countY);
                           final next = await _engine.addItem(
                             title: title,
                             itemType: AospFavorites.itemTypeCustomAppWidget,
                             screenId: _activeScreenId,
-                            spanX: spanX,
-                            spanY: spanY,
+                            spanX: clampedSpanX,
+                            spanY: clampedSpanY,
                             url: url,
                             colorValue: colorValue,
                           );
                           if (mounted) {
-                            setState(() => _workspaceState = next); unawaited(_saveWorkspaceState(next));
+                            setState(() => _workspaceState = next);
+                            unawaited(_saveWorkspaceState(next));
                           }
                         },
                         onStartDragWidgetToHome: ({

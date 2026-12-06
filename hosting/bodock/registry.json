@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "platform": "Bo-dock",
-  "generatedAt": "2026-12-05T14:15:03.024Z",
+  "generatedAt": "2026-12-06T09:38:00.000Z",
   "portalUrl": "https://bodock.web.app",
   "cdnBaseUrl": "https://bdo.web.app/modules",
   "presets": {
@@ -75,7 +75,7 @@
     {
       "id": "mod-clock",
       "name": "ClockDock",
-      "version": "1.3.0",
+      "version": "0.7.1.0",
       "layer": "firstmod",
       "category": "classroom",
       "roles": [
@@ -100,14 +100,15 @@
       "required": true,
       "brandColor": "#00C6FF",
       "brandColorEnd": "#0072FF",
-      "downloadUrl": "https://bdo.web.app/modules/mod-clock-1.3.0.bodock",
-      "sha256": "e6d685c125213fd24ef147f9095bfce6251fe71875fed7206a740e55089c4fc1",
-      "size": 2033
+      "downloadUrl": "https://bdo.web.app/modules/mod-clock-0.7.1.0.bodock",
+      "sha256": "aa63d8a200a672e0a70eca9976131641eb42621d5ef0aec7669cd23d55200da0",
+      "size": 2035,
+      "sizeBytes": 2035
     },
     {
       "id": "mod-timetable",
       "name": "TimetableDock",
-      "version": "1.3.0",
+      "version": "0.7.1.0",
       "layer": "firstmod",
       "category": "classroom",
       "roles": [
@@ -130,14 +131,15 @@
       "required": true,
       "brandColor": "#7F5AF0",
       "brandColorEnd": "#5B21B6",
-      "downloadUrl": "https://bdo.web.app/modules/mod-timetable-1.3.0.bodock",
-      "sha256": "6815e0c1667aa085f1b7ace4c2d90b5cade27bc64a0809791e8e8d644445dd82",
-      "size": 1866
+      "downloadUrl": "https://bdo.web.app/modules/mod-timetable-0.7.1.0.bodock",
+      "sha256": "0428b7c23db266153d61b0352368a752f2b913f1c524b8bd30606b2d0a89d3dd",
+      "size": 1868,
+      "sizeBytes": 1868
     },
     {
       "id": "mod-timetable-student",
       "name": "TimetableDock · 학생용",
-      "version": "1.3.0",
+      "version": "0.7.1.0",
       "layer": "firstmod",
       "category": "student",
       "roles": [
@@ -160,15 +162,16 @@
       "required": true,
       "brandColor": "#2CB67D",
       "brandColorEnd": "#059669",
-      "downloadUrl": "https://bdo.web.app/modules/mod-timetable-student-1.3.0.bodock",
-      "sha256": "15c3d3549c6af317e62021c8dd7dd8a69e59f7d7f66954e8f910cbc495d6e1d9",
-      "size": 1862,
-      "disabled": true
+      "downloadUrl": "https://bdo.web.app/modules/mod-timetable-student-0.7.1.0.bodock",
+      "sha256": "c6fa1ffd9a98f7b16864cc0d466a8d4b414ff9eb82c3d9a4f1c080e960c184a6",
+      "size": 1863,
+      "disabled": true,
+      "sizeBytes": 1863
     },
     {
       "id": "mod-timetable-teacher",
       "name": "TimetableDock · 교사용",
-      "version": "1.3.0",
+      "version": "0.7.1.0",
       "layer": "firstmod",
       "category": "teacher",
       "roles": [
@@ -191,14 +194,15 @@
       "required": true,
       "brandColor": "#6366F1",
       "brandColorEnd": "#4338CA",
-      "downloadUrl": "https://bdo.web.app/modules/mod-timetable-teacher-1.3.0.bodock",
-      "sha256": "acdc9e291861adb15b9aeff7aef1c06f6e63341a0698cd790ee8fc486d1b8c73",
-      "size": 1929
+      "downloadUrl": "https://bdo.web.app/modules/mod-timetable-teacher-0.7.1.0.bodock",
+      "sha256": "807e975be2612dc9d72ab6067741e15fcd44c9fea1777229e026900d65e5679b",
+      "size": 1931,
+      "sizeBytes": 1931
     },
     {
       "id": "mod-meal",
       "name": "EatDock",
-      "version": "1.3.0",
+      "version": "0.7.1.0",
       "layer": "firstmod",
       "category": "school",
       "roles": [
@@ -223,14 +227,15 @@
       "required": true,
       "brandColor": "#FF8906",
       "brandColorEnd": "#F97316",
-      "downloadUrl": "https://bdo.web.app/modules/mod-meal-1.3.0.bodock",
-      "sha256": "ccad55a15f7766587c6723426e72cc5f633bc692ad7c51274ddd28f73271041f",
-      "size": 2212
+      "downloadUrl": "https://bdo.web.app/modules/mod-meal-0.7.1.0.bodock",
+      "sha256": "899cb50df6d30aee75dbec6b914360649c055612553ce886d2690c50d492e938",
+      "size": 2214,
+      "sizeBytes": 2214
     },
     {
       "id": "mod-cloud",
       "name": "CloudDock",
-      "version": "1.3.0",
+      "version": "0.7.1.0",
       "layer": "firstmod",
       "category": "classroom",
       "roles": [
@@ -254,14 +259,15 @@
       "required": true,
       "brandColor": "#06B6D4",
       "brandColorEnd": "#2563EB",
-      "downloadUrl": "https://bdo.web.app/modules/mod-cloud-1.3.0.bodock",
-      "sha256": "f86f767b083a46bcf41754dd36378171ad689c887a10cc3cc63e48c5563d771a",
-      "size": 2683
+      "downloadUrl": "https://bdo.web.app/modules/mod-cloud-0.7.1.0.bodock",
+      "sha256": "64b3638f67986fe2ca3e2ff71ed19bffc5879bab9a422551fccf8dbf5a99d8c1",
+      "size": 2685,
+      "sizeBytes": 2685
     },
     {
       "id": "mod-cloud-teacher",
       "name": "CloudDock · 교사용",
-      "version": "1.3.0",
+      "version": "0.7.1.0",
       "layer": "firstmod",
       "category": "teacher",
       "roles": [
@@ -285,14 +291,15 @@
       "required": true,
       "brandColor": "#3B82F6",
       "brandColorEnd": "#1D4ED8",
-      "downloadUrl": "https://bdo.web.app/modules/mod-cloud-teacher-1.3.0.bodock",
-      "sha256": "b041a43ddc31b82f007ed19ce49e0c3b646457be90eb45a37c7fa67e100d81ba",
-      "size": 2271
+      "downloadUrl": "https://bdo.web.app/modules/mod-cloud-teacher-0.7.1.0.bodock",
+      "sha256": "87f6ad5998f360922c456f5059917b1326b33a4eea06169a5f8e111967a7699f",
+      "size": 2273,
+      "sizeBytes": 2273
     },
     {
       "id": "mod-assessment",
       "name": "TaskDock",
-      "version": "1.3.0",
+      "version": "0.7.1.0",
       "layer": "firstmod",
       "category": "school",
       "roles": [
@@ -316,14 +323,15 @@
       "required": true,
       "brandColor": "#EF4565",
       "brandColorEnd": "#E11D48",
-      "downloadUrl": "https://bdo.web.app/modules/mod-assessment-1.3.0.bodock",
-      "sha256": "fa9ae34ac9cc742176886aa7e62cbf434d2cf4892d31104a1d4f420566f2065e",
-      "size": 1824
+      "downloadUrl": "https://bdo.web.app/modules/mod-assessment-0.7.1.0.bodock",
+      "sha256": "6f513e82eb32754155775838c9fa68fc34e642aa29392cbe273cb125439618a5",
+      "size": 1825,
+      "sizeBytes": 1825
     },
     {
       "id": "mod-assessment-teacher",
       "name": "TaskDock · 교사용",
-      "version": "1.3.0",
+      "version": "0.7.1.0",
       "layer": "firstmod",
       "category": "teacher",
       "roles": [
@@ -346,14 +354,15 @@
       "required": true,
       "brandColor": "#EC4899",
       "brandColorEnd": "#BE185D",
-      "downloadUrl": "https://bdo.web.app/modules/mod-assessment-teacher-1.3.0.bodock",
-      "sha256": "b9d42f11730e5976005cde7da3c8ad83abc8b0e130d5513bce28d076c0012a9b",
-      "size": 2191
+      "downloadUrl": "https://bdo.web.app/modules/mod-assessment-teacher-0.7.1.0.bodock",
+      "sha256": "dac3c28e90cc0dd28516b7694ff285697e0c0f78565cc69d8546cc802396ef56",
+      "size": 2193,
+      "sizeBytes": 2193
     },
     {
       "id": "mod-pendock",
       "name": "PenDock",
-      "version": "1.3.0",
+      "version": "0.7.1.0",
       "layer": "firstmod",
       "category": "classroom",
       "roles": [
@@ -379,14 +388,15 @@
         "sys.os"
       ],
       "required": true,
-      "downloadUrl": "https://bdo.web.app/modules/mod-pendock-1.3.0.bodock",
-      "sha256": "0ef52c5fde54373c558e6bafed47419ba139981d6286f6c45411015c700f4102",
-      "size": 2704
+      "downloadUrl": "https://bdo.web.app/modules/mod-pendock-0.7.1.0.bodock",
+      "sha256": "adba43a016645056c74e65985a7f17b9059da62e520ec60ad68cc6659da6e951",
+      "size": 2706,
+      "sizeBytes": 2706
     },
     {
       "id": "mod-randomdock",
       "name": "RandomDock",
-      "version": "1.3.0",
+      "version": "0.7.1.0",
       "layer": "firstmod",
       "category": "classroom",
       "roles": [
@@ -411,14 +421,15 @@
         "sys.ipc"
       ],
       "required": true,
-      "downloadUrl": "https://bdo.web.app/modules/mod-randomdock-1.3.0.bodock",
-      "sha256": "b00ed0db0dc36f03492ab35ff636f418fac63701456279ca5614b32491eff2e3",
-      "size": 2271
+      "downloadUrl": "https://bdo.web.app/modules/mod-randomdock-0.7.1.0.bodock",
+      "sha256": "1fd6d3e1df1b23794f24eaf920e5c0de3e6db47d3cc330372034041f0dedf0bb",
+      "size": 2273,
+      "sizeBytes": 2273
     },
     {
       "id": "mod-filesdock",
       "name": "FilesDock",
-      "version": "1.3.0",
+      "version": "0.7.1.0",
       "layer": "firstmod",
       "category": "classroom",
       "roles": [
@@ -444,14 +455,15 @@
         "sys.os"
       ],
       "required": true,
-      "downloadUrl": "https://bdo.web.app/modules/mod-filesdock-1.3.0.bodock",
-      "sha256": "2062a86a4f3c067ffa4d53bdde9f29f8ae1049b6415894c65fe1c434e5b8c642",
-      "size": 2446
+      "downloadUrl": "https://bdo.web.app/modules/mod-filesdock-0.7.1.0.bodock",
+      "sha256": "ea78a8cac5e93775e55c1bc77796485d215fe97553e206fc20ad8faced6efdbb",
+      "size": 2448,
+      "sizeBytes": 2448
     },
     {
       "id": "mod-teacher",
       "name": "TeacherDock",
-      "version": "1.3.0",
+      "version": "0.7.1.0",
       "layer": "firstmod",
       "category": "teacher",
       "roles": [
@@ -477,14 +489,15 @@
       "plugins": [
         "sys-school"
       ],
-      "downloadUrl": "https://bdo.web.app/modules/mod-teacher-1.3.0.bodock",
-      "sha256": "f0354e7c3a6ffd2f35f4e928b635890287f788e35fd80870817e5aac998365e0",
-      "size": 2169
+      "downloadUrl": "https://bdo.web.app/modules/mod-teacher-0.7.1.0.bodock",
+      "sha256": "7cc95e613fb41d6accfee28aca99ade4071511c779e9c0f085645b901366c500",
+      "size": 2170,
+      "sizeBytes": 2170
     },
     {
       "id": "mod-student",
       "name": "StudentDock",
-      "version": "1.3.0",
+      "version": "0.7.1.0",
       "layer": "firstmod",
       "category": "student",
       "roles": [
@@ -507,15 +520,16 @@
       "required": true,
       "brandColor": "#10B981",
       "brandColorEnd": "#047857",
-      "downloadUrl": "https://bdo.web.app/modules/mod-student-1.3.0.bodock",
-      "sha256": "e7020e9c1501eb5e4e9e920cfe7626defe63e91e259ee110e8312a1fb6c9997c",
-      "size": 1834,
-      "disabled": true
+      "downloadUrl": "https://bdo.web.app/modules/mod-student-0.7.1.0.bodock",
+      "sha256": "d6298fa04a8beafb72afa6748e09974ad5ac10e958c44c970165a15099acf218",
+      "size": 1836,
+      "disabled": true,
+      "sizeBytes": 1836
     },
     {
       "id": "mod-calendardock",
       "name": "CalendarDock",
-      "version": "1.3.0",
+      "version": "0.7.1.0",
       "layer": "firstmod",
       "category": "school",
       "roles": [
@@ -542,14 +556,15 @@
         "sys.ipc"
       ],
       "required": true,
-      "downloadUrl": "https://bdo.web.app/modules/mod-calendardock-1.3.0.bodock",
-      "sha256": "181ea996ae907d37d5f195ebdd14097a3c2a67e4d340c39654e6fa9b4524bca6",
-      "size": 3399
+      "downloadUrl": "https://bdo.web.app/modules/mod-calendardock-0.7.1.0.bodock",
+      "sha256": "cda02c18866ef12344cabcdc78ed4cb347443bc199246c64096fa4d14c9f033d",
+      "size": 3408,
+      "sizeBytes": 3408
     },
     {
       "id": "mod-noisedock",
       "name": "NoiseDock",
-      "version": "1.3.0",
+      "version": "0.7.1.0",
       "layer": "firstmod",
       "category": "classroom",
       "roles": [
@@ -574,14 +589,15 @@
         "sys.ipc"
       ],
       "required": true,
-      "downloadUrl": "https://bdo.web.app/modules/mod-noisedock-1.3.0.bodock",
-      "sha256": "45a4abe04244e6f5dd784fd6fbf6feb1d928a749b21ea0533a5ddae1f395552b",
-      "size": 2473
+      "downloadUrl": "https://bdo.web.app/modules/mod-noisedock-0.7.1.0.bodock",
+      "sha256": "26d5be92a2b1f8e47972a9c94b22bb12c9b3c8f0609826d2b77e97c4b4e32076",
+      "size": 2475,
+      "sizeBytes": 2475
     },
     {
       "id": "mod-canvadock",
       "name": "CanvaDock",
-      "version": "1.3.0",
+      "version": "0.7.1.0",
       "layer": "firstmod",
       "category": "classroom",
       "roles": [
@@ -607,14 +623,15 @@
         "sys.os"
       ],
       "required": true,
-      "downloadUrl": "https://bdo.web.app/modules/mod-canvadock-1.3.0.bodock",
-      "sha256": "fad592398cce81c34644b37c2e0b438c07b602d475c37de47b356896147c8448",
-      "size": 2816
+      "downloadUrl": "https://bdo.web.app/modules/mod-canvadock-0.7.1.0.bodock",
+      "sha256": "c940a9eb8d8e70d124eff75ec72705f4c6885f4c229b0809198a7547e346386c",
+      "size": 2818,
+      "sizeBytes": 2818
     },
     {
       "id": "mod-videodock",
       "name": "VideoDock",
-      "version": "1.3.0",
+      "version": "0.7.1.0",
       "layer": "firstmod",
       "category": "classroom",
       "roles": [
@@ -641,14 +658,15 @@
         "sys.os"
       ],
       "required": true,
-      "downloadUrl": "https://bdo.web.app/modules/mod-videodock-1.3.0.bodock",
-      "sha256": "5b5451a62bbb0518c763cd044b6d6bc981e3cc8f5cdb11804fdb96780a96a67e",
-      "size": 2581
+      "downloadUrl": "https://bdo.web.app/modules/mod-videodock-0.7.1.0.bodock",
+      "sha256": "96c8e4c42e74c8fd656b3ed9ff5e636b4c248fe610d4f2f4efd059a178b4e3f2",
+      "size": 2584,
+      "sizeBytes": 2584
     },
     {
       "id": "mod-usbdock",
       "name": "UsbDock",
-      "version": "1.3.0",
+      "version": "0.7.1.0",
       "layer": "firstmod",
       "category": "classroom",
       "roles": [
@@ -674,14 +692,15 @@
         "sys.os"
       ],
       "required": true,
-      "downloadUrl": "https://bdo.web.app/modules/mod-usbdock-1.3.0.bodock",
-      "sha256": "3056780fa9c0d1249870e8fca4d098b3850649867cd4f544c4b93fce15d52c1a",
-      "size": 2638
+      "downloadUrl": "https://bdo.web.app/modules/mod-usbdock-0.7.1.0.bodock",
+      "sha256": "cba0323c7669d262db3a6aa2d419102471905c5e6eb8f26990a8cb6edf280a10",
+      "size": 2640,
+      "sizeBytes": 2640
     },
     {
       "id": "mod-searchdock",
       "name": "SearchDock",
-      "version": "1.3.0",
+      "version": "0.7.1.0",
       "layer": "firstmod",
       "category": "classroom",
       "roles": [
@@ -708,14 +727,15 @@
         "sys.os"
       ],
       "required": true,
-      "downloadUrl": "https://bdo.web.app/modules/mod-searchdock-1.3.0.bodock",
-      "sha256": "0aae70d2d2336357d98ee2e9a3bec70ca976de6b5f3b26378bf0a87aa1a892de",
-      "size": 2317
+      "downloadUrl": "https://bdo.web.app/modules/mod-searchdock-0.7.1.0.bodock",
+      "sha256": "a1a135c10e4136198a26cd3ff9bb3b81a9e27532d9f324f1e6f3ead74c170ff8",
+      "size": 2319,
+      "sizeBytes": 2319
     },
     {
       "id": "mod-mealcall-teacher",
       "name": "MealCallDock · 교사용 급식 호출",
-      "version": "1.3.0",
+      "version": "0.7.1.0",
       "layer": "firstmod",
       "category": "teacher",
       "roles": [
@@ -740,14 +760,15 @@
         "sys.ipc"
       ],
       "required": true,
-      "downloadUrl": "https://bdo.web.app/modules/mod-mealcall-teacher-1.3.0.bodock",
-      "sha256": "4e9e5846f8979dc55e84d2908cf278d59431e474367d94b884fbe7be439ed72c",
-      "size": 2544
+      "downloadUrl": "https://bdo.web.app/modules/mod-mealcall-teacher-0.7.1.0.bodock",
+      "sha256": "933401b0790928994cebcc93becd2cdc5f17b72c9728b27777b71172f4e9dcbb",
+      "size": 2545,
+      "sizeBytes": 2545
     },
     {
       "id": "mod-msgdock-teacher",
       "name": "MsgDock · 교사용 교실 쪽지",
-      "version": "1.3.0",
+      "version": "0.7.1.0",
       "layer": "firstmod",
       "category": "teacher",
       "roles": [
@@ -772,9 +793,41 @@
         "sys.ipc"
       ],
       "required": true,
-      "downloadUrl": "https://bdo.web.app/modules/mod-msgdock-teacher-1.3.0.bodock",
-      "sha256": "ef4d8e1e9db8d97b40f543893e36dccd466a400123d64d2ca4dc064cbc4d7838",
-      "size": 2651
+      "downloadUrl": "https://bdo.web.app/modules/mod-msgdock-teacher-0.7.1.0.bodock",
+      "sha256": "af26a64f9ad10c2eb1661e8a2bf6865c6c1fdf6e6c372496f5a19722ffaec995",
+      "size": 2653,
+      "sizeBytes": 2653
+    },
+    {
+      "id": "mod-board-tools",
+      "name": "전자칠판 수업 도구",
+      "version": "0.7.1.0",
+      "layer": "firstmod",
+      "category": "classroom",
+      "roles": [
+        "class",
+        "teacher"
+      ],
+      "description": "Boardest 전자칠판 수업 도구 — 판서 펜, 랜덤 발표자 뽑기, PPT/HWP 오버레이, PDF/TBP 교과서",
+      "entry": "logic.js",
+      "ui": {
+        "widget": "widget.rfwtxt",
+        "app": "app.rfwtxt",
+        "defaultSpanX": 2,
+        "defaultSpanY": 1
+      },
+      "icon": "draw",
+      "accentColor": "#EF4565",
+      "permissions": [
+        "sys.fs",
+        "sys.ipc",
+        "sys.os"
+      ],
+      "required": true,
+      "downloadUrl": "https://bdo.web.app/modules/mod-board-tools-0.7.1.0.bodock",
+      "sha256": "6d050b86bbd1f81e663674c8e745b123ca60ad6ddb30825b0938fc32460bb4a4",
+      "size": 1984,
+      "sizeBytes": 1984
     },
     {
       "id": "second-youtube",

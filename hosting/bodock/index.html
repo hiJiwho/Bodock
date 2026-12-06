@@ -1090,6 +1090,311 @@
     footer a { color: #93C5FD; text-decoration: none; font-weight: 600; }
     footer a:hover { color: var(--cyan); }
 
+    /* Bo-dock v7 Highlights */
+    .v7-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+    }
+    .v7-card {
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .v7-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .v7-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 13px;
+      display: grid;
+      place-items: center;
+      color: #FFFFFF;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+      flex-shrink: 0;
+    }
+    .v7-icon .material-icons-round { font-size: 21px; }
+    .v7-badge {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.68rem;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: rgba(34, 211, 238, 0.12);
+      border: 1px solid rgba(34, 211, 238, 0.32);
+      color: var(--cyan);
+      letter-spacing: 0.04em;
+    }
+    .v7-card h3 {
+      font-size: 1.02rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      line-height: 1.38;
+      color: #FFFFFF;
+    }
+    .v7-card p {
+      font-size: 0.84rem;
+      color: var(--text-secondary);
+      line-height: 1.58;
+    }
+    .v7-card code,
+    .sdk-step-card code {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.78rem;
+      padding: 1px 6px;
+      border-radius: 6px;
+      background: rgba(59, 130, 246, 0.18);
+      color: #BAE6FD;
+    }
+
+    /* Third-Party Developer & SDK Portal */
+    .sdk-top-grid {
+      display: grid;
+      grid-template-columns: 0.94fr 1.06fr;
+      gap: 20px;
+      margin-bottom: 20px;
+      align-items: stretch;
+    }
+    .sdk-download-card {
+      padding: 26px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      background:
+        radial-gradient(circle at 90% 10%, rgba(34, 211, 238, 0.14), transparent 55%),
+        radial-gradient(circle at 10% 90%, rgba(129, 140, 248, 0.14), transparent 55%),
+        var(--surface-strong);
+      border-color: rgba(59, 130, 246, 0.32);
+    }
+    .sdk-dl-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .sdk-ver-pill {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.74rem;
+      font-weight: 700;
+      padding: 4px 11px;
+      border-radius: 999px;
+      background: rgba(52, 211, 153, 0.14);
+      border: 1px solid rgba(52, 211, 153, 0.36);
+      color: var(--emerald);
+    }
+    .sdk-download-card h3 {
+      font-size: 1.24rem;
+      font-weight: 900;
+      letter-spacing: -0.02em;
+    }
+    .sdk-download-card > p {
+      font-size: 0.86rem;
+      color: var(--text-secondary);
+      line-height: 1.58;
+    }
+    .sdk-dl-btn {
+      width: 100%;
+      padding: 14px 20px;
+      font-size: 0.94rem;
+    }
+    .sdk-cdn-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: auto;
+    }
+    .sdk-cdn-item {
+      background: rgba(6, 10, 18, 0.78);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      border-radius: 13px;
+      padding: 11px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .sdk-cdn-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 0.74rem;
+      font-weight: 700;
+      color: var(--text-muted);
+    }
+    .sdk-cdn-label a {
+      color: #93C5FD;
+      text-decoration: none;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.7rem;
+    }
+    .sdk-cdn-label a:hover { color: var(--cyan); }
+    .sdk-cdn-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .sdk-cdn-url {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.75rem;
+      color: #E0F2FE;
+      word-break: break-all;
+      line-height: 1.45;
+    }
+    .sdk-copy-btn {
+      flex-shrink: 0;
+      padding: 6px 11px;
+      border-radius: 9px;
+      border: 1px solid rgba(59, 130, 246, 0.38);
+      background: rgba(59, 130, 246, 0.14);
+      color: #BAE6FD;
+      font-family: inherit;
+      font-size: 0.74rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: background 0.2s, border-color 0.2s, color 0.2s;
+    }
+    .sdk-copy-btn:hover {
+      background: rgba(59, 130, 246, 0.28);
+      border-color: var(--cyan);
+      color: #FFFFFF;
+    }
+    .sdk-copy-btn.copied {
+      background: rgba(52, 211, 153, 0.18);
+      border-color: rgba(52, 211, 153, 0.5);
+      color: var(--emerald);
+    }
+    .sdk-copy-btn .material-icons-round { font-size: 15px; }
+
+    /* Interactive 3-Tab Code Preview */
+    .sdk-code-shell {
+      background: rgba(6, 10, 18, 0.9);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      box-shadow: var(--shadow-glow);
+    }
+    .sdk-code-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 14px;
+      background: rgba(15, 22, 36, 0.92);
+      border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+      flex-wrap: wrap;
+    }
+    .sdk-tabs {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .sdk-tab {
+      padding: 7px 13px;
+      border-radius: 10px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-muted);
+      font-family: inherit;
+      font-size: 0.8rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .sdk-tab:hover {
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.05);
+    }
+    .sdk-tab.active {
+      background: linear-gradient(135deg, rgba(59, 130, 246, 0.26), rgba(34, 211, 238, 0.18));
+      border-color: rgba(59, 130, 246, 0.5);
+      color: #FFFFFF;
+    }
+    .sdk-code-panel {
+      display: none;
+      margin: 0;
+      padding: 18px 20px;
+      overflow-x: auto;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.79rem;
+      line-height: 1.68;
+      color: #E2E8F0;
+      flex: 1;
+      animation: fadeSlide 0.25s ease;
+    }
+    .sdk-code-panel.active { display: block; }
+    .tok-cm { color: #64748B; }
+    .tok-kw { color: #818CF8; font-weight: 600; }
+    .tok-fn { color: #22D3EE; }
+    .tok-str { color: #34D399; }
+    .tok-key { color: #93C5FD; }
+    .tok-num { color: #FBBF24; }
+
+    /* 3-Step Publishing Flow */
+    .sdk-flow-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+    }
+    .sdk-step-card {
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .sdk-step-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .sdk-step-num {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.72rem;
+      font-weight: 800;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--indigo-soft);
+      border: 1px solid rgba(129, 140, 248, 0.36);
+      color: #C7D2FE;
+    }
+    .sdk-step-card h4 {
+      font-size: 1rem;
+      font-weight: 800;
+      color: #FFFFFF;
+      line-height: 1.38;
+    }
+    .sdk-step-card p {
+      font-size: 0.84rem;
+      color: var(--text-secondary);
+      line-height: 1.56;
+    }
+    .sdk-step-link {
+      margin-top: auto;
+      padding-top: 6px;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: var(--cyan);
+      text-decoration: none;
+    }
+    .sdk-step-link:hover { color: #FFFFFF; }
+
     /* Responsive */
     @media (max-width: 980px) {
       .edition-grid { grid-template-columns: 1fr; }
@@ -1097,12 +1402,18 @@
       .guide-tabs { grid-template-columns: repeat(2, 1fr); }
       .guide-panel.active { grid-template-columns: 1fr; }
       .arch-grid { grid-template-columns: repeat(2, 1fr); }
+      .v7-grid { grid-template-columns: repeat(2, 1fr); }
+      .sdk-top-grid { grid-template-columns: 1fr; }
+      .sdk-flow-grid { grid-template-columns: 1fr; }
     }
     @media (max-width: 640px) {
       .dl-card { grid-template-columns: 1fr; }
       .dl-cta { width: 100%; }
       .guide-tabs { grid-template-columns: 1fr; }
       .arch-grid { grid-template-columns: 1fr; }
+      .v7-grid { grid-template-columns: 1fr; }
+      .sdk-cdn-row { flex-direction: column; align-items: stretch; }
+      .sdk-copy-btn { justify-content: center; }
       .header-inner { padding: 12px 16px; }
       .container { padding: 28px 16px 72px; }
     }
@@ -1129,6 +1440,7 @@
         <a class="nav-link" href="#download"><span class="material-icons-round">download</span>다운로드</a>
         <a class="nav-link" href="#guide"><span class="material-icons-round">menu_book</span>교사용 가이드</a>
         <a class="nav-link" href="#modules"><span class="material-icons-round">apps</span>모듈 쇼케이스</a>
+        <a class="nav-link" href="#sdk"><span class="material-icons-round">code</span>개발자 SDK</a>
         <a class="nav-link" href="https://clouddock.web.app/connect" target="_blank" rel="noopener"><span class="material-icons-round">qr_code_scanner</span>CloudDock 연결</a>
         <a class="nav-link nav-cta" href="https://hijiwho.github.io/Bodock-store/" target="_blank" rel="noopener"><span class="material-icons-round">storefront</span>모듈 스토어</a>
       </nav>
@@ -1140,7 +1452,7 @@
     <section class="hero reveal">
       <div class="hero-pill">
         <span class="pulse-dot"></span>
-        PUBLIC BETA · AOSP Launcher3 · Windows · macOS · Android
+        BO-DOCK v0.7.1.0 (Beta) · AOSP Launcher3 · Windows · macOS · Android
       </div>
       <h1 class="hero-title">
         교실 전자칠판과 교사 기기를 하나로,<br>
@@ -1214,6 +1526,81 @@
             17개 퍼스트파티 Dock 모듈 탑재 · 아이콘을 선택해 자세히 보기
           </div>
         </div>
+      </div>
+    </section>
+
+    <!-- Bo-dock v7 Highlights -->
+    <section class="section reveal" id="whats-new">
+      <div class="section-eyebrow"><span class="material-icons-round" style="font-size:15px">auto_awesome</span>WHAT'S NEW IN BO-DOCK v0.7.1.0 (BETA)</div>
+      <h2 class="section-title">Bo-dock v0.7.1.0 (Beta) 핵심 업그레이드</h2>
+      <p class="section-sub">교실 전자칠판과 교사 기기의 실사용 완성도를 끌어올린 v0.7.1.0 (Beta) 주요 신기능 6가지를 만나보세요.</p>
+
+      <div class="v7-grid">
+        <article class="glow-card v7-card">
+          <div class="v7-head">
+            <div class="v7-icon" style="background:linear-gradient(135deg,#3B82F6,#22D3EE)">
+              <span class="material-icons-round">grid_on</span>
+            </div>
+            <span class="v7-badge">v7 GRID</span>
+          </div>
+          <h3>초정밀 <code>15×9</code> / <code>9×15</code> 격자 &amp; 반응형 위젯</h3>
+          <p>화면 회전을 독립 기억하고 어떤 크기로 늘려도 깨지지 않는 글래스 위젯으로 가로 전자칠판과 세로 태블릿 모두 완벽 대응합니다.</p>
+        </article>
+
+        <article class="glow-card v7-card">
+          <div class="v7-head">
+            <div class="v7-icon" style="background:linear-gradient(135deg,#22D3EE,#10B981)">
+              <span class="material-icons-round">system_update_alt</span>
+            </div>
+            <span class="v7-badge">v7 SYNC</span>
+          </div>
+          <h3>무음 자동 모듈 업데이트</h3>
+          <p>버전 차이 걱정 없이 앱 실행 시 최신 모듈을 백그라운드에서 자동 동기화해 수업 흐름을 방해하지 않습니다.</p>
+        </article>
+
+        <article class="glow-card v7-card">
+          <div class="v7-head">
+            <div class="v7-icon" style="background:linear-gradient(135deg,#818CF8,#3B82F6)">
+              <span class="material-icons-round">picture_in_picture_alt</span>
+            </div>
+            <span class="v7-badge">v7 MODAL</span>
+          </div>
+          <h3>팝업 모달 유틸리티</h3>
+          <p><code>RandomDock</code> · <code>NoiseDock</code> · <code>ClockDock</code> · <code>MealCallDock</code> · <code>MsgDock</code>를 런처 위 즉시 팝업으로 띄워 빠르게 제어합니다.</p>
+        </article>
+
+        <article class="glow-card v7-card">
+          <div class="v7-head">
+            <div class="v7-icon" style="background:linear-gradient(135deg,#EC4899,#8B5CF6)">
+              <span class="material-icons-round">draw</span>
+            </div>
+            <span class="v7-badge">v7 NATIVE</span>
+          </div>
+          <h3>네이티브 <code>FilesDock</code> &amp; <code>PenDock</code> 풀 패리티</h3>
+          <p>로컬·USB·Drive 네이티브 탐색과 2차 베지어 필기·필름스트립·<code>.bstpen</code> 저장까지 모든 플랫폼에서 동일한 품질을 제공합니다.</p>
+        </article>
+
+        <article class="glow-card v7-card">
+          <div class="v7-head">
+            <div class="v7-icon" style="background:linear-gradient(135deg,#06B6D4,#2563EB)">
+              <span class="material-icons-round">cloud_done</span>
+            </div>
+            <span class="v7-badge">v7 LIVE WIDGET</span>
+          </div>
+          <h3><code>CloudDock</code> 라이브 위젯 &amp; <code>RandomDock</code> 홈 위젯</h3>
+          <p>연결 전 QR/OTP로 즉시 페어링하고, 연결 후에는 실시간 Google Drive 교안 파일을 홈 화면에서 1탭으로 실행합니다.</p>
+        </article>
+
+        <article class="glow-card v7-card">
+          <div class="v7-head">
+            <div class="v7-icon" style="background:linear-gradient(135deg,#6366F1,#A855F7)">
+              <span class="material-icons-round">co_present</span>
+            </div>
+            <span class="v7-badge">v7 TEACHER</span>
+          </div>
+          <h3>교사 모드 완전 모듈화</h3>
+          <p>개인 시간표 · 60초 OTP · 원탭 급식 호출 · 교실 쪽지 홈 위젯 4종을 교사 기기 홈에 자유롭게 배치해 사용하세요.</p>
+        </article>
       </div>
     </section>
 
@@ -1538,6 +1925,148 @@
       <div class="modules-grid" id="modulesGrid"></div>
     </section>
 
+    <!-- Third-Party Developer & Bo-dock SDK Portal -->
+    <section class="section reveal" id="sdk">
+      <div class="section-eyebrow"><span class="material-icons-round" style="font-size:15px">terminal</span>THIRD-PARTY DEVELOPER &amp; SDK PORTAL</div>
+      <h2 class="section-title">서드파티 개발자 &amp; Bo-dock SDK</h2>
+      <p class="section-sub">웹 표준(HTML · JS · TS)만으로 교실 전자칠판과 교사 기기에서 실행되는 확장 모듈을 제작하고, 전 세계 Bo-dock 스토어에 배포하세요.</p>
+
+      <div class="sdk-top-grid">
+        <!-- 1-Click SDK Download Card -->
+        <div class="glow-card sdk-download-card">
+          <div class="sdk-dl-header">
+            <span class="guide-step-badge" style="margin:0"><span class="material-icons-round" style="font-size:15px">sdk</span>OFFICIAL SDK PACKAGE</span>
+            <span class="sdk-ver-pill">v0.7.0.0 (Beta) · Zero-Deps</span>
+          </div>
+          <div>
+            <h3>1-Click Bo-dock SDK 시작하기</h3>
+            <p style="margin-top:6px">CLI 스캐폴딩(<code>bodock-cli.mjs</code>), 브라우저 Mock 런타임, TypeScript 타입 정의가 모두 포함된 공식 개발 키트를 바로 받으세요.</p>
+          </div>
+          <a class="dl-cta sdk-dl-btn" href="https://bodock.web.app/sdk/bodock-sdk-v0.7.0.0.zip" download>
+            <span class="material-icons-round">folder_zip</span>Bo-dock SDK v0.7.0.0 (Beta) 다운로드 (.zip)
+          </a>
+
+          <div class="sdk-cdn-list">
+            <div class="sdk-cdn-item">
+              <div class="sdk-cdn-label">
+                <span>CDN 스크립트 (HTML 모듈용)</span>
+                <a href="https://bodock.web.app/sdk/bodock-sdk.js" target="_blank" rel="noopener">원본 열기 ↗</a>
+              </div>
+              <div class="sdk-cdn-row">
+                <code class="sdk-cdn-url">https://bodock.web.app/sdk/bodock-sdk.js</code>
+                <button type="button" class="sdk-copy-btn" onclick="copySdkText('https://bodock.web.app/sdk/bodock-sdk.js', this)">
+                  <span class="material-icons-round">content_copy</span>복사
+                </button>
+              </div>
+            </div>
+
+            <div class="sdk-cdn-item">
+              <div class="sdk-cdn-label">
+                <span>TypeScript 타입 정의 (.d.ts)</span>
+                <a href="https://bodock.web.app/sdk/bodock-sdk.d.ts" target="_blank" rel="noopener">원본 열기 ↗</a>
+              </div>
+              <div class="sdk-cdn-row">
+                <code class="sdk-cdn-url">https://bodock.web.app/sdk/bodock-sdk.d.ts</code>
+                <button type="button" class="sdk-copy-btn" onclick="copySdkText('https://bodock.web.app/sdk/bodock-sdk.d.ts', this)">
+                  <span class="material-icons-round">content_copy</span>복사
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Interactive 3-Tab Code Preview -->
+        <div class="sdk-code-shell">
+          <div class="sdk-code-bar">
+            <div class="sdk-tabs" role="tablist" aria-label="Bo-dock SDK 코드 미리보기">
+              <button type="button" class="sdk-tab active" data-sdk-tab="cli" role="tab" aria-selected="true" onclick="selectSdkTab('cli')">3단계 CLI 빌드</button>
+              <button type="button" class="sdk-tab" data-sdk-tab="api" role="tab" aria-selected="false" onclick="selectSdkTab('api')">BodockSDK API</button>
+              <button type="button" class="sdk-tab" data-sdk-tab="manifest" role="tab" aria-selected="false" onclick="selectSdkTab('manifest')">manifest.json</button>
+            </div>
+            <button type="button" class="sdk-copy-btn" onclick="copyActiveSdkCode(this)">
+              <span class="material-icons-round">content_copy</span>코드 복사
+            </button>
+          </div>
+
+          <pre class="sdk-code-panel active" id="sdkPanel-cli"><code><span class="tok-cm"># 1. 새 서드파티 웹 모듈 템플릿 생성</span>
+<span class="tok-fn">node</span> bodock-cli.mjs <span class="tok-kw">init</span> <span class="tok-str">ext-my-app</span> --type=web
+
+<span class="tok-cm"># 2. manifest.json 스키마 · 권한 · 보안 정책 검증</span>
+<span class="tok-fn">node</span> bodock-cli.mjs <span class="tok-kw">validate</span> ./ext-my-app
+
+<span class="tok-cm"># 3. 스토어 테스트 및 배포용 .bodock 패키지 빌드</span>
+<span class="tok-fn">node</span> bodock-cli.mjs <span class="tok-kw">pack</span> ./ext-my-app
+<span class="tok-cm"># → dist/ext-my-app-0.7.0.0.bodock 생성 완료!</span></code></pre>
+
+          <pre class="sdk-code-panel" id="sdkPanel-api"><code><span class="tok-cm">// HTML에서 &lt;script src="https://bodock.web.app/sdk/bodock-sdk.js"&gt;&lt;/script&gt; 로드</span>
+<span class="tok-kw">async function</span> <span class="tok-fn">bootClassroomApp</span>() {
+  <span class="tok-kw">const</span> profile   = <span class="tok-kw">await</span> BodockSDK.school.<span class="tok-fn">getProfile</span>();
+  <span class="tok-kw">const</span> timetable = <span class="tok-kw">await</span> BodockSDK.neis.<span class="tok-fn">getTimetable</span>({ grade: profile.grade, classNm: profile.classNm });
+  <span class="tok-kw">const</span> meal      = <span class="tok-kw">await</span> BodockSDK.neis.<span class="tok-fn">getMeal</span>();
+
+  <span class="tok-kw">await</span> BodockSDK.kv.<span class="tok-fn">set</span>(<span class="tok-str">'lastCheckedAt'</span>, <span class="tok-kw">new</span> Date().<span class="tok-fn">toISOString</span>());
+  BodockSDK.ui.<span class="tok-fn">toast</span>(<span class="tok-str">`${profile.schoolName} · 오늘 급식 ${meal.length}건 로드 완료`</span>);
+}
+
+<span class="tok-fn">bootClassroomApp</span>();</code></pre>
+
+          <pre class="sdk-code-panel" id="sdkPanel-manifest"><code>{
+  <span class="tok-key">"id"</span>: <span class="tok-str">"ext-my-app"</span>,
+  <span class="tok-key">"name"</span>: <span class="tok-str">"우리반 퀴즈 보드"</span>,
+  <span class="tok-key">"version"</span>: <span class="tok-str">"0.7.0.0"</span>,
+  <span class="tok-key">"description"</span>: <span class="tok-str">"전자칠판에서 바로 띄우는 실시간 학급 퀴즈 모달"</span>,
+  <span class="tok-key">"entry"</span>: <span class="tok-str">"index.html"</span>,
+  <span class="tok-key">"layer"</span>: <span class="tok-str">"secondmod"</span>,
+  <span class="tok-key">"presentation"</span>: <span class="tok-str">"modal"</span>,
+  <span class="tok-key">"permissions"</span>: [
+    <span class="tok-str">"school.profile"</span>,
+    <span class="tok-str">"neis.timetable"</span>,
+    <span class="tok-str">"neis.meal"</span>,
+    <span class="tok-str">"kv.storage"</span>
+  ],
+  <span class="tok-key">"developer"</span>: {
+    <span class="tok-key">"name"</span>: <span class="tok-str">"Bo-dock Developer"</span>,
+    <span class="tok-key">"github"</span>: <span class="tok-str">"your-github-id"</span>,
+    <span class="tok-key">"homepage"</span>: <span class="tok-str">"https://github.com/hiJiwho/Bodock-store"</span>
+  }
+}</code></pre>
+        </div>
+      </div>
+
+      <!-- 3-Step Publishing Flow -->
+      <div class="sdk-flow-grid">
+        <article class="glow-card sdk-step-card">
+          <div class="sdk-step-top">
+            <span class="sdk-step-num">STEP 01</span>
+            <span class="material-icons-round" style="color:var(--cyan)">laptop_chromebook</span>
+          </div>
+          <h4>SDK로 로컬 개발 &amp; 브라우저 Mock 테스트</h4>
+          <p><code>bodock-sdk.js</code>의 내장 Mock 모드 덕분에 런처 없이도 일반 브라우저에서 시간표·급식·KV 저장소 API를 즉시 테스트하며 개발합니다.</p>
+        </article>
+
+        <article class="glow-card sdk-step-card">
+          <div class="sdk-step-top">
+            <span class="sdk-step-num">STEP 02</span>
+            <span class="material-icons-round" style="color:var(--cobalt)">install_desktop</span>
+          </div>
+          <h4>Bo-dock Store <strong>"서드파티 설치"</strong>로 즉시 테스트</h4>
+          <p>개발한 웹 URL 또는 빌드된 <code>.bodock</code> 파일을 Bo-dock Store의 <strong>"서드파티 설치"</strong>에 입력해 실제 교실 런처 모달에서 바로 검증합니다.</p>
+        </article>
+
+        <article class="glow-card sdk-step-card">
+          <div class="sdk-step-top">
+            <span class="sdk-step-num">STEP 03</span>
+            <span class="material-icons-round" style="color:var(--emerald)">rocket_launch</span>
+          </div>
+          <h4><code>hiJiwho/Bodock-store</code> PR 제출 → 자동 배포</h4>
+          <p>PR을 제출하면 자동 검증 봇이 매니페스트와 권한을 확인한 뒤 머지하고, 전 세계 교실 Bo-dock 스토어에 즉시 자동 배포됩니다.</p>
+          <a class="sdk-step-link" href="https://github.com/hiJiwho/Bodock-store" target="_blank" rel="noopener">
+            Bodock-store 저장소 열기 <span class="material-icons-round" style="font-size:16px">open_in_new</span>
+          </a>
+        </article>
+      </div>
+    </section>
+
     <!-- Microkernel Architecture -->
     <section class="section reveal" id="architecture">
       <div class="section-eyebrow"><span class="material-icons-round" style="font-size:15px">layers</span>MICROKERNEL ARCHITECTURE</div>
@@ -1570,16 +2099,17 @@
     <footer>
       <div>Copyright © 2026 <strong>hiJiwho · Bo-dock Platform</strong></div>
       <div class="footer-links">
+        <a href="#sdk">개발자 SDK</a>
         <a href="https://clouddock.web.app/connect" target="_blank" rel="noopener">CloudDock 연결</a>
         <a href="https://hijiwho.github.io/Bodock-store/" target="_blank" rel="noopener">모듈 업로드 가이드</a>
         <a href="https://hijiwho.github.io/Bodock-store/registry.json" target="_blank" rel="noopener">스토어 레지스트리</a>
-        <a href="https://github.com/hiJiwho/Bodock" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/hiJiwho/Bodock-releases/releases/latest" target="_blank" rel="noopener">GitHub Releases (v0.7.1.0 Beta)</a>
       </div>
     </footer>
   </main>
 
   <script>
-    const RELEASE_BASE = 'https://github.com/hiJiwho/Bodock-store/releases/download/bodock-latest';
+    const RELEASE_BASE = 'https://github.com/hiJiwho/Bodock-releases/releases/download/latest';
 
     const EXT = { windows: 'zip', macos: 'zip', android: 'apk' };
     const OS_LABEL = {
@@ -1904,6 +2434,57 @@
       document.getElementById('cntClass').textContent = MODULES.filter(m => m.role === '교실용').length;
       document.getElementById('cntTeacher').textContent = MODULES.filter(m => m.role === '교사용').length;
       document.getElementById('cntCommon').textContent = MODULES.filter(m => m.role === '공통').length;
+    }
+
+    /* SDK 3-Tab Code Preview & 1-Click Copy */
+    function selectSdkTab(tabId) {
+      document.querySelectorAll('.sdk-tab').forEach(btn => {
+        const isActive = btn.dataset.sdkTab === tabId;
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+      });
+      document.querySelectorAll('.sdk-code-panel').forEach(panel => {
+        panel.classList.toggle('active', panel.id === `sdkPanel-${tabId}`);
+      });
+    }
+
+    function copySdkText(text, btnEl) {
+      const done = () => {
+        if (!btnEl) return;
+        const original = btnEl.dataset.origHtml || btnEl.innerHTML;
+        btnEl.dataset.origHtml = original;
+        btnEl.classList.add('copied');
+        btnEl.innerHTML = '<span class="material-icons-round">check</span>복사됨!';
+        clearTimeout(btnEl._copyTimer);
+        btnEl._copyTimer = setTimeout(() => {
+          btnEl.classList.remove('copied');
+          btnEl.innerHTML = original;
+        }, 1800);
+      };
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+      } else {
+        fallbackCopy(text, done);
+      }
+    }
+
+    function fallbackCopy(text, onDone) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch (_) {}
+      document.body.removeChild(ta);
+      onDone();
+    }
+
+    function copyActiveSdkCode(btnEl) {
+      const activeCode = document.querySelector('.sdk-code-panel.active code');
+      if (!activeCode) return;
+      copySdkText(activeCode.textContent.trim(), btnEl);
     }
 
     /* Interactive Cursor Spotlight + Subtle 3D Hover Tilt */

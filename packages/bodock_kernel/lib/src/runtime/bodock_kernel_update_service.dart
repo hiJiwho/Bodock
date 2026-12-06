@@ -189,15 +189,20 @@ class BodockKernelUpdateInfo {
 
 /// Boardest-style L0 Kernel Self-Update Checker & Installer.
 /// Checks both `https://bdo.web.app/kernel/version.json` and
-/// `https://api.github.com/repos/hiJiwho/Bodock/releases/tags/latest`,
+/// `https://api.github.com/repos/hiJiwho/Bodock-releases/releases/tags/latest`,
 /// downloads the platform asset, and launches the OS-specific updater.
+/// Global Bo-dock pre-beta application & microkernel display version.
+const String kBodockAppVersion = '0.7.1.0';
+
 class BodockKernelUpdateService {
-  static const String currentVersion = '1.0.0';
-  static const int currentBuildNumber = 1;
+  static const String kBodockAppVersion = '0.7.1.0';
+  static const String kernelVersion = '0.7.1.0';
+  static const String currentVersion = kBodockAppVersion;
+  static const int currentBuildNumber = 0;
   static const String defaultVersionUrl =
       'https://bdo.web.app/kernel/version.json';
   static const String githubLatestReleaseUrl =
-      'https://api.github.com/repos/hiJiwho/Bodock/releases/tags/latest';
+      'https://api.github.com/repos/hiJiwho/Bodock-releases/releases/tags/latest';
   static const String _lastPublishedAtPrefKey =
       'bodock_kernel_installed_published_at_v1';
 
@@ -287,7 +292,7 @@ class BodockKernelUpdateService {
             }
           } else {
             // Compare against current kernel build baseline date when no prior install marker exists.
-            final baseline = DateTime.utc(2026, 12, 5);
+            final baseline = DateTime.utc(2026, 12, 6);
             if (remoteDt.isAfter(baseline)) {
               isUpdateAvailable = true;
             }
@@ -302,7 +307,7 @@ class BodockKernelUpdateService {
           .toList();
       final selectedAsset = _pickAssetForCurrentOs(assets, edition);
       final downloadUrl = selectedAsset?['browser_download_url']?.toString() ??
-          (data['html_url'] ?? 'https://github.com/hiJiwho/Bodock/releases/tag/latest')
+          (data['html_url'] ?? 'https://github.com/hiJiwho/Bodock-releases/releases/tag/latest')
               .toString();
       final assetName = selectedAsset?['name']?.toString();
 
@@ -546,7 +551,7 @@ Start-Process -FilePath '$safeExe'
   }
 
   static String? _extractSemver(String raw) {
-    final m = RegExp(r'v?(\d+\.\d+\.\d+)').firstMatch(raw);
+    final m = RegExp(r'v?(\d+\.\d+\.\d+(?:\.\d+)?)').firstMatch(raw);
     return m?.group(1);
   }
 
@@ -555,7 +560,9 @@ Start-Process -FilePath '$safeExe'
         currentVersion.split('.').map((e) => int.tryParse(e) ?? 0).toList();
     final remParts =
         remoteVersion.split('.').map((e) => int.tryParse(e) ?? 0).toList();
-    for (var i = 0; i < 3; i++) {
+    final maxLen =
+        curParts.length > remParts.length ? curParts.length : remParts.length;
+    for (var i = 0; i < maxLen; i++) {
       final c = i < curParts.length ? curParts[i] : 0;
       final r = i < remParts.length ? remParts[i] : 0;
       if (r > c) return true;

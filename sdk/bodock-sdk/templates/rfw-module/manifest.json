@@ -1,0 +1,30 @@
+{
+  "id": "ext-starter-rfw",
+  "name": "Bo-dock RFW Starter",
+  "version": "0.7.0.0",
+  "layer": "secondmod",
+  "category": "tools",
+  "description": "네이티브 60fps RFW + JS 팝업 모듈 스타터 템플릿",
+  "entry": "logic.js",
+  "ui": {
+    "app": "main.rfwtxt",
+    "defaultSpanX": 2,
+    "defaultSpanY": 2
+  },
+  "icon": "bolt",
+  "accentColor": "#3B82F6",
+  "permissions": [
+    "sys.fs",
+    "sys.ipc"
+  ],
+  "roles": [
+    "class",
+    "teacher",
+    "student"
+  ],
+  "developer": {
+    "name": "Bo-dock Developer",
+    "github": "@bodock-dev"
+  },
+  "presentation": "modal"
+}

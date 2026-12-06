@@ -1,3 +1,5 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
 
 import '../models/bodock_module.dart';
@@ -5,8 +7,8 @@ import '../runtime/bodock_module_manager.dart';
 import '../theme/bodock_design_system.dart';
 
 /// Bo-dock Module Store & Central Update Manager — shared by Bo-dock Class and Bo-dock Tools.
-/// Manages System (Layer 1A), First-Party (Layer 1B), and Second-Party (Layer 2) modules:
-/// role-based filtering, one-tap install (including 2nd-party URL-only modules),
+/// Manages System (Layer 1A), First-Party (Layer 1B), and Second-Party / Third-Party (Layer 2) modules:
+/// role-based filtering, one-tap install (including 2nd-party URL-only modules and sideloading),
 /// semantic-version update detection, batch "Update All", and launch.
 class BodockStoreView extends StatefulWidget {
   const BodockStoreView({
@@ -53,7 +55,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
   }
 
   Future<void> _openModule(BodockModuleManifest installed) async {
-    if (installed.layer == BodockLayer.secondmod &&
+    if (installed.isThirdParty &&
         installed.url != null &&
         installed.url!.isNotEmpty) {
       await widget.manager.syscalls.openModule('second-layer', {
@@ -65,6 +67,306 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     }
     if (widget.onOpenModule != null) {
       widget.onOpenModule!(installed);
+    }
+  }
+
+  Future<void> _showThirdPartyInstallDialog() async {
+    final inputController = TextEditingController();
+    var mode = 'url'; // 'url' | 'file'
+    var submitting = false;
+    String? dialogError;
+
+    final installed = await showGeneralDialog<BodockModuleManifest>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      barrierColor: Colors.black.withValues(alpha: 0.65),
+      transitionDuration: const Duration(milliseconds: 180),
+      pageBuilder: (dialogCtx, _, _) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            Future<void> handleInstall() async {
+              final raw = inputController.text.trim();
+              if (raw.isEmpty) {
+                setDialogState(() {
+                  dialogError = mode == 'url'
+                      ? 'manifest.json, .bodock 또는 https:// URL을 입력해 주세요.'
+                      : '로컬 .bodock 또는 .zip 파일 경로를 입력해 주세요.';
+                });
+                return;
+              }
+              setDialogState(() {
+                submitting = true;
+                dialogError = null;
+              });
+              try {
+                final mod = mode == 'url'
+                    ? await widget.manager.installThirdPartyFromUrl(raw)
+                    : await widget.manager.installThirdPartyFromLocalFile(raw);
+                if (widget.onModuleInstalled != null) {
+                  await widget.onModuleInstalled!(mod);
+                }
+                if (ctx.mounted) {
+                  Navigator.of(ctx).pop(mod);
+                }
+              } catch (e) {
+                if (ctx.mounted) {
+                  setDialogState(() {
+                    submitting = false;
+                    dialogError = '설치 실패: $e';
+                  });
+                }
+              }
+            }
+
+            return SafeArea(
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 520),
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(22),
+                        child: BackdropFilter(
+                          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                          child: Container(
+                            padding: const EdgeInsets.all(22),
+                            decoration: BoxDecoration(
+                              color:
+                                  BodockColors.surface.withValues(alpha: 0.94),
+                              borderRadius: BorderRadius.circular(22),
+                              border: Border.all(
+                                color:
+                                    BodockColors.cyan.withValues(alpha: 0.35),
+                                width: 1.2,
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.5),
+                                  blurRadius: 32,
+                                  offset: const Offset(0, 16),
+                                ),
+                              ],
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Row(
+                                  children: [
+                                    Container(
+                                      width: 38,
+                                      height: 38,
+                                      decoration: BoxDecoration(
+                                        color: BodockColors.cyan
+                                            .withValues(alpha: 0.14),
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(
+                                          color: BodockColors.cyan
+                                              .withValues(alpha: 0.4),
+                                        ),
+                                      ),
+                                      child: const Icon(
+                                        Icons.extension_rounded,
+                                        color: BodockColors.cyan,
+                                        size: 20,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    const Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            '서드파티 모듈 설치',
+                                            style: TextStyle(
+                                              color: BodockColors.textPrimary,
+                                              fontSize: 17,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                          SizedBox(height: 2),
+                                          Text(
+                                            'manifest.json · .bodock 패키지 · 웹 앱 URL 또는 로컬 파일',
+                                            style: TextStyle(
+                                              color: BodockColors.textSecondary,
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    IconButton(
+                                      onPressed: submitting
+                                          ? null
+                                          : () => Navigator.of(ctx).pop(),
+                                      icon: const Icon(
+                                        Icons.close_rounded,
+                                        color: BodockColors.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 16),
+                                Row(
+                                  children: [
+                                    ChoiceChip(
+                                      avatar: const Icon(
+                                        Icons.link_rounded,
+                                        size: 16,
+                                      ),
+                                      label: const Text('URL 설치'),
+                                      selected: mode == 'url',
+                                      onSelected: submitting
+                                          ? null
+                                          : (_) => setDialogState(() {
+                                                mode = 'url';
+                                                dialogError = null;
+                                              }),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    ChoiceChip(
+                                      avatar: const Icon(
+                                        Icons.folder_open_rounded,
+                                        size: 16,
+                                      ),
+                                      label: const Text('로컬 .bodock 파일'),
+                                      selected: mode == 'file',
+                                      onSelected: submitting
+                                          ? null
+                                          : (_) => setDialogState(() {
+                                                mode = 'file';
+                                                dialogError = null;
+                                              }),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 14),
+                                TextField(
+                                  controller: inputController,
+                                  enabled: !submitting,
+                                  style: const TextStyle(
+                                    color: BodockColors.textPrimary,
+                                    fontSize: 13.5,
+                                  ),
+                                  decoration: InputDecoration(
+                                    filled: true,
+                                    fillColor: BodockColors.background,
+                                    labelText: mode == 'url'
+                                        ? 'URL (manifest.json / .bodock / https://...)'
+                                        : '로컬 .bodock 파일 경로',
+                                    hintText: mode == 'url'
+                                        ? 'https://example.com/manifest.json'
+                                        : '/path/to/my-module.bodock',
+                                    border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                      borderSide: const BorderSide(
+                                        color: BodockColors.border,
+                                      ),
+                                    ),
+                                    enabledBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                      borderSide: const BorderSide(
+                                        color: BodockColors.border,
+                                      ),
+                                    ),
+                                    focusedBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                      borderSide: const BorderSide(
+                                        color: BodockColors.cyan,
+                                        width: 1.5,
+                                      ),
+                                    ),
+                                  ),
+                                  onSubmitted: (_) {
+                                    if (!submitting) handleInstall();
+                                  },
+                                ),
+                                if (dialogError != null) ...[
+                                  const SizedBox(height: 10),
+                                  Text(
+                                    dialogError!,
+                                    style: const TextStyle(
+                                      color: BodockColors.danger,
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: 18),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.end,
+                                  children: [
+                                    TextButton(
+                                      onPressed: submitting
+                                          ? null
+                                          : () => Navigator.of(ctx).pop(),
+                                      child: const Text('취소'),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    FilledButton.icon(
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: BodockColors.cyan,
+                                        foregroundColor:
+                                            BodockColors.background,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 18,
+                                          vertical: 12,
+                                        ),
+                                      ),
+                                      onPressed:
+                                          submitting ? null : handleInstall,
+                                      icon: submitting
+                                          ? const SizedBox(
+                                              width: 16,
+                                              height: 16,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                                color: Color(0xFF090D16),
+                                              ),
+                                            )
+                                          : const Icon(
+                                              Icons.download_rounded,
+                                              size: 18,
+                                            ),
+                                      label: Text(
+                                        submitting ? '설치 중...' : '설치',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    inputController.dispose();
+
+    if (installed != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '서드파티 모듈 "${installed.name}" (v${installed.version}) 설치 완료!',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
     }
   }
 
@@ -280,6 +582,29 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                   title: 'Bo-dock Store',
                   subtitle: '모듈 설치 · 플러그인 관리 · 실시간 업데이트 ($roleAudience)',
                   trailing: [
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: BodockColors.cyan,
+                        side: BorderSide(
+                          color: BodockColors.cyan.withValues(alpha: 0.45),
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: _showThirdPartyInstallDialog,
+                      icon: const Icon(Icons.extension_rounded, size: 17),
+                      label: const Text(
+                        '서드파티 설치',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
                     IconButton(
                       tooltip: '스토어 및 업데이트 새로고침',
                       icon: const Icon(
@@ -336,7 +661,6 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                         ),
                       ),
                     ),
-
                   ],
                 ),
               ),
@@ -483,8 +807,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         return false;
       }
       if (!_showAllRoles &&
-          (m.layer == BodockLayer.firstmod ||
-              m.layer == BodockLayer.secondmod)) {
+          (m.layer == BodockLayer.firstmod || m.isThirdParty)) {
         return m.supportsRole(currentRole);
       }
       return true;
@@ -599,6 +922,15 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         : 'v${mod.version}';
 
     final displayName = bodockDisplayName(mod.id, fallback: mod.name);
+    final developerName = mod.developer.trim().isNotEmpty
+        ? mod.developer.trim()
+        : (installed?.developer.trim() ?? '');
+    final permissions = mod.permissions.isNotEmpty
+        ? mod.permissions
+        : (installed?.permissions ?? const <String>[]);
+    final showThirdPartyMeta =
+        mod.isThirdParty && (developerName.isNotEmpty || permissions.isNotEmpty);
+
     return Card(
       color: BodockColors.card,
       shape: RoundedRectangleBorder(
@@ -614,12 +946,76 @@ class _BodockStoreViewState extends State<BodockStoreView> {
             fontWeight: FontWeight.w700,
           ),
         ),
-        subtitle: Text(
-          forceSystemStatus && isInstalled && !hasUpdate
-              ? '최신 버전 유지 중 · ${mod.description}'
-              : mod.description,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              forceSystemStatus && isInstalled && !hasUpdate
+                  ? '최신 버전 유지 중 · ${mod.description}'
+                  : mod.description,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            if (showThirdPartyMeta) ...[
+              const SizedBox(height: 6),
+              if (developerName.isNotEmpty)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.code_rounded,
+                      size: 13,
+                      color: BodockColors.cyan,
+                    ),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        developerName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: BodockColors.textSecondary,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              if (permissions.isNotEmpty) ...[
+                const SizedBox(height: 5),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    for (final perm in permissions)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: BodockColors.surface,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: BodockColors.cyan.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Text(
+                          perm,
+                          style: const TextStyle(
+                            color: BodockColors.cyan,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ],
         ),
         trailing: busy
             ? const SizedBox(
@@ -666,7 +1062,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       );
     }
 
-    final isSecondPartyUrl = installed.layer == BodockLayer.secondmod &&
+    final isSecondPartyUrl = installed.isThirdParty &&
         installed.url != null &&
         installed.url!.isNotEmpty;
 

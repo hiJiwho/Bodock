@@ -34,18 +34,39 @@ class _TimetableEntry {
         if (isChanged) 'isChanged': true,
       };
 
-  static _TimetableEntry fromJson(Map<String, dynamic> map) {
+  static _TimetableEntry fromJson(
+    Map<String, dynamic> map, {
+    bool isTeacherMode = false,
+  }) {
     final subject =
         (map['subject'] ?? map['name'] ?? map['ITRT_CNTNT'] ?? '')
             .toString()
             .trim();
-    final teacher = (map['teacher'] ??
-            map['teacherName'] ??
-            map['classroom'] ??
-            map['room'] ??
-            '')
-        .toString()
-        .trim();
+    String teacher;
+    if (isTeacherMode) {
+      final classLabel = (map['classLabel'] ?? '').toString().trim();
+      if (classLabel.isNotEmpty) {
+        teacher = classLabel;
+      } else if (map['grade'] != null && map['classNo'] != null) {
+        teacher = '${map['grade']}-${map['classNo']}';
+      } else {
+        teacher = (map['classroom'] ??
+                map['room'] ??
+                map['teacher'] ??
+                map['teacherName'] ??
+                '')
+            .toString()
+            .trim();
+      }
+    } else {
+      teacher = (map['teacher'] ??
+              map['teacherName'] ??
+              map['classroom'] ??
+              map['room'] ??
+              '')
+          .toString()
+          .trim();
+    }
     final isChanged = map['isChanged'] == true;
     return _TimetableEntry(
       subject: subject,
@@ -54,16 +75,6 @@ class _TimetableEntry {
     );
   }
 }
-
-const List<({int startMin, int endMin, String range})> _kPeriodTimes = [
-  (startMin: 8 * 60 + 50, endMin: 9 * 60 + 35, range: '08:50~09:35'),
-  (startMin: 9 * 60 + 45, endMin: 10 * 60 + 30, range: '09:45~10:30'),
-  (startMin: 10 * 60 + 40, endMin: 11 * 60 + 25, range: '10:40~11:25'),
-  (startMin: 11 * 60 + 35, endMin: 12 * 60 + 20, range: '11:35~12:20'),
-  (startMin: 13 * 60 + 20, endMin: 14 * 60 + 5, range: '13:20~14:05'),
-  (startMin: 14 * 60 + 15, endMin: 15 * 60, range: '14:15~15:00'),
-  (startMin: 15 * 60 + 10, endMin: 15 * 60 + 55, range: '15:10~15:55'),
-];
 
 /// Ported Boardest Timetable Grid + Verbatim `BstTodayTimetablePanel` screen
 /// supporting class / teacher / student modes and live Comcigan / NEIS sync.
@@ -85,9 +96,11 @@ class BoardestTimetableView extends StatefulWidget {
 
 class _BoardestTimetableViewState extends State<BoardestTimetableView> {
   static const List<String> _weekdays = ['월', '화', '수', '목', '금'];
-  static const int _maxPeriods = 7;
+  static const int _defaultPeriods = 7;
+  static const int _hardMaxPeriods = 10;
 
-  // grid[dayIndex 0..4][periodIndex 0..6]
+  // grid[dayIndex 0..4][periodIndex 0.._periodCount-1]
+  int _periodCount = _defaultPeriods;
   late List<List<_TimetableEntry>> _grid;
   bool _isLoading = true;
   bool _isRefreshing = false;
@@ -100,6 +113,8 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
 
   String get _kvNamespace => 'boardest_timetable_${widget.mode}';
   static const String _kvKey = 'grid_v1';
+
+  bool get _isTeacherMode => widget.mode == 'teacher';
 
   String get _modeTitle {
     switch (widget.mode) {
@@ -114,7 +129,7 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
   }
 
   String get _secondaryFieldLabel =>
-      widget.mode == 'teacher' ? '담당 학급 (예: 2-3)' : '담당 교사 / 교실';
+      _isTeacherMode ? '담당 학급 (예: 2-3)' : '담당 교사 / 교실';
 
   @override
   void initState() {
@@ -122,8 +137,10 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
     _now = DateTime.now();
     _selectedDayIdx =
         (_now.weekday >= 1 && _now.weekday <= 5) ? _now.weekday - 1 : 0;
-    _grid = _defaultGridForMode(widget.mode);
-    _tickTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+    _periodCount = _resolvePeriodCount();
+    _grid = _normalizeGrid(_defaultGridForMode(widget.mode), _periodCount);
+    widget.manager.addListener(_onManagerChanged);
+    _tickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) {
         setState(() {
           _now = DateTime.now();
@@ -133,17 +150,34 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
     _initializeTimetable();
   }
 
+  void _onManagerChanged() {
+    if (!mounted) return;
+    final resolved = _resolvePeriodCount();
+    setState(() {
+      if (resolved != _periodCount) {
+        _periodCount = resolved;
+        _grid = _normalizeGrid(_grid, _periodCount);
+      }
+    });
+  }
+
   Future<void> _initializeTimetable() async {
     await _loadPersistedGrid();
     // Apply cached live timetable from manager immediately if available
-    final cached = widget.manager.cachedTodayTimetable;
+    final cached = _isTeacherMode
+        ? widget.manager.cachedTeacherTimetable
+        : widget.manager.cachedTodayTimetable;
     if (cached != null && mounted) {
       final parsed = _parseWeeklyGrid(cached);
       if (parsed != null) {
         final origin = (cached['origin'] ?? '').toString();
+        final badge = _isTeacherMode && origin.isEmpty
+            ? (cached['showingHomeroomFallback'] == true ? '담임반 기준' : '교사 LIVE')
+            : _formatOriginBadge(origin);
         setState(() {
+          _periodCount = parsed.first.length;
           _grid = parsed;
-          _sourceBadge = _formatOriginBadge(origin);
+          _sourceBadge = badge;
         });
       }
     }
@@ -154,8 +188,116 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
 
   @override
   void dispose() {
+    widget.manager.removeListener(_onManagerChanged);
     _tickTimer?.cancel();
     super.dispose();
+  }
+
+  int? _parseInt(Object? raw) {
+    if (raw is num) return raw.toInt();
+    if (raw is String) return int.tryParse(raw.trim());
+    return null;
+  }
+
+  int? _parseTimeToMinutes(Object? raw) {
+    if (raw == null) return null;
+    final s = raw.toString().trim();
+    if (s.isEmpty) return null;
+    final parts = s.split(':');
+    if (parts.length < 2) return null;
+    final h = int.tryParse(parts[0].trim());
+    final m = int.tryParse(parts[1].trim());
+    if (h == null || m == null || h < 0 || h > 23 || m < 0 || m > 59) {
+      return null;
+    }
+    return h * 60 + m;
+  }
+
+  String _formatMinutes(int totalMinutes) {
+    final h = (totalMinutes ~/ 60).toString().padLeft(2, '0');
+    final m = (totalMinutes % 60).toString().padLeft(2, '0');
+    return '$h:$m';
+  }
+
+  Map<int, int> _parsePeriodStartTimes(Object? raw) {
+    final result = <int, int>{};
+    if (raw is Map) {
+      raw.forEach((key, value) {
+        final p = _parseInt(key);
+        final mins = _parseTimeToMinutes(value);
+        if (p != null && p >= 1 && p <= _hardMaxPeriods && mins != null) {
+          result[p] = mins;
+        }
+      });
+    } else if (raw is List) {
+      for (var i = 0; i < raw.length && i < _hardMaxPeriods; i++) {
+        final mins = _parseTimeToMinutes(raw[i]);
+        if (mins != null) {
+          result[i + 1] = mins;
+        }
+      }
+    }
+    return result;
+  }
+
+  int _resolvePeriodCount({int? dataMaxPeriod}) {
+    final ts = widget.manager.timeSettings;
+    var count = _parseInt(
+          ts['maxPeriods'] ?? ts['periodCount'] ?? ts['totalPeriods'],
+        ) ??
+        _defaultPeriods;
+    final customStarts = _parsePeriodStartTimes(ts['periodStartTimes']);
+    for (final p in customStarts.keys) {
+      if (p > count) count = p;
+    }
+    if (dataMaxPeriod != null && dataMaxPeriod > count) {
+      count = dataMaxPeriod;
+    }
+    return count.clamp(_defaultPeriods, _hardMaxPeriods);
+  }
+
+  List<List<_TimetableEntry>> _normalizeGrid(
+    List<List<_TimetableEntry>> rawGrid,
+    int targetPeriods,
+  ) {
+    return List<List<_TimetableEntry>>.generate(5, (d) {
+      final sourceRow = d < rawGrid.length ? rawGrid[d] : const <_TimetableEntry>[];
+      return List<_TimetableEntry>.generate(targetPeriods, (p) {
+        if (p < sourceRow.length) return sourceRow[p];
+        return const _TimetableEntry(subject: '', teacher: '');
+      });
+    });
+  }
+
+  List<({int startMin, int endMin, String range})> _computePeriodTimes(
+    int count,
+  ) {
+    final ts = widget.manager.timeSettings;
+    final schoolKind = widget.manager.schoolKind;
+    final defaultLessonDur = schoolKind.contains('고등')
+        ? 50
+        : (schoolKind.contains('초등') ? 40 : 45);
+    final lessonDur =
+        (_parseInt(ts['lessonDuration']) ?? defaultLessonDur).clamp(10, 120);
+    final breakDur = (_parseInt(ts['breakDuration']) ?? 10).clamp(0, 60);
+    final lunchDur = (_parseInt(ts['lunchDuration']) ?? 60).clamp(0, 120);
+    final lunchAfter =
+        (_parseInt(ts['lunchAfterPeriod']) ?? 4).clamp(1, _hardMaxPeriods);
+    final customStarts = _parsePeriodStartTimes(ts['periodStartTimes']);
+    final firstStart = customStarts[1] ??
+        _parseTimeToMinutes(ts['firstPeriodStart']) ??
+        (8 * 60 + 50);
+
+    final slots = <({int startMin, int endMin, String range})>[];
+    var cursor = firstStart;
+    for (var p = 1; p <= count; p++) {
+      final startMin = customStarts[p] ?? cursor;
+      final endMin = startMin + lessonDur;
+      final range = '${_formatMinutes(startMin)}~${_formatMinutes(endMin)}';
+      slots.add((startMin: startMin, endMin: endMin, range: range));
+      cursor = endMin + (p == lunchAfter ? lunchDur : breakDur);
+    }
+    return slots;
   }
 
   List<List<_TimetableEntry>> _defaultGridForMode(String mode) {
@@ -264,15 +406,24 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
       if (saved is Map && saved['days'] is List) {
         final days = saved['days'] as List;
         if (days.length == 5) {
+          var detectedMax = _defaultPeriods;
+          for (var d = 0; d < 5; d++) {
+            final row = days[d];
+            if (row is List && row.length > detectedMax) {
+              detectedMax = row.length;
+            }
+          }
+          final targetPeriods = _resolvePeriodCount(dataMaxPeriod: detectedMax);
           final parsed = <List<_TimetableEntry>>[];
           for (var d = 0; d < 5; d++) {
             final row = days[d];
             final entries = <_TimetableEntry>[];
-            for (var p = 0; p < _maxPeriods; p++) {
+            for (var p = 0; p < targetPeriods; p++) {
               if (row is List && p < row.length && row[p] is Map) {
                 entries.add(
                   _TimetableEntry.fromJson(
                     Map<String, dynamic>.from(row[p] as Map),
+                    isTeacherMode: _isTeacherMode,
                   ),
                 );
               } else {
@@ -283,6 +434,7 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
           }
           if (mounted) {
             setState(() {
+              _periodCount = targetPeriods;
               _grid = parsed;
               _hasPersistedGrid = true;
               _sourceBadge = saved['origin']?.toString() ?? '사용자 편집';
@@ -358,9 +510,32 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
     }
   }
 
-  List<_TimetableEntry> _parseDayRow(List<dynamic> rawPeriods) {
+  int _detectMaxPeriodInList(List<dynamic> rawPeriods) {
+    var maxP = 0;
+    for (var i = 0; i < rawPeriods.length; i++) {
+      final item = rawPeriods[i];
+      if (item is Map) {
+        final p = _parseInt(item['period']) ?? (i + 1);
+        final subj =
+            (item['subject'] ?? item['name'] ?? item['ITRT_CNTNT'] ?? '')
+                .toString()
+                .trim();
+        if (subj.isNotEmpty && p > maxP) {
+          maxP = p;
+        }
+      } else if (item is String && item.trim().isNotEmpty) {
+        if (i + 1 > maxP) maxP = i + 1;
+      }
+    }
+    return maxP.clamp(0, _hardMaxPeriods);
+  }
+
+  List<_TimetableEntry> _parseDayRow(
+    List<dynamic> rawPeriods, {
+    required int targetPeriods,
+  }) {
     final entries = List<_TimetableEntry>.filled(
-      _maxPeriods,
+      targetPeriods,
       const _TimetableEntry(subject: '', teacher: ''),
     );
     var hasExplicitPeriod = false;
@@ -377,10 +552,13 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
         final pIdx = hasExplicitPeriod
             ? ((map['period'] as num?)?.toInt() ?? (i + 1)) - 1
             : i;
-        if (pIdx >= 0 && pIdx < _maxPeriods) {
-          entries[pIdx] = _TimetableEntry.fromJson(map);
+        if (pIdx >= 0 && pIdx < targetPeriods) {
+          entries[pIdx] = _TimetableEntry.fromJson(
+            map,
+            isTeacherMode: _isTeacherMode,
+          );
         }
-      } else if (item is String && i < _maxPeriods) {
+      } else if (item is String && i < targetPeriods) {
         entries[i] = _TimetableEntry(subject: item.trim(), teacher: '');
       }
     }
@@ -393,15 +571,24 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
 
     if (rawWeek is List && rawWeek.isNotEmpty) {
       if (rawWeek.length >= 5 && rawWeek.first is List) {
+        var detectedMax = 0;
+        for (var d = 0; d < 5; d++) {
+          final dayRaw = rawWeek[d];
+          if (dayRaw is List) {
+            final dayMax = _detectMaxPeriodInList(dayRaw);
+            if (dayMax > detectedMax) detectedMax = dayMax;
+          }
+        }
+        final targetPeriods = _resolvePeriodCount(dataMaxPeriod: detectedMax);
         final parsed = <List<_TimetableEntry>>[];
         for (var d = 0; d < 5; d++) {
           final dayRaw = rawWeek[d];
           if (dayRaw is List) {
-            parsed.add(_parseDayRow(dayRaw));
+            parsed.add(_parseDayRow(dayRaw, targetPeriods: targetPeriods));
           } else {
             parsed.add(
               List<_TimetableEntry>.filled(
-                _maxPeriods,
+                targetPeriods,
                 const _TimetableEntry(subject: '', teacher: ''),
               ),
             );
@@ -410,15 +597,34 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
         return parsed;
       }
     } else if (rawWeek is Map && rawWeek.isNotEmpty) {
-      final parsed = List<List<_TimetableEntry>>.generate(
-        5,
-        (d) => List<_TimetableEntry>.from(_grid[d]),
-      );
+      var detectedMax = 0;
+      rawWeek.forEach((_, value) {
+        if (value is List) {
+          final dayMax = _detectMaxPeriodInList(value);
+          if (dayMax > detectedMax) detectedMax = dayMax;
+        }
+      });
+      final targetPeriods = _resolvePeriodCount(dataMaxPeriod: detectedMax);
+      final parsed = _normalizeGrid(_grid, targetPeriods);
+
+      // Detect 1-based weekday map keys ('1'..'5', e.g., from fetchTeacherTimetable)
+      final usesOneBasedKeys =
+          (rawWeek.containsKey('5') || rawWeek.containsKey(5)) &&
+              !rawWeek.containsKey('0') &&
+              !rawWeek.containsKey(0);
+
       var matchedAny = false;
       rawWeek.forEach((key, value) {
-        final dayIdx = _parseDayIndex(key);
+        int? dayIdx;
+        if (usesOneBasedKeys) {
+          final numeric = _parseInt(key);
+          if (numeric != null && numeric >= 1 && numeric <= 5) {
+            dayIdx = numeric - 1;
+          }
+        }
+        dayIdx ??= _parseDayIndex(key);
         if (dayIdx != null && value is List) {
-          parsed[dayIdx] = _parseDayRow(value);
+          parsed[dayIdx] = _parseDayRow(value, targetPeriods: targetPeriods);
           matchedAny = true;
         }
       });
@@ -429,6 +635,9 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
       final periods = res['periods'] as List;
       if (periods.isEmpty) return null;
 
+      final detectedMax = _detectMaxPeriodInList(periods);
+      final targetPeriods = _resolvePeriodCount(dataMaxPeriod: detectedMax);
+
       final hasDayField = periods.any(
         (item) =>
             item is Map &&
@@ -437,10 +646,7 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                 item.containsKey('weekday')),
       );
 
-      final parsed = List<List<_TimetableEntry>>.generate(
-        5,
-        (d) => List<_TimetableEntry>.from(_grid[d]),
-      );
+      final parsed = _normalizeGrid(_grid, targetPeriods);
 
       if (hasDayField) {
         final clearedDays = <int>{};
@@ -454,14 +660,17 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
             if (dayIdx != null &&
                 pNum != null &&
                 pNum >= 1 &&
-                pNum <= _maxPeriods) {
+                pNum <= targetPeriods) {
               if (clearedDays.add(dayIdx)) {
                 parsed[dayIdx] = List<_TimetableEntry>.filled(
-                  _maxPeriods,
+                  targetPeriods,
                   const _TimetableEntry(subject: '', teacher: ''),
                 );
               }
-              parsed[dayIdx][pNum - 1] = _TimetableEntry.fromJson(map);
+              parsed[dayIdx][pNum - 1] = _TimetableEntry.fromJson(
+                map,
+                isTeacherMode: _isTeacherMode,
+              );
             }
           }
         }
@@ -469,15 +678,18 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
       } else {
         final targetDayIdx =
             (_now.weekday >= 1 && _now.weekday <= 5) ? _now.weekday - 1 : 0;
-        final updatedDay = List<_TimetableEntry>.from(_grid[targetDayIdx]);
+        final updatedDay = List<_TimetableEntry>.from(parsed[targetDayIdx]);
         var updatedAny = false;
         for (var i = 0; i < periods.length; i++) {
           final item = periods[i];
           if (item is Map) {
             final map = Map<String, dynamic>.from(item);
             final pNum = (map['period'] as num?)?.toInt() ?? (i + 1);
-            if (pNum >= 1 && pNum <= _maxPeriods) {
-              updatedDay[pNum - 1] = _TimetableEntry.fromJson(map);
+            if (pNum >= 1 && pNum <= targetPeriods) {
+              updatedDay[pNum - 1] = _TimetableEntry.fromJson(
+                map,
+                isTeacherMode: _isTeacherMode,
+              );
               updatedAny = true;
             }
           }
@@ -509,11 +721,13 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
     });
 
     try {
-      final res = await widget.manager.syscalls.ipcCall(
-        'sys-neis',
-        'getTimetable',
-        {'mode': widget.mode},
-      );
+      final Object? res = _isTeacherMode
+          ? await widget.manager.fetchTeacherTimetable()
+          : await widget.manager.syscalls.ipcCall(
+              'sys-neis',
+              'getTimetable',
+              {'mode': widget.mode},
+            );
 
       if (res is Map) {
         final map = Map<String, dynamic>.from(res);
@@ -527,8 +741,11 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
             return;
           }
 
-          final badge = _formatOriginBadge(originRaw);
+          final badge = _isTeacherMode && originRaw.isEmpty
+              ? (map['showingHomeroomFallback'] == true ? '담임반 기준' : '교사 LIVE')
+              : _formatOriginBadge(originRaw);
           setState(() {
+            _periodCount = parsedGrid.first.length;
             _grid = parsedGrid;
             _sourceBadge = badge;
           });
@@ -578,11 +795,13 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
     }
   }
 
-  int? _currentPeriodNumber() {
+  int? _currentPeriodNumber(
+    List<({int startMin, int endMin, String range})> periodTimes,
+  ) {
     if (_now.weekday < 1 || _now.weekday > 5) return null;
     final mins = _now.hour * 60 + _now.minute;
-    for (var i = 0; i < _kPeriodTimes.length; i++) {
-      final slot = _kPeriodTimes[i];
+    for (var i = 0; i < periodTimes.length; i++) {
+      final slot = periodTimes[i];
       if (mins >= slot.startMin && mins < slot.endMin) {
         return i + 1;
       }
@@ -590,19 +809,24 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
     return null;
   }
 
-  int? _nextPeriodNumber() {
+  int? _nextPeriodNumber(
+    List<({int startMin, int endMin, String range})> periodTimes,
+  ) {
     if (_now.weekday < 1 || _now.weekday > 5) return null;
     final mins = _now.hour * 60 + _now.minute;
-    for (var i = 0; i < _kPeriodTimes.length; i++) {
-      if (mins < _kPeriodTimes[i].startMin) {
+    for (var i = 0; i < periodTimes.length; i++) {
+      if (mins < periodTimes[i].startMin) {
         return i + 1;
       }
     }
     return null;
   }
 
-  double _currentPeriodProgress(int periodNum) {
-    final slot = _kPeriodTimes[(periodNum - 1).clamp(0, _kPeriodTimes.length - 1)];
+  double _currentPeriodProgress(
+    int periodNum,
+    List<({int startMin, int endMin, String range})> periodTimes,
+  ) {
+    final slot = periodTimes[(periodNum - 1).clamp(0, periodTimes.length - 1)];
     final nowSec = _now.hour * 3600 + _now.minute * 60 + _now.second;
     final startSec = slot.startMin * 60;
     final endSec = slot.endMin * 60;
@@ -610,10 +834,14 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
     return ((nowSec - startSec) / (endSec - startSec)).clamp(0.0, 1.0);
   }
 
-  String _currentPeriodCountdown(int periodNum) {
-    final slot = _kPeriodTimes[(periodNum - 1).clamp(0, _kPeriodTimes.length - 1)];
+  String _currentPeriodCountdown(
+    int periodNum,
+    List<({int startMin, int endMin, String range})> periodTimes,
+  ) {
+    final slot = periodTimes[(periodNum - 1).clamp(0, periodTimes.length - 1)];
     final nowSec = _now.hour * 3600 + _now.minute * 60 + _now.second;
-    final rem = (slot.endMin * 60 - nowSec).clamp(0, 3600);
+    final maxSec = ((slot.endMin - slot.startMin) * 60).clamp(0, 7200);
+    final rem = (slot.endMin * 60 - nowSec).clamp(0, maxSec);
     final m = rem ~/ 60;
     final s = (rem % 60).toString().padLeft(2, '0');
     return '$m:$s';
@@ -772,8 +1000,9 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
   Widget build(BuildContext context) {
     final todayIdx =
         (_now.weekday >= 1 && _now.weekday <= 5) ? _now.weekday - 1 : -1;
-    final currentPeriod = _currentPeriodNumber();
-    final nextPeriod = _nextPeriodNumber();
+    final periodTimes = _computePeriodTimes(_periodCount);
+    final currentPeriod = _currentPeriodNumber(periodTimes);
+    final nextPeriod = _nextPeriodNumber(periodTimes);
 
     return Scaffold(
       backgroundColor: _kBgDark,
@@ -893,6 +1122,7 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                           todayIdx: todayIdx,
                           currentPeriod: currentPeriod,
                           nextPeriod: nextPeriod,
+                          periodTimes: periodTimes,
                         ),
                       ),
                       Padding(
@@ -906,10 +1136,12 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                                 todayIdx: todayIdx,
                                 currentPeriod: currentPeriod,
                                 nextPeriod: nextPeriod,
+                                periodTimes: periodTimes,
                               )
                             : _buildTimetableGrid(
                                 todayIdx: todayIdx,
                                 currentPeriod: currentPeriod,
+                                periodTimes: periodTimes,
                               ),
                       ),
                     ],
@@ -1071,22 +1303,29 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
     required int todayIdx,
     required int? currentPeriod,
     required int? nextPeriod,
+    required List<({int startMin, int endMin, String range})> periodTimes,
   }) {
     final schoolTitle = widget.manager.schoolName.isNotEmpty
         ? widget.manager.schoolName
         : (widget.manager.schoolId.isNotEmpty
             ? widget.manager.schoolId
             : 'Boardest 스마트 교실');
-    final gradeClassBadge =
-        '${widget.manager.grade}학년 ${widget.manager.classNo}반';
+    final gradeClassBadge = _isTeacherMode &&
+            widget.manager.teacherName.trim().isNotEmpty
+        ? '${widget.manager.teacherName.trim()} 선생님'
+        : '${widget.manager.grade}학년 ${widget.manager.classNo}반';
 
     _TimetableEntry? currentEntry;
-    if (todayIdx >= 0 && currentPeriod != null) {
+    if (todayIdx >= 0 &&
+        currentPeriod != null &&
+        currentPeriod - 1 < _grid[todayIdx].length) {
       currentEntry = _grid[todayIdx][currentPeriod - 1];
     }
 
     _TimetableEntry? nextEntry;
-    if (todayIdx >= 0 && nextPeriod != null) {
+    if (todayIdx >= 0 &&
+        nextPeriod != null &&
+        nextPeriod - 1 < _grid[todayIdx].length) {
       nextEntry = _grid[todayIdx][nextPeriod - 1];
     }
 
@@ -1096,7 +1335,7 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
             : (todayIdx < 0 ? '주말 · 월요일 시간표 미리보기' : '현재 정규 수업 없음');
     final currentSubText =
         (currentEntry != null && currentEntry.subject.isNotEmpty)
-            ? '${currentEntry.teacher.isNotEmpty ? '${currentEntry.teacher} · ' : ''}${_kPeriodTimes[currentPeriod! - 1].range}'
+            ? '${currentEntry.teacher.isNotEmpty ? '${currentEntry.teacher} · ' : ''}${periodTimes[currentPeriod! - 1].range}'
             : (todayIdx < 0
                 ? '월~금 실시간 시간표를 확인하고 탭하여 편집하세요'
                 : '쉬는 시간 · 점심 시간 또는 방과 후입니다');
@@ -1106,7 +1345,7 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
             ? '$nextPeriod교시 · ${nextEntry.subject}'
             : '다음 정규 수업 없음';
     final nextSubText = (nextEntry != null && nextEntry.subject.isNotEmpty)
-        ? '${nextEntry.teacher.isNotEmpty ? '${nextEntry.teacher} · ' : ''}${_kPeriodTimes[nextPeriod! - 1].range}'
+        ? '${nextEntry.teacher.isNotEmpty ? '${nextEntry.teacher} · ' : ''}${periodTimes[nextPeriod! - 1].range}'
         : '오늘 남은 교시가 없습니다';
 
     return Container(
@@ -1298,6 +1537,7 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
     required int todayIdx,
     required int? currentPeriod,
     required int? nextPeriod,
+    required List<({int startMin, int endMin, String range})> periodTimes,
   }) {
     final dayIdx = _selectedDayIdx.clamp(0, 4);
     final isViewingToday = dayIdx == todayIdx;
@@ -1449,10 +1689,10 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
             const SizedBox(height: 12),
             Divider(height: 1, color: Colors.white.withValues(alpha: 0.08)),
             const SizedBox(height: 12),
-            ...List.generate(_maxPeriods, (periodIdx) {
+            ...List.generate(_periodCount, (periodIdx) {
               final periodNum = periodIdx + 1;
               final entry = dayEntries[periodIdx];
-              final slot = _kPeriodTimes[periodIdx];
+              final slot = periodTimes[periodIdx];
               final isNow = isViewingToday && currentPeriod == periodNum;
               final isNext =
                   isViewingToday && currentPeriod == null && nextPeriod == periodNum;
@@ -1461,7 +1701,7 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
 
               return Padding(
                 padding: EdgeInsets.only(
-                  bottom: periodIdx == _maxPeriods - 1 ? 0 : 9,
+                  bottom: periodIdx == _periodCount - 1 ? 0 : 9,
                 ),
                 child: Material(
                   color: Colors.transparent,
@@ -1632,7 +1872,7 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                                       ),
                                     ),
                                     child: Text(
-                                      '${_currentPeriodCountdown(periodNum)} 남음',
+                                      '${_currentPeriodCountdown(periodNum, periodTimes)} 남음',
                                       style: const TextStyle(
                                         color: _kAccentCyan,
                                         fontSize: 10.5,
@@ -1693,7 +1933,7 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                                   bottomRight: Radius.circular(14),
                                 ),
                                 child: LinearProgressIndicator(
-                                  value: _currentPeriodProgress(periodNum),
+                                  value: _currentPeriodProgress(periodNum, periodTimes),
                                   minHeight: 3.5,
                                   backgroundColor: Colors.white12,
                                   valueColor: const AlwaysStoppedAnimation(
@@ -1718,6 +1958,7 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
   Widget _buildTimetableGrid({
     required int todayIdx,
     required int? currentPeriod,
+    required List<({int startMin, int endMin, String range})> periodTimes,
   }) {
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -1811,8 +2052,8 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                       ],
                     ),
 
-                    // Period rows 1..7
-                    ...List.generate(_maxPeriods, (periodIdx) {
+                    // Period rows 1.._periodCount
+                    ...List.generate(_periodCount, (periodIdx) {
                       final periodNum = periodIdx + 1;
                       final isCurrentRow = currentPeriod == periodNum;
 
@@ -1839,7 +2080,7 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  _kPeriodTimes[periodIdx].range.split('~').first,
+                                  periodTimes[periodIdx].range.split('~').first,
                                   style: TextStyle(
                                     fontSize: 10,
                                     color: Colors.white.withValues(alpha: 0.5),

@@ -8,7 +8,7 @@ import '../services/wallpaper_luminance_service.dart';
 import '../theme/aosp_theme.dart';
 
 /// Paints a Material You organic tonal wallpaper reminiscent of Android 15 / Pixel Launcher3,
-/// or renders a user-selected local custom photo wallpaper when [customImagePath] exists.
+/// or renders a local/GitHub-synced photo wallpaper when [customImagePath] exists.
 class AospWallpaper extends StatelessWidget {
   const AospWallpaper({
     super.key,
@@ -23,16 +23,17 @@ class AospWallpaper extends StatelessWidget {
   final String? customImagePath;
   final WallpaperAdaptiveStyle? wallpaperStyle;
 
-  bool get _hasValidCustomImage {
-    if (kIsWeb) return false;
+  String? get _resolvedCustomImagePath {
+    if (kIsWeb) return null;
     final path = customImagePath?.trim();
-    if (path == null || path.isEmpty) return false;
-    return File(path).existsSync();
+    if (path == null || path.isEmpty) return null;
+    return File(path).existsSync() ? path : null;
   }
 
   @override
   Widget build(BuildContext context) {
-    final hasCustom = _hasValidCustomImage;
+    final resolvedPath = _resolvedCustomImagePath;
+    final hasCustom = resolvedPath != null;
     final isLight = wallpaperStyle?.isLightWallpaper ?? false;
     final fallbackPainter = CustomPaint(
       painter: _MaterialYouWallpaperPainter(preset: preset),
@@ -42,18 +43,46 @@ class AospWallpaper extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (hasCustom)
-            Image.file(
-              File(customImagePath!.trim()),
-              fit: BoxFit.cover,
-              filterQuality: FilterQuality.medium,
-              gaplessPlayback: true,
-              errorBuilder: (_, _, _) => fallbackPainter,
-            )
-          else
-            fallbackPainter,
-          if (hasCustom)
-            IgnorePointer(
+          fallbackPainter,
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 450),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            layoutBuilder: (currentChild, previousChildren) => Stack(
+              fit: StackFit.expand,
+              children: [
+                ...previousChildren,
+                ?currentChild,
+              ],
+            ),
+            child: hasCustom
+                ? Image.file(
+                    File(resolvedPath),
+                    key: ValueKey<String>('wallpaper_file_$resolvedPath'),
+                    fit: BoxFit.cover,
+                    filterQuality: FilterQuality.medium,
+                    gaplessPlayback: true,
+                    frameBuilder:
+                        (context, child, frame, wasSynchronouslyLoaded) {
+                      if (wasSynchronouslyLoaded) return child;
+                      return AnimatedOpacity(
+                        opacity: frame == null ? 0.0 : 1.0,
+                        duration: const Duration(milliseconds: 350),
+                        curve: Curves.easeOutCubic,
+                        child: child,
+                      );
+                    },
+                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                  )
+                : const SizedBox.shrink(
+                    key: ValueKey<String>('wallpaper_preset_only'),
+                  ),
+          ),
+          IgnorePointer(
+            child: AnimatedOpacity(
+              opacity: hasCustom ? 1.0 : 0.0,
+              duration: const Duration(milliseconds: 450),
+              curve: Curves.easeOutCubic,
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
@@ -69,6 +98,7 @@ class AospWallpaper extends StatelessWidget {
                 ),
               ),
             ),
+          ),
           if (dimAmount > 0)
             Container(
               color: Colors.black.withValues(alpha: dimAmount.clamp(0.0, 0.85)),

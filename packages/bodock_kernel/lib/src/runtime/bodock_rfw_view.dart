@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io' show Platform;
 import 'dart:math';
 
@@ -280,6 +281,7 @@ class _BodockRfwViewState extends State<BodockRfwView> {
           url: url,
           moduleId: modId,
           title: widget.initialParams['title']?.toString(),
+          manager: widget.manager,
         );
       },
     });
@@ -753,6 +755,7 @@ class _BodockRfwViewState extends State<BodockRfwView> {
           url: url,
           moduleId: modId,
           title: widget.initialParams['title']?.toString(),
+          manager: widget.manager,
         );
       default:
         return null;
@@ -881,11 +884,13 @@ class _BodockNativeWebContainer extends StatefulWidget {
     required this.url,
     required this.moduleId,
     this.title,
+    this.manager,
   });
 
   final String url;
   final String moduleId;
   final String? title;
+  final BodockModuleManager? manager;
 
   @override
   State<_BodockNativeWebContainer> createState() =>
@@ -946,6 +951,194 @@ class _BodockNativeWebContainerState extends State<_BodockNativeWebContainer> {
     super.dispose();
   }
 
+  String _buildBodockSdkScript() {
+    final mgr = widget.manager;
+    final ctxJson = jsonEncode({
+      'moduleId': widget.moduleId,
+      'schoolId': mgr?.schoolId ?? '',
+      'schoolName': mgr?.schoolName ?? '',
+      'role': mgr?.userRole ?? 'class',
+      'grade': mgr?.grade ?? 1,
+      'classNo': mgr?.classNo ?? 1,
+    });
+    return '''
+(function() {
+  var ctx = $ctxJson;
+  if (!window.__bodockPending) {
+    window.__bodockPending = {};
+    window.__bodockSeq = 0;
+  }
+  window.__bodockResolve = function(id, ok, data, error) {
+    var pending = window.__bodockPending && window.__bodockPending[id];
+    if (!pending) return;
+    delete window.__bodockPending[id];
+    if (ok) pending.resolve(data);
+    else pending.reject(new Error(error || 'BodockSDK call failed'));
+  };
+  function postToHost(payload) {
+    var raw = JSON.stringify(payload);
+    if (window.BodockBridge && typeof window.BodockBridge.postMessage === 'function') {
+      window.BodockBridge.postMessage(raw);
+      return true;
+    }
+    if (window.chrome && window.chrome.webview && typeof window.chrome.webview.postMessage === 'function') {
+      window.chrome.webview.postMessage(raw);
+      return true;
+    }
+    if (window.parent && window.parent !== window && typeof window.parent.postMessage === 'function') {
+      window.parent.postMessage({ __bodockBridge: true, payload: payload }, '*');
+      return true;
+    }
+    return false;
+  }
+  function invoke(service, method, params) {
+    return new Promise(function(resolve, reject) {
+      var id = 'bdk_' + (++window.__bodockSeq) + '_' + Date.now();
+      window.__bodockPending[id] = { resolve: resolve, reject: reject };
+      var sent = postToHost({ id: id, service: service, method: method, params: params || {} });
+      if (!sent) {
+        delete window.__bodockPending[id];
+        reject(new Error('BodockBridge not available'));
+        return;
+      }
+      setTimeout(function() {
+        if (window.__bodockPending && window.__bodockPending[id]) {
+          delete window.__bodockPending[id];
+          reject(new Error('BodockSDK timeout: ' + service + '.' + method));
+        }
+      }, 15000);
+    });
+  }
+  window.BodockSDK = {
+    version: '0.7.0.0',
+    context: ctx,
+    school: {
+      getProfile: function() { return invoke('sys-school', 'getProfile', {}); }
+    },
+    neis: {
+      getTimetable: function(opts) { return invoke('sys-neis', 'getTimetable', opts || {}); },
+      getMeal: function(opts) { return invoke('sys-neis', 'getMeal', opts || {}); }
+    },
+    kv: {
+      get: function(key) { return invoke('sys-kv', 'get', { key: String(key) }); },
+      set: function(key, value) { return invoke('sys-kv', 'set', { key: String(key), value: value }); }
+    },
+    ui: {
+      toast: function(message) { return invoke('sys-ui', 'toast', { message: String(message || '') }); },
+      openModule: function(moduleId, params) { return invoke('sys-ui', 'openModule', { moduleId: String(moduleId || ''), params: params || {} }); }
+    }
+  };
+  try {
+    window.dispatchEvent(new CustomEvent('bodock:ready', { detail: window.BodockSDK }));
+  } catch (_) {}
+})();
+''';
+  }
+
+  Future<void> _runJavaScript(String script) async {
+    try {
+      if (_flutterController != null) {
+        await _flutterController!.runJavaScript(script);
+      } else if (_windowsController != null && _windowsReady) {
+        await _windowsController!.executeScript(script);
+      }
+    } catch (_) {
+      // Ignore JS execution errors on closed or cross-origin frames.
+    }
+  }
+
+  Future<void> _injectBodockSdk() async {
+    await _runJavaScript(_buildBodockSdkScript());
+  }
+
+  Future<void> _handleBridgeMessage(dynamic rawMessage) async {
+    Map<String, dynamic>? payload;
+    try {
+      if (rawMessage is String) {
+        final decoded = jsonDecode(rawMessage);
+        if (decoded is Map<String, dynamic>) payload = decoded;
+      } else if (rawMessage is Map) {
+        payload = Map<String, dynamic>.from(rawMessage);
+      }
+    } catch (_) {
+      return;
+    }
+    if (payload == null) return;
+
+    final reqId = payload['id']?.toString();
+    final service = payload['service']?.toString() ?? '';
+    final method = payload['method']?.toString() ?? '';
+    final params = payload['params'] is Map
+        ? Map<String, dynamic>.from(payload['params'] as Map)
+        : <String, dynamic>{};
+
+    Future<void> respond(bool ok, dynamic data, String? error) async {
+      if (reqId == null || reqId.isEmpty) return;
+      final call =
+          'window.__bodockResolve && window.__bodockResolve(${jsonEncode(reqId)}, $ok, ${jsonEncode(data)}, ${jsonEncode(error)});';
+      await _runJavaScript(call);
+    }
+
+    try {
+      final mgr = widget.manager;
+      if (service == 'sys-ui') {
+        if (method == 'toast') {
+          final msg = params['message']?.toString() ?? '';
+          if (mounted && msg.isNotEmpty) {
+            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+              SnackBar(
+                content: Text(msg),
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+          }
+          await respond(true, {'shown': true}, null);
+          return;
+        }
+        if (method == 'openModule') {
+          final targetId = params['moduleId']?.toString() ?? '';
+          final targetParams = params['params'] is Map
+              ? Map<String, dynamic>.from(params['params'] as Map)
+              : <String, dynamic>{};
+          if (mgr != null && targetId.isNotEmpty) {
+            await mgr.syscalls.openModule(targetId, targetParams);
+          }
+          await respond(true, {'opened': targetId}, null);
+          return;
+        }
+      }
+
+      if (mgr == null) {
+        await respond(false, null, 'Kernel manager unavailable');
+        return;
+      }
+
+      if (service == 'sys-kv') {
+        final key = params['key']?.toString() ?? '';
+        if (method == 'get') {
+          final val = await mgr.syscalls.kvGet(widget.moduleId, key);
+          await respond(true, val, null);
+          return;
+        }
+        if (method == 'set') {
+          await mgr.syscalls.kvSet(widget.moduleId, key, params['value']);
+          await respond(true, {'ok': true}, null);
+          return;
+        }
+      }
+
+      if (service == 'sys-school' || service == 'sys-neis') {
+        final res = await mgr.syscalls.ipcCall(service, method, params);
+        await respond(true, res, null);
+        return;
+      }
+
+      await respond(false, null, 'Unsupported BodockSDK call: $service.$method');
+    } catch (e) {
+      await respond(false, null, e.toString());
+    }
+  }
+
   Future<void> _initEmbeddedEngine() async {
     final target = _effectiveInitialUrl;
     if (_isFlutterWebViewPlatform) {
@@ -953,6 +1146,12 @@ class _BodockNativeWebContainerState extends State<_BodockNativeWebContainer> {
         final ctrl = wf.WebViewController()
           ..setJavaScriptMode(wf.JavaScriptMode.unrestricted)
           ..setBackgroundColor(BodockColors.background)
+          ..addJavaScriptChannel(
+            'BodockBridge',
+            onMessageReceived: (wf.JavaScriptMessage message) {
+              unawaited(_handleBridgeMessage(message.message));
+            },
+          )
           ..setNavigationDelegate(
             wf.NavigationDelegate(
               onProgress: (int progress) {
@@ -972,6 +1171,7 @@ class _BodockNativeWebContainerState extends State<_BodockNativeWebContainer> {
               },
               onPageFinished: (String url) async {
                 if (!mounted) return;
+                await _injectBodockSdk();
                 final back = await _flutterController?.canGoBack() ?? false;
                 final fwd = await _flutterController?.canGoForward() ?? false;
                 if (!mounted) return;
@@ -1046,8 +1246,17 @@ class _BodockNativeWebContainerState extends State<_BodockNativeWebContainer> {
           }),
         );
         _winSubs.add(
+          ctrl.webMessage.listen((message) {
+            if (_disposed || !mounted) return;
+            unawaited(_handleBridgeMessage(message));
+          }),
+        );
+        _winSubs.add(
           ctrl.loadingState.listen((state) {
             if (_disposed || !mounted) return;
+            if (state == ww.LoadingState.navigationCompleted) {
+              unawaited(_injectBodockSdk());
+            }
             setState(() {
               _isLoading = state == ww.LoadingState.loading;
               _progress = _isLoading ? 0.55 : 1.0;
