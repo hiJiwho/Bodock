@@ -37,6 +37,10 @@ class _BodockClassShellState extends State<BodockClassShell> {
       'bodock_win_boot_autostart_enabled_v1';
 
   late final BodockModuleManager _manager;
+  BuildContext? _hostContext;
+  BuildContext get _launchContext =>
+      (_hostContext != null && _hostContext!.mounted) ? _hostContext! : context;
+
   final BodockFloatingWindowController _floatingController =
       BodockFloatingWindowController();
   final BodockSleepScheduler _sleepScheduler = BodockSleepScheduler();
@@ -48,6 +52,10 @@ class _BodockClassShellState extends State<BodockClassShell> {
   bool _ready = false;
   bool _bootAutoStart = false;
   bool _teacherQuickBarCollapsed = false;
+  BodockSpecialRoomType _specialRoomType =
+      BodockSpecialRoomType.regularClassroom;
+  String _specialRoomName = '';
+  String _specialRoomTeacherAbbr = '';
 
   @override
   void initState() {
@@ -58,6 +66,7 @@ class _BodockClassShellState extends State<BodockClassShell> {
     _manager.addListener(_onManagerChanged);
     _loadCustomizationAndWallpaperStyle();
     _initPlatformPreferences();
+    unawaited(_loadSpecialRoomSettings());
     unawaited(_sleepScheduler.loadPreferences().then((_) => _sleepScheduler.start()));
     _checkKernelUpdate(silent: true);
   }
@@ -132,6 +141,182 @@ class _BodockClassShellState extends State<BodockClassShell> {
     setState(() {
       _wallpaperStyle = analyzed;
     });
+  }
+
+  bool get _isSpecialRoomActive =>
+      _specialRoomType != BodockSpecialRoomType.regularClassroom;
+
+  String get _specialRoomDisplayName {
+    final trimmed = _specialRoomName.trim();
+    return trimmed.isNotEmpty ? trimmed : _specialRoomType.label;
+  }
+
+  Future<void> _loadSpecialRoomSettings() async {
+    final loaded = await BodockSpecialRoomService.loadSettings();
+    if (!mounted) return;
+    setState(() {
+      _specialRoomType = loaded.type;
+      _specialRoomName = loaded.roomName;
+      _specialRoomTeacherAbbr = loaded.teacherAbbr;
+    });
+  }
+
+  Future<void> _openSpecialRoomDialog() async {
+    var enabled = _isSpecialRoomActive;
+    var selectedType = _isSpecialRoomActive
+        ? _specialRoomType
+        : BodockSpecialRoomType.reservableSpecialRoom;
+    final roomCtrl = TextEditingController(text: _specialRoomName);
+    final abbrCtrl = TextEditingController(text: _specialRoomTeacherAbbr);
+
+    try {
+      if (!mounted) return;
+      final saved = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDlgState) => AlertDialog(
+            backgroundColor: BodockColors.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+              side: BorderSide(
+                color: BodockColors.cyan.withValues(alpha: 0.28),
+              ),
+            ),
+            title: const Row(
+              children: [
+                Icon(Icons.meeting_room_rounded, color: BodockColors.cyan),
+                SizedBox(width: 10),
+                Text('특별실 모드 설정'),
+              ],
+            ),
+            content: SizedBox(
+              width: 420,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SwitchListTile(
+                      key: const Key('bodock_special_room_toggle'),
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text(
+                        '특별실 모드 활성화',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: Text(
+                        enabled
+                            ? '홈 화면 상단에 [특별실 · 방이름] 배지가 표시됩니다.'
+                            : '일반 교실 모드로 동작합니다.',
+                        style: const TextStyle(
+                          color: Color(0xFF94A3B8),
+                          fontSize: 12,
+                        ),
+                      ),
+                      value: enabled,
+                      onChanged: (v) => setDlgState(() {
+                        enabled = v;
+                        if (v &&
+                            selectedType ==
+                                BodockSpecialRoomType.regularClassroom) {
+                          selectedType =
+                              BodockSpecialRoomType.reservableSpecialRoom;
+                        }
+                      }),
+                    ),
+                    if (enabled) ...[
+                      const SizedBox(height: 10),
+                      const Text(
+                        '특별실 유형',
+                        style: TextStyle(
+                          color: BodockColors.cyan,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final type in BodockSpecialRoomType.values.where(
+                            (t) => t != BodockSpecialRoomType.regularClassroom,
+                          ))
+                            ChoiceChip(
+                              label: Text(type.label),
+                              selected: selectedType == type,
+                              onSelected: (_) =>
+                                  setDlgState(() => selectedType = type),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      TextField(
+                        key: const Key('bodock_special_room_name_field'),
+                        controller: roomCtrl,
+                        decoration: const InputDecoration(
+                          labelText: '특별실 이름 (예: 과학실, 음악실, 미술실)',
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        key: const Key('bodock_special_room_teacher_field'),
+                        controller: abbrCtrl,
+                        decoration: const InputDecoration(
+                          labelText: '담당 교사 약칭 (선택)',
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('취소'),
+              ),
+              FilledButton(
+                key: const Key('bodock_special_room_save_button'),
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('저장'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (saved == true) {
+        final nextType =
+            enabled ? selectedType : BodockSpecialRoomType.regularClassroom;
+        final nextName = enabled ? roomCtrl.text.trim() : '';
+        final nextAbbr = enabled ? abbrCtrl.text.trim() : '';
+        await BodockSpecialRoomService.saveSettings(
+          type: nextType,
+          roomName: nextName,
+          teacherAbbr: nextAbbr,
+        );
+        if (!mounted) return;
+        setState(() {
+          _specialRoomType = nextType;
+          _specialRoomName = nextName;
+          _specialRoomTeacherAbbr = nextAbbr;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              enabled
+                  ? '특별실 모드가 적용되었습니다 (특별실 · $_specialRoomDisplayName).'
+                  : '일반 교실 모드로 전환되었습니다.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      roomCtrl.dispose();
+      abbrCtrl.dispose();
+    }
   }
 
   Future<void> _initPlatformPreferences() async {
@@ -258,7 +443,7 @@ class _BodockClassShellState extends State<BodockClassShell> {
   ) async {
     if (!mounted) return;
     await BodockModuleLauncher.openById(
-      context,
+      _launchContext,
       _manager,
       moduleId,
       params: params,
@@ -272,7 +457,7 @@ class _BodockClassShellState extends State<BodockClassShell> {
   }) {
     if (!mounted) return;
     BodockModuleLauncher.open(
-      context,
+      _launchContext,
       _manager,
       module,
       params: params,
@@ -297,6 +482,9 @@ class _BodockClassShellState extends State<BodockClassShell> {
           body: BodockStoreView(
             manager: _manager,
             onOpenModule: _openModule,
+            onModuleInstalled: (_) async {
+              if (mounted) setState(() {});
+            },
           ),
         ),
       ),
@@ -1306,6 +1494,61 @@ class _BodockClassShellState extends State<BodockClassShell> {
                                           },
                                         ),
                                         ListTile(
+                                          key: const Key(
+                                            'bodock_settings_special_room_tile',
+                                          ),
+                                          leading: Icon(
+                                            Icons.meeting_room_rounded,
+                                            color: _isSpecialRoomActive
+                                                ? BodockColors.cyan
+                                                : const Color(0xFF94A3B8),
+                                          ),
+                                          title: const Text(
+                                            '특별실 모드 설정',
+                                            style:
+                                                TextStyle(color: Colors.white),
+                                          ),
+                                          subtitle: Text(
+                                            _isSpecialRoomActive
+                                                ? '${_specialRoomType.label} · $_specialRoomDisplayName${_specialRoomTeacherAbbr.isNotEmpty ? ' ($_specialRoomTeacherAbbr)' : ''}'
+                                                : '일반 교실 (탭하여 특별실 모드 전환 및 방 이름 설정)',
+                                            style: const TextStyle(
+                                              color: Color(0xFF94A3B8),
+                                              fontSize: 12.5,
+                                            ),
+                                          ),
+                                          trailing: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 8,
+                                              vertical: 3,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: (_isSpecialRoomActive
+                                                      ? BodockColors.cyan
+                                                      : const Color(0xFF64748B))
+                                                  .withValues(alpha: 0.18),
+                                              borderRadius:
+                                                  BorderRadius.circular(99),
+                                            ),
+                                            child: Text(
+                                              _isSpecialRoomActive
+                                                  ? '특별실'
+                                                  : '일반',
+                                              style: TextStyle(
+                                                color: _isSpecialRoomActive
+                                                    ? BodockColors.cyan
+                                                    : const Color(0xFFCBD5E1),
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ),
+                                          onTap: () {
+                                            Navigator.pop(ctx);
+                                            _openSpecialRoomDialog();
+                                          },
+                                        ),
+                                        ListTile(
                                           leading: const Icon(
                                             Icons.storefront,
                                             color: Color(0xFF22D3EE),
@@ -2029,12 +2272,16 @@ class _BodockClassShellState extends State<BodockClassShell> {
             return BodockFloatingWidgetHost(
               manager: _manager,
               controller: _floatingController,
-              child: Stack(
+              child: Builder(
+                builder: (hostCtx) {
+                  _hostContext = hostCtx;
+                  return Stack(
               children: [
                 BodockDrawerModuleScope(
                   manager: _manager,
                   onOpenBodockModule: (moduleId) =>
                       _openModuleById(moduleId, const {}),
+                  onOpenStore: _openStore,
                   child: HomeScreen(
                     bodockManager: _manager,
                     wallpaperStyle: _wallpaperStyle,
@@ -2069,13 +2316,108 @@ class _BodockClassShellState extends State<BodockClassShell> {
                       ],
                     ),
                   ),
+                if (_isSpecialRoomActive)
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    child: SafeArea(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 10, left: 16),
+                        child: BodockSpecialRoomBadge(
+                          type: _specialRoomType,
+                          roomName: _specialRoomName,
+                          teacherAbbr: _specialRoomTeacherAbbr,
+                          onTap: _openSpecialRoomDialog,
+                        ),
+                      ),
+                    ),
+                  ),
                 if (isTeacherMode) _buildTeacherQuickBar(),
                 if (activeAlert != null)
                   _buildClassroomAlertBanner(activeAlert),
               ],
-            ),
+            );
+                },
+              ),
             );
           },
+        ),
+      ),
+    );
+  }
+}
+
+/// Compact Obsidian/Cyan `[특별실 · <방이름>]` pill displayed in [BodockClassShell]
+/// when Special Classroom mode (`type != BodockSpecialRoomType.regularClassroom`) is active.
+class BodockSpecialRoomBadge extends StatelessWidget {
+  const BodockSpecialRoomBadge({
+    super.key,
+    required this.type,
+    required this.roomName,
+    this.teacherAbbr = '',
+    this.onTap,
+  });
+
+  final BodockSpecialRoomType type;
+  final String roomName;
+  final String teacherAbbr;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    if (type == BodockSpecialRoomType.regularClassroom) {
+      return const SizedBox.shrink();
+    }
+    final displayName = roomName.trim().isNotEmpty ? roomName.trim() : type.label;
+    final tooltipText = teacherAbbr.trim().isNotEmpty
+        ? '${type.label} · $displayName (${teacherAbbr.trim()}) — 탭하여 설정 변경'
+        : '${type.label} · $displayName — 탭하여 설정 변경';
+
+    return Tooltip(
+      message: tooltipText,
+      child: Material(
+        key: const Key('bodock_special_room_badge'),
+        color: const Color(0xFF0A0F1A).withValues(alpha: 0.88),
+        shape: StadiumBorder(
+          side: BorderSide(
+            color: BodockColors.cyan.withValues(alpha: 0.48),
+            width: 1.1,
+          ),
+        ),
+        elevation: 6,
+        shadowColor: Colors.black.withValues(alpha: 0.35),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          mouseCursor:
+              onTap != null ? SystemMouseCursors.click : SystemMouseCursors.basic,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.meeting_room_rounded,
+                  size: 14,
+                  color: BodockColors.cyan,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  '특별실 · $displayName',
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: BodockColors.cyan,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    height: 1.1,
+                    letterSpacing: 0.1,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

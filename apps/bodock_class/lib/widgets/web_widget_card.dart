@@ -4038,7 +4038,7 @@ class _BodockCloudLiveBodyState extends State<_BodockCloudLiveBody> {
     final m = widget.manager;
     if (m == null) {
       return _buildDisconnectedView(
-        qrUrl: 'https://clouddock.web.app/connect?key=preview',
+        qrUrl: 'https://boardest-cloud-connect.web.app/?key=preview',
         otp: '482917',
         creatingQr: false,
         statusText: 'QR 스캔 또는 OTP 연결',

@@ -514,22 +514,30 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       await _openFolderDialog(item, originRect: originRect);
       return;
     }
-    final itemUrl = item.url;
-    if (itemUrl != null && itemUrl.startsWith('bodock://')) {
-      final modId = itemUrl.substring('bodock://'.length);
+    final itemUrl = item.url?.trim();
+    if (itemUrl != null && itemUrl.toLowerCase().startsWith('bodock://')) {
+      var modId = itemUrl.substring('bodock://'.length).trim();
+      final qIdx = modId.indexOf('?');
+      if (qIdx >= 0) modId = modId.substring(0, qIdx);
+      final atIdx = modId.indexOf('@');
+      if (atIdx >= 0) modId = modId.substring(0, atIdx);
+      modId = BodockModuleLauncher.normalizeModuleId(modId);
       if (modId == 'sys-store') {
         widget.onOpenBodockStore?.call();
-      } else {
+      } else if (modId.isNotEmpty) {
         widget.onOpenBodockModule?.call(modId);
       }
       return;
     }
-    final pkg = item.packageName;
+    final pkg = item.packageName?.trim();
     if (pkg != null && pkg.startsWith('bodock.module.')) {
-      final modId = pkg.substring('bodock.module.'.length);
+      var modId = pkg.substring('bodock.module.'.length).trim();
+      final atIdx = modId.indexOf('@');
+      if (atIdx >= 0) modId = modId.substring(0, atIdx);
+      modId = BodockModuleLauncher.normalizeModuleId(modId);
       if (modId == 'sys-store') {
         widget.onOpenBodockStore?.call();
-      } else {
+      } else if (modId.isNotEmpty) {
         widget.onOpenBodockModule?.call(modId);
       }
       return;
@@ -635,6 +643,48 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   }
 
   Future<void> _handleUninstallApp(LauncherItem item) async {
+    String? modId;
+    final url = item.url?.trim() ?? '';
+    final pkg = item.packageName?.trim() ?? '';
+    if (url.toLowerCase().startsWith('bodock://')) {
+      modId = BodockModuleLauncher.normalizeModuleId(
+        url.substring('bodock://'.length).split('?').first.split('@').first,
+      );
+    } else if (pkg.startsWith('bodock.module.')) {
+      modId = BodockModuleLauncher.normalizeModuleId(
+        pkg.substring('bodock.module.'.length).split('@').first,
+      );
+    }
+    if (modId != null && modId.isNotEmpty && widget.bodockManager != null) {
+      final manifest = widget.bodockManager!.findModuleById(modId);
+      if (manifest != null && manifest.isThirdParty) {
+        await widget.bodockManager!.uninstallModule(modId);
+        final currentState = _workspaceState;
+        if (currentState != null) {
+          var nextState = currentState;
+          for (final wItem in currentState.items) {
+            final wUrl = wItem.url?.trim() ?? '';
+            final wPkg = wItem.packageName?.trim() ?? '';
+            if (wUrl == 'bodock://$modId' || wPkg == 'bodock.module.$modId') {
+              nextState = await _engine.removeItem(wItem.id);
+            }
+          }
+          if (mounted) {
+            setState(() => _workspaceState = nextState);
+            unawaited(_saveWorkspaceState(nextState));
+          }
+        }
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('${item.title} 서드파티 모듈을 삭제했습니다.'),
+            duration: const Duration(milliseconds: 2000),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
+    }
     final launched = await _service.uninstallApp(item.packageName);
     if (!mounted) return;
     if (launched) {
@@ -2138,6 +2188,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                         apps: [...widget.bodockModuleItems, ..._installedApps],
                         bodockManager: widget.bodockManager,
                         onOpenBodockModule: widget.onOpenBodockModule,
+                        onOpenStore: widget.onOpenBodockStore,
                         predictedApps: predicted,
                         settings: settings,
                         showSuggestions: _preferences.suggestionsInAllApps,

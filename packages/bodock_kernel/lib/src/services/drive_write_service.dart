@@ -77,7 +77,7 @@ class BodockDriveCascadeDeleteResult {
 class BodockDriveWriteService {
   BodockDriveWriteService({
     http.Client? httpClient,
-    this.oauthWorkerUrl = 'https://clouddock.web.app/api/oauth/refresh',
+    this.oauthWorkerUrl = 'https://boardest-cloud-token.jiwho.workers.dev/api/auth/token/refresh',
     this.oauthClientId,
     this.oauthClientSecret,
     this.customRefresher,

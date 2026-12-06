@@ -164,8 +164,8 @@ class BodockModuleManager extends ChangeNotifier {
     _registerBuiltInBridgeServices();
   }
 
-  static const String kBodockAppVersion = '0.7.2.0';
-  static const String kernelVersion = '0.7.2.0';
+  static const String kBodockAppVersion = '0.7.3.0';
+  static const String kernelVersion = '0.7.3.0';
 
   static const String _installedPrefKey = 'bodock_installed_modules_v1';
   static const String _customIconsPrefKey = 'bodock_custom_icons_v1';
@@ -241,7 +241,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-clock',
       name: 'ClockDock',
-      version: '0.7.2.0',
+      version: '0.7.3.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'classroom',
@@ -254,7 +254,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-timetable',
       name: 'TimetableDock',
-      version: '0.7.2.0',
+      version: '0.7.3.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'classroom',
@@ -267,7 +267,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-meal',
       name: 'EatDock',
-      version: '0.7.2.0',
+      version: '0.7.3.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'classroom',
@@ -280,11 +280,11 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-cloud',
       name: 'CloudDock',
-      version: '0.7.2.0',
+      version: '0.7.3.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'cloud',
-      description: 'clouddock.web.app QR 1초 페어링, Stegano OTP, 교과서 & 수업 자료',
+      description: 'boardest-cloud-connect.web.app QR 1초 페어링, Stegano OTP, 교과서 & 수업 자료',
       ui: BodockUiSpec(widgetFile: 'widget.rfwtxt', appFile: 'app.rfwtxt'),
       icon: 'cloud_done',
       accentColor: '#2563EB',
@@ -293,7 +293,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-assessment',
       name: 'TaskDock',
-      version: '0.7.2.0',
+      version: '0.7.3.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'study',
@@ -306,7 +306,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-pendock',
       name: 'PenDock',
-      version: '0.7.2.0',
+      version: '0.7.3.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'tools',
@@ -319,7 +319,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-randomdock',
       name: 'RandomDock',
-      version: '0.7.2.0',
+      version: '0.7.3.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'tools',
@@ -332,7 +332,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-filesdock',
       name: 'FilesDock',
-      version: '0.7.2.0',
+      version: '0.7.3.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'files',
@@ -345,7 +345,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-teacher',
       name: 'TeacherDock',
-      version: '0.7.2.0',
+      version: '0.7.3.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'portal',
@@ -358,7 +358,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-mealcall-teacher',
       name: 'MealCallDock',
-      version: '0.7.2.0',
+      version: '0.7.3.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'portal',
@@ -371,7 +371,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-msgdock-teacher',
       name: 'MsgDock',
-      version: '0.7.2.0',
+      version: '0.7.3.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'portal',
@@ -384,7 +384,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'mod-assessment-teacher',
       name: 'TaskDock · 교사',
-      version: '0.7.2.0',
+      version: '0.7.3.0',
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'study',
@@ -397,7 +397,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'sys-hwp',
       name: 'HWP Viewer Plugin',
-      version: '0.7.2.0',
+      version: '0.7.3.0',
       layer: BodockLayer.sysmod,
       entry: 'logic.js',
       category: 'system',
@@ -722,7 +722,7 @@ class BodockModuleManager extends ChangeNotifier {
         return const BodockModuleManifest(
           id: 'mod-noisedock',
           name: 'NoiseDock',
-          version: '0.7.2.0',
+          version: '0.7.3.0',
           layer: BodockLayer.firstmod,
           entry: 'logic.js',
           category: 'tools',
@@ -737,7 +737,7 @@ class BodockModuleManager extends ChangeNotifier {
         return const BodockModuleManifest(
           id: 'second-layer',
           name: '웹 뷰어',
-          version: '0.7.2.0',
+          version: '0.7.3.0',
           layer: BodockLayer.sysmod,
           entry: 'logic.js',
           category: 'system',
@@ -749,7 +749,7 @@ class BodockModuleManager extends ChangeNotifier {
       return BodockModuleManifest(
         id: id,
         name: bodockDisplayName(id, fallback: id),
-        version: '0.7.2.0',
+        version: '0.7.3.0',
         layer: BodockLayer.firstmod,
         entry: 'logic.js',
         ui: const BodockUiSpec(
@@ -3999,10 +3999,8 @@ class BodockModuleManager extends ChangeNotifier {
         throw const FormatException('유효한 manifest.json 객체가 아닙니다.');
       }
       final normalized = Map<String, dynamic>.from(decoded);
-      if (normalized['layer'] == null ||
-          normalized['layer'].toString().trim().isEmpty) {
-        normalized['layer'] = BodockLayer.secondmod.name;
-      }
+      // Force third-party installs to secondmod to prevent sysmod/firstmod spoofing.
+      normalized['layer'] = BodockLayer.secondmod.name;
       final rawUrl = normalized['url']?.toString().trim();
       if (rawUrl != null && rawUrl.isNotEmpty && !rawUrl.contains('://')) {
         normalized['url'] = uri.resolve(rawUrl).toString();
@@ -4042,7 +4040,7 @@ class BodockModuleManager extends ChangeNotifier {
     final manifest = BodockModuleManifest(
       id: 'ext_$shortHash',
       name: hostLabel,
-      version: '0.7.2.0',
+      version: '0.7.3.0',
       layer: BodockLayer.secondmod,
       entry: 'index.html',
       category: 'thirdparty',
@@ -4111,11 +4109,12 @@ class BodockModuleManager extends ChangeNotifier {
     }
 
     final normalizedJson = Map<String, dynamic>.from(decoded);
-    if (normalizedJson['layer'] == null ||
-        normalizedJson['layer'].toString().trim().isEmpty ||
-        normalizedJson['layer'].toString().trim().toLowerCase() == 'sysmod') {
-      normalizedJson['layer'] = BodockLayer.secondmod.name;
-    }
+    // Force third-party archives to secondmod to prevent layer spoofing.
+    normalizedJson['layer'] = BodockLayer.secondmod.name;
+    final manifestNorm = manifestEntry.name.replaceAll('\\', '/');
+    final rootPrefix = manifestNorm.endsWith('/manifest.json')
+        ? manifestNorm.substring(0, manifestNorm.length - 'manifest.json'.length)
+        : '';
     if (sourceUrl != null &&
         (normalizedJson['downloadUrl'] == null ||
             normalizedJson['downloadUrl'].toString().isEmpty)) {
@@ -4142,13 +4141,17 @@ class BodockModuleManager extends ChangeNotifier {
 
     try {
       for (final file in archive) {
-        final rawEntryName = file.name.replaceAll('\\', '/');
+        var rawEntryName = file.name.replaceAll('\\', '/');
         if (rawEntryName.isEmpty ||
             rawEntryName.startsWith('/') ||
             RegExp(r'^[a-zA-Z]:').hasMatch(rawEntryName)) {
           throw StateError(
             'Invalid zip entry path in $safeId: ${file.name}',
           );
+        }
+        if (rootPrefix.isNotEmpty && rawEntryName.startsWith(rootPrefix)) {
+          rawEntryName = rawEntryName.substring(rootPrefix.length);
+          if (rawEntryName.isEmpty) continue;
         }
         final outPath =
             '${stagingDir.path}${Platform.pathSeparator}${rawEntryName.replaceAll('/', Platform.pathSeparator)}';
@@ -4550,7 +4553,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     };
 
     final pairUrl =
-        'https://clouddock.web.app/connect?key=$sessionId&c=$challenge'
+        'https://boardest-cloud-connect.web.app/?key=$sessionId&c=$challenge'
         '&school=${Uri.encodeComponent(resolvedSchoolName)}'
         '&device=${Uri.encodeComponent(deviceLabel)}'
         '&schoolId=${Uri.encodeComponent(resolvedSchoolId)}'

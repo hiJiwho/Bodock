@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../runtime/bodock_module_manager.dart';
+import '../services/teacher_parity_service.dart';
 import '../theme/bodock_design_system.dart';
 
 /// Boardest Dark Slate / Emerald Glassmorphism Palette
@@ -107,6 +108,7 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
   bool _hasPersistedGrid = false;
   bool _showTodayPanel = true;
   String _sourceBadge = '로컬 저장';
+  List<BodockTimetableAdjustment> _adjustments = [];
   late DateTime _now;
   late int _selectedDayIdx;
   Timer? _tickTimer;
@@ -161,8 +163,326 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
     });
   }
 
+  Future<void> _loadAdjustments() async {
+    final loaded = await BodockTimetableAdjustmentService.loadLocal();
+    if (!mounted) return;
+    setState(() {
+      _adjustments = loaded;
+    });
+  }
+
+  BodockTimetableAdjustment? _adjustmentFor(int dayIdx, int periodNum) {
+    final g = widget.manager.grade;
+    final c = widget.manager.classNo;
+    for (final adj in _adjustments) {
+      if (adj.grade == g &&
+          adj.classNo == c &&
+          adj.weekdayIndex == dayIdx &&
+          adj.period == periodNum) {
+        return adj;
+      }
+    }
+    return null;
+  }
+
+  Color _adjustmentBadgeColor(String type) {
+    switch (type) {
+      case '보강':
+        return _kAccentCyan;
+      case '교체':
+        return _kAccentAmber;
+      case '자습':
+        return _kAccentMint;
+      case '단축':
+        return _kAccentCoral;
+      default:
+        return _kAccentAmber;
+    }
+  }
+
+  Future<void> _showTimetableAdjustmentDialog({
+    int? initialDayIdx,
+    int? initialPeriod,
+  }) async {
+    int grade = widget.manager.grade.clamp(1, 6);
+    int classNo = widget.manager.classNo.clamp(1, 20);
+    int weekdayIndex = (initialDayIdx ?? _selectedDayIdx).clamp(0, 4);
+    int period = (initialPeriod ?? 1).clamp(1, 10);
+    String adjType = '보강';
+
+    final existing = _adjustmentFor(weekdayIndex, period);
+    final subjectCtrl = TextEditingController(text: existing?.subject ?? '');
+    final teacherCtrl = TextEditingController(text: existing?.teacher ?? '');
+    final noteCtrl = TextEditingController(text: existing?.note ?? '');
+    if (existing != null && existing.adjustmentType.isNotEmpty) {
+      adjType = existing.adjustmentType;
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            return AlertDialog(
+              backgroundColor: _kPanelEmerald,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: BorderSide(color: _kAccentCyan.withValues(alpha: 0.35)),
+              ),
+              title: const Row(
+                children: [
+                  Icon(Icons.edit_calendar_rounded, color: _kAccentCyan, size: 22),
+                  SizedBox(width: 8),
+                  Text(
+                    '시간표 조정 · 보강',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w900,
+                      fontSize: 17,
+                    ),
+                  ),
+                ],
+              ),
+              content: SizedBox(
+                width: 480,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          DropdownButton<int>(
+                            value: grade,
+                            dropdownColor: _kTileEmerald,
+                            style: const TextStyle(color: Colors.white),
+                            items: const [1, 2, 3, 4, 5, 6]
+                                .map((g) => DropdownMenuItem(
+                                      value: g,
+                                      child: Text('$g학년'),
+                                    ))
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) setDialogState(() => grade = v);
+                            },
+                          ),
+                          DropdownButton<int>(
+                            value: classNo,
+                            dropdownColor: _kTileEmerald,
+                            style: const TextStyle(color: Colors.white),
+                            items: List.generate(15, (i) => i + 1)
+                                .map((c) => DropdownMenuItem(
+                                      value: c,
+                                      child: Text('$c반'),
+                                    ))
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) setDialogState(() => classNo = v);
+                            },
+                          ),
+                          DropdownButton<int>(
+                            value: weekdayIndex,
+                            dropdownColor: _kTileEmerald,
+                            style: const TextStyle(color: Colors.white),
+                            items: List.generate(_weekdays.length, (i) => i)
+                                .map((d) => DropdownMenuItem(
+                                      value: d,
+                                      child: Text('${_weekdays[d]}요일'),
+                                    ))
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) {
+                                setDialogState(() => weekdayIndex = v);
+                              }
+                            },
+                          ),
+                          DropdownButton<int>(
+                            value: period,
+                            dropdownColor: _kTileEmerald,
+                            style: const TextStyle(color: Colors.white),
+                            items: List.generate(10, (i) => i + 1)
+                                .map((p) => DropdownMenuItem(
+                                      value: p,
+                                      child: Text('$p교시'),
+                                    ))
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) setDialogState(() => period = v);
+                            },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 6,
+                        children: const ['보강', '교체', '자습', '단축'].map((t) {
+                          final sel = adjType == t;
+                          final c = _adjustmentBadgeColor(t);
+                          return ChoiceChip(
+                            label: Text(t),
+                            selected: sel,
+                            selectedColor: c.withValues(alpha: 0.28),
+                            backgroundColor: _kTileEmerald,
+                            labelStyle: TextStyle(
+                              color: sel ? c : Colors.white70,
+                              fontWeight: FontWeight.w800,
+                            ),
+                            onSelected: (_) => setDialogState(() => adjType = t),
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: subjectCtrl,
+                        style: const TextStyle(color: Colors.white),
+                        decoration: const InputDecoration(
+                          labelText: '과목명',
+                          hintText: '예: 수학, 자습',
+                          labelStyle: TextStyle(color: Colors.white70),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: teacherCtrl,
+                        style: const TextStyle(color: Colors.white),
+                        decoration: const InputDecoration(
+                          labelText: '담당 교사',
+                          hintText: '예: 김선생',
+                          labelStyle: TextStyle(color: Colors.white70),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: noteCtrl,
+                        style: const TextStyle(color: Colors.white),
+                        decoration: const InputDecoration(
+                          labelText: '메모 (선택)',
+                          hintText: '예: 출장 보강',
+                          labelStyle: TextStyle(color: Colors.white70),
+                        ),
+                      ),
+                      if (_adjustments.isNotEmpty) ...[
+                        const Divider(height: 22, color: Colors.white12),
+                        const Text(
+                          '적용 중인 시간표 조정',
+                          style: TextStyle(
+                            color: Colors.white70,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        ..._adjustments.map((adj) {
+                          final dLabel = (adj.weekdayIndex >= 0 &&
+                                  adj.weekdayIndex < _weekdays.length)
+                              ? _weekdays[adj.weekdayIndex]
+                              : '월';
+                          return ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(
+                              '[${adj.adjustmentType}] ${adj.grade}-${adj.classNo} $dLabel ${adj.period}교시 · ${adj.subject}',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            subtitle: adj.teacher.isNotEmpty || adj.note.isNotEmpty
+                                ? Text(
+                                    [adj.teacher, adj.note]
+                                        .where((s) => s.isNotEmpty)
+                                        .join(' · '),
+                                    style: const TextStyle(
+                                      color: Colors.white60,
+                                      fontSize: 11.5,
+                                    ),
+                                  )
+                                : null,
+                            trailing: IconButton(
+                              tooltip: '삭제',
+                              icon: const Icon(
+                                Icons.delete_outline_rounded,
+                                color: _kAccentCoral,
+                                size: 19,
+                              ),
+                              onPressed: () async {
+                                final updated = await BodockTimetableAdjustmentService
+                                    .removeAdjustment(
+                                  adj.slotKey,
+                                  schoolCode: widget.manager.schoolCode,
+                                  grade: adj.grade,
+                                  classNo: adj.classNo,
+                                );
+                                if (mounted) {
+                                  setState(() => _adjustments = updated);
+                                }
+                                setDialogState(() {});
+                              },
+                            ),
+                          );
+                        }),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogCtx).pop(),
+                  child: const Text('닫기'),
+                ),
+                FilledButton.icon(
+                  onPressed: () async {
+                    final subj = subjectCtrl.text.trim();
+                    if (subj.isEmpty) return;
+                    final slotId = '${grade}_${classNo}_${weekdayIndex}_$period';
+                    final updated =
+                        await BodockTimetableAdjustmentService.upsertAdjustment(
+                      BodockTimetableAdjustment(
+                        id: slotId,
+                        grade: grade,
+                        classNo: classNo,
+                        weekdayIndex: weekdayIndex,
+                        period: period,
+                        subject: subj,
+                        teacher: teacherCtrl.text.trim(),
+                        adjustmentType: adjType,
+                        note: noteCtrl.text.trim(),
+                      ),
+                      schoolCode: widget.manager.schoolCode,
+                    );
+                    if (mounted) {
+                      setState(() => _adjustments = updated);
+                    }
+                    if (dialogCtx.mounted) {
+                      Navigator.of(dialogCtx).pop();
+                    }
+                  },
+                  icon: const Icon(Icons.save_rounded, size: 16),
+                  label: const Text('저장'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: _kAccentCyan,
+                    foregroundColor: _kBgDark,
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    subjectCtrl.dispose();
+    teacherCtrl.dispose();
+    noteCtrl.dispose();
+  }
+
   Future<void> _initializeTimetable() async {
     await _loadPersistedGrid();
+    await _loadAdjustments();
     // Apply cached live timetable from manager immediately if available
     final cached = _isTeacherMode
         ? widget.manager.cachedTeacherTimetable
@@ -1047,6 +1367,34 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
         ),
         actions: [
           Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: TextButton.icon(
+              onPressed: () => _showTimetableAdjustmentDialog(),
+              icon: const Icon(
+                Icons.edit_calendar_rounded,
+                size: 17,
+                color: _kAccentAmber,
+              ),
+              label: const Text(
+                '시간표 조정',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: _kAccentAmber,
+                ),
+              ),
+              style: TextButton.styleFrom(
+                backgroundColor: _kAccentAmber.withValues(alpha: 0.14),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  side: BorderSide(color: _kAccentAmber.withValues(alpha: 0.45)),
+                ),
+              ),
+            ),
+          ),
+          Padding(
             padding: const EdgeInsets.only(right: 12),
             child: TextButton.icon(
               onPressed: _isRefreshing
@@ -1691,7 +2039,19 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
             const SizedBox(height: 12),
             ...List.generate(_periodCount, (periodIdx) {
               final periodNum = periodIdx + 1;
-              final entry = dayEntries[periodIdx];
+              final rawEntry = dayEntries[periodIdx];
+              final adj = _adjustmentFor(dayIdx, periodNum);
+              final entry = adj == null
+                  ? rawEntry
+                  : _TimetableEntry(
+                      subject: adj.subject.isNotEmpty
+                          ? adj.subject
+                          : rawEntry.subject,
+                      teacher: adj.teacher.isNotEmpty
+                          ? adj.teacher
+                          : rawEntry.teacher,
+                      isChanged: true,
+                    );
               final slot = periodTimes[periodIdx];
               final isNow = isViewingToday && currentPeriod == periodNum;
               final isNext =
@@ -1824,6 +2184,40 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                                                 ),
                                               ),
                                             ),
+                                            if (adj != null) ...[
+                                              const SizedBox(width: 8),
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 7,
+                                                  vertical: 2.5,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: _adjustmentBadgeColor(
+                                                    adj.adjustmentType,
+                                                  ).withValues(alpha: 0.2),
+                                                  borderRadius:
+                                                      BorderRadius.circular(6),
+                                                  border: Border.all(
+                                                    color:
+                                                        _adjustmentBadgeColor(
+                                                      adj.adjustmentType,
+                                                    ).withValues(alpha: 0.65),
+                                                  ),
+                                                ),
+                                                child: Text(
+                                                  adj.adjustmentType,
+                                                  style: TextStyle(
+                                                    fontSize: 10.5,
+                                                    fontWeight: FontWeight.w900,
+                                                    color:
+                                                        _adjustmentBadgeColor(
+                                                      adj.adjustmentType,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
                                             if (entry.teacher.isNotEmpty) ...[
                                               const SizedBox(width: 8),
                                               Container(
@@ -2093,7 +2487,19 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                             ),
                           ),
                           ...List.generate(5, (dayIdx) {
-                            final entry = _grid[dayIdx][periodIdx];
+                            final rawEntry = _grid[dayIdx][periodIdx];
+                            final adj = _adjustmentFor(dayIdx, periodNum);
+                            final entry = adj == null
+                                ? rawEntry
+                                : _TimetableEntry(
+                                    subject: adj.subject.isNotEmpty
+                                        ? adj.subject
+                                        : rawEntry.subject,
+                                    teacher: adj.teacher.isNotEmpty
+                                        ? adj.teacher
+                                        : rawEntry.teacher,
+                                    isChanged: true,
+                                  );
                             final isCurrentCell =
                                 dayIdx == todayIdx && isCurrentRow;
                             final isTodayCol = dayIdx == todayIdx;
@@ -2136,6 +2542,36 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                                           mainAxisAlignment:
                                               MainAxisAlignment.center,
                                           children: [
+                                            if (adj != null)
+                                              Container(
+                                                margin: const EdgeInsets.only(
+                                                  bottom: 2,
+                                                ),
+                                                padding: const EdgeInsets
+                                                    .symmetric(
+                                                  horizontal: 5,
+                                                  vertical: 1,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color:
+                                                      _adjustmentBadgeColor(
+                                                    adj.adjustmentType,
+                                                  ).withValues(alpha: 0.22),
+                                                  borderRadius:
+                                                      BorderRadius.circular(4),
+                                                ),
+                                                child: Text(
+                                                  adj.adjustmentType,
+                                                  style: TextStyle(
+                                                    fontSize: 9.5,
+                                                    fontWeight: FontWeight.w900,
+                                                    color:
+                                                        _adjustmentBadgeColor(
+                                                      adj.adjustmentType,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
                                             Text(
                                               entry.subject,
                                               maxLines: 1,

@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../runtime/bodock_module_manager.dart';
+import '../services/teacher_parity_service.dart';
 import '../theme/bodock_design_system.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -428,6 +429,8 @@ class _BoardestBoardToolsViewState extends State<BoardestBoardToolsView> {
   bool _laserIsCrimson = true;
   bool _palmRejectionEnabled = true;
   bool _showFilmstrip = false;
+  bool _splitViewEnabled = false;
+  String _roomTag = '';
 
   // Active pointer / stylus / fountain velocity tracking
   int? _activePointerId;
@@ -487,6 +490,7 @@ class _BoardestBoardToolsViewState extends State<BoardestBoardToolsView> {
     _selectedTab = widget.initialTab.clamp(0, 2);
     _loadSavedPages(silent: true);
     _loadRandomState();
+    _loadRoomTag();
   }
 
   @override
@@ -2131,10 +2135,126 @@ class _BoardestBoardToolsViewState extends State<BoardestBoardToolsView> {
     );
   }
 
+  String get _displayRoomTag {
+    if (_roomTag.trim().isNotEmpty) return _roomTag.trim();
+    return '${widget.manager.grade}학년 ${widget.manager.classNo}반';
+  }
+
+  Future<void> _loadRoomTag() async {
+    final settings = await BodockSpecialRoomService.loadSettings();
+    if (!mounted) return;
+    if (settings.roomName.trim().isNotEmpty) {
+      setState(() => _roomTag = settings.roomName.trim());
+    }
+  }
+
+  Future<void> _showQuickRoomTagDialog() async {
+    final ctrl = TextEditingController(text: _displayRoomTag);
+    final saved = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: _surfaceDark,
+        title: const Text(
+          '교실 / 특별실 태그 설정',
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+        ),
+        content: TextField(
+          controller: ctrl,
+          style: const TextStyle(color: Colors.white),
+          decoration: const InputDecoration(
+            labelText: '교실 또는 특별실 이름',
+            hintText: '예: 제1과학실, 2학년 3반',
+            labelStyle: TextStyle(color: Colors.white70),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('취소'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+            child: const Text('저장'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (saved == null) return;
+    final current = await BodockSpecialRoomService.loadSettings();
+    await BodockSpecialRoomService.saveSettings(
+      type: current.type,
+      roomName: saved,
+      teacherAbbr: current.teacherAbbr,
+    );
+    if (!mounted) return;
+    setState(() => _roomTag = saved);
+  }
+
   Widget _buildPenTopControls() {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
+        Tooltip(
+          message: '교실 / 특별실 태그 변경',
+          child: InkWell(
+            onTap: _showQuickRoomTagDialog,
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+              decoration: BoxDecoration(
+                color: _surfaceDark,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: _cyan.withValues(alpha: 0.45)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.meeting_room_rounded,
+                    size: 14,
+                    color: _cyan,
+                  ),
+                  const SizedBox(width: 4),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 96),
+                    child: Text(
+                      _displayRoomTag,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Tooltip(
+          message: _splitViewEnabled ? '화면 분할 끄기' : '화면 분할 (보조 보드)',
+          child: IconButton(
+            onPressed: () =>
+                setState(() => _splitViewEnabled = !_splitViewEnabled),
+            icon: const Icon(Icons.vertical_split_rounded, size: 19),
+            color: _splitViewEnabled ? _cyan : Colors.white70,
+            style: IconButton.styleFrom(
+              backgroundColor: _splitViewEnabled
+                  ? _cobalt.withValues(alpha: 0.26)
+                  : _surfaceDark,
+              side: BorderSide(
+                color: _splitViewEnabled
+                    ? _cyan.withValues(alpha: 0.55)
+                    : Colors.white.withValues(alpha: 0.14),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
         Tooltip(
           message: _palmRejectionEnabled
               ? '팜 리젝션 ON (스타일러스 활성 시 손바닥 무시)'
@@ -2449,6 +2569,70 @@ class _BoardestBoardToolsViewState extends State<BoardestBoardToolsView> {
             ),
           ),
         ),
+        if (_splitViewEnabled) ...[
+          const SizedBox(width: 10),
+          Expanded(
+            child: Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: _surfaceDark,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: _cyan.withValues(alpha: 0.35)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.vertical_split_rounded,
+                        size: 17,
+                        color: _cyan,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          '화면 분할 보드 · $_displayRoomTag',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: '분할 닫기',
+                        onPressed: () =>
+                            setState(() => _splitViewEnabled = false),
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          size: 18,
+                          color: Colors.white60,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 14, color: Colors.white12),
+                  Expanded(
+                    child: Center(
+                      child: Text(
+                        '현재 ${_currentPageIndex + 1} / ${_pages.length} 페이지\n보조 참고 자료 또는 판서 비교 영역',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Colors.white60,
+                          fontSize: 12.5,
+                          height: 1.5,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }

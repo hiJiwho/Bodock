@@ -516,8 +516,8 @@ class _BodockRfwViewState extends State<BodockRfwView> {
               : 'qr_session';
           final pairUrl = pairRes is Map
               ? (pairRes['pairUrl']?.toString() ??
-                  'https://boardest-teacher-oauth.web.app/pair?sid=$sid')
-              : 'https://boardest-teacher-oauth.web.app/pair?sid=$sid';
+                  'https://boardest-cloud-connect.web.app/?sid=$sid')
+              : 'https://boardest-cloud-connect.web.app/?sid=$sid';
           _data.update('qrCloudStatus', 'QR 페어링 활성 ($sid)');
           _data.update('lastAction', 'Boardest QR 클라우드 연동 시작됨');
           await syscalls.openModule('second-layer', {

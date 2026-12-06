@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../runtime/bodock_module_manager.dart';
+import '../services/teacher_parity_service.dart';
 import '../theme/bodock_design_system.dart';
 
 /// Boardest Dark Slate / Emerald Glassmorphism Palette
@@ -258,6 +259,7 @@ class _MealDayData {
     required this.calories,
     required this.dishes,
     required this.origin,
+    this.dateKey = '',
     this.emptyMessage,
   });
 
@@ -265,6 +267,7 @@ class _MealDayData {
   final String calories;
   final List<_ParsedDish> dishes;
   final String origin;
+  final String dateKey;
   final String? emptyMessage;
 }
 
@@ -286,6 +289,8 @@ class BoardestMealView extends StatefulWidget {
 class _BoardestMealViewState extends State<BoardestMealView> {
   final Set<int> _selectedAllergies = {};
   final Set<String> _pinnedDishes = {};
+  final Map<String, Map<String, int>> _votesByDate = {};
+  final Set<String> _votedDishKeys = {};
 
   bool _isLoading = true;
   bool _isRefreshing = false;
@@ -327,6 +332,10 @@ class _BoardestMealViewState extends State<BoardestMealView> {
     return '$prefix (${d.month}/${d.day} ${weekdays[d.weekday - 1]})';
   }
 
+  String _formatDateKey(DateTime d) {
+    return '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+  }
+
   DateTime? _tryParseYmd(String? ymd) {
     if (ymd == null) return null;
     final digits = ymd.replaceAll(RegExp(r'[^0-9]'), '');
@@ -348,6 +357,7 @@ class _BoardestMealViewState extends State<BoardestMealView> {
   _MealDayData _fallbackTodayMeal(DateTime date) {
     return _MealDayData(
       dateLabel: _formatDateLabel('오늘 점심', date),
+      dateKey: _formatDateKey(date),
       calories: '785.4 Kcal',
       origin: '기본 식단',
       dishes: const [
@@ -364,6 +374,7 @@ class _BoardestMealViewState extends State<BoardestMealView> {
   _MealDayData _fallbackTomorrowMeal(DateTime date) {
     return _MealDayData(
       dateLabel: _formatDateLabel('내일 점심', date),
+      dateKey: _formatDateKey(date),
       calories: '742.0 Kcal',
       origin: '기본 식단',
       dishes: const [
@@ -423,6 +434,7 @@ class _BoardestMealViewState extends State<BoardestMealView> {
       if (isLive || isCached || originRaw == 'empty' || originRaw == 'none') {
         return _MealDayData(
           dateLabel: dateLabel,
+          dateKey: _formatDateKey(parsedDate),
           calories: _normalizeCalories(
             map['calories'] ?? map['calInfo'] ?? map['kcal'],
             fallback: '- Kcal',
@@ -443,6 +455,7 @@ class _BoardestMealViewState extends State<BoardestMealView> {
 
     return _MealDayData(
       dateLabel: dateLabel,
+      dateKey: _formatDateKey(parsedDate),
       calories: _normalizeCalories(
         map['calories'] ?? map['calInfo'] ?? map['kcal'],
         fallback: isFallback ? fallbackData.calories : '열량 정보 없음',
@@ -490,12 +503,45 @@ class _BoardestMealViewState extends State<BoardestMealView> {
     } catch (_) {}
   }
 
+  Future<void> _loadMealVotes() async {
+    final keys = <String>{
+      if (_todayMeal.dateKey.isNotEmpty) _todayMeal.dateKey,
+      if (_tomorrowMeal.dateKey.isNotEmpty) _tomorrowMeal.dateKey,
+    };
+    if (keys.isEmpty) return;
+    final loaded = <String, Map<String, int>>{};
+    for (final k in keys) {
+      loaded[k] = await BodockMealVoteService.loadVotesForDate(k);
+    }
+    if (!mounted) return;
+    setState(() {
+      _votesByDate.addAll(loaded);
+    });
+  }
+
+  Future<void> _voteForDish(String dateKey, String dishName) async {
+    final effectiveKey = dateKey.isNotEmpty
+        ? dateKey
+        : _formatDateKey(DateTime.now());
+    final updated = await BodockMealVoteService.voteDish(
+      dateKey: effectiveKey,
+      dishName: dishName,
+      schoolCode: widget.manager.schoolCode,
+    );
+    if (!mounted) return;
+    setState(() {
+      _votesByDate[effectiveKey] = updated;
+      _votedDishKeys.add('$effectiveKey::$dishName');
+    });
+  }
+
   Future<void> _loadAllData() async {
     await Future.wait([
       _restoreSelectedAllergies(),
       _refreshMealsFromNeis(showToast: false),
       _refreshRtdbMealCall(),
     ]);
+    await _loadMealVotes();
     if (mounted) {
       setState(() {
         _isLoading = false;
@@ -1546,6 +1592,73 @@ class _BoardestMealViewState extends State<BoardestMealView> {
                               ),
                             ),
                           ],
+                          const SizedBox(width: 8),
+                          Builder(
+                            builder: (context) {
+                              final voteCount =
+                                  _votesByDate[data.dateKey]?[dish.name] ?? 0;
+                              final isVoted = voteCount > 0 ||
+                                  _votedDishKeys
+                                      .contains('${data.dateKey}::${dish.name}');
+                              return Tooltip(
+                                message: '메뉴 투표하기',
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(14),
+                                  onTap: () =>
+                                      _voteForDish(data.dateKey, dish.name),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isVoted
+                                          ? BodockColors.pink
+                                              .withValues(alpha: 0.2)
+                                          : Colors.white
+                                              .withValues(alpha: 0.06),
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(
+                                        color: isVoted
+                                            ? BodockColors.pink
+                                                .withValues(alpha: 0.6)
+                                            : Colors.white
+                                                .withValues(alpha: 0.12),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          isVoted
+                                              ? Icons.favorite_rounded
+                                              : Icons.favorite_border_rounded,
+                                          size: 14,
+                                          color: isVoted
+                                              ? BodockColors.pink
+                                              : Colors.white60,
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          '$voteCount',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: isVoted
+                                                ? BodockColors.pink
+                                                : Colors.white70,
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
                         ],
                       ),
                     ),

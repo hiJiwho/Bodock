@@ -27,10 +27,12 @@ class BodockDrawerModuleScope extends InheritedNotifier<BodockModuleManager> {
     super.key,
     required BodockModuleManager manager,
     required this.onOpenBodockModule,
+    this.onOpenStore,
     required super.child,
   }) : super(notifier: manager);
 
   final ValueChanged<String> onOpenBodockModule;
+  final VoidCallback? onOpenStore;
 
   BodockModuleManager get manager => notifier!;
 
@@ -59,6 +61,7 @@ class AllAppsDrawer extends StatefulWidget {
     this.isTabletLayout,
     this.bodockManager,
     this.onOpenBodockModule,
+    this.onOpenStore,
   });
 
   final List<LauncherItem> apps;
@@ -77,6 +80,7 @@ class AllAppsDrawer extends StatefulWidget {
   final bool? isTabletLayout;
   final BodockModuleManager? bodockManager;
   final ValueChanged<String>? onOpenBodockModule;
+  final VoidCallback? onOpenStore;
 
   @override
   State<AllAppsDrawer> createState() => _AllAppsDrawerState();
@@ -129,15 +133,45 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
     }
   }
 
-  /// Extracts the pure, version-agnostic, canonical Bo-dock `module.id` from a [LauncherItem].
-  /// Returns `null` for OS system apps (Windows `win:`, macOS `mac:`, Android packages).
-  String? _extractBodockModuleId(LauncherItem item) {
+  /// Returns `true` when [item] represents a Windows/macOS/Linux native OS app
+  /// or shortcut (`win:`, `WIN:`, `mac:`, `.exe`, `.lnk`, backslash paths, etc.).
+  bool _isOsSystemApp(LauncherItem item) {
     final pkg = item.packageName?.trim() ?? '';
-    if (pkg.startsWith('win:') || pkg.startsWith('mac:')) {
+    final pkgLower = pkg.toLowerCase();
+    final rawUrl = item.url?.trim() ?? '';
+    final urlLower = rawUrl.toLowerCase();
+    final titleLower = item.title.trim().toLowerCase();
+    if (pkgLower.startsWith('win:') ||
+        pkgLower.startsWith('mac:') ||
+        pkgLower.startsWith('linux:') ||
+        pkgLower.startsWith('android:') ||
+        pkgLower.endsWith('.exe') ||
+        pkgLower.endsWith('.lnk') ||
+        pkgLower.endsWith('.msi') ||
+        pkgLower.endsWith('.bat') ||
+        pkgLower.endsWith('.cmd') ||
+        pkg.contains('\\') ||
+        urlLower.startsWith('win:') ||
+        urlLower.startsWith('mac:') ||
+        urlLower.startsWith('linux:') ||
+        urlLower.endsWith('.exe') ||
+        urlLower.endsWith('.lnk') ||
+        rawUrl.contains('\\') ||
+        titleLower.endsWith('.exe') ||
+        titleLower.endsWith('.lnk')) {
+      return true;
+    }
+    return false;
+  }
+
+  /// Extracts the pure, version-agnostic, canonical Bo-dock `module.id` from a [LauncherItem].
+  /// Returns `null` for OS system apps (Windows `win:`/`WIN:`, macOS `mac:`, Android packages, `.exe`/`.lnk`/backslash paths).
+  String? _extractBodockModuleId(LauncherItem item) {
+    if (_isOsSystemApp(item)) {
       return null;
     }
     final rawUrl = item.url?.trim() ?? '';
-    if (rawUrl.startsWith('bodock://')) {
+    if (rawUrl.toLowerCase().startsWith('bodock://')) {
       var id = rawUrl.substring('bodock://'.length).trim();
       final queryIdx = id.indexOf('?');
       if (queryIdx >= 0) id = id.substring(0, queryIdx);
@@ -146,8 +180,17 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
       id = id.replaceAll(RegExp(r'/+$'), '');
       if (id.isNotEmpty) return BodockModuleLauncher.normalizeModuleId(id);
     }
-    if (pkg.startsWith('bodock.module.')) {
+    final pkg = item.packageName?.trim() ?? '';
+    final pkgLower = pkg.toLowerCase();
+    if (pkgLower.startsWith('bodock.module.')) {
       var id = pkg.substring('bodock.module.'.length).trim();
+      final verIdx = id.indexOf('@');
+      if (verIdx >= 0) id = id.substring(0, verIdx);
+      id = id.replaceAll(RegExp(r'/+$'), '');
+      if (id.isNotEmpty) return BodockModuleLauncher.normalizeModuleId(id);
+    }
+    if (pkgLower.startsWith('bodock:')) {
+      var id = pkg.substring('bodock:'.length).trim();
       final verIdx = id.indexOf('@');
       if (verIdx >= 0) id = id.substring(0, verIdx);
       id = id.replaceAll(RegExp(r'/+$'), '');
@@ -217,8 +260,9 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
     final base = <LauncherItem>[];
     for (final item in widget.apps) {
       if (_isHiddenOrLegacyBodockItem(item)) continue;
-      final modId = _extractBodockModuleId(item);
-      final isBodock = modId != null;
+      final isOsSystem = _isOsSystemApp(item);
+      final modId = isOsSystem ? null : _extractBodockModuleId(item);
+      final isBodock = !isOsSystem && modId != null;
       if (_drawerCategory == 1 && !isBodock) continue;
       if (_drawerCategory == 2 && isBodock) continue;
       if (isBodock) {
@@ -378,6 +422,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
     final manager = widget.bodockManager ?? scope?.manager;
     final openBodockModule =
         widget.onOpenBodockModule ?? scope?.onOpenBodockModule;
+    final openStore = widget.onOpenStore ?? scope?.onOpenStore;
 
     final filtered = _filterApps(manager);
     final officialBodockItems = <LauncherItem>[];
@@ -648,6 +693,16 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
                       onSelectionChanged: (sel) => setState(() => _drawerCategory = sel.first),
                     ),
                   ),
+                  if (_drawerCategory == 1)
+                    _buildBodockTabActionHeader(
+                      horizontalPad: horizontalPad,
+                      totalModules: filtered.length,
+                      thirdPartyCount: thirdPartyBodockItems.length,
+                      onInstallThirdParty: () => _handleOpenStore(
+                        openStore,
+                        openBodockModule,
+                      ),
+                    ),
                   // Main scrollable app grid + right-edge AOSP Fast Scroller
                   Expanded(
                     child: Stack(
@@ -717,6 +772,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
                                                         manager: manager,
                                                         onOpenBodockModule:
                                                             openBodockModule,
+                                                        onOpenStore: openStore,
                                                       ),
                                                     ),
                                                   ),
@@ -789,6 +845,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
                                                   manager: manager,
                                                   onOpenBodockModule:
                                                       openBodockModule,
+                                                  onOpenStore: openStore,
                                                 ),
                                                 childCount:
                                                     officialBodockItems.length,
@@ -831,6 +888,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
                                                 manager: manager,
                                                 onOpenBodockModule:
                                                     openBodockModule,
+                                                onOpenStore: openStore,
                                               ),
                                               childCount:
                                                   thirdPartyBodockItems.length,
@@ -863,6 +921,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
                                                 manager: manager,
                                                 onOpenBodockModule:
                                                     openBodockModule,
+                                                onOpenStore: openStore,
                                               ),
                                               childCount: filtered.length,
                                             ),
@@ -1013,6 +1072,101 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
     );
   }
 
+  void _handleOpenStore(
+    VoidCallback? openStore,
+    ValueChanged<String>? openBodockModule,
+  ) {
+    _dismissDrawer();
+    WidgetsBinding.instance.scheduleFrame();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (openStore != null) {
+        openStore();
+      } else if (openBodockModule != null) {
+        openBodockModule('sys-store');
+      } else {
+        widget.onLaunch(
+          const LauncherItem(
+            id: -9000,
+            title: 'Bo-dock 스토어',
+            itemType: AospFavorites.itemTypeApplication,
+            packageName: 'bodock.module.sys-store',
+            url: 'bodock://sys-store',
+          ),
+        );
+      }
+    });
+  }
+
+  Widget _buildBodockTabActionHeader({
+    required double horizontalPad,
+    required int totalModules,
+    required int thirdPartyCount,
+    required VoidCallback onInstallThirdParty,
+  }) {
+    return Padding(
+      key: const Key('all_apps_bodock_tab_header'),
+      padding: EdgeInsets.fromLTRB(
+        horizontalPad,
+        2,
+        horizontalPad,
+        6,
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.widgets_rounded,
+            size: 15,
+            color: const Color(0xFF22D3EE),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              thirdPartyCount > 0
+                  ? '설치된 모듈 $totalModules개 · 서드파티 $thirdPartyCount개'
+                  : '설치된 Bo-dock 모듈 $totalModules개',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: widget.settings.onSurfaceVariant,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Material(
+            color: const Color(0xFF10B981).withValues(alpha: 0.16),
+            shape: StadiumBorder(
+              side: BorderSide(
+                color: const Color(0xFF22D3EE).withValues(alpha: 0.48),
+                width: 1.0,
+              ),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              key: const Key('all_apps_install_third_party_button'),
+              onTap: onInstallThirdParty,
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                child: Text(
+                  '+ 서드파티 모듈 설치',
+                  maxLines: 1,
+                  softWrap: false,
+                  style: TextStyle(
+                    color: Color(0xFF34D399),
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                    height: 1.1,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildAppTile(
     LauncherItem item, {
     bool isPredicted = false,
@@ -1020,6 +1174,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
     required double fontSize,
     BodockModuleManager? manager,
     ValueChanged<String>? onOpenBodockModule,
+    VoidCallback? onOpenStore,
   }) {
     final modId = _extractBodockModuleId(item);
     final manifest = _resolveManifest(manager, modId);
@@ -1038,14 +1193,18 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
       isThirdParty: isThirdParty,
       subtitle: developer.isNotEmpty ? developer : null,
       onTap: () {
+        final targetModId = modId;
+        final openFn = onOpenBodockModule;
+        final storeFn = onOpenStore;
         _dismissDrawer();
-        // Defer module launch until the next frame so the drawer dismiss/unfocus
-        // transition does not race with or swallow showGeneralDialog on Windows.
+        WidgetsBinding.instance.scheduleFrame();
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (modId != null &&
-              modId != 'sys-store' &&
-              onOpenBodockModule != null) {
-            onOpenBodockModule(modId);
+          if (targetModId == 'sys-store' && storeFn != null) {
+            storeFn();
+          } else if (targetModId != null &&
+              targetModId != 'sys-store' &&
+              openFn != null) {
+            openFn(targetModId);
           } else {
             widget.onLaunch(item);
           }
@@ -1267,6 +1426,13 @@ class _AllAppsDraggableTileState extends State<_AllAppsDraggableTile> {
       onPointerCancel: _onPointerCancel,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
+        onTap: () {
+          if (_suppressNextTap) {
+            _suppressNextTap = false;
+            return;
+          }
+          widget.onTap();
+        },
         onSecondaryTapDown: (details) =>
             widget.onOpenMenu(details.globalPosition),
         child: AnimatedScale(

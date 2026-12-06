@@ -1,0 +1,568 @@
+import 'dart:convert';
+
+import 'package:bodock_teacher_web/kernel_exports.dart';
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../models/teacher_console_models.dart';
+import '../widgets/console_widgets.dart';
+
+/// Tab 2: 쪽지
+/// - 교실 선택 / 전체 발송
+/// - RTDB `eat_calls` (온라인 교실 조회) & `teacher_inbox` (교실 쪽지 송신) 연동
+/// - 로컬 히스토리 영구 저장 (SharedPreferences)
+class MessageScreen extends StatefulWidget {
+  const MessageScreen({
+    super.key,
+    required this.session,
+    this.httpClient,
+  });
+
+  final TeacherSession session;
+  final http.Client? httpClient;
+
+  @override
+  State<MessageScreen> createState() => _MessageScreenState();
+}
+
+class _MessageScreenState extends State<MessageScreen> {
+  static const String _historyPrefKey = 'bodock_teacher_web_messages_v1';
+
+  static const List<String> _quickPhrases = [
+    '지금 교무실로 잠시 와 주세요.',
+    '체육관으로 질서 있게 이동해 주세요.',
+    '조례/종례 준비해 주세요.',
+    '교실 정리 정돈 후 하교해 주세요.',
+    '안내방송에 집중해 주세요.',
+  ];
+
+  final TextEditingController _titleCtrl = TextEditingController();
+  final TextEditingController _bodyCtrl = TextEditingController();
+
+  bool _allClasses = false;
+  int _grade = 2;
+  int _classNo = 3;
+  String _priority = 'normal';
+  bool _sending = false;
+  bool _loadingOnline = false;
+
+  final List<String> _onlineRooms = [];
+  final List<TeacherMessageRecord> _history = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _grade = widget.session.homeroomGrade;
+    _classNo = widget.session.homeroomClass;
+    _loadHistory();
+    if (widget.session.enableRemoteSync) {
+      _fetchOnlineRoomsFromEatCalls();
+    }
+  }
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _bodyCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadHistory() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_historyPrefKey);
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is List && mounted) {
+        setState(() {
+          _history
+            ..clear()
+            ..addAll(
+              decoded.whereType<Map>().map(
+                    (e) => TeacherMessageRecord.fromJson(
+                      Map<String, dynamic>.from(e),
+                    ),
+                  ),
+            );
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveHistory() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _historyPrefKey,
+        jsonEncode(_history.map((e) => e.toJson()).toList()),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _fetchOnlineRoomsFromEatCalls() async {
+    if (mounted) setState(() => _loadingOnline = true);
+    final found = <String>[];
+    final client = widget.httpClient ?? http.Client();
+    try {
+      final resp = await client
+          .get(Uri.parse('${TeacherConsoleConstants.rtdbBaseUrl}/eat_calls.json'))
+          .timeout(const Duration(seconds: 5));
+      if (resp.statusCode >= 200 &&
+          resp.statusCode < 300 &&
+          resp.body.isNotEmpty &&
+          resp.body != 'null') {
+        final decoded = jsonDecode(resp.body);
+        if (decoded is Map) {
+          decoded.forEach((_, value) {
+            if (value is Map) {
+              final g = (value['grade'] as num?)?.toInt();
+              final c = (value['classNo'] as num?)?.toInt() ??
+                  (value['classNum'] as num?)?.toInt();
+              if (g != null && c != null && g > 0 && c > 0) {
+                final label = '$g학년 $c반';
+                if (!found.contains(label)) found.add(label);
+              }
+            }
+          });
+        }
+      }
+    } catch (_) {
+    } finally {
+      if (widget.httpClient == null) client.close();
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _onlineRooms
+        ..clear()
+        ..addAll(found);
+      _loadingOnline = false;
+    });
+  }
+
+  Future<void> _sendMessage() async {
+    final title = _titleCtrl.text.trim();
+    final body = _bodyCtrl.text.trim();
+    if (title.isEmpty && body.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('쪽지 제목 또는 내용을 입력해 주세요.'),
+          backgroundColor: BodockColors.warning,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    setState(() => _sending = true);
+    final now = DateTime.now();
+    final hhmm =
+        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+    final targetKey = _allClasses ? 'ALL' : '${_grade}_$_classNo';
+    final targetLabel = _allClasses ? '전체 학급' : '$_grade학년 $_classNo반';
+    final schoolCode = widget.session.schoolCode;
+
+    final payload = <String, dynamic>{
+      'id': 'msg_${now.millisecondsSinceEpoch}',
+      'schoolId': schoolCode,
+      'target': targetKey,
+      'targetLabel': targetLabel,
+      'title': title.isNotEmpty ? title : '교실 안내 쪽지',
+      'body': body,
+      'message': body.isNotEmpty ? body : title,
+      'priority': _priority,
+      'sender': widget.session.teacherName,
+      'sentAt': now.millisecondsSinceEpoch,
+      'timeLabel': hhmm,
+    };
+
+    var synced = false;
+    if (widget.session.enableRemoteSync) {
+      final client = widget.httpClient ?? http.Client();
+      try {
+        final inboxUri = Uri.parse(
+          '${TeacherConsoleConstants.rtdbBaseUrl}/teacher_inbox/${Uri.encodeComponent(schoolCode)}/$targetKey.json',
+        );
+        final inboxResp = await client
+            .post(
+              inboxUri,
+              headers: const {'Content-Type': 'application/json'},
+              body: jsonEncode(payload),
+            )
+            .timeout(const Duration(seconds: 5));
+
+        final eatCallUri = Uri.parse(
+          '${TeacherConsoleConstants.rtdbBaseUrl}/eat_calls/${Uri.encodeComponent('${schoolCode}_$targetKey')}/lastNote.json',
+        );
+        final eatResp = await client
+            .put(
+              eatCallUri,
+              headers: const {'Content-Type': 'application/json'},
+              body: jsonEncode(payload),
+            )
+            .timeout(const Duration(seconds: 5));
+
+        synced = (inboxResp.statusCode >= 200 && inboxResp.statusCode < 300) ||
+            (eatResp.statusCode >= 200 && eatResp.statusCode < 300);
+      } catch (_) {
+        synced = false;
+      } finally {
+        if (widget.httpClient == null) client.close();
+      }
+    }
+
+    final record = TeacherMessageRecord(
+      id: payload['id'] as String,
+      targetLabel: targetLabel,
+      targetKey: targetKey,
+      title: payload['title'] as String,
+      body: body,
+      priority: _priority,
+      sender: widget.session.teacherName,
+      timeLabel: hhmm,
+      synced: synced,
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _sending = false;
+      _history.insert(0, record);
+      if (_history.length > 30) _history.removeLast();
+      _titleCtrl.clear();
+      _bodyCtrl.clear();
+    });
+    await _saveHistory();
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          synced
+              ? '$targetLabel 쪽지 전송 완료 (RTDB teacher_inbox 동기화)'
+              : '$targetLabel 쪽지 로컬 기록 완료 (오프라인 저장)',
+        ),
+        backgroundColor: synced ? BodockColors.primary : BodockColors.indigo,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final targetPath = _allClasses
+        ? 'teacher_inbox/${widget.session.schoolCode}/ALL.json'
+        : 'teacher_inbox/${widget.session.schoolCode}/${_grade}_$_classNo.json';
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ConsolePageHeader(
+            icon: Icons.mark_chat_unread_rounded,
+            title: '교실 쪽지 발송',
+            subtitle:
+                'RTDB eat_calls 온라인 교실 조회 및 teacher_inbox 실시간 쪽지 전달',
+            accentColor: BodockColors.primary,
+            trailing: IconButton(
+              onPressed: _loadingOnline ? null : _fetchOnlineRoomsFromEatCalls,
+              tooltip: '온라인 교실 새로고침',
+              icon: _loadingOnline
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: BodockColors.cyan,
+                      ),
+                    )
+                  : const Icon(
+                      Icons.refresh_rounded,
+                      color: BodockColors.cyan,
+                    ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          ConsoleCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Text(
+                      '수신 교실 선택',
+                      style: TextStyle(
+                        color: BodockColors.textPrimary,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const Spacer(),
+                    ConsoleBadge(
+                      label: _onlineRooms.isEmpty
+                          ? '수동 선택 모드'
+                          : '온라인 ${_onlineRooms.length}개 교실',
+                      color: _onlineRooms.isEmpty
+                          ? BodockColors.indigo
+                          : BodockColors.success,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    FilterChip(
+                      selected: _allClasses,
+                      onSelected: (v) => setState(() => _allClasses = v),
+                      backgroundColor: BodockColors.card,
+                      selectedColor:
+                          BodockColors.primary.withValues(alpha: 0.25),
+                      side: BorderSide(
+                        color: _allClasses
+                            ? BodockColors.primary
+                            : BodockColors.border,
+                      ),
+                      label: Text(
+                        '전체 학급 발송',
+                        style: TextStyle(
+                          color: _allClasses
+                              ? BodockColors.cyan
+                              : BodockColors.textSecondary,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    if (!_allClasses) ...[
+                      ConsoleNumberStepper(
+                        label: '학년',
+                        value: _grade,
+                        min: 1,
+                        max: 6,
+                        onChanged: (v) => setState(() => _grade = v),
+                      ),
+                      ConsoleNumberStepper(
+                        label: '반',
+                        value: _classNo,
+                        min: 1,
+                        max: 15,
+                        onChanged: (v) => setState(() => _classNo = v),
+                      ),
+                    ],
+                    ChoiceChip(
+                      selected: _priority == 'normal',
+                      onSelected: (_) => setState(() => _priority = 'normal'),
+                      label: const Text('일반'),
+                      backgroundColor: BodockColors.card,
+                      selectedColor:
+                          BodockColors.primary.withValues(alpha: 0.25),
+                    ),
+                    ChoiceChip(
+                      selected: _priority == 'urgent',
+                      onSelected: (_) => setState(() => _priority = 'urgent'),
+                      label: const Text('긴급'),
+                      backgroundColor: BodockColors.card,
+                      selectedColor:
+                          BodockColors.danger.withValues(alpha: 0.25),
+                    ),
+                  ],
+                ),
+                if (_onlineRooms.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: _onlineRooms
+                        .map(
+                          (label) => ConsoleBadge(
+                            label: label,
+                            color: BodockColors.success,
+                            icon: Icons.sensors_rounded,
+                          ),
+                        )
+                        .toList(),
+                  ),
+                ],
+                const SizedBox(height: 14),
+                TextField(
+                  controller: _titleCtrl,
+                  decoration: consoleInputDecoration(
+                    label: '쪽지 제목',
+                    hint: '예: 종례 시간 변경 안내',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _bodyCtrl,
+                  maxLines: 3,
+                  decoration: consoleInputDecoration(
+                    label: '전달 내용',
+                    hint: '교실 전자칠판에 표시할 안내 문구를 입력하세요.',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: _quickPhrases.map((phrase) {
+                    return ActionChip(
+                      backgroundColor: BodockColors.card,
+                      side: const BorderSide(color: BodockColors.border),
+                      label: Text(
+                        phrase,
+                        style: const TextStyle(
+                          color: BodockColors.textSecondary,
+                          fontSize: 12,
+                        ),
+                      ),
+                      onPressed: () {
+                        setState(() {
+                          _bodyCtrl.text = phrase;
+                        });
+                      },
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'RTDB 경로: $targetPath',
+                        style: const TextStyle(
+                          color: BodockColors.textSecondary,
+                          fontSize: 11.5,
+                        ),
+                      ),
+                    ),
+                    FilledButton.icon(
+                      onPressed: _sending ? null : _sendMessage,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: _priority == 'urgent'
+                            ? BodockColors.danger
+                            : BodockColors.primary,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 12,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      icon: const Icon(Icons.send_rounded, size: 17),
+                      label: Text(
+                        _sending ? '전송 중...' : '쪽지 보내기',
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          ConsoleCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Text(
+                      '로컬 발송 히스토리',
+                      style: TextStyle(
+                        color: BodockColors.textPrimary,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    ConsoleBadge(
+                      label: '${_history.length}건',
+                      color: BodockColors.cyan,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (_history.isEmpty)
+                  const Text(
+                    '아직 발송된 쪽지가 없습니다. 위에서 대상 교실과 내용을 입력해 전송하세요.',
+                    style: TextStyle(
+                      color: BodockColors.textSecondary,
+                      fontSize: 13,
+                    ),
+                  )
+                else
+                  ..._history.map((item) {
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: BodockColors.card,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: item.isUrgent
+                              ? BodockColors.danger.withValues(alpha: 0.6)
+                              : BodockColors.border,
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              ConsoleBadge(
+                                label: item.targetLabel,
+                                color: BodockColors.primary,
+                              ),
+                              const SizedBox(width: 6),
+                              ConsoleBadge(
+                                label: item.isUrgent ? '긴급' : '일반',
+                                color: item.isUrgent
+                                    ? BodockColors.danger
+                                    : BodockColors.textSecondary,
+                              ),
+                              const Spacer(),
+                              Text(
+                                item.timeLabel,
+                                style: const TextStyle(
+                                  color: BodockColors.textSecondary,
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            item.title,
+                            style: const TextStyle(
+                              color: BodockColors.textPrimary,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          if (item.body.isNotEmpty) ...[
+                            const SizedBox(height: 3),
+                            Text(
+                              item.body,
+                              style: const TextStyle(
+                                color: BodockColors.textSecondary,
+                                fontSize: 12.5,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    );
+                  }),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

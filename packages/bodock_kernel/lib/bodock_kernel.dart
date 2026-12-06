@@ -39,3 +39,5 @@ export 'src/boardest_ui/boardest_portal_views.dart';
 export 'src/boardest_ui/bodock_teacher_sync_views.dart';
 export 'src/boardest_ui/bodock_module_launcher.dart';
 export 'src/boardest_ui/tbp_resolver.dart';
+export 'src/services/teacher_parity_service.dart';
+export 'src/boardest_ui/bodock_teacher_parity_panels.dart';

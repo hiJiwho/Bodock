@@ -5,6 +5,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
 import '../runtime/bodock_module_manager.dart';
 import '../theme/bodock_design_system.dart';
+import 'bodock_teacher_parity_panels.dart';
 import 'bodock_teacher_sync_views.dart';
 
 const Color _bgDark = BodockColors.background;
@@ -19,6 +20,8 @@ const Color _green = BodockColors.success;
 
 /// Type alias preserving both `BoardestTeacherView` and `BoardestTeacherPortalView` names.
 typedef BoardestTeacherPortalView = BoardestTeacherView;
+typedef BodockTeacherHubView = BoardestTeacherView;
+typedef BodockTeacherView = BoardestTeacherView;
 
 /// Type alias preserving both `BoardestStudentView` and `BoardestStudentPortalView` names.
 typedef BoardestStudentPortalView = BoardestStudentView;
@@ -94,6 +97,27 @@ class _BoardestTeacherViewState extends State<BoardestTeacherView> {
       label: '학교 관리',
       shortLabel: '학교관리',
       icon: Icons.account_balance_rounded,
+      accent: _green,
+    ),
+    (
+      id: 'timetable_adjust',
+      label: '시간표 조정',
+      shortLabel: '시간표조정',
+      icon: Icons.edit_calendar_rounded,
+      accent: _cyan,
+    ),
+    (
+      id: 'textbook_lookup',
+      label: '교과서 사진',
+      shortLabel: '교과서',
+      icon: Icons.menu_book_rounded,
+      accent: _orange,
+    ),
+    (
+      id: 'special_room',
+      label: '특별실 관리',
+      shortLabel: '특별실',
+      icon: Icons.meeting_room_rounded,
       accent: _green,
     ),
   ];
@@ -1124,6 +1148,12 @@ class _BoardestTeacherViewState extends State<BoardestTeacherView> {
         return _buildDriveAndTextbookTab(m);
       case 6:
         return _buildSchoolManagementTab(m);
+      case 7:
+        return BodockTimetableAdjustmentPanel(manager: m, embedded: true);
+      case 8:
+        return BodockTextbookPhotoLookupPanel(manager: m, embedded: true);
+      case 9:
+        return BodockSpecialRoomPanel(manager: m, embedded: true);
       default:
         return _buildDashboardTab(m);
     }
