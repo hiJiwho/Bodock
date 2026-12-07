@@ -793,7 +793,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     inputController.dispose();
 
     if (installed != null && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         SnackBar(
           content: Text(
             '서드파티 모듈 "${installed.name}" (v${installed.version}) 설치 완료!',
@@ -821,7 +821,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
           await widget.onModuleInstalled!(updated);
         }
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
             SnackBar(
               content: Text('${module.name} v${module.version} 업데이트 완료!'),
             ),
@@ -833,7 +833,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
           await widget.onModuleInstalled!(installed);
         }
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
             SnackBar(
               content: Text('${module.name} v${module.version} 설치 완료!'),
             ),
@@ -842,7 +842,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
           SnackBar(content: Text('${isUpdate ? '업데이트' : '설치'} 실패: $e')),
         );
       }
@@ -887,7 +887,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         message = '모듈 업데이트 실패 (${failed.join(', ')})';
         bgColor = BodockColors.danger;
       }
-      ScaffoldMessenger.of(context).showSnackBar(
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         SnackBar(
           content: Text(message),
           backgroundColor: bgColor,
@@ -896,7 +896,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
           SnackBar(
             content: Text('일괄 업데이트 중 오류: $e'),
             backgroundColor: BodockColors.danger,
@@ -952,7 +952,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     try {
       await widget.manager.uninstallModule(mod.id);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
           SnackBar(
             content: Text('$displayName 모듈이 제거되었습니다.'),
             behavior: SnackBarBehavior.floating,
@@ -961,7 +961,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
           SnackBar(
             content: Text('$displayName 제거 실패: $e'),
             backgroundColor: BodockColors.danger,
