@@ -4242,7 +4242,7 @@ class BodockModuleManager extends ChangeNotifier {
     }
     _installed.remove(id);
     _availableUpdates.remove(id);
-    if (existing?.localPath != null) {
+    if (!kIsWeb && existing?.localPath != null) {
       final dir = Directory(existing!.localPath!);
       if (await dir.exists()) {
         await dir.delete(recursive: true);
