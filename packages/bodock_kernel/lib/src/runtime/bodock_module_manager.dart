@@ -1210,6 +1210,9 @@ class BodockModuleManager extends ChangeNotifier {
     }
   }
 
+  /// Opens an external HTTP(S) URL in the OS default browser (Windows/Android/macOS/Linux).
+  Future<bool> openExternalUrl(String url) => _launchExternalBrowser(url);
+
   static Future<bool> _launchExternalBrowser(String url) async {
     try {
       if (Platform.isWindows) {
@@ -1217,7 +1220,7 @@ class BodockModuleManager extends ChangeNotifier {
           await Process.start(
             'msedge',
             [url],
-            runInShell: true,
+            runInShell: false,
             mode: ProcessStartMode.detached,
           );
           return true;
@@ -1225,11 +1228,19 @@ class BodockModuleManager extends ChangeNotifier {
           await Process.start(
             'cmd',
             ['/c', 'start', '', url],
-            runInShell: true,
+            runInShell: false,
             mode: ProcessStartMode.detached,
           );
           return true;
         }
+      }
+      if (Platform.isAndroid) {
+        await Process.start(
+          'am',
+          ['start', '-a', 'android.intent.action.VIEW', '-d', url],
+          mode: ProcessStartMode.detached,
+        );
+        return true;
       }
       if (Platform.isMacOS) {
         await Process.start('open', [url], mode: ProcessStartMode.detached);
@@ -5133,7 +5144,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
         await Process.start(
           'cmd',
           ['/c', 'start', '', localPath],
-          runInShell: true,
+          runInShell: false,
           mode: ProcessStartMode.detached,
         );
         return true;

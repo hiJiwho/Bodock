@@ -304,19 +304,22 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
     }
   }
 
-  void _handlePasskeyConnect(BodockModuleManager m) {
-    final sessionId = _str(m.cloudSessionId);
-    final connectUrl = sessionId.isNotEmpty
-        ? '${BodockDriveWriteService.cloudConnectUrl}?session=${Uri.encodeQueryComponent(sessionId)}'
+  Future<void> _handlePasskeyConnect(BodockModuleManager m) async {
+    if (!m.cloudCreatingQr && _str(m.cloudQrUrl).isEmpty) {
+      await m.refreshCloudQrSession();
+    }
+    final qrUrl = _str(m.cloudQrUrl);
+    final connectUrl = qrUrl.isNotEmpty
+        ? qrUrl
         : BodockDriveWriteService.cloudConnectUrl;
-    Clipboard.setData(ClipboardData(text: connectUrl));
+    await Clipboard.setData(ClipboardData(text: connectUrl));
+    final opened = await m.openExternalUrl(connectUrl);
     _showToast(
-      '패스키(WebAuthn) 연결 링크가 복사되었습니다: ${BodockDriveWriteService.cloudConnectUrl}',
+      opened
+          ? '패스키(WebAuthn) 연결 페이지를 열었습니다.'
+          : '패스키(WebAuthn) 연결 링크가 복사되었습니다: $connectUrl',
       _cyan,
     );
-    if (!m.cloudCreatingQr && _str(m.cloudQrUrl).isEmpty) {
-      unawaited(m.refreshCloudQrSession());
-    }
   }
 
   Future<void> _confirmAndDeleteTbpCascade(Map<String, dynamic> file) async {

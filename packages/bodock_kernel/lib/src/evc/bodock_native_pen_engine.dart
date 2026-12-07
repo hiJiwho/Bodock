@@ -1,0 +1,248 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+
+/// A single freehand stroke rendered by [BodockNativePenEngine].
+class BodockPenStroke {
+  final List<Offset> points;
+  final int colorValue;
+  final double strokeWidth;
+  final bool isEraser;
+
+  const BodockPenStroke({
+    required this.points,
+    required this.colorValue,
+    required this.strokeWidth,
+    this.isEraser = false,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'c': colorValue,
+        'w': strokeWidth,
+        if (isEraser) 'e': true,
+        'p': points.map((o) => [o.dx, o.dy]).toList(growable: false),
+      };
+
+  factory BodockPenStroke.fromJson(Map<String, dynamic> json) {
+    final rawPoints = (json['p'] as List<dynamic>?) ?? const [];
+    final pts = <Offset>[];
+    for (final p in rawPoints) {
+      if (p is List && p.length >= 2) {
+        pts.add(Offset((p[0] as num).toDouble(), (p[1] as num).toDouble()));
+      }
+    }
+    return BodockPenStroke(
+      points: pts,
+      colorValue: (json['c'] as num?)?.toInt() ?? 0xFF000000,
+      strokeWidth: (json['w'] as num?)?.toDouble() ?? 4.0,
+      isEraser: json['e'] == true,
+    );
+  }
+}
+
+/// Pure, domain-agnostic controller for [BodockNativePenEngine].
+///
+/// Contains ZERO toolbar UI, ZERO file-format opinions, and ZERO cloud logic.
+/// `sys-pen-tools`, `mod-pendock`, and `mod-tbp` drive this controller.
+class BodockPenController extends ChangeNotifier {
+  final List<BodockPenStroke> _strokes = [];
+  final List<BodockPenStroke> _redoStack = [];
+  List<Offset>? _activePoints;
+
+  int colorValue = 0xFF1E293B;
+  double strokeWidth = 4.0;
+  bool eraserMode = false;
+  bool passThrough = false;
+
+  List<BodockPenStroke> get strokes => List.unmodifiable(_strokes);
+  List<Offset>? get activePoints => _activePoints;
+  bool get canUndo => _strokes.isNotEmpty;
+  bool get canRedo => _redoStack.isNotEmpty;
+
+  void beginStroke(Offset point) {
+    if (passThrough) return;
+    _activePoints = <Offset>[point];
+    notifyListeners();
+  }
+
+  void appendPoint(Offset point) {
+    if (passThrough || _activePoints == null) return;
+    _activePoints!.add(point);
+    notifyListeners();
+  }
+
+  void endStroke() {
+    if (_activePoints == null) return;
+    if (_activePoints!.isNotEmpty) {
+      _strokes.add(
+        BodockPenStroke(
+          points: List<Offset>.from(_activePoints!),
+          colorValue: colorValue,
+          strokeWidth: strokeWidth,
+          isEraser: eraserMode,
+        ),
+      );
+      _redoStack.clear();
+    }
+    _activePoints = null;
+    notifyListeners();
+  }
+
+  void undo() {
+    if (_strokes.isEmpty) return;
+    _redoStack.add(_strokes.removeLast());
+    notifyListeners();
+  }
+
+  void redo() {
+    if (_redoStack.isEmpty) return;
+    _strokes.add(_redoStack.removeLast());
+    notifyListeners();
+  }
+
+  void clear() {
+    _strokes.clear();
+    _redoStack.clear();
+    _activePoints = null;
+    notifyListeners();
+  }
+
+  String exportJson() =>
+      jsonEncode(_strokes.map((s) => s.toJson()).toList(growable: false));
+
+  void importJson(String raw) {
+    final decoded = jsonDecode(raw);
+    if (decoded is! List) return;
+    _strokes
+      ..clear()
+      ..addAll(
+        decoded
+            .whereType<Map>()
+            .map((m) => BodockPenStroke.fromJson(Map<String, dynamic>.from(m))),
+      );
+    _redoStack.clear();
+    notifyListeners();
+  }
+}
+
+/// Root (L0) Pure Transparent Pen Canvas Engine.
+///
+/// Can be stacked directly over a blank whiteboard, PDF, or NativeWebView (TBP).
+class BodockNativePenEngine extends StatelessWidget {
+  final BodockPenController controller;
+  final Color backgroundColor;
+
+  const BodockNativePenEngine({
+    super.key,
+    required this.controller,
+    this.backgroundColor = Colors.transparent,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: controller,
+      builder: (context, _) {
+        final canvas = ColoredBox(
+          color: backgroundColor,
+          child: CustomPaint(
+            painter: _BodockNativePenPainter(
+              strokes: controller.strokes,
+              activePoints: controller.activePoints,
+              activeColor: Color(controller.colorValue),
+              activeWidth: controller.strokeWidth,
+              activeEraser: controller.eraserMode,
+            ),
+            size: Size.infinite,
+          ),
+        );
+
+        if (controller.passThrough) {
+          return IgnorePointer(ignoring: true, child: canvas);
+        }
+
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onPanStart: (d) => controller.beginStroke(d.localPosition),
+          onPanUpdate: (d) => controller.appendPoint(d.localPosition),
+          onPanEnd: (_) => controller.endStroke(),
+          child: canvas,
+        );
+      },
+    );
+  }
+}
+
+class _BodockNativePenPainter extends CustomPainter {
+  final List<BodockPenStroke> strokes;
+  final List<Offset>? activePoints;
+  final Color activeColor;
+  final double activeWidth;
+  final bool activeEraser;
+
+  const _BodockNativePenPainter({
+    required this.strokes,
+    required this.activePoints,
+    required this.activeColor,
+    required this.activeWidth,
+    required this.activeEraser,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.saveLayer(Offset.zero & size, Paint());
+    for (final stroke in strokes) {
+      _drawStroke(
+        canvas,
+        stroke.points,
+        Color(stroke.colorValue),
+        stroke.strokeWidth,
+        stroke.isEraser,
+      );
+    }
+    if (activePoints != null && activePoints!.isNotEmpty) {
+      _drawStroke(
+        canvas,
+        activePoints!,
+        activeColor,
+        activeWidth,
+        activeEraser,
+      );
+    }
+    canvas.restore();
+  }
+
+  void _drawStroke(
+    Canvas canvas,
+    List<Offset> pts,
+    Color color,
+    double width,
+    bool isEraser,
+  ) {
+    final paint = Paint()
+      ..color = isEraser ? Colors.transparent : color
+      ..blendMode = isEraser ? BlendMode.clear : BlendMode.srcOver
+      ..strokeWidth = width
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..style = PaintingStyle.stroke;
+
+    if (pts.length == 1) {
+      canvas.drawCircle(pts.first, width / 2, paint..style = PaintingStyle.fill);
+      return;
+    }
+
+    final path = Path()..moveTo(pts.first.dx, pts.first.dy);
+    for (var i = 1; i < pts.length; i++) {
+      final prev = pts[i - 1];
+      final curr = pts[i];
+      final mid = Offset((prev.dx + curr.dx) / 2, (prev.dy + curr.dy) / 2);
+      path.quadraticBezierTo(prev.dx, prev.dy, mid.dx, mid.dy);
+    }
+    path.lineTo(pts.last.dx, pts.last.dy);
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _BodockNativePenPainter oldDelegate) => true;
+}

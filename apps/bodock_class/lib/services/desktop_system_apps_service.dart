@@ -19,7 +19,14 @@ class DesktopSystemAppsService {
     if (kIsWeb || launchPath.isEmpty) return false;
     try {
       if (Platform.isWindows) {
-        await Process.start('cmd', ['/c', 'start', '', launchPath], runInShell: true);
+        // Avoid nested `cmd /c` with `runInShell: true` which breaks `start ""` quoting
+        // on paths containing spaces (e.g. Start Menu `.lnk` shortcuts).
+        await Process.start(
+          'cmd',
+          ['/c', 'start', '', launchPath],
+          runInShell: false,
+          mode: ProcessStartMode.detached,
+        );
         return true;
       }
       if (Platform.isMacOS) {

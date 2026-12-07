@@ -79,6 +79,11 @@ class WindowsDesktopShellService {
 
   static Future<void> launchWindowsApp(String path) async {
     if (!Platform.isWindows) return;
-    await Process.start('cmd', ['/c', 'start', '', path], runInShell: true);
+    await Process.start(
+      'cmd',
+      ['/c', 'start', '', path],
+      runInShell: false,
+      mode: ProcessStartMode.detached,
+    );
   }
 }

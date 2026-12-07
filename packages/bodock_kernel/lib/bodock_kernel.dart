@@ -41,3 +41,8 @@ export 'src/boardest_ui/bodock_module_launcher.dart';
 export 'src/boardest_ui/tbp_resolver.dart';
 export 'src/services/teacher_parity_service.dart';
 export 'src/boardest_ui/bodock_teacher_parity_panels.dart';
+export 'src/evc/bodock_module_crypto.dart';
+export 'src/evc/bodock_ab_slot_store.dart';
+export 'src/evc/bodock_root_bridge.dart';
+export 'src/evc/bodock_evc_runtime.dart';
+export 'src/evc/bodock_native_pen_engine.dart';

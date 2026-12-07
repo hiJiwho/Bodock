@@ -189,8 +189,10 @@ class BodockDriveWriteService {
   /// Tries [customRefresher] first, then Google's OAuth2 token endpoint (when client credentials
   /// are configured), and finally the CloudDock refresh proxy worker.
   Future<BodockTokenRefreshResult?> refreshAccessToken(
-    String refreshToken,
-  ) async {
+    String refreshToken, {
+    String? email,
+    String? teacherId,
+  }) async {
     final token = refreshToken.trim();
     if (token.isEmpty) return null;
 
@@ -231,11 +233,17 @@ class BodockDriveWriteService {
 
     if (oauthWorkerUrl.isNotEmpty) {
       try {
+        final payload = <String, dynamic>{
+          'refreshToken': token,
+          if (email != null && email.trim().isNotEmpty) 'email': email.trim(),
+          if (teacherId != null && teacherId.trim().isNotEmpty)
+            'teacherId': teacherId.trim(),
+        };
         final resp = await _client
             .post(
               Uri.parse(oauthWorkerUrl),
               headers: {'Content-Type': 'application/json'},
-              body: jsonEncode({'refreshToken': token}),
+              body: jsonEncode(payload),
             )
             .timeout(const Duration(seconds: 12));
         if (resp.statusCode >= 200 && resp.statusCode < 300) {
