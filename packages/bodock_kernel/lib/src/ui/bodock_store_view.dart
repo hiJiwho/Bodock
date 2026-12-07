@@ -159,9 +159,12 @@ class _BodockStoreViewState extends State<BodockStoreView> {
   ) async {
     final displayName = bodockDisplayName(module.id, fallback: module.name);
     final developer = module.developer.trim();
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showGeneralDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      barrierDismissible: true,
+      barrierLabel: '닫기',
+      barrierColor: Colors.black54,
+      pageBuilder: (ctx, _, _) => AlertDialog(
         backgroundColor: BodockColors.surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
@@ -911,9 +914,12 @@ class _BodockStoreViewState extends State<BodockStoreView> {
 
   Future<void> _confirmAndUninstall(BodockModuleManifest mod) async {
     final displayName = bodockDisplayName(mod.id, fallback: mod.name);
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showGeneralDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      barrierDismissible: true,
+      barrierLabel: '닫기',
+      barrierColor: Colors.black54,
+      pageBuilder: (ctx, _, _) => AlertDialog(
         backgroundColor: BodockColors.surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
