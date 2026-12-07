@@ -359,7 +359,10 @@ abstract final class BodockPopupModal {
       context: context,
       useRootNavigator: true,
       barrierDismissible: barrierDismissible,
-      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      barrierLabel:
+          Localizations.of<MaterialLocalizations>(context, MaterialLocalizations)
+                  ?.modalBarrierDismissLabel ??
+              '닫기',
       barrierColor: Colors.black.withValues(alpha: 0.62),
       transitionDuration: const Duration(milliseconds: 180),
       pageBuilder: (dialogContext, animation, secondaryAnimation) {

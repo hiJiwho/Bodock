@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -103,7 +104,7 @@ class _TbpItem {
 /// Uses `dart:io` `Process.start` directly and NEVER traps users in a WebView.
 Future<bool> _openWithOsNative(String target) async {
   try {
-    if (Platform.isWindows) {
+    if (!kIsWeb && Platform.isWindows) {
       await Process.start(
         'cmd',
         ['/c', 'start', '', target],
@@ -112,7 +113,7 @@ Future<bool> _openWithOsNative(String target) async {
       );
       return true;
     }
-    if (Platform.isMacOS) {
+    if (!kIsWeb && Platform.isMacOS) {
       await Process.start(
         'open',
         [target],
@@ -120,7 +121,7 @@ Future<bool> _openWithOsNative(String target) async {
       );
       return true;
     }
-    if (Platform.isLinux) {
+    if (!kIsWeb && Platform.isLinux) {
       await Process.start(
         'xdg-open',
         [target],
@@ -163,7 +164,7 @@ String _baseName(String path) {
 }
 
 String _joinPath(String dir, String child) {
-  final sep = Platform.pathSeparator;
+  final sep = kIsWeb ? '/' : Platform.pathSeparator;
   if (dir.endsWith('/') || dir.endsWith('\\')) {
     return '$dir$child';
   }
@@ -366,7 +367,12 @@ class _BodockFilesViewState extends State<BodockFilesView> {
   // ─────────────────────────────────────────────────────────────
 
   void _initQuickRoots() {
-    final env = kIsWeb ? const <String, String>{} : Platform.environment;
+    if (kIsWeb) {
+      _quickRoots = const [];
+      _currentLocalPath = '';
+      return;
+    }
+    final env = Platform.environment;
     final home = (env['USERPROFILE']?.trim().isNotEmpty ?? false)
         ? env['USERPROFILE']!.trim()
         : (env['HOME']?.trim().isNotEmpty ?? false)
@@ -440,7 +446,7 @@ class _BodockFilesViewState extends State<BodockFilesView> {
     String dirPath, {
     required _FileSource source,
   }) async {
-    if (dirPath.isEmpty) return;
+    if (kIsWeb || dirPath.isEmpty) return;
     setState(() {
       _loading = true;
       _statusError = null;
@@ -540,7 +546,7 @@ class _BodockFilesViewState extends State<BodockFilesView> {
 
     final candidateRoots = <String>[];
 
-    if (Platform.isWindows) {
+    if (!kIsWeb && Platform.isWindows) {
       for (var code = 68; code <= 90; code++) {
         // D:\ through Z:\
         final letter = String.fromCharCode(code);
@@ -551,16 +557,16 @@ class _BodockFilesViewState extends State<BodockFilesView> {
           }
         } catch (_) {}
       }
-    } else if (Platform.isMacOS) {
+    } else if (!kIsWeb && Platform.isMacOS) {
       await _collectMountChildren(
         '/Volumes',
         candidateRoots,
         skipNames: const {'Macintosh HD', 'Preboot', 'Recovery', 'VM'},
       );
-    } else if (Platform.isLinux) {
+    } else if (!kIsWeb && Platform.isLinux) {
       await _collectLinuxMediaMounts('/media', candidateRoots);
       await _collectLinuxMediaMounts('/run/media', candidateRoots);
-    } else if (Platform.isAndroid) {
+    } else if (!kIsWeb && Platform.isAndroid) {
       await _collectMountChildren(
         '/storage',
         candidateRoots,
@@ -666,7 +672,7 @@ class _BodockFilesViewState extends State<BodockFilesView> {
       final rootDir = Directory(rootPath);
       if (!await rootDir.exists()) return null;
 
-      var label = Platform.isWindows
+      var label = (!kIsWeb && Platform.isWindows)
           ? 'USB (${rootPath.substring(0, 2)})'
           : _baseName(rootPath);
       var hasBoardestMeta = false;
@@ -1454,7 +1460,7 @@ class _BodockFilesViewState extends State<BodockFilesView> {
 
   List<({String label, String fullPath})> _buildBreadcrumbs(String path) {
     if (path.isEmpty) return const [];
-    final isWin = Platform.isWindows;
+    final isWin = !kIsWeb && Platform.isWindows;
     final normalized = path.replaceAll('\\', '/');
     final segments = <({String label, String fullPath})>[];
 
