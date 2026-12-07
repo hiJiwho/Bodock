@@ -1578,9 +1578,10 @@ class _BodockNativeWebContainerState extends State<_BodockNativeWebContainer> {
                 color: BodockColors.primary.withValues(alpha: 0.45),
               ),
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
                 BodockPluginLogo(moduleId: widget.moduleId, size: 58),
                 const SizedBox(height: 14),
                 Text(
@@ -1672,6 +1673,7 @@ class _BodockNativeWebContainerState extends State<_BodockNativeWebContainer> {
                   ],
                 ),
               ],
+            ),
             ),
           ),
         ),

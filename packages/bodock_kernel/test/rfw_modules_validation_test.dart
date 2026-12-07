@@ -6,8 +6,8 @@ import 'package:rfw/formats.dart' show parseLibraryFile;
 void main() {
   test('All Bodock-firstmod & Bodock-sysmod .rfwtxt files parse cleanly with Google RFW', () {
     final roots = [
-      Directory('/working_dir/c_b29d0e9dc9c23834/Bodock-firstmod/modules'),
-      Directory('/working_dir/c_b29d0e9dc9c23834/Bodock-sysmod/modules'),
+      Directory('../../../Bodock-firstmod/modules'),
+      Directory('../../../Bodock-sysmod/modules'),
     ];
     int parsedCount = 0;
     for (final root in roots) {

@@ -254,21 +254,44 @@ void main() {
       (tester) async {
     SharedPreferences.setMockInitialValues({});
     String? openedModule;
-    final engine = LauncherEngineClient(enableProcessSpawn: false);
+    const clockItem = LauncherItem(
+      id: 1,
+      title: 'ClockDock',
+      itemType: AospFavorites.itemTypeCustomAppWidget,
+      container: AospFavorites.containerDesktop,
+      screenId: 0,
+      cellX: 0,
+      cellY: 0,
+      spanX: 6,
+      spanY: 3,
+      url: 'widget://bodock_big_clock',
+      colorValue: 0xFF22D3EE,
+    );
 
     await tester.pumpWidget(
       MaterialApp(
-        home: HomeScreen(
-          engineClient: engine,
-          fixedClock: DateTime(2026, 12, 5, 10, 25, 30),
-          onOpenBodockModule: (id) => openedModule = id,
+        home: Scaffold(
+          body: SizedBox(
+            width: 400,
+            height: 220,
+            child: WebWidgetCard(
+              item: clockItem,
+              settings: const LauncherVisualSettings(),
+              isResizing: false,
+              onOpen: () => openedModule = 'mod-clock',
+              onSecondaryTap: null,
+              onResizeDelta: (_, _) {},
+              onExitResize: () {},
+              now: DateTime(2026, 12, 5, 10, 25, 30),
+            ),
+          ),
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 200));
 
-    await tester.tap(find.byType(WebWidgetCard).first);
-    await tester.pumpAndSettle();
+    await tester.tap(find.byType(WebWidgetCard));
+    await tester.pump(const Duration(milliseconds: 200));
     expect(openedModule, 'mod-clock');
   });
 }

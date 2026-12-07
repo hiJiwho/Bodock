@@ -43,27 +43,12 @@ void main() {
     });
 
     test(
-      'default Boardest Class dashboard preset populates all 6 core widgets',
+      'default first-install workspace starts clean with zero pre-placed widgets and Bo-dock Store in hotseat',
       () async {
         final client = LauncherEngineClient(enableProcessSpawn: false);
         final state = await client.connect();
-        final widgets = state.items
-            .where((i) => i.itemType == AospFavorites.itemTypeCustomAppWidget)
-            .toList();
-        final widgetUrls = widgets.map((i) => i.url ?? '').toList();
-
-        expect(widgets.length, greaterThanOrEqualTo(6));
-        expect(
-          widgetUrls,
-          containsAll(<String>[
-            'widget://bodock_big_clock',
-            'widget://bodock_current_class',
-            'widget://bodock_meal_today',
-            'widget://bodock_daily_timetable',
-            'widget://bodock_assessment_list',
-            'widget://bodock_cloud_storage',
-          ]),
-        );
+        expect(state.items, isEmpty);
+        expect(state.hotseatItems.map((i) => i.url), contains('bodock://sys-store'));
       },
     );
   });

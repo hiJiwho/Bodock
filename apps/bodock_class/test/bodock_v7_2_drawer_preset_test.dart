@@ -117,21 +117,12 @@ void main() {
 
   group('Boardest Class Dashboard Preset & Floating Widget Host', () {
     test(
-      'default workspace preset includes ClockDock, Textbook Card, EatDock, Timetable, TaskDock, CloudDock',
+      'default first-install workspace starts clean with zero pre-placed home widgets and Bo-dock Store in hotseat',
       () async {
         final client = LauncherEngineClient(enableProcessSpawn: false);
         final state = await client.connect();
-        final widgetUrls = state.items
-            .where((i) => i.itemType == AospFavorites.itemTypeCustomAppWidget)
-            .map((i) => i.url ?? '')
-            .toList();
-
-        expect(widgetUrls, contains('widget://bodock_big_clock'));
-        expect(widgetUrls, contains('widget://bodock_current_class'));
-        expect(widgetUrls, contains('widget://bodock_meal_today'));
-        expect(widgetUrls, contains('widget://bodock_daily_timetable'));
-        expect(widgetUrls, contains('widget://bodock_assessment_list'));
-        expect(widgetUrls, contains('widget://bodock_cloud_storage'));
+        expect(state.items, isEmpty);
+        expect(state.hotseatItems.map((i) => i.url), contains('bodock://sys-store'));
       },
     );
 

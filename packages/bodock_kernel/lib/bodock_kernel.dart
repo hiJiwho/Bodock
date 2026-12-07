@@ -44,7 +44,8 @@ export 'src/boardest_ui/bodock_teacher_parity_panels.dart';
 export 'src/evc/bodock_module_crypto.dart';
 export 'src/evc/bodock_ab_slot_store.dart';
 export 'src/evc/bodock_root_bridge.dart';
-export 'src/evc/bodock_evc_runtime.dart';
+export 'src/evc/bodock_evc_runtime.dart'
+    if (dart.library.js_interop) 'src/evc/bodock_evc_runtime_web.dart';
 export 'src/evc/bodock_native_pen_engine.dart';
 export 'src/boardest_ui/bodock_class_tools_modal.dart';
 export 'src/boardest_ui/bodock_split_board_panel.dart';
