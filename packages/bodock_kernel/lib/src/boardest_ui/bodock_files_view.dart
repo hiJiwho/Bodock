@@ -366,7 +366,7 @@ class _BodockFilesViewState extends State<BodockFilesView> {
   // ─────────────────────────────────────────────────────────────
 
   void _initQuickRoots() {
-    final env = Platform.environment;
+    final env = kIsWeb ? const <String, String>{} : Platform.environment;
     final home = (env['USERPROFILE']?.trim().isNotEmpty ?? false)
         ? env['USERPROFILE']!.trim()
         : (env['HOME']?.trim().isNotEmpty ?? false)

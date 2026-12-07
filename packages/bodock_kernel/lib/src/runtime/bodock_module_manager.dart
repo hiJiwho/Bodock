@@ -3883,6 +3883,17 @@ class BodockModuleManager extends ChangeNotifier {
     }
 
     final archive = ZipDecoder().decodeBytes(bytes);
+    if (kIsWeb) {
+      // Flutter Web has no local filesystem (`path_provider` throws MissingPluginException).
+      // Verify archive decoded cleanly, then register in-memory + SharedPreferences.
+      final branded = _withBodockBrandName(manifest);
+      _installed[branded.id] = branded;
+      _availableUpdates.remove(branded.id);
+      await _persistInstalled();
+      notifyListeners();
+      return branded;
+    }
+
     final root = await _modulesRootDir();
     final modDir =
         Directory('${root.path}${Platform.pathSeparator}${manifest.id}');
