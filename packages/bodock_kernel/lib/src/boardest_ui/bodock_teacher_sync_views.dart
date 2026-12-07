@@ -438,7 +438,7 @@ class _BodockMealCallTeacherViewState extends State<BodockMealCallTeacherView> {
 
   void _showSnack(String message, Color bg) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(
         content: Text(
           message,
@@ -1206,7 +1206,7 @@ class _BodockMsgDockTeacherViewState extends State<BodockMsgDockTeacherView> {
         .kvSet('mod-msgdock-teacher', 'history_v1', _sentHistory);
 
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(
         content: Text(
           rtdbSynced
@@ -1827,7 +1827,7 @@ class _BodockAssessmentTeacherViewState
     final synced = await _syncAssessments();
     if (!mounted) return;
     setState(() => _saving = false);
-    ScaffoldMessenger.of(context).showSnackBar(
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(
         content: Text(
           synced
