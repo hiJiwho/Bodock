@@ -362,6 +362,33 @@ class _BodockClassShellState extends State<BodockClassShell> {
       }
       return;
     }
+    if (silent) {
+      // Non-blocking dismissible banner on first run instead of blocking modal dialog.
+      ScaffoldMessenger.maybeOf(context)?.showMaterialBanner(
+        MaterialBanner(
+          backgroundColor: const Color(0xFF1E293B),
+          content: Text(
+            'Bo-dock 커널 업데이트 (v${info.latestVersion})가 있습니다.',
+            style: const TextStyle(color: Colors.white),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                ScaffoldMessenger.maybeOf(context)?.hideCurrentMaterialBanner();
+                _checkKernelUpdate(silent: false);
+              },
+              child: const Text('업데이트'),
+            ),
+            TextButton(
+              onPressed: () =>
+                  ScaffoldMessenger.maybeOf(context)?.hideCurrentMaterialBanner(),
+              child: const Text('닫기'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
     await showDialog<void>(
       context: context,
       builder: (ctx) {

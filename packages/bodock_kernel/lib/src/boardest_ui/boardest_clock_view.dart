@@ -75,10 +75,15 @@ class _BoardestClockViewState extends State<BoardestClockView>
   String _dDayTitle = '';
   DateTime? _dDayTargetDate;
 
+  bool _useKst = true;
+
+  DateTime _currentClockTime() =>
+      _useKst ? DateTime.now().toUtc().add(const Duration(hours: 9)) : DateTime.now();
+
   @override
   void initState() {
     super.initState();
-    _now = DateTime.now();
+    _now = _currentClockTime();
     _toolTabController = TabController(length: 2, vsync: this);
     widget.manager.addListener(_onManagerChanged);
     if (widget.manager.cachedTodayTimetable == null) {
@@ -88,7 +93,7 @@ class _BoardestClockViewState extends State<BoardestClockView>
     _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) {
         setState(() {
-          _now = DateTime.now();
+          _now = _currentClockTime();
         });
       }
     });

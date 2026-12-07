@@ -150,15 +150,22 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
         pkgLower.endsWith('.msi') ||
         pkgLower.endsWith('.bat') ||
         pkgLower.endsWith('.cmd') ||
+        pkgLower.endsWith('.app') ||
+        pkgLower.startsWith('/applications/') ||
+        pkgLower.startsWith('/system/applications/') ||
         pkg.contains('\\') ||
         urlLower.startsWith('win:') ||
         urlLower.startsWith('mac:') ||
         urlLower.startsWith('linux:') ||
         urlLower.endsWith('.exe') ||
         urlLower.endsWith('.lnk') ||
+        urlLower.endsWith('.app') ||
+        urlLower.startsWith('/applications/') ||
+        urlLower.startsWith('/system/applications/') ||
         rawUrl.contains('\\') ||
         titleLower.endsWith('.exe') ||
-        titleLower.endsWith('.lnk')) {
+        titleLower.endsWith('.lnk') ||
+        titleLower.endsWith('.app')) {
       return true;
     }
     return false;
