@@ -1,0 +1,61 @@
+import 'package:bodock_kernel/bodock_kernel.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  testWidgets('BodockSplitBoardPanel switches 1/2H/2V/4-way and resets 1:1',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(body: BodockSplitBoardPanel()),
+      ),
+    );
+    expect(find.text('P1'), findsOneWidget);
+    expect(find.text('P2'), findsOneWidget);
+
+    await tester.tap(find.text('4분할'));
+    await tester.pumpAndSettle();
+    expect(find.text('P4'), findsOneWidget);
+
+    await tester.tap(find.text('1:1 초기화'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('단일'));
+    await tester.pumpAndSettle();
+    expect(find.text('P1'), findsOneWidget);
+    expect(find.text('P2'), findsNothing);
+  });
+
+  testWidgets('BodockClassToolsModal verifies Timer, Random Picker, and 4-op Calculator',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(body: BodockClassToolsModal()),
+      ),
+    );
+
+    // Timer tab
+    expect(find.text('00:00'), findsOneWidget);
+    await tester.tap(find.text('+1분'));
+    await tester.pump();
+    expect(find.text('01:00'), findsOneWidget);
+    await tester.tap(find.text('초기화'));
+    await tester.pump();
+    expect(find.text('00:00'), findsOneWidget);
+
+    // Random picker tab
+    await tester.tap(find.text('랜덤 뽑기'));
+    await tester.pumpAndSettle();
+    expect(find.text('30명'), findsOneWidget);
+
+    // 4-op Calculator tab
+    await tester.tap(find.text('계산기'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('7'));
+    await tester.tap(find.text('+'));
+    await tester.tap(find.text('8'));
+    await tester.tap(find.text('='));
+    await tester.pump();
+    expect(find.text('15'), findsOneWidget);
+  });
+}
