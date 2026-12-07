@@ -614,7 +614,7 @@ class _BoardestMealViewState extends State<BoardestMealView> {
         });
 
         if (showToast) {
-          ScaffoldMessenger.of(context).showSnackBar(
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
             SnackBar(
               backgroundColor: _kActiveEmerald,
               content: Text(
@@ -630,7 +630,7 @@ class _BoardestMealViewState extends State<BoardestMealView> {
       }
     } catch (e) {
       if (mounted && showToast) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
           SnackBar(
             backgroundColor: _kAccentAmber,
             content: Text(
@@ -691,7 +691,7 @@ class _BoardestMealViewState extends State<BoardestMealView> {
       });
       await _refreshRtdbMealCall();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
           SnackBar(
             backgroundColor: _kActiveEmerald,
             content: Text(

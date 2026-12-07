@@ -571,7 +571,7 @@ class _BoardestAssessmentViewState extends State<BoardestAssessmentView> {
   }
 
   void _showToast(String msg, Color color) {
-    ScaffoldMessenger.of(context).showSnackBar(
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(
         content: Text(
           msg,

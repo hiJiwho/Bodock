@@ -1589,7 +1589,7 @@ class _BodockFilesViewState extends State<BodockFilesView> {
 
   void _toast(String msg, Color accent) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(
         content: Text(
           msg,
@@ -3135,7 +3135,7 @@ class _BodockImageViewerPageState extends State<_BodockImageViewerPage> {
   Future<void> _openExternally() async {
     final ok = await _openWithOsNative(widget.filePath);
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(
         content: Text(
           ok
@@ -3267,7 +3267,7 @@ class _BodockTextViewerPage extends StatelessWidget {
               onPressed: () async {
                 await Clipboard.setData(ClipboardData(text: content));
                 if (!context.mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
+                ScaffoldMessenger.maybeOf(context)?.showSnackBar(
                   const SnackBar(
                     content: Text('텍스트가 클립보드에 복사되었습니다.'),
                     backgroundColor: BodockColors.success,
@@ -3283,7 +3283,7 @@ class _BodockTextViewerPage extends StatelessWidget {
                 onPressed: () async {
                   final ok = await _openWithOsNative(filePath);
                   if (!context.mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
+                  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
                     SnackBar(
                       content: Text(
                         ok
@@ -3372,7 +3372,7 @@ class _BodockTbpInspectorPage extends StatelessWidget {
   ) async {
     final ok = await _openWithOsNative(target);
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(
         content: Text(ok ? successMessage : '기본 앱/브라우저를 실행할 수 없습니다.'),
         backgroundColor: ok ? BodockColors.primary : BodockColors.warning,
@@ -3520,7 +3520,7 @@ class _BodockTbpInspectorPage extends StatelessWidget {
                                   ClipboardData(text: url),
                                 );
                                 if (!context.mounted) return;
-                                ScaffoldMessenger.of(context).showSnackBar(
+                                ScaffoldMessenger.maybeOf(context)?.showSnackBar(
                                   const SnackBar(
                                     content: Text('교재 URL이 복사되었습니다.'),
                                     backgroundColor: BodockColors.success,

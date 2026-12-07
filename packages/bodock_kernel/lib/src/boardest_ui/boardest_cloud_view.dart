@@ -507,7 +507,7 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
 
   void _showToast(String text, Color color) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(
         content: Text(
           text,

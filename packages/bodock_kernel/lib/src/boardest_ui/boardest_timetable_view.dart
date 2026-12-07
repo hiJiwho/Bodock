@@ -1141,7 +1141,7 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
           }
 
           if (showToast && mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
+            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
               SnackBar(
                 backgroundColor: _kActiveEmerald,
                 content: Text(
@@ -1158,7 +1158,7 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
       }
     } catch (e) {
       if (mounted && showToast) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
           SnackBar(
             backgroundColor: _kAccentAmber,
             content: Text(

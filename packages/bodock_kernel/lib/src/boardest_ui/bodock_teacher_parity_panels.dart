@@ -96,7 +96,7 @@ class _BodockTimetableAdjustmentPanelState
   Future<void> _saveAdjustment() async {
     final subject = _subjectCtrl.text.trim();
     if (subject.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         const SnackBar(content: Text('변경할 과목명을 입력해 주세요.')),
       );
       return;
@@ -127,7 +127,7 @@ class _BodockTimetableAdjustmentPanelState
       _noteCtrl.clear();
     });
     widget.onChanged?.call();
-    ScaffoldMessenger.of(context).showSnackBar(
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(
         content: Text(
           '$_grade학년 $_classNo반 ${_kWeekdays[_weekdayIndex]} $_period교시 $_adjustmentType 저장 완료',
@@ -493,7 +493,7 @@ class _BodockTextbookPhotoLookupPanelState
     );
     await _loadBindings();
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(
         content: Text(
           '${entry.subject} (${entry.title}) 표지 바인딩 완료',
@@ -802,7 +802,7 @@ class _BodockSpecialRoomPanelState extends State<BodockSpecialRoomPanel> {
       teacherAbbr: _teacherAbbrCtrl.text.trim(),
     );
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(
         content: Text(
           '특별실 모드(${_roomType.code}: ${_roomType.label}) 저장 완료',
@@ -815,7 +815,7 @@ class _BodockSpecialRoomPanelState extends State<BodockSpecialRoomPanel> {
     final subject = _resSubjectCtrl.text.trim();
     final teacher = _resTeacherCtrl.text.trim();
     if (subject.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         const SnackBar(content: Text('예약 과목명을 입력해 주세요.')),
       );
       return;
@@ -847,7 +847,7 @@ class _BodockSpecialRoomPanelState extends State<BodockSpecialRoomPanel> {
       _resSubjectCtrl.clear();
       _resTeacherCtrl.clear();
     });
-    ScaffoldMessenger.of(context).showSnackBar(
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(content: Text('$roomName $date $_resPeriod교시 예약 완료')),
     );
   }

@@ -747,7 +747,7 @@ class _BoardestTeacherViewState extends State<BoardestTeacherView> {
 
   void _toast(String text, Color color) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(
         content: Text(
           text,

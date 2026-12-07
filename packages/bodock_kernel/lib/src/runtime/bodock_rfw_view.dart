@@ -1366,7 +1366,7 @@ class _BodockNativeWebContainerState extends State<_BodockNativeWebContainer> {
   Future<void> _copyUrl() async {
     await Clipboard.setData(ClipboardData(text: _currentUrl));
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       const SnackBar(
         content: Text(
           'URL이 클립보드에 복사되었습니다.',
