@@ -48,6 +48,7 @@ export 'src/evc/bodock_root_bridge.dart';
 export 'src/evc/bodock_evc_runtime.dart'
     if (dart.library.js_interop) 'src/evc/bodock_evc_runtime_web.dart';
 export 'src/evc/bodock_native_pen_engine.dart';
+export 'src/evc/bodock_native_webview.dart';
 export 'src/boardest_ui/bodock_class_tools_modal.dart';
 export 'src/boardest_ui/bodock_split_board_panel.dart';
 export 'src/boardest_ui/bodock_period_time_editor.dart';

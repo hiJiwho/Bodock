@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Bo-teach — 웹 레지스트리 기반 모듈형 교사 허브 워크스페이스 (boteach.web.app)">
+  <meta name="theme-color" content="#0A0D14">
+  <title>Bo-teach — 모듈형 교사 허브 워크스페이스</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='16' fill='%236366F1'/><text x='32' y='44' font-size='34' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='900'>T</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;700;800;900&family=Noto+Sans+KR:wght@400;500;700;800;900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0A0D14;
+      --surface: #111827;
+      --elev: #161F32;
+      --panel: #0D121D;
+      --border: rgba(148,163,184,0.16);
+      --indigo: #6366F1;
+      --cyan: #22D3EE;
+      --amber: #F59E0B;
+      --emerald: #34D399;
+      --rose: #FB7185;
+      --purple: #A855F7;
+      --text: #F8FAFC;
+      --muted: #94A3B8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; scrollbar-color: rgba(148,163,184,0.35) #0A0D14; scrollbar-width: thin; }
+    body {
+      font-family: "Noto Sans KR", "Inter", sans-serif;
+      background:
+        radial-gradient(circle at 10% 8%, rgba(99,102,241,0.22), transparent 40%),
+        radial-gradient(circle at 90% 6%, rgba(34,211,238,0.16), transparent 38%),
+        var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.55;
+    }
+    header {
+      position: sticky; top: 0; z-index: 30;
+      backdrop-filter: blur(14px);
+      background: rgba(10,13,20,0.86);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 24px;
+      display: flex; align-items: center; justify-content: space-between; gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 900; font-size: 1.15rem; }
+    .brand-icon {
+      width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center;
+      background: linear-gradient(135deg, var(--indigo), var(--cyan)); color: #fff;
+    }
+    .registry-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 10px; border-radius: 999px; font-size: 0.74rem; font-weight: 700;
+      background: rgba(34,211,238,0.12); border: 1px solid rgba(34,211,238,0.35); color: var(--cyan);
+    }
+    nav { display: flex; gap: 14px; align-items: center; font-size: 0.88rem; flex-wrap: wrap; }
+    nav a { color: var(--muted); text-decoration: none; font-weight: 700; }
+    nav a:hover { color: var(--text); }
+    main { max-width: 1280px; margin: 0 auto; padding: 28px 20px 64px; }
+    .hero { text-align: center; margin-bottom: 26px; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 7px; padding: 5px 13px; border-radius: 999px;
+      background: rgba(99,102,241,0.16); border: 1px solid rgba(99,102,241,0.42);
+      color: #C7D2FE; font-size: 0.78rem; font-weight: 700; margin-bottom: 12px;
+    }
+    h1 { font-size: clamp(1.75rem, 3.8vw, 2.75rem); font-weight: 900; letter-spacing: -0.02em; margin-bottom: 10px; }
+    .grad { background: linear-gradient(90deg, #818CF8, #22D3EE); -webkit-background-clip: text; color: transparent; }
+    .hero p { color: var(--muted); max-width: 720px; margin: 0 auto 18px; font-size: 0.94rem; }
+    .actions { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 6px; padding: 9px 16px; border-radius: 11px;
+      font-weight: 700; text-decoration: none; cursor: pointer; border: none; font-size: 0.86rem;
+      transition: transform 0.12s ease, opacity 0.12s ease;
+    }
+    .btn:hover { opacity: 0.92; }
+    .btn:active { transform: scale(0.98); }
+    .btn-primary { background: linear-gradient(135deg, var(--indigo), var(--cyan)); color: #04101E; }
+    .btn-amber { background: linear-gradient(135deg, #F59E0B, #F97316); color: #0A0D14; }
+    .btn-ghost { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
+    .btn-sm { padding: 6px 11px; font-size: 0.78rem; border-radius: 9px; }
+
+    /* 38:62 Modular Teacher Workspace */
+    .workspace {
+      display: grid; grid-template-columns: 38fr 62fr; gap: 16px; align-items: start;
+    }
+    @media (max-width: 960px) { .workspace { grid-template-columns: 1fr; } }
+
+    .dock-col { display: flex; flex-direction: column; gap: 14px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 16px;
+    }
+    .card-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px;
+    }
+    .card-head h3 { display: flex; align-items: center; gap: 7px; font-size: 0.94rem; font-weight: 800; }
+
+    .pinned-wrap { display: flex; flex-wrap: wrap; gap: 7px; }
+    .pin-chip {
+      display: inline-flex; align-items: center; gap: 6px; padding: 7px 11px; border-radius: 11px;
+      background: #0A0D14; border: 1px solid var(--border); color: var(--text);
+      font-size: 0.81rem; font-weight: 700; cursor: pointer;
+    }
+    .pin-chip.active {
+      background: rgba(99,102,241,0.22); border-color: var(--cyan); color: #fff;
+    }
+    .pin-chip .unpin {
+      font-size: 14px; color: var(--muted); margin-left: 2px; border-radius: 50%;
+    }
+    .pin-chip .unpin:hover { color: var(--rose); }
+
+    .otp-box {
+      background: #080B12; border: 1px solid rgba(34,211,238,0.35); border-radius: 12px;
+      padding: 13px; text-align: center; font-size: 1.75rem; font-weight: 900;
+      letter-spacing: 0.25em; margin-bottom: 10px; color: var(--cyan);
+    }
+    .field {
+      width: 100%; background: #0B101B; border: 1px solid var(--border); border-radius: 10px;
+      padding: 8px 11px; color: var(--text); font-size: 0.86rem; margin-bottom: 8px;
+      font-family: inherit;
+    }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .log-list { font-size: 0.78rem; color: var(--muted); list-style: none; margin-top: 8px; }
+    .log-list li { padding: 4px 0; border-bottom: 1px solid rgba(255,255,255,0.05); }
+
+    /* Right 62% Stage */
+    .stage-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 18px;
+      overflow: hidden; min-height: 600px; display: flex; flex-direction: column;
+    }
+    .stage-tabs {
+      display: flex; gap: 6px; padding: 10px 14px; overflow-x: auto;
+      background: var(--panel); border-bottom: 1px solid var(--border);
+    }
+    .tab-btn {
+      display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px;
+      background: rgba(255,255,255,0.04); border: 1px solid var(--border);
+      color: var(--muted); font-size: 0.8rem; font-weight: 700; cursor: pointer; white-space: nowrap;
+    }
+    .tab-btn.active {
+      background: rgba(34,211,238,0.16); border-color: var(--cyan); color: #fff;
+    }
+    .stage-toolbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      padding: 12px 16px; border-bottom: 1px solid var(--border); background: rgba(255,255,255,0.02);
+    }
+    .stage-body { padding: 18px; flex: 1; }
+    .badge {
+      display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px;
+      font-size: 0.7rem; font-weight: 800;
+    }
+    .badge-teacher { background: rgba(99,102,241,0.2); color: #A5B4FC; border: 1px solid rgba(99,102,241,0.4); }
+    .badge-shared { background: rgba(52,211,153,0.18); color: #6EE7B7; border: 1px solid rgba(52,211,153,0.4); }
+    .badge-bdm { background: rgba(34,211,238,0.16); color: #67E8F9; border: 1px solid rgba(34,211,238,0.35); }
+
+    .catalog-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin-top: 12px;
+    }
+    .mod-card {
+      background: var(--elev); border: 1px solid var(--border); border-radius: 14px; padding: 14px;
+      display: flex; flex-direction: column; gap: 8px; cursor: pointer;
+      transition: border-color 0.15s ease;
+    }
+    .mod-card:hover { border-color: rgba(34,211,238,0.55); }
+    .mod-card.pinned { border-color: rgba(245,158,11,0.45); }
+    .mod-card h4 { font-size: 0.92rem; font-weight: 800; }
+    .mod-card p { font-size: 0.78rem; color: var(--muted); flex: 1; }
+
+    .pane-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+    .sub-card {
+      background: var(--elev); border: 1px solid var(--border); border-radius: 14px; padding: 14px;
+    }
+    .list-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 12px; border-radius: 12px; background: var(--elev);
+      border: 1px solid var(--border); margin-bottom: 8px;
+    }
+    .chip {
+      display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 999px;
+      background: rgba(255,255,255,0.06); border: 1px solid var(--border);
+      font-size: 0.76rem; color: var(--text); cursor: pointer;
+    }
+    .chip.active { background: rgba(99,102,241,0.28); border-color: var(--indigo); }
+    .chip.allergy { background: rgba(194,65,12,0.45); border-color: rgba(251,146,60,0.6); }
+
+    .download-strip {
+      margin-top: 22px; background: var(--surface); border: 1px solid var(--border);
+      border-radius: 18px; padding: 18px 20px;
+      display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+    }
+    footer { text-align: center; color: var(--muted); font-size: 0.82rem; margin-top: 36px; }
+    footer a { color: var(--cyan); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-icon"><span class="material-icons-round" style="font-size:20px">co_present</span></div>
+      Bo-teach <span style="font-size:0.76rem;color:var(--cyan);font-weight:700">boteach.web.app</span>
+      <span class="registry-pill" id="registryStatus">
+        <span class="material-icons-round" style="font-size:14px">cloud_sync</span>레지스트리 동기화 중...
+      </span>
+    </div>
+    <nav>
+      <a href="#workspace">모듈 워크스페이스</a>
+      <a href="#download">네이티브 앱 다운로드</a>
+      <a href="https://bodock.web.app" target="_blank" rel="noopener">Bo-dock (교실용) ↗</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="pill"><span class="material-icons-round" style="font-size:15px">widgets</span>MODULAR TEACHER HUB · REGISTRY v3 · .BDM</div>
+      <h1>교실은 Bo-dock, 선생님은 <span class="grad">Bo-teach</span></h1>
+      <p>웹 레지스트리(<code>registry.json</code> v3)와 연동되는 모듈형 교사 허브. 필요한 교사 전용·공통 모듈만 독에 고정하고 38:62 워크스페이스에서 OTP, 급식 호출, 교실 쪽지, 수행평가, Drive 교안·PC 동기화, 시간표·급식을 즉시 제어하세요.</p>
+      <div class="actions">
+        <button class="btn btn-primary" onclick="openCatalogView()"><span class="material-icons-round" style="font-size:18px">apps</span>전체 모듈 탐색</button>
+        <button class="btn btn-ghost" onclick="loadRegistry(true)"><span class="material-icons-round" style="font-size:18px">refresh</span>레지스트리 새로고침</button>
+        <a class="btn btn-ghost" href="#download"><span class="material-icons-round" style="font-size:18px">download</span>Windows · macOS · Android</a>
+      </div>
+    </section>
+
+    <section id="workspace" class="workspace">
+      <!-- Left 38%: Teacher Quick-Control Dock -->
+      <div class="dock-col">
+        <div class="card">
+          <div class="card-head">
+            <h3><span class="material-icons-round" style="color:var(--indigo);font-size:19px">push_pin</span>고정된 교사 모듈 (<span id="pinnedCount">0</span>)</h3>
+            <button class="btn btn-ghost btn-sm" onclick="openCatalogView()">+ 모듈 추가</button>
+          </div>
+          <div class="pinned-wrap" id="pinnedDock"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3><span class="material-icons-round" style="color:var(--cyan);font-size:19px">key</span>CloudDock 6자리 Stegano OTP</h3>
+            <span id="otpCountdown" style="font-size:0.8rem;font-weight:800;color:var(--cyan)">대기</span>
+          </div>
+          <div class="otp-box" id="otpBox">- - - - - -</div>
+          <div class="row">
+            <button class="btn btn-primary" style="flex:1;justify-content:center" onclick="issueOtp()">60초 OTP 발급</button>
+            <button class="btn btn-ghost" onclick="copyOtp()">복사</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3><span class="material-icons-round" style="color:var(--amber);font-size:19px">notifications_active</span>빠른 급식 호출 · 교실 쪽지</h3>
+          </div>
+          <div class="row" style="margin-bottom:8px">
+            <input id="schoolInput" class="field" style="flex:1;margin:0" value="demo" placeholder="학교 ID (예: demo)">
+            <input id="classInput" class="field" style="width:96px;margin:0" value="ALL" placeholder="ALL / 1-1">
+          </div>
+          <input id="quickMsgInput" class="field" placeholder="급식 호출 문구 또는 교실 쪽지 입력...">
+          <div class="row">
+            <button class="btn btn-amber" style="flex:1;justify-content:center" onclick="sendQuickAction('급식 호출')">급식 호출</button>
+            <button class="btn btn-ghost" style="flex:1;justify-content:center" onclick="sendQuickAction('교실 쪽지')">쪽지 전송</button>
+          </div>
+          <ul class="log-list" id="logList"></ul>
+        </div>
+      </div>
+
+      <!-- Right 62%: Active Module Stage -->
+      <div class="stage-card">
+        <div class="stage-tabs" id="stageTabs"></div>
+        <div class="stage-toolbar" id="stageToolbar"></div>
+        <div class="stage-body" id="stageBody"></div>
+      </div>
+    </section>
+
+    <section id="download" class="download-strip">
+      <div>
+        <h3 style="display:flex;align-items:center;gap:8px;font-size:1rem;margin-bottom:4px">
+          <span class="material-icons-round" style="color:var(--emerald)">install_desktop</span>Bo-teach 네이티브 앱 다운로드
+        </h3>
+        <p style="font-size:0.83rem;color:var(--muted)"><code>.flutter.BDM</code> · <code>.web.BDM</code> 핫스왑, <code>boteach://</code> 딥링크, PC 폴더 실시간 Drive 미러링을 네이티브 앱에서 바로 사용하세요.</p>
+      </div>
+      <div class="row">
+        <a class="btn btn-ghost" href="https://github.com/hiJiwho/Bodock-releases/releases/latest" target="_blank" rel="noopener">Windows (.zip)</a>
+        <a class="btn btn-ghost" href="https://github.com/hiJiwho/Bodock-releases/releases/latest" target="_blank" rel="noopener">macOS (.zip)</a>
+        <a class="btn btn-ghost" href="https://github.com/hiJiwho/Bodock-releases/releases/latest" target="_blank" rel="noopener">Android (.apk)</a>
+        <a class="btn btn-primary" href="https://bodock.web.app" target="_blank" rel="noopener">Bo-dock 교실용 ↗</a>
+      </div>
+    </section>
+
+    <footer>
+      Copyright © 2026 <strong>hiJiwho · Bo-teach</strong> · 교실 전자칠판 런처는 <a href="https://bodock.web.app" target="_blank" rel="noopener">bodock.web.app</a>
+    </footer>
+  </main>
+
+  <script>
+    const REGISTRY_URL = 'https://hijiwho.github.io/Bodock-store/registry.json';
+    const PINNED_KEY = 'boteach_web_pinned_v1';
+    const ASSESS_KEY = 'boteach_web_assessments_v1';
+
+    const DEFAULT_PINNED = [
+      'otp-passkey', 'meal-call', 'class-msg', 'class-monitor',
+      'assessment', 'pc-sync', 'drive-manager'
+    ];
+
+    const FALLBACK_CATALOG = [
+      // Teacher-specific modules
+      { id: 'otp-passkey', name: 'OTP · Passkey', tier: 'first', format: 'flutter.BDM', modes: ['teacher'], roles: ['teacher'], icon: 'key', color: '#22D3EE', version: '1.0.0', description: '6자리 Stegano/RFC6238 OTP 발급 및 1초 QR/Passkey 클라우드 승인' },
+      { id: 'meal-call', name: '급식 호출', tier: 'first', format: 'flutter.BDM', modes: ['teacher'], roles: ['teacher'], icon: 'restaurant', color: '#F59E0B', version: '1.0.0', description: '학년·반별 또는 전 학급 실시간 급식 호출 및 순서 안내 브로드캐스트' },
+      { id: 'class-msg', name: '교실 쪽지', tier: 'first', format: 'flutter.BDM', modes: ['teacher'], roles: ['teacher'], icon: 'campaign', color: '#6366F1', version: '1.0.0', description: '학급 전자칠판 긴급·일반 쪽지 및 공지 전송, 수신 확인 로그' },
+      { id: 'class-monitor', name: '교실 현황', tier: 'first', format: 'flutter.BDM', modes: ['teacher'], roles: ['teacher'], icon: 'tv', color: '#34D399', version: '1.0.0', description: '24시간 Zero-Waste 온라인 교실 대시보드 및 학급별 원클릭 제어' },
+      { id: 'pc-sync', name: 'PC 자동 동기화', tier: 'first', format: 'flutter.BDM', modes: ['teacher'], roles: ['teacher'], icon: 'sync', color: '#38BDF8', version: '1.0.0', description: 'PC 교안 폴더 ↔ Google Drive(bst-save/pen/textbookpro) 실시간 미러링' },
+      { id: 'drive-manager', name: 'Drive 교안 허브', tier: 'first', format: 'flutter.BDM', modes: ['teacher'], roles: ['teacher'], icon: 'folder_copy', color: '#818CF8', version: '1.0.0', description: '초대형 카드·리스트 Google Drive 교안 탐색기, 확장자 필터 및 TBP 관리' },
+      { id: 'teacher-hub', name: '교사 통합 허브', tier: 'first', format: 'flutter.BDM', modes: ['teacher'], roles: ['teacher'], icon: 'co_present', color: '#6366F1', version: '1.0.0', description: 'OTP · 온라인 교실 · 급식 호출 · 교실 쪽지 통합 컨트롤 센터' },
+      // Shared modules
+      { id: 'assessment', name: '수행평가', tier: 'first', format: 'flutter.BDM', modes: ['classroom', 'teacher'], roles: ['teacher', 'class'], icon: 'assignment_turned_in', color: '#A855F7', version: '1.0.0', description: '과목별 수행평가 출제·수정·삭제 및 학급 D-Day 위젯 실시간 동기화' },
+      { id: 'timetable', name: '시간표', tier: 'first', format: 'flutter.BDM', modes: ['classroom', 'teacher'], roles: ['teacher', 'class'], icon: 'calendar_view_week', color: '#6366F1', version: '1.0.0', description: '컴시간 교사·학급 일간/주간 시간표 및 시정표 편집기' },
+      { id: 'meal', name: '급식 식단', tier: 'first', format: 'flutter.BDM', modes: ['classroom', 'teacher'], roles: ['teacher', 'class'], icon: 'restaurant_menu', color: '#F59E0B', version: '1.0.0', description: 'NEIS 오늘·내일·3일 급식 및 19종 법정 알레르기 필터' },
+      { id: 'clock', name: '시계 · 타이머', tier: 'first', format: 'flutter.BDM', modes: ['classroom', 'teacher'], roles: ['teacher', 'class'], icon: 'schedule', color: '#3B82F6', version: '1.0.0', description: 'NTP 동기화 시계, 교시 진행률, 포모도로 타이머 & 스톱워치' },
+      { id: 'pendock', name: '판서 화이트보드', tier: 'first', format: 'flutter.BDM', modes: ['classroom', 'teacher'], roles: ['teacher', 'class'], icon: 'draw', color: '#EC4899', version: '1.0.0', description: '1/2/4분할 전자칠판 판서 보드, 형광펜·지우개·저장' },
+      { id: 'cloud', name: 'CloudDock', tier: 'first', format: 'flutter.BDM', modes: ['classroom', 'teacher'], roles: ['teacher', 'class'], icon: 'cloud_done', color: '#22D3EE', version: '1.0.0', description: 'Zero-Persistence QR/OTP 클라우드 페어링 및 교안 즉시 열기' },
+      { id: 'files', name: '로컬 · USB 파일', tier: 'first', format: 'flutter.BDM', modes: ['classroom', 'teacher'], roles: ['teacher', 'class'], icon: 'folder', color: '#10B981', version: '1.0.0', description: '로컬 및 USB 교안 탐색기, PDF/TBP/오피스 스마트 라우팅' },
+      { id: 'calendar', name: '학사일정', tier: 'first', format: 'flutter.BDM', modes: ['classroom', 'teacher'], roles: ['teacher', 'class'], icon: 'event', color: '#14B8A6', version: '1.0.0', description: 'NEIS 월간 학사일정 캘린더 및 학교 공지 피드' },
+      { id: 'dday', name: 'D-Day 카운터', tier: 'first', format: 'flutter.BDM', modes: ['classroom', 'teacher'], roles: ['teacher', 'class'], icon: 'flag', color: '#F43F5E', version: '1.0.0', description: '시험·행사 멀티 D-Day 카운터 및 위젯 고정' },
+      { id: 'random', name: '발표자 · 모둠 추첨', tier: 'first', format: 'flutter.BDM', modes: ['classroom', 'teacher'], roles: ['teacher', 'class'], icon: 'casino', color: '#8B5CF6', version: '1.0.0', description: '비복원 발표자 추첨, 주사위, 자동 모둠 편성 도구' },
+      { id: 'noise', name: '교실 소음 측정', tier: 'first', format: 'flutter.BDM', modes: ['classroom', 'teacher'], roles: ['teacher', 'class'], icon: 'graphic_eq', color: '#14B8A6', version: '1.0.0', description: '실시간 dB 게이지 및 조용/토론/발표 임계치 경고' },
+      { id: 'poll', name: '실시간 학급 투표', tier: 'first', format: 'flutter.BDM', modes: ['classroom', 'teacher'], roles: ['teacher', 'class'], icon: 'poll', color: '#06B6D4', version: '1.0.0', description: '2~6지선다 즉석 학급 투표 및 실시간 득표율 막대' },
+      { id: 'seat-chart', name: '자리 배치도', tier: 'first', format: 'flutter.BDM', modes: ['classroom', 'teacher'], roles: ['teacher', 'class'], icon: 'grid_on', color: '#6366F1', version: '1.0.0', description: '행/열·모둠 자리 편집, 고정석 잠금 및 랜덤 셔플' },
+      { id: 'scoreboard', name: '모둠 점수판', tier: 'first', format: 'flutter.BDM', modes: ['classroom', 'teacher'], roles: ['teacher', 'class'], icon: 'emoji_events', color: '#FBBF24', version: '1.0.0', description: '모둠별 점수·칭찬 스티커 및 타이머 통합 순위판' },
+      { id: 'memo', name: '알림장 · 메모', tier: 'first', format: 'flutter.BDM', modes: ['classroom', 'teacher'], roles: ['teacher', 'class'], icon: 'sticky_note_2', color: '#FDE047', version: '1.0.0', description: '멀티 컬러 포스트잇 알림판 및 홈 위젯 고정' }
+    ];
+
+    let catalog = [...FALLBACK_CATALOG];
+    let pinnedIds = loadPinned();
+    let activeView = pinnedIds[0] || 'otp-passkey'; // module id or '__catalog__'
+    let catalogFilter = 'all';
+    let catalogQuery = '';
+    let currentOtp = '', otpRemain = 0, otpTimer = null;
+    let driveFolder = 'bst-save', driveExt = 'ALL';
+    let monitorGrade = 'ALL';
+    let allergySet = new Set([1, 2, 5, 6]);
+    let assessments = loadAssessments();
+    let syncFolders = [
+      { local: 'C:\\교안\\1학년_수학', remote: 'bst-save', status: '동기화됨 · 방금 전' },
+      { local: 'C:\\교안\\판서_자료', remote: 'bst-pen', status: '동기화됨 · 3분 전' },
+      { local: 'C:\\교안\\교과서_TBP', remote: 'bst-textbookpro', status: '대기 중 · 5분 간격' }
+    ];
+    const sampleDriveFiles = {
+      'bst-save': [
+        { name: '2026_1학기_수업안내.pdf', ext: 'PDF', size: '2.4 MB' },
+        { name: '3단원_함수_핵심정리.pptx', ext: 'PPTX', size: '5.1 MB' },
+        { name: '수행평가_채점기준표.hwp', ext: 'HWP', size: '410 KB' }
+      ],
+      'bst-pen': [
+        { name: '2학년3반_4교시_판서.pdf', ext: 'PDF', size: '1.8 MB' },
+        { name: '기하_도형_작도예시.pdf', ext: 'PDF', size: '3.2 MB' }
+      ],
+      'bst-textbookpro': [
+        { name: '공통수학1_전자교과서.bsttbp', ext: 'BSTTBP', size: '18.4 MB' },
+        { name: '정보_알고리즘_실습북.bsttbp', ext: 'BSTTBP', size: '11.2 MB' }
+      ]
+    };
+    const sampleClassrooms = [
+      { id: '1-1', grade: 1, label: '1학년 1반', status: '수업 중', lastSeen: '12초 전' },
+      { id: '1-2', grade: 1, label: '1학년 2반', status: '대기', lastSeen: '48초 전' },
+      { id: '2-3', grade: 2, label: '2학년 3반', status: '수업 중', lastSeen: '5초 전' },
+      { id: '3-1', grade: 3, label: '3학년 1반', status: '자율학습', lastSeen: '2분 전' }
+    ];
+
+    function loadPinned() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(PINNED_KEY) || 'null');
+        if (Array.isArray(raw) && raw.length) return raw;
+      } catch (_) {}
+      return [...DEFAULT_PINNED];
+    }
+    function savePinned() {
+      try { localStorage.setItem(PINNED_KEY, JSON.stringify(pinnedIds)); } catch (_) {}
+    }
+    function loadAssessments() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(ASSESS_KEY) || 'null');
+        if (Array.isArray(raw) && raw.length) return raw;
+      } catch (_) {}
+      return [
+        { id: 'a1', subject: '수학', title: '함수 그래프 탐구 보고서', target: '1-1', due: '2026-12-15' },
+        { id: 'a2', subject: '정보', title: '알고리즘 순서도 설계', target: '전 학급', due: '2026-12-18' }
+      ];
+    }
+    function saveAssessments() {
+      try { localStorage.setItem(ASSESS_KEY, JSON.stringify(assessments)); } catch (_) {}
+    }
+
+    function isTeacherOnly(m) {
+      const modes = Array.isArray(m.modes) ? m.modes : [];
+      const roles = Array.isArray(m.roles) ? m.roles : [];
+      return (modes.length === 1 && modes[0] === 'teacher') || (roles.length === 1 && roles[0] === 'teacher');
+    }
+    function findModule(id) {
+      return catalog.find(m => m.id === id) || FALLBACK_CATALOG.find(m => m.id === id) || {
+        id, name: id, tier: 'first', format: 'flutter.BDM', modes: ['teacher'], roles: ['teacher'],
+        icon: 'widgets', color: '#6366F1', version: '1.0.0', description: 'Bo-teach 모듈'
+      };
+    }
+
+    async function loadRegistry(force = false) {
+      const statusEl = document.getElementById('registryStatus');
+      statusEl.innerHTML = '<span class="material-icons-round" style="font-size:14px">cloud_sync</span>레지스트리 조회 중...';
+      try {
+        const res = await fetch(REGISTRY_URL + (force ? '?t=' + Date.now() : ''), { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        const remoteMods = Array.isArray(data.modules) ? data.modules : [];
+        const merged = new Map();
+        FALLBACK_CATALOG.forEach(m => merged.set(m.id, { ...m }));
+        remoteMods.forEach(rm => {
+          if (!rm || !rm.id) return;
+          if ((rm.tier || '').toLowerCase() === 'system' || (rm.layer || '').toLowerCase() === 'sysmod') return;
+          const roles = Array.isArray(rm.roles) ? rm.roles : ['teacher', 'class'];
+          const modes = Array.isArray(rm.modes) ? rm.modes : ['classroom', 'teacher'];
+          if (!roles.includes('teacher') && !modes.includes('teacher')) return;
+          const base = merged.get(rm.id) || {};
+          merged.set(rm.id, {
+            ...base,
+            ...rm,
+            color: rm.accentColor || base.color || '#6366F1',
+            icon: rm.icon || base.icon || 'widgets',
+            format: rm.format || base.format || 'flutter.BDM',
+            tier: rm.tier || base.tier || 'first'
+          });
+        });
+        catalog = Array.from(merged.values());
+        statusEl.innerHTML = `<span class="material-icons-round" style="font-size:14px;color:var(--emerald)">verified</span>레지스트리 v${data.schemaVersion || 3} · ${catalog.length}개 모듈`;
+        addLog(`레지스트리 동기화 완료 (${catalog.length}개 교사·공통 모듈)`);
+      } catch (_) {
+        catalog = [...FALLBACK_CATALOG];
+        statusEl.innerHTML = `<span class="material-icons-round" style="font-size:14px;color:var(--amber)">offline_bolt</span>내장 카탈로그 · ${catalog.length}개 모듈`;
+      }
+      renderAll();
+    }
+
+    function togglePin(id, ev) {
+      if (ev) ev.stopPropagation();
+      const idx = pinnedIds.indexOf(id);
+      if (idx >= 0) {
+        pinnedIds.splice(idx, 1);
+        addLog(`고정 해제: ${findModule(id).name}`);
+      } else {
+        pinnedIds.push(id);
+        addLog(`독에 고정: ${findModule(id).name}`);
+      }
+      savePinned();
+      renderAll();
+    }
+
+    function selectModule(id) {
+      activeView = id;
+      renderAll();
+    }
+    function openCatalogView() {
+      activeView = '__catalog__';
+      renderAll();
+    }
+
+    function issueOtp() {
+      currentOtp = String(Math.floor(100000 + Math.random() * 900000));
+      otpRemain = 60;
+      updateOtpDom();
+      addLog('6자리 Stegano OTP 발급: ' + currentOtp);
+      clearInterval(otpTimer);
+      otpTimer = setInterval(() => {
+        otpRemain--;
+        if (otpRemain <= 0) {
+          clearInterval(otpTimer);
+          currentOtp = '';
+          otpRemain = 0;
+        }
+        updateOtpDom();
+      }, 1000);
+    }
+    function updateOtpDom() {
+      const box = document.getElementById('otpBox');
+      const cd = document.getElementById('otpCountdown');
+      if (box) box.textContent = currentOtp ? currentOtp.split('').join(' ') : '- - - - - -';
+      if (cd) cd.textContent = otpRemain > 0 ? `${otpRemain}s` : '대기';
+      const stageOtp = document.getElementById('stageOtpValue');
+      if (stageOtp) stageOtp.textContent = currentOtp ? currentOtp.split('').join(' ') : '- - - - - -';
+    }
+    function copyOtp() {
+      if (!currentOtp) return;
+      navigator.clipboard?.writeText(currentOtp);
+      addLog('OTP 클립보드 복사: ' + currentOtp);
+    }
+
+    function sendQuickAction(kind, customMsg, customTarget) {
+      const target = customTarget || document.getElementById('classInput').value.trim() || 'ALL';
+      const inputEl = document.getElementById('quickMsgInput');
+      const msg = customMsg || inputEl.value.trim() || (kind === '급식 호출' ? '급식실로 이동해 주세요!' : '교실 공지가 도착했습니다.');
+      addLog(`[${kind} · ${target}] ${msg}`);
+      if (!customMsg && inputEl) inputEl.value = '';
+    }
+
+    function addLog(text) {
+      const list = document.getElementById('logList');
+      if (!list) return;
+      const d = new Date();
+      const li = document.createElement('li');
+      li.textContent = `[${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}] ${text}`;
+      list.prepend(li);
+      while (list.children.length > 5) list.removeChild(list.lastChild);
+    }
+
+    function renderPinnedDock() {
+      document.getElementById('pinnedCount').textContent = pinnedIds.length;
+      const el = document.getElementById('pinnedDock');
+      if (!pinnedIds.length) {
+        el.innerHTML = '<span style="font-size:0.8rem;color:var(--muted)">고정된 모듈이 없습니다. 오른쪽에서 모듈을 고정해 주세요.</span>';
+        return;
+      }
+      el.innerHTML = pinnedIds.map(id => {
+        const m = findModule(id);
+        const active = activeView === id ? 'active' : '';
+        return `<button class="pin-chip ${active}" onclick="selectModule('${id}')">
+          <span class="material-icons-round" style="font-size:15px;color:${m.color || '#22D3EE'}">${m.icon || 'widgets'}</span>
+          <span>${m.name}</span>
+          <span class="material-icons-round unpin" title="고정 해제" onclick="togglePin('${id}', event)">close</span>
+        </button>`;
+      }).join('');
+    }
+
+    function renderStageTabs() {
+      const el = document.getElementById('stageTabs');
+      const tabs = pinnedIds.map(id => {
+        const m = findModule(id);
+        return `<button class="tab-btn ${activeView === id ? 'active' : ''}" onclick="selectModule('${id}')">
+          <span class="material-icons-round" style="font-size:15px;color:${m.color || '#22D3EE'}">${m.icon || 'widgets'}</span>
+          ${m.name}
+        </button>`;
+      });
+      if (activeView !== '__catalog__' && !pinnedIds.includes(activeView)) {
+        const m = findModule(activeView);
+        tabs.push(`<button class="tab-btn active" onclick="selectModule('${m.id}')">${m.name} (임시)</button>`);
+      }
+      tabs.push(`<button class="tab-btn ${activeView === '__catalog__' ? 'active' : ''}" onclick="openCatalogView()">
+        <span class="material-icons-round" style="font-size:15px;color:var(--emerald)">apps</span>전체 모듈 (${catalog.length})
+      </button>`);
+      el.innerHTML = tabs.join('');
+    }
+
+    function renderStage() {
+      const toolbar = document.getElementById('stageToolbar');
+      const body = document.getElementById('stageBody');
+
+      if (activeView === '__catalog__') {
+        toolbar.innerHTML = `
+          <div style="display:flex;align-items:center;gap:8px">
+            <span class="material-icons-round" style="color:var(--emerald)">apps</span>
+            <strong>전체 모듈 레지스트리 (교사 전용 · 공통)</strong>
+          </div>
+          <div class="row">
+            <button class="chip ${catalogFilter === 'all' ? 'active' : ''}" onclick="setCatalogFilter('all')">전체</button>
+            <button class="chip ${catalogFilter === 'teacher' ? 'active' : ''}" onclick="setCatalogFilter('teacher')">교사 전용</button>
+            <button class="chip ${catalogFilter === 'shared' ? 'active' : ''}" onclick="setCatalogFilter('shared')">공통 모듈</button>
+          </div>`;
+
+        const q = catalogQuery.trim().toLowerCase();
+        const filtered = catalog.filter(m => {
+          if (catalogFilter === 'teacher' && !isTeacherOnly(m)) return false;
+          if (catalogFilter === 'shared' && isTeacherOnly(m)) return false;
+          if (!q) return true;
+          return (m.name + ' ' + m.id + ' ' + (m.description || '')).toLowerCase().includes(q);
+        });
+
+        body.innerHTML = `
+          <input id="catalogSearchInput" name="catalogSearch" class="field" placeholder="모듈 이름 또는 ID 검색 (예: 급식, OTP, 수행평가, 시간표)..." value="${catalogQuery.replace(/"/g, '&quot;')}" oninput="catalogQuery=this.value;renderStage()">
+          <div class="catalog-grid">
+            ${filtered.map(m => {
+              const pinned = pinnedIds.includes(m.id);
+              const tOnly = isTeacherOnly(m);
+              return `<div class="mod-card ${pinned ? 'pinned' : ''}" onclick="selectModule('${m.id}')">
+                <div class="row" style="justify-content:space-between">
+                  <span class="material-icons-round" style="color:${m.color || '#22D3EE'};font-size:22px">${m.icon || 'widgets'}</span>
+                  <div class="row" style="gap:4px">
+                    <span class="badge ${tOnly ? 'badge-teacher' : 'badge-shared'}">${tOnly ? '교사 전용' : '공통'}</span>
+                    <button class="btn btn-ghost btn-sm" style="padding:3px 7px" onclick="togglePin('${m.id}', event)">${pinned ? '고정됨 ★' : '고정 +'}</button>
+                  </div>
+                </div>
+                <h4>${m.name}</h4>
+                <p>${m.description || ''}</p>
+                <div class="row" style="justify-content:space-between;font-size:0.72rem;color:var(--muted)">
+                  <code>${m.id} · ${m.format || 'flutter.BDM'}</code>
+                  <a href="boteach://module/${m.id}" onclick="event.stopPropagation()" style="color:var(--cyan);text-decoration:none;font-weight:700">앱으로 열기 ↗</a>
+                </div>
+              </div>`;
+            }).join('')}
+          </div>`;
+        return;
+      }
+
+      const m = findModule(activeView);
+      const pinned = pinnedIds.includes(m.id);
+      const tOnly = isTeacherOnly(m);
+      toolbar.innerHTML = `
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span class="material-icons-round" style="color:${m.color || '#22D3EE'}">${m.icon || 'widgets'}</span>
+          <strong>${m.name}</strong>
+          <span class="badge ${tOnly ? 'badge-teacher' : 'badge-shared'}">${tOnly ? '교사 전용' : '공통 모듈'}</span>
+          <span class="badge badge-bdm">${m.tier || 'first'} · ${m.format || 'flutter.BDM'}</span>
+        </div>
+        <div class="row">
+          <button class="btn btn-ghost btn-sm" onclick="togglePin('${m.id}')">${pinned ? '고정 해제' : '독에 고정'}</button>
+          <a class="btn btn-primary btn-sm" href="boteach://module/${m.id}">네이티브 실행 ↗</a>
+        </div>`;
+
+      body.innerHTML = renderModulePane(m);
+    }
+
+    function setCatalogFilter(f) { catalogFilter = f; renderStage(); }
+
+    function renderModulePane(m) {
+      if (m.id === 'otp-passkey' || m.id === 'teacher-hub') {
+        return `
+          <div class="pane-grid">
+            <div class="sub-card">
+              <h4 style="margin-bottom:8px">6자리 Stegano OTP 실시간 발급</h4>
+              <div class="otp-box" id="stageOtpValue">${currentOtp ? currentOtp.split('').join(' ') : '- - - - - -'}</div>
+              <div class="row">
+                <button class="btn btn-primary" style="flex:1;justify-content:center" onclick="issueOtp()">새 OTP 발급</button>
+                <button class="btn btn-ghost" onclick="copyOtp()">복사</button>
+              </div>
+            </div>
+            <div class="sub-card">
+              <h4 style="margin-bottom:8px">1초 QR · Passkey 클라우드 승인</h4>
+              <p style="font-size:0.82rem;color:var(--muted);margin-bottom:12px">교실 Bo-dock CloudDock 화면의 QR 또는 6자리 코드를 승인하면 Zero-Persistence로 교안이 즉시 연결됩니다.</p>
+              <button class="btn btn-ghost" onclick="addLog('Passkey 클라우드 세션 승인 완료 (Zero-Persistence)')">현재 교실 세션 승인</button>
+            </div>
+          </div>`;
+      }
+
+      if (m.id === 'meal-call') {
+        return `
+          <div class="sub-card" style="margin-bottom:12px">
+            <h4 style="margin-bottom:10px">급식 호출 빠른 프리셋 브로드캐스트</h4>
+            <div class="row" style="margin-bottom:10px">
+              <button class="chip" onclick="sendQuickAction('급식 호출','1학년 급식실로 이동해 주세요!','1학년')">1학년 호출</button>
+              <button class="chip" onclick="sendQuickAction('급식 호출','2학년 급식실로 이동해 주세요!','2학년')">2학년 호출</button>
+              <button class="chip" onclick="sendQuickAction('급식 호출','3학년 급식실로 이동해 주세요!','3학년')">3학년 호출</button>
+              <button class="chip" onclick="sendQuickAction('급식 호출','전 학급 급식 시작합니다!','ALL')">전 학급 호출</button>
+            </div>
+            <div class="row">
+              <input id="mealStageInput" class="field" style="flex:1;margin:0" placeholder="직접 입력 (예: 2학년 3반부터 순서대로 이동하세요)">
+              <button class="btn btn-amber" onclick="sendQuickAction('급식 호출', document.getElementById('mealStageInput').value)">즉시 발송</button>
+            </div>
+          </div>`;
+      }
+
+      if (m.id === 'class-msg') {
+        return `
+          <div class="sub-card">
+            <h4 style="margin-bottom:10px">교실 전자칠판 긴급 · 일반 쪽지</h4>
+            <div class="row" style="margin-bottom:10px">
+              <button class="chip" onclick="sendQuickAction('긴급 공지','5교시 이동수업: 과학실로 모이세요.','ALL')">이동수업 안내</button>
+              <button class="chip" onclick="sendQuickAction('교실 쪽지','종례 시간까지 과제 제출해 주세요.','ALL')">과제 제출 알림</button>
+              <button class="chip" onclick="sendQuickAction('긴급 공지','담임 선생님 교무실 호출입니다.','1-1')">교무실 호출</button>
+            </div>
+            <textarea id="msgStageInput" class="field" rows="3" placeholder="교실 전자칠판 팝업으로 띄울 메시지를 입력하세요..."></textarea>
+            <button class="btn btn-primary" onclick="sendQuickAction('교실 쪽지', document.getElementById('msgStageInput').value); document.getElementById('msgStageInput').value=''">교실 쪽지 발송</button>
+          </div>`;
+      }
+
+      if (m.id === 'class-monitor') {
+        const list = sampleClassrooms.filter(c => monitorGrade === 'ALL' || String(c.grade) === monitorGrade);
+        return `
+          <div class="row" style="margin-bottom:12px">
+            ${['ALL','1','2','3'].map(g => `<button class="chip ${monitorGrade === g ? 'active' : ''}" onclick="monitorGrade='${g}';renderStage()">${g === 'ALL' ? '전체 학년' : g + '학년'}</button>`).join('')}
+          </div>
+          <div class="pane-grid">
+            ${list.map(c => `
+              <div class="sub-card">
+                <div class="row" style="justify-content:space-between;margin-bottom:8px">
+                  <strong>${c.label}</strong>
+                  <span class="badge badge-shared">● ${c.status}</span>
+                </div>
+                <p style="font-size:0.78rem;color:var(--muted);margin-bottom:10px">최근 출석 신호: ${c.lastSeen}</p>
+                <div class="row">
+                  <button class="btn btn-amber btn-sm" onclick="sendQuickAction('급식 호출','급식실로 이동해 주세요!','${c.id}')">급식 호출</button>
+                  <button class="btn btn-ghost btn-sm" onclick="sendQuickAction('교실 쪽지','수업 준비해 주세요.','${c.id}')">쪽지</button>
+                </div>
+              </div>`).join('')}
+          </div>`;
+      }
+
+      if (m.id === 'assessment') {
+        return `
+          <div class="sub-card" style="margin-bottom:14px">
+            <h4 style="margin-bottom:10px">새 수행평가 출제 (교실 위젯 실시간 반영)</h4>
+            <div class="row">
+              <input id="assessSubj" class="field" style="width:96px;margin:0" value="공통" placeholder="과목">
+              <input id="assessTitle" class="field" style="flex:1;margin:0" placeholder="수행평가 제목 · 제출 안내">
+              <input id="assessDue" class="field" type="date" style="width:146px;margin:0" value="2026-12-20">
+              <button class="btn btn-primary" onclick="addAssessment()">출제</button>
+            </div>
+          </div>
+          ${assessments.map(a => `
+            <div class="list-item">
+              <div>
+                <span class="badge badge-teacher" style="margin-right:6px">${a.subject}</span>
+                <strong>${a.title}</strong>
+                <div style="font-size:0.76rem;color:var(--muted)">대상: ${a.target} · 마감: ${a.due}</div>
+              </div>
+              <button class="btn btn-ghost btn-sm" style="color:var(--rose)" onclick="removeAssessment('${a.id}')">삭제</button>
+            </div>`).join('')}`;
+      }
+
+      if (m.id === 'drive-manager' || m.id === 'pc-sync' || m.id === 'cloud') {
+        const files = (sampleDriveFiles[driveFolder] || []).filter(f => driveExt === 'ALL' || f.ext === driveExt);
+        return `
+          <div class="row" style="justify-content:space-between;margin-bottom:10px">
+            <div class="row">
+              ${['bst-save','bst-pen','bst-textbookpro'].map(f => `<button class="chip ${driveFolder === f ? 'active' : ''}" onclick="driveFolder='${f}';renderStage()">${f}</button>`).join('')}
+            </div>
+            <div class="row">
+              ${['ALL','PDF','PPTX','HWP','BSTTBP'].map(e => `<button class="chip ${driveExt === e ? 'active' : ''}" onclick="driveExt='${e}';renderStage()">${e}</button>`).join('')}
+            </div>
+          </div>
+          <div class="pane-grid" style="margin-bottom:14px">
+            ${files.map(f => `
+              <div class="sub-card">
+                <div class="row" style="justify-content:space-between;margin-bottom:6px">
+                  <span class="material-icons-round" style="color:var(--cyan)">description</span>
+                  <span class="badge badge-bdm">${f.ext}</span>
+                </div>
+                <strong style="font-size:0.86rem;display:block;margin-bottom:4px">${f.name}</strong>
+                <span style="font-size:0.75rem;color:var(--muted)">${driveFolder} · ${f.size}</span>
+              </div>`).join('') || '<p style="color:var(--muted);font-size:0.84rem">선택한 확장자 조건에 맞는 교안이 없습니다.</p>'}
+          </div>
+          <div class="sub-card">
+            <div class="row" style="justify-content:space-between;margin-bottom:10px">
+              <h4>PC 폴더 ↔ Google Drive 자동 미러링</h4>
+              <button class="btn btn-primary btn-sm" onclick="addLog('PC 폴더 ↔ Google Drive 수동 동기화 완료')">지금 동기화</button>
+            </div>
+            ${syncFolders.map(s => `
+              <div class="list-item" style="margin-bottom:6px">
+                <div><strong>${s.local}</strong> <span style="color:var(--cyan)">→ ${s.remote}</span></div>
+                <span style="font-size:0.75rem;color:var(--emerald)">${s.status}</span>
+              </div>`).join('')}
+          </div>`;
+      }
+
+      if (m.id === 'timetable' || m.id === 'meal') {
+        const dishes = ['현미밥', '소고기미역국(5.6.16.)', '치즈돈까스(1.2.5.6.10.)', '배추김치(9.)', '사과주스'];
+        const periods = [
+          { p: 1, subj: '공통수학1', room: '1-2' },
+          { p: 2, subj: '공통수학1', room: '1-4' },
+          { p: 4, subj: '기하', room: '2-3' },
+          { p: 6, subj: '창의적 체험활동', room: '1-1' }
+        ];
+        return `
+          <div class="pane-grid">
+            <div class="sub-card">
+              <h4 style="margin-bottom:10px">오늘의 교사 시간표</h4>
+              ${periods.map(p => `<div class="list-item"><strong>${p.p}교시 · ${p.subj}</strong><span class="badge badge-teacher">${p.room}</span></div>`).join('')}
+            </div>
+            <div class="sub-card">
+              <h4 style="margin-bottom:10px">오늘의 NEIS 급식 (알레르기 강조)</h4>
+              <div class="row" style="margin-bottom:10px">
+                ${dishes.map(d => {
+                  const has = Array.from(allergySet).some(c => d.includes(`(${c}.`) || d.includes(`.${c}.`));
+                  return `<span class="chip ${has ? 'allergy' : ''}">${d}</span>`;
+                }).join('')}
+              </div>
+              <p style="font-size:0.76rem;color:var(--muted)">알레르기 코드 1(난류)·2(우유)·5(대두)·6(밀) 포함 메뉴가 자동 강조됩니다.</p>
+            </div>
+          </div>`;
+      }
+
+      return `
+        <div class="sub-card">
+          <h4 style="margin-bottom:8px">${m.name} (${m.id})</h4>
+          <p style="color:var(--muted);font-size:0.88rem;margin-bottom:14px">${m.description || 'Bo-teach 모듈입니다.'}</p>
+          <div class="row" style="margin-bottom:14px">
+            <span class="badge badge-bdm">버전 v${m.version || '1.0.0'}</span>
+            <span class="badge badge-bdm">포맷 ${m.format || 'flutter.BDM'}</span>
+            <span class="badge ${isTeacherOnly(m) ? 'badge-teacher' : 'badge-shared'}">${isTeacherOnly(m) ? '교사 전용' : '교실 · 교사 공통'}</span>
+          </div>
+          <div class="row">
+            <a class="btn btn-primary" href="boteach://module/${m.id}">Bo-teach 네이티브 앱에서 실행 ↗</a>
+            <button class="btn btn-ghost" onclick="togglePin('${m.id}')">${pinnedIds.includes(m.id) ? '고정 해제' : '독에 고정'}</button>
+          </div>
+        </div>`;
+    }
+
+    function addAssessment() {
+      const titleEl = document.getElementById('assessTitle');
+      const title = titleEl.value.trim();
+      if (!title) return;
+      const subject = document.getElementById('assessSubj').value.trim() || '공통';
+      const due = document.getElementById('assessDue').value || '2026-12-20';
+      const target = document.getElementById('classInput').value.trim() || '전 학급';
+      assessments.unshift({ id: String(Date.now()), subject, title, target, due });
+      saveAssessments();
+      addLog(`수행평가 출제 [${subject}] ${title}`);
+      renderStage();
+    }
+    function removeAssessment(id) {
+      assessments = assessments.filter(a => a.id !== id);
+      saveAssessments();
+      renderStage();
+    }
+
+    function renderAll() {
+      renderPinnedDock();
+      renderStageTabs();
+      renderStage();
+      updateOtpDom();
+    }
+
+    renderAll();
+    loadRegistry(false);
+  </script>
+</body>
+</html>

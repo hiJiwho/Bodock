@@ -1,7 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../evc/bodock_bdm_spec.dart';
+import '../evc/bodock_evc_runtime.dart'
+    if (dart.library.js_interop) '../evc/bodock_evc_runtime_web.dart';
 
 typedef BodockIpcHandler = FutureOr<dynamic> Function(
   String method,
@@ -12,20 +17,34 @@ typedef BodockIpcHandler = FutureOr<dynamic> Function(
 ///   1. sys.net (CORS-free HTTP fetch)
 ///   2. sys.fs  (Sandboxed KV storage)
 ///   3. sys.os  (Module launch / OS integration hook)
-///   4. sys.ipc (Inter-module service call bus)
+///   4. sys.ipc (Inter-module service call bus — checks installed `.sys.BDM`
+///      runtime handlers first with automatic rollback & fallback to built-ins)
 class BodockSyscalls {
-  BodockSyscalls({this.onOpenModule});
+  BodockSyscalls({this.onOpenModule, BodockEvcRuntime? evcRuntime})
+      : _evcRuntime = evcRuntime;
 
   final Future<void> Function(String moduleId, Map<String, dynamic> params)?
       onOpenModule;
   final Map<String, BodockIpcHandler> _ipcServices = {};
+  BodockEvcRuntime? _evcRuntime;
+
+  BodockEvcRuntime? get evcRuntime => _evcRuntime;
+
+  void attachEvcRuntime(BodockEvcRuntime? runtime) {
+    _evcRuntime = runtime;
+  }
 
   // --- 4. sys.ipc ---
   void registerService(String serviceId, BodockIpcHandler handler) {
     _ipcServices[serviceId] = handler;
   }
 
-  bool hasService(String serviceId) => _ipcServices.containsKey(serviceId);
+  bool hasService(String serviceId) {
+    for (final alias in BodockModuleIds.aliasesFor(serviceId)) {
+      if (_ipcServices.containsKey(alias)) return true;
+    }
+    return false;
+  }
 
   List<String> get registeredServices => _ipcServices.keys.toList()..sort();
 
@@ -34,11 +53,73 @@ class BodockSyscalls {
     String method, [
     Map<String, dynamic> params = const {},
   ]) async {
-    final handler = _ipcServices[serviceId];
-    if (handler == null) {
-      throw StateError('Bo-dock IPC service not registered: $serviceId');
+    final rt = _evcRuntime;
+    if (rt != null) {
+      // Priority 1: Live handler registered on BodockRootBridge by a booted .sys.BDM
+      for (final alias in BodockModuleIds.aliasesFor(serviceId)) {
+        final channel = '$alias.$method';
+        if (rt.bridge.hasIpc(channel)) {
+          try {
+            final raw = await rt.bridge.callIpc(channel, jsonEncode(params));
+            final decoded = _tryDecodeJson(raw);
+            if (decoded is Map && decoded['ok'] == false && decoded['error'] != null) {
+              debugPrint(
+                '[BodockSyscalls] Bridge IPC "$channel" returned error, falling back: ${decoded['error']}',
+              );
+            } else {
+              return decoded;
+            }
+          } catch (e) {
+            debugPrint(
+              '[BodockSyscalls] Bridge IPC "$channel" threw, falling back: $e',
+            );
+          }
+        }
+      }
+
+      // Priority 2: Installed .sys.BDM module `handleIpc(method, payloadJson)`
+      // (BodockEvcRuntime automatically rolls back A/B slots on failure).
+      final installedSysId = rt.resolveInstalledModuleId(serviceId);
+      if (installedSysId != null) {
+        final rec = rt.abStore.getRecord(installedSysId);
+        if (rec != null &&
+            BodockTier.fromString(rec.tier) == BodockTier.system) {
+          final res = await rt.invokeModuleIpc(installedSysId, method, params);
+          if (res.ok && res.value != null) {
+            final val = res.value is String
+                ? _tryDecodeJson(res.value as String)
+                : res.value;
+            return val;
+          }
+          if (!res.ok) {
+            debugPrint(
+              '[BodockSyscalls] .sys.BDM "$installedSysId.$method" failed '
+              '(rolledBack=${res.rolledBack}): ${res.error}. Falling back to built-in.',
+            );
+          }
+        }
+      }
     }
-    return await handler(method, params);
+
+    // Priority 3: Built-in L0 fallback handler (supports canonical & legacy IDs)
+    for (final alias in BodockModuleIds.aliasesFor(serviceId)) {
+      final handler = _ipcServices[alias];
+      if (handler != null) {
+        return await handler(method, params);
+      }
+    }
+
+    throw StateError('Bo-dock IPC service not registered: $serviceId');
+  }
+
+  static dynamic _tryDecodeJson(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return raw;
+    try {
+      return jsonDecode(trimmed);
+    } catch (_) {
+      return raw;
+    }
   }
 
   // --- 1. sys.net ---

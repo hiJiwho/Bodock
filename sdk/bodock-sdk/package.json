@@ -1,0 +1,48 @@
+{
+  "name": "bodock-sdk",
+  "version": "2.0.0",
+  "description": "Official Bo-dock 4-tier Third-Party Web Module SDK & CLI (init, validate, dev, pack)",
+  "license": "MIT",
+  "author": "Bo-dock Project",
+  "keywords": [
+    "bodock",
+    "bo-dock",
+    "sdk",
+    "webview",
+    "classroom",
+    "edtech",
+    "module",
+    "bdm"
+  ],
+  "main": "./bodock-sdk.js",
+  "module": "./bodock-sdk.mjs",
+  "types": "./bodock-sdk.d.ts",
+  "exports": {
+    ".": {
+      "types": "./bodock-sdk.d.ts",
+      "import": "./bodock-sdk.mjs",
+      "require": "./bodock-sdk.js",
+      "default": "./bodock-sdk.js"
+    }
+  },
+  "bin": {
+    "bodock-sdk": "./bodock-cli.mjs"
+  },
+  "files": [
+    "bodock-sdk.js",
+    "bodock-sdk.mjs",
+    "bodock-sdk.d.ts",
+    "bodock-cli.mjs",
+    "templates/",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hiJiwho/Bodock.git",
+    "directory": "sdk/bodock-sdk"
+  },
+  "homepage": "https://bodock.web.app"
+}

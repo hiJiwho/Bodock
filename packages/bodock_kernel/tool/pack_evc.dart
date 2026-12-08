@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:bodock_kernel/src/evc/bodock_bdm_spec.dart';
+import 'package:bodock_kernel/src/evc/bodock_evc_runtime.dart';
 import 'package:bodock_kernel/src/evc/bodock_module_crypto.dart';
 import 'package:dart_eval/dart_eval.dart';
 import 'package:flutter_eval/flutter_eval.dart';
@@ -71,7 +73,9 @@ Future<Map<String, dynamic>> packAllBodockModules({
         throw StateError('No .dart files found in ${modDir.path}');
       }
 
-      final compiler = Compiler()..addPlugin(flutterEvalPlugin);
+      final compiler = Compiler()
+        ..addPlugin(flutterEvalPlugin)
+        ..addPlugin(const BodockEvalPlugin.compileOnly());
       final program = compiler.compile({pkgName: dartFiles});
       final rawEvc = program.write().buffer.asUint8List();
 
@@ -91,10 +95,16 @@ Future<Map<String, dynamic>> packAllBodockModules({
         throw StateError('Round-trip decryption mismatch for $moduleId');
       }
 
-      final bdecFile = File('${outDir.path}${Platform.pathSeparator}$moduleId.bdec');
-      await bdecFile.writeAsBytes(encrypted, flush: true);
+      final kind = BodockModKind.fromTier(tier);
+      final fileName = kind.fileNameFor(moduleId);
+      final bdmFile = File('${outDir.path}${Platform.pathSeparator}$fileName');
+      await bdmFile.writeAsBytes(encrypted, flush: true);
 
       final sha = BodockModuleCrypto.sha256Hex(encrypted);
+      final hasWidget = tier != 'system' &&
+          (manifest['hasWidget'] == true ||
+              (manifest['widget'] is Map &&
+                  (manifest['widget'] as Map)['enabled'] == true));
       final entry = <String, dynamic>{
         'id': moduleId,
         'package': pkgName,
@@ -102,15 +112,17 @@ Future<Map<String, dynamic>> packAllBodockModules({
         'description': manifest['description'] ?? '',
         'version': version,
         'tier': tier,
-        'format': 'bdec',
+        'format': kind.extension.substring(1),
         'encrypted': true,
         'required': requiredModule,
         'modes': manifest['modes'] ?? const ['classroom', 'teacher'],
         'entryLibrary': 'package:$pkgName/main.dart',
         'hasUi': manifest['hasUi'] ?? (tier != 'system'),
         'hasBoot': manifest['hasBoot'] ?? (tier == 'system'),
+        'hasWidget': hasWidget,
+        if (hasWidget && manifest['widget'] != null) 'widget': manifest['widget'],
         'permissions': manifest['permissions'] ?? const [],
-        'url': '$baseUrl/$tier/$moduleId.bdec',
+        'url': '$baseUrl/$tier/$fileName',
         'sha256': sha,
         'sizeBytes': encrypted.length,
         'rawEvcBytes': rawEvc.length,
@@ -170,23 +182,28 @@ Future<Map<String, dynamic>> packAllBodockModules({
   }
 
   final registry = <String, dynamic>{
-    'schemaVersion': 2,
+    'schemaVersion': 3,
     'generatedAt': DateTime.now().toUtc().toIso8601String(),
-    'bootstrapModuleId': 'sys-store',
-    'bootstrapUrl': '$baseUrl/system/sys-store.bdec',
+    'bootstrapModuleId': 'store',
+    'bootstrapUrl': '$baseUrl/system/store.sys.BDM',
     'counts': {
       'system': entries.where((e) => e['tier'] == 'system').length,
       'first': entries.where((e) => e['tier'] == 'first').length,
       'second': entries.where((e) => e['tier'] == 'second').length,
+      'third': entries.where((e) => e['tier'] == 'third').length,
     },
     'modules': entries,
   };
 
+  final encoded = const JsonEncoder.withIndent('  ').convert(registry);
   final registryFile =
       File('${storeDir.path}${Platform.pathSeparator}registry.json');
-  await registryFile.writeAsString(
-    const JsonEncoder.withIndent('  ').convert(registry),
-    flush: true,
+  await registryFile.writeAsString(encoded, flush: true);
+  final docsRegistryFile = File(
+    '${storeDir.path}${Platform.pathSeparator}docs${Platform.pathSeparator}registry.json',
   );
+  if (await docsRegistryFile.parent.exists()) {
+    await docsRegistryFile.writeAsString(encoded, flush: true);
+  }
   return registry;
 }

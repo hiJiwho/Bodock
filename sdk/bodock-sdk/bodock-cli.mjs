@@ -1,43 +1,73 @@
 #!/usr/bin/env node
 /**
- * Bo-dock Third-Party Module CLI (v0.8.0.0)
- * Zero-dependency Node.js 18+ CLI for scaffolding, validating, and packing .bodock modules.
+ * Bo-dock Third-Party Module CLI (v2.0.0)
+ * Zero-dependency Node.js 18+ CLI for scaffolding, validating, developing, and packing .web.BDM modules.
  *
  * Commands:
- *   node bodock-cli.mjs init <module-id> [--type=web|rfw] [--name="My Module"]
- *   node bodock-cli.mjs validate <module-dir>
- *   node bodock-cli.mjs pack <module-dir> [--out=<output.bodock>]
+ *   npx bodock-sdk init <id> [--type=html|url] [--name="My Module"] [--url="https://..."]
+ *   npx bodock-sdk validate <dir>
+ *   npx bodock-sdk dev <dir> [--port=4173]
+ *   npx bodock-sdk pack <dir> [--out=<id.web.BDM>]
  */
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execFileSync } from 'node:child_process';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const SDK_VERSION = '0.8.0.0';
-const VALID_LAYERS = new Set(['sysmod', 'firstmod', 'secondmod']);
-const VALID_PRESENTATIONS = new Set(['modal', 'fullScreen', 'fullscreen']);
-const ID_REGEX = /^[a-z0-9][a-z0-9-_]{1,63}$/;
+export const SDK_VERSION = '2.0.0';
+const ID_REGEX = /^[a-z0-9][a-z0-9-]{1,63}$/;
+const RESERVED_PREFIXES = ['sys-', 'mod-'];
 const SEMVER_REGEX = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*))?(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+const VALID_PRESENTATIONS = new Set(['modal', 'fullScreen', 'fullscreen', 'panel']);
+const VALID_MODES = new Set(['classroom', 'teacher', 'student', 'class']);
+
+export const SAFE_LOCAL_PERMISSIONS = new Set(['storage', 'theme', 'toast']);
+export const PUBLIC_API_PERMISSIONS = new Set(['school', 'neis', 'timetable', 'kv']);
+
+const FORBIDDEN_EXACT_PERMISSIONS = new Set([
+  'auth',
+  'cloud-core',
+  'class-messaging',
+  'store.ab',
+  'pen.engine',
+  'webview',
+  'fs',
+  'net',
+  'zip',
+  'crypto',
+  'ipc'
+]);
+
+const FORBIDDEN_PERMISSION_PREFIXES = ['os.', 'sys.', 'sys-'];
+
+export function isForbiddenPermission(perm) {
+  const p = String(perm || '').trim().toLowerCase();
+  if (!p) return false;
+  if (FORBIDDEN_EXACT_PERMISSIONS.has(p)) return true;
+  return FORBIDDEN_PERMISSION_PREFIXES.some((prefix) => p.startsWith(prefix));
+}
 
 function printUsage() {
   console.log(`
-Bo-dock Module CLI v${SDK_VERSION}
+Bo-dock Module CLI v${SDK_VERSION} (4-Tier Third-Party Web SDK)
 
 Usage:
-  node bodock-cli.mjs init <module-id> [--type=web|rfw] [--name="My Module"]
-  node bodock-cli.mjs validate <module-dir>
-  node bodock-cli.mjs pack <module-dir> [--out=<file.bodock>]
+  npx bodock-sdk init <id> [--type=html|url] [--name="My Module"] [--url="https://..."]
+  npx bodock-sdk validate <dir>
+  npx bodock-sdk dev <dir> [--port=4173]
+  npx bodock-sdk pack <dir> [--out=<file.web.BDM>]
 
 Examples:
-  node bodock-cli.mjs init ext-demo --type=web --name="교실 메모장"
-  node bodock-cli.mjs init ext-popup --type=rfw --name="빠른 알림판"
-  node bodock-cli.mjs validate ./ext-demo
-  node bodock-cli.mjs pack ./ext-demo
+  npx bodock-sdk init classroom-poll --type=html --name="실시간 학급 투표"
+  npx bodock-sdk init school-wiki --type=url --url="https://example.com"
+  npx bodock-sdk validate ./classroom-poll
+  npx bodock-sdk dev ./classroom-poll --port=4173
+  npx bodock-sdk pack ./classroom-poll
 `.trim());
 }
 
@@ -88,23 +118,30 @@ function copyDirRecursive(srcDir, destDir) {
   }
 }
 
-function cmdInit(positionals, flags) {
+export function cmdInit(positionals, flags) {
   const moduleId = positionals[0];
   if (!moduleId) {
-    console.error('Error: <module-id> is required.');
+    console.error('Error: <id> is required.');
     printUsage();
     process.exit(1);
   }
   if (!ID_REGEX.test(moduleId)) {
     console.error(
-      `Error: Invalid module id "${moduleId}". Use lowercase letters, digits, hyphens, or underscores (2-64 chars).`
+      `Error: Invalid module id "${moduleId}". Use prefix-free lowercase kebab-case (2-64 chars, e.g. "classroom-poll").`
+    );
+    process.exit(1);
+  }
+  if (RESERVED_PREFIXES.some((p) => moduleId.startsWith(p))) {
+    console.error(
+      `Error: Module id "${moduleId}" uses a reserved prefix (${RESERVED_PREFIXES.join(', ')}). Use a prefix-free ID (e.g. "${moduleId.replace(/^(sys|mod)-/, '')}").`
     );
     process.exit(1);
   }
 
-  const type = String(flags.type || 'web').toLowerCase();
-  if (type !== 'web' && type !== 'rfw') {
-    console.error(`Error: Unsupported --type="${type}". Expected "web" or "rfw".`);
+  let type = String(flags.type || 'html').toLowerCase();
+  if (type === 'web') type = 'html';
+  if (type !== 'html' && type !== 'url') {
+    console.error(`Error: Unsupported --type="${type}". Expected "html" or "url".`);
     process.exit(1);
   }
 
@@ -116,14 +153,18 @@ function cmdInit(positionals, flags) {
   const templateDir = path.join(
     __dirname,
     'templates',
-    type === 'rfw' ? 'rfw-module' : 'web-module'
+    type === 'url' ? 'url-module' : 'web-module'
   );
   if (!fs.existsSync(templateDir)) {
     console.error(`Error: Template directory not found: ${templateDir}`);
     process.exit(1);
   }
 
-  const targetDir = path.resolve(process.cwd(), moduleId);
+  const targetDir =
+    typeof flags.dir === 'string' && flags.dir.trim().length > 0
+      ? path.resolve(process.cwd(), flags.dir.trim())
+      : path.resolve(process.cwd(), moduleId);
+
   if (fs.existsSync(targetDir) && fs.readdirSync(targetDir).length > 0) {
     console.error(`Error: Target directory already exists and is not empty: ${targetDir}`);
     process.exit(1);
@@ -131,15 +172,18 @@ function cmdInit(positionals, flags) {
 
   copyDirRecursive(templateDir, targetDir);
 
-  // Patch manifest.json with requested moduleId and displayName
   const manifestPath = path.join(targetDir, 'manifest.json');
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
   manifest.id = moduleId;
   manifest.name = displayName;
+  manifest.tier = 'third';
+  manifest.format = 'web.BDM';
+  if (type === 'url' && typeof flags.url === 'string' && flags.url.trim().length > 0) {
+    manifest.url = flags.url.trim();
+  }
   fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
 
-  // For web modules, bundle local bodock-sdk.js so it works offline immediately
-  if (type === 'web') {
+  if (type === 'html') {
     const sdkSrc = path.join(__dirname, 'bodock-sdk.js');
     if (fs.existsSync(sdkSrc)) {
       fs.copyFileSync(sdkSrc, path.join(targetDir, 'bodock-sdk.js'));
@@ -153,77 +197,115 @@ function cmdInit(positionals, flags) {
         .replace(/<title>.*?<\/title>/, `<title>${displayName} · Bo-dock Module</title>`);
       fs.writeFileSync(indexPath, html, 'utf8');
     }
-  } else {
-    const rfwPath = path.join(targetDir, 'main.rfwtxt');
-    if (fs.existsSync(rfwPath)) {
-      let rfw = fs.readFileSync(rfwPath, 'utf8');
-      rfw = rfw.replace(/__MODULE_NAME__/g, displayName);
-      fs.writeFileSync(rfwPath, rfw, 'utf8');
+    const widgetPath = path.join(targetDir, 'widget.html');
+    if (fs.existsSync(widgetPath)) {
+      let whtml = fs.readFileSync(widgetPath, 'utf8');
+      whtml = whtml
+        .replace(/__MODULE_ID__/g, moduleId)
+        .replace(/__MODULE_NAME__/g, displayName);
+      fs.writeFileSync(widgetPath, whtml, 'utf8');
     }
   }
 
-  console.log(`\n[OK] Created Bo-dock ${type.toUpperCase()} module at: ${targetDir}`);
+  console.log(`\n[OK] Created Bo-dock Tier-3 (${type.toUpperCase()}) module at: ${targetDir}`);
   console.log(`     id:   ${moduleId}`);
   console.log(`     name: ${displayName}`);
+  console.log(`     tier: third (web.BDM)`);
   console.log(`\nNext steps:`);
-  console.log(`  1. Edit files inside ${moduleId}/`);
-  console.log(`  2. Validate: node "${__filename}" validate "${moduleId}"`);
-  console.log(`  3. Package:  node "${__filename}" pack "${moduleId}"\n`);
+  console.log(`  1. Develop:  npx bodock-sdk dev "${moduleId}"`);
+  console.log(`  2. Validate: npx bodock-sdk validate "${moduleId}"`);
+  console.log(`  3. Package:  npx bodock-sdk pack "${moduleId}"\n`);
 }
 
-function validateModuleDir(moduleDir) {
+export function validateModuleDir(moduleDir) {
   const absDir = path.resolve(process.cwd(), moduleDir);
   const errors = [];
   const warnings = [];
+  const apiPermissions = [];
   let manifest = null;
 
   if (!fs.existsSync(absDir) || !fs.statSync(absDir).isDirectory()) {
     errors.push(`Module directory does not exist: ${absDir}`);
-    return { ok: false, absDir, manifest: null, errors, warnings };
+    return { ok: false, absDir, manifest: null, errors, warnings, autoMergeEligible: false, apiPermissions };
   }
 
   const manifestPath = path.join(absDir, 'manifest.json');
   if (!fs.existsSync(manifestPath)) {
     errors.push('Missing required file: manifest.json');
-    return { ok: false, absDir, manifest: null, errors, warnings };
+    return { ok: false, absDir, manifest: null, errors, warnings, autoMergeEligible: false, apiPermissions };
   }
 
   try {
     manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
   } catch (err) {
     errors.push(`Invalid JSON in manifest.json: ${err.message}`);
-    return { ok: false, absDir, manifest: null, errors, warnings };
+    return { ok: false, absDir, manifest: null, errors, warnings, autoMergeEligible: false, apiPermissions };
   }
 
   if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
     errors.push('manifest.json root must be a JSON object.');
-    return { ok: false, absDir, manifest: null, errors, warnings };
+    return { ok: false, absDir, manifest: null, errors, warnings, autoMergeEligible: false, apiPermissions };
   }
 
-  // Required fields: id, name, version, layer, permissions, developer, presentation
+  // 1. Prefix-free ID
   if (typeof manifest.id !== 'string' || !ID_REGEX.test(manifest.id)) {
-    errors.push('Field "id" must be a kebab-case string (2-64 chars, e.g. "ext-demo").');
+    errors.push('Field "id" must be a prefix-free lowercase kebab-case string (2-64 chars, e.g. "classroom-poll").');
+  } else if (RESERVED_PREFIXES.some((p) => manifest.id.startsWith(p))) {
+    errors.push(
+      `Field "id" ("${manifest.id}") must not use reserved prefixes (${RESERVED_PREFIXES.join(', ')}).`
+    );
   }
 
+  // 2. Name & SemVer
   if (typeof manifest.name !== 'string' || manifest.name.trim().length === 0) {
     errors.push('Field "name" must be a non-empty string.');
   }
-
   if (typeof manifest.version !== 'string' || !SEMVER_REGEX.test(manifest.version)) {
-    errors.push('Field "version" must be a valid 3-part or 4-part SemVer string (e.g. "0.8.0.0").');
+    errors.push('Field "version" must be a valid SemVer string (e.g. "1.0.0").');
   }
 
-  if (typeof manifest.layer !== 'string' || !VALID_LAYERS.has(manifest.layer)) {
-    errors.push('Field "layer" must be one of: "secondmod", "firstmod", "sysmod".');
+  // 3. Tier must be "third"
+  if (manifest.tier !== 'third') {
+    errors.push(
+      `Field "tier" must be "third" for third-party web modules (got: ${JSON.stringify(manifest.tier)}).`
+    );
+  }
+  if (manifest.required === true) {
+    errors.push('Third-party modules cannot set "required": true.');
   }
 
+  // 4. Permissions check (reject forbidden privileged permissions)
   if (
     !Array.isArray(manifest.permissions) ||
     !manifest.permissions.every((p) => typeof p === 'string')
   ) {
-    errors.push('Field "permissions" must be an array of strings (e.g. [] or ["sys.fs"]).');
+    errors.push('Field "permissions" must be an array of strings (e.g. [] or ["storage", "theme", "toast"]).');
+  } else {
+    for (const perm of manifest.permissions) {
+      if (isForbiddenPermission(perm)) {
+        errors.push(
+          `Forbidden privileged permission "${perm}" is not allowed in third-party modules (auth, cloud-core, class-messaging, os.*, sys.* are restricted).`
+        );
+      } else if (!SAFE_LOCAL_PERMISSIONS.has(perm)) {
+        apiPermissions.push(perm);
+        if (!PUBLIC_API_PERMISSIONS.has(perm)) {
+          warnings.push(`Unknown API permission "${perm}" — will require maintainer review.`);
+        }
+      }
+    }
   }
 
+  // 5. Modes / roles check
+  const modes = Array.isArray(manifest.modes) ? manifest.modes : manifest.roles;
+  if (modes !== undefined) {
+    if (!Array.isArray(modes) || modes.length === 0 || !modes.every((m) => VALID_MODES.has(m))) {
+      errors.push('Field "modes" must be a non-empty array of valid modes ("classroom", "teacher", "student").');
+    }
+  } else {
+    warnings.push('Recommended field "modes" is omitted (defaults to ["classroom", "teacher"]).');
+  }
+
+  // 6. Developer check
   const dev = manifest.developer;
   const validDev =
     (typeof dev === 'string' && dev.trim().length > 0) ||
@@ -233,25 +315,26 @@ function validateModuleDir(moduleDir) {
       typeof dev.name === 'string' &&
       dev.name.trim().length > 0);
   if (!validDev) {
-    errors.push(
-      'Field "developer" is required (non-empty string or object with non-empty "name").'
-    );
+    errors.push('Field "developer" is required (non-empty string or object with non-empty "name").');
   }
 
+  // 7. Presentation (optional, validated if present)
   if (
-    typeof manifest.presentation !== 'string' ||
-    !VALID_PRESENTATIONS.has(manifest.presentation)
+    manifest.presentation !== undefined &&
+    (typeof manifest.presentation !== 'string' || !VALID_PRESENTATIONS.has(manifest.presentation))
   ) {
-    errors.push('Field "presentation" must be "modal" or "fullScreen".');
+    errors.push('Field "presentation" must be "modal", "fullScreen", or "panel".');
   }
 
-  // Entry / URL / UI checks
+  // 8. Entry or URL check
   const hasUrl = typeof manifest.url === 'string' && manifest.url.trim().length > 0;
   const hasEntry = typeof manifest.entry === 'string' && manifest.entry.trim().length > 0;
   if (!hasUrl && !hasEntry) {
-    errors.push('Either "entry" (e.g. "index.html" or "logic.js") or "url" must be specified.');
+    errors.push('Either "entry" (e.g. "index.html") or "url" ("https://...") must be specified.');
   }
-
+  if (hasUrl && !manifest.url.trim().startsWith('https://')) {
+    errors.push(`Field "url" must use HTTPS (got: "${manifest.url}").`);
+  }
   if (hasEntry) {
     const entryPath = path.join(absDir, manifest.entry);
     if (!fs.existsSync(entryPath)) {
@@ -259,35 +342,85 @@ function validateModuleDir(moduleDir) {
     }
   }
 
-  if (manifest.ui && typeof manifest.ui === 'object') {
-    if (manifest.ui.app) {
-      const appPath = path.join(absDir, manifest.ui.app);
-      if (!fs.existsSync(appPath)) {
-        errors.push(`RFW app file not found: ${manifest.ui.app}`);
+  // 9. Widget spec validation (allowed for first/second/third; FORBIDDEN for system)
+  if (manifest.widget !== undefined) {
+    const w = manifest.widget;
+    if (!w || typeof w !== 'object' || Array.isArray(w)) {
+      errors.push('Field "widget" must be an object.');
+    } else {
+      if (typeof w.enabled !== 'boolean') {
+        errors.push('Field "widget.enabled" must be a boolean.');
       }
-    }
-    if (manifest.ui.widget) {
-      const widgetPath = path.join(absDir, manifest.ui.widget);
-      if (!fs.existsSync(widgetPath)) {
-        errors.push(`RFW widget file not found: ${manifest.ui.widget}`);
+      if (manifest.tier === 'system' && w.enabled === true) {
+        errors.push('System tier modules cannot enable Home Screen Widgets ("widget.enabled" must be false).');
+      }
+      const spanFields = ['defaultSpanX', 'defaultSpanY', 'minSpanX', 'minSpanY', 'maxSpanX', 'maxSpanY'];
+      for (const sf of spanFields) {
+        if (w[sf] !== undefined) {
+          if (!Number.isInteger(w[sf]) || w[sf] < 1 || w[sf] > 6) {
+            errors.push(`Field "widget.${sf}" must be an integer between 1 and 6.`);
+          }
+        }
+      }
+      if (w.minSpanX && w.maxSpanX && w.minSpanX > w.maxSpanX) {
+        errors.push('Field "widget.minSpanX" cannot exceed "widget.maxSpanX".');
+      }
+      if (w.minSpanY && w.maxSpanY && w.minSpanY > w.maxSpanY) {
+        errors.push('Field "widget.minSpanY" cannot exceed "widget.maxSpanY".');
+      }
+      if (w.refreshSec !== undefined && (typeof w.refreshSec !== 'number' || w.refreshSec < 0)) {
+        errors.push('Field "widget.refreshSec" must be a non-negative number.');
+      }
+      if (w.enabled === true && typeof w.entry === 'string' && w.entry.trim().length > 0) {
+        const wFileOnly = w.entry.split('?')[0];
+        const wEntryPath = path.join(absDir, wFileOnly);
+        if (!fs.existsSync(wEntryPath)) {
+          errors.push(`Widget entry file not found: ${wFileOnly}`);
+        }
       }
     }
   }
 
-  // Check JS syntax if logic.js exists
-  const logicPath = path.join(absDir, 'logic.js');
-  if (fs.existsSync(logicPath)) {
-    try {
-      execFileSync(process.execPath, ['--check', logicPath], {
-        stdio: ['ignore', 'pipe', 'pipe']
-      });
-    } catch (err) {
-      const stderr = err.stderr ? err.stderr.toString('utf8').trim() : err.message;
-      errors.push(`Syntax error in logic.js:\n${stderr}`);
+  if (manifest.widgets !== undefined) {
+    if (!Array.isArray(manifest.widgets)) {
+      errors.push('Field "widgets" must be an array of widget objects.');
+    } else {
+      if (manifest.tier === 'system' && manifest.widgets.length > 0) {
+        errors.push('System tier modules cannot define Home Screen Widgets ("widgets" must be empty).');
+      }
+      const seenWidgetIds = new Set();
+      for (const item of manifest.widgets) {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) {
+          errors.push('Each item in "widgets" must be an object.');
+          continue;
+        }
+        if (typeof item.id !== 'string' || !ID_REGEX.test(item.id)) {
+          errors.push(`Widget item "id" must be a valid kebab-case string (got: ${JSON.stringify(item.id)}).`);
+        } else if (seenWidgetIds.has(item.id)) {
+          errors.push(`Duplicate widget id "${item.id}" in "widgets".`);
+        } else {
+          seenWidgetIds.add(item.id);
+        }
+        if (typeof item.name !== 'string' || item.name.trim().length === 0) {
+          errors.push(`Widget "${item.id || '?'}": "name" must be a non-empty string.`);
+        }
+        for (const sf of ['defaultSpanX', 'defaultSpanY', 'minSpanX', 'minSpanY', 'maxSpanX', 'maxSpanY']) {
+          if (item[sf] !== undefined && (!Number.isInteger(item[sf]) || item[sf] < 1 || item[sf] > 6)) {
+            errors.push(`Widget "${item.id || '?'}": "${sf}" must be an integer between 1 and 6.`);
+          }
+        }
+        if (typeof item.entry === 'string' && item.entry.trim().length > 0) {
+          const wFileOnly = item.entry.split('?')[0];
+          const wEntryPath = path.join(absDir, wFileOnly);
+          if (!fs.existsSync(wEntryPath)) {
+            errors.push(`Widget "${item.id || '?'}": entry file not found: ${wFileOnly}`);
+          }
+        }
+      }
     }
   }
 
-  // Helpful non-fatal warnings
+  // Helpful warnings
   const dirBase = path.basename(absDir);
   if (manifest.id && dirBase !== manifest.id) {
     warnings.push(
@@ -303,23 +436,23 @@ function validateModuleDir(moduleDir) {
     absDir,
     manifest,
     errors,
-    warnings
+    warnings,
+    autoMergeEligible: errors.length === 0 && apiPermissions.length === 0,
+    apiPermissions
   };
 }
 
 function cmdValidate(positionals) {
   const moduleDir = positionals[0];
   if (!moduleDir) {
-    console.error('Error: <module-dir> is required.');
+    console.error('Error: <dir> is required.');
     printUsage();
     process.exit(1);
   }
 
   const result = validateModuleDir(moduleDir);
-  if (result.warnings.length > 0) {
-    for (const w of result.warnings) {
-      console.warn(`[WARN] ${w}`);
-    }
+  for (const w of result.warnings) {
+    console.warn(`[WARN] ${w}`);
   }
   if (!result.ok) {
     console.error(`\n[FAIL] Validation failed for ${result.absDir}:`);
@@ -329,9 +462,214 @@ function cmdValidate(positionals) {
     process.exit(1);
   }
 
+  const reviewBadge = result.autoMergeEligible
+    ? 'auto-merge eligible (safe local permissions only)'
+    : `needs-maintainer-review (API permissions: ${result.apiPermissions.join(', ')})`;
+
   console.log(
-    `[PASS] ${result.manifest.id}@${result.manifest.version} (${result.manifest.layer}, ${result.manifest.presentation}) is valid.`
+    `[PASS] ${result.manifest.id}@${result.manifest.version} (tier: ${result.manifest.tier}, web.BDM) — ${reviewBadge}`
   );
+}
+
+// --- Local Dev Server with SSE Hot Reload ---
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.htm': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2'
+};
+
+const HOT_RELOAD_SNIPPET = `
+<script>
+(function(){
+  if (typeof EventSource !== 'undefined') {
+    var es = new EventSource('/__bodock_reload');
+    es.onmessage = function(e) { if (e.data === 'reload') location.reload(); };
+  }
+  if (!window.__BODOCK_DEV_BAR_MOUNTED__) {
+    window.__BODOCK_DEV_BAR_MOUNTED__ = true;
+    window.addEventListener('DOMContentLoaded', function() {
+      if (window.self !== window.top) return;
+      var bar = document.createElement('div');
+      bar.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:2147483646;display:flex;gap:6px;padding:6px 10px;border-radius:999px;background:rgba(15,23,42,0.92);border:1px solid rgba(59,130,246,0.5);font:600 11px system-ui,sans-serif;color:#e2e8f0;box-shadow:0 8px 24px rgba(0,0,0,0.4);';
+      bar.innerHTML = '<span style="opacity:.75;align-self:center;">Dev Preview:</span>' +
+        '<a href="/" style="color:#93c5fd;text-decoration:none;padding:2px 6px;">Full App</a>' +
+        '<a href="/__bodock_widget?spanX=1&spanY=1" style="color:#93c5fd;text-decoration:none;padding:2px 6px;">1x1</a>' +
+        '<a href="/__bodock_widget?spanX=2&spanY=1" style="color:#93c5fd;text-decoration:none;padding:2px 6px;">2x1</a>' +
+        '<a href="/__bodock_widget?spanX=2&spanY=2" style="color:#93c5fd;text-decoration:none;padding:2px 6px;">2x2</a>' +
+        '<a href="/__bodock_widget?spanX=4&spanY=2" style="color:#93c5fd;text-decoration:none;padding:2px 6px;">4x2</a>';
+      document.body.appendChild(bar);
+    });
+  }
+})();
+</script>
+`;
+
+function cmdDev(positionals, flags) {
+  const moduleDir = positionals[0] || '.';
+  const absDir = path.resolve(process.cwd(), moduleDir);
+  if (!fs.existsSync(absDir) || !fs.statSync(absDir).isDirectory()) {
+    console.error(`Error: Directory does not exist: ${absDir}`);
+    process.exit(1);
+  }
+
+  const port = Number(flags.port || 4173);
+  const host = typeof flags.host === 'string' ? flags.host : '127.0.0.1';
+  const clients = new Set();
+
+  let entryFile = 'index.html';
+  let widgetEntryFile = null;
+  let widgetList = [];
+  const manifestPath = path.join(absDir, 'manifest.json');
+  if (fs.existsSync(manifestPath)) {
+    try {
+      const m = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+      if (m.entry) entryFile = m.entry;
+      if (m.widget && m.widget.enabled && m.widget.entry) widgetEntryFile = m.widget.entry;
+      if (Array.isArray(m.widgets)) widgetList = m.widgets;
+    } catch (_) {}
+  }
+
+  function buildWidgetPreviewSrc(rawEntry, widgetId, sx, sy, themeMode) {
+    const base = rawEntry && rawEntry.trim() ? rawEntry.trim() : entryFile;
+    const u = new URL(base.startsWith('/') ? base : '/' + base, 'http://bodock.local');
+    u.searchParams.set('bodock_mode', 'widget');
+    if (!u.searchParams.has('widget')) {
+      u.searchParams.set('widget', widgetId || 'default');
+    }
+    u.searchParams.set('spanX', String(sx));
+    u.searchParams.set('spanY', String(sy));
+    u.searchParams.set('theme', themeMode === 'light' ? 'light' : 'dark');
+    return u.pathname + u.search;
+  }
+
+  const server = http.createServer((req, res) => {
+    const reqUrl = new URL(req.url || '/', `http://${host}:${port}`);
+    if (reqUrl.pathname === '/__bodock_reload') {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache',
+        Connection: 'keep-alive'
+      });
+      res.write(': connected\n\n');
+      clients.add(res);
+      req.on('close', () => clients.delete(res));
+      return;
+    }
+
+    if (reqUrl.pathname === '/__bodock_widget') {
+      const sx = Math.max(1, Math.min(6, Number(reqUrl.searchParams.get('spanX') || 2)));
+      const sy = Math.max(1, Math.min(6, Number(reqUrl.searchParams.get('spanY') || 2)));
+      const themeMode = reqUrl.searchParams.get('theme') === 'light' ? 'light' : 'dark';
+      const requestedWidgetId = reqUrl.searchParams.get('widget') || (widgetList[0]?.id || 'default');
+      const matchedWidget = widgetList.find((w) => w.id === requestedWidgetId);
+      const selectedEntry = (matchedWidget && matchedWidget.entry) || widgetEntryFile || entryFile;
+      const frameSrc = buildWidgetPreviewSrc(selectedEntry, requestedWidgetId, sx, sy, themeMode);
+      const wPx = sx * 160;
+      const hPx = sy * 160;
+      const nextTheme = themeMode === 'dark' ? 'light' : 'dark';
+      const widgetPicker = widgetList.length > 1
+        ? widgetList.map((w) => `<a href="/__bodock_widget?widget=${encodeURIComponent(w.id)}&spanX=${w.defaultSpanX || sx}&spanY=${w.defaultSpanY || sy}&theme=${themeMode}">${w.name || w.id}</a>`).join('')
+        : '';
+      const previewHtml = `<!doctype html><html lang="ko"><head><meta charset="utf-8"/><title>Widget Preview ${requestedWidgetId} (${sx}x${sy})</title>
+<style>body{margin:0;min-height:100vh;background:#0A0D14;color:#F8FAFC;font-family:system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;}
+.bar{display:flex;gap:8px;flex-wrap:wrap;} .bar a{color:#93C5FD;text-decoration:none;padding:6px 12px;border-radius:8px;border:1px solid #26334D;background:#111726;font-size:12px;font-weight:600;}
+iframe{width:${wPx}px;height:${hPx}px;border:1px solid #3B82F6;border-radius:18px;box-shadow:0 16px 40px rgba(0,0,0,0.5);background:#111726;}</style></head>
+<body><div class="bar"><a href="/">Full App</a>${widgetPicker}<a href="/__bodock_widget?widget=${encodeURIComponent(requestedWidgetId)}&spanX=1&spanY=1&theme=${themeMode}">1x1</a><a href="/__bodock_widget?widget=${encodeURIComponent(requestedWidgetId)}&spanX=2&spanY=1&theme=${themeMode}">2x1</a><a href="/__bodock_widget?widget=${encodeURIComponent(requestedWidgetId)}&spanX=2&spanY=2&theme=${themeMode}">2x2</a><a href="/__bodock_widget?widget=${encodeURIComponent(requestedWidgetId)}&spanX=4&spanY=2&theme=${themeMode}">4x2</a><a href="/__bodock_widget?widget=${encodeURIComponent(requestedWidgetId)}&spanX=${sx}&spanY=${sy}&theme=${nextTheme}">Theme: ${themeMode}</a></div>
+<iframe src="${frameSrc}"></iframe>${HOT_RELOAD_SNIPPET}</body></html>`;
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(previewHtml);
+      return;
+    }
+
+    let relPath = decodeURIComponent(reqUrl.pathname);
+    if (relPath === '/' || relPath === '') {
+      relPath = '/' + entryFile;
+    }
+
+    const safePath = path.normalize(relPath).replace(/^(\.\.[/\\])+/, '');
+    let filePath = path.join(absDir, safePath);
+
+    // Fallback: serve packaged bodock-sdk.js if requested and missing in module dir
+    if (!fs.existsSync(filePath) && path.basename(safePath) === 'bodock-sdk.js') {
+      filePath = path.join(__dirname, 'bodock-sdk.js');
+    }
+
+    if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end(`404 Not Found: ${relPath}`);
+      return;
+    }
+
+    const ext = path.extname(filePath).toLowerCase();
+    const mime = MIME_TYPES[ext] || 'application/octet-stream';
+    const raw = fs.readFileSync(filePath);
+
+    if (ext === '.html' || ext === '.htm') {
+      let html = raw.toString('utf8');
+      if (html.includes('</body>')) {
+        html = html.replace('</body>', `${HOT_RELOAD_SNIPPET}</body>`);
+      } else {
+        html += HOT_RELOAD_SNIPPET;
+      }
+      res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'no-store' });
+      res.end(html);
+      return;
+    }
+
+    res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'no-store' });
+    res.end(raw);
+  });
+
+  let debounceTimer = null;
+  let watcher = null;
+  try {
+    watcher = fs.watch(absDir, { recursive: true }, (_event, filename) => {
+      if (!filename || filename.endsWith('.web.BDM')) return;
+      clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        console.log(`[dev] Changed: ${filename} -> reloading ${clients.size} browser(s)`);
+        for (const client of clients) {
+          client.write('data: reload\n\n');
+        }
+      }, 120);
+    });
+  } catch (_) {
+    // Non-recursive fallback for platforms where recursive watch is unavailable
+    watcher = fs.watch(absDir, (_event, filename) => {
+      if (!filename || filename.endsWith('.web.BDM')) return;
+      clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        for (const client of clients) {
+          client.write('data: reload\n\n');
+        }
+      }, 120);
+    });
+  }
+
+  server.listen(port, host, () => {
+    console.log(`\n[Bo-dock Dev Server] v${SDK_VERSION} (Local Mock Mode + Hot Reload)`);
+    console.log(`  Serving: ${absDir}`);
+    console.log(`  URL:     http://${host}:${port}/`);
+    console.log(`  Press Ctrl+C to stop.\n`);
+  });
+
+  const shutdown = () => {
+    if (watcher) watcher.close();
+    for (const client of clients) client.end();
+    server.close(() => process.exit(0));
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
 }
 
 // --- Pure JS Zero-Dependency ZIP (Store-0) Writer ---
@@ -370,10 +708,15 @@ function collectFiles(rootDir, relBase = '') {
     .sort((a, b) => a.name.localeCompare(b.name));
 
   for (const entry of entries) {
-    if (entry.name === '.DS_Store' || entry.name === 'Thumbs.db' || entry.name === '.git') {
+    if (
+      entry.name === '.DS_Store' ||
+      entry.name === 'Thumbs.db' ||
+      entry.name === '.git' ||
+      entry.name === 'node_modules'
+    ) {
       continue;
     }
-    if (entry.name.endsWith('.bodock')) {
+    if (entry.name.endsWith('.web.BDM') || entry.name.endsWith('.bodock') || entry.name.endsWith('.bdec')) {
       continue;
     }
     const relPath = relBase ? `${relBase}/${entry.name}` : entry.name;
@@ -402,41 +745,39 @@ function buildStoreZip(files) {
     const checksum = crc32(dataBuf);
     const { dosTime, dosDate } = toDosTimeDate(stat.mtime);
 
-    // Local File Header (30 bytes + filename)
     const localHeader = Buffer.alloc(30);
-    localHeader.writeUInt32LE(0x04034b50, 0); // signature
-    localHeader.writeUInt16LE(20, 4); // version needed (2.0)
-    localHeader.writeUInt16LE(0x0800, 6); // UTF-8 flag
-    localHeader.writeUInt16LE(0, 8); // compression method: 0 (store)
+    localHeader.writeUInt32LE(0x04034b50, 0);
+    localHeader.writeUInt16LE(20, 4);
+    localHeader.writeUInt16LE(0x0800, 6);
+    localHeader.writeUInt16LE(0, 8);
     localHeader.writeUInt16LE(dosTime, 10);
     localHeader.writeUInt16LE(dosDate, 12);
     localHeader.writeUInt32LE(checksum, 14);
     localHeader.writeUInt32LE(dataBuf.length, 18);
     localHeader.writeUInt32LE(dataBuf.length, 22);
     localHeader.writeUInt16LE(nameBuf.length, 26);
-    localHeader.writeUInt16LE(0, 28); // extra len
+    localHeader.writeUInt16LE(0, 28);
 
     localParts.push(localHeader, nameBuf, dataBuf);
 
-    // Central Directory Header (46 bytes + filename)
     const centralHeader = Buffer.alloc(46);
-    centralHeader.writeUInt32LE(0x02014b50, 0); // signature
-    centralHeader.writeUInt16LE(20, 4); // version made by
-    centralHeader.writeUInt16LE(20, 6); // version needed
-    centralHeader.writeUInt16LE(0x0800, 8); // UTF-8 flag
-    centralHeader.writeUInt16LE(0, 10); // compression method: 0 (store)
+    centralHeader.writeUInt32LE(0x02014b50, 0);
+    centralHeader.writeUInt16LE(20, 4);
+    centralHeader.writeUInt16LE(20, 6);
+    centralHeader.writeUInt16LE(0x0800, 8);
+    centralHeader.writeUInt16LE(0, 10);
     centralHeader.writeUInt16LE(dosTime, 12);
     centralHeader.writeUInt16LE(dosDate, 14);
     centralHeader.writeUInt32LE(checksum, 16);
     centralHeader.writeUInt32LE(dataBuf.length, 20);
     centralHeader.writeUInt32LE(dataBuf.length, 24);
     centralHeader.writeUInt16LE(nameBuf.length, 28);
-    centralHeader.writeUInt16LE(0, 30); // extra len
-    centralHeader.writeUInt16LE(0, 32); // comment len
-    centralHeader.writeUInt16LE(0, 34); // disk number
-    centralHeader.writeUInt16LE(0, 36); // internal attrs
-    centralHeader.writeUInt32LE(0, 38); // external attrs
-    centralHeader.writeUInt32LE(offset, 42); // relative offset
+    centralHeader.writeUInt16LE(0, 30);
+    centralHeader.writeUInt16LE(0, 32);
+    centralHeader.writeUInt16LE(0, 34);
+    centralHeader.writeUInt16LE(0, 36);
+    centralHeader.writeUInt32LE(0, 38);
+    centralHeader.writeUInt32LE(offset, 42);
 
     centralParts.push(centralHeader, nameBuf);
     offset += localHeader.length + nameBuf.length + dataBuf.length;
@@ -444,22 +785,22 @@ function buildStoreZip(files) {
 
   const centralDirBuf = Buffer.concat(centralParts);
   const eocd = Buffer.alloc(22);
-  eocd.writeUInt32LE(0x06054b50, 0); // EOCD signature
-  eocd.writeUInt16LE(0, 4); // disk number
-  eocd.writeUInt16LE(0, 6); // central dir disk
-  eocd.writeUInt16LE(files.length, 8); // entries on this disk
-  eocd.writeUInt16LE(files.length, 10); // total entries
-  eocd.writeUInt32LE(centralDirBuf.length, 12); // central dir size
-  eocd.writeUInt32LE(offset, 16); // central dir offset
-  eocd.writeUInt16LE(0, 20); // comment length
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(0, 4);
+  eocd.writeUInt16LE(0, 6);
+  eocd.writeUInt16LE(files.length, 8);
+  eocd.writeUInt16LE(files.length, 10);
+  eocd.writeUInt32LE(centralDirBuf.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  eocd.writeUInt16LE(0, 20);
 
   return Buffer.concat([...localParts, centralDirBuf, eocd]);
 }
 
-function cmdPack(positionals, flags) {
+export function cmdPack(positionals, flags) {
   const moduleDir = positionals[0];
   if (!moduleDir) {
-    console.error('Error: <module-dir> is required.');
+    console.error('Error: <dir> is required.');
     printUsage();
     process.exit(1);
   }
@@ -474,7 +815,7 @@ function cmdPack(positionals, flags) {
   }
 
   const m = validation.manifest;
-  const archiveName = `${m.id}-${m.version}.bodock`;
+  const archiveName = `${m.id}.web.BDM`;
   const outPath =
     typeof flags.out === 'string' && flags.out.trim().length > 0
       ? path.resolve(process.cwd(), flags.out.trim())
@@ -491,60 +832,73 @@ function cmdPack(positionals, flags) {
   fs.writeFileSync(outPath, zipBuf);
 
   const sha256 = crypto.createHash('sha256').update(zipBuf).digest('hex');
-  const size = zipBuf.length;
+  const sizeBytes = zipBuf.length;
 
   const registryEntry = {
     id: m.id,
     name: m.name,
-    version: m.version,
-    layer: m.layer,
-    category: m.category || 'tools',
-    roles: Array.isArray(m.roles) ? m.roles : ['class', 'teacher', 'student'],
     description: m.description || '',
+    version: m.version,
+    tier: 'third',
+    format: 'web.BDM',
+    encrypted: false,
+    required: false,
+    modes: Array.isArray(m.modes) ? m.modes : ['classroom', 'teacher'],
+    category: m.category || 'tools',
     ...(m.entry ? { entry: m.entry } : {}),
-    ...(m.ui ? { ui: m.ui } : {}),
-    ...(m.url ? { url: m.url } : {}),
+    ...(m.url ? { launchUrl: m.url } : {}),
     icon: m.icon || 'widgets',
     accentColor: m.accentColor || '#3B82F6',
     permissions: m.permissions,
     developer: m.developer,
-    presentation: m.presentation,
-    downloadUrl: `https://bdo.web.app/modules/${archiveName}`,
+    presentation: m.presentation || 'fullScreen',
+    hasWidget: Boolean((m.widget && m.widget.enabled === true) || (Array.isArray(m.widgets) && m.widgets.length > 0)),
+    ...(m.widget ? { widget: m.widget } : {}),
+    ...(Array.isArray(m.widgets) && m.widgets.length > 0 ? { widgets: m.widgets } : {}),
+    url: `https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/third/${archiveName}`,
     sha256,
-    size
+    sizeBytes
   };
 
   console.log(`\n[PACKED] ${outPath}`);
-  console.log(`  files:  ${files.length}`);
-  console.log(`  size:   ${size} bytes`);
-  console.log(`  sha256: ${sha256}`);
-  console.log(`\nReady-to-paste Bodock-store/docs/registry.json snippet:\n`);
+  console.log(`  files:     ${files.length}`);
+  console.log(`  sizeBytes: ${sizeBytes}`);
+  console.log(`  sha256:    ${sha256}`);
+  console.log(`\nSchema v3 registry.json entry:\n`);
   console.log(JSON.stringify(registryEntry, null, 2));
   console.log('');
+
+  return { outPath, sha256, sizeBytes, registryEntry };
 }
 
-// --- Main Dispatch ---
-const rawArgs = process.argv.slice(2);
-const command = rawArgs[0];
-const { positionals, flags } = parseArgs(rawArgs.slice(1));
+// --- Main Dispatch (only when invoked directly as CLI) ---
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === __filename;
+if (isMain) {
+  const rawArgs = process.argv.slice(2);
+  const command = rawArgs[0];
+  const { positionals, flags } = parseArgs(rawArgs.slice(1));
 
-if (!command || command === '--help' || command === '-h' || command === 'help') {
-  printUsage();
-  process.exit(0);
-}
-
-switch (command) {
-  case 'init':
-    cmdInit(positionals, flags);
-    break;
-  case 'validate':
-    cmdValidate(positionals);
-    break;
-  case 'pack':
-    cmdPack(positionals, flags);
-    break;
-  default:
-    console.error(`Unknown command: "${command}"`);
+  if (!command || command === '--help' || command === '-h' || command === 'help') {
     printUsage();
-    process.exit(1);
+    process.exit(0);
+  }
+
+  switch (command) {
+    case 'init':
+      cmdInit(positionals, flags);
+      break;
+    case 'validate':
+      cmdValidate(positionals);
+      break;
+    case 'dev':
+      cmdDev(positionals, flags);
+      break;
+    case 'pack':
+      cmdPack(positionals, flags);
+      break;
+    default:
+      console.error(`Unknown command: "${command}"`);
+      printUsage();
+      process.exit(1);
+  }
 }

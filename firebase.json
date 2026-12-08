@@ -66,6 +66,18 @@
           "destination": "/index.html"
         }
       ]
+    },
+    {
+      "target": "boteach",
+      "public": "hosting/boteach",
+      "cleanUrls": true,
+      "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+      "rewrites": [
+        {
+          "source": "**",
+          "destination": "/index.html"
+        }
+      ]
     }
   ]
 }

@@ -10,8 +10,11 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../evc/bodock_ab_slot_store.dart';
+import '../evc/bodock_bdm_spec.dart';
 import '../evc/bodock_evc_runtime.dart'
     if (dart.library.js_interop) '../evc/bodock_evc_runtime_web.dart';
+import '../evc/bodock_root_bridge.dart';
 import '../models/bodock_module.dart';
 import '../theme/bodock_design_system.dart';
 import '../syscalls/bodock_syscalls.dart';
@@ -163,7 +166,40 @@ class BodockModuleManager extends ChangeNotifier {
 
   void attachEvcRuntime(BodockEvcRuntime? runtime) {
     _evcRuntime = runtime;
+    syscalls.attachEvcRuntime(runtime);
+    if (runtime != null) {
+      runtime.bridge.onOpenModuleApp ??= (moduleId, params) async {
+        await syscalls.openModule(moduleId, params);
+      };
+    }
     notifyListeners();
+  }
+
+  /// Auto-creates and attaches a persistent [BodockAbSlotStore] +
+  /// [BodockRootBridge] + [BodockEvcRuntime] on non-Web platforms.
+  Future<BodockEvcRuntime?> _ensureEvcRuntimeAttached() async {
+    if (kIsWeb) return null;
+    if (_evcRuntime != null) return _evcRuntime;
+    try {
+      final root = await _modulesRootDir();
+      final abDir = Directory(
+        '${root.path}${Platform.pathSeparator}ab_slots',
+      );
+      final abStore = BodockAbSlotStore(abDir);
+      await abStore.init();
+      final bridge = BodockRootBridge(
+        onOpenModuleApp: (moduleId, params) async {
+          await syscalls.openModule(moduleId, params);
+        },
+      );
+      await bridge.init();
+      final runtime = BodockEvcRuntime(abStore: abStore, bridge: bridge);
+      attachEvcRuntime(runtime);
+      return runtime;
+    } catch (e) {
+      debugPrint('[BodockModuleManager] Auto EVC runtime init skipped: $e');
+      return null;
+    }
   }
   BodockModuleManager({
     this.registryUrl = 'https://hijiwho.github.io/Bodock-store/registry.json',
@@ -1645,6 +1681,7 @@ class BodockModuleManager extends ChangeNotifier {
         _decodeCachedMap(prefs.getString(_cacheTomorrowMealPrefKey));
 
     _registerBuiltInBridgeServices();
+    await _ensureEvcRuntimeAttached();
     notifyListeners();
 
     if (!_bootRefreshTriggered &&
@@ -3854,6 +3891,70 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest manifest,
   ) async {
     final downloadUrl = manifest.downloadUrl;
+    final bdmUrl = manifest.packageUrl;
+    final isBdmPackage =
+        manifest.isBdmPackage && bdmUrl != null && bdmUrl.isNotEmpty;
+
+    if (isBdmPackage) {
+      final Uint8List bytes;
+      final parsedUri = Uri.parse(bdmUrl);
+      if (parsedUri.scheme == 'file') {
+        bytes = await File.fromUri(parsedUri).readAsBytes();
+      } else {
+        final resp = await bodockHttpGet(
+          parsedUri,
+          timeout: const Duration(seconds: 20),
+        );
+        if (resp.statusCode < 200 || resp.statusCode >= 300) {
+          throw HttpException(
+            'Failed to download ${manifest.id} (${resp.statusCode})',
+            uri: parsedUri,
+          );
+        }
+        bytes = resp.bodyBytes;
+      }
+
+      if (manifest.sha256 != null && manifest.sha256!.isNotEmpty) {
+        final digest = sha256.convert(bytes).toString();
+        if (digest.toLowerCase() != manifest.sha256!.toLowerCase()) {
+          throw StateError(
+            'SHA-256 mismatch for ${manifest.id}: expected ${manifest.sha256}, got $digest',
+          );
+        }
+      }
+
+      if (!kIsWeb) {
+        final rt = _evcRuntime ?? await _ensureEvcRuntimeAttached();
+        if (rt != null) {
+          rt.unload(manifest.id);
+          await rt.abStore.silentAbUpdate(
+            moduleId: manifest.id,
+            tier: manifest.resolvedTier.name,
+            version: manifest.version,
+            encryptedBytes: bytes,
+            expectedSha256: manifest.sha256,
+            masterKey: rt.masterKey,
+            skipIfInUse: false,
+          );
+          if (manifest.hasBoot && manifest.resolvedTier == BodockTier.system) {
+            unawaited(
+              rt.bootModule(
+                manifest.id,
+                libraryUri: manifest.entryLibrary,
+              ),
+            );
+          }
+        }
+      }
+
+      final branded = _withBodockBrandName(manifest);
+      _installed[branded.id] = branded;
+      _availableUpdates.remove(branded.id);
+      await _persistInstalled();
+      notifyListeners();
+      return branded;
+    }
+
     final hasDownloadUrl = downloadUrl != null && downloadUrl.isNotEmpty;
     final hasWebUrl = manifest.url != null && manifest.url!.isNotEmpty;
 

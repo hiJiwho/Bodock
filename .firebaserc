@@ -8,7 +8,8 @@
         "bodock": ["bodock"],
         "bdo": ["bdo"],
         "clouddock": ["clouddock"],
-        "bodock-teacher": ["bodock-teacher"]
+        "bodock-teacher": ["bodock-teacher"],
+        "boteach": ["boteach"]
       }
     }
   }

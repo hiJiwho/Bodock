@@ -6,6 +6,7 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta name="description" content="Bo-dock — 스마트 스쿨 마이크로커널 런처, 교사용 가이드, 퍼스트파티 독 모듈 및 포터블 다운로드 포털">
   <title>Bo-dock — 스마트 스쿨 마이크로커널 런처 &amp; 교사용 가이드 포털</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='16' fill='%233B82F6'/><text x='32' y='44' font-size='34' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='900'>B</text></svg>">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600;700&family=Noto+Sans+KR:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
@@ -55,7 +56,7 @@
       --shadow-glow: 0 20px 60px rgba(2, 6, 23, 0.65);
     }
 
-    * { margin: 0; padding: 0; box-sizing: border-box; }
+    * { margin: 0; padding: 0; box-sizing: border-box; scrollbar-color: rgba(148,163,184,0.35) #0A0D14; scrollbar-width: thin; }
     .material-icons-round {
       display: inline-block;
       width: 1em;
@@ -1701,7 +1702,7 @@
         <a class="nav-link" href="#module-store"><span class="material-icons-round">storefront</span>모듈 스토어</a>
         <a class="nav-link" href="#sdk"><span class="material-icons-round">code</span>개발자 SDK</a>
         <a class="nav-link" href="https://clouddock.web.app/connect" target="_blank" rel="noopener"><span class="material-icons-round">qr_code_scanner</span>CloudDock 연결</a>
-        <a class="nav-link nav-cta" href="https://bodock-teacher.web.app" target="_blank" rel="noopener"><span class="material-icons-round">co_present</span>Bo-dock Teacher Web</a>
+        <a class="nav-link nav-cta" href="https://boteach.web.app" target="_blank" rel="noopener"><span class="material-icons-round">co_present</span>Bo-teach (교사용)</a>
       </nav>
     </div>
   </header>
@@ -1711,25 +1712,25 @@
     <section class="hero reveal visible">
       <div class="hero-pill">
         <span class="pulse-dot"></span>
-        BO-DOCK v0.7.2.0 (Beta) · AOSP Launcher3 · Windows · macOS · Android · Web
+        BO-DOCK v0.8.0.0 · 4-Tier .BDM Microkernel · Windows · macOS · Android · Web
       </div>
       <h1 class="hero-title">
-        교실 전자칠판과 교사 기기를 하나로,<br>
-        <span class="gradient-text">Bo-dock 마이크로커널 OS</span>
+        교실 전자칠판은 <span class="gradient-text">Bo-dock</span>,<br>
+        교사 전용 제어는 <span class="gradient-text">Bo-teach</span>
       </h1>
       <p class="hero-desc">
-        런처는 한 번만 설치하고, <strong>시간표 · NEIS 급식 · CloudDock 1초 연동 · 스마트 판서 · 실시간 교실 제어</strong>까지
-        모든 퍼스트파티 독 모듈을 무음 핫스왑으로 즉시 확장하세요.
+        루트 커널은 한 번만 설치하고 동결하세요. <strong>14종 시스템(.sys.BDM) · 20종 퍼스트파티(.flutter.BDM) · 커뮤니티(.web.BDM)</strong>까지
+        앱과 홈 위젯을 모두 A/B 슬롯 무음 핫스왑으로 즉시 업그레이드합니다.
       </p>
       <div class="hero-actions">
-        <a class="btn btn-teacher-web" href="https://bodock-teacher.web.app" target="_blank" rel="noopener">
-          <span class="material-icons-round">co_present</span>Bo-dock Teacher Web 바로 실행
+        <a class="btn btn-teacher-web" href="https://boteach.web.app" target="_blank" rel="noopener">
+          <span class="material-icons-round">co_present</span>Bo-teach (교사용) 바로 실행
         </a>
         <a class="btn btn-primary" href="#download">
-          <span class="material-icons-round">download</span>포터블 바로 다운로드
+          <span class="material-icons-round">download</span>Bo-dock 다운로드
         </a>
-        <a class="btn btn-secondary" href="#guide">
-          <span class="material-icons-round">school</span>교사용 30초 완벽 가이드
+        <a class="btn btn-secondary" href="#sdk">
+          <span class="material-icons-round">terminal</span>NPM SDK v2.0.0
         </a>
       </div>
 
@@ -1739,9 +1740,9 @@
           <div class="stage-dots"><span></span><span></span><span></span></div>
           <div class="stage-status">
             <span class="pulse-dot" style="width:6px;height:6px"></span>
-            Bo-dock Launcher · 2학년 3반 전자칠판 · CloudDock 대기 중
+            Bo-dock Launcher · 2학년 3반 전자칠판 · 4-Tier .BDM A/B Ready
           </div>
-          <span style="font-family:'JetBrains Mono',monospace;font-size:0.74rem">RFW+JS Kernel</span>
+          <span style="font-family:'JetBrains Mono',monospace;font-size:0.74rem">EVC · .BDM Kernel</span>
         </div>
 
         <div class="stage-widgets">
@@ -1785,50 +1786,50 @@
           <div class="dock-bar" id="heroDockBar" role="toolbar" aria-label="Bo-dock 퍼스트파티 독 미리보기"></div>
           <div class="dock-active-label" id="dockHoverLabel">
             <span class="material-icons-round" style="font-size:16px">touch_app</span>
-            17개 퍼스트파티 Dock 모듈 탑재 · 아이콘을 선택해 자세히 보기
+            20개 퍼스트파티 .flutter.BDM 모듈 탑재 · 아이콘을 선택해 자세히 보기
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Bo-dock v0.7.2.0 Highlights -->
+    <!-- Bo-dock v0.8.0.0 Highlights -->
     <section class="section reveal" id="whats-new">
-      <div class="section-eyebrow"><span class="material-icons-round" style="font-size:15px">auto_awesome</span>WHAT'S NEW IN BO-DOCK v0.7.2.0 (BETA)</div>
-      <h2 class="section-title">Bo-dock v0.7.2.0 (Beta) 핵심 업그레이드</h2>
-      <p class="section-sub">교실 전자칠판과 교사 기기·Teacher Web의 실사용 완성도를 끌어올린 v0.7.2.0 (Beta) 주요 신기능 6가지를 만나보세요.</p>
+      <div class="section-eyebrow"><span class="material-icons-round" style="font-size:15px">auto_awesome</span>WHAT'S NEW IN BO-DOCK v0.8.0.0</div>
+      <h2 class="section-title">Bo-dock v0.8.0.0 핵심 업그레이드</h2>
+      <p class="section-sub">루트 완전 동결 + 4-Tier <code>.BDM</code> 핫스왑 런타임 + 홈 위젯 SDK + 독립 교사용 플랫폼 <strong>Bo-teach</strong> 분리까지 전면 진화했습니다.</p>
 
       <div class="v7-grid">
         <article class="glow-card v7-card">
           <div class="v7-head">
             <div class="v7-icon" style="background:linear-gradient(135deg,#3B82F6,#22D3EE)">
-              <span class="material-icons-round">grid_on</span>
+              <span class="material-icons-round">layers</span>
             </div>
-            <span class="v7-badge">v0.8 GRID</span>
+            <span class="v7-badge">4-TIER .BDM</span>
           </div>
-          <h3>초정밀 <code>15×9</code> / <code>9×15</code> 격자 &amp; 반응형 위젯</h3>
-          <p>화면 회전을 독립 기억하고 어떤 크기로 늘려도 깨지지 않는 글래스 위젯으로 가로 전자칠판과 세로 태블릿 모두 완벽 대응합니다.</p>
+          <h3><code>.sys.BDM</code> · <code>.flutter.BDM</code> · <code>.web.BDM</code></h3>
+          <p>루트에는 저수준 판서·웹뷰 엔진과 OS 브리지만 남기고, 14종 시스템·20종 퍼스트파티·외부 모듈을 A/B 슬롯으로 무음 핫스왑합니다.</p>
         </article>
 
         <article class="glow-card v7-card">
           <div class="v7-head">
             <div class="v7-icon" style="background:linear-gradient(135deg,#22D3EE,#10B981)">
-              <span class="material-icons-round">system_update_alt</span>
+              <span class="material-icons-round">widgets</span>
             </div>
-            <span class="v7-badge">v0.8 SYNC</span>
+            <span class="v7-badge">WIDGET HOT-SWAP</span>
           </div>
-          <h3>무음 자동 모듈 업데이트</h3>
-          <p>버전 차이 걱정 없이 앱 실행 시 최신 모듈을 백그라운드에서 자동 동기화해 수업 흐름을 방해하지 않습니다.</p>
+          <h3>First · Second · Third 홈 위젯 SDK</h3>
+          <p><code>dday</code>·<code>clock</code>·<code>assessment</code>부터 외부 개발자 웹 위젯(<code>widget.html</code> / <code>index.html?widget=id</code>)까지 홈 그리드에 자유 배치합니다.</p>
         </article>
 
         <article class="glow-card v7-card">
           <div class="v7-head">
             <div class="v7-icon" style="background:linear-gradient(135deg,#818CF8,#3B82F6)">
-              <span class="material-icons-round">picture_in_picture_alt</span>
+              <span class="material-icons-round">shield</span>
             </div>
-            <span class="v7-badge">v0.8 MODAL</span>
+            <span class="v7-badge">PERMISSION GUARD</span>
           </div>
-          <h3>팝업 모달 유틸리티</h3>
-          <p><code>RandomDock</code> · <code>NoiseDock</code> · <code>ClockDock</code> · <code>MealCallDock</code> · <code>MsgDock</code>를 런처 위 즉시 팝업으로 띄워 빠르게 제어합니다.</p>
+          <h3>4-티어 API 권한 방어막</h3>
+          <p>클라우드·인증·급식호출·OS 실행은 System/First 전용으로 격리하고, Second/Third에는 학교정보·NEIS·시간표·KV 공개 API만 안전 개방합니다.</p>
         </article>
 
         <article class="glow-card v7-card">
@@ -1836,21 +1837,21 @@
             <div class="v7-icon" style="background:linear-gradient(135deg,#EC4899,#8B5CF6)">
               <span class="material-icons-round">draw</span>
             </div>
-            <span class="v7-badge">v0.8 NATIVE</span>
+            <span class="v7-badge">SHARED PEN ENGINE</span>
           </div>
-          <h3>네이티브 <code>FilesDock</code> &amp; <code>PenDock</code> 풀 패리티</h3>
-          <p>로컬·USB·Drive 네이티브 탐색과 2차 베지어 필기·필름스트립·<code>.bstpen</code> 저장까지 모든 플랫폼에서 동일한 품질을 제공합니다.</p>
+          <h3>공용 <code>pen-tools.sys.BDM</code> &amp; Office 오버레이</h3>
+          <p>PenDock · PDF · TBP(Canva 통합)가 모두 공용 판서 모듈을 참조해 1회 업데이트로 일괄 진화하며, Windows에서는 PPT·HWP EXE 위 직접 판서합니다.</p>
         </article>
 
         <article class="glow-card v7-card">
           <div class="v7-head">
             <div class="v7-icon" style="background:linear-gradient(135deg,#06B6D4,#2563EB)">
-              <span class="material-icons-round">cloud_done</span>
+              <span class="material-icons-round">terminal</span>
             </div>
-            <span class="v7-badge">v0.8 LIVE WIDGET</span>
+            <span class="v7-badge">NPM SDK v2.0</span>
           </div>
-          <h3><code>CloudDock</code> 라이브 위젯 &amp; <code>RandomDock</code> 홈 위젯</h3>
-          <p>연결 전 QR/OTP로 즉시 페어링하고, 연결 후에는 실시간 Google Drive 교안 파일을 홈 화면에서 1탭으로 실행합니다.</p>
+          <h3><code>npx bodock-sdk</code> 원클릭 개발·배포</h3>
+          <p>ZIP 다운로드 없이 NPM CLI로 30초 만에 <code>.web.BDM</code>을 생성·검증·위젯 프리뷰하고 <code>Bodock-store</code> PR 봇으로 자동 배포합니다.</p>
         </article>
 
         <article class="glow-card v7-card">
@@ -1858,10 +1859,10 @@
             <div class="v7-icon" style="background:linear-gradient(135deg,#6366F1,#A855F7)">
               <span class="material-icons-round">co_present</span>
             </div>
-            <span class="v7-badge">v0.8 TEACHER</span>
+            <span class="v7-badge">BO-TEACH</span>
           </div>
-          <h3>교사 모드 완전 모듈화</h3>
-          <p>개인 시간표 · 60초 OTP · 원탭 급식 호출 · 교실 쪽지 홈 위젯 4종을 교사 기기 홈에 자유롭게 배치해 사용하세요.</p>
+          <h3>교사 전용 독립 앱 <code>Bo-teach</code> 분리</h3>
+          <p>교무실 PC·태블릿·모바일 교사용 환경은 별도 앱·웹(<code>boteach.web.app</code>)으로 독립시켜 38:62 2분할 교사 워크스페이스를 제공합니다.</p>
         </article>
       </div>
     </section>
@@ -1893,14 +1894,14 @@
             <div class="edition-icon" style="background:linear-gradient(135deg,#818CF8,#6366F1);color:#FFFFFF">
               <span class="material-icons-round">co_present</span>
             </div>
-            <span class="edition-pill" style="background:rgba(129,140,248,0.2);color:#C7D2FE;border:1px solid rgba(129,140,248,0.4)">교사용 · 원격 제어</span>
+            <span class="edition-pill" style="background:rgba(129,140,248,0.2);color:#C7D2FE;border:1px solid rgba(129,140,248,0.4)">독립 교사용 · Bo-teach</span>
           </div>
           <div>
             <div class="edition-role">교사 노트북 · 교무실 PC · 태블릿</div>
-            <h3>Bo-dock Tools</h3>
+            <h3>Bo-teach (교사 전용 앱)</h3>
           </div>
-          <p>개인 기기 홈 화면을 변경하지 않고 단독 허브로 실행됩니다. MealCallDock 급식 호출, MsgDock 긴급 쪽지, TaskDock 수행평가 공지 및 모듈별 독립 바로가기를 생성합니다.</p>
-          <div class="edition-check"><span class="material-icons-round" style="font-size:17px;color:#818CF8">check_circle</span>Windows · macOS · Android 지원</div>
+          <p>Bo-dock 런처와 완전히 분리된 교사 전용 올인원 앱. 38:62 2분할 워크스페이스, Google Drive 교안 관리, 실시간 급식 호출·쪽지·6자리 OTP·수행평가 출제를 제공합니다.</p>
+          <div class="edition-check"><span class="material-icons-round" style="font-size:17px;color:#818CF8">check_circle</span>Windows · macOS · Android · boteach.web.app</div>
         </div>
 
         <div class="glow-card edition-card disabled-card" aria-disabled="true" title="학생용 Bo-dock은 현재 준비 중입니다.">
@@ -1925,12 +1926,12 @@
             <span class="material-icons-round">co_present</span>
           </div>
           <div>
-            <h3>Bo-dock Teacher Web — 설치 없이 브라우저에서 즉시 실행</h3>
-            <p>교무실 PC · iPad · iPhone · 크롬북 어디서나 <code>bodock-teacher.web.app</code>으로 급식 호출, 교실 쪽지, CloudDock 60초 OTP를 바로 제어하세요.</p>
+            <h3>Bo-teach Web — 교사 전용 독립 포털 &amp; 즉시 실행 콘솔</h3>
+            <p>교무실 PC · iPad · iPhone · 크롬북 어디서나 <code>boteach.web.app</code>으로 급식 호출, 교실 쪽지, 6자리 OTP, 수행평가, Drive 교안을 바로 제어하세요.</p>
           </div>
         </div>
-        <a class="btn btn-teacher-web" href="https://bodock-teacher.web.app" target="_blank" rel="noopener">
-          <span class="material-icons-round">open_in_new</span>Bo-dock Teacher Web 열기
+        <a class="btn btn-teacher-web" href="https://boteach.web.app" target="_blank" rel="noopener">
+          <span class="material-icons-round">open_in_new</span>boteach.web.app 열기
         </a>
       </div>
 
@@ -2197,20 +2198,20 @@
     <span id="modules" style="position:relative;top:-84px;display:block;height:0;visibility:hidden;"></span>
     <section class="section reveal" id="module-store">
       <div class="section-eyebrow"><span class="material-icons-round" style="font-size:15px">storefront</span>INTERACTIVE MODULE STORE CATALOG</div>
-      <h2 class="section-title">Bo-dock 모듈 스토어 (공식 17종 &amp; 서드파티 확장)</h2>
-      <p class="section-sub">퍼스트파티 공식 Dock 모듈 17종과 커뮤니티 서드파티 확장 모듈을 한눈에 검색·필터링하세요. 새 모듈을 직접 제작·배포하려면 <a href="#sdk" style="color:var(--cyan);font-weight:700;text-decoration:none;">개발자 SDK</a>를 확인하세요.</p>
+      <h2 class="section-title">Bo-dock 모듈 스토어 (공식 20종 .flutter.BDM &amp; 커뮤니티 확장)</h2>
+      <p class="section-sub">퍼스트파티 공식 모듈 20종(위젯 10종 포함)과 커뮤니티 Second/Third 확장 모듈을 한눈에 검색·필터링하세요. 새 모듈을 직접 제작·배포하려면 <a href="#sdk" style="color:var(--cyan);font-weight:700;text-decoration:none;">NPM SDK v2.0.0</a>을 확인하세요.</p>
 
       <div class="store-toolbar">
         <div class="store-top-row">
           <div class="tier-tabs" role="tablist" aria-label="모듈 출처 필터">
             <button type="button" class="tier-btn active" data-tier="all" onclick="filterTier('all')">
-              <span class="material-icons-round" style="font-size:16px">apps</span>전체 모듈 <span class="filter-count" id="cntTierAll">21</span>
+              <span class="material-icons-round" style="font-size:16px">apps</span>전체 모듈 <span class="filter-count" id="cntTierAll">24</span>
             </button>
             <button type="button" class="tier-btn" data-tier="official" onclick="filterTier('official')">
-              <span class="material-icons-round" style="font-size:16px;color:var(--emerald)">verified</span>공식 퍼스트파티 <span class="filter-count" id="cntTierOfficial">17</span>
+              <span class="material-icons-round" style="font-size:16px;color:var(--emerald)">verified</span>공식 퍼스트파티 <span class="filter-count" id="cntTierOfficial">20</span>
             </button>
             <button type="button" class="tier-btn" data-tier="thirdparty" onclick="filterTier('thirdparty')">
-              <span class="material-icons-round" style="font-size:16px;color:var(--amber)">extension</span>서드파티 · 커뮤니티 <span class="filter-count" id="cntTierThird">4</span>
+              <span class="material-icons-round" style="font-size:16px;color:var(--amber)">extension</span>커뮤니티 · 2nd/3rd <span class="filter-count" id="cntTierThird">4</span>
             </button>
           </div>
           <div class="store-search-wrap">
@@ -2247,15 +2248,15 @@
         <div class="glow-card sdk-download-card">
           <div class="sdk-dl-header">
             <span class="guide-step-badge" style="margin:0"><span class="material-icons-round" style="font-size:15px">sdk</span>OFFICIAL SDK PACKAGE</span>
-            <span class="sdk-ver-pill">v0.7.2.0 (Beta) · Zero-Deps</span>
+            <span class="sdk-ver-pill">v2.0.0 · NPM &amp; Zero-Deps</span>
           </div>
           <div>
-            <h3>1-Click Bo-dock SDK 시작하기</h3>
-            <p style="margin-top:6px">CLI 스캐폴딩(<code>bodock-cli.mjs</code>), 브라우저 Mock 런타임, TypeScript 타입 정의가 모두 포함된 공식 개발 키트를 바로 받으세요.</p>
+            <h3>1-Click Bo-dock SDK v2.0.0 시작하기</h3>
+            <p style="margin-top:6px"><code>npx bodock-sdk</code> CLI, 홈 위젯 API(<code>widget.html</code> &amp; <code>index.html?widget=id</code>), 브라우저 Mock 런타임, TypeScript 타입 정의를 모두 제공합니다.</p>
           </div>
-          <a class="dl-cta sdk-dl-btn" href="https://bodock.web.app/sdk/bodock-sdk-v1.0.0.zip" download>
-            <span class="material-icons-round">folder_zip</span>Bo-dock SDK v0.7.2.0 (Beta) 다운로드 (.zip)
-          </a>
+          <button type="button" class="dl-cta sdk-dl-btn" onclick="copySdkText('npx bodock-sdk init my-widget-app', this)">
+            <span class="material-icons-round">terminal</span>npx bodock-sdk init my-widget-app 복사
+          </button>
 
           <div class="sdk-cdn-list">
             <div class="sdk-cdn-item">
@@ -2299,47 +2300,45 @@
             </button>
           </div>
 
-          <pre class="sdk-code-panel active" id="sdkPanel-cli"><code><span class="tok-cm"># 1. 새 서드파티 웹 모듈 템플릿 생성</span>
-<span class="tok-fn">node</span> bodock-cli.mjs <span class="tok-kw">init</span> <span class="tok-str">ext-my-app</span> --type=web
+          <pre class="sdk-code-panel active" id="sdkPanel-cli"><code><span class="tok-cm"># 1. 새 서드파티 웹 모듈 템플릿 생성 (앱 + 위젯 포함)</span>
+<span class="tok-fn">npx</span> bodock-sdk <span class="tok-kw">init</span> <span class="tok-str">classroom-quiz</span> --type=html
 
-<span class="tok-cm"># 2. manifest.json 스키마 · 권한 · 보안 정책 검증</span>
-<span class="tok-fn">node</span> bodock-cli.mjs <span class="tok-kw">validate</span> ./ext-my-app
+<span class="tok-cm"># 2. 로컬 브라우저 핫-리로드 &amp; 위젯 크기 프리뷰 서버</span>
+<span class="tok-fn">npx</span> bodock-sdk <span class="tok-kw">dev</span> ./classroom-quiz
 
-<span class="tok-cm"># 3. 스토어 테스트 및 배포용 .bodock 패키지 빌드</span>
-<span class="tok-fn">node</span> bodock-cli.mjs <span class="tok-kw">pack</span> ./ext-my-app
-<span class="tok-cm"># → dist/ext-my-app-0.7.2.0.bodock 생성 완료!</span></code></pre>
+<span class="tok-cm"># 3. 4-티어 권한 검증 &amp; .web.BDM 패키징</span>
+<span class="tok-fn">npx</span> bodock-sdk <span class="tok-kw">validate</span> ./classroom-quiz
+<span class="tok-fn">npx</span> bodock-sdk <span class="tok-kw">pack</span> ./classroom-quiz
+<span class="tok-cm"># → dist/classroom-quiz.web.BDM + SHA-256 생성 완료!</span></code></pre>
 
           <pre class="sdk-code-panel" id="sdkPanel-api"><code><span class="tok-cm">// HTML에서 &lt;script src="https://bodock.web.app/sdk/bodock-sdk.js"&gt;&lt;/script&gt; 로드</span>
 <span class="tok-kw">async function</span> <span class="tok-fn">bootClassroomApp</span>() {
   <span class="tok-kw">const</span> profile   = <span class="tok-kw">await</span> BodockSDK.school.<span class="tok-fn">getProfile</span>();
-  <span class="tok-kw">const</span> timetable = <span class="tok-kw">await</span> BodockSDK.neis.<span class="tok-fn">getTimetable</span>({ grade: profile.grade, classNm: profile.classNm });
+  <span class="tok-kw">const</span> timetable = <span class="tok-kw">await</span> BodockSDK.timetable.<span class="tok-fn">getToday</span>();
   <span class="tok-kw">const</span> meal      = <span class="tok-kw">await</span> BodockSDK.neis.<span class="tok-fn">getMeal</span>();
 
+  <span class="tok-cm">// 위젯 모드 판별 (widget.html 또는 index.html?widget=mini)</span>
+  <span class="tok-kw">if</span> (BodockSDK.widget.isWidgetMode) {
+    <span class="tok-kw">const</span> { spanX, spanY } = BodockSDK.widget.<span class="tok-fn">getSize</span>();
+    console.<span class="tok-fn">log</span>(BodockSDK.widget.id, spanX, spanY);
+  }
   <span class="tok-kw">await</span> BodockSDK.kv.<span class="tok-fn">set</span>(<span class="tok-str">'lastCheckedAt'</span>, <span class="tok-kw">new</span> Date().<span class="tok-fn">toISOString</span>());
-  BodockSDK.ui.<span class="tok-fn">toast</span>(<span class="tok-str">`${profile.schoolName} · 오늘 급식 ${meal.length}건 로드 완료`</span>);
+  BodockSDK.toast.<span class="tok-fn">show</span>(<span class="tok-str">`${profile.schoolName} · 오늘 급식 로드 완료`</span>);
 }
 
 <span class="tok-fn">bootClassroomApp</span>();</code></pre>
 
           <pre class="sdk-code-panel" id="sdkPanel-manifest"><code>{
-  <span class="tok-key">"id"</span>: <span class="tok-str">"ext-my-app"</span>,
+  <span class="tok-key">"id"</span>: <span class="tok-str">"classroom-quiz"</span>,
   <span class="tok-key">"name"</span>: <span class="tok-str">"우리반 퀴즈 보드"</span>,
-  <span class="tok-key">"version"</span>: <span class="tok-str">"0.7.2.0"</span>,
-  <span class="tok-key">"description"</span>: <span class="tok-str">"전자칠판에서 바로 띄우는 실시간 학급 퀴즈 모달"</span>,
+  <span class="tok-key">"version"</span>: <span class="tok-str">"1.0.0"</span>,
+  <span class="tok-key">"tier"</span>: <span class="tok-str">"third"</span>,
+  <span class="tok-key">"format"</span>: <span class="tok-str">"web.BDM"</span>,
   <span class="tok-key">"entry"</span>: <span class="tok-str">"index.html"</span>,
-  <span class="tok-key">"layer"</span>: <span class="tok-str">"secondmod"</span>,
-  <span class="tok-key">"presentation"</span>: <span class="tok-str">"modal"</span>,
-  <span class="tok-key">"permissions"</span>: [
-    <span class="tok-str">"school.profile"</span>,
-    <span class="tok-str">"neis.timetable"</span>,
-    <span class="tok-str">"neis.meal"</span>,
-    <span class="tok-str">"kv.storage"</span>
+  <span class="tok-key">"widgets"</span>: [
+    { <span class="tok-key">"id"</span>: <span class="tok-str">"mini"</span>, <span class="tok-key">"name"</span>: <span class="tok-str">"미니 퀴즈"</span>, <span class="tok-key">"entry"</span>: <span class="tok-str">"index.html?widget=mini"</span>, <span class="tok-key">"defaultSpanX"</span>: 2, <span class="tok-key">"defaultSpanY"</span>: 2 }
   ],
-  <span class="tok-key">"developer"</span>: {
-    <span class="tok-key">"name"</span>: <span class="tok-str">"Bo-dock Developer"</span>,
-    <span class="tok-key">"github"</span>: <span class="tok-str">"your-github-id"</span>,
-    <span class="tok-key">"homepage"</span>: <span class="tok-str">"https://github.com/hiJiwho/Bodock-store"</span>
-  }
+  <span class="tok-key">"permissions"</span>: [<span class="tok-str">"school"</span>, <span class="tok-str">"neis"</span>, <span class="tok-str">"timetable"</span>, <span class="tok-str">"kv"</span>, <span class="tok-str">"toast"</span>]
 }</code></pre>
         </div>
       </div>
@@ -2380,67 +2379,67 @@
 
     <!-- Microkernel Architecture -->
     <section class="section reveal" id="architecture">
-      <div class="section-eyebrow"><span class="material-icons-round" style="font-size:15px">layers</span>MICROKERNEL ARCHITECTURE</div>
-      <h2 class="section-title">Bo-dock 3계층 마이크로커널 구조</h2>
-      <p class="section-sub">커널은 동결하고 시스템·퍼스트파티·커뮤니티 모듈을 분리해 재설치 없는 무한 확장을 구현했습니다.</p>
+      <div class="section-eyebrow"><span class="material-icons-round" style="font-size:15px">layers</span>4-TIER MICROKERNEL ARCHITECTURE</div>
+      <h2 class="section-title">Bo-dock 4-티어 .BDM 마이크로커널 구조</h2>
+      <p class="section-sub">루트는 저수준 엔진과 OS 브리지만 남기고 동결하며, 4개 티어로 권한과 업데이트를 완벽히 분리했습니다.</p>
       <div class="arch-grid">
         <div class="glow-card arch-card">
-          <div class="arch-code">LAYER 0 · FROZEN KERNEL</div>
-          <h4>Bo-dock 커널 &amp; AOSP</h4>
-          <p>RFW 네이티브 렌더러 + 원시 Syscall 4종(<code>net·fs·os·ipc</code>) + AOSP Launcher3 엔진. 최초 1회 설치 후 동결됩니다.</p>
+          <div class="arch-code">RING 0 · FROZEN ROOT</div>
+          <h4>bodock_kernel</h4>
+          <p>저수준 <code>BodockNativePenEngine</code> · <code>BodockNativeWebView</code> + OS/EXE 브리지 + 4-티어 권한 방어막 + A/B 슬롯 로더. 1회 설치 후 동결.</p>
         </div>
         <div class="glow-card arch-card">
-          <div class="arch-code">LAYER 1A · SYSTEM</div>
-          <h4>Bodock-sysmod</h4>
-          <p><code>second-layer</code>(웹뷰) · <code>sys-school</code>(학교 연동) · <code>sys-pdf</code> · <code>sys-tbp</code> · <code>sys-ppt-overlay</code> 등 필수 시스템 플러그인 자동 탑재.</p>
+          <div class="arch-code">RING 1 · SYSTEM (.sys.BDM)</div>
+          <h4>14종 필수 시스템 모듈</h4>
+          <p><code>store</code> · <code>auth</code> · <code>school</code> · <code>neis</code> · <code>timetable</code> · <code>cloud-core</code> · <code>class-messaging</code> · <code>pen-tools</code> · <code>webview</code> · <code>pdf-viewer</code> · <code>tbp-viewer</code> · <code>office-overlay</code>.</p>
         </div>
         <div class="glow-card arch-card">
-          <div class="arch-code">LAYER 1B · FIRST-PARTY</div>
-          <h4>Bodock-firstmod</h4>
-          <p>ClockDock, CloudDock, PenDock, TeacherDock 등 17종 공식 RFW+JS 모듈. 설치 후 무음 핫스왑으로 최신 유지.</p>
+          <div class="arch-code">RING 2 · FIRST (.flutter.BDM)</div>
+          <h4>20종 공식 Flutter 모듈</h4>
+          <p><code>clock</code> · <code>timetable</code> · <code>meal</code> · <code>assessment</code> · <code>dday</code> · <code>cloud</code> · <code>pendock</code> 등 20종 공식 앱 및 홈 위젯(10종) 무음 핫스왑.</p>
         </div>
         <div class="glow-card arch-card">
-          <div class="arch-code">LAYER 2 · COMMUNITY</div>
-          <h4>Bodock-store</h4>
-          <p>외부 개발자가 PR로 제출하는 HTML / URL 확장 모듈 생태계. 시스템 API 미사용 시 봇이 자동 검증·머지합니다.</p>
+          <div class="arch-code">RING 3 · 2ND / 3RD COMMUNITY</div>
+          <h4>외부 Flutter &amp; Web (.web.BDM)</h4>
+          <p>Second(.flutter.BDM)는 100% 수동 검토, Third(.web.BDM)는 API 미사용 시 자동 머지·API 사용 시 수동 검토. 공개 API만 안전 개방.</p>
         </div>
       </div>
     </section>
 
     <footer>
-      <div>Copyright © 2026 <strong>hiJiwho · Bo-dock Platform</strong></div>
+      <div>Copyright © 2026 <strong>hiJiwho · Bo-dock &amp; Bo-teach Platform</strong></div>
       <div class="footer-links">
-        <a href="https://bodock-teacher.web.app" target="_blank" rel="noopener">Bo-dock Teacher Web</a>
+        <a href="https://boteach.web.app" target="_blank" rel="noopener">Bo-teach (교사용)</a>
         <a href="#module-store">모듈 스토어</a>
-        <a href="#sdk">개발자 SDK</a>
+        <a href="#sdk">NPM SDK v2.0</a>
         <a href="https://clouddock.web.app/connect" target="_blank" rel="noopener">CloudDock 연결</a>
-        <a href="https://hijiwho.github.io/Bodock-store/registry.json" target="_blank" rel="noopener">스토어 레지스트리</a>
-        <a href="https://github.com/hiJiwho/Bodock-releases/releases/latest" target="_blank" rel="noopener">GitHub Releases (v0.7.2.0 Beta)</a>
+        <a href="https://hijiwho.github.io/Bodock-store/registry.json" target="_blank" rel="noopener">스토어 레지스트리 v3</a>
+        <a href="https://github.com/hiJiwho/Bodock-releases/releases/latest" target="_blank" rel="noopener">GitHub Releases (v0.8.0.0)</a>
       </div>
     </footer>
   </main>
 
   <script>
     const RELEASE_BASE = 'https://github.com/hiJiwho/Bodock-releases/releases/download/latest';
-    const TEACHER_WEB_URL = 'https://bodock-teacher.web.app';
-    const APP_VERSION = 'v0.7.2.0 (Beta)';
+    const TEACHER_WEB_URL = 'https://boteach.web.app';
+    const APP_VERSION = 'v0.8.0.0';
 
     const EXT = { windows: 'zip', macos: 'zip', android: 'apk', web: 'pwa' };
     const OS_LABEL = {
       windows: 'Windows 포터블 ZIP',
       macos: 'macOS 포터블 .app ZIP',
       android: 'Android APK',
-      web: 'Bo-dock Teacher Web (설치 없는 브라우저 PWA)',
+      web: 'Bo-teach Web (설치 없는 교사용 브라우저 콘솔)',
     };
     const OS_SHORT = {
       windows: 'Windows',
       macos: 'macOS',
       android: 'Android',
-      web: 'Web (iOS/ChromeOS/Linux)',
+      web: 'Web (boteach.web.app)',
     };
     const PRODUCT_LABEL = {
       launcher: 'Bo-dock Launcher (교실용)',
-      tools: 'Bo-dock Tools (교사용)',
+      tools: 'Bo-teach (교사 전용 독립 앱)',
     };
     const NOTES = {
       launcher: {
@@ -2628,6 +2627,76 @@
         desc: '수업 중 궁금한 용어, 자료, 이미지를 임베디드 WebView 오버레이로 즉시 검색해 흐름을 끊지 않고 보여줄 수 있습니다.',
         tags: ['임베디드 WebView', '즉시 웹 검색', '오버레이'],
       },
+      {
+        id: 'dday',
+        name: 'D-Day',
+        role: '공통',
+        category: '일정 · 홈 위젯',
+        icon: 'hourglass_top',
+        gradient: 'linear-gradient(135deg, #F43F5E, #F59E0B)',
+        desc: '중간·기말고사, 모의고사, 방학 등 여러 D-Day를 관리하고 홈 그리드 위젯에 핀 고정해 실시간 카운트다운합니다.',
+        tags: ['홈 위젯', '시험 D-Day', '멀티 카운터'],
+      },
+      {
+        id: 'poll',
+        name: '학급 투표',
+        role: '교실용',
+        category: '수업 참여 · 위젯',
+        icon: 'poll',
+        gradient: 'linear-gradient(135deg, #06B6D4, #3B82F6)',
+        desc: '2~6지선다 실시간 학급 투표를 생성하고 화면 터치로 득표를 집계·차트화하는 퍼스트파티 모듈입니다.',
+        tags: ['실시간 투표', '홈 위젯', 'KV 저장'],
+      },
+      {
+        id: 'seat-chart',
+        name: '자리 배치',
+        role: '교실용',
+        category: '학급 경영',
+        icon: 'event_seat',
+        gradient: 'linear-gradient(135deg, #14B8A6, #3B82F6)',
+        desc: '분단·모둠별 학급 자리표를 편집하고 고정석·남녀 조건을 반영해 원클릭으로 랜덤 자리를 배치합니다.',
+        tags: ['랜덤 자리', '고정석 잠금', '분단/모둠'],
+      },
+      {
+        id: 'scoreboard',
+        name: '모둠 점수판',
+        role: '교실용',
+        category: '수업 참여 · 위젯',
+        icon: 'leaderboard',
+        gradient: 'linear-gradient(135deg, #F59E0B, #EC4899)',
+        desc: '모둠·팀별 점수와 칭찬 스티커를 타이머와 함께 실시간 집계하고 순위 보드를 홈 위젯으로도 표시합니다.',
+        tags: ['모둠 점수', '칭찬 스티커', '홈 위젯'],
+      },
+      {
+        id: 'memo',
+        name: '교실 메모판',
+        role: '공통',
+        category: '안내 · 홈 위젯',
+        icon: 'sticky_note_2',
+        gradient: 'linear-gradient(135deg, #FBBF24, #F97316)',
+        desc: '시험 시간표, 준비물, 오늘의 당번표를 대형 포스트잇 안내판으로 작성해 홈 화면 위젯에 고정합니다.',
+        tags: ['포스트잇', '당번·준비물', '홈 위젯'],
+      },
+      {
+        id: 'calculator',
+        name: '대형 계산기',
+        role: '교실용',
+        category: '수업 유틸리티',
+        icon: 'calculate',
+        gradient: 'linear-gradient(135deg, #6366F1, #06B6D4)',
+        desc: '전자칠판 터치에 최적화된 일반·공학용 계산기와 길이·무게·시간 단위 변환기를 제공합니다.',
+        tags: ['공학용 계산기', '단위 변환', '대형 터치'],
+      },
+      {
+        id: 'dictionary',
+        name: '수업 사전',
+        role: '공통',
+        category: '학습 도구',
+        icon: 'menu_book',
+        gradient: 'linear-gradient(135deg, #10B981, #3B82F6)',
+        desc: '국어·영어·한자 수업 중 단어를 원탭으로 검색하고 예문·발음과 검색 히스토리를 바로 확인합니다.',
+        tags: ['국어·영어·한자', '예문·발음', '수업 사전'],
+      },
     ];
 
     const THIRD_PARTY_MODULES = [
@@ -2686,7 +2755,7 @@
     ];
 
     const ALL_CATALOG_MODULES = [
-      ...MODULES.map(m => ({ ...m, source: 'official', author: 'Bo-dock Official', version: 'v0.7.2.0' })),
+      ...MODULES.map(m => ({ ...m, source: 'official', author: 'Bo-dock Official', version: 'v2.0.0 (.flutter.BDM)' })),
       ...THIRD_PARTY_MODULES,
     ];
 

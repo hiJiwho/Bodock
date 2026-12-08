@@ -34,14 +34,20 @@ Widget buildRoot() {
 
 void main() {
   group('BoDockMod (.BDM) extension spec', () {
-    test('maps system -> .sys.BDM, first -> .flutter.BDM, second -> .web.BDM', () {
+    test('maps system -> .sys.BDM, first & second -> .flutter.BDM, third -> .web.BDM', () {
       expect(BodockModKind.sys.extension, '.sys.BDM');
       expect(BodockModKind.flutter.extension, '.flutter.BDM');
       expect(BodockModKind.web.extension, '.web.BDM');
 
       expect(BodockModKind.fromTier('system'), BodockModKind.sys);
       expect(BodockModKind.fromTier('first'), BodockModKind.flutter);
-      expect(BodockModKind.fromTier('second'), BodockModKind.web);
+      expect(BodockModKind.fromTier('second'), BodockModKind.flutter);
+      expect(BodockModKind.fromTier('third'), BodockModKind.web);
+
+      expect(BodockTier.system.modKind, BodockModKind.sys);
+      expect(BodockTier.first.modKind, BodockModKind.flutter);
+      expect(BodockTier.second.modKind, BodockModKind.flutter);
+      expect(BodockTier.third.modKind, BodockModKind.web);
 
       expect(BodockModKind.sys.fileNameFor('sys-store'), 'sys-store.sys.BDM');
       expect(BodockModKind.flutter.fileNameFor('mod-clock'), 'mod-clock.flutter.BDM');
@@ -103,7 +109,7 @@ void main() {
       expect(
         await store.silentAbUpdate(
           moduleId: 'web-quiz',
-          tier: 'second',
+          tier: 'third',
           version: '1.0.0',
           encryptedBytes: webV1,
         ),
@@ -239,7 +245,7 @@ void main() {
           await abStore.init();
           await abStore.silentAbUpdate(
             moduleId: 'timer-web',
-            tier: 'second',
+            tier: 'third',
             version: '1.0.0',
             encryptedBytes: webPayload,
           );

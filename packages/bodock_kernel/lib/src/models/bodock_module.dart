@@ -1,23 +1,62 @@
 import 'dart:convert';
 
+import '../evc/bodock_bdm_spec.dart';
+
 enum BodockLayer {
   sysmod,
   firstmod,
-  secondmod;
+  secondmod,
+  thirdmod;
 
   static BodockLayer fromString(String? raw) {
     switch (raw?.trim().toLowerCase()) {
       case 'sysmod':
+      case 'system':
+      case 'sys':
         return BodockLayer.sysmod;
       case 'secondmod':
+      case 'second':
+      case 'second-party':
+      case 'second_party':
       case 'thirdparty':
       case 'third-party':
       case 'third_party':
       case 'community':
         return BodockLayer.secondmod;
+      case 'thirdmod':
+      case 'third':
+      case 'web':
+        return BodockLayer.thirdmod;
       case 'firstmod':
+      case 'first':
       default:
         return BodockLayer.firstmod;
+    }
+  }
+
+  static BodockLayer fromTier(BodockTier tier) {
+    switch (tier) {
+      case BodockTier.system:
+        return BodockLayer.sysmod;
+      case BodockTier.first:
+        return BodockLayer.firstmod;
+      case BodockTier.second:
+        return BodockLayer.secondmod;
+      case BodockTier.third:
+        return BodockLayer.thirdmod;
+    }
+  }
+
+  BodockTier toTier() {
+    switch (this) {
+      case BodockLayer.sysmod:
+        return BodockTier.system;
+      case BodockLayer.firstmod:
+        return BodockTier.first;
+      case BodockLayer.secondmod:
+        return BodockTier.second;
+      case BodockLayer.thirdmod:
+        return BodockTier.third;
     }
   }
 }
@@ -25,6 +64,56 @@ enum BodockLayer {
 enum BodockPresentationMode {
   modal,
   fullScreen,
+}
+
+class BodockWidgetSpec {
+  const BodockWidgetSpec({
+    this.enabled = false,
+    this.entry,
+    this.defaultSpanX = 2,
+    this.defaultSpanY = 2,
+    this.minSpanX = 1,
+    this.minSpanY = 1,
+    this.maxSpanX = 6,
+    this.maxSpanY = 4,
+    this.refreshSec = 0,
+  });
+
+  final bool enabled;
+  final String? entry;
+  final int defaultSpanX;
+  final int defaultSpanY;
+  final int minSpanX;
+  final int minSpanY;
+  final int maxSpanX;
+  final int maxSpanY;
+  final int refreshSec;
+
+  factory BodockWidgetSpec.fromJson(Map<String, dynamic> json) {
+    return BodockWidgetSpec(
+      enabled: json['enabled'] == true,
+      entry: json['entry']?.toString(),
+      defaultSpanX: (json['defaultSpanX'] as num?)?.toInt() ?? 2,
+      defaultSpanY: (json['defaultSpanY'] as num?)?.toInt() ?? 2,
+      minSpanX: (json['minSpanX'] as num?)?.toInt() ?? 1,
+      minSpanY: (json['minSpanY'] as num?)?.toInt() ?? 1,
+      maxSpanX: (json['maxSpanX'] as num?)?.toInt() ?? 6,
+      maxSpanY: (json['maxSpanY'] as num?)?.toInt() ?? 4,
+      refreshSec: (json['refreshSec'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'enabled': enabled,
+        if (entry != null) 'entry': entry,
+        'defaultSpanX': defaultSpanX,
+        'defaultSpanY': defaultSpanY,
+        'minSpanX': minSpanX,
+        'minSpanY': minSpanY,
+        'maxSpanX': maxSpanX,
+        'maxSpanY': maxSpanY,
+        'refreshSec': refreshSec,
+      };
 }
 
 class BodockUiSpec {
@@ -59,8 +148,15 @@ class BodockUiSpec {
 
 class BodockModuleManifest {
   static const List<String> defaultRoles = ['teacher', 'student', 'class'];
+  static const List<String> defaultModes = ['classroom', 'teacher'];
 
   static const Set<String> defaultModalModuleIds = {
+    'clock',
+    'random',
+    'noise',
+    'timetable',
+    'meal',
+    'assessment',
     'mod-clock',
     'mod-randomdock',
     'mod-noise',
@@ -79,6 +175,14 @@ class BodockModuleManifest {
     required this.version,
     required this.layer,
     required this.entry,
+    this.tier,
+    this.format,
+    this.modes = defaultModes,
+    this.entryLibrary,
+    this.hasUi = true,
+    this.hasBoot = false,
+    this.hasWidgetFlag,
+    this.widget,
     this.category = 'tools',
     this.description = '',
     this.ui,
@@ -103,6 +207,14 @@ class BodockModuleManifest {
   final String version;
   final BodockLayer layer;
   final String entry;
+  final BodockTier? tier;
+  final String? format;
+  final List<String> modes;
+  final String? entryLibrary;
+  final bool hasUi;
+  final bool hasBoot;
+  final bool? hasWidgetFlag;
+  final BodockWidgetSpec? widget;
   final String category;
   final String description;
   final BodockUiSpec? ui;
@@ -121,11 +233,44 @@ class BodockModuleManifest {
   final String? presentation;
   final Map<String, dynamic> raw;
 
-  bool get isService => layer == BodockLayer.sysmod;
-  bool get isThirdParty =>
-      layer != BodockLayer.sysmod && layer != BodockLayer.firstmod;
-  bool get hasWidget => ui?.widgetFile != null;
+  /// Canonical prefix-free module ID (e.g. `'mod-clock'` -> `'clock'`).
+  String get canonicalId => BodockModuleIds.canonicalize(id);
+
+  /// Resolved 4-tier classification (uses explicit [tier], or derives from [layer]).
+  BodockTier get resolvedTier => tier ?? layer.toTier();
+
+  /// Schema v3 alias for [size].
+  int get sizeBytes => size;
+
+  /// Resolved `.BDM` package URL (prefers [downloadUrl], falls back to [url] if `.BDM`).
+  String? get packageUrl {
+    if (downloadUrl != null && downloadUrl!.isNotEmpty) return downloadUrl;
+    if (url != null && url!.isNotEmpty && BodockModKind.isBdmPackageFile(url!)) {
+      return url;
+    }
+    return null;
+  }
+
+  /// Whether this manifest points to a `.BDM` / `.bdec` binary package.
+  bool get isBdmPackage {
+    if (format != null && format!.toLowerCase().contains('bdm')) return true;
+    final pkg = packageUrl;
+    if (pkg != null && BodockModKind.isBdmPackageFile(pkg)) return true;
+    return false;
+  }
+
+  bool get isService => resolvedTier == BodockTier.system;
+  bool get isThirdParty => resolvedTier.isExternal;
+
+  /// Home screen widgets are enabled for `first`, `second`, and `third` tiers.
+  /// System tier widgets are STRICTLY FORBIDDEN (`hasWidget == false`).
+  bool get hasWidget {
+    if (resolvedTier == BodockTier.system) return false;
+    if (widget != null) return widget!.enabled;
+    return hasWidgetFlag ?? (ui?.widgetFile != null);
+  }
   bool get isUrlOnly =>
+      !isBdmPackage &&
       (downloadUrl == null || downloadUrl!.isEmpty) &&
       url != null &&
       url!.isNotEmpty;
@@ -138,7 +283,8 @@ class BodockModuleManifest {
       if (lower == 'modal') return BodockPresentationMode.modal;
       if (lower == 'fullscreen') return BodockPresentationMode.fullScreen;
     }
-    if (defaultModalModuleIds.contains(id)) {
+    if (defaultModalModuleIds.contains(id) ||
+        defaultModalModuleIds.contains(canonicalId)) {
       return BodockPresentationMode.modal;
     }
     return BodockPresentationMode.fullScreen;
@@ -146,9 +292,19 @@ class BodockModuleManifest {
 
   bool supportsRole(String role) => roles.isEmpty || roles.contains(role);
 
+  bool supportsMode(String mode) => modes.isEmpty || modes.contains(mode);
+
   BodockModuleManifest copyWith({
     String? name,
     BodockLayer? layer,
+    BodockTier? tier,
+    String? format,
+    List<String>? modes,
+    String? entryLibrary,
+    bool? hasUi,
+    bool? hasBoot,
+    bool? hasWidgetFlag,
+    BodockWidgetSpec? widget,
     String? description,
     List<String>? permissions,
     String? developer,
@@ -158,15 +314,30 @@ class BodockModuleManifest {
     String? version,
     List<String>? roles,
     String? url,
+    String? downloadUrl,
+    String? sha256,
+    int? size,
     String? presentation,
     Map<String, dynamic>? raw,
   }) {
+    final nextLayer =
+        layer ?? (tier != null ? BodockLayer.fromTier(tier) : this.layer);
+    final nextTier =
+        tier ?? (layer != null ? layer.toTier() : this.tier);
     return BodockModuleManifest(
       id: id,
       name: name ?? this.name,
       version: version ?? this.version,
-      layer: layer ?? this.layer,
+      layer: nextLayer,
       entry: entry,
+      tier: nextTier,
+      format: format ?? this.format,
+      modes: modes ?? this.modes,
+      entryLibrary: entryLibrary ?? this.entryLibrary,
+      hasUi: hasUi ?? this.hasUi,
+      hasBoot: hasBoot ?? this.hasBoot,
+      hasWidgetFlag: hasWidgetFlag ?? this.hasWidgetFlag,
+      widget: widget ?? this.widget,
       category: category,
       description: description ?? this.description,
       ui: ui,
@@ -178,9 +349,9 @@ class BodockModuleManifest {
       minKernelVersion: minKernelVersion ?? this.minKernelVersion,
       roles: roles ?? this.roles,
       url: url ?? this.url,
-      downloadUrl: downloadUrl,
-      sha256: sha256,
-      size: size,
+      downloadUrl: downloadUrl ?? this.downloadUrl,
+      sha256: sha256 ?? this.sha256,
+      size: size ?? this.size,
       localPath: localPath ?? this.localPath,
       presentation: presentation ?? this.presentation,
       raw: raw ?? this.raw,
@@ -194,12 +365,46 @@ class BodockModuleManifest {
     final parsedRoles = json['roles'] is List<dynamic>
         ? (json['roles'] as List<dynamic>).map((e) => e.toString()).toList()
         : defaultRoles;
+    final parsedModes = json['modes'] is List<dynamic>
+        ? (json['modes'] as List<dynamic>).map((e) => e.toString()).toList()
+        : defaultModes;
+
+    final rawTier = json['tier']?.toString();
+    final rawLayer = json['layer']?.toString();
+    final parsedTier = rawTier != null && rawTier.trim().isNotEmpty
+        ? BodockTier.fromString(rawTier)
+        : (rawLayer != null && rawLayer.trim().isNotEmpty
+            ? BodockLayer.fromString(rawLayer).toTier()
+            : null);
+    final parsedLayer = rawLayer != null && rawLayer.trim().isNotEmpty
+        ? BodockLayer.fromString(rawLayer)
+        : (parsedTier != null
+            ? BodockLayer.fromTier(parsedTier)
+            : BodockLayer.firstmod);
+
+    final parsedSize = (json['sizeBytes'] as num?)?.toInt() ??
+        (json['size'] as num?)?.toInt() ??
+        0;
+
     return BodockModuleManifest(
       id: json['id'] as String? ?? 'unknown',
       name: json['name'] as String? ?? (json['id'] as String? ?? 'Module'),
       version: json['version'] as String? ?? '0.7.0.0',
-      layer: BodockLayer.fromString(json['layer'] as String?),
-      entry: json['entry'] as String? ?? 'logic.js',
+      layer: parsedLayer,
+      tier: parsedTier,
+      format: json['format']?.toString(),
+      modes: parsedModes,
+      entryLibrary: json['entryLibrary']?.toString(),
+      hasUi: json['hasUi'] is bool ? json['hasUi'] as bool : true,
+      hasBoot: json['hasBoot'] is bool ? json['hasBoot'] as bool : false,
+      hasWidgetFlag:
+          json['hasWidget'] is bool ? json['hasWidget'] as bool : null,
+      widget: json['widget'] is Map<String, dynamic>
+          ? BodockWidgetSpec.fromJson(json['widget'] as Map<String, dynamic>)
+          : null,
+      entry: json['entry'] as String? ??
+          json['entryLibrary']?.toString() ??
+          'logic.js',
       category: json['category'] as String? ?? 'tools',
       description: json['description'] as String? ?? '',
       ui: json['ui'] is Map<String, dynamic>
@@ -218,7 +423,7 @@ class BodockModuleManifest {
       url: json['url'] as String?,
       downloadUrl: json['downloadUrl'] as String?,
       sha256: json['sha256'] as String?,
-      size: (json['size'] as num?)?.toInt() ?? 0,
+      size: parsedSize,
       localPath: localPath ?? json['localPath'] as String?,
       presentation: json['presentation'] as String?,
       raw: Map<String, dynamic>.from(json),
@@ -232,6 +437,14 @@ class BodockModuleManifest {
       'name': name,
       'version': version,
       'layer': layer.name,
+      'tier': resolvedTier.name,
+      if (format != null) 'format': format,
+      'modes': modes,
+      if (entryLibrary != null) 'entryLibrary': entryLibrary,
+      'hasUi': hasUi,
+      'hasBoot': hasBoot,
+      if (hasWidgetFlag != null) 'hasWidget': hasWidget,
+      if (widget != null) 'widget': widget!.toJson(),
       'entry': entry,
       'category': category,
       'description': description,
@@ -247,6 +460,7 @@ class BodockModuleManifest {
       if (downloadUrl != null) 'downloadUrl': downloadUrl,
       if (sha256 != null) 'sha256': sha256,
       'size': size,
+      'sizeBytes': size,
       if (localPath != null) 'localPath': localPath,
       'presentation': ?resolvedPresentation,
     };
@@ -282,12 +496,14 @@ class BodockRegistry {
     required this.cdnBaseUrl,
     required this.presets,
     required this.modules,
+    this.schemaVersion = 3,
   });
 
   final String portalUrl;
   final String cdnBaseUrl;
   final Map<String, BodockPreset> presets;
   final List<BodockModuleManifest> modules;
+  final int schemaVersion;
 
   factory BodockRegistry.fromJson(Map<String, dynamic> json) {
     final rawPresets = json['presets'] as Map<String, dynamic>? ?? const {};
@@ -313,6 +529,7 @@ class BodockRegistry {
       cdnBaseUrl: json['cdnBaseUrl'] as String? ?? 'https://bdo.web.app/modules',
       presets: presets,
       modules: modules,
+      schemaVersion: (json['schemaVersion'] as num?)?.toInt() ?? 2,
     );
   }
 }

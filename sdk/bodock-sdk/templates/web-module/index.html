@@ -387,7 +387,7 @@
           document.getElementById('schoolName').textContent = profile.schoolName || '-';
           document.getElementById('classInfo').textContent =
             profile.grade + '학년 ' + profile.classNo + '반';
-          document.getElementById('roleInfo').textContent = profile.role || 'class';
+          document.getElementById('roleInfo').textContent = profile.mode || profile.role || 'classroom';
           document.getElementById('schoolId').textContent = profile.schoolId || '-';
         }
 
@@ -425,12 +425,12 @@
           currentCount = Math.max(0, next);
           document.getElementById('countValue').textContent = String(currentCount);
           await sdk.kv.set('note_counter', currentCount);
-          await sdk.ui.toast('카운트가 ' + currentCount + '(으)로 저장되었습니다.');
+          await sdk.toast.show('카운트가 ' + currentCount + '(으)로 저장되었습니다.');
         }
 
         document.getElementById('btnRefreshProfile').addEventListener('click', function () {
           loadProfile().then(function () {
-            sdk.ui.toast('학교 프로필을 새로고침했습니다.');
+            sdk.toast.show('학교 프로필을 새로고침했습니다.');
           });
         });
 
@@ -463,7 +463,7 @@
           await sdk.kv.set('class_note', text);
           document.getElementById('savedNotePreview').textContent =
             text ? '저장됨: ' + text : '저장된 메모 없음';
-          await sdk.ui.toast('메모가 KV 스토리지에 저장되었습니다.');
+          await sdk.toast.show('메모가 KV 스토리지에 저장되었습니다.');
         });
 
         loadProfile();

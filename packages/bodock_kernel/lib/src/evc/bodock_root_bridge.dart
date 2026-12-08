@@ -1,11 +1,16 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
+import 'package:archive/archive.dart';
+import 'package:crypto/crypto.dart' as crypto_pkg;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'bodock_bdm_spec.dart';
 import 'bodock_module_crypto.dart';
 
 /// Operating mode of Bo-dock Root, cleanly separating Teacher vs Classroom environments.
@@ -16,12 +21,182 @@ enum BodockOperatingMode {
 
 typedef BodockRootIpcHandler = FutureOr<String> Function(String payloadJson);
 typedef BodockEventCallback = void Function(String payloadJson);
+typedef BodockOpenModuleAppCallback = FutureOr<void> Function(
+  String moduleId,
+  Map<String, dynamic> params,
+);
+typedef BodockWindowOverlayCallback = FutureOr<Map<String, dynamic>> Function(
+  Map<String, dynamic> config,
+);
+typedef BodockLaunchProcessRunner = Future<Map<String, dynamic>> Function(
+  String executable,
+  List<String> arguments,
+  String? workingDirectory,
+  bool detached,
+);
 
-/// Domain-agnostic Root (L0) Syscall & Callback Bus.
+/// Thrown when a module violates the Bo-dock 4-tier permission policy.
+class BodockPermissionException implements Exception {
+  final BodockTier callerTier;
+  final String callerModuleId;
+  final String capability;
+  final String message;
+
+  const BodockPermissionException({
+    required this.callerTier,
+    required this.callerModuleId,
+    required this.capability,
+    required this.message,
+  });
+
+  @override
+  String toString() =>
+      'BodockPermissionException(tier=${callerTier.name}, module=$callerModuleId, capability=$capability): $message';
+}
+
+/// Strict 4-tier permission guard enforced by [BodockRootBridge].
+///
+/// - `system`: ALL APIs allowed.
+/// - `first`:  `auth`, `cloud-core`, `class-messaging`, `school`, `neis`,
+///   `timetable`, `pen-tools`, `pdf-viewer`, `tbp-viewer`, `files-core`,
+///   `scheduler`, `webview`, `kv`, `net`, `toast`, `theme`, `crypto`, `zip`,
+///   `openModuleApp`, `os.openUrl`, `os.clipboard`, `os.windowOverlay`, `event`
+///   allowed. `os.launchProcess` and `os.loopbackServer` are BLOCKED (system-only).
+/// - `second` & `third`: ONLY public APIs allowed (`school`, `neis`, `timetable`,
+///   `pen-tools`, `pdf-viewer`, `kv` scoped to `moduleId`, `toast`, `theme`,
+///   `openModuleApp` for own app). HARD BLOCK `auth`, `cloud-core`,
+///   `class-messaging`, `os.launchProcess`, arbitrary `fs`, `net`, `zip`,
+///   `os.loopbackServer`, `os.windowOverlay`.
+class BodockPermissionGuard {
+  BodockPermissionGuard._();
+
+  static const Set<String> firstAllowedCapabilities = {
+    'store',
+    'auth',
+    'cloud-core',
+    'class-messaging',
+    'school',
+    'neis',
+    'timetable',
+    'pen-tools',
+    'pdf-viewer',
+    'tbp-viewer',
+    'files-core',
+    'scheduler',
+    'webview',
+    'kv',
+    'storage',
+    'net',
+    'toast',
+    'theme',
+    'crypto',
+    'zip',
+    'event',
+    'openModuleApp',
+    'os.openUrl',
+    'os.clipboard',
+    'os.windowOverlay',
+    'os.platform',
+    'bridge.mode',
+    'pen',
+  };
+
+  static const Set<String> externalAllowedCapabilities = {
+    'school',
+    'neis',
+    'timetable',
+    'pen-tools',
+    'pdf-viewer',
+    'kv',
+    'storage',
+    'toast',
+    'theme',
+    'openModuleApp',
+    'os.platform',
+    'bridge.mode',
+    'pen',
+  };
+
+  static const Set<String> systemOnlyCapabilities = {
+    'os.launchProcess',
+    'os.loopbackServer',
+    'fs',
+    'ipc.register',
+    'office-overlay',
+  };
+
+  /// Maps an IPC channel (e.g. `sys-auth.getToken`, `cloud-core.listFiles`)
+  /// or bridge action (e.g. `fs.readText`, `os.launchProcess`) to a canonical
+  /// capability identifier.
+  static String capabilityForChannel(String channel) {
+    final trimmed = channel.trim();
+    if (trimmed.isEmpty) return '';
+    final dotIdx = trimmed.indexOf('.');
+    final prefix = dotIdx > 0 ? trimmed.substring(0, dotIdx) : trimmed;
+    final lowerPrefix = prefix.toLowerCase();
+
+    if (lowerPrefix == 'os' || lowerPrefix == 'ipc') {
+      return trimmed;
+    }
+    if (lowerPrefix == 'fs' ||
+        lowerPrefix == 'net' ||
+        lowerPrefix == 'kv' ||
+        lowerPrefix == 'storage' ||
+        lowerPrefix == 'zip' ||
+        lowerPrefix == 'crypto' ||
+        lowerPrefix == 'toast' ||
+        lowerPrefix == 'theme' ||
+        lowerPrefix == 'event' ||
+        lowerPrefix == 'pen') {
+      return lowerPrefix;
+    }
+    if (lowerPrefix == 'comcigan') return 'timetable';
+    if (lowerPrefix == 'drive' || lowerPrefix == 'rtdb') return 'cloud-core';
+    if (lowerPrefix == 'messaging' || lowerPrefix == 'eat_calls') {
+      return 'class-messaging';
+    }
+    return BodockModuleIds.canonicalize(prefix);
+  }
+
+  /// Returns `true` if [callerTier] is permitted to invoke [capability].
+  static bool isAllowed(BodockTier callerTier, String capability) {
+    if (callerTier == BodockTier.system) return true;
+    final cap = capabilityForChannel(capability);
+    if (cap.isEmpty) return false;
+    if (systemOnlyCapabilities.contains(cap)) return false;
+
+    if (callerTier == BodockTier.first) {
+      return firstAllowedCapabilities.contains(cap);
+    }
+
+    // second & third tiers: strictly public allowlist only
+    return externalAllowedCapabilities.contains(cap);
+  }
+
+  /// Throws [BodockPermissionException] if [callerTier] is not allowed to
+  /// invoke [capability].
+  static void enforce({
+    required BodockTier callerTier,
+    required String callerModuleId,
+    required String capability,
+  }) {
+    if (isAllowed(callerTier, capability)) return;
+    throw BodockPermissionException(
+      callerTier: callerTier,
+      callerModuleId: callerModuleId,
+      capability: capability,
+      message:
+          'Tier "${callerTier.name}" module "$callerModuleId" is not permitted to access "$capability".',
+    );
+  }
+}
+
+/// Domain-agnostic Root (L0) Syscall & Callback Bus with strict 4-tier security.
 ///
 /// Contains ZERO domain knowledge (no NEIS URLs, no Google Drive endpoints,
-/// no TBP schema). System modules (`.evc`) register IPC handlers and event/HTTP
-/// callbacks here on boot, and First-Party modules invoke them through this bus.
+/// no TBP schema). System modules (`*.sys.BDM`) register IPC handlers and
+/// callbacks here on boot, and First/Second/Third-party modules invoke them
+/// through this bus under [BodockPermissionGuard].
 class BodockRootBridge {
   static const String _modePrefKey = 'bodock_operating_mode_v2';
   static const String defaultStoreRegistryUrl =
@@ -33,14 +208,37 @@ class BodockRootBridge {
   final Map<int, HttpServer> _loopbackServers = {};
 
   BodockOperatingMode _mode = BodockOperatingMode.classroom;
+  String _clipboardFallback = '';
+  Map<String, dynamic> _windowOverlayState = const {
+    'enabled': false,
+    'opacity': 1.0,
+    'alwaysOnTop': false,
+    'passThrough': false,
+  };
 
-  BodockRootBridge({http.Client? httpClient})
-      : _httpClient = httpClient ?? http.Client();
+  /// Optional host hooks (wired by BodockModuleManager / Root Shell / tests).
+  BodockOpenModuleAppCallback? onOpenModuleApp;
+  BodockWindowOverlayCallback? onWindowOverlay;
+  BodockLaunchProcessRunner? onLaunchProcess;
+  Future<bool> Function(String url)? onOpenUrl;
+  void Function(String message, String level)? onToast;
+
+  BodockRootBridge({
+    http.Client? httpClient,
+    this.onOpenModuleApp,
+    this.onWindowOverlay,
+    this.onLaunchProcess,
+    this.onOpenUrl,
+    this.onToast,
+  }) : _httpClient = httpClient ?? http.Client();
 
   BodockOperatingMode get mode => _mode;
 
   String get modeName =>
       _mode == BodockOperatingMode.teacher ? 'teacher' : 'classroom';
+
+  Map<String, dynamic> get windowOverlayState =>
+      Map<String, dynamic>.unmodifiable(_windowOverlayState);
 
   Future<void> init() async {
     try {
@@ -64,10 +262,20 @@ class BodockRootBridge {
   }
 
   // ---------------------------------------------------------------------------
-  // IPC & Callback Bus (System modules register handlers & callbacks here)
+  // IPC & Event Bus (System modules register handlers & callbacks here)
   // ---------------------------------------------------------------------------
 
-  void registerIpc(String channel, BodockRootIpcHandler handler) {
+  void registerIpc(
+    String channel,
+    BodockRootIpcHandler handler, {
+    BodockTier callerTier = BodockTier.system,
+    String callerModuleId = 'root',
+  }) {
+    BodockPermissionGuard.enforce(
+      callerTier: callerTier,
+      callerModuleId: callerModuleId,
+      capability: 'ipc.register',
+    );
     _ipcHandlers[channel] = handler;
   }
 
@@ -77,7 +285,20 @@ class BodockRootBridge {
 
   bool hasIpc(String channel) => _ipcHandlers.containsKey(channel);
 
-  Future<String> callIpc(String channel, [String payloadJson = '{}']) async {
+  List<String> get registeredIpcChannels => _ipcHandlers.keys.toList()..sort();
+
+  Future<String> callIpc(
+    String channel, [
+    String payloadJson = '{}',
+    BodockTier callerTier = BodockTier.system,
+    String callerModuleId = 'root',
+  ]) async {
+    BodockPermissionGuard.enforce(
+      callerTier: callerTier,
+      callerModuleId: callerModuleId,
+      capability: channel,
+    );
+
     final handler = _ipcHandlers[channel];
     if (handler == null) {
       return jsonEncode({
@@ -96,6 +317,10 @@ class BodockRootBridge {
     _eventListeners.putIfAbsent(eventName, () => []).add(callback);
   }
 
+  void offEvent(String eventName, BodockEventCallback callback) {
+    _eventListeners[eventName]?.remove(callback);
+  }
+
   void emitEvent(String eventName, [String payloadJson = '{}']) {
     final listeners = _eventListeners[eventName];
     if (listeners == null || listeners.isEmpty) return;
@@ -109,7 +334,7 @@ class BodockRootBridge {
   }
 
   // ---------------------------------------------------------------------------
-  // Generic OS / Net / KV / Crypto Syscalls (Domain-agnostic)
+  // Network Syscall
   // ---------------------------------------------------------------------------
 
   Future<Map<String, dynamic>> netFetch({
@@ -118,7 +343,15 @@ class BodockRootBridge {
     Map<String, String>? headers,
     String? body,
     int timeoutSeconds = 15,
+    bool returnBase64 = false,
+    BodockTier callerTier = BodockTier.system,
+    String callerModuleId = 'root',
   }) async {
+    BodockPermissionGuard.enforce(
+      callerTier: callerTier,
+      callerModuleId: callerModuleId,
+      capability: 'net',
+    );
     try {
       final uri = Uri.parse(url);
       final req = http.Request(method.toUpperCase(), uri);
@@ -132,30 +365,346 @@ class BodockRootBridge {
         'ok': resp.statusCode >= 200 && resp.statusCode < 300,
         'status': resp.statusCode,
         'headers': resp.headers,
-        'body': resp.body,
+        'body': returnBase64 ? base64Encode(resp.bodyBytes) : resp.body,
+        if (returnBase64) 'isBase64': true,
       };
     } catch (e) {
       return {'ok': false, 'status': 0, 'error': e.toString(), 'body': ''};
     }
   }
 
-  Future<String?> kvGet(String key) async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString('bodock_evc_kv_$key');
+  // ---------------------------------------------------------------------------
+  // Key-Value Storage (Automatically scoped to moduleId for external tiers)
+  // ---------------------------------------------------------------------------
+
+  String _scopedKvKey(String key, BodockTier tier, String moduleId) {
+    if (tier.isExternal) {
+      final safeMod = moduleId.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+      return 'bodock_evc_kv_mod_${safeMod}_$key';
+    }
+    return 'bodock_evc_kv_$key';
   }
 
-  Future<void> kvSet(String key, String value) async {
+  Future<String?> kvGet(
+    String key, {
+    BodockTier callerTier = BodockTier.system,
+    String callerModuleId = 'root',
+  }) async {
+    BodockPermissionGuard.enforce(
+      callerTier: callerTier,
+      callerModuleId: callerModuleId,
+      capability: 'kv',
+    );
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('bodock_evc_kv_$key', value);
+    return prefs.getString(_scopedKvKey(key, callerTier, callerModuleId));
   }
 
-  Future<void> kvRemove(String key) async {
+  Future<void> kvSet(
+    String key,
+    String value, {
+    BodockTier callerTier = BodockTier.system,
+    String callerModuleId = 'root',
+  }) async {
+    BodockPermissionGuard.enforce(
+      callerTier: callerTier,
+      callerModuleId: callerModuleId,
+      capability: 'kv',
+    );
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('bodock_evc_kv_$key');
+    await prefs.setString(_scopedKvKey(key, callerTier, callerModuleId), value);
   }
+
+  Future<void> kvRemove(
+    String key, {
+    BodockTier callerTier = BodockTier.system,
+    String callerModuleId = 'root',
+  }) async {
+    BodockPermissionGuard.enforce(
+      callerTier: callerTier,
+      callerModuleId: callerModuleId,
+      capability: 'kv',
+    );
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_scopedKvKey(key, callerTier, callerModuleId));
+  }
+
+  // ---------------------------------------------------------------------------
+  // Filesystem Syscalls (Strictly System-only — blocked for external tiers)
+  // ---------------------------------------------------------------------------
+
+  Future<bool> fsExists(
+    String path, {
+    BodockTier callerTier = BodockTier.system,
+    String callerModuleId = 'root',
+  }) async {
+    BodockPermissionGuard.enforce(
+      callerTier: callerTier,
+      callerModuleId: callerModuleId,
+      capability: 'fs',
+    );
+    if (kIsWeb) return false;
+    final type = await FileSystemEntity.type(path);
+    return type != FileSystemEntityType.notFound;
+  }
+
+  Future<List<Map<String, dynamic>>> fsList(
+    String dirPath, {
+    bool recursive = false,
+    BodockTier callerTier = BodockTier.system,
+    String callerModuleId = 'root',
+  }) async {
+    BodockPermissionGuard.enforce(
+      callerTier: callerTier,
+      callerModuleId: callerModuleId,
+      capability: 'fs',
+    );
+    if (kIsWeb) return const [];
+    final dir = Directory(dirPath);
+    if (!await dir.exists()) return const [];
+    final items = <Map<String, dynamic>>[];
+    await for (final entity in dir.list(recursive: recursive, followLinks: false)) {
+      try {
+        final stat = await entity.stat();
+        final isDir = stat.type == FileSystemEntityType.directory;
+        final name = entity.path.split(Platform.pathSeparator).last;
+        items.add({
+          'path': entity.path,
+          'name': name,
+          'isDir': isDir,
+          'size': isDir ? 0 : stat.size,
+          'modifiedMs': stat.modified.millisecondsSinceEpoch,
+        });
+      } catch (_) {}
+    }
+    return items;
+  }
+
+  Future<String?> fsReadText(
+    String path, {
+    BodockTier callerTier = BodockTier.system,
+    String callerModuleId = 'root',
+  }) async {
+    BodockPermissionGuard.enforce(
+      callerTier: callerTier,
+      callerModuleId: callerModuleId,
+      capability: 'fs',
+    );
+    if (kIsWeb) return null;
+    final file = File(path);
+    if (!await file.exists()) return null;
+    return file.readAsString();
+  }
+
+  Future<bool> fsWriteText(
+    String path,
+    String content, {
+    BodockTier callerTier = BodockTier.system,
+    String callerModuleId = 'root',
+  }) async {
+    BodockPermissionGuard.enforce(
+      callerTier: callerTier,
+      callerModuleId: callerModuleId,
+      capability: 'fs',
+    );
+    if (kIsWeb) return false;
+    final file = File(path);
+    await file.parent.create(recursive: true);
+    await file.writeAsString(content, flush: true);
+    return true;
+  }
+
+  Future<Uint8List?> fsReadBytes(
+    String path, {
+    BodockTier callerTier = BodockTier.system,
+    String callerModuleId = 'root',
+  }) async {
+    BodockPermissionGuard.enforce(
+      callerTier: callerTier,
+      callerModuleId: callerModuleId,
+      capability: 'fs',
+    );
+    if (kIsWeb) return null;
+    final file = File(path);
+    if (!await file.exists()) return null;
+    return file.readAsBytes();
+  }
+
+  Future<bool> fsWriteBytes(
+    String path,
+    Uint8List bytes, {
+    BodockTier callerTier = BodockTier.system,
+    String callerModuleId = 'root',
+  }) async {
+    BodockPermissionGuard.enforce(
+      callerTier: callerTier,
+      callerModuleId: callerModuleId,
+      capability: 'fs',
+    );
+    if (kIsWeb) return false;
+    final file = File(path);
+    await file.parent.create(recursive: true);
+    await file.writeAsBytes(bytes, flush: true);
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // ZIP Syscalls
+  // ---------------------------------------------------------------------------
+
+  Future<Map<String, Uint8List>> zipExtract(
+    Uint8List zipBytes, {
+    String? destDir,
+    BodockTier callerTier = BodockTier.system,
+    String callerModuleId = 'root',
+  }) async {
+    BodockPermissionGuard.enforce(
+      callerTier: callerTier,
+      callerModuleId: callerModuleId,
+      capability: destDir != null ? 'fs' : 'zip',
+    );
+    final archive = ZipDecoder().decodeBytes(zipBytes);
+    final extracted = <String, Uint8List>{};
+    String? canonicalDest;
+    if (destDir != null && !kIsWeb) {
+      final dir = Directory(destDir);
+      await dir.create(recursive: true);
+      canonicalDest = dir.absolute.path;
+    }
+
+    for (final entry in archive) {
+      final normalized = entry.name.replaceAll('\\', '/');
+      if (normalized.isEmpty ||
+          normalized.startsWith('/') ||
+          normalized.contains('..') ||
+          RegExp(r'^[a-zA-Z]:').hasMatch(normalized)) {
+        throw FormatException('Unsafe ZIP entry path: ${entry.name}');
+      }
+      if (entry.isFile) {
+        final data = Uint8List.fromList(entry.content as List<int>);
+        extracted[normalized] = data;
+        if (canonicalDest != null) {
+          final outPath =
+              '$canonicalDest${Platform.pathSeparator}${normalized.replaceAll('/', Platform.pathSeparator)}';
+          final outFile = File(outPath);
+          await outFile.parent.create(recursive: true);
+          await outFile.writeAsBytes(data, flush: true);
+        }
+      }
+    }
+    return extracted;
+  }
+
+  Uint8List zipCreate(
+    Map<String, Uint8List> files, {
+    BodockTier callerTier = BodockTier.system,
+    String callerModuleId = 'root',
+  }) {
+    BodockPermissionGuard.enforce(
+      callerTier: callerTier,
+      callerModuleId: callerModuleId,
+      capability: 'zip',
+    );
+    final archive = Archive();
+    for (final entry in files.entries) {
+      archive.addFile(ArchiveFile(entry.key, entry.value.length, entry.value));
+    }
+    final encoded = ZipEncoder().encode(archive);
+    return Uint8List.fromList(encoded);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Crypto Syscalls (SHA-256, HMAC-SHA256, RFC 6238 TOTP)
+  // ---------------------------------------------------------------------------
 
   String sha256Text(String text) =>
       BodockModuleCrypto.sha256Hex(Uint8List.fromList(utf8.encode(text)));
+
+  String sha256Bytes(Uint8List bytes) => BodockModuleCrypto.sha256Hex(bytes);
+
+  String hmacSha256(Uint8List key, Uint8List data) {
+    final mac = crypto_pkg.Hmac(crypto_pkg.sha256, key);
+    return mac.convert(data).toString();
+  }
+
+  String hmacSha256Text(String key, String message) => hmacSha256(
+        Uint8List.fromList(utf8.encode(key)),
+        Uint8List.fromList(utf8.encode(message)),
+      );
+
+  /// Generates an RFC 6238 TOTP code using HMAC-SHA1 and Base32 [secretBase32].
+  String totpGenerate(
+    String secretBase32, {
+    int? timestampSeconds,
+    int digits = 6,
+    int periodSeconds = 30,
+  }) {
+    final key = _decodeBase32(secretBase32);
+    final nowSec =
+        timestampSeconds ?? (DateTime.now().millisecondsSinceEpoch ~/ 1000);
+    final counter = nowSec ~/ periodSeconds;
+    final msg = Uint8List(8);
+    var c = counter;
+    for (var i = 7; i >= 0; i--) {
+      msg[i] = c & 0xff;
+      c >>= 8;
+    }
+    final digest = crypto_pkg.Hmac(crypto_pkg.sha1, key).convert(msg).bytes;
+    final offset = digest[digest.length - 1] & 0x0f;
+    final binary = ((digest[offset] & 0x7f) << 24) |
+        ((digest[offset + 1] & 0xff) << 16) |
+        ((digest[offset + 2] & 0xff) << 8) |
+        (digest[offset + 3] & 0xff);
+    final mod = math.pow(10, digits).toInt();
+    return (binary % mod).toString().padLeft(digits, '0');
+  }
+
+  /// Verifies an RFC 6238 TOTP [code] within +/- [window] time steps.
+  bool totpVerify(
+    String secretBase32,
+    String code, {
+    int? timestampSeconds,
+    int window = 1,
+    int digits = 6,
+    int periodSeconds = 30,
+  }) {
+    final normalized = code.trim();
+    if (normalized.length != digits) return false;
+    final nowSec =
+        timestampSeconds ?? (DateTime.now().millisecondsSinceEpoch ~/ 1000);
+    for (var step = -window; step <= window; step++) {
+      final candidate = totpGenerate(
+        secretBase32,
+        timestampSeconds: nowSec + (step * periodSeconds),
+        digits: digits,
+        periodSeconds: periodSeconds,
+      );
+      if (candidate == normalized) return true;
+    }
+    return false;
+  }
+
+  static Uint8List _decodeBase32(String input) {
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    final clean = input.toUpperCase().replaceAll(RegExp(r'[^A-Z2-7]'), '');
+    final out = <int>[];
+    var buffer = 0;
+    var bitsLeft = 0;
+    for (var i = 0; i < clean.length; i++) {
+      final val = alphabet.indexOf(clean[i]);
+      if (val < 0) continue;
+      buffer = (buffer << 5) | val;
+      bitsLeft += 5;
+      if (bitsLeft >= 8) {
+        bitsLeft -= 8;
+        out.add((buffer >> bitsLeft) & 0xff);
+      }
+    }
+    return Uint8List.fromList(out);
+  }
+
+  // ---------------------------------------------------------------------------
+  // OS Syscalls (Launch Process, Open URL, Clipboard, Loopback, Window Overlay)
+  // ---------------------------------------------------------------------------
 
   String platformName() {
     if (kIsWeb) return 'web';
@@ -167,6 +716,226 @@ class BodockRootBridge {
     return 'unknown';
   }
 
+  /// Launches a native OS process (e.g. PowerPoint / HWP EXE on Windows).
+  /// **STRICTLY SYSTEM-ONLY.** Blocked for `first`, `second`, and `third` tiers.
+  Future<Map<String, dynamic>> osLaunchProcess(
+    String executable, {
+    List<String> arguments = const [],
+    String? workingDirectory,
+    bool detached = true,
+    BodockTier callerTier = BodockTier.system,
+    String callerModuleId = 'root',
+  }) async {
+    BodockPermissionGuard.enforce(
+      callerTier: callerTier,
+      callerModuleId: callerModuleId,
+      capability: 'os.launchProcess',
+    );
+    if (onLaunchProcess != null) {
+      return onLaunchProcess!(executable, arguments, workingDirectory, detached);
+    }
+    if (kIsWeb) {
+      return {'ok': false, 'error': 'Process launch is not supported on Web.'};
+    }
+    try {
+      if (detached) {
+        final proc = await Process.start(
+          executable,
+          arguments,
+          workingDirectory: workingDirectory,
+          mode: ProcessStartMode.detached,
+        );
+        return {'ok': true, 'pid': proc.pid};
+      }
+      final res = await Process.run(
+        executable,
+        arguments,
+        workingDirectory: workingDirectory,
+      );
+      return {
+        'ok': res.exitCode == 0,
+        'exitCode': res.exitCode,
+        'stdout': res.stdout.toString(),
+        'stderr': res.stderr.toString(),
+      };
+    } catch (e) {
+      return {'ok': false, 'error': e.toString()};
+    }
+  }
+
+  Future<bool> osOpenUrl(
+    String url, {
+    BodockTier callerTier = BodockTier.system,
+    String callerModuleId = 'root',
+  }) async {
+    BodockPermissionGuard.enforce(
+      callerTier: callerTier,
+      callerModuleId: callerModuleId,
+      capability: 'os.openUrl',
+    );
+    if (onOpenUrl != null) {
+      return onOpenUrl!(url);
+    }
+    if (kIsWeb) return false;
+    try {
+      if (Platform.isMacOS) {
+        await Process.start('open', [url], mode: ProcessStartMode.detached);
+        return true;
+      }
+      if (Platform.isWindows) {
+        await Process.start(
+          'cmd',
+          ['/c', 'start', '', url],
+          mode: ProcessStartMode.detached,
+        );
+        return true;
+      }
+      if (Platform.isLinux) {
+        await Process.start('xdg-open', [url], mode: ProcessStartMode.detached);
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  Future<String> osClipboardGet({
+    BodockTier callerTier = BodockTier.system,
+    String callerModuleId = 'root',
+  }) async {
+    BodockPermissionGuard.enforce(
+      callerTier: callerTier,
+      callerModuleId: callerModuleId,
+      capability: 'os.clipboard',
+    );
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      return data?.text ?? _clipboardFallback;
+    } catch (_) {
+      return _clipboardFallback;
+    }
+  }
+
+  Future<void> osClipboardSet(
+    String text, {
+    BodockTier callerTier = BodockTier.system,
+    String callerModuleId = 'root',
+  }) async {
+    BodockPermissionGuard.enforce(
+      callerTier: callerTier,
+      callerModuleId: callerModuleId,
+      capability: 'os.clipboard',
+    );
+    _clipboardFallback = text;
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+    } catch (_) {}
+  }
+
+  /// Configures transparent always-on-top window overlay (e.g. for office-overlay).
+  Future<Map<String, dynamic>> osWindowOverlay({
+    required bool enabled,
+    double? opacity,
+    bool? alwaysOnTop,
+    bool? passThrough,
+    BodockTier callerTier = BodockTier.system,
+    String callerModuleId = 'root',
+  }) async {
+    BodockPermissionGuard.enforce(
+      callerTier: callerTier,
+      callerModuleId: callerModuleId,
+      capability: 'os.windowOverlay',
+    );
+    final next = <String, dynamic>{
+      'enabled': enabled,
+      'opacity': opacity ?? (_windowOverlayState['opacity'] ?? 1.0),
+      'alwaysOnTop': alwaysOnTop ?? enabled,
+      'passThrough': passThrough ?? false,
+    };
+    _windowOverlayState = next;
+    Map<String, dynamic> result = {'ok': true, ...next};
+    if (onWindowOverlay != null) {
+      result = await onWindowOverlay!(next);
+    }
+    emitEvent('root.windowOverlayChanged', jsonEncode(result));
+    return result;
+  }
+
+  /// Opens a module's full-screen / modal app view (used by home screen widgets
+  /// across `first`, `second`, and `third` tiers on tap).
+  Future<Map<String, dynamic>> openModuleApp(
+    String moduleId, {
+    Map<String, dynamic> params = const {},
+    BodockTier callerTier = BodockTier.system,
+    String callerModuleId = 'root',
+  }) async {
+    BodockPermissionGuard.enforce(
+      callerTier: callerTier,
+      callerModuleId: callerModuleId,
+      capability: 'openModuleApp',
+    );
+    // External tiers may only open their own app module.
+    if (callerTier.isExternal &&
+        BodockModuleIds.canonicalize(moduleId) !=
+            BodockModuleIds.canonicalize(callerModuleId)) {
+      throw BodockPermissionException(
+        callerTier: callerTier,
+        callerModuleId: callerModuleId,
+        capability: 'openModuleApp',
+        message:
+            'External module "$callerModuleId" may only open its own app (attempted "$moduleId").',
+      );
+    }
+    if (onOpenModuleApp != null) {
+      await onOpenModuleApp!(moduleId, params);
+    }
+    emitEvent(
+      'root.openModuleApp',
+      jsonEncode({'moduleId': moduleId, 'params': params}),
+    );
+    return {'ok': true, 'moduleId': moduleId};
+  }
+
+  void showToast(
+    String message, {
+    String level = 'info',
+    BodockTier callerTier = BodockTier.system,
+    String callerModuleId = 'root',
+  }) {
+    BodockPermissionGuard.enforce(
+      callerTier: callerTier,
+      callerModuleId: callerModuleId,
+      capability: 'toast',
+    );
+    onToast?.call(message, level);
+    emitEvent(
+      'root.toast',
+      jsonEncode({'message': message, 'level': level, 'from': callerModuleId}),
+    );
+  }
+
+  Map<String, dynamic> getTheme({
+    BodockTier callerTier = BodockTier.system,
+    String callerModuleId = 'root',
+  }) {
+    BodockPermissionGuard.enforce(
+      callerTier: callerTier,
+      callerModuleId: callerModuleId,
+      capability: 'theme',
+    );
+    return const {
+      'mode': 'dark',
+      'background': '#0B1020',
+      'surface': '#111827',
+      'card': '#161F33',
+      'elevated': '#1E293B',
+      'primary': '#3B82F6',
+      'cyan': '#00F5D4',
+      'textPrimary': '#F8FAFC',
+      'textSecondary': '#94A3B8',
+      'border': '#273449',
+    };
+  }
+
   /// Starts a local loopback HTTP callback server on 127.0.0.1 and forwards
   /// incoming requests (e.g. OAuth redirects) to [onCallback] as JSON.
   Future<int> startLoopbackCallbackServer({
@@ -174,7 +943,14 @@ class BodockRootBridge {
     required void Function(Map<String, dynamic> request) onCallback,
     String htmlResponse =
         '<html><body><h3>Bo-dock authentication received. You may close this tab.</h3></body></html>',
+    BodockTier callerTier = BodockTier.system,
+    String callerModuleId = 'root',
   }) async {
+    BodockPermissionGuard.enforce(
+      callerTier: callerTier,
+      callerModuleId: callerModuleId,
+      capability: 'os.loopbackServer',
+    );
     if (kIsWeb) return 0;
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, port);
     final actualPort = server.port;
@@ -201,6 +977,377 @@ class BodockRootBridge {
   Future<void> stopLoopbackCallbackServer(int port) async {
     final server = _loopbackServers.remove(port);
     await server?.close(force: true);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Unified JSON Bridge Dispatcher (used by BodockEvalPlugin / dart_eval)
+  // ---------------------------------------------------------------------------
+
+  /// Synchronous JSON bridge dispatch for pure/fast syscalls inside EVC modules.
+  String invokeBridgeSync(
+    String action,
+    String payloadJson, {
+    required BodockTier callerTier,
+    required String callerModuleId,
+  }) {
+    try {
+      final params = _decodeJsonMap(payloadJson);
+      switch (action) {
+        case 'bridge.mode':
+          return jsonEncode({'ok': true, 'mode': modeName});
+        case 'os.platform':
+          return jsonEncode({'ok': true, 'platform': platformName()});
+        case 'theme.get':
+          return jsonEncode({
+            'ok': true,
+            'theme': getTheme(
+              callerTier: callerTier,
+              callerModuleId: callerModuleId,
+            ),
+          });
+        case 'toast.show':
+          showToast(
+            params['message']?.toString() ?? '',
+            level: params['level']?.toString() ?? 'info',
+            callerTier: callerTier,
+            callerModuleId: callerModuleId,
+          );
+          return jsonEncode({'ok': true});
+        case 'crypto.sha256':
+          BodockPermissionGuard.enforce(
+            callerTier: callerTier,
+            callerModuleId: callerModuleId,
+            capability: 'crypto',
+          );
+          return jsonEncode({
+            'ok': true,
+            'hash': sha256Text(params['text']?.toString() ?? ''),
+          });
+        case 'crypto.hmacSha256':
+          BodockPermissionGuard.enforce(
+            callerTier: callerTier,
+            callerModuleId: callerModuleId,
+            capability: 'crypto',
+          );
+          return jsonEncode({
+            'ok': true,
+            'hash': hmacSha256Text(
+              params['key']?.toString() ?? '',
+              params['message']?.toString() ?? '',
+            ),
+          });
+        case 'crypto.totpGenerate':
+          BodockPermissionGuard.enforce(
+            callerTier: callerTier,
+            callerModuleId: callerModuleId,
+            capability: 'crypto',
+          );
+          return jsonEncode({
+            'ok': true,
+            'code': totpGenerate(
+              params['secret']?.toString() ?? '',
+              timestampSeconds: (params['timestampSeconds'] as num?)?.toInt(),
+              digits: (params['digits'] as num?)?.toInt() ?? 6,
+              periodSeconds: (params['periodSeconds'] as num?)?.toInt() ?? 30,
+            ),
+          });
+        case 'crypto.totpVerify':
+          BodockPermissionGuard.enforce(
+            callerTier: callerTier,
+            callerModuleId: callerModuleId,
+            capability: 'crypto',
+          );
+          return jsonEncode({
+            'ok': true,
+            'valid': totpVerify(
+              params['secret']?.toString() ?? '',
+              params['code']?.toString() ?? '',
+              timestampSeconds: (params['timestampSeconds'] as num?)?.toInt(),
+              window: (params['window'] as num?)?.toInt() ?? 1,
+              digits: (params['digits'] as num?)?.toInt() ?? 6,
+              periodSeconds: (params['periodSeconds'] as num?)?.toInt() ?? 30,
+            ),
+          });
+        case 'event.emit':
+          BodockPermissionGuard.enforce(
+            callerTier: callerTier,
+            callerModuleId: callerModuleId,
+            capability: 'event',
+          );
+          emitEvent(
+            params['event']?.toString() ?? '',
+            params['payload'] is String
+                ? params['payload'] as String
+                : jsonEncode(params['payload'] ?? const {}),
+          );
+          return jsonEncode({'ok': true});
+        default:
+          return jsonEncode({
+            'ok': false,
+            'error': 'Unknown sync bridge action: $action',
+          });
+      }
+    } catch (e) {
+      return jsonEncode({'ok': false, 'error': e.toString()});
+    }
+  }
+
+  /// Asynchronous JSON bridge dispatch for all Root syscalls inside EVC modules.
+  Future<String> invokeBridge(
+    String action,
+    String payloadJson, {
+    required BodockTier callerTier,
+    required String callerModuleId,
+  }) async {
+    try {
+      final params = _decodeJsonMap(payloadJson);
+      switch (action) {
+        case 'net.fetch':
+          final headersRaw = params['headers'];
+          final headers = headersRaw is Map
+              ? headersRaw.map((k, v) => MapEntry(k.toString(), v.toString()))
+              : null;
+          final res = await netFetch(
+            method: params['method']?.toString() ?? 'GET',
+            url: params['url']?.toString() ?? '',
+            headers: headers,
+            body: params['body']?.toString(),
+            timeoutSeconds: (params['timeoutSeconds'] as num?)?.toInt() ?? 15,
+            returnBase64: params['returnBase64'] == true,
+            callerTier: callerTier,
+            callerModuleId: callerModuleId,
+          );
+          return jsonEncode(res);
+
+        case 'kv.get':
+          final val = await kvGet(
+            params['key']?.toString() ?? '',
+            callerTier: callerTier,
+            callerModuleId: callerModuleId,
+          );
+          return jsonEncode({'ok': true, 'value': val});
+
+        case 'kv.set':
+          await kvSet(
+            params['key']?.toString() ?? '',
+            params['value']?.toString() ?? '',
+            callerTier: callerTier,
+            callerModuleId: callerModuleId,
+          );
+          return jsonEncode({'ok': true});
+
+        case 'kv.remove':
+          await kvRemove(
+            params['key']?.toString() ?? '',
+            callerTier: callerTier,
+            callerModuleId: callerModuleId,
+          );
+          return jsonEncode({'ok': true});
+
+        case 'fs.exists':
+          final exists = await fsExists(
+            params['path']?.toString() ?? '',
+            callerTier: callerTier,
+            callerModuleId: callerModuleId,
+          );
+          return jsonEncode({'ok': true, 'exists': exists});
+
+        case 'fs.list':
+          final items = await fsList(
+            params['path']?.toString() ?? '',
+            recursive: params['recursive'] == true,
+            callerTier: callerTier,
+            callerModuleId: callerModuleId,
+          );
+          return jsonEncode({'ok': true, 'items': items});
+
+        case 'fs.readText':
+          final text = await fsReadText(
+            params['path']?.toString() ?? '',
+            callerTier: callerTier,
+            callerModuleId: callerModuleId,
+          );
+          return jsonEncode({'ok': text != null, 'text': text});
+
+        case 'fs.writeText':
+          final written = await fsWriteText(
+            params['path']?.toString() ?? '',
+            params['content']?.toString() ?? '',
+            callerTier: callerTier,
+            callerModuleId: callerModuleId,
+          );
+          return jsonEncode({'ok': written});
+
+        case 'fs.readBytes':
+          final bytes = await fsReadBytes(
+            params['path']?.toString() ?? '',
+            callerTier: callerTier,
+            callerModuleId: callerModuleId,
+          );
+          return jsonEncode({
+            'ok': bytes != null,
+            'base64': bytes == null ? null : base64Encode(bytes),
+          });
+
+        case 'fs.writeBytes':
+          final b64 = params['base64']?.toString() ?? '';
+          final written = await fsWriteBytes(
+            params['path']?.toString() ?? '',
+            base64Decode(b64),
+            callerTier: callerTier,
+            callerModuleId: callerModuleId,
+          );
+          return jsonEncode({'ok': written});
+
+        case 'zip.extract':
+          final zipBytes = base64Decode(params['base64']?.toString() ?? '');
+          final extracted = await zipExtract(
+            zipBytes,
+            destDir: params['destDir']?.toString(),
+            callerTier: callerTier,
+            callerModuleId: callerModuleId,
+          );
+          return jsonEncode({
+            'ok': true,
+            'files': extracted.map((k, v) => MapEntry(k, base64Encode(v))),
+          });
+
+        case 'zip.create':
+          final rawFiles = params['files'] as Map? ?? const {};
+          final files = <String, Uint8List>{};
+          rawFiles.forEach((k, v) {
+            files[k.toString()] = base64Decode(v.toString());
+          });
+          final out = zipCreate(
+            files,
+            callerTier: callerTier,
+            callerModuleId: callerModuleId,
+          );
+          return jsonEncode({'ok': true, 'base64': base64Encode(out)});
+
+        case 'os.launchProcess':
+          final args = (params['arguments'] as List?)
+                  ?.map((e) => e.toString())
+                  .toList() ??
+              const <String>[];
+          final res = await osLaunchProcess(
+            params['executable']?.toString() ?? '',
+            arguments: args,
+            workingDirectory: params['workingDirectory']?.toString(),
+            detached: params['detached'] != false,
+            callerTier: callerTier,
+            callerModuleId: callerModuleId,
+          );
+          return jsonEncode(res);
+
+        case 'os.openUrl':
+          final opened = await osOpenUrl(
+            params['url']?.toString() ?? '',
+            callerTier: callerTier,
+            callerModuleId: callerModuleId,
+          );
+          return jsonEncode({'ok': opened});
+
+        case 'os.clipboardGet':
+          final text = await osClipboardGet(
+            callerTier: callerTier,
+            callerModuleId: callerModuleId,
+          );
+          return jsonEncode({'ok': true, 'text': text});
+
+        case 'os.clipboardSet':
+          await osClipboardSet(
+            params['text']?.toString() ?? '',
+            callerTier: callerTier,
+            callerModuleId: callerModuleId,
+          );
+          return jsonEncode({'ok': true});
+
+        case 'os.windowOverlay':
+          final res = await osWindowOverlay(
+            enabled: params['enabled'] == true,
+            opacity: (params['opacity'] as num?)?.toDouble(),
+            alwaysOnTop: params['alwaysOnTop'] as bool?,
+            passThrough: params['passThrough'] as bool?,
+            callerTier: callerTier,
+            callerModuleId: callerModuleId,
+          );
+          return jsonEncode(res);
+
+        case 'os.loopbackStart':
+          final eventChannel =
+              params['eventName']?.toString() ?? 'root.loopbackCallback';
+          final port = await startLoopbackCallbackServer(
+            port: (params['port'] as num?)?.toInt() ?? 0,
+            htmlResponse: params['htmlResponse']?.toString() ??
+                '<html><body><h3>Bo-dock authentication received.</h3></body></html>',
+            onCallback: (req) => emitEvent(eventChannel, jsonEncode(req)),
+            callerTier: callerTier,
+            callerModuleId: callerModuleId,
+          );
+          return jsonEncode({'ok': port > 0, 'port': port});
+
+        case 'os.loopbackStop':
+          BodockPermissionGuard.enforce(
+            callerTier: callerTier,
+            callerModuleId: callerModuleId,
+            capability: 'os.loopbackServer',
+          );
+          await stopLoopbackCallbackServer(
+            (params['port'] as num?)?.toInt() ?? 0,
+          );
+          return jsonEncode({'ok': true});
+
+        case 'app.open':
+        case 'openModuleApp':
+          final targetId =
+              params['moduleId']?.toString() ?? callerModuleId;
+          final appParams = params['params'] is Map
+              ? Map<String, dynamic>.from(params['params'] as Map)
+              : const <String, dynamic>{};
+          final res = await openModuleApp(
+            targetId,
+            params: appParams,
+            callerTier: callerTier,
+            callerModuleId: callerModuleId,
+          );
+          return jsonEncode(res);
+
+        case 'ipc.call':
+          final channel = params['channel']?.toString() ?? '';
+          final ipcPayload = params['payload'] is String
+              ? params['payload'] as String
+              : jsonEncode(params['payload'] ?? const {});
+          return await callIpc(
+            channel,
+            ipcPayload,
+            callerTier,
+            callerModuleId,
+          );
+
+        default:
+          // Fall through to synchronous bridge actions.
+          return invokeBridgeSync(
+            action,
+            payloadJson,
+            callerTier: callerTier,
+            callerModuleId: callerModuleId,
+          );
+      }
+    } catch (e) {
+      return jsonEncode({'ok': false, 'error': e.toString()});
+    }
+  }
+
+  static Map<String, dynamic> _decodeJsonMap(String raw) {
+    if (raw.trim().isEmpty) return const {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        return Map<String, dynamic>.from(decoded);
+      }
+    } catch (_) {}
+    return const {};
   }
 
   Future<void> dispose() async {

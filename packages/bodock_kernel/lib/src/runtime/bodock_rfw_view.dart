@@ -36,6 +36,8 @@ class BodockRfwView extends StatefulWidget {
     required this.manager,
     required this.module,
     this.isWidgetMode = false,
+    this.spanX,
+    this.spanY,
     this.initialParams = const {},
     this.onOpenWebView,
     this.evcRuntime,
@@ -44,6 +46,8 @@ class BodockRfwView extends StatefulWidget {
   final BodockModuleManager manager;
   final BodockModuleManifest module;
   final bool isWidgetMode;
+  final int? spanX;
+  final int? spanY;
   final Map<String, dynamic> initialParams;
   final Widget Function(String url, String moduleId)? onOpenWebView;
   final BodockEvcRuntime? evcRuntime;
@@ -119,6 +123,8 @@ class _BodockRfwViewState extends State<BodockRfwView> {
     }
     if (oldWidget.module.id != widget.module.id ||
         oldWidget.isWidgetMode != widget.isWidgetMode ||
+        oldWidget.spanX != widget.spanX ||
+        oldWidget.spanY != widget.spanY ||
         oldWidget.initialParams != widget.initialParams ||
         oldWidget.evcRuntime != widget.evcRuntime) {
       _clockTimer?.cancel();
@@ -147,7 +153,8 @@ class _BodockRfwViewState extends State<BodockRfwView> {
   void _onManagerChangedForBdm() {
     if (!mounted) return;
     final rt = widget.evcRuntime ?? widget.manager.evcRuntime;
-    final rec = rt?.abStore.getRecord(widget.module.id);
+    final resolvedId = rt?.resolveInstalledModuleId(widget.module.id);
+    final rec = resolvedId != null ? rt?.abStore.getRecord(resolvedId) : null;
     final activeSha = rec?.activeSha256;
     if (activeSha != null && activeSha != _bdmLoadedSha) {
       unawaited(_tryLoadInstalledBdm(forceReload: true));
@@ -155,12 +162,23 @@ class _BodockRfwViewState extends State<BodockRfwView> {
   }
 
   Future<void> _tryLoadInstalledBdm({bool forceReload = false}) async {
-    if (widget.isWidgetMode) return;
+    // System tier modules are strictly forbidden from rendering as home widgets.
+    if (widget.isWidgetMode &&
+        widget.module.resolvedTier == BodockTier.system) {
+      return;
+    }
+
     final rt = widget.evcRuntime ?? widget.manager.evcRuntime;
     if (rt == null) return;
-    final moduleId = widget.module.id;
-    final rec = rt.abStore.getRecord(moduleId);
+    final resolvedId = rt.resolveInstalledModuleId(widget.module.id);
+    if (resolvedId == null) return;
+    final rec = rt.abStore.getRecord(resolvedId);
     if (rec == null || !rec.enabled) return;
+
+    final resolvedTier = BodockTier.fromString(rec.tier);
+    if (widget.isWidgetMode && resolvedTier == BodockTier.system) {
+      return;
+    }
 
     final activeSha = rec.activeSha256;
     if (!forceReload && _bdmWidget != null && activeSha == _bdmLoadedSha) {
@@ -171,17 +189,28 @@ class _BodockRfwViewState extends State<BodockRfwView> {
       setState(() => _loadingBdm = true);
     }
 
+    final effectiveSpanX = widget.spanX ??
+        widget.module.widget?.defaultSpanX ??
+        widget.module.ui?.defaultSpanX ??
+        2;
+    final effectiveSpanY = widget.spanY ??
+        widget.module.widget?.defaultSpanY ??
+        widget.module.ui?.defaultSpanY ??
+        2;
+
     try {
       final kind = BodockModKind.fromTier(rec.tier);
       if (kind == BodockModKind.web) {
         final raw = await rt.abStore.readActiveBytecode(
-          moduleId,
+          resolvedId,
           masterKey: rt.masterKey,
         );
         if (!mounted || raw == null || raw.isEmpty) return;
         final text = utf8.decode(raw, allowMalformed: true).trim();
         String url = widget.module.url ?? 'https://bodock.web.app';
+        String? html;
         String? title = widget.initialParams['title']?.toString();
+        String widgetEntry = widget.module.widget?.entry ?? '';
         if (text.startsWith('{')) {
           final decoded = jsonDecode(text);
           if (decoded is Map) {
@@ -189,22 +218,60 @@ class _BodockRfwViewState extends State<BodockRfwView> {
                 decoded['url'].toString().trim().isNotEmpty) {
               url = decoded['url'].toString().trim();
             }
+            if (decoded['html'] != null &&
+                decoded['html'].toString().trim().isNotEmpty) {
+              html = decoded['html'].toString();
+            }
             if (decoded['title'] != null &&
                 decoded['title'].toString().trim().isNotEmpty) {
               title = decoded['title'].toString().trim();
             }
+            if (decoded['widgetEntry'] != null &&
+                decoded['widgetEntry'].toString().trim().isNotEmpty) {
+              widgetEntry = decoded['widgetEntry'].toString().trim();
+            }
           }
         } else if (text.startsWith('http://') || text.startsWith('https://')) {
           url = text;
+        } else if (text.startsWith('<!DOCTYPE') ||
+            text.startsWith('<html') ||
+            text.startsWith('<')) {
+          html = text;
         }
-        final webWidget = widget.onOpenWebView != null
-            ? widget.onOpenWebView!(url, moduleId)
+
+        Widget? webWidget;
+        // Delegate .web.BDM execution to webview.sys.BDM when installed
+        // (unless caller explicitly supplied an onOpenWebView override in full-screen mode).
+        final webviewSysId = rt.resolveInstalledModuleId('webview');
+        if (webviewSysId != null &&
+            (widget.isWidgetMode || widget.onOpenWebView == null)) {
+          final wvPkg = webviewSysId.replaceAll('-', '_');
+          webWidget = await rt.buildModuleWidget(
+            moduleId: webviewSysId,
+            libraryUri: 'package:$wvPkg/main.dart',
+            entryFunction: 'buildRoot',
+            arguments: {
+              'moduleId': widget.module.id,
+              'url': url,
+              'html': html ?? '',
+              'title': title ?? widget.module.name,
+              'isWidgetMode': widget.isWidgetMode,
+              'spanX': effectiveSpanX,
+              'spanY': effectiveSpanY,
+              'widgetEntry': widgetEntry,
+            },
+          );
+        }
+
+        webWidget ??= widget.onOpenWebView != null
+            ? widget.onOpenWebView!(url, widget.module.id)
             : _BodockNativeWebContainer(
                 url: url,
-                moduleId: moduleId,
+                moduleId: widget.module.id,
                 title: title,
                 manager: widget.manager,
               );
+
         if (!mounted) return;
         setState(() {
           _bdmWidget = webWidget;
@@ -215,14 +282,23 @@ class _BodockRfwViewState extends State<BodockRfwView> {
       }
 
       if (forceReload) {
-        rt.unload(moduleId);
+        rt.unload(resolvedId);
       }
-      final pkgName = moduleId.replaceAll('-', '_');
-      final built = await rt.buildModuleWidget(
-        moduleId: moduleId,
-        libraryUri: 'package:$pkgName/main.dart',
-        entryFunction: 'buildRoot',
-      );
+      final pkgName = resolvedId.replaceAll('-', '_');
+      final libUri = widget.module.entryLibrary ?? 'package:$pkgName/main.dart';
+      final built = widget.isWidgetMode
+          ? await rt.buildModuleHomeWidget(
+              moduleId: resolvedId,
+              libraryUri: libUri,
+              entryFunction: widget.module.widget?.entry ?? 'buildWidget',
+              spanX: effectiveSpanX,
+              spanY: effectiveSpanY,
+            )
+          : await rt.buildModuleWidget(
+              moduleId: resolvedId,
+              libraryUri: libUri,
+              entryFunction: 'buildRoot',
+            );
       if (!mounted) return;
       if (built != null) {
         setState(() {
@@ -234,7 +310,7 @@ class _BodockRfwViewState extends State<BodockRfwView> {
         setState(() => _loadingBdm = false);
       }
     } catch (e) {
-      debugPrint('[BodockRfwView] .BDM load failed for $moduleId: $e');
+      debugPrint('[BodockRfwView] .BDM load failed for $resolvedId: $e');
       if (mounted) {
         setState(() => _loadingBdm = false);
       }
@@ -899,6 +975,12 @@ class _BodockRfwViewState extends State<BodockRfwView> {
 
   @override
   Widget build(BuildContext context) {
+    // System tier modules are strictly forbidden from rendering as home widgets.
+    if (widget.isWidgetMode &&
+        widget.module.resolvedTier == BodockTier.system) {
+      return const SizedBox.shrink();
+    }
+
     // Priority 1: Installed BoDockMod (.sys.BDM / .flutter.BDM / .web.BDM)
     // completely overrides built-in views so modules can be hot-swapped independently.
     if (_bdmWidget != null) {
