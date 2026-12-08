@@ -24,6 +24,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('P1'), findsOneWidget);
     expect(find.text('P2'), findsNothing);
+
+    // Multi-page navigation (01/01 -> add -> 02/02 -> prev -> 01/02 -> delete -> 01/01)
+    expect(find.text('01/01'), findsOneWidget);
+    await tester.tap(find.byTooltip('페이지 추가'));
+    await tester.pumpAndSettle();
+    expect(find.text('02/02'), findsOneWidget);
+    await tester.tap(find.byTooltip('이전 페이지'));
+    await tester.pumpAndSettle();
+    expect(find.text('01/02'), findsOneWidget);
+    await tester.tap(find.byTooltip('페이지 삭제'));
+    await tester.pumpAndSettle();
+    expect(find.text('01/01'), findsOneWidget);
   });
 
   testWidgets('BodockClassToolsModal verifies Timer, Random Picker, and 4-op Calculator',

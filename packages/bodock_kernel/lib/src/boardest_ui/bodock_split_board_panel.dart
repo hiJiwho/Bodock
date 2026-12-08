@@ -49,6 +49,66 @@ class _BodockSplitBoardPanelState extends State<BodockSplitBoardPanel> {
   final List<bool> _locked = [false, false, false, false];
   final List<bool> _synced = [true, true, true, true];
 
+  // Multi-page support (01/01, add/prev/next/delete) preserving all 4 panes per page.
+  final List<List<String>> _pageSnapshots = [
+    ['[]', '[]', '[]', '[]'],
+  ];
+  int _pageIndex = 0;
+
+  void _saveCurrentPage() {
+    _pageSnapshots[_pageIndex] =
+        _panes.map((p) => p.exportJson()).toList(growable: false);
+  }
+
+  void _loadPage(int index) {
+    final snaps = _pageSnapshots[index];
+    for (var i = 0; i < _panes.length; i++) {
+      _panes[i].importJson(snaps[i]);
+    }
+  }
+
+  void _addPage() {
+    setState(() {
+      _saveCurrentPage();
+      _pageSnapshots.add(['[]', '[]', '[]', '[]']);
+      _pageIndex = _pageSnapshots.length - 1;
+      _loadPage(_pageIndex);
+    });
+  }
+
+  void _goToPage(int target) {
+    if (target < 0 || target >= _pageSnapshots.length || target == _pageIndex) {
+      return;
+    }
+    setState(() {
+      _saveCurrentPage();
+      _pageIndex = target;
+      _loadPage(_pageIndex);
+    });
+  }
+
+  void _deleteCurrentPage() {
+    if (_pageSnapshots.length <= 1) {
+      for (final p in _panes) {
+        p.clear();
+      }
+      return;
+    }
+    setState(() {
+      _pageSnapshots.removeAt(_pageIndex);
+      if (_pageIndex >= _pageSnapshots.length) {
+        _pageIndex = _pageSnapshots.length - 1;
+      }
+      _loadPage(_pageIndex);
+    });
+  }
+
+  String get _pageLabel {
+    final cur = (_pageIndex + 1).toString().padLeft(2, '0');
+    final tot = _pageSnapshots.length.toString().padLeft(2, '0');
+    return '$cur/$tot';
+  }
+
   @override
   void initState() {
     super.initState();
@@ -192,6 +252,36 @@ class _BodockSplitBoardPanelState extends State<BodockSplitBoardPanel> {
                   _splitV = 0.5;
                 }),
                 child: const Text('1:1 초기화'),
+              ),
+              IconButton(
+                tooltip: '이전 페이지',
+                onPressed: _pageIndex > 0 ? () => _goToPage(_pageIndex - 1) : null,
+                icon: const Icon(Icons.chevron_left, color: Colors.white70),
+              ),
+              Text(
+                _pageLabel,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13,
+                ),
+              ),
+              IconButton(
+                tooltip: '다음 페이지',
+                onPressed: _pageIndex < _pageSnapshots.length - 1
+                    ? () => _goToPage(_pageIndex + 1)
+                    : null,
+                icon: const Icon(Icons.chevron_right, color: Colors.white70),
+              ),
+              IconButton(
+                tooltip: '페이지 추가',
+                onPressed: _addPage,
+                icon: const Icon(Icons.note_add_outlined, color: Color(0xFF38BDF8)),
+              ),
+              IconButton(
+                tooltip: '페이지 삭제',
+                onPressed: _deleteCurrentPage,
+                icon: const Icon(Icons.delete_sweep_outlined, color: Colors.redAccent),
               ),
               for (final c in _nineColors)
                 GestureDetector(
