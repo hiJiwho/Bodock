@@ -422,12 +422,12 @@
 
     <div class="feature-grid">
       <div class="feature-item">
-        <div class="feature-label">LIVE HOME WIDGET</div>
-        <div class="feature-text">교실 홈 화면 QR 스캔으로 즉시 페어링</div>
+        <div class="feature-label">TEACHER MODE · 교사 전용</div>
+        <div class="feature-text">OTP·QR 세션 발급 및 관리 · Google Drive 교실 제어</div>
       </div>
       <div class="feature-item">
-        <div class="feature-label">STEGANO OTP</div>
-        <div class="feature-text">6자리 일회용 코드 수동 입력 연결</div>
+        <div class="feature-label">STUDENT / CLASS · 학생·학급 전용</div>
+        <div class="feature-text">교사가 발급한 6자리 코드 입력 · 수업 자료 참여 및 수신</div>
       </div>
       <div class="feature-item">
         <div class="feature-label">DRIVE v3</div>
@@ -439,13 +439,13 @@
       </div>
     </div>
 
-    <a class="cta-btn" href="/connect">
-      <span>교실 연결하기</span>
-      <span class="cta-code">/connect</span>
+    <a class="cta-btn" href="/connect?role=teacher">
+      <span>교사 모드 · Teacher (OTP/QR 발급·연결)</span>
+      <span class="cta-code">/connect?role=teacher</span>
     </a>
 
     <div class="secondary-row">
-      <a class="secondary-link" href="/connect?mode=otp">6자리 OTP 직접 입력</a>
+      <a class="secondary-link" href="/connect?role=student&mode=otp">학생·학급 모드 · Student/Class (6자리 코드 입력)</a>
       <a class="secondary-link" href="https://bodock.web.app" target="_blank" rel="noopener">Bo-dock 런처 홈 ↗</a>
     </div>
 

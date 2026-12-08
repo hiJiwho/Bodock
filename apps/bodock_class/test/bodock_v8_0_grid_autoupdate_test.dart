@@ -47,7 +47,10 @@ void main() {
       () async {
         final client = LauncherEngineClient(enableProcessSpawn: false);
         final state = await client.connect();
-        expect(state.items, isEmpty);
+        expect(
+          state.items.map((i) => i.url),
+          contains('widget://bodock_pendock_shortcut'),
+        );
         expect(state.hotseatItems.map((i) => i.url), contains('bodock://sys-store'));
       },
     );

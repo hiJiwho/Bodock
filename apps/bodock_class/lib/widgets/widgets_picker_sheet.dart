@@ -209,6 +209,26 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
       ],
     ),
     _AospWidgetAppGroup(
+      id: 'bodock_pendock',
+      moduleId: 'mod-pendock',
+      appTitle: 'PenDock',
+      icon: Icons.draw_rounded,
+      accentColor: Color(0xFF10B981),
+      widgets: [
+        _AospWidgetTemplate(
+          id: 'bodock_pendock_shortcut',
+          title: 'PenDock · 칠판 판서',
+          url: 'widget://bodock_pendock_shortcut',
+          spanX: 3,
+          spanY: 2,
+          minSpanX: 2,
+          minSpanY: 2,
+          colorValue: 0xFF10B981,
+          description: '멀티페이지(01/01) · 1/2/N 분할 판서 바로 열기',
+        ),
+      ],
+    ),
+    _AospWidgetAppGroup(
       id: 'bodock_cloud',
       moduleId: 'mod-cloud',
       appTitle: 'CloudDock',

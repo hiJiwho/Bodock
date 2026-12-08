@@ -259,10 +259,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final cloudConnectCard = _buildQuickLaunchCard(
       context,
       cardKey: const Key('cloud_connect_card'),
-      badgeLabel: 'CLOUD CONNECT',
-      secondaryBadgeLabel: 'OAuth · QR',
-      title: 'Cloud Connect OAuth / QR 바로가기',
-      description: '전자칠판 QR 스캔 및 Google OAuth 연동으로 수업 자료와 교실 화면을 실시간 동기화합니다.',
+      badgeLabel: 'TEACHER · CLOUDDOCK',
+      secondaryBadgeLabel: '교사 전용 · OTP/QR 발급',
+      title: 'CloudDock 교사 모드 (OTP / QR 발급·제어)',
+      description:
+          '교사 전용 (Teacher Only): OTP·QR 세션을 발급·관리하고 교실 화면과 Google Drive를 제어합니다. (학생·학급은 코드 입력으로 참여·수신)',
       url: TeacherConsoleConstants.cloudConnectUrl,
       accentColor: BodockColors.cyan,
       icon: Icons.qr_code_scanner_rounded,

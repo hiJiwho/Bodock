@@ -567,6 +567,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       'bodock_meal_today' || 'bodock_meal_tomorrow' => 'mod-meal',
       'bodock_cloud_storage' || 'bodock_teacher_otp' => 'mod-cloud',
       'bodock_random_picker' => 'mod-randomdock',
+      'bodock_pendock_shortcut' => 'mod-pendock',
       'bodock_assessment_list' => 'mod-assessment',
       'bodock_teacher_timetable' => 'mod-teacher',
       'bodock_teacher_mealcall' => 'mod-mealcall-teacher',

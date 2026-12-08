@@ -500,9 +500,23 @@ class _FallbackWorkspaceMirror {
 
   bool get _isFineGrid => _countX >= 9 || _countY >= 9;
 
-  /// Clean Bo-dock Root first-install workspace: zero pre-placed home widgets.
-  /// Users add widgets from the widget picker after installing modules via Bo-dock Store.
-  final List<LauncherItem> _items = [];
+  /// Default Bo-dock workspace items: includes PenDock shortcut card on Home.
+  final List<LauncherItem> _items = [
+    const LauncherItem(
+      id: 16,
+      title: 'PenDock · 칠판 판서',
+      itemType: AospFavorites.itemTypeAppWidget,
+      container: AospFavorites.containerDesktop,
+      screenId: 0,
+      cellX: 0,
+      cellY: 0,
+      spanX: 3,
+      spanY: 2,
+      packageName: 'bodock.module.mod-pendock',
+      url: 'widget://bodock_pendock_shortcut',
+      colorValue: 0xFF10B981,
+    ),
+  ];
 
   // Clean Bo-dock Hotseat dock (zero fake dummy apps — starts with Bo-dock Store only)
   final List<LauncherItem> _hotseat = [
@@ -562,6 +576,23 @@ class _FallbackWorkspaceMirror {
       _hotseat
         ..clear()
         ..addAll(rawHotseat.whereType<Map>().map((e) => LauncherItem.fromJson(Map<String, dynamic>.from(e))));
+    }
+    if (!_hotseat.any((h) => h.packageName == 'bodock.module.mod-pendock' || h.url == 'bodock://mod-pendock')) {
+      _hotseat.add(
+        LauncherItem(
+          id: _nextId++,
+          title: 'PenDock',
+          itemType: AospFavorites.itemTypeApplication,
+          container: AospFavorites.containerHotseat,
+          screenId: 0,
+          cellX: _hotseat.length,
+          cellY: 0,
+          rank: _hotseat.length,
+          packageName: 'bodock.module.mod-pendock',
+          url: 'bodock://mod-pendock',
+          colorValue: 0xFF10B981,
+        ),
+      );
     }
     int maxId = _nextId;
     for (final it in [..._items, ..._hotseat]) {

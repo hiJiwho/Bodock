@@ -289,9 +289,17 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
     await showDialog<void>(
       context: context,
       builder: (dialogCtx) {
-        return StatefulBuilder(
-          builder: (ctx, setDialogState) {
-            return AlertDialog(
+        return Localizations(
+          locale: const Locale('en'),
+          delegates: const [
+            DefaultMaterialLocalizations.delegate,
+            DefaultWidgetsLocalizations.delegate,
+          ],
+          child: Theme(
+            data: ThemeData.dark(useMaterial3: true),
+            child: StatefulBuilder(
+              builder: (ctx, setDialogState) {
+                return AlertDialog(
               backgroundColor: _kPanelEmerald,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(18),
@@ -539,6 +547,8 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
               ],
             );
           },
+            ),
+          ),
         );
       },
     );
@@ -1244,7 +1254,15 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
     final result = await showDialog<_TimetableEntry?>(
       context: context,
       builder: (ctx) {
-        return AlertDialog(
+        return Localizations(
+          locale: const Locale('en'),
+          delegates: const [
+            DefaultMaterialLocalizations.delegate,
+            DefaultWidgetsLocalizations.delegate,
+          ],
+          child: Theme(
+            data: ThemeData.dark(useMaterial3: true),
+            child: AlertDialog(
           backgroundColor: _kPanelEmerald,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(20),
@@ -1368,6 +1386,8 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
               ),
             ),
           ],
+            ),
+          ),
         );
       },
     );
@@ -1463,24 +1483,52 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
             padding: const EdgeInsets.only(right: 4),
             child: TextButton.icon(
               onPressed: () async {
-                final slots =
+                final loaded =
                     await BodockPeriodTimeStore.load(periodCount: _periodCount);
+                final dayRow = _grid[_selectedDayIdx];
+                final slots = List.generate(loaded.length, (i) {
+                  final s = loaded[i];
+                  final subj = s.subject.isNotEmpty
+                      ? s.subject
+                      : (i < dayRow.length ? dayRow[i].subject : '');
+                  return BodockPeriodTimeSlot(
+                    period: s.period,
+                    startMin: s.startMin,
+                    endMin: s.endMin,
+                    subject: subj,
+                  );
+                });
                 if (!mounted) return;
-                await showGeneralDialog<List<BodockPeriodTimeSlot>>(
+                final updated =
+                    await showGeneralDialog<List<BodockPeriodTimeSlot>>(
                   context: context,
                   barrierDismissible: true,
                   barrierLabel: '닫기',
                   barrierColor: Colors.black54,
-                  pageBuilder: (ctx, _, _) => Localizations(
-                    locale: const Locale('ko'),
-                    delegates: const [
-                      DefaultMaterialLocalizations.delegate,
-                      DefaultWidgetsLocalizations.delegate,
-                    ],
-                    child: BodockPeriodTimeEditorDialog(initialSlots: slots),
-                  ),
+                  pageBuilder: (ctx, _, _) =>
+                      BodockPeriodTimeEditorDialog(initialSlots: slots),
                 );
-                if (mounted) setState(() {});
+                if (updated != null && mounted) {
+                  var gridChanged = false;
+                  for (var i = 0;
+                      i < updated.length && i < _grid[_selectedDayIdx].length;
+                      i++) {
+                    final nextSubj = updated[i].subject.trim();
+                    final cur = _grid[_selectedDayIdx][i];
+                    if (nextSubj.isNotEmpty && nextSubj != cur.subject) {
+                      _grid[_selectedDayIdx][i] = _TimetableEntry(
+                        subject: nextSubj,
+                        teacher: cur.teacher,
+                        isChanged: true,
+                      );
+                      gridChanged = true;
+                    }
+                  }
+                  if (gridChanged) {
+                    await _persistGrid(origin: '사용자 편집');
+                  }
+                  if (mounted) setState(() {});
+                }
               },
               icon: const Icon(
                 Icons.schedule_outlined,

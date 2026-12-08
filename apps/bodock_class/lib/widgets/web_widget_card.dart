@@ -231,6 +231,7 @@ class WebWidgetCard extends StatelessWidget {
         'mod-meal',
       'bodock_cloud_storage' || 'bodock_teacher_otp' => 'mod-cloud',
       'bodock_random_picker' => 'mod-randomdock',
+      'bodock_pendock_shortcut' => 'mod-pendock',
       'bodock_assessment_list' => 'mod-assessment',
       'bodock_teacher_timetable' => 'mod-teacher',
       'bodock_teacher_mealcall' => 'mod-mealcall-teacher',
@@ -724,6 +725,12 @@ class WebWidgetCard extends StatelessWidget {
         title = veryCompact ? 'RandomDock' : 'RandomDock · 뽑기';
         trailingBadge = '1~40';
         break;
+      case 'bodock_pendock_shortcut':
+        accent = const Color(0xFF10B981);
+        badgeIcon = Icons.draw_rounded;
+        title = veryCompact ? 'PenDock' : 'PenDock · 칠판 판서';
+        trailingBadge = '1/2/N 분할';
+        break;
       case 'bodock_assessment_list':
         final brand = BodockPluginBrand.registry['mod-assessment'];
         accent = brand?.gradientStart ?? const Color(0xFFEC4899);
@@ -863,6 +870,51 @@ class WebWidgetCard extends StatelessWidget {
           accent: accent,
           style: style,
           isResizing: isResizing,
+        );
+        break;
+      case 'bodock_pendock_shortcut':
+        body = InkWell(
+          onTap: () => _openBodockOrDefault('mod-pendock'),
+          borderRadius: BorderRadius.circular(14),
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.draw_rounded,
+                    size: veryCompact ? 24 : 30,
+                    color: accent,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '판서 바로 열기',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: style.primaryTextColor,
+                      fontWeight: FontWeight.w800,
+                      fontSize: veryCompact ? 12 : 14,
+                    ),
+                  ),
+                  if (!veryCompact) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      '멀티페이지 · 1/2/N 분할',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: style.secondaryTextColor,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
         );
         break;
       case 'bodock_assessment_list':

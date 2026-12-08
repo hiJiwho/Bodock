@@ -33,17 +33,21 @@ void main() {
     final state = await engine.connect();
     expect(state.countX, 15);
     expect(state.countY, 9);
-    expect(state.items, isEmpty);
+    final initialCount = state.items.length;
+    expect(
+      state.items.map((i) => i.url),
+      contains('widget://bodock_pendock_shortcut'),
+    );
 
     final afterAdd = await engine.addItemAtCell(
       title: 'ClockDock',
       itemType: AospFavorites.itemTypeApplication,
       screenId: 0,
-      cellX: 0,
+      cellX: 4,
       cellY: 0,
       packageName: 'bodock.module.mod-clock',
       url: 'bodock://mod-clock',
     );
-    expect(afterAdd.items.length, 1);
+    expect(afterAdd.items.length, initialCount + 1);
   });
 }

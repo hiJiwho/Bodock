@@ -328,7 +328,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: BoardestCloudView(manager: manager),
+            body: BoardestCloudView(manager: manager, mode: 'teacher'),
           ),
         ),
       );
@@ -343,7 +343,13 @@ void main() {
       expect(find.text('토큰 상태 & 즉시 갱신'), findsOneWidget);
       expect(find.text('토큰 즉시 갱신'), findsOneWidget);
       expect(find.text('QR 1초 패스키 페어링'), findsOneWidget);
+      expect(find.text('6자리 Stegano OTP 연결'), findsNothing);
+
+      // Switch to Student/Class mode tab and verify OTP entry card appears.
+      await tester.tap(find.textContaining('Student/Class'));
+      await tester.pump(const Duration(milliseconds: 50));
       expect(find.text('6자리 Stegano OTP 연결'), findsOneWidget);
+      expect(find.text('QR 1초 패스키 페어링'), findsNothing);
 
       // Verify narrow layout also renders without overflow.
       tester.view.physicalSize = const Size(480, 900);

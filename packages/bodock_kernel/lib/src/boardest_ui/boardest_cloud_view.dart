@@ -44,6 +44,7 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
   int _tokenExpiresAtMs = 0;
   bool _refreshingToken = false;
   String? _tokenStatusNote;
+  late bool _isTeacherRole;
 
   static const List<({String id, String label, IconData icon, Color color})>
       _folders = [
@@ -70,6 +71,7 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
   @override
   void initState() {
     super.initState();
+    _isTeacherRole = widget.mode.toLowerCase() == 'teacher';
     unawaited(widget.manager.ensureCloudSessionStarted());
     unawaited(_hydrateTokenExpiry());
   }
@@ -577,6 +579,8 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
                   ],
                 ),
                 const SizedBox(height: 14),
+                _buildRoleModeSwitcher(),
+                const SizedBox(height: 14),
                 _buildTokenStatusStrip(m),
                 const SizedBox(height: 16),
                 if (!connected)
@@ -899,37 +903,151 @@ class _BoardestCloudViewState extends State<BoardestCloudView> {
     );
   }
 
+  Widget _buildRoleModeSwitcher() {
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: _surfaceDark,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: (_isTeacherRole ? _indigo : _green).withValues(alpha: 0.45),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => setState(() => _isTeacherRole = true),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: _isTeacherRole
+                          ? _indigo.withValues(alpha: 0.28)
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: _isTeacherRole
+                            ? _indigo
+                            : Colors.white.withValues(alpha: 0.1),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.admin_panel_settings_rounded,
+                          size: 18,
+                          color: _isTeacherRole ? _cyan : Colors.white54,
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            '교사 모드 · Teacher (OTP/QR 발급·제어)',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: _isTeacherRole
+                                  ? Colors.white
+                                  : Colors.white60,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 12.5,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => setState(() => _isTeacherRole = false),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: !_isTeacherRole
+                          ? _green.withValues(alpha: 0.24)
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: !_isTeacherRole
+                            ? _green
+                            : Colors.white.withValues(alpha: 0.1),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.groups_rounded,
+                          size: 18,
+                          color: !_isTeacherRole ? _green : Colors.white54,
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            '학생·학급 모드 · Student/Class (참여·코드 입력)',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: !_isTeacherRole
+                                  ? Colors.white
+                                  : Colors.white60,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 12.5,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _isTeacherRole
+                ? '교사 전용 (Teacher Only): QR/OTP 세션을 발급·관리하고 교실 클라우드 드라이브를 제어합니다.'
+                : '학생·학급 전용 (Student/Class Only): 교사가 발급한 6자리 코드를 입력해 참여하고 수업 자료를 수신합니다.',
+            style: TextStyle(
+              color: _isTeacherRole ? _cyan : _green,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildDisconnectedView(BodockModuleManager m) {
+    if (_isTeacherRole) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildPasskeyConnectCard(m),
+          const SizedBox(height: 16),
+          _buildQrCard(m),
+        ],
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _buildPasskeyConnectCard(m),
-        const SizedBox(height: 16),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final wide = constraints.maxWidth >= 780;
-            final qrCard = _buildQrCard(m);
-            final otpCard = _buildOtpCard(m);
-            if (wide) {
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(flex: 5, child: qrCard),
-                  const SizedBox(width: 16),
-                  Expanded(flex: 5, child: otpCard),
-                ],
-              );
-            }
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                qrCard,
-                const SizedBox(height: 16),
-                otpCard,
-              ],
-            );
-          },
-        ),
+        _buildOtpCard(m),
       ],
     );
   }
