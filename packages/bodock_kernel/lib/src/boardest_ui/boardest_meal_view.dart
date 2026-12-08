@@ -274,6 +274,8 @@ class _MealDayData {
 /// Ported Boardest Dual Meal Card (`BstDualMealCard`) screen with automatic
 /// live NEIS loading (Today + Tomorrow + Kcal + allergy badges + weekend/holiday
 /// `dateLabel`), Allergy Filter Chips, and Live RTDB Meal Call Banner.
+DateTime _kstNow() => DateTime.now().toUtc().add(const Duration(hours: 9));
+
 class BoardestMealView extends StatefulWidget {
   const BoardestMealView({
     super.key,
@@ -305,7 +307,7 @@ class _BoardestMealViewState extends State<BoardestMealView> {
   @override
   void initState() {
     super.initState();
-    final now = DateTime.now();
+    final now = _kstNow();
     _todayMeal = widget.manager.cachedTodayMeal != null
         ? _parseMealResponse(
             widget.manager.cachedTodayMeal,
@@ -522,7 +524,7 @@ class _BoardestMealViewState extends State<BoardestMealView> {
   Future<void> _voteForDish(String dateKey, String dishName) async {
     final effectiveKey = dateKey.isNotEmpty
         ? dateKey
-        : _formatDateKey(DateTime.now());
+        : _formatDateKey(_kstNow());
     final updated = await BodockMealVoteService.voteDish(
       dateKey: effectiveKey,
       dishName: dishName,
@@ -555,7 +557,7 @@ class _BoardestMealViewState extends State<BoardestMealView> {
       _isRefreshing = true;
     });
 
-    final today = DateTime.now();
+    final today = _kstNow();
     final tomorrow = today.add(const Duration(days: 1));
 
     try {
@@ -1702,7 +1704,7 @@ class _MonthlyMealCalendarDialogState
   @override
   void initState() {
     super.initState();
-    final now = DateTime.now();
+    final now = _kstNow();
     _year = now.year;
     _month = now.month;
     _selectedYmd = _formatYmd(now);
@@ -1917,7 +1919,7 @@ class _MonthlyMealCalendarDialogState
     }
 
     if (!mounted) return;
-    final now = DateTime.now();
+    final now = _kstNow();
     final todayYmd = _formatYmd(now);
     final monthPrefix = '$year${month.toString().padLeft(2, '0')}';
     String? nextSelected = _selectedYmd;
@@ -1952,7 +1954,7 @@ class _MonthlyMealCalendarDialogState
   }
 
   void _jumpToToday() {
-    final now = DateTime.now();
+    final now = _kstNow();
     setState(() {
       _year = now.year;
       _month = now.month;
@@ -1970,7 +1972,7 @@ class _MonthlyMealCalendarDialogState
 
   @override
   Widget build(BuildContext context) {
-    final now = DateTime.now();
+    final now = _kstNow();
     final todayYmd = _formatYmd(now);
     final firstDay = DateTime(_year, _month, 1);
     final leadingBlanks = firstDay.weekday % 7; // Sun=0 .. Sat=6
