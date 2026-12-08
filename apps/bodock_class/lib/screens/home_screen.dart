@@ -197,11 +197,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     } else {
       _landscapeGridOption = _preferences.gridOption;
     }
-    _clockNotifier = ValueNotifier<DateTime>(widget.fixedClock ?? DateTime.now());
+    _clockNotifier = ValueNotifier<DateTime>(
+      widget.fixedClock ?? DateTime.now().toUtc().add(const Duration(hours: 9)),
+    );
     if (widget.fixedClock == null) {
       _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
         if (mounted) {
-          _clockNotifier.value = DateTime.now();
+          _clockNotifier.value =
+              DateTime.now().toUtc().add(const Duration(hours: 9));
         }
       });
     }
@@ -945,7 +948,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     int pixelX,
     int pixelY,
   ) async {
-    final now = DateTime.now();
+    final now = DateTime.now().toUtc().add(const Duration(hours: 9));
     if (now.difference(_lastPreviewAt).inMilliseconds < 40) {
       return;
     }
