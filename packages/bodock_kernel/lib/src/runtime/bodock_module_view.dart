@@ -9,16 +9,16 @@ import '../evc/bodock_evc_runtime.dart'
 import '../models/bodock_module.dart';
 import '../theme/bodock_design_system.dart';
 import 'bodock_module_manager.dart';
-import 'bodock_web_container.dart';
 
 /// Legacy compatibility alias for callers referencing [BodockRfwView].
-/// All module execution is now unified on `dart_eval` (`.BDM`) + WebView host.
+/// All module execution is unified on `dart_eval` (`.BDM`), including `webview.sys.BDM`.
 typedef BodockRfwView = BodockModuleView;
 
-/// Pure Layer 0 module renderer unified on `dart_eval` (`.sys.BDM` / `.flutter.BDM`)
-/// and WebView hosting (`.web.BDM` / URL-only modules).
+/// Pure Layer 0 module renderer unified on `dart_eval` (`.sys.BDM` / `.flutter.BDM`).
 ///
-/// Contains ZERO hardcoded feature UI and ZERO RFW parsing logic.
+/// Even WebView hosting (`.web.BDM` / URL modules) is delegated to the
+/// `webview.sys.BDM` system module — the kernel holds ZERO feature UI and
+/// ZERO WebView chrome.
 class BodockModuleView extends StatefulWidget {
   const BodockModuleView({
     super.key,
@@ -95,40 +95,86 @@ class _BodockModuleViewState extends State<BodockModuleView> {
     }
   }
 
+  Future<Widget?> _delegateToWebViewSysMod({
+    required BodockEvcRuntime? rt,
+    required String url,
+    required String html,
+    required String title,
+    required int spanX,
+    required int spanY,
+    required String widgetEntry,
+  }) async {
+    final webviewSysId = rt?.resolveInstalledModuleId('webview');
+    if (rt != null &&
+        webviewSysId != null &&
+        (widget.isWidgetMode || widget.onOpenWebView == null)) {
+      final wvPkg = webviewSysId.replaceAll('-', '_');
+      final built = await rt.buildModuleWidget(
+        moduleId: webviewSysId,
+        libraryUri: 'package:$wvPkg/main.dart',
+        entryFunction: 'buildRoot',
+        arguments: {
+          'moduleId': widget.module.id,
+          'url': url,
+          'html': html,
+          'title': title,
+          'isWidgetMode': widget.isWidgetMode,
+          'spanX': spanX,
+          'spanY': spanY,
+          'widgetEntry': widgetEntry,
+        },
+      );
+      if (built != null) return built;
+    }
+    if (widget.onOpenWebView != null) {
+      return widget.onOpenWebView!(url, widget.module.id);
+    }
+    return null;
+  }
+
   Future<void> _loadModule({bool forceReload = false}) async {
-    // System tier modules are strictly forbidden from rendering as home widgets.
     if (widget.isWidgetMode &&
         widget.module.resolvedTier == BodockTier.system) {
       return;
     }
 
-    // URL-only / second-layer web container shortcut when no .BDM is installed
+    final rt = widget.evcRuntime ?? widget.manager.evcRuntime;
+    final effectiveSpanX = widget.spanX ??
+        widget.module.widget?.defaultSpanX ??
+        widget.module.ui?.defaultSpanX ??
+        2;
+    final effectiveSpanY = widget.spanY ??
+        widget.module.widget?.defaultSpanY ??
+        widget.module.ui?.defaultSpanY ??
+        2;
+
+    // URL-only / second-layer modules delegate directly to webview.sys.BDM
     if (widget.module.id == 'second-layer' || widget.module.isUrlOnly) {
       final url = widget.initialParams['url']?.toString() ??
           widget.module.url ??
           'https://bodock.web.app';
-      final modId =
-          widget.initialParams['moduleId']?.toString() ?? widget.module.id;
       final title = widget.initialParams['title']?.toString() ??
           widget.module.name;
-      final webWidget = widget.onOpenWebView != null
-          ? widget.onOpenWebView!(url, modId)
-          : BodockNativeWebContainer(
-              url: url,
-              moduleId: modId,
-              title: title,
-              manager: widget.manager,
-            );
+      final webWidget = await _delegateToWebViewSysMod(
+        rt: rt,
+        url: url,
+        html: '',
+        title: title,
+        spanX: effectiveSpanX,
+        spanY: effectiveSpanY,
+        widgetEntry: widget.module.widget?.entry ?? '',
+      );
       if (!mounted) return;
       setState(() {
         _bdmWidget = webWidget;
         _loadingBdm = false;
-        _error = null;
+        _error = webWidget == null
+            ? 'webview.sys.BDM 시스템 모듈이 설치되어 있지 않습니다.'
+            : null;
       });
       return;
     }
 
-    final rt = widget.evcRuntime ?? widget.manager.evcRuntime;
     if (rt == null) {
       if (mounted) {
         setState(() {
@@ -178,15 +224,6 @@ class _BodockModuleViewState extends State<BodockModuleView> {
       });
     }
 
-    final effectiveSpanX = widget.spanX ??
-        widget.module.widget?.defaultSpanX ??
-        widget.module.ui?.defaultSpanX ??
-        2;
-    final effectiveSpanY = widget.spanY ??
-        widget.module.widget?.defaultSpanY ??
-        widget.module.ui?.defaultSpanY ??
-        2;
-
     try {
       final kind = BodockModKind.fromTier(rec.tier);
       if (kind == BodockModKind.web) {
@@ -205,8 +242,9 @@ class _BodockModuleViewState extends State<BodockModuleView> {
         }
         final text = utf8.decode(raw, allowMalformed: true).trim();
         String url = widget.module.url ?? 'https://bodock.web.app';
-        String? html;
-        String? title = widget.initialParams['title']?.toString();
+        String html = '';
+        String title =
+            widget.initialParams['title']?.toString() ?? widget.module.name;
         String widgetEntry = widget.module.widget?.entry ?? '';
         if (text.startsWith('{')) {
           final decoded = jsonDecode(text);
@@ -236,43 +274,24 @@ class _BodockModuleViewState extends State<BodockModuleView> {
           html = text;
         }
 
-        Widget? webWidget;
-        final webviewSysId = rt.resolveInstalledModuleId('webview');
-        if (webviewSysId != null &&
-            (widget.isWidgetMode || widget.onOpenWebView == null)) {
-          final wvPkg = webviewSysId.replaceAll('-', '_');
-          webWidget = await rt.buildModuleWidget(
-            moduleId: webviewSysId,
-            libraryUri: 'package:$wvPkg/main.dart',
-            entryFunction: 'buildRoot',
-            arguments: {
-              'moduleId': widget.module.id,
-              'url': url,
-              'html': html ?? '',
-              'title': title ?? widget.module.name,
-              'isWidgetMode': widget.isWidgetMode,
-              'spanX': effectiveSpanX,
-              'spanY': effectiveSpanY,
-              'widgetEntry': widgetEntry,
-            },
-          );
-        }
-
-        webWidget ??= widget.onOpenWebView != null
-            ? widget.onOpenWebView!(url, widget.module.id)
-            : BodockNativeWebContainer(
-                url: url,
-                moduleId: widget.module.id,
-                title: title,
-                manager: widget.manager,
-              );
+        final webWidget = await _delegateToWebViewSysMod(
+          rt: rt,
+          url: url,
+          html: html,
+          title: title,
+          spanX: effectiveSpanX,
+          spanY: effectiveSpanY,
+          widgetEntry: widgetEntry,
+        );
 
         if (!mounted) return;
         setState(() {
           _bdmWidget = webWidget;
-          _bdmLoadedSha = activeSha;
+          _bdmLoadedSha = webWidget != null ? activeSha : null;
           _loadingBdm = false;
-          _error = null;
+          _error = webWidget == null
+              ? 'webview.sys.BDM 시스템 모듈이 설치되어 있지 않습니다.'
+              : null;
         });
         return;
       }
@@ -354,7 +373,8 @@ class _BodockModuleViewState extends State<BodockModuleView> {
     return _wrapMaterialHost(
       context,
       Container(
-        color: widget.isWidgetMode ? Colors.transparent : BodockColors.background,
+        color:
+            widget.isWidgetMode ? Colors.transparent : BodockColors.background,
         padding: EdgeInsets.all(widget.isWidgetMode ? 12 : 20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

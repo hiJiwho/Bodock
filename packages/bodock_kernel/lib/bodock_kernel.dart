@@ -12,7 +12,6 @@ export 'src/syscalls/bodock_syscalls.dart';
 export 'src/runtime/bodock_module_manager.dart';
 export 'src/runtime/bodock_kernel_update_service.dart';
 export 'src/runtime/bodock_module_view.dart';
-export 'src/runtime/bodock_web_container.dart';
 export 'src/services/bell_schedule_calculator.dart';
 export 'src/services/meal_dish_parser.dart';
 export 'src/services/cp949_decoder.dart';
