@@ -1,0 +1,409 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+
+import '../evc/bodock_bdm_spec.dart';
+import '../evc/bodock_evc_runtime.dart'
+    if (dart.library.js_interop) '../evc/bodock_evc_runtime_web.dart';
+import '../models/bodock_module.dart';
+import '../theme/bodock_design_system.dart';
+import 'bodock_module_manager.dart';
+import 'bodock_web_container.dart';
+
+/// Legacy compatibility alias for callers referencing [BodockRfwView].
+/// All module execution is now unified on `dart_eval` (`.BDM`) + WebView host.
+typedef BodockRfwView = BodockModuleView;
+
+/// Pure Layer 0 module renderer unified on `dart_eval` (`.sys.BDM` / `.flutter.BDM`)
+/// and WebView hosting (`.web.BDM` / URL-only modules).
+///
+/// Contains ZERO hardcoded feature UI and ZERO RFW parsing logic.
+class BodockModuleView extends StatefulWidget {
+  const BodockModuleView({
+    super.key,
+    required this.manager,
+    required this.module,
+    this.isWidgetMode = false,
+    this.spanX,
+    this.spanY,
+    this.initialParams = const {},
+    this.onOpenWebView,
+    this.evcRuntime,
+  });
+
+  final BodockModuleManager manager;
+  final BodockModuleManifest module;
+  final bool isWidgetMode;
+  final int? spanX;
+  final int? spanY;
+  final Map<String, dynamic> initialParams;
+  final Widget Function(String url, String moduleId)? onOpenWebView;
+  final BodockEvcRuntime? evcRuntime;
+
+  @override
+  State<BodockModuleView> createState() => _BodockModuleViewState();
+}
+
+class _BodockModuleViewState extends State<BodockModuleView> {
+  Widget? _bdmWidget;
+  String? _bdmLoadedSha;
+  bool _loadingBdm = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.manager.addListener(_onManagerChangedForBdm);
+    unawaited(_loadModule());
+  }
+
+  @override
+  void didUpdateWidget(covariant BodockModuleView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.manager != widget.manager) {
+      oldWidget.manager.removeListener(_onManagerChangedForBdm);
+      widget.manager.addListener(_onManagerChangedForBdm);
+    }
+    if (oldWidget.module.id != widget.module.id ||
+        oldWidget.isWidgetMode != widget.isWidgetMode ||
+        oldWidget.spanX != widget.spanX ||
+        oldWidget.spanY != widget.spanY ||
+        oldWidget.initialParams != widget.initialParams ||
+        oldWidget.evcRuntime != widget.evcRuntime) {
+      _bdmWidget = null;
+      _bdmLoadedSha = null;
+      _error = null;
+      unawaited(_loadModule(forceReload: true));
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.manager.removeListener(_onManagerChangedForBdm);
+    super.dispose();
+  }
+
+  void _onManagerChangedForBdm() {
+    if (!mounted) return;
+    final rt = widget.evcRuntime ?? widget.manager.evcRuntime;
+    final resolvedId = rt?.resolveInstalledModuleId(widget.module.id);
+    final rec = resolvedId != null ? rt?.abStore.getRecord(resolvedId) : null;
+    final activeSha = rec?.activeSha256;
+    if (activeSha != null && activeSha != _bdmLoadedSha) {
+      unawaited(_loadModule(forceReload: true));
+    }
+  }
+
+  Future<void> _loadModule({bool forceReload = false}) async {
+    // System tier modules are strictly forbidden from rendering as home widgets.
+    if (widget.isWidgetMode &&
+        widget.module.resolvedTier == BodockTier.system) {
+      return;
+    }
+
+    // URL-only / second-layer web container shortcut when no .BDM is installed
+    if (widget.module.id == 'second-layer' || widget.module.isUrlOnly) {
+      final url = widget.initialParams['url']?.toString() ??
+          widget.module.url ??
+          'https://bodock.web.app';
+      final modId =
+          widget.initialParams['moduleId']?.toString() ?? widget.module.id;
+      final title = widget.initialParams['title']?.toString() ??
+          widget.module.name;
+      final webWidget = widget.onOpenWebView != null
+          ? widget.onOpenWebView!(url, modId)
+          : BodockNativeWebContainer(
+              url: url,
+              moduleId: modId,
+              title: title,
+              manager: widget.manager,
+            );
+      if (!mounted) return;
+      setState(() {
+        _bdmWidget = webWidget;
+        _loadingBdm = false;
+        _error = null;
+      });
+      return;
+    }
+
+    final rt = widget.evcRuntime ?? widget.manager.evcRuntime;
+    if (rt == null) {
+      if (mounted) {
+        setState(() {
+          _loadingBdm = false;
+          _error = 'dart_eval 런타임이 초기화되지 않았습니다.';
+        });
+      }
+      return;
+    }
+
+    final resolvedId = rt.resolveInstalledModuleId(widget.module.id);
+    if (resolvedId == null) {
+      if (mounted) {
+        setState(() {
+          _loadingBdm = false;
+          _error = '모듈(${widget.module.id})의 .BDM 패키지가 설치되어 있지 않습니다.';
+        });
+      }
+      return;
+    }
+
+    final rec = rt.abStore.getRecord(resolvedId);
+    if (rec == null || !rec.enabled) {
+      if (mounted) {
+        setState(() {
+          _loadingBdm = false;
+          _error = '모듈($resolvedId)이 비활성화되어 있거나 설치 기록이 없습니다.';
+        });
+      }
+      return;
+    }
+
+    final resolvedTier = BodockTier.fromString(rec.tier);
+    if (widget.isWidgetMode && resolvedTier == BodockTier.system) {
+      return;
+    }
+
+    final activeSha = rec.activeSha256;
+    if (!forceReload && _bdmWidget != null && activeSha == _bdmLoadedSha) {
+      return;
+    }
+
+    if (mounted) {
+      setState(() {
+        _loadingBdm = true;
+        _error = null;
+      });
+    }
+
+    final effectiveSpanX = widget.spanX ??
+        widget.module.widget?.defaultSpanX ??
+        widget.module.ui?.defaultSpanX ??
+        2;
+    final effectiveSpanY = widget.spanY ??
+        widget.module.widget?.defaultSpanY ??
+        widget.module.ui?.defaultSpanY ??
+        2;
+
+    try {
+      final kind = BodockModKind.fromTier(rec.tier);
+      if (kind == BodockModKind.web) {
+        final raw = await rt.abStore.readActiveBytecode(
+          resolvedId,
+          masterKey: rt.masterKey,
+        );
+        if (!mounted || raw == null || raw.isEmpty) {
+          if (mounted) {
+            setState(() {
+              _loadingBdm = false;
+              _error = '웹 모듈($resolvedId) 페이로드가 비어 있습니다.';
+            });
+          }
+          return;
+        }
+        final text = utf8.decode(raw, allowMalformed: true).trim();
+        String url = widget.module.url ?? 'https://bodock.web.app';
+        String? html;
+        String? title = widget.initialParams['title']?.toString();
+        String widgetEntry = widget.module.widget?.entry ?? '';
+        if (text.startsWith('{')) {
+          final decoded = jsonDecode(text);
+          if (decoded is Map) {
+            if (decoded['url'] != null &&
+                decoded['url'].toString().trim().isNotEmpty) {
+              url = decoded['url'].toString().trim();
+            }
+            if (decoded['html'] != null &&
+                decoded['html'].toString().trim().isNotEmpty) {
+              html = decoded['html'].toString();
+            }
+            if (decoded['title'] != null &&
+                decoded['title'].toString().trim().isNotEmpty) {
+              title = decoded['title'].toString().trim();
+            }
+            if (decoded['widgetEntry'] != null &&
+                decoded['widgetEntry'].toString().trim().isNotEmpty) {
+              widgetEntry = decoded['widgetEntry'].toString().trim();
+            }
+          }
+        } else if (text.startsWith('http://') || text.startsWith('https://')) {
+          url = text;
+        } else if (text.startsWith('<!DOCTYPE') ||
+            text.startsWith('<html') ||
+            text.startsWith('<')) {
+          html = text;
+        }
+
+        Widget? webWidget;
+        final webviewSysId = rt.resolveInstalledModuleId('webview');
+        if (webviewSysId != null &&
+            (widget.isWidgetMode || widget.onOpenWebView == null)) {
+          final wvPkg = webviewSysId.replaceAll('-', '_');
+          webWidget = await rt.buildModuleWidget(
+            moduleId: webviewSysId,
+            libraryUri: 'package:$wvPkg/main.dart',
+            entryFunction: 'buildRoot',
+            arguments: {
+              'moduleId': widget.module.id,
+              'url': url,
+              'html': html ?? '',
+              'title': title ?? widget.module.name,
+              'isWidgetMode': widget.isWidgetMode,
+              'spanX': effectiveSpanX,
+              'spanY': effectiveSpanY,
+              'widgetEntry': widgetEntry,
+            },
+          );
+        }
+
+        webWidget ??= widget.onOpenWebView != null
+            ? widget.onOpenWebView!(url, widget.module.id)
+            : BodockNativeWebContainer(
+                url: url,
+                moduleId: widget.module.id,
+                title: title,
+                manager: widget.manager,
+              );
+
+        if (!mounted) return;
+        setState(() {
+          _bdmWidget = webWidget;
+          _bdmLoadedSha = activeSha;
+          _loadingBdm = false;
+          _error = null;
+        });
+        return;
+      }
+
+      if (forceReload) {
+        rt.unload(resolvedId);
+      }
+      final pkgName = resolvedId.replaceAll('-', '_');
+      final libUri = widget.module.entryLibrary ?? 'package:$pkgName/main.dart';
+      final built = widget.isWidgetMode
+          ? await rt.buildModuleHomeWidget(
+              moduleId: resolvedId,
+              libraryUri: libUri,
+              entryFunction: widget.module.widget?.entry ?? 'buildWidget',
+              spanX: effectiveSpanX,
+              spanY: effectiveSpanY,
+            )
+          : await rt.buildModuleWidget(
+              moduleId: resolvedId,
+              libraryUri: libUri,
+              entryFunction: 'buildRoot',
+            );
+
+      if (!mounted) return;
+      if (built != null) {
+        setState(() {
+          _bdmWidget = built;
+          _bdmLoadedSha = activeSha;
+          _loadingBdm = false;
+          _error = null;
+        });
+      } else {
+        setState(() {
+          _loadingBdm = false;
+          _error = '모듈($resolvedId)이 유효한 Flutter 위젯을 반환하지 않았습니다.';
+        });
+      }
+    } catch (e) {
+      debugPrint('[BodockModuleView] .BDM load failed for $resolvedId: $e');
+      if (mounted) {
+        setState(() {
+          _loadingBdm = false;
+          _error = '모듈($resolvedId) 로드 실패: $e';
+        });
+      }
+    }
+  }
+
+  Widget _wrapMaterialHost(BuildContext context, Widget child) {
+    final hasMaterial =
+        context.findAncestorWidgetOfExactType<Material>() != null;
+    if (hasMaterial) return child;
+    return Material(
+      type: MaterialType.transparency,
+      child: child,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.isWidgetMode &&
+        widget.module.resolvedTier == BodockTier.system) {
+      return const SizedBox.shrink();
+    }
+
+    if (_bdmWidget != null) {
+      return _wrapMaterialHost(context, _bdmWidget!);
+    }
+
+    if (_loadingBdm) {
+      return const Center(
+        child: CircularProgressIndicator(
+          strokeWidth: 2,
+          color: BodockColors.cyan,
+        ),
+      );
+    }
+
+    return _wrapMaterialHost(
+      context,
+      Container(
+        color: widget.isWidgetMode ? Colors.transparent : BodockColors.background,
+        padding: EdgeInsets.all(widget.isWidgetMode ? 12 : 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (!widget.isWidgetMode)
+              BodockModuleHeader(
+                moduleId: widget.module.id,
+                title: bodockDisplayName(
+                  widget.module.id,
+                  fallback: widget.module.name,
+                ),
+                subtitle: widget.module.description,
+              ),
+            Expanded(
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    BodockPluginLogo(
+                      moduleId: widget.module.id,
+                      size: widget.isWidgetMode ? 36 : 52,
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      _error ?? '모듈(${widget.module.id})을 불러오는 중입니다.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: BodockColors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      onPressed: () => _loadModule(forceReload: true),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: BodockColors.cyan,
+                        side: const BorderSide(color: BodockColors.border),
+                      ),
+                      icon: const Icon(Icons.refresh_rounded, size: 16),
+                      label: const Text('다시 시도'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

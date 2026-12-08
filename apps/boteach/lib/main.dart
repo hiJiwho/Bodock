@@ -127,7 +127,7 @@ class _BoteachWorkspaceScreenState extends State<BoteachWorkspaceScreen> {
     'drive-manager',
   ];
 
-  /// Fallback native module IDs used by [BodockRfwView] when a `.BDM` package
+  /// Fallback native module IDs used by [BodockModuleView] when a `.BDM` package
   /// has not yet been downloaded into [BodockEvcRuntime].
   static const Map<String, String> _nativeFallbackIds = {
     'otp-passkey': 'mod-teacher',
@@ -728,7 +728,7 @@ class _BoteachWorkspaceScreenState extends State<BoteachWorkspaceScreen> {
     );
   }
 
-  /// Resolves a [BodockModuleManifest] for [BodockRfwView] / [BodockModuleLauncher].
+  /// Resolves a [BodockModuleManifest] for [BodockModuleView] / [BodockModuleLauncher].
   /// If an installed `.BDM` exists in [BodockEvcRuntime], uses the exact manifest
   /// so the hot-swapped `.BDM` runs directly. Otherwise maps canonical IDs to
   /// their built-in native view fallback so every module works immediately offline.
@@ -1739,7 +1739,7 @@ class _BoteachWorkspaceScreenState extends State<BoteachWorkspaceScreen> {
           ),
         ),
         Expanded(
-          child: BodockRfwView(
+          child: BodockModuleView(
             key: ValueKey('boteach_stage_${module.canonicalId}_${runnable.id}'),
             manager: _manager,
             module: runnable,
