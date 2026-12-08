@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import '../models/bodock_module.dart';
 import '../runtime/bodock_kernel_update_service.dart';
 import '../runtime/bodock_module_manager.dart';
-import '../runtime/bodock_rfw_view.dart';
+import '../runtime/bodock_module_view.dart';
 import '../theme/bodock_design_system.dart';
 
 /// Descriptor for an active Boardest-style floating widget window.
@@ -293,7 +293,7 @@ class _FloatingModuleWindow extends StatelessWidget {
                             Positioned.fill(
                               child: Scaffold(
                                 backgroundColor: Colors.transparent,
-                                body: BodockRfwView(
+                                body: BodockModuleView(
                                   manager: manager,
                                   module: entry.module,
                                   initialParams: entry.params,
@@ -608,7 +608,7 @@ abstract final class BodockModuleLauncher {
                 ),
         child: Scaffold(
           backgroundColor: Colors.transparent,
-          body: BodockRfwView(
+          body: BodockModuleView(
             manager: manager,
             module: targetModule,
             initialParams: resolvedParams,
@@ -622,7 +622,7 @@ abstract final class BodockModuleLauncher {
       MaterialPageRoute<void>(
         builder: (_) => Scaffold(
           backgroundColor: BodockColors.background,
-          body: BodockRfwView(
+          body: BodockModuleView(
             manager: manager,
             module: targetModule,
             initialParams: resolvedParams,

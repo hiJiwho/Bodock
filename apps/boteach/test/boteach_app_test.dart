@@ -44,7 +44,7 @@ void main() {
       expect(find.text('Bo-teach'), findsOneWidget);
       expect(find.text('CloudDock 6자리 Stegano OTP'), findsOneWidget);
       expect(find.text('고정 모듈 독 (7)'), findsOneWidget);
-      expect(find.byType(BodockRfwView), findsOneWidget);
+      expect(find.byType(BodockModuleView), findsOneWidget);
 
       // Issue 60s OTP
       await tester.tap(find.text('60초 OTP 발급'));
@@ -77,7 +77,7 @@ void main() {
       await tester.pumpWidget(const BoteachApp(initialModuleId: 'meal-call'));
       await tester.pump(const Duration(milliseconds: 400));
 
-      expect(find.byType(BodockRfwView), findsOneWidget);
+      expect(find.byType(BodockModuleView), findsOneWidget);
       expect(find.text('급식 호출'), findsWidgets);
     },
   );
