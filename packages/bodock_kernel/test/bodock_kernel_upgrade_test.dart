@@ -185,9 +185,9 @@ void main() {
           ),
         ),
       );
-      await tester.pump();
-      expect(find.text('뒤로가기'), findsOneWidget);
-      expect(find.text('CloudDock Web'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('webview.sys.BDM'), findsOneWidget);
+      expect(find.text('다시 시도'), findsOneWidget);
     });
   });
 }
