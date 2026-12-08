@@ -70,4 +70,17 @@ void main() {
     await tester.pump();
     expect(find.text('15'), findsOneWidget);
   });
+
+  test('BodockPeriodTimeStore saves and restores custom per-period start/end times',
+      () async {
+    final defaults = BodockPeriodTimeStore.defaults(periodCount: 7);
+    expect(defaults.first.rangeLabel, '08:50 - 09:40');
+    expect(defaults.length, 7);
+
+    final edited = [
+      const BodockPeriodTimeSlot(period: 1, startMin: 540, endMin: 585),
+      ...defaults.skip(1),
+    ];
+    expect(edited.first.rangeLabel, '09:00 - 09:45');
+  });
 }

@@ -49,3 +49,4 @@ export 'src/evc/bodock_evc_runtime.dart'
 export 'src/evc/bodock_native_pen_engine.dart';
 export 'src/boardest_ui/bodock_class_tools_modal.dart';
 export 'src/boardest_ui/bodock_split_board_panel.dart';
+export 'src/boardest_ui/bodock_period_time_editor.dart';
