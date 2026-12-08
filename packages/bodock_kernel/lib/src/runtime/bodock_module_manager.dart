@@ -2449,7 +2449,7 @@ class BodockModuleManager extends ChangeNotifier {
   Future<Map<String, dynamic>> _handleGetMeal(
     Map<String, dynamic> params,
   ) async {
-    final now = DateTime.now();
+    final now = DateTime.now().toUtc().add(const Duration(hours: 9));
     final offsetDays = (params['offsetDays'] as num?)?.toInt() ?? 0;
     final targetDate = now.add(Duration(days: offsetDays));
     final todayYmd = _formatYmd(now);
