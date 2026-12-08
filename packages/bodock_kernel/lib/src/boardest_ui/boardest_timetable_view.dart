@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../runtime/bodock_module_manager.dart';
 import '../services/teacher_parity_service.dart';
 import '../theme/bodock_design_system.dart';
+import 'bodock_period_time_editor.dart';
 
 /// Boardest Dark Slate / Emerald Glassmorphism Palette
 const Color _kBgDark = BodockColors.background;
@@ -1458,6 +1459,38 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
           ],
         ),
         actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: TextButton.icon(
+              onPressed: () async {
+                final slots =
+                    await BodockPeriodTimeStore.load(periodCount: _periodCount);
+                if (!mounted) return;
+                await showGeneralDialog<List<BodockPeriodTimeSlot>>(
+                  context: context,
+                  barrierDismissible: true,
+                  barrierLabel: '닫기',
+                  barrierColor: Colors.black54,
+                  pageBuilder: (ctx, _, _) =>
+                      BodockPeriodTimeEditorDialog(initialSlots: slots),
+                );
+                if (mounted) setState(() {});
+              },
+              icon: const Icon(
+                Icons.schedule_outlined,
+                size: 17,
+                color: _kAccentCyan,
+              ),
+              label: const Text(
+                '교시 시간',
+                style: TextStyle(
+                  color: _kAccentCyan,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 12.5,
+                ),
+              ),
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.only(right: 6),
             child: TextButton.icon(

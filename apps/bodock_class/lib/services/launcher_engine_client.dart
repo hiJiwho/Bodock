@@ -519,6 +519,19 @@ class _FallbackWorkspaceMirror {
       url: 'bodock://sys-store',
       colorValue: 0xFF3B82F6,
     ),
+    const LauncherItem(
+      id: 15,
+      title: 'PenDock',
+      itemType: AospFavorites.itemTypeApplication,
+      container: AospFavorites.containerHotseat,
+      screenId: 0,
+      cellX: 1,
+      cellY: 0,
+      rank: 1,
+      packageName: 'bodock.module.mod-pendock',
+      url: 'bodock://mod-pendock',
+      colorValue: 0xFF10B981,
+    ),
   ];
 
   EngineWorkspaceState restoreFromMap(Map<String, dynamic> saved, EngineBackend backend) {
