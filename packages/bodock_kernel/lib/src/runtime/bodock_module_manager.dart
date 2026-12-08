@@ -10,6 +10,8 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../evc/bodock_evc_runtime.dart'
+    if (dart.library.js_interop) '../evc/bodock_evc_runtime_web.dart';
 import '../models/bodock_module.dart';
 import '../theme/bodock_design_system.dart';
 import '../syscalls/bodock_syscalls.dart';
@@ -153,6 +155,16 @@ class BodockClassroomAlert {
 }
 
 class BodockModuleManager extends ChangeNotifier {
+  BodockEvcRuntime? _evcRuntime;
+
+  /// Optional live BoDockMod (`.sys.BDM` / `.flutter.BDM` / `.web.BDM`) EVC runtime.
+  /// When attached, installed `.BDM` modules take priority over built-in fallbacks.
+  BodockEvcRuntime? get evcRuntime => _evcRuntime;
+
+  void attachEvcRuntime(BodockEvcRuntime? runtime) {
+    _evcRuntime = runtime;
+    notifyListeners();
+  }
   BodockModuleManager({
     this.registryUrl = 'https://hijiwho.github.io/Bodock-store/registry.json',
     this.sysmodRegistryUrl = 'https://bdo.web.app/sysmod/registry.json',

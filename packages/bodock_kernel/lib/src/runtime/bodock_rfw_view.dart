@@ -20,6 +20,9 @@ import '../boardest_ui/boardest_portal_views.dart';
 import '../boardest_ui/boardest_timetable_view.dart';
 import '../boardest_ui/bodock_files_view.dart';
 import '../boardest_ui/bodock_teacher_sync_views.dart';
+import '../evc/bodock_bdm_spec.dart';
+import '../evc/bodock_evc_runtime.dart'
+    if (dart.library.js_interop) '../evc/bodock_evc_runtime_web.dart';
 import '../models/bodock_module.dart';
 import '../theme/bodock_design_system.dart';
 import 'bodock_module_manager.dart';
@@ -35,6 +38,7 @@ class BodockRfwView extends StatefulWidget {
     this.isWidgetMode = false,
     this.initialParams = const {},
     this.onOpenWebView,
+    this.evcRuntime,
   });
 
   final BodockModuleManager manager;
@@ -42,6 +46,7 @@ class BodockRfwView extends StatefulWidget {
   final bool isWidgetMode;
   final Map<String, dynamic> initialParams;
   final Widget Function(String url, String moduleId)? onOpenWebView;
+  final BodockEvcRuntime? evcRuntime;
 
   @override
   State<BodockRfwView> createState() => _BodockRfwViewState();
@@ -52,6 +57,9 @@ class _BodockRfwViewState extends State<BodockRfwView> {
   final DynamicContent _data = DynamicContent();
   bool _loaded = false;
   String? _error;
+  Widget? _bdmWidget;
+  String? _bdmLoadedSha;
+  bool _loadingBdm = false;
 
   Timer? _clockTimer;
   Timer? _countdownTimer;
@@ -95,6 +103,8 @@ class _BodockRfwViewState extends State<BodockRfwView> {
   @override
   void initState() {
     super.initState();
+    widget.manager.addListener(_onManagerChangedForBdm);
+    unawaited(_tryLoadInstalledBdm());
     if (!_isDirectNativeModule(widget.module.id)) {
       _initRuntime();
     }
@@ -103,15 +113,23 @@ class _BodockRfwViewState extends State<BodockRfwView> {
   @override
   void didUpdateWidget(covariant BodockRfwView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.manager != widget.manager) {
+      oldWidget.manager.removeListener(_onManagerChangedForBdm);
+      widget.manager.addListener(_onManagerChangedForBdm);
+    }
     if (oldWidget.module.id != widget.module.id ||
         oldWidget.isWidgetMode != widget.isWidgetMode ||
-        oldWidget.initialParams != widget.initialParams) {
+        oldWidget.initialParams != widget.initialParams ||
+        oldWidget.evcRuntime != widget.evcRuntime) {
       _clockTimer?.cancel();
       _clockTimer = null;
       _countdownTimer?.cancel();
       _countdownTimer = null;
       _loaded = false;
       _error = null;
+      _bdmWidget = null;
+      _bdmLoadedSha = null;
+      unawaited(_tryLoadInstalledBdm());
       if (!_isDirectNativeModule(widget.module.id)) {
         _initRuntime();
       }
@@ -120,9 +138,107 @@ class _BodockRfwViewState extends State<BodockRfwView> {
 
   @override
   void dispose() {
+    widget.manager.removeListener(_onManagerChangedForBdm);
     _clockTimer?.cancel();
     _countdownTimer?.cancel();
     super.dispose();
+  }
+
+  void _onManagerChangedForBdm() {
+    if (!mounted) return;
+    final rt = widget.evcRuntime ?? widget.manager.evcRuntime;
+    final rec = rt?.abStore.getRecord(widget.module.id);
+    final activeSha = rec?.activeSha256;
+    if (activeSha != null && activeSha != _bdmLoadedSha) {
+      unawaited(_tryLoadInstalledBdm(forceReload: true));
+    }
+  }
+
+  Future<void> _tryLoadInstalledBdm({bool forceReload = false}) async {
+    if (widget.isWidgetMode) return;
+    final rt = widget.evcRuntime ?? widget.manager.evcRuntime;
+    if (rt == null) return;
+    final moduleId = widget.module.id;
+    final rec = rt.abStore.getRecord(moduleId);
+    if (rec == null || !rec.enabled) return;
+
+    final activeSha = rec.activeSha256;
+    if (!forceReload && _bdmWidget != null && activeSha == _bdmLoadedSha) {
+      return;
+    }
+
+    if (mounted) {
+      setState(() => _loadingBdm = true);
+    }
+
+    try {
+      final kind = BodockModKind.fromTier(rec.tier);
+      if (kind == BodockModKind.web) {
+        final raw = await rt.abStore.readActiveBytecode(
+          moduleId,
+          masterKey: rt.masterKey,
+        );
+        if (!mounted || raw == null || raw.isEmpty) return;
+        final text = utf8.decode(raw, allowMalformed: true).trim();
+        String url = widget.module.url ?? 'https://bodock.web.app';
+        String? title = widget.initialParams['title']?.toString();
+        if (text.startsWith('{')) {
+          final decoded = jsonDecode(text);
+          if (decoded is Map) {
+            if (decoded['url'] != null &&
+                decoded['url'].toString().trim().isNotEmpty) {
+              url = decoded['url'].toString().trim();
+            }
+            if (decoded['title'] != null &&
+                decoded['title'].toString().trim().isNotEmpty) {
+              title = decoded['title'].toString().trim();
+            }
+          }
+        } else if (text.startsWith('http://') || text.startsWith('https://')) {
+          url = text;
+        }
+        final webWidget = widget.onOpenWebView != null
+            ? widget.onOpenWebView!(url, moduleId)
+            : _BodockNativeWebContainer(
+                url: url,
+                moduleId: moduleId,
+                title: title,
+                manager: widget.manager,
+              );
+        if (!mounted) return;
+        setState(() {
+          _bdmWidget = webWidget;
+          _bdmLoadedSha = activeSha;
+          _loadingBdm = false;
+        });
+        return;
+      }
+
+      if (forceReload) {
+        rt.unload(moduleId);
+      }
+      final pkgName = moduleId.replaceAll('-', '_');
+      final built = await rt.buildModuleWidget(
+        moduleId: moduleId,
+        libraryUri: 'package:$pkgName/main.dart',
+        entryFunction: 'buildRoot',
+      );
+      if (!mounted) return;
+      if (built != null) {
+        setState(() {
+          _bdmWidget = built;
+          _bdmLoadedSha = activeSha;
+          _loadingBdm = false;
+        });
+      } else {
+        setState(() => _loadingBdm = false);
+      }
+    } catch (e) {
+      debugPrint('[BodockRfwView] .BDM load failed for $moduleId: $e');
+      if (mounted) {
+        setState(() => _loadingBdm = false);
+      }
+    }
   }
 
   Future<void> _initRuntime() async {
@@ -783,6 +899,20 @@ class _BodockRfwViewState extends State<BodockRfwView> {
 
   @override
   Widget build(BuildContext context) {
+    // Priority 1: Installed BoDockMod (.sys.BDM / .flutter.BDM / .web.BDM)
+    // completely overrides built-in views so modules can be hot-swapped independently.
+    if (_bdmWidget != null) {
+      return _wrapMaterialHost(context, _bdmWidget!);
+    }
+    if (_loadingBdm) {
+      return const Center(
+        child: CircularProgressIndicator(
+          strokeWidth: 2,
+          color: BodockColors.cyan,
+        ),
+      );
+    }
+
     final directView = _resolveDirectNativeModuleView();
     if (directView != null) {
       return _wrapMaterialHost(context, directView);
