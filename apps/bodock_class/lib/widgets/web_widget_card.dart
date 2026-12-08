@@ -164,7 +164,7 @@ class WebWidgetCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final kind = _resolveKind();
-    final time = now ?? DateTime.now();
+    final time = now ?? DateTime.now().toUtc().add(const Duration(hours: 9));
     final isInteractiveWidget =
         _interactiveBodockWidgetKinds.contains(item.widgetKind);
 
@@ -5325,7 +5325,7 @@ class _BodockTeacherMealCallBodyState
     }
 
     if (!mounted) return;
-    final now = DateTime.now();
+    final now = DateTime.now().toUtc().add(const Duration(hours: 9));
     final hhmm =
         '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
     setState(() {

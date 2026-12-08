@@ -138,10 +138,13 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
   String get _secondaryFieldLabel =>
       _isTeacherMode ? '담당 학급 (예: 2-3)' : '담당 교사 / 교실';
 
+  static DateTime _kstNow() =>
+      DateTime.now().toUtc().add(const Duration(hours: 9));
+
   @override
   void initState() {
     super.initState();
-    _now = DateTime.now();
+    _now = _kstNow();
     _selectedDayIdx =
         (_now.weekday >= 1 && _now.weekday <= 5) ? _now.weekday - 1 : 0;
     _periodCount = _resolvePeriodCount();
@@ -150,7 +153,7 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
     _tickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) {
         setState(() {
-          _now = DateTime.now();
+          _now = _kstNow();
         });
       }
     });
