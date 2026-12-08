@@ -327,7 +327,7 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
 
       final manager = BodockModuleManager();
-      final now = DateTime.now();
+      final now = DateTime.now().toUtc().add(const Duration(hours: 9));
       final todayIdx = (now.weekday >= 1 && now.weekday <= 5) ? now.weekday - 1 : 0;
       await BodockTimetableAdjustmentService.upsertAdjustment(
         BodockTimetableAdjustment(
@@ -384,7 +384,7 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
 
-      final now = DateTime.now();
+      final now = DateTime.now().toUtc().add(const Duration(hours: 9));
       final weekdayDate = (now.weekday >= 1 && now.weekday <= 5)
           ? now
           : now.subtract(Duration(days: now.weekday - 1));
