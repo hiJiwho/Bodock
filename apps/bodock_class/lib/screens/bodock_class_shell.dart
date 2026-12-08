@@ -68,7 +68,7 @@ class _BodockClassShellState extends State<BodockClassShell> {
     _initPlatformPreferences();
     unawaited(_loadSpecialRoomSettings());
     unawaited(_sleepScheduler.loadPreferences().then((_) => _sleepScheduler.start()));
-    _checkKernelUpdate(silent: true);
+    // Do not show stale v1.0.0 kernel update banner on startup; users can check manually in Settings.
   }
 
   @override
