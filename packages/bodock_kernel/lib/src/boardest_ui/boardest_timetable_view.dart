@@ -1471,8 +1471,14 @@ class _BoardestTimetableViewState extends State<BoardestTimetableView> {
                   barrierDismissible: true,
                   barrierLabel: '닫기',
                   barrierColor: Colors.black54,
-                  pageBuilder: (ctx, _, _) =>
-                      BodockPeriodTimeEditorDialog(initialSlots: slots),
+                  pageBuilder: (ctx, _, _) => Localizations(
+                    locale: const Locale('ko'),
+                    delegates: const [
+                      DefaultMaterialLocalizations.delegate,
+                      DefaultWidgetsLocalizations.delegate,
+                    ],
+                    child: BodockPeriodTimeEditorDialog(initialSlots: slots),
+                  ),
                 );
                 if (mounted) setState(() {});
               },
