@@ -1,23 +1,20 @@
 {
   "schemaVersion": 3,
-  "platform": "Bo-dock Store",
-  "generatedAt": "2026-12-08T09:33:06.770Z",
-  "storeUrl": "https://hijiwho.github.io/Bodock-store/",
-  "portalUrl": "https://bodock.web.app",
+  "generatedAt": "2026-12-08T13:51:06.135972Z",
   "bootstrapModuleId": "store",
-  "bootstrapUrl": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/sys-store.sys.BDM",
+  "bootstrapUrl": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/store.sys.BDM",
   "counts": {
-    "system": 10,
-    "first": 9,
+    "system": 14,
+    "first": 19,
     "second": 2,
-    "third": 1
+    "third": 0
   },
   "modules": [
     {
       "id": "auth",
-      "package": "sys_auth",
-      "name": "Bo-dock Auth & Mode Service",
-      "description": "Teacher/Classroom mode authentication, OAuth loopback callback receiver, Passkey (?key=&c=) URL builder, and OTP.",
+      "package": "auth",
+      "name": "Bo-dock Auth & Passkey Engine",
+      "description": "Teacher Google OAuth loopback flow, Zero-Persistence QR/Passkey RTDB session polling, 6-digit Stegano & RFC6238 TOTP.",
       "version": "2.0.0",
       "tier": "system",
       "format": "sys.BDM",
@@ -27,27 +24,29 @@
         "classroom",
         "teacher"
       ],
-      "entryLibrary": "package:sys_auth/main.dart",
+      "entryLibrary": "package:auth/main.dart",
       "hasUi": false,
       "hasBoot": true,
       "hasWidget": false,
       "permissions": [
         "net",
         "kv",
-        "os.openUrl",
-        "os.loopback",
         "crypto",
-        "ipc"
+        "os.loopback",
+        "os.openUrl",
+        "ipc",
+        "event"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/sys-auth.sys.BDM",
-      "sha256": "f5e19a326783696e5ab95e5d032a6b48f92aa1c14bd51328303853edc75123f7",
-      "sizeBytes": 766447
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/auth.sys.BDM",
+      "sha256": "27e73c45d599f6d95b0e85c01a55a9120d497908546ef6236b9efa4232a64b56",
+      "sizeBytes": 768130,
+      "rawEvcBytes": 768077
     },
     {
-      "id": "cloud",
-      "package": "sys_cloud",
-      "name": "Bo-dock Cloud & Drive Service",
-      "description": "Google Drive API v3, Cloudflare Worker token refresh (with email/teacherId), and Firebase RTDB sync.",
+      "id": "class-messaging",
+      "package": "class_messaging",
+      "name": "Bo-dock Class Messaging & Meal Call",
+      "description": "Firebase RTDB eat_calls (meal call) & classroom messages broadcast/subscribe + interactive banner notification builder.",
       "version": "2.0.0",
       "tier": "system",
       "format": "sys.BDM",
@@ -57,24 +56,26 @@
         "classroom",
         "teacher"
       ],
-      "entryLibrary": "package:sys_cloud/main.dart",
+      "entryLibrary": "package:class_messaging/main.dart",
       "hasUi": false,
       "hasBoot": true,
       "hasWidget": false,
       "permissions": [
         "net",
         "kv",
-        "ipc"
+        "ipc",
+        "event"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/sys-cloud.sys.BDM",
-      "sha256": "094bcbb6f93ee397ccb3ccc9037efb1a52d90ec06a9696518e4072093e4138d4",
-      "sizeBytes": 766367
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/class-messaging.sys.BDM",
+      "sha256": "43743eec5b76757c777691d2f24887ef5c2ef3cc2ce781584c74a2e307e4079d",
+      "sizeBytes": 767189,
+      "rawEvcBytes": 767136
     },
     {
-      "id": "files",
-      "package": "sys_files",
-      "name": "Bo-dock Files & TBP Parser Service",
-      "description": "Local/USB file browser helper and .bstTBP / .pen package metadata parser.",
+      "id": "cloud-core",
+      "package": "cloud_core",
+      "name": "Bo-dock Cloud Core (Drive v3 & RTDB Zero-Waste)",
+      "description": "Google Drive API v3 list/download/upload/delete with 401 refresh-token auto-recovery and Firebase RTDB Zero-Waste 24h attendance & assessments.",
       "version": "2.0.0",
       "tier": "system",
       "format": "sys.BDM",
@@ -84,24 +85,57 @@
         "classroom",
         "teacher"
       ],
-      "entryLibrary": "package:sys_files/main.dart",
+      "entryLibrary": "package:cloud_core/main.dart",
+      "hasUi": false,
+      "hasBoot": true,
+      "hasWidget": false,
+      "permissions": [
+        "net",
+        "kv",
+        "fs",
+        "ipc",
+        "event"
+      ],
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/cloud-core.sys.BDM",
+      "sha256": "c02af2db5b6f2af26062da450d2e3bd1091c15a9976d4e839de239cc474f1c37",
+      "sizeBytes": 767633,
+      "rawEvcBytes": 767580
+    },
+    {
+      "id": "files-core",
+      "package": "files_core",
+      "name": "Bo-dock Files Core & Metadata Parser",
+      "description": "Local/USB directory scanner, extension router, .bstTBP (32-hex pointer/ZIP/hotspot) & .pen metadata parser.",
+      "version": "2.0.0",
+      "tier": "system",
+      "format": "sys.BDM",
+      "encrypted": true,
+      "required": true,
+      "modes": [
+        "classroom",
+        "teacher"
+      ],
+      "entryLibrary": "package:files_core/main.dart",
       "hasUi": false,
       "hasBoot": true,
       "hasWidget": false,
       "permissions": [
         "fs",
         "zip",
-        "ipc"
+        "kv",
+        "ipc",
+        "event"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/sys-files.sys.BDM",
-      "sha256": "fe94867d6d052d709ca2ee869bd725d8e350ab63f0d762c2dde1071c694ecede",
-      "sizeBytes": 766052
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/files-core.sys.BDM",
+      "sha256": "75c719ad622eb5bd8ed2f58c1eeb133b7c74c3e56b3f3b54e1867a8d664cc1d3",
+      "sizeBytes": 766552,
+      "rawEvcBytes": 766499
     },
     {
       "id": "neis",
-      "package": "sys_neis",
-      "name": "Bo-dock NEIS Service",
-      "description": "NEIS Open API client for school lookup, daily/monthly meals, allergy decoding, and academic calendar.",
+      "package": "neis",
+      "name": "NEIS Open API Meals & Academic Calendar",
+      "description": "NEIS Open API daily & monthly meals, all 19 statutory allergy codes parser, and SchoolSchedule academic calendar with caching.",
       "version": "2.0.0",
       "tier": "system",
       "format": "sys.BDM",
@@ -111,24 +145,87 @@
         "classroom",
         "teacher"
       ],
-      "entryLibrary": "package:sys_neis/main.dart",
+      "entryLibrary": "package:neis/main.dart",
       "hasUi": false,
       "hasBoot": true,
       "hasWidget": false,
       "permissions": [
         "net",
         "kv",
-        "ipc"
+        "ipc",
+        "event"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/sys-neis.sys.BDM",
-      "sha256": "a5bf8521b8ae2243e8435a552e4a494716271c9534c5abe21bafe1d5d136ac71",
-      "sizeBytes": 766090
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/neis.sys.BDM",
+      "sha256": "6451642b569ecf7a67999b6fd099e668016fde2fce4394f08ed1b62b43d08eef",
+      "sizeBytes": 768977,
+      "rawEvcBytes": 768924
+    },
+    {
+      "id": "office-overlay",
+      "package": "office_overlay",
+      "name": "Bo-dock Office Overlay (Windows PPT & HWP)",
+      "description": "Windows-only module: launches PowerPoint / HWP (HWPX) EXE directly via os.launchProcess, tracks active doc & slide show via COM, and provides transparent always-on-top pen overlay toolbar.",
+      "version": "2.0.0",
+      "tier": "system",
+      "format": "sys.BDM",
+      "encrypted": true,
+      "required": true,
+      "modes": [
+        "classroom",
+        "teacher"
+      ],
+      "entryLibrary": "package:office_overlay/main.dart",
+      "hasUi": false,
+      "hasBoot": true,
+      "hasWidget": false,
+      "permissions": [
+        "os.launchProcess",
+        "os.windowOverlay",
+        "penEngine",
+        "fs",
+        "ipc",
+        "event"
+      ],
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/office-overlay.sys.BDM",
+      "sha256": "8d892660c350c8fec51514c70d255c0fc416f166e8f37285b42be6c7db0cd292",
+      "sizeBytes": 766358,
+      "rawEvcBytes": 766305
+    },
+    {
+      "id": "pdf-viewer",
+      "package": "pdf_viewer",
+      "name": "Bo-dock PDF Viewer & .file.pen Annotator",
+      "description": "Local and Google Drive PDF viewer with page navigation, zoom/pan viewport, embedded pen-tools annotation overlay, and .file.pen sidecar save/load.",
+      "version": "2.0.0",
+      "tier": "system",
+      "format": "sys.BDM",
+      "encrypted": true,
+      "required": true,
+      "modes": [
+        "classroom",
+        "teacher"
+      ],
+      "entryLibrary": "package:pdf_viewer/main.dart",
+      "hasUi": false,
+      "hasBoot": true,
+      "hasWidget": false,
+      "permissions": [
+        "fs",
+        "penEngine",
+        "kv",
+        "ipc",
+        "event"
+      ],
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/pdf-viewer.sys.BDM",
+      "sha256": "5de2a44229e8936a25dd214b43412aebb9996fc9aafaa932bbb6daa47ed6b3a3",
+      "sizeBytes": 766994,
+      "rawEvcBytes": 766941
     },
     {
       "id": "pen-tools",
-      "package": "sys_pen_tools",
-      "name": "Bo-dock Pen Tools Service",
-      "description": "Color presets, brush widths, eraser, and stroke serialization driving Root NativePenEngine.",
+      "package": "pen_tools",
+      "name": "Bo-dock Shared Pen Tools & Annotation Toolbar",
+      "description": "Shared multi-page annotation controller & toolbar UI wrapping Root BodockNativePenEngine (pen, highlighter, eraser, palette, stroke width, undo/redo, JSON save/load).",
       "version": "2.0.0",
       "tier": "system",
       "format": "sys.BDM",
@@ -138,24 +235,27 @@
         "classroom",
         "teacher"
       ],
-      "entryLibrary": "package:sys_pen_tools/main.dart",
+      "entryLibrary": "package:pen_tools/main.dart",
       "hasUi": false,
       "hasBoot": true,
       "hasWidget": false,
       "permissions": [
-        "pen.engine",
+        "penEngine",
+        "fs",
         "kv",
-        "ipc"
+        "ipc",
+        "event"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/sys-pen-tools.sys.BDM",
-      "sha256": "61433ea48cb38b59eeaf576746e5f4c4853737a86203431bb58c6cc08ba5f204",
-      "sizeBytes": 766155
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/pen-tools.sys.BDM",
+      "sha256": "8a7c343734e3c4d26ce7fedb94fd7e9e626aa6cd9d13a0f477a178ee505595ee",
+      "sizeBytes": 769014,
+      "rawEvcBytes": 768961
     },
     {
       "id": "scheduler",
-      "package": "sys_scheduler",
-      "name": "Bo-dock Clock & Bell Scheduler",
-      "description": "NTP time sync, period bell countdown, and classroom sleep scheduler.",
+      "package": "scheduler",
+      "name": "Bo-dock Bell Schedule, NTP & Sleep Scheduler",
+      "description": "HTTP Date RTT/2 NTP time offset sync, 13-field BellScheduleCalculator, and after-school automatic display/suspend sleep scheduler.",
       "version": "2.0.0",
       "tier": "system",
       "format": "sys.BDM",
@@ -165,23 +265,27 @@
         "classroom",
         "teacher"
       ],
-      "entryLibrary": "package:sys_scheduler/main.dart",
+      "entryLibrary": "package:scheduler/main.dart",
       "hasUi": false,
       "hasBoot": true,
       "hasWidget": false,
       "permissions": [
+        "net",
         "kv",
-        "ipc"
+        "os.launchProcess",
+        "ipc",
+        "event"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/sys-scheduler.sys.BDM",
-      "sha256": "245198f91624e79ad2bb3ed357514cbdac7f53dba5a108beeb0da830d9c56279",
-      "sizeBytes": 765834
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/scheduler.sys.BDM",
+      "sha256": "5e4c0e243794cd9b36b8bfdb9e3fd7bad87ca6ab6f8912cc9e26fccf01a2e67a",
+      "sizeBytes": 767350,
+      "rawEvcBytes": 767297
     },
     {
-      "id": "store",
-      "package": "sys_store",
-      "name": "Bo-dock Store & A/B Updater",
-      "description": "Root-bootstrapped store that installs all required System modules and runs silent background A/B updates on every launch.",
+      "id": "school",
+      "package": "school",
+      "name": "Bo-dock School Profile & TimeSettings",
+      "description": "Boardest Control Firestore schoolId lookup, dedicated roomId, 13-field TimeSettings persistence, and legacy Boardest migration loader.",
       "version": "2.0.0",
       "tier": "system",
       "format": "sys.BDM",
@@ -191,53 +295,58 @@
         "classroom",
         "teacher"
       ],
-      "entryLibrary": "package:sys_store/main.dart",
-      "hasUi": true,
+      "entryLibrary": "package:school/main.dart",
+      "hasUi": false,
+      "hasBoot": true,
+      "hasWidget": false,
+      "permissions": [
+        "net",
+        "kv",
+        "ipc",
+        "event"
+      ],
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/school.sys.BDM",
+      "sha256": "6138ed11da8a536e25e86bbe88bae72e772d000a311d87d834427cb4c26185c2",
+      "sizeBytes": 767238,
+      "rawEvcBytes": 767185
+    },
+    {
+      "id": "store",
+      "package": "store",
+      "name": "Bo-dock Store & A/B Updater",
+      "description": "Schema v3 store catalog, semver comparison, silent background A/B update planner, and module installation UI.",
+      "version": "2.0.0",
+      "tier": "system",
+      "format": "sys.BDM",
+      "encrypted": true,
+      "required": true,
+      "modes": [
+        "classroom",
+        "teacher"
+      ],
+      "entryLibrary": "package:store/main.dart",
+      "hasUi": false,
       "hasBoot": true,
       "hasWidget": false,
       "permissions": [
         "net",
         "fs",
         "kv",
+        "crypto",
         "store.ab",
-        "ipc"
+        "ipc",
+        "event"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/sys-store.sys.BDM",
-      "sha256": "dcb1128f9eab44fe7f6782f6fc65a2f76d423ad526c1292214c171aa8e9097b0",
-      "sizeBytes": 768089
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/store.sys.BDM",
+      "sha256": "29ad43eaf06ee75ec958bfb9e7467c7c5405273295622c9482e70f4583e220df",
+      "sizeBytes": 766652,
+      "rawEvcBytes": 766599
     },
     {
-      "id": "teacher",
-      "package": "sys_teacher",
-      "name": "Bo-dock Teacher Sync Service",
-      "description": "Shared teacher-mode service for classroom notices, meal-call, messaging, and assessment broadcast.",
-      "version": "2.0.0",
-      "tier": "system",
-      "format": "sys.BDM",
-      "encrypted": true,
-      "required": true,
-      "modes": [
-        "teacher",
-        "classroom"
-      ],
-      "entryLibrary": "package:sys_teacher/main.dart",
-      "hasUi": false,
-      "hasBoot": true,
-      "hasWidget": false,
-      "permissions": [
-        "net",
-        "kv",
-        "ipc"
-      ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/sys-teacher.sys.BDM",
-      "sha256": "4ae69d4e855377c9bb081517c2012df31886922e91d7dc601762fbba5cb7f7e1",
-      "sizeBytes": 765776
-    },
-    {
-      "id": "timetable",
-      "package": "sys_timetable",
-      "name": "Bo-dock Timetable Service",
-      "description": "Unified NEIS & Comcigan timetable resolver with classroom/teacher filtering.",
+      "id": "tbp-viewer",
+      "package": "tbp_viewer",
+      "name": "Bo-dock TBP & Canva Unified Digital Textbook Viewer",
+      "description": "Unified .bstTBP, Canva, Google Slides, and MiriCanvas digital textbook viewer with URL normalization, hotspot navigation, embedded webview, and transparent pen overlay.",
       "version": "2.0.0",
       "tier": "system",
       "format": "sys.BDM",
@@ -247,24 +356,57 @@
         "classroom",
         "teacher"
       ],
-      "entryLibrary": "package:sys_timetable/main.dart",
+      "entryLibrary": "package:tbp_viewer/main.dart",
+      "hasUi": false,
+      "hasBoot": true,
+      "hasWidget": false,
+      "permissions": [
+        "fs",
+        "zip",
+        "nativeWebView",
+        "penEngine",
+        "kv",
+        "ipc"
+      ],
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/tbp-viewer.sys.BDM",
+      "sha256": "9b44995e7354a8eb06fa01d51281102d917a93b3842a9c1a6caa713ee1bdc5fd",
+      "sizeBytes": 766978,
+      "rawEvcBytes": 766925
+    },
+    {
+      "id": "timetable",
+      "package": "timetable",
+      "name": "Bo-dock Direct Comcigan Timetable Engine",
+      "description": "Direct Comcigan client with CP949/EUC-KR decoder + mojibake repair, class/teacher/dedicated-room weekly timetable.",
+      "version": "2.0.0",
+      "tier": "system",
+      "format": "sys.BDM",
+      "encrypted": true,
+      "required": true,
+      "modes": [
+        "classroom",
+        "teacher"
+      ],
+      "entryLibrary": "package:timetable/main.dart",
       "hasUi": false,
       "hasBoot": true,
       "hasWidget": false,
       "permissions": [
         "net",
         "kv",
-        "ipc"
+        "ipc",
+        "event"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/sys-timetable.sys.BDM",
-      "sha256": "ba56835eacba45adfc551fc3c106b0b83efc1d751db70cfa9045e5be7eccb902",
-      "sizeBytes": 765783
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/timetable.sys.BDM",
+      "sha256": "857efae4371b2aa9c617a74273a4a6e8023cb190992f63d95b7f621e7cbb5c59",
+      "sizeBytes": 767297,
+      "rawEvcBytes": 767244
     },
     {
       "id": "webview",
-      "package": "sys_webview",
-      "name": "Bo-dock Multi-Engine WebView",
-      "description": "Platform WebView abstraction (Windows Edge WebView2, Android Gecko/WebView, macOS WebKit) and minimal Second-Party BodockSDK bridge.",
+      "package": "webview",
+      "name": "Bo-dock WebView & BodockSDK Bridge",
+      "description": "Second/Third-party WebView helper wrapping Root BodockNativeWebView: loads .web.BDM HTML/URL, injects window.BodockSDK (+ widget API), enforces public-only permission gate, and relays JS<->IPC.",
       "version": "2.0.0",
       "tier": "system",
       "format": "sys.BDM",
@@ -274,23 +416,26 @@
         "classroom",
         "teacher"
       ],
-      "entryLibrary": "package:sys_webview/main.dart",
-      "hasUi": false,
+      "entryLibrary": "package:webview/main.dart",
+      "hasUi": true,
       "hasBoot": true,
       "hasWidget": false,
       "permissions": [
-        "webview",
-        "ipc"
+        "nativeWebView",
+        "kv",
+        "ipc",
+        "event"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/sys-webview.sys.BDM",
-      "sha256": "46e388913c6dca641ebfa96511b32cf232661308ebb998f767b9e2ef7f30bd26",
-      "sizeBytes": 766483
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/webview.sys.BDM",
+      "sha256": "ecb7c0c1004ff242d1451d46f675529fd7fb78dcd2e000b4a997f6a98f20881d",
+      "sizeBytes": 770177,
+      "rawEvcBytes": 770124
     },
     {
       "id": "assessment",
-      "package": "mod_assessment",
+      "package": "assessment",
       "name": "TaskDock · 수행평가",
-      "description": "Classroom performance assessment D-Day tracker synced via RTDB.",
+      "description": "Classroom assessment D-Day tracker with subject filtering, completion checks, and teacher create/edit/delete tools.",
       "version": "2.0.0",
       "tier": "first",
       "format": "flutter.BDM",
@@ -300,23 +445,38 @@
         "classroom",
         "teacher"
       ],
-      "entryLibrary": "package:mod_assessment/main.dart",
+      "entryLibrary": "package:assessment/main.dart",
       "hasUi": true,
       "hasBoot": false,
-      "hasWidget": false,
+      "hasWidget": true,
+      "widget": {
+        "enabled": true,
+        "entry": "buildWidget",
+        "defaultSpanX": 2,
+        "defaultSpanY": 2,
+        "minSpanX": 1,
+        "minSpanY": 1,
+        "maxSpanX": 4,
+        "maxSpanY": 3,
+        "refreshSec": 300
+      },
       "permissions": [
-        "sys-teacher",
-        "sys-cloud"
+        "cloud-core",
+        "school",
+        "kv",
+        "toast",
+        "theme"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/mod-assessment.flutter.BDM",
-      "sha256": "d05dcd7c40c23a4923cd8eceb75fc6206b9b448e458386999566c146fb00be4c",
-      "sizeBytes": 766619
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/assessment.flutter.BDM",
+      "sha256": "b9c91a1099b69ab996a5689171fc9632a385f6386efd0053b653ac1d077d504d",
+      "sizeBytes": 776794,
+      "rawEvcBytes": 776741
     },
     {
-      "id": "board-tools",
-      "package": "mod_board_tools",
-      "name": "BoardTools · 수업 도구",
-      "description": "Classroom random picker, dice, noise meter, and spotlight tools.",
+      "id": "calculator",
+      "package": "calculator",
+      "name": "CalcDock · 전자칠판 공학 계산기 & 단위 변환",
+      "description": "Touch-optimized standard and scientific calculator for interactive whiteboards plus length, weight, and time unit converter.",
       "version": "2.0.0",
       "tier": "first",
       "format": "flutter.BDM",
@@ -326,22 +486,105 @@
         "classroom",
         "teacher"
       ],
-      "entryLibrary": "package:mod_board_tools/main.dart",
+      "entryLibrary": "package:calculator/main.dart",
       "hasUi": true,
       "hasBoot": false,
       "hasWidget": false,
       "permissions": [
-        "kv"
+        "kv",
+        "theme"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/mod-board-tools.flutter.BDM",
-      "sha256": "921b1d34d0286f5419342cacf9564a7258a9ae4712e0b8194ba8e5a83315f342",
-      "sizeBytes": 766639
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/calculator.flutter.BDM",
+      "sha256": "808f302ed14df9a7f7b8a3b285b08315bda9364160bccc644aad4e1292164847",
+      "sizeBytes": 777539,
+      "rawEvcBytes": 777486
+    },
+    {
+      "id": "calendar",
+      "package": "calendar",
+      "name": "학사일정 · 공지",
+      "description": "NEIS monthly academic calendar with event markers, daily agenda, and school notices feed.",
+      "version": "2.0.0",
+      "tier": "first",
+      "format": "flutter.BDM",
+      "encrypted": true,
+      "required": false,
+      "modes": [
+        "classroom",
+        "teacher"
+      ],
+      "entryLibrary": "package:calendar/main.dart",
+      "hasUi": true,
+      "hasBoot": false,
+      "hasWidget": true,
+      "widget": {
+        "enabled": true,
+        "entry": "buildWidget",
+        "defaultSpanX": 2,
+        "defaultSpanY": 2,
+        "minSpanX": 1,
+        "minSpanY": 1,
+        "maxSpanX": 4,
+        "maxSpanY": 3,
+        "refreshSec": 600
+      },
+      "permissions": [
+        "neis",
+        "school",
+        "kv",
+        "toast",
+        "theme"
+      ],
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/calendar.flutter.BDM",
+      "sha256": "97fe4c24b528d1053246b37123a408cf4830ea8a3b3386f9b75e51c0cc5c5b88",
+      "sizeBytes": 776560,
+      "rawEvcBytes": 776507
+    },
+    {
+      "id": "class-msg",
+      "package": "class_msg",
+      "name": "ClassMsg · 학급 메시지",
+      "description": "Urgent and normal classroom message and notice broadcaster to specific classes or ALL via class-messaging IPC, with quick templates, delivery log, and ack status tracking.",
+      "version": "2.0.0",
+      "tier": "first",
+      "format": "flutter.BDM",
+      "encrypted": true,
+      "required": false,
+      "modes": [
+        "teacher"
+      ],
+      "entryLibrary": "package:class_msg/main.dart",
+      "hasUi": true,
+      "hasBoot": false,
+      "hasWidget": true,
+      "widget": {
+        "enabled": true,
+        "entry": "buildWidget",
+        "defaultSpanX": 2,
+        "defaultSpanY": 2,
+        "minSpanX": 1,
+        "minSpanY": 1,
+        "maxSpanX": 4,
+        "maxSpanY": 3,
+        "refreshSec": 60
+      },
+      "permissions": [
+        "class-messaging",
+        "school",
+        "kv",
+        "toast",
+        "theme"
+      ],
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/class-msg.flutter.BDM",
+      "sha256": "fafec03eb166a9040bdb00845674876c456c2c6642e6b45400a3ecb9b7518cc3",
+      "sizeBytes": 776706,
+      "rawEvcBytes": 776653
     },
     {
       "id": "clock",
-      "package": "mod_clock",
-      "name": "ClockDock · 교실 시계",
-      "description": "Giant classroom clock, period countdown, and timer.",
+      "package": "clock",
+      "name": "ClockDock",
+      "description": "NTP-synced classroom clock, live period progress bar, countdown/Pomodoro timer, and lap stopwatch.",
       "version": "2.0.0",
       "tier": "first",
       "format": "flutter.BDM",
@@ -351,22 +594,38 @@
         "classroom",
         "teacher"
       ],
-      "entryLibrary": "package:mod_clock/main.dart",
+      "entryLibrary": "package:clock/main.dart",
       "hasUi": true,
       "hasBoot": false,
-      "hasWidget": false,
+      "hasWidget": true,
+      "widget": {
+        "enabled": true,
+        "entry": "buildWidget",
+        "defaultSpanX": 2,
+        "defaultSpanY": 1,
+        "minSpanX": 1,
+        "minSpanY": 1,
+        "maxSpanX": 4,
+        "maxSpanY": 2,
+        "refreshSec": 1
+      },
       "permissions": [
-        "sys-scheduler"
+        "scheduler",
+        "school",
+        "kv",
+        "toast",
+        "theme"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/mod-clock.flutter.BDM",
-      "sha256": "a0f0ef209857823ea65a35908dd9fc9edbe5d9e1b4d70f8f5bf4f6623b89de43",
-      "sizeBytes": 766555
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/clock.flutter.BDM",
+      "sha256": "58f9fb32fd9233e23dc42d09615628d076d433580aee4251f30ec247125a03d7",
+      "sizeBytes": 780612,
+      "rawEvcBytes": 780559
     },
     {
       "id": "cloud",
-      "package": "mod_cloud",
-      "name": "CloudDock · 수업 자료함",
-      "description": "Google Drive & Passkey/QR classroom file hub.",
+      "package": "cloud",
+      "name": "CloudDock",
+      "description": "Teacher QR/OTP pairing, Google Drive lesson explorer, extension filters, and one-tap PDF/TBP/Office launcher & upload hub.",
       "version": "2.0.0",
       "tier": "first",
       "format": "flutter.BDM",
@@ -376,24 +635,93 @@
         "classroom",
         "teacher"
       ],
-      "entryLibrary": "package:mod_cloud/main.dart",
+      "entryLibrary": "package:cloud/main.dart",
       "hasUi": true,
       "hasBoot": false,
       "hasWidget": false,
       "permissions": [
-        "sys-cloud",
-        "sys-auth",
-        "sys-files"
+        "auth",
+        "cloud-core",
+        "pdf-viewer",
+        "tbp-viewer",
+        "files-core",
+        "kv",
+        "toast",
+        "theme"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/mod-cloud.flutter.BDM",
-      "sha256": "6ba63e746ad116c3276b43c050c87446bfe6a00a0e8da5661b5e7ae5e8dfff9d",
-      "sizeBytes": 766581
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/cloud.flutter.BDM",
+      "sha256": "5a4f6239ef023baf86d5309d45af54d9ef3c7aa107578adb57f26981bca40573",
+      "sizeBytes": 776362,
+      "rawEvcBytes": 776309
+    },
+    {
+      "id": "drive-manager",
+      "package": "drive_manager",
+      "name": "DriveManager · 교사용 드라이브",
+      "description": "Boardest Teacher giant-card and list toggle Google Drive explorer with bst-save/bst-pen/bst-textbookpro tabs, one-click extension filters (PDF/PPTX/HWP/BSTTBP), search, upload/delete/new-folder, and TBP bundle actions.",
+      "version": "2.0.0",
+      "tier": "first",
+      "format": "flutter.BDM",
+      "encrypted": true,
+      "required": false,
+      "modes": [
+        "teacher"
+      ],
+      "entryLibrary": "package:drive_manager/main.dart",
+      "hasUi": true,
+      "hasBoot": false,
+      "hasWidget": false,
+      "permissions": [
+        "auth",
+        "cloud-core",
+        "pdf-viewer",
+        "tbp-viewer",
+        "files-core",
+        "kv",
+        "toast",
+        "theme"
+      ],
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/drive-manager.flutter.BDM",
+      "sha256": "35f357748a9443cbf2bd8c553f22e1f7f4b19ce252fdf5d7929d3d48d597872d",
+      "sizeBytes": 775779,
+      "rawEvcBytes": 775726
+    },
+    {
+      "id": "files",
+      "package": "files",
+      "name": "FilesDock · 파일 탐색기",
+      "description": "Local and USB classroom file explorer with extension filters and smart routing to pdf-viewer, tbp-viewer, and office-overlay.",
+      "version": "2.0.0",
+      "tier": "first",
+      "format": "flutter.BDM",
+      "encrypted": true,
+      "required": false,
+      "modes": [
+        "classroom",
+        "teacher"
+      ],
+      "entryLibrary": "package:files/main.dart",
+      "hasUi": true,
+      "hasBoot": false,
+      "hasWidget": false,
+      "permissions": [
+        "files-core",
+        "pdf-viewer",
+        "tbp-viewer",
+        "kv",
+        "toast",
+        "theme"
+      ],
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/files.flutter.BDM",
+      "sha256": "15f5adeae5a5b9e5a1c66669fa2240fdfa3545a1fbfbb687e041b97b9fb69c51",
+      "sizeBytes": 775155,
+      "rawEvcBytes": 775102
     },
     {
       "id": "meal",
-      "package": "mod_meal",
-      "name": "EatDock · 오늘 급식",
-      "description": "NEIS daily/monthly school meal viewer with allergy badges.",
+      "package": "meal",
+      "name": "EatDock",
+      "description": "Today/tomorrow/monthly NEIS meal viewer with all 19 statutory allergy filters, calorie info, and meal-call alert banner.",
       "version": "2.0.0",
       "tier": "first",
       "format": "flutter.BDM",
@@ -403,22 +731,188 @@
         "classroom",
         "teacher"
       ],
-      "entryLibrary": "package:mod_meal/main.dart",
+      "entryLibrary": "package:meal/main.dart",
+      "hasUi": true,
+      "hasBoot": false,
+      "hasWidget": true,
+      "widget": {
+        "enabled": true,
+        "entry": "buildWidget",
+        "defaultSpanX": 2,
+        "defaultSpanY": 2,
+        "minSpanX": 1,
+        "minSpanY": 1,
+        "maxSpanX": 4,
+        "maxSpanY": 3,
+        "refreshSec": 600
+      },
+      "permissions": [
+        "neis",
+        "class-messaging",
+        "school",
+        "kv",
+        "toast",
+        "theme"
+      ],
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/meal.flutter.BDM",
+      "sha256": "d22c17abc54a2e20d29374cd358d9373d427d14ead360a6eca78f37aa8f91e5f",
+      "sizeBytes": 773871,
+      "rawEvcBytes": 773818
+    },
+    {
+      "id": "meal-call",
+      "package": "meal_call",
+      "name": "EatCall · 급식 호출기",
+      "description": "Teacher meal-call broadcaster for grade/class or ALL classrooms with cafeteria queue order selector, custom announcement presets, RTDB eat_calls IPC dispatch, and send history.",
+      "version": "2.0.0",
+      "tier": "first",
+      "format": "flutter.BDM",
+      "encrypted": true,
+      "required": false,
+      "modes": [
+        "teacher"
+      ],
+      "entryLibrary": "package:meal_call/main.dart",
+      "hasUi": true,
+      "hasBoot": false,
+      "hasWidget": true,
+      "widget": {
+        "enabled": true,
+        "entry": "buildWidget",
+        "defaultSpanX": 2,
+        "defaultSpanY": 1,
+        "minSpanX": 1,
+        "minSpanY": 1,
+        "maxSpanX": 4,
+        "maxSpanY": 2,
+        "refreshSec": 30
+      },
+      "permissions": [
+        "class-messaging",
+        "school",
+        "kv",
+        "toast",
+        "theme"
+      ],
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/meal-call.flutter.BDM",
+      "sha256": "aa20dc646e9bccd2c3d9012092f281346798f4f7fc8683da3f5de40eecf9fa3c",
+      "sizeBytes": 775475,
+      "rawEvcBytes": 775422
+    },
+    {
+      "id": "memo",
+      "package": "memo",
+      "name": "MemoDock · 교실 대형 알림 메모보드",
+      "description": "Large sticky noticeboard for exam schedules, supplies, and duty rosters with multi-note colors and pin-to-home-widget.",
+      "version": "2.0.0",
+      "tier": "first",
+      "format": "flutter.BDM",
+      "encrypted": true,
+      "required": false,
+      "modes": [
+        "classroom",
+        "teacher"
+      ],
+      "entryLibrary": "package:memo/main.dart",
+      "hasUi": true,
+      "hasBoot": false,
+      "hasWidget": true,
+      "widget": {
+        "id": "default",
+        "name": "고정 교실 메모",
+        "enabled": true,
+        "entry": "buildWidget",
+        "defaultSpanX": 2,
+        "defaultSpanY": 2,
+        "minSpanX": 1,
+        "minSpanY": 1,
+        "maxSpanX": 4,
+        "maxSpanY": 4,
+        "refreshSec": 120
+      },
+      "permissions": [
+        "kv",
+        "toast",
+        "theme"
+      ],
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/memo.flutter.BDM",
+      "sha256": "64442f4173d4b3e9a888058478fa562ca8eed9ef8047f287ce19c96dc5012593",
+      "sizeBytes": 775006,
+      "rawEvcBytes": 774953
+    },
+    {
+      "id": "noise",
+      "package": "noise",
+      "name": "NoiseDock · 교실 소음 측정기",
+      "description": "Live classroom decibel gauge, quiet/discussion/presentation threshold presets, visual over-limit alert, and peak history log.",
+      "version": "2.0.0",
+      "tier": "first",
+      "format": "flutter.BDM",
+      "encrypted": true,
+      "required": false,
+      "modes": [
+        "classroom",
+        "teacher"
+      ],
+      "entryLibrary": "package:noise/main.dart",
       "hasUi": true,
       "hasBoot": false,
       "hasWidget": false,
       "permissions": [
-        "sys-neis"
+        "kv",
+        "toast",
+        "theme"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/mod-meal.flutter.BDM",
-      "sha256": "fcb5b5ee0ba3eaa9de602f138b7387e9bd29bee95382e316be5014a8e69e7efc",
-      "sizeBytes": 766547
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/noise.flutter.BDM",
+      "sha256": "de1752eb353154196db114f099c6f612676d305e29f0d5f3b28e6f0925ff7fdf",
+      "sizeBytes": 775117,
+      "rawEvcBytes": 775064
+    },
+    {
+      "id": "otp-passkey",
+      "package": "otp_passkey",
+      "name": "OtpPasskey · OTP & 패스키 인증",
+      "description": "6-digit Stegano/RFC6238 TOTP generator with 60s live countdown and copy, QR/Passkey 1-second cloud approval session manager, and active classroom device revocation.",
+      "version": "2.0.0",
+      "tier": "first",
+      "format": "flutter.BDM",
+      "encrypted": true,
+      "required": false,
+      "modes": [
+        "teacher"
+      ],
+      "entryLibrary": "package:otp_passkey/main.dart",
+      "hasUi": true,
+      "hasBoot": false,
+      "hasWidget": true,
+      "widget": {
+        "enabled": true,
+        "entry": "buildWidget",
+        "defaultSpanX": 2,
+        "defaultSpanY": 1,
+        "minSpanX": 1,
+        "minSpanY": 1,
+        "maxSpanX": 4,
+        "maxSpanY": 2,
+        "refreshSec": 1
+      },
+      "permissions": [
+        "auth",
+        "cloud-core",
+        "kv",
+        "toast",
+        "theme"
+      ],
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/otp-passkey.flutter.BDM",
+      "sha256": "21a85712d812a927b33dcb5b418c7daf33061dc6fc0ee190898c5cd896ec9212",
+      "sizeBytes": 775597,
+      "rawEvcBytes": 775544
     },
     {
       "id": "pendock",
-      "package": "mod_pendock",
-      "name": "PenDock · 판서 칠판",
-      "description": "Boardest Pen & Split Whiteboard powered by Root NativePenEngine and sys-pen-tools.",
+      "package": "pendock",
+      "name": "PenDock · 전자칠판",
+      "description": "Interactive classroom whiteboard with pen-tools annotation, 1/2/4-way split boards, grid/lined/chalkboard backgrounds, and JSON save/load.",
       "version": "2.0.0",
       "tier": "first",
       "format": "flutter.BDM",
@@ -428,23 +922,27 @@
         "classroom",
         "teacher"
       ],
-      "entryLibrary": "package:mod_pendock/main.dart",
+      "entryLibrary": "package:pendock/main.dart",
       "hasUi": true,
       "hasBoot": false,
       "hasWidget": false,
       "permissions": [
-        "sys-pen-tools",
-        "sys-files"
+        "pen-tools",
+        "files-core",
+        "kv",
+        "toast",
+        "theme"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/mod-pendock.flutter.BDM",
-      "sha256": "4545e6ad0a3537fe2043a147d9f81761c87eaf975f86947a32daf13a529af939",
-      "sizeBytes": 766609
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/pendock.flutter.BDM",
+      "sha256": "44aee9928181a2428d4dcb424e1f9d71099f2601b6a2ce40c60aeb475b282f26",
+      "sizeBytes": 779182,
+      "rawEvcBytes": 779129
     },
     {
-      "id": "tbp",
-      "package": "mod_tbp",
-      "name": "TBP 스마트 교과서",
-      "description": "Boardest TBP (.bstTBP) smart textbook viewer with 1536px zoom factor, DOM page-change dHash detector, and transparent pen overlay.",
+      "id": "random",
+      "package": "random",
+      "name": "RandomDock · 랜덤 뽑기 & 모둠 편성",
+      "description": "Class size & absentee exclusion, animated single/multi presenter picker, classroom dice roller, and automatic group generator.",
       "version": "2.0.0",
       "tier": "first",
       "format": "flutter.BDM",
@@ -454,25 +952,67 @@
         "classroom",
         "teacher"
       ],
-      "entryLibrary": "package:mod_tbp/main.dart",
+      "entryLibrary": "package:random/main.dart",
+      "hasUi": true,
+      "hasBoot": false,
+      "hasWidget": true,
+      "widget": {
+        "id": "default",
+        "name": "랜덤 발표자 뽑기",
+        "enabled": true,
+        "entry": "buildWidget",
+        "defaultSpanX": 2,
+        "defaultSpanY": 2,
+        "minSpanX": 1,
+        "minSpanY": 1,
+        "maxSpanX": 4,
+        "maxSpanY": 4,
+        "refreshSec": 60
+      },
+      "permissions": [
+        "kv",
+        "toast",
+        "theme"
+      ],
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/random.flutter.BDM",
+      "sha256": "45896a9778c6bf4ecc2d4d5f6a3ae93dea76b0a3ca32f20962397765487e51dd",
+      "sizeBytes": 774315,
+      "rawEvcBytes": 774262
+    },
+    {
+      "id": "search",
+      "package": "search",
+      "name": "SearchDock · 교실 통합 검색 브라우저",
+      "description": "One-tap Google, Naver, Wikipedia, and EBS classroom search tabs with embedded WebView browser and search history.",
+      "version": "2.0.0",
+      "tier": "first",
+      "format": "flutter.BDM",
+      "encrypted": true,
+      "required": false,
+      "modes": [
+        "classroom",
+        "teacher"
+      ],
+      "entryLibrary": "package:search/main.dart",
       "hasUi": true,
       "hasBoot": false,
       "hasWidget": false,
       "permissions": [
-        "sys-webview",
-        "sys-pen-tools",
-        "sys-files",
-        "sys-cloud"
+        "webview",
+        "kv",
+        "toast",
+        "theme"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/mod-tbp.flutter.BDM",
-      "sha256": "9751d8e00db5017a27f623b4cb1ab99998f4d45f8802586c8f79531520a5a83a",
-      "sizeBytes": 767615
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/search.flutter.BDM",
+      "sha256": "67efef39124e2ced22354b05d4451336226b710d03dca3cbe2082da8a4d7ef14",
+      "sizeBytes": 775158,
+      "rawEvcBytes": 775105
     },
     {
       "id": "teacher-hub",
-      "package": "mod_teacher_hub",
-      "name": "TeacherDock · 교사 컨트롤",
-      "description": "Teacher-mode exclusive control panel for notices, meal-call, messaging, and classroom broadcast.",
+      "package": "teacher_hub",
+      "name": "TeacherHub · 교사용 허브",
+      "description": "Teacher control dashboard with 24h online classrooms monitor, meal-call/class-message broadcaster, and 6-digit OTP issuer.",
       "version": "2.0.0",
       "tier": "first",
       "format": "flutter.BDM",
@@ -481,24 +1021,29 @@
       "modes": [
         "teacher"
       ],
-      "entryLibrary": "package:mod_teacher_hub/main.dart",
+      "entryLibrary": "package:teacher_hub/main.dart",
       "hasUi": true,
       "hasBoot": false,
       "hasWidget": false,
       "permissions": [
-        "sys-teacher",
-        "sys-auth",
-        "sys-cloud"
+        "auth",
+        "cloud-core",
+        "class-messaging",
+        "school",
+        "kv",
+        "toast",
+        "theme"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/mod-teacher-hub.flutter.BDM",
-      "sha256": "22569a1abc17cfeafeea2e25a6833f811bbc02008d9624a7334cb5ff52dfd6a4",
-      "sizeBytes": 766655
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/teacher-hub.flutter.BDM",
+      "sha256": "e3ad76595b693d5cf914b54d1d8817e0851d46d31504e6f0870156b74f0ace76",
+      "sizeBytes": 775601,
+      "rawEvcBytes": 775548
     },
     {
       "id": "timetable",
-      "package": "mod_timetable",
-      "name": "TimetableDock · 시간표",
-      "description": "Comcigan & NEIS real-time classroom and teacher timetable.",
+      "package": "timetable",
+      "name": "TimetableDock",
+      "description": "Today and weekly classroom/teacher timetable viewer with live period time editor and cell overrides.",
       "version": "2.0.0",
       "tier": "first",
       "format": "flutter.BDM",
@@ -508,17 +1053,62 @@
         "classroom",
         "teacher"
       ],
-      "entryLibrary": "package:mod_timetable/main.dart",
+      "entryLibrary": "package:timetable/main.dart",
+      "hasUi": true,
+      "hasBoot": false,
+      "hasWidget": true,
+      "widget": {
+        "enabled": true,
+        "entry": "buildWidget",
+        "defaultSpanX": 2,
+        "defaultSpanY": 2,
+        "minSpanX": 1,
+        "minSpanY": 1,
+        "maxSpanX": 4,
+        "maxSpanY": 4,
+        "refreshSec": 300
+      },
+      "permissions": [
+        "timetable",
+        "school",
+        "scheduler",
+        "kv",
+        "toast",
+        "theme"
+      ],
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/timetable.flutter.BDM",
+      "sha256": "39574600e4599d969155d21a71d69aa2db9fb7cb08734f4b81e95fdcdb4b8bf1",
+      "sizeBytes": 776918,
+      "rawEvcBytes": 776865
+    },
+    {
+      "id": "video",
+      "package": "video",
+      "name": "VideoDock · 수업 영상 플레이어",
+      "description": "Distraction-free YouTube & lesson video embed player with saved playlists and fullscreen classroom playback.",
+      "version": "2.0.0",
+      "tier": "first",
+      "format": "flutter.BDM",
+      "encrypted": true,
+      "required": false,
+      "modes": [
+        "classroom",
+        "teacher"
+      ],
+      "entryLibrary": "package:video/main.dart",
       "hasUi": true,
       "hasBoot": false,
       "hasWidget": false,
       "permissions": [
-        "sys-timetable",
-        "sys-scheduler"
+        "webview",
+        "kv",
+        "toast",
+        "theme"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/mod-timetable.flutter.BDM",
-      "sha256": "373b99e035375a6e03cf2cc8eea17d019629e1cbc487ebc2a4d956bb898f10af",
-      "sizeBytes": 766603
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/video.flutter.BDM",
+      "sha256": "e190b7bb37b97dc3a07a7afa6f26df04edf90da7092523e4722625eac2f5842d",
+      "sizeBytes": 768742,
+      "rawEvcBytes": 768689
     },
     {
       "id": "pdf-pen",
@@ -526,7 +1116,7 @@
       "description": "Sandboxed HTML5 PDF & Canvas viewer running on sys-webview with minimal BodockSDK.",
       "version": "1.0.0",
       "tier": "second",
-      "format": "web.BDM",
+      "format": "html",
       "encrypted": false,
       "required": false,
       "modes": [
@@ -536,10 +1126,9 @@
       "permissions": [
         "sdk.basic"
       ],
-      "hasWidget": false,
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/second/pdf-pen.web.BDM",
-      "sha256": "69f5a82bedf5374709091d1b9a6f283bcb256106a0bd8ffe50dd73f80383b0e7",
-      "sizeBytes": 1196
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/second/pdf-pen/index.html",
+      "sha256": "fea8c7e6c71b9ecd310c01f2967b822f60239f07e621cc4f3bb2916959bd0f0c",
+      "sizeBytes": 640
     },
     {
       "id": "timer-web",
@@ -547,7 +1136,7 @@
       "description": "Community Second-Party HTML timer running in sys-webview sandbox.",
       "version": "1.0.0",
       "tier": "second",
-      "format": "web.BDM",
+      "format": "html",
       "encrypted": false,
       "required": false,
       "modes": [
@@ -557,54 +1146,9 @@
       "permissions": [
         "sdk.basic"
       ],
-      "hasWidget": false,
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/second/timer-web.web.BDM",
-      "sha256": "9aa71a17979078ef8ad4dc645d2be9af8df95b9db4688db6ca33a629ba2bfae1",
-      "sizeBytes": 1028
-    },
-    {
-      "id": "pomodoro-timer",
-      "name": "포모도로 교실 타이머",
-      "description": "BodockSDK v2.0.0 기반 집중/휴식 교실 포모도로 타이머 + 홈 화면 위젯",
-      "version": "2.0.0",
-      "tier": "third",
-      "format": "web.BDM",
-      "encrypted": false,
-      "required": false,
-      "modes": [
-        "classroom",
-        "teacher",
-        "student"
-      ],
-      "category": "classroom",
-      "entry": "index.html",
-      "icon": "timer",
-      "accentColor": "#3B82F6",
-      "developer": {
-        "name": "Bo-dock Community",
-        "github": "@hiJiwho"
-      },
-      "presentation": "modal",
-      "permissions": [
-        "storage",
-        "theme",
-        "toast"
-      ],
-      "hasWidget": true,
-      "widget": {
-        "enabled": true,
-        "entry": "widget.html",
-        "defaultSpanX": 2,
-        "defaultSpanY": 1,
-        "minSpanX": 1,
-        "minSpanY": 1,
-        "maxSpanX": 4,
-        "maxSpanY": 2,
-        "refreshSec": 0
-      },
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/third/pomodoro-timer.web.BDM",
-      "sha256": "e93db2570834ae5154dbed6bfaa28e8cf7a73cc33cade2ab862124c475a363ec",
-      "sizeBytes": 33933
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/second/timer-web/index.html",
+      "sha256": "042d6cbf5e86203f6057219ddeb3156eb875534aff4e080716c89ac9300895a5",
+      "sizeBytes": 480
     }
   ]
 }
