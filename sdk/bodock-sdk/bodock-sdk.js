@@ -45,7 +45,7 @@
     var area = spanX * spanY;
     if (area <= 1) return 'micro';
     if (area <= 2) return 'small';
-    if (area <= 4) return 'medium';
+    if (area <= 6) return 'medium';
     return 'large';
   }
 

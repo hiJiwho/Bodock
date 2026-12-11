@@ -127,7 +127,10 @@ class BodockWidgetSpec {
       minSpanY: ((json['minSpanY'] as num?)?.toInt() ?? 1).clamp(1, 6),
       maxSpanX: ((json['maxSpanX'] as num?)?.toInt() ?? 4).clamp(1, 6),
       maxSpanY: ((json['maxSpanY'] as num?)?.toInt() ?? 4).clamp(1, 6),
-      refreshSec: ((json['refreshSec'] as num?)?.toInt() ?? 300).clamp(10, 86400),
+      refreshSec: () {
+        final raw = (json['refreshSec'] as num?)?.toInt() ?? 300;
+        return raw == 0 ? 0 : raw.clamp(10, 86400);
+      }(),
     );
   }
 }
@@ -274,7 +277,7 @@ class BodockManifest {
     final trimmed = moduleId.trim();
     if (trimmed.isEmpty) return false;
     if (trimmed.startsWith('sys-') || trimmed.startsWith('mod-')) return false;
-    return RegExp(r'^[a-z0-9][a-z0-9-]{1,40}$').hasMatch(trimmed);
+    return RegExp(r'^[a-z0-9][a-z0-9-]{1,63}$').hasMatch(trimmed);
   }
 }
 
