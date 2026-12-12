@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BDM — Bo-dock Web Module Runtime</title>
+  <style>
+    :root {
+      --bg: #070b14;
+      --surface: #0f172a;
+      --elevated: #1e293b;
+      --border: rgba(148, 163, 184, 0.2);
+      --primary: #3b82f6;
+      --cyan: #22d3ee;
+      --amber: #f59e0b;
+      --green: #10b981;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Segoe UI", sans-serif;
+      display: flex;
+      flex-direction: column;
+    }
+    .bar {
+      height: 52px; padding: 0 18px; background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    }
+    .badge {
+      font-size: 11.5px; font-weight: 800; padding: 4px 10px; border-radius: 999px;
+      background: rgba(34, 211, 238, 0.14); color: var(--cyan); border: 1px solid rgba(34, 211, 238, 0.3);
+    }
+    .btn {
+      padding: 8px 14px; border-radius: 9px; border: 1px solid var(--border);
+      background: var(--elevated); color: var(--text); font-size: 13px;
+      font-weight: 700; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .btn-primary { background: var(--primary); border-color: transparent; color: #fff; }
+    .btn-cyan { background: var(--cyan); border-color: transparent; color: #060a12; }
+    .main { flex: 1; max-width: 980px; width: 100%; margin: 24px auto; padding: 0 18px; }
+    .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 24px; }
+    h1 { font-size: 22px; font-weight: 800; margin-bottom: 6px; }
+    .meta { font-size: 13px; color: var(--muted); margin-bottom: 20px; }
+    input, textarea {
+      width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--elevated); color: var(--text); font-size: 13.5px; margin-bottom: 10px;
+    }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+    .box { background: var(--elevated); border-radius: 14px; padding: 16px; margin-bottom: 12px; }
+    .big-num { font-size: 46px; font-weight: 900; font-variant-numeric: tabular-nums; color: var(--cyan); }
+    canvas { width: 100%; height: 420px; background: #0b1220; border: 1px solid var(--border); border-radius: 14px; touch-action: none; cursor: crosshair; }
+    code { background: var(--elevated); padding: 2px 6px; border-radius: 6px; color: var(--cyan); }
+  </style>
+</head>
+<body>
+  <header class="bar">
+    <div style="display:flex; align-items:center; gap:10px;">
+      <strong>bdm.web.app</strong>
+      <span id="routeBadge" class="badge">로딩 중...</span>
+    </div>
+    <div style="display:flex; gap:8px;">
+      <a class="btn" href="https://bdo.web.app">← bdo.web.app 런처</a>
+    </div>
+  </header>
+
+  <main class="main">
+    <div id="moduleMount" class="panel">
+      <h1 id="modTitle">모듈 로딩 중...</h1>
+      <p id="modMeta" class="meta"></p>
+      <div id="modBody"></div>
+    </div>
+  </main>
+
+  <script>
+    const SESSION_KEY = 'bodock_bdm_runtime_session_v1';
+    const VALID_ROLES = new Set(['sys', 'class', 'teacher', 'student']);
+
+    function saveRuntimeSession(patch) {
+      let cur = {};
+      try { cur = JSON.parse(sessionStorage.getItem(SESSION_KEY) || '{}'); } catch {}
+      const next = { ...cur, ...patch, updatedAt: Date.now() };
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify(next));
+      return next;
+    }
+    function getRuntimeSession() {
+      try { return JSON.parse(sessionStorage.getItem(SESSION_KEY) || '{}'); } catch { return {}; }
+    }
+
+    (function bootstrapRoute() {
+      const q = new URLSearchParams(location.search);
+      const token = q.get('token');
+      const classCode = q.get('class');
+      const qRole = q.get('role');
+      const qMod = q.get('mod');
+      if (token || classCode || qRole) {
+        saveRuntimeSession({
+          ...(token ? { token } : {}),
+          ...(classCode ? { classCode } : {}),
+          ...(qRole ? { role: qRole } : {}),
+        });
+      }
+      if (qMod) {
+        const resolvedRole = VALID_ROLES.has(qRole) ? qRole : (token ? 'teacher' : 'class');
+        history.replaceState({}, '', `/${resolvedRole}/${encodeURIComponent(qMod)}`);
+      } else if (token || classCode) {
+        history.replaceState({}, '', location.pathname);
+      }
+    })();
+
+    const ROLE_LABELS = { sys: '시스템 모듈', class: '교실용', teacher: '교사용', student: '학생용' };
+
+    function renderModule(role, modId, session) {
+      const body = document.getElementById('modBody');
+      const keyPrefix = `bdm_${role}_${modId}_${session.classCode || 'default'}`;
+
+      if (modId === 'clock') {
+        let sec = 300, timer = null;
+        body.innerHTML = `
+          <div class="box" style="text-align:center;">
+            <div id="liveClock" style="font-size:18px; color:var(--muted); margin-bottom:8px;"></div>
+            <div id="timerDisp" class="big-num">05:00</div>
+            <div class="row" style="justify-content:center; margin-top:14px;">
+              <button class="btn btn-cyan" id="tToggle">시작</button>
+              <button class="btn" id="t1">1분</button>
+              <button class="btn" id="t3">3분</button>
+              <button class="btn" id="t5">5분</button>
+              <button class="btn" id="t10">10분</button>
+            </div>
+          </div>`;
+        const upd = () => {
+          document.getElementById('liveClock').textContent = new Date().toLocaleTimeString('ko-KR');
+          document.getElementById('timerDisp').textContent =
+            `${String(Math.floor(sec/60)).padStart(2,'0')}:${String(sec%60).padStart(2,'0')}`;
+        };
+        upd();
+        setInterval(upd, 1000);
+        document.getElementById('tToggle').onclick = (e) => {
+          if (timer) { clearInterval(timer); timer = null; e.target.textContent = '시작'; }
+          else {
+            e.target.textContent = '일시정지';
+            timer = setInterval(() => { if (sec > 0) { sec--; upd(); } else { clearInterval(timer); timer = null; } }, 1000);
+          }
+        };
+        [['t1',60],['t3',180],['t5',300],['t10',600]].forEach(([id, s]) => {
+          document.getElementById(id).onclick = () => { sec = s; upd(); };
+        });
+        return;
+      }
+
+      if (modId === 'random') {
+        body.innerHTML = `
+          <div class="box" style="text-align:center;">
+            <div id="pickRes" class="big-num">?</div>
+            <div class="row" style="justify-content:center; margin-top:14px;">
+              <input id="maxStu" type="number" value="30" style="width:90px; margin:0;" />
+              <button class="btn btn-cyan" id="btnPick">🎲 발표자 뽑기</button>
+            </div>
+          </div>`;
+        document.getElementById('btnPick').onclick = () => {
+          const max = Math.max(2, Number(document.getElementById('maxStu').value) || 30);
+          document.getElementById('pickRes').textContent = `${Math.floor(Math.random()*max)+1}번`;
+        };
+        return;
+      }
+
+      if (modId === 'pendock') {
+        body.innerHTML = `
+          <div class="row">
+            <button class="btn btn-cyan" id="penWhite">흰색 펜</button>
+            <button class="btn" id="penYellow">노란 펜</button>
+            <button class="btn" id="penClear">전체 지우기</button>
+          </div>
+          <canvas id="boardCanvas" width="900" height="420"></canvas>`;
+        const canvas = document.getElementById('boardCanvas');
+        const ctx = canvas.getContext('2d');
+        let drawing = false, color = '#f8fafc';
+        const pos = (e) => {
+          const r = canvas.getBoundingClientRect();
+          const t = e.touches ? e.touches[0] : e;
+          return { x: (t.clientX - r.left) * (canvas.width / r.width), y: (t.clientY - r.top) * (canvas.height / r.height) };
+        };
+        const start = (e) => { drawing = true; const p = pos(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); };
+        const move = (e) => { if (!drawing) return; const p = pos(e); ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.lineTo(p.x, p.y); ctx.stroke(); };
+        const end = () => { drawing = false; };
+        canvas.addEventListener('mousedown', start); canvas.addEventListener('mousemove', move); window.addEventListener('mouseup', end);
+        canvas.addEventListener('touchstart', start); canvas.addEventListener('touchmove', move); window.addEventListener('touchend', end);
+        document.getElementById('penWhite').onclick = () => color = '#f8fafc';
+        document.getElementById('penYellow').onclick = () => color = '#facc15';
+        document.getElementById('penClear').onclick = () => ctx.clearRect(0, 0, canvas.width, canvas.height);
+        return;
+      }
+
+      if (modId === 'meal') {
+        body.innerHTML = `
+          <div class="box">
+            <div style="font-weight:800; margin-bottom:8px;">🍱 오늘의 급식 · 법정 알레르기 19종 안내</div>
+            <p style="font-size:13px; color:var(--muted); line-height:1.6;">
+              1.난류 2.우유 3.메밀 4.땅콩 5.대두 6.밀 7.고등어 8.게 9.새우 10.돼지고기
+              11.복숭아 12.토마토 13.아황산류 14.호두 15.닭고기 16.쇠고기 17.오징어 18.조개류 19.잣
+            </p>
+            ${role === 'teacher' ? '<div class="row" style="margin-top:12px;"><button class="btn btn-cyan" id="btnMealCall">📢 이 식단으로 급식 호출 발송</button></div>' : ''}
+            <div id="mealStatus" style="margin-top:10px; font-size:13px; color:var(--cyan);"></div>
+          </div>`;
+        if (role === 'teacher') {
+          document.getElementById('btnMealCall').onclick = () => {
+            localStorage.setItem('bdm_latest_msg', '🍱 급식 시간입니다! 손을 씻고 급식실로 이동해 주세요.');
+            document.getElementById('mealStatus').textContent = '급식 호출 알림을 발송했습니다!';
+          };
+        }
+        return;
+      }
+
+      if (modId === 'msg' || modId === 'assessment' || modId === 'cloud') {
+        const items = JSON.parse(localStorage.getItem(keyPrefix) || '[]');
+        const renderList = () => {
+          document.getElementById('itemList').innerHTML = items.length
+            ? items.map((t, i) => `<div class="box" style="display:flex; justify-content:space-between; align-items:center;"><span>${t}</span>${role === 'teacher' ? `<button class="btn" data-i="${i}">삭제</button>` : ''}</div>`).join('')
+            : '<div class="box" style="color:var(--muted);">등록된 항목이 없습니다.</div>';
+          document.querySelectorAll('[data-i]').forEach((b) => {
+            b.onclick = () => { items.splice(Number(b.dataset.i), 1); localStorage.setItem(keyPrefix, JSON.stringify(items)); renderList(); };
+          });
+        };
+        body.innerHTML = `
+          ${role === 'teacher' ? `<div class="row"><input id="newItem" placeholder="${modId === 'msg' ? '학급 쪽지/급식 호출 내용' : modId === 'assessment' ? '수행평가/과제 내용' : '클라우드 메모/링크'}" style="margin:0; flex:1;" /><button class="btn btn-primary" id="btnAdd">등록</button></div>` : ''}
+          <div id="itemList"></div>`;
+        if (role === 'teacher') {
+          document.getElementById('btnAdd').onclick = () => {
+            const v = document.getElementById('newItem').value.trim();
+            if (!v) return;
+            items.unshift(v);
+            localStorage.setItem(keyPrefix, JSON.stringify(items));
+            document.getElementById('newItem').value = '';
+            renderList();
+          };
+        }
+        renderList();
+        return;
+      }
+
+      body.innerHTML = `<div class="box"><code>/${role}/${modId}</code> 모듈이 정상 마운트되었습니다. (시스템 모듈 <code>/sys/*</code> 연동 준비 완료)</div>`;
+    }
+
+    (function mount() {
+      const parts = location.pathname.replace(/^\/+|\/+$/g, '').split('/').filter(Boolean);
+      const role = VALID_ROLES.has(parts[0]) ? parts[0] : 'class';
+      const modId = parts[1] || 'cloud';
+      const session = getRuntimeSession();
+      document.getElementById('routeBadge').textContent = `/${role}/${modId}`;
+      document.getElementById('modTitle').textContent = `${modId.toUpperCase()} — ${ROLE_LABELS[role] || role}`;
+      document.getElementById('modMeta').innerHTML =
+        `경로: <code>/${role}/${modId}</code> · ` +
+        (role === 'teacher'
+          ? `인증: <code>${session.token ? 'Google OAuth 세션 활성' : '미인증'}</code>`
+          : `학급: <code>${session.classCode || '미지정'}</code>`);
+      renderModule(role, modId, session);
+    })();
+  </script>
+</body>
+</html>

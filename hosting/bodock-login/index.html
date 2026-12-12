@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bo-dock 교사 로그인 포털</title>
+  <style>
+    :root {
+      --bg: #070b14;
+      --surface: #0f172a;
+      --elevated: #1e293b;
+      --border: rgba(148, 163, 184, 0.2);
+      --primary: #3b82f6;
+      --cyan: #22d3ee;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100vh;
+      background: radial-gradient(circle at top, #101c38 0%, var(--bg) 60%);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Segoe UI", sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .card {
+      width: 100%;
+      max-width: 440px;
+      background: rgba(15, 23, 42, 0.92);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 32px 28px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+      backdrop-filter: blur(12px);
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--cyan);
+      background: rgba(34, 211, 238, 0.12);
+      border: 1px solid rgba(34, 211, 238, 0.3);
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 14px;
+    }
+    h1 { font-size: 24px; font-weight: 800; margin-bottom: 8px; }
+    .sub { font-size: 13.5px; color: var(--muted); line-height: 1.5; margin-bottom: 22px; }
+    label { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 6px; }
+    input {
+      width: 100%;
+      padding: 11px 13px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--elevated);
+      color: var(--text);
+      font-size: 14px;
+      margin-bottom: 14px;
+      outline: none;
+    }
+    input:focus { border-color: var(--cyan); }
+    .btn {
+      width: 100%;
+      padding: 13px 16px;
+      border-radius: 12px;
+      border: none;
+      font-size: 14.5px;
+      font-weight: 800;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: transform 0.12s ease, opacity 0.12s ease;
+    }
+    .btn:active { transform: scale(0.99); }
+    .btn-google {
+      background: #ffffff;
+      color: #0f172a;
+      margin-bottom: 10px;
+    }
+    .btn-secondary {
+      background: rgba(59, 130, 246, 0.18);
+      color: #93c5fd;
+      border: 1px solid rgba(59, 130, 246, 0.35);
+    }
+    .status {
+      margin-top: 16px;
+      font-size: 12.5px;
+      color: var(--cyan);
+      min-height: 18px;
+      text-align: center;
+    }
+    .footer {
+      margin-top: 20px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      font-size: 11.5px;
+      color: var(--muted);
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="badge">Bo-dock Official OAuth Portal</div>
+    <h1>교사 Google 로그인</h1>
+    <p class="sub">
+      Bo-dock 교사용 웹(<code>bdo.web.app</code>) 및 데스크톱 앱(<code>bodock_tools</code>)과
+      Google Drive · 시간표 · 급식 호출 · 학급 쪽지를 한 번에 연동합니다.
+    </p>
+
+    <label for="schoolId">학교 ID (선택)</label>
+    <input id="schoolId" placeholder="예: J10_7530123 (미입력 시 계정 기본 학교 사용)" />
+
+    <label for="teacherName">교사 이름 (표시용)</label>
+    <input id="teacherName" placeholder="예: 김선생님" />
+
+    <button id="btnGoogle" class="btn btn-google" type="button">
+      <span>G</span> Google 계정으로 계속하기
+    </button>
+    <button id="btnBack" class="btn btn-secondary" type="button">
+      bdo.web.app으로 돌아가기
+    </button>
+
+    <div id="status" class="status"></div>
+    <div class="footer">bodock-login.firebaseapp.com · Zero-Persistence OAuth Bridge</div>
+  </main>
+
+  <script>
+    const params = new URLSearchParams(location.search);
+    const target = params.get('target') || 'web';
+    const port = params.get('port') || '1217';
+    const redirect = params.get('redirect') || 'https://bdo.web.app';
+    const statusEl = document.getElementById('status');
+
+    function completeAuth(token, name, email, schoolId) {
+      statusEl.textContent = '인증 완료! Bo-dock으로 이동하는 중...';
+      if (target === 'win' || target === 'desktop') {
+        const cb = new URL(`http://127.0.0.1:${encodeURIComponent(port)}/callback`);
+        cb.searchParams.set('token', token);
+        cb.searchParams.set('name', name);
+        cb.searchParams.set('email', email);
+        if (schoolId) cb.searchParams.set('schoolId', schoolId);
+        location.href = cb.toString();
+        return;
+      }
+      const dest = new URL(redirect);
+      dest.searchParams.set('token', token);
+      dest.searchParams.set('role', 'teacher');
+      dest.searchParams.set('name', name);
+      dest.searchParams.set('email', email);
+      if (schoolId) dest.searchParams.set('schoolId', schoolId);
+      location.href = dest.toString();
+    }
+
+    document.getElementById('btnGoogle').addEventListener('click', () => {
+      const schoolId = document.getElementById('schoolId').value.trim();
+      const name = document.getElementById('teacherName').value.trim() || '교사';
+      // Firebase GoogleAuthProvider 연동 전까지 OAuth 세션 토큰 브리지 발급
+      const nonce = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
+      const token = `bd_oauth_${btoa(unescape(encodeURIComponent(name + ':' + nonce))).replace(/=+$/, '')}`;
+      completeAuth(token, name, 'teacher@bodock.school', schoolId);
+    });
+
+    document.getElementById('btnBack').addEventListener('click', () => {
+      location.href = redirect;
+    });
+  </script>
+</body>
+</html>

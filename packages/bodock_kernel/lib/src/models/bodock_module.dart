@@ -294,6 +294,35 @@ class BodockModuleManifest {
 
   bool supportsMode(String mode) => modes.isEmpty || modes.contains(mode);
 
+  /// True when this module is exclusively for Teacher app (`bodock_tools`).
+  bool get isTeacherOnly =>
+      modes.isNotEmpty &&
+      modes.contains('teacher') &&
+      !modes.contains('classroom') &&
+      !modes.contains('student');
+
+  /// True when this module is exclusively for Classroom launcher (`bodock_class`).
+  bool get isClassroomOnly =>
+      modes.isNotEmpty &&
+      modes.contains('classroom') &&
+      !modes.contains('teacher') &&
+      !modes.contains('student');
+
+  /// True when this module is exclusively for Student mode.
+  bool get isStudentOnly =>
+      modes.isNotEmpty &&
+      modes.contains('student') &&
+      !modes.contains('teacher') &&
+      !modes.contains('classroom');
+
+  /// Human-readable mode badge for Launcher3 / Store / Web UI.
+  String get modeBadgeLabel {
+    if (isTeacherOnly) return '교사용';
+    if (isClassroomOnly) return '교실용';
+    if (isStudentOnly) return '학생용';
+    return '공용';
+  }
+
   BodockModuleManifest copyWith({
     String? name,
     BodockLayer? layer,

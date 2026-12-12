@@ -9,7 +9,9 @@
         "bdo": ["bdo"],
         "clouddock": ["clouddock"],
         "bodock-teacher": ["bodock-teacher"],
-        "boteach": ["boteach"]
+        "boteach": ["boteach"],
+        "bdm": ["bdm"],
+        "bodock-login": ["bodock-login"]
       }
     }
   }

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:bodock_kernel/bodock_kernel.dart';
 import 'package:flutter/foundation.dart';
@@ -126,6 +127,8 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
 
   late final BodockModuleManager _manager;
   final TextEditingController _hubSearchController = TextEditingController();
+  final TextEditingController _broadcastMessageController =
+      TextEditingController();
   Timer? _ticker;
   DateTime _now = DateTime.now();
 
@@ -135,10 +138,44 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
   String _hubSearchQuery = '';
   bool _loadingTimetable = false;
   bool _refreshingCloud = false;
+  bool _uploadingCloudNote = false;
   bool _checkingUpdate = false;
   bool _settingsOpen = false;
   bool _quickLaunchOpen = false;
   bool _deepLinkRegistered = false;
+  String _broadcastTargetClass = 'ALL';
+  bool _broadcastUrgent = false;
+  bool _sendingBroadcast = false;
+  bool _signingInGoogle = false;
+  final List<({String time, String type, String target, String text})>
+      _recentBroadcasts = [];
+
+  // Inline Class Tools: Timer & Random Student Picker
+  int _timerRemainingSec = 300;
+  bool _timerRunning = false;
+  int _randomMaxStudent = 30;
+  int? _pickedStudentNo;
+
+  // Inline Teacher Assessment / Task Manager
+  final TextEditingController _taskSubjectController = TextEditingController();
+  final TextEditingController _taskTitleController = TextEditingController();
+  final List<({String id, String subject, String title, String due, bool done})>
+      _teacherTasks = [
+    (
+      id: 't1',
+      subject: '국어',
+      title: '독후감 수행평가 제출 확인',
+      due: 'D-2',
+      done: false,
+    ),
+    (
+      id: 't2',
+      subject: '수학',
+      title: '단원평가 채점 및 피드백',
+      due: 'D-4',
+      done: false,
+    ),
+  ];
 
   @override
   void initState() {
@@ -154,9 +191,23 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
       if (!mounted || !_ready) return;
       final now = DateTime.now();
       if (_navIndex == 0) {
-        setState(() => _now = now);
+        setState(() {
+          _now = now;
+          if (_timerRunning && _timerRemainingSec > 0) {
+            _timerRemainingSec -= 1;
+            if (_timerRemainingSec == 0) {
+              _timerRunning = false;
+            }
+          }
+        });
       } else {
         _now = now;
+        if (_timerRunning && _timerRemainingSec > 0) {
+          _timerRemainingSec -= 1;
+          if (_timerRemainingSec == 0) {
+            _timerRunning = false;
+          }
+        }
       }
       if (now.second == 0) {
         unawaited(_manager.ensureCloudSessionStarted());
@@ -171,8 +222,186 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
     trayService.dispose();
     _ticker?.cancel();
     _hubSearchController.dispose();
+    _broadcastMessageController.dispose();
+    _taskSubjectController.dispose();
+    _taskTitleController.dispose();
     _manager.dispose();
     super.dispose();
+  }
+
+  Future<void> _handleTeacherGoogleLogin() async {
+    if (_signingInGoogle) return;
+    if (kIsWeb) {
+      await _openTeacherWebConsole();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('웹 버전에서는 Boardest 웹 Google OAuth 콘솔로 로그인합니다.'),
+        ),
+      );
+      return;
+    }
+    setState(() => _signingInGoogle = true);
+    try {
+      final res = await _manager.startTeacherGoogleLogin();
+      if (!mounted) return;
+      if (res.success) {
+        await _refreshCloudFiles();
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Google 로그인 완료 (${_manager.teacherName.isNotEmpty ? _manager.teacherName : '교사'}) — 클라우드·시간표·알림이 자동 연동되었습니다.',
+            ),
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(res.error ?? 'Google 로그인이 취소되었습니다.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _signingInGoogle = false);
+    }
+  }
+
+  Future<void> _sendTeacherMealCall(String message) async {
+    if (_sendingBroadcast) return;
+    setState(() => _sendingBroadcast = true);
+    try {
+      final target = _broadcastTargetClass;
+      await _manager.syscalls.ipcCall('sys-rtdb', 'sendMealCall', {
+        'targetClass': target,
+        'message': message,
+      });
+      if (!mounted) return;
+      final t =
+          '${_now.hour.toString().padLeft(2, '0')}:${_now.minute.toString().padLeft(2, '0')}';
+      setState(() {
+        _recentBroadcasts.insert(
+          0,
+          (time: t, type: '급식 호출', target: target, text: message),
+        );
+        if (_recentBroadcasts.length > 5) _recentBroadcasts.removeLast();
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('[$target] 급식 호출 발송 완료: $message')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('급식 호출 발송 실패: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _sendingBroadcast = false);
+    }
+  }
+
+  Future<void> _sendTeacherClassMessage() async {
+    final raw = _broadcastMessageController.text.trim();
+    if (raw.isEmpty || _sendingBroadcast) return;
+    setState(() => _sendingBroadcast = true);
+    try {
+      final target = _broadcastTargetClass;
+      final prefixed = _broadcastUrgent ? '[긴급] $raw' : raw;
+      await _manager.syscalls.ipcCall('sys-rtdb', 'sendClassMessage', {
+        'targetClass': target,
+        'message': prefixed,
+        'sender': _manager.teacherName.isNotEmpty ? _manager.teacherName : '교사',
+      });
+      if (!mounted) return;
+      final t =
+          '${_now.hour.toString().padLeft(2, '0')}:${_now.minute.toString().padLeft(2, '0')}';
+      _broadcastMessageController.clear();
+      setState(() {
+        _recentBroadcasts.insert(
+          0,
+          (
+            time: t,
+            type: _broadcastUrgent ? '긴급 쪽지' : '학급 쪽지',
+            target: target,
+            text: prefixed,
+          ),
+        );
+        if (_recentBroadcasts.length > 5) _recentBroadcasts.removeLast();
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('[$target] 학급 쪽지 전송 완료')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('학급 쪽지 전송 실패: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _sendingBroadcast = false);
+    }
+  }
+
+  Future<void> _quickUploadCloudNote() async {
+    if (_uploadingCloudNote) return;
+    final controller = TextEditingController();
+    final content = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: BodockColors.surface,
+        title: const Text(
+          '클라우드 빠른 수업 메모 업로드',
+          style: TextStyle(color: BodockColors.textPrimary, fontSize: 16),
+        ),
+        content: TextField(
+          controller: controller,
+          maxLines: 4,
+          style: const TextStyle(color: BodockColors.textPrimary),
+          decoration: const InputDecoration(
+            hintText: 'bst-save 폴더에 저장할 수업 메모나 링크를 입력하세요...',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('취소'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
+            child: const Text('Drive 업로드'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (content == null || content.isEmpty) return;
+
+    setState(() => _uploadingCloudNote = true);
+    try {
+      final stamp = DateTime.now().millisecondsSinceEpoch;
+      final res = await _manager.syscalls.ipcCall('sys-drive', 'uploadFile', {
+        'folderId': 'bst-save',
+        'fileName': 'teacher_note_$stamp.txt',
+        'content': content,
+        'mimeType': 'text/plain',
+      });
+      if (!mounted) return;
+      await _refreshCloudFiles();
+      if (!mounted) return;
+      final ok = res['ok'] == true;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            ok
+                ? 'CloudDock(bst-save) 업로드 완료!'
+                : '업로드 응답: ${res['error'] ?? 'Drive 로그인 상태를 확인해 주세요.'}',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('클라우드 업로드 실패: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _uploadingCloudNote = false);
+    }
   }
 
   void _selectTab(int index) {
@@ -1349,8 +1578,35 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
                   _buildTeacherIdentityHeader(
                     compact: constraints.maxWidth < 680,
                   ),
+                  const SizedBox(height: 14),
+                  _buildGoogleAuthBanner(),
+                  const SizedBox(height: 14),
+                  _buildLauncher3TeacherDock(),
                   const SizedBox(height: 18),
                   _buildQuickControlStrip(),
+                  const SizedBox(height: 18),
+                  _buildTeacherBroadcastCard(),
+                  const SizedBox(height: 18),
+                  if (isDesktopGrid)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          flex: 5,
+                          child: _buildInlineClassToolsCard(),
+                        ),
+                        const SizedBox(width: 18),
+                        Expanded(
+                          flex: 6,
+                          child: _buildTeacherAssessmentCard(),
+                        ),
+                      ],
+                    )
+                  else ...[
+                    _buildInlineClassToolsCard(),
+                    const SizedBox(height: 16),
+                    _buildTeacherAssessmentCard(),
+                  ],
                   const SizedBox(height: 18),
                   if (isDesktopGrid)
                     Row(
@@ -2339,6 +2595,826 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _uploadingCloudNote ? null : _quickUploadCloudNote,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: BodockColors.textPrimary,
+                    side: BorderSide(
+                      color: BodockColors.primary.withValues(alpha: 0.4),
+                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: _uploadingCloudNote
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.cloud_upload_rounded, size: 16),
+                  label: const Text(
+                    '빠른 메모 업로드',
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _runPcSyncNow,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: BodockColors.cyan,
+                    side: BorderSide(
+                      color: BodockColors.cyan.withValues(alpha: 0.4),
+                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: const Icon(Icons.sync_rounded, size: 16),
+                  label: const Text(
+                    'PC 폴더 즉시 동기화',
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildGoogleAuthBanner() {
+    final signedIn =
+        _manager.teacherDriveToken.isNotEmpty || _manager.teacherName.isNotEmpty;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: signedIn
+            ? BodockColors.primary.withValues(alpha: 0.12)
+            : BodockColors.elevated,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: signedIn
+              ? BodockColors.primary.withValues(alpha: 0.45)
+              : BodockColors.cyan.withValues(alpha: 0.4),
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            signedIn ? Icons.verified_user_rounded : Icons.login_rounded,
+            color: signedIn ? BodockColors.primary : BodockColors.cyan,
+            size: 20,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  signedIn
+                      ? 'Google 교사 계정 연동됨 (${_manager.teacherName.isNotEmpty ? _manager.teacherName : '인증 완료'})'
+                      : 'Google 계정으로 로그인 (Boardest OAuth 통합)',
+                  style: const TextStyle(
+                    color: BodockColors.textPrimary,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  signedIn
+                      ? '클라우드 Drive · 시간표 · 급식 호출 · 학급 쪽지가 모두 자동 동기화됩니다.'
+                      : '로그인 한 번으로 학교 설정, Google Drive, 시간표, 급식 호출/쪽지를 모두 연동하세요.',
+                  style: const TextStyle(
+                    color: BodockColors.textSecondary,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          FilledButton.icon(
+            onPressed: _signingInGoogle ? null : _handleTeacherGoogleLogin,
+            style: FilledButton.styleFrom(
+              backgroundColor: signedIn ? BodockColors.elevated : BodockColors.cyan,
+              foregroundColor: signedIn ? BodockColors.textPrimary : Colors.black,
+            ),
+            icon: _signingInGoogle
+                ? const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Icon(
+                    signedIn ? Icons.refresh_rounded : Icons.g_mobiledata_rounded,
+                    size: 18,
+                  ),
+            label: Text(
+              signedIn ? '계정 재인증' : 'Google 로그인',
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLauncher3TeacherDock() {
+    // Web uses responsive Web Console bar; Desktop/Android uses Launcher3-style non-takeover dock
+    final teacherModules = _manager.allCatalogModules
+        .where(
+          (m) =>
+              m.supportsMode('teacher') &&
+              !m.isClassroomOnly &&
+              !m.isStudentOnly,
+        )
+        .take(8)
+        .toList();
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: BodockColors.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: BodockColors.primary.withValues(alpha: 0.25),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                kIsWeb ? Icons.language_rounded : Icons.apps_rounded,
+                color: BodockColors.primary,
+                size: 18,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                kIsWeb
+                    ? '웹 교사용 워크스페이스 바 (교사용/공용 모듈 전용)'
+                    : 'Launcher3 교사용 독 (비-배경장악 모드 · 교사용/공용 모듈 전용)',
+                style: const TextStyle(
+                  color: BodockColors.textPrimary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const Spacer(),
+              TextButton.icon(
+                onPressed: () => _selectTab(1),
+                icon: const Icon(Icons.grid_view_rounded, size: 15),
+                label: const Text('전체 서랍'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: teacherModules
+                  .map(
+                    (mod) => Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ActionChip(
+                        avatar: Icon(
+                          mod.isTeacherOnly
+                              ? Icons.school_rounded
+                              : Icons.widgets_rounded,
+                          size: 15,
+                          color: mod.isTeacherOnly
+                              ? BodockColors.cyan
+                              : BodockColors.primary,
+                        ),
+                        label: Text(
+                          '${mod.name} (${mod.modeBadgeLabel})',
+                          style: const TextStyle(
+                            color: BodockColors.textPrimary,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        backgroundColor: BodockColors.elevated,
+                        onPressed: () => _openModuleById(mod.id, const {}),
+                      ),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTeacherBroadcastCard() {
+    const targetOptions = ['ALL', '1-1', '1-2', '2-1', '2-2', '3-1', '3-2'];
+    const mealPresets = [
+      ('급식 이동', '🍱 급식 시간입니다! 손을 씻고 질서 있게 급식실로 이동해 주세요.'),
+      ('손 씻기 안내', '🧼 식사 전 비누로 30초 이상 손을 깨끗이 씻어 주세요.'),
+      ('배식 마감 10분 전', '⏰ 배식 마감 10분 전입니다. 아직 식사하지 않은 학생은 서둘러 주세요.'),
+    ];
+
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: BodockColors.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: BodockColors.cyan.withValues(alpha: 0.35),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.campaign_rounded,
+                color: BodockColors.cyan,
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  '급식 호출 · 학급 쪽지 즉시 발송 센터',
+                  style: TextStyle(
+                    color: BodockColors.textPrimary,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              DropdownButtonHideUnderline(
+                child: DropdownButton<String>(
+                  value: _broadcastTargetClass,
+                  dropdownColor: BodockColors.elevated,
+                  style: const TextStyle(
+                    color: BodockColors.textPrimary,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  items: targetOptions
+                      .map(
+                        (t) => DropdownMenuItem(
+                          value: t,
+                          child: Text(t == 'ALL' ? '전체 학급 (ALL)' : '$t반'),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setState(() => _broadcastTargetClass = v);
+                  },
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: mealPresets
+                .map(
+                  (preset) => ActionChip(
+                    avatar: const Icon(
+                      Icons.restaurant_rounded,
+                      size: 15,
+                      color: BodockColors.warning,
+                    ),
+                    label: Text(
+                      preset.$1,
+                      style: const TextStyle(
+                        color: BodockColors.textPrimary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    backgroundColor: BodockColors.elevated,
+                    side: BorderSide(
+                      color: BodockColors.warning.withValues(alpha: 0.4),
+                    ),
+                    onPressed: _sendingBroadcast
+                        ? null
+                        : () => _sendTeacherMealCall(preset.$2),
+                  ),
+                )
+                .toList(),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _broadcastMessageController,
+                  style: const TextStyle(
+                    color: BodockColors.textPrimary,
+                    fontSize: 13.5,
+                  ),
+                  decoration: InputDecoration(
+                    hintText: '교실 칠판에 띄울 학급 쪽지나 긴급 공지를 입력하세요...',
+                    hintStyle: const TextStyle(
+                      color: BodockColors.textSecondary,
+                      fontSize: 13,
+                    ),
+                    filled: true,
+                    fillColor: BodockColors.elevated,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 11,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                  onSubmitted: (_) => _sendTeacherClassMessage(),
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilterChip(
+                selected: _broadcastUrgent,
+                label: const Text(
+                  '긴급',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                ),
+                selectedColor: Colors.redAccent.withValues(alpha: 0.25),
+                onSelected: (v) => setState(() => _broadcastUrgent = v),
+              ),
+              const SizedBox(width: 8),
+              FilledButton.icon(
+                onPressed: _sendingBroadcast ? null : _sendTeacherClassMessage,
+                style: FilledButton.styleFrom(
+                  backgroundColor: BodockColors.primary,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                icon: _sendingBroadcast
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.send_rounded, size: 16),
+                label: const Text(
+                  '쪽지 전송',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+              ),
+            ],
+          ),
+          if (_recentBroadcasts.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: BodockColors.elevated.withValues(alpha: 0.65),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: _recentBroadcasts
+                    .map(
+                      (item) => Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: Text(
+                          '[${item.time}] (${item.type} → ${item.target}) ${item.text}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: BodockColors.textSecondary,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                    )
+                    .toList(),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInlineClassToolsCard() {
+    final mins = (_timerRemainingSec ~/ 60).toString().padLeft(2, '0');
+    final secs = (_timerRemainingSec % 60).toString().padLeft(2, '0');
+
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: BodockColors.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: BodockColors.indigo.withValues(alpha: 0.35),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.timer_rounded, color: BodockColors.indigo, size: 20),
+              SizedBox(width: 8),
+              Text(
+                '수업 인라인 도구 (타이머 · 발표자 추첨)',
+                style: TextStyle(
+                  color: BodockColors.textPrimary,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: BodockColors.elevated,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      '$mins:$secs',
+                      style: const TextStyle(
+                        color: BodockColors.textPrimary,
+                        fontSize: 28,
+                        fontWeight: FontWeight.w900,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    const Spacer(),
+                    FilledButton.icon(
+                      onPressed: () =>
+                          setState(() => _timerRunning = !_timerRunning),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: _timerRunning
+                            ? BodockColors.warning
+                            : BodockColors.primary,
+                      ),
+                      icon: Icon(
+                        _timerRunning
+                            ? Icons.pause_rounded
+                            : Icons.play_arrow_rounded,
+                        size: 18,
+                      ),
+                      label: Text(_timerRunning ? '일시정지' : '시작'),
+                    ),
+                    const SizedBox(width: 6),
+                    IconButton(
+                      tooltip: '5분으로 초기화',
+                      onPressed: () => setState(() {
+                        _timerRunning = false;
+                        _timerRemainingSec = 300;
+                      }),
+                      icon: const Icon(
+                        Icons.refresh_rounded,
+                        color: BodockColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [60, 180, 300, 600]
+                      .map(
+                        (sec) => ChoiceChip(
+                          label: Text('${sec ~/ 60}분'),
+                          selected: !_timerRunning && _timerRemainingSec == sec,
+                          onSelected: (_) => setState(() {
+                            _timerRunning = false;
+                            _timerRemainingSec = sec;
+                          }),
+                        ),
+                      )
+                      .toList(),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: BodockColors.elevated,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Row(
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      '발표자 즉시 추첨',
+                      style: TextStyle(
+                        color: BodockColors.textSecondary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      _pickedStudentNo == null
+                          ? '1 ~ $_randomMaxStudent번 대기 중'
+                          : '🎉 $_pickedStudentNo번 학생 당첨!',
+                      style: const TextStyle(
+                        color: BodockColors.cyan,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+                const Spacer(),
+                IconButton(
+                  tooltip: '인원 -1',
+                  onPressed: _randomMaxStudent > 5
+                      ? () => setState(() => _randomMaxStudent -= 1)
+                      : null,
+                  icon: const Icon(Icons.remove_circle_outline_rounded, size: 18),
+                ),
+                Text(
+                  '$_randomMaxStudent명',
+                  style: const TextStyle(
+                    color: BodockColors.textPrimary,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                IconButton(
+                  tooltip: '인원 +1',
+                  onPressed: _randomMaxStudent < 45
+                      ? () => setState(() => _randomMaxStudent += 1)
+                      : null,
+                  icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
+                ),
+                const SizedBox(width: 4),
+                FilledButton.icon(
+                  onPressed: () {
+                    final picked = Random().nextInt(_randomMaxStudent) + 1;
+                    setState(() => _pickedStudentNo = picked);
+                  },
+                  style: FilledButton.styleFrom(
+                    backgroundColor: BodockColors.cyan,
+                    foregroundColor: Colors.black,
+                  ),
+                  icon: const Icon(Icons.casino_rounded, size: 16),
+                  label: const Text(
+                    '뽑기',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTeacherAssessmentCard() {
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: BodockColors.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: BodockColors.warning.withValues(alpha: 0.35),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.assignment_turned_in_rounded,
+                color: BodockColors.warning,
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  '수행평가 · 학급 과제 관리',
+                  style: TextStyle(
+                    color: BodockColors.textPrimary,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              Text(
+                '남은 과제 ${_teacherTasks.where((t) => !t.done).length}건',
+                style: const TextStyle(
+                  color: BodockColors.warning,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              SizedBox(
+                width: 86,
+                child: TextField(
+                  controller: _taskSubjectController,
+                  style: const TextStyle(
+                    color: BodockColors.textPrimary,
+                    fontSize: 13,
+                  ),
+                  decoration: InputDecoration(
+                    hintText: '과목',
+                    hintStyle: const TextStyle(
+                      color: BodockColors.textSecondary,
+                      fontSize: 12.5,
+                    ),
+                    filled: true,
+                    fillColor: BodockColors.elevated,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 10,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: TextField(
+                  controller: _taskTitleController,
+                  style: const TextStyle(
+                    color: BodockColors.textPrimary,
+                    fontSize: 13,
+                  ),
+                  decoration: InputDecoration(
+                    hintText: '수행평가 또는 학급 과제 내용 입력...',
+                    hintStyle: const TextStyle(
+                      color: BodockColors.textSecondary,
+                      fontSize: 12.5,
+                    ),
+                    filled: true,
+                    fillColor: BodockColors.elevated,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton(
+                onPressed: () {
+                  final title = _taskTitleController.text.trim();
+                  if (title.isEmpty) return;
+                  final subj = _taskSubjectController.text.trim().isEmpty
+                      ? '학급'
+                      : _taskSubjectController.text.trim();
+                  setState(() {
+                    _teacherTasks.insert(
+                      0,
+                      (
+                        id: DateTime.now().millisecondsSinceEpoch.toString(),
+                        subject: subj,
+                        title: title,
+                        due: 'NEW',
+                        done: false,
+                      ),
+                    );
+                  });
+                  _taskSubjectController.clear();
+                  _taskTitleController.clear();
+                },
+                style: FilledButton.styleFrom(
+                  backgroundColor: BodockColors.warning,
+                  foregroundColor: Colors.black,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                child: const Text(
+                  '등록',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          ..._teacherTasks.map(
+            (task) => Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: BodockColors.elevated.withValues(alpha: 0.75),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  Checkbox(
+                    value: task.done,
+                    onChanged: (v) {
+                      setState(() {
+                        final idx =
+                            _teacherTasks.indexWhere((e) => e.id == task.id);
+                        if (idx >= 0) {
+                          _teacherTasks[idx] = (
+                            id: task.id,
+                            subject: task.subject,
+                            title: task.title,
+                            due: task.due,
+                            done: v ?? false,
+                          );
+                        }
+                      });
+                    },
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: BodockColors.warning.withValues(alpha: 0.18),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      task.subject,
+                      style: const TextStyle(
+                        color: BodockColors.warning,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      task.title,
+                      style: TextStyle(
+                        color: task.done
+                            ? BodockColors.textSecondary
+                            : BodockColors.textPrimary,
+                        fontSize: 13,
+                        decoration: task.done
+                            ? TextDecoration.lineThrough
+                            : TextDecoration.none,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: '삭제',
+                    icon: const Icon(
+                      Icons.delete_outline_rounded,
+                      size: 17,
+                      color: BodockColors.textSecondary,
+                    ),
+                    onPressed: () {
+                      setState(() {
+                        _teacherTasks.removeWhere((e) => e.id == task.id);
+                      });
+                    },
+                  ),
+                ],
+              ),
+            ),
           ),
         ],
       ),

@@ -78,6 +78,38 @@
           "destination": "/index.html"
         }
       ]
+    },
+    {
+      "target": "bdm",
+      "public": "hosting/bdm",
+      "cleanUrls": true,
+      "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+      "headers": [
+        {
+          "source": "**",
+          "headers": [
+            { "key": "Access-Control-Allow-Origin", "value": "*" }
+          ]
+        }
+      ],
+      "rewrites": [
+        {
+          "source": "/{sys,class,teacher,student}{,/**}",
+          "destination": "/index.html"
+        }
+      ]
+    },
+    {
+      "target": "bodock-login",
+      "public": "hosting/bodock-login",
+      "cleanUrls": true,
+      "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+      "rewrites": [
+        {
+          "source": "**",
+          "destination": "/index.html"
+        }
+      ]
     }
   ]
 }
