@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Bo-dock Login — 교사 Google OAuth 포털</title>
+  <title>Bo-dock Login — 교사 로그인 & 회원가입</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;600;800;900&family=Outfit:wght@600;800;900&display=swap" rel="stylesheet" />
@@ -16,7 +16,7 @@
     }
     :root {
       --bg: #070B14;
-      --card-bg: rgba(15, 23, 42, 0.86);
+      --card-bg: rgba(15, 23, 42, 0.88);
       --card-border: rgba(255, 255, 255, 0.11);
       --teal: #00F5D4;
       --purple: #7F5AF0;
@@ -38,73 +38,102 @@
       padding: 20px;
     }
     .card {
-      width: 100%;
-      max-width: 440px;
-      background: var(--card-bg);
-      border: 1.5px solid var(--card-border);
-      border-radius: 26px;
-      padding: 36px 28px;
-      backdrop-filter: blur(22px);
+      width: 100%; max-width: 460px; background: var(--card-bg);
+      border: 1.5px solid var(--card-border); border-radius: 26px;
+      padding: 32px 28px; backdrop-filter: blur(22px);
       box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
-      text-align: center;
     }
-    .badge-icon {
-      width: 72px; height: 72px; border-radius: 22px;
-      background: rgba(0, 245, 212, 0.12);
-      border: 1.5px solid rgba(0, 245, 212, 0.35);
-      display: inline-flex; align-items: center; justify-content: center;
-      font-size: 34px; margin-bottom: 18px;
-    }
+    .header { text-align: center; margin-bottom: 20px; }
     .pill {
       display: inline-block; font-size: 11.5px; font-weight: 800; color: var(--teal);
       background: rgba(0, 245, 212, 0.12); border: 1px solid rgba(0, 245, 212, 0.3);
-      padding: 4px 12px; border-radius: 999px; margin-bottom: 14px;
+      padding: 4px 12px; border-radius: 999px; margin-bottom: 10px;
     }
-    h1 { font-family: 'Outfit', 'SiwonhanSeolreim', sans-serif; font-size: 26px; font-weight: 900; margin-bottom: 8px; }
-    p.desc { font-size: 13.5px; color: var(--text-sub); line-height: 1.6; margin-bottom: 24px; }
+    h1 { font-family: 'Outfit', 'SiwonhanSeolreim', sans-serif; font-size: 25px; font-weight: 900; }
+    .tabs {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+      background: rgba(255, 255, 255, 0.04); padding: 5px; border-radius: 14px;
+      border: 1px solid var(--card-border); margin-bottom: 20px;
+    }
+    .tab-btn {
+      padding: 10px; border-radius: 10px; border: none; background: transparent;
+      color: var(--text-sub); font-size: 14px; font-weight: 800; cursor: pointer;
+    }
+    .tab-btn.active { background: var(--purple); color: #FFF; }
+    label { display: block; font-size: 12px; font-weight: 700; color: var(--text-sub); margin-bottom: 5px; }
+    input {
+      width: 100%; padding: 11px 13px; border-radius: 12px;
+      border: 1px solid var(--card-border); background: rgba(255, 255, 255, 0.06);
+      color: #FFF; font-size: 13.5px; margin-bottom: 12px; outline: none;
+    }
+    input:focus { border-color: var(--teal); }
+    .row { display: flex; gap: 8px; }
     .btn {
-      width: 100%; padding: 15px 18px; border-radius: 15px; font-size: 15px; font-weight: 800;
+      width: 100%; padding: 14px 16px; border-radius: 14px; font-size: 14.5px; font-weight: 800;
       border: none; cursor: pointer; display: flex; align-items: center; justify-content: center;
-      gap: 10px; transition: transform 0.18s ease, box-shadow 0.18s ease;
+      gap: 8px; transition: transform 0.16s ease;
     }
     .btn:hover { transform: translateY(-2px); }
-    .btn-teal {
-      background: var(--teal); color: #051014;
-      box-shadow: 0 10px 24px rgba(0, 245, 212, 0.28);
-      margin-bottom: 10px;
+    .btn-teal { background: var(--teal); color: #051014; box-shadow: 0 10px 24px rgba(0, 245, 212, 0.24); margin-bottom: 10px; }
+    .btn-purple { background: var(--purple); color: #FFF; box-shadow: 0 10px 24px rgba(127, 90, 240, 0.28); margin-bottom: 10px; }
+    .btn-ghost { background: rgba(255, 255, 255, 0.05); color: var(--text-sub); border: 1px solid var(--card-border); }
+    .status-msg { margin-top: 14px; font-size: 13px; color: var(--teal); font-weight: 700; text-align: center; min-height: 20px; }
+    .fallback-box {
+      margin-top: 16px; padding: 16px; border-radius: 16px;
+      background: rgba(255, 137, 6, 0.1); border: 1px solid rgba(255, 137, 6, 0.35);
     }
-    .btn-ghost {
-      background: rgba(255, 255, 255, 0.05); color: var(--text-sub);
-      border: 1px solid var(--card-border);
-    }
-    .status-msg { margin-top: 18px; font-size: 13px; color: var(--teal); font-weight: 700; min-height: 20px; }
-    .security-note { margin-top: 22px; font-size: 11.5px; color: #64748B; line-height: 1.5; }
+    .fallback-box h3 { font-size: 14px; color: var(--orange); margin-bottom: 6px; }
+    .fallback-box p { font-size: 12px; color: var(--text-sub); margin-bottom: 10px; line-height: 1.5; }
+    .hidden { display: none !important; }
   </style>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
 </head>
 <body>
   <main class="card">
-    <div class="badge-icon">🔐</div><br />
-    <div class="pill">Bo-dock Official OAuth</div>
-    <h1>교사 Google 로그인</h1>
-    <p class="desc">
-      Google 계정으로 한 번 로그인하면 <strong>bdo.web.app</strong>과
-      <strong>Bo-dock 교사용 앱</strong>에서 클라우드 · 시간표 · 급식 호출 · 학급 쪽지가 모두 연동됩니다.
-    </p>
+    <div class="header">
+      <div class="pill">Bo-dock Official OAuth</div>
+      <h1 id="pageTitle">교사 로그인</h1>
+    </div>
 
-    <button id="btnGoogle" class="btn btn-teal" type="button">
-      <span>G</span> Google 계정으로 로그인
-    </button>
-    <button id="btnBack" class="btn btn-ghost" type="button">
-      ← bdo.web.app으로 돌아가기
-    </button>
+    <div class="tabs">
+      <button id="tabLogin" class="tab-btn active" type="button">로그인</button>
+      <button id="tabSignup" class="tab-btn" type="button">회원가입</button>
+    </div>
+
+    <!-- Login Panel -->
+    <section id="loginPanel">
+      <p style="font-size:13px; color:var(--text-sub); line-height:1.6; margin-bottom:18px; text-align:center;">
+        이미 가입된 Google 교사 계정으로 로그인합니다.<br />
+        Drive · 시간표 · 급식 호출 · 학급 쪽지가 자동 연동됩니다.
+      </p>
+      <button id="btnGoogleLogin" class="btn btn-teal" type="button">G Google 계정으로 로그인</button>
+    </section>
+
+    <!-- Signup Panel -->
+    <section id="signupPanel" class="hidden">
+      <label for="suSchoolId">학교 ID (필수)</label>
+      <input id="suSchoolId" placeholder="예: J10_7530123" />
+      <label for="suName">교사 이름 (필수)</label>
+      <input id="suName" placeholder="예: 김보독 선생님" />
+      <div class="row">
+        <div style="flex:1;"><label for="suGrade">담당 학년</label><input id="suGrade" placeholder="예: 3" /></div>
+        <div style="flex:1;"><label for="suClassNo">담당 반</label><input id="suClassNo" placeholder="예: 2" /></div>
+      </div>
+      <button id="btnGoogleSignup" class="btn btn-purple" type="button">G Google 계정으로 교사 회원가입</button>
+    </section>
+
+    <button id="btnBack" class="btn btn-ghost" type="button">← bdo.web.app으로 돌아가기</button>
 
     <div id="status" class="status-msg"></div>
-    <p class="security-note">
-      bodock-login.firebaseapp.com · Firebase Auth Google OAuth<br />
-      공용 기기에서는 브라우저 종료 시 세션이 자동 파기됩니다.
-    </p>
+
+    <!-- App Fallback Panel (shown when desktop/mobile loopback fails or manual return is needed) -->
+    <div id="fallbackBox" class="fallback-box hidden">
+      <h3>앱으로 자동 복귀되지 않았나요? (앱 폴백)</h3>
+      <p>아래 버튼으로 Bo-dock 앱을 직접 열거나, 인증 토큰을 복사해 앱에 붙여넣으세요.</p>
+      <button id="btnDeepLink" class="btn btn-teal" type="button">Bo-dock 앱 직접 열기 (bodock://)</button>
+      <button id="btnCopyToken" class="btn btn-ghost" type="button">인증 토큰 복사</button>
+    </div>
   </main>
 
   <script>
@@ -116,6 +145,7 @@
       messagingSenderId: "287519871774",
       appId: "1:287519871774:web:d259c730cb85b001a1c34a"
     };
+    const RTDB_BASE = "https://jiwhosboardest-default-rtdb.firebaseio.com";
     firebase.initializeApp(firebaseConfig);
 
     const params = new URLSearchParams(location.search);
@@ -123,45 +153,124 @@
     const port = params.get('port') || '1217';
     const redirect = params.get('redirect') || 'https://bdo.web.app';
     const statusEl = document.getElementById('status');
+    let lastAuthPayload = null;
 
-    function finishRedirect(token, name, email) {
-      statusEl.textContent = `${name}님 인증 완료! Bo-dock으로 이동합니다...`;
-      if (target === 'win' || target === 'desktop') {
+    // Tab switching
+    const tabLogin = document.getElementById('tabLogin');
+    const tabSignup = document.getElementById('tabSignup');
+    const loginPanel = document.getElementById('loginPanel');
+    const signupPanel = document.getElementById('signupPanel');
+    const pageTitle = document.getElementById('pageTitle');
+
+    function setTab(mode) {
+      const isSignup = mode === 'signup';
+      tabLogin.classList.toggle('active', !isSignup);
+      tabSignup.classList.toggle('active', isSignup);
+      loginPanel.classList.toggle('hidden', isSignup);
+      signupPanel.classList.toggle('hidden', !isSignup);
+      pageTitle.textContent = isSignup ? '교사 회원가입' : '교사 로그인';
+      statusEl.textContent = '';
+    }
+    tabLogin.onclick = () => setTab('login');
+    tabSignup.onclick = () => setTab('signup');
+    if (params.get('mode') === 'signup') setTab('signup');
+
+    function showAppFallback(payload) {
+      lastAuthPayload = payload;
+      document.getElementById('fallbackBox').classList.remove('hidden');
+    }
+
+    async function completeRedirect(payload) {
+      statusEl.style.color = '#00F5D4';
+      statusEl.textContent = `${payload.name}님 인증 완료! 이동 중...`;
+
+      if (target === 'win' || target === 'desktop' || target === 'app') {
         const cb = new URL(`http://127.0.0.1:${encodeURIComponent(port)}/callback`);
-        cb.searchParams.set('token', token);
-        cb.searchParams.set('name', name);
-        cb.searchParams.set('email', email);
-        location.href = cb.toString();
+        cb.searchParams.set('token', payload.token);
+        cb.searchParams.set('name', payload.name);
+        cb.searchParams.set('email', payload.email);
+        if (payload.schoolId) cb.searchParams.set('schoolId', payload.schoolId);
+        // Show app fallback UI in case local loopback is blocked
+        showAppFallback(payload);
+        try {
+          await fetch(cb.toString(), { mode: 'no-cors' });
+          statusEl.textContent = 'Bo-dock 앱으로 인증 정보를 전송했습니다! 앱 창으로 돌아가세요.';
+        } catch {
+          statusEl.textContent = '로컬 앱 연결에 실패했습니다. 아래 앱 폴백 버튼을 사용해 주세요.';
+        }
         return;
       }
+
       const dest = new URL(redirect);
-      dest.searchParams.set('token', token);
+      dest.searchParams.set('token', payload.token);
       dest.searchParams.set('role', 'teacher');
-      dest.searchParams.set('name', name);
-      dest.searchParams.set('email', email);
+      dest.searchParams.set('name', payload.name);
+      dest.searchParams.set('email', payload.email);
+      if (payload.schoolId) dest.searchParams.set('schoolId', payload.schoolId);
       location.href = dest.toString();
     }
 
-    document.getElementById('btnGoogle').addEventListener('click', async () => {
-      statusEl.textContent = 'Google 로그인 창을 여는 중...';
+    async function runGoogleOAuth(isSignup) {
+      let schoolId = '', customName = '', grade = '', classNo = '';
+      if (isSignup) {
+        schoolId = document.getElementById('suSchoolId').value.trim();
+        customName = document.getElementById('suName').value.trim();
+        grade = document.getElementById('suGrade').value.trim();
+        classNo = document.getElementById('suClassNo').value.trim();
+        if (!schoolId || !customName) {
+          statusEl.style.color = '#FF8906';
+          statusEl.textContent = '회원가입 시 학교 ID와 교사 이름을 입력해 주세요.';
+          return;
+        }
+      }
+
+      statusEl.style.color = '#00F5D4';
+      statusEl.textContent = 'Google 인증 창을 여는 중...';
       try {
         const provider = new firebase.auth.GoogleAuthProvider();
         provider.addScope('https://www.googleapis.com/auth/drive.file');
         const result = await firebase.auth().signInWithPopup(provider);
         const credential = result.credential;
         const accessToken = (credential && credential.accessToken) || (await result.user.getIdToken());
-        const name = result.user.displayName || '교사';
+        const uid = result.user.uid;
+        const name = customName || result.user.displayName || '교사';
         const email = result.user.email || '';
-        finishRedirect(accessToken, name, email);
+
+        if (isSignup) {
+          await fetch(`${RTDB_BASE}/bodock_teachers/${encodeURIComponent(uid)}.json`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ uid, name, email, schoolId, grade, classNo, createdAt: Date.now() }),
+          }).catch(() => {});
+        } else {
+          try {
+            const profRes = await fetch(`${RTDB_BASE}/bodock_teachers/${encodeURIComponent(uid)}.json`);
+            const prof = await profRes.json();
+            if (prof && prof.schoolId) schoolId = prof.schoolId;
+          } catch {}
+        }
+
+        await completeRedirect({ token: accessToken, name, email, schoolId });
       } catch (err) {
         statusEl.style.color = '#FF8906';
-        statusEl.textContent = '로그인 실패: ' + (err && err.message ? err.message : String(err));
+        statusEl.textContent = '인증 오류: ' + (err && err.message ? err.message : String(err));
       }
-    });
+    }
 
-    document.getElementById('btnBack').addEventListener('click', () => {
-      location.href = redirect;
-    });
+    document.getElementById('btnGoogleLogin').onclick = () => void runGoogleOAuth(false);
+    document.getElementById('btnGoogleSignup').onclick = () => void runGoogleOAuth(true);
+    document.getElementById('btnBack').onclick = () => { location.href = redirect; };
+
+    document.getElementById('btnDeepLink').onclick = () => {
+      if (!lastAuthPayload) return;
+      const dl = `bodock://auth?token=${encodeURIComponent(lastAuthPayload.token)}&name=${encodeURIComponent(lastAuthPayload.name)}&schoolId=${encodeURIComponent(lastAuthPayload.schoolId || '')}`;
+      location.href = dl;
+    };
+    document.getElementById('btnCopyToken').onclick = async () => {
+      if (!lastAuthPayload) return;
+      await navigator.clipboard.writeText(lastAuthPayload.token);
+      statusEl.textContent = '인증 토큰이 클립보드에 복사되었습니다!';
+    };
   </script>
 </body>
 </html>
