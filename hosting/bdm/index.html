@@ -177,35 +177,72 @@
         return;
       }
 
-      // 2. TIMETABLE (Interactive 5x7 Grid)
+      // 2. TIMETABLE (Live Comcigan via comcigan.753210.xyz/by-neis + Interactive 5x7 Grid)
       if (modId === 'timetable') {
         const lsKey = `bdm_tt_${roomKey}`;
         const days = ['월', '화', '수', '목', '금'];
-        const saved = JSON.parse(localStorage.getItem(lsKey) || '{}');
-        const rowsHtml = [1,2,3,4,5,6,7].map((p) => {
-          const cells = days.map((d, di) => {
-            const k = `${di}_${p}`;
-            const val = saved[k] || '';
-            return role === 'teacher'
-              ? `<td><input data-k="${k}" value="${val}" placeholder="-" /></td>`
-              : `<td>${val || '-'}</td>`;
+        const [defOffice = 'B10', defSchool = '7081508', defGrade = '2', defClass = '1'] = (session.classCode || 'B10_7081508_2_1').split('_');
+        let saved = JSON.parse(localStorage.getItem(lsKey) || '{}');
+        function renderTTTable() {
+          const rowsHtml = [1,2,3,4,5,6,7].map((p) => {
+            const cells = days.map((d, di) => {
+              const k = `${di}_${p}`;
+              const val = saved[k] || '';
+              return role === 'teacher'
+                ? `<td><input data-k="${k}" value="${val}" placeholder="-" /></td>`
+                : `<td>${val || '-'}</td>`;
+            }).join('');
+            return `<tr><th>${p}교시</th>${cells}</tr>`;
           }).join('');
-          return `<tr><th>${p}교시</th>${cells}</tr>`;
-        }).join('');
+          document.getElementById('ttBody').innerHTML = rowsHtml;
+        }
         body.innerHTML = `
           <div class="box">
-            <div class="row" style="justify-content:space-between;">
-              <strong>📅 주간 시간표 (${roomKey})</strong>
-              ${role === 'teacher' ? '<button class="btn btn-teal" id="btnSaveTT">시간표 저장</button>' : ''}
+            <div class="row">
+              <input id="ttOffice" value="${defOffice}" style="width:76px;" placeholder="교육청" />
+              <input id="ttSchool" value="${defSchool}" style="width:110px;" placeholder="NEIS코드" />
+              <input id="ttGrade" value="${defGrade}" style="width:62px;" placeholder="학년" />
+              <input id="ttClass" value="${defClass}" style="width:62px;" placeholder="반" />
+              <button class="btn btn-teal" id="btnFetchComci">⚡ 컴시간 불러오기</button>
+              ${role === 'teacher' ? '<button class="btn btn-purple" id="btnSaveTT">저장</button>' : ''}
             </div>
-            <table><thead><tr><th>교시</th>${days.map(d => `<th>${d}</th>`).join('')}</tr></thead><tbody>${rowsHtml}</tbody></table>
+            <table><thead><tr><th>교시</th>${days.map(d => `<th>${d}</th>`).join('')}</tr></thead><tbody id="ttBody"></tbody></table>
             <div id="ttMsg" style="margin-top:10px; font-size:12.5px; color:var(--teal);"></div>
           </div>`;
+        renderTTTable();
+        document.getElementById('btnFetchComci').onclick = async () => {
+          const of = document.getElementById('ttOffice').value.trim();
+          const sc = document.getElementById('ttSchool').value.trim();
+          const gr = document.getElementById('ttGrade').value.trim();
+          const cl = document.getElementById('ttClass').value.trim();
+          document.getElementById('ttMsg').textContent = 'comcigan.753210.xyz에서 실시간 시간표 조회 중...';
+          try {
+            const r = await fetch(`https://comcigan.753210.xyz/api/comcigan/by-neis?office=${encodeURIComponent(of)}&neisCode=${encodeURIComponent(sc)}&grade=${encodeURIComponent(gr)}&class=${encodeURIComponent(cl)}`);
+            const j = await r.json();
+            if (j.ok && j.timetable) {
+              const next = {};
+              days.forEach((d, di) => {
+                (j.timetable[d] || []).forEach((item) => {
+                  next[`${di}_${item.period}`] = item.teacher ? `${item.subject}(${item.teacher})` : item.subject;
+                });
+              });
+              saved = next;
+              localStorage.setItem(lsKey, JSON.stringify(saved));
+              renderTTTable();
+              document.getElementById('ttMsg').textContent = `✓ 컴시간 실시간 시간표 로드 완료 (${j.matchedSchool?.name || ''})`;
+            } else {
+              document.getElementById('ttMsg').textContent = j.error || '컴시간 시간표를 불러오지 못했습니다.';
+            }
+          } catch (e) {
+            document.getElementById('ttMsg').textContent = '조회 오류: ' + String(e);
+          }
+        };
         if (role === 'teacher') {
           document.getElementById('btnSaveTT').onclick = () => {
             const next = {};
             document.querySelectorAll('td input[data-k]').forEach((inp) => { next[inp.dataset.k] = inp.value.trim(); });
-            localStorage.setItem(lsKey, JSON.stringify(next));
+            saved = next;
+            localStorage.setItem(lsKey, JSON.stringify(saved));
             document.getElementById('ttMsg').textContent = '시간표가 저장되었습니다!';
           };
         }

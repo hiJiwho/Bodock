@@ -250,6 +250,54 @@ class BodockModuleManager extends ChangeNotifier {
   static const String _neisBaseUrl = 'https://open.neis.go.kr/hub';
   static const String _neisApiKey = '821179541cf54b6288d51741f30e1c90';
   static const String _comciganBaseUrl = 'https://comcigan.753210.xyz';
+
+  /// Fetches timetable via `comcigan.753210.xyz/api/comcigan/by-neis`
+  /// (NEIS office+school code -> region+school name -> Comcigan timetable).
+  Future<Map<String, dynamic>?> fetchComciganByNeis({
+    required String officeCode,
+    required String schoolCode,
+    required int grade,
+    required int classNo,
+  }) async {
+    try {
+      final uri = Uri.parse(
+        '$_comciganBaseUrl/api/comcigan/by-neis'
+        '?office=${Uri.encodeQueryComponent(officeCode)}'
+        '&neisCode=${Uri.encodeQueryComponent(schoolCode)}'
+        '&grade=$grade&class=$classNo',
+      );
+      final resp = await bodockHttpGet(uri, timeout: const Duration(seconds: 10));
+      if (resp.statusCode >= 200 && resp.statusCode < 300) {
+        final decoded = jsonDecode(resp.body);
+        if (decoded is Map<String, dynamic>) return decoded;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Fetches timetable via `comcigan.753210.xyz/api/comcigan/by-school`
+  /// (region + schoolName -> single Comcigan match -> timetable).
+  Future<Map<String, dynamic>?> fetchComciganBySchool({
+    required String region,
+    required String schoolName,
+    required int grade,
+    required int classNo,
+  }) async {
+    try {
+      final uri = Uri.parse(
+        '$_comciganBaseUrl/api/comcigan/by-school'
+        '?region=${Uri.encodeQueryComponent(region)}'
+        '&school=${Uri.encodeQueryComponent(schoolName)}'
+        '&grade=$grade&class=$classNo',
+      );
+      final resp = await bodockHttpGet(uri, timeout: const Duration(seconds: 10));
+      if (resp.statusCode >= 200 && resp.statusCode < 300) {
+        final decoded = jsonDecode(resp.body);
+        if (decoded is Map<String, dynamic>) return decoded;
+      }
+    } catch (_) {}
+    return null;
+  }
   static const String _teacherOAuthBaseUrl =
       'https://boardest-teacher-oauth.web.app';
   static const String _driveApiBase = 'https://www.googleapis.com/drive/v3';
