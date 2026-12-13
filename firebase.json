@@ -4,6 +4,13 @@
       "target": "bodock",
       "public": "hosting/bodock",
       "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+      "redirects": [
+        {
+          "source": "/",
+          "destination": "https://bodock.753210.xyz",
+          "type": 301
+        }
+      ],
       "headers": [
         {
           "source": "/registry.json",
@@ -18,6 +25,13 @@
       "target": "bdo",
       "public": "hosting/bdo",
       "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+      "redirects": [
+        {
+          "source": "/",
+          "destination": "https://fast.bodock.753210.xyz",
+          "type": 301
+        }
+      ],
       "headers": [
         {
           "source": "**",
