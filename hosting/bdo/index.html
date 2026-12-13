@@ -3,133 +3,161 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Bo-dock (bdo.web.app) — 스마트 스쿨 웹 런처</title>
+  <title>Bo-dock (bdo.web.app) — 스마트 교실 & 교사 웹 런처</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;600;800;900&family=Outfit:wght@700;800;900&display=swap" rel="stylesheet" />
   <style>
-    :root {
-      --bg: #060a12;
-      --surface: #0f172a;
-      --elevated: #1e293b;
-      --border: rgba(148, 163, 184, 0.18);
-      --primary: #3b82f6;
-      --cyan: #22d3ee;
-      --amber: #f59e0b;
-      --text: #f8fafc;
-      --muted: #94a3b8;
+    @font-face {
+      font-family: 'SiwonhanSeolreim';
+      src: url('https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2312-1@1.1/seolleimcool-SemiBold.woff2') format('woff2');
+      font-weight: normal;
+      font-display: swap;
     }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #070B14;
+      --card-bg: rgba(15, 23, 42, 0.85);
+      --card-border: rgba(255, 255, 255, 0.1);
+      --teal: #00F5D4;
+      --purple: #7F5AF0;
+      --orange: #FF8906;
+      --text: #FFFFFF;
+      --text-sub: #94A3B8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'SiwonhanSeolreim', 'Noto Sans KR', sans-serif; }
     body {
       min-height: 100vh;
-      background: radial-gradient(circle at 20% 0%, #102042 0%, var(--bg) 55%);
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(at 0% 0%, rgba(127, 90, 240, 0.24) 0px, transparent 50%),
+        radial-gradient(at 100% 100%, rgba(0, 245, 212, 0.18) 0px, transparent 50%);
       color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Segoe UI", sans-serif;
-      padding: 24px;
+      padding: 24px 20px 60px;
     }
-    .wrap { max-width: 1040px; margin: 0 auto; }
+    .wrap { max-width: 1120px; margin: 0 auto; }
     .topbar {
       display: flex; align-items: center; justify-content: space-between; gap: 12px;
-      padding: 14px 18px; background: rgba(15, 23, 42, 0.86);
-      border: 1px solid var(--border); border-radius: 18px; margin-bottom: 22px;
+      padding: 14px 20px; background: var(--card-bg);
+      border: 1.5px solid var(--card-border); border-radius: 20px;
+      backdrop-filter: blur(20px); margin-bottom: 32px;
     }
-    .brand { display: flex; align-items: center; gap: 10px; font-weight: 900; font-size: 18px; }
+    .brand { display: flex; align-items: center; gap: 10px; font-family: 'Outfit', sans-serif; font-size: 20px; font-weight: 900; }
+    .brand span.accent { color: var(--teal); }
     .pill {
-      font-size: 11.5px; font-weight: 700; padding: 4px 10px; border-radius: 999px;
-      background: rgba(34, 211, 238, 0.14); color: var(--cyan); border: 1px solid rgba(34, 211, 238, 0.3);
+      font-size: 12px; font-weight: 800; padding: 5px 12px; border-radius: 999px;
+      background: rgba(0, 245, 212, 0.12); color: var(--teal); border: 1px solid rgba(0, 245, 212, 0.3);
     }
-    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; margin-bottom: 24px; }
+    .hero { text-align: center; margin-bottom: 36px; }
+    .hero h1 { font-family: 'Outfit', 'SiwonhanSeolreim', sans-serif; font-size: clamp(30px, 5vw, 48px); font-weight: 900; margin-bottom: 12px; }
+    .hero h1 span { color: var(--teal); }
+    .hero p { font-size: 16px; color: var(--text-sub); max-width: 640px; margin: 0 auto; line-height: 1.6; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
     .card {
-      background: rgba(15, 23, 42, 0.9); border: 1px solid var(--border);
-      border-radius: 20px; padding: 24px;
+      background: var(--card-bg); border: 1.5px solid var(--card-border);
+      border-radius: 24px; padding: 28px 24px; backdrop-filter: blur(20px);
+      display: flex; flex-direction: column; justify-content: space-between;
+      box-shadow: 0 20px 44px rgba(0, 0, 0, 0.4);
     }
-    .card h2 { font-size: 19px; font-weight: 800; margin-bottom: 8px; }
-    .card p { font-size: 13.5px; color: var(--muted); line-height: 1.5; margin-bottom: 16px; }
-    .row { display: flex; gap: 10px; margin-bottom: 12px; }
+    .card-badge {
+      width: fit-content; font-size: 11.5px; font-weight: 800; padding: 4px 10px; border-radius: 8px; margin-bottom: 14px;
+    }
+    .b-teal { background: rgba(0, 245, 212, 0.14); color: var(--teal); }
+    .b-purple { background: rgba(127, 90, 240, 0.18); color: #C4B5FD; }
+    .b-orange { background: rgba(255, 137, 6, 0.16); color: var(--orange); }
+    .card h2 { font-size: 21px; font-weight: 900; margin-bottom: 8px; }
+    .card p { font-size: 13.5px; color: var(--text-sub); line-height: 1.6; margin-bottom: 18px; }
+    .row { display: flex; gap: 8px; margin-bottom: 12px; }
     input {
-      width: 100%; padding: 10px 12px; border-radius: 11px;
-      border: 1px solid var(--border); background: var(--elevated); color: var(--text); font-size: 13.5px;
+      width: 100%; padding: 11px 13px; border-radius: 12px;
+      border: 1px solid var(--card-border); background: rgba(255, 255, 255, 0.05);
+      color: #FFF; font-size: 13.5px; outline: none;
     }
+    input:focus { border-color: var(--teal); }
     .btn {
-      padding: 11px 16px; border-radius: 11px; border: none; font-size: 13.5px;
-      font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      width: 100%; padding: 14px 16px; border-radius: 14px; border: none; font-size: 14.5px;
+      font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      transition: transform 0.16s ease;
     }
-    .btn-primary { background: var(--primary); color: #fff; width: 100%; }
-    .btn-cyan { background: var(--cyan); color: #060a12; width: 100%; }
-    .btn-ghost { background: var(--elevated); color: var(--text); border: 1px solid var(--border); }
-    .apps-grid {
-      display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px;
-    }
+    .btn:hover { transform: translateY(-2px); }
+    .btn-teal { background: var(--teal); color: #051014; box-shadow: 0 8px 20px rgba(0, 245, 212, 0.24); }
+    .btn-purple { background: var(--purple); color: #FFF; box-shadow: 0 8px 20px rgba(127, 90, 240, 0.28); }
+    .btn-orange { background: var(--orange); color: #051014; box-shadow: 0 8px 20px rgba(255, 137, 6, 0.24); }
+    .btn-ghost { width: auto; padding: 8px 14px; background: rgba(255,255,255,0.06); color: var(--text); border: 1px solid var(--card-border); font-size: 12.5px; }
+    .apps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 16px; margin-top: 18px; }
     .app-tile {
-      background: rgba(15, 23, 42, 0.92); border: 1px solid var(--border);
-      border-radius: 18px; padding: 18px 14px; text-align: center; cursor: pointer;
-      transition: transform 0.14s ease, border-color 0.14s ease;
+      background: var(--card-bg); border: 1.5px solid var(--card-border);
+      border-radius: 22px; padding: 22px 14px; text-align: center; cursor: pointer;
+      backdrop-filter: blur(18px); transition: transform 0.16s ease, border-color 0.16s ease;
     }
-    .app-tile:hover { transform: translateY(-2px); border-color: var(--cyan); }
-    .app-icon { font-size: 28px; margin-bottom: 8px; }
-    .app-name { font-size: 14px; font-weight: 800; margin-bottom: 4px; }
-    .app-tag { font-size: 11px; color: var(--muted); }
+    .app-tile:hover { transform: translateY(-4px); border-color: var(--teal); }
+    .app-icon {
+      width: 56px; height: 56px; border-radius: 16px; margin: 0 auto 12px;
+      background: rgba(255, 255, 255, 0.06); display: flex; align-items: center; justify-content: center; font-size: 28px;
+    }
+    .app-name { font-size: 15px; font-weight: 800; color: #FFF; margin-bottom: 4px; }
+    .app-desc { font-size: 11.5px; color: var(--text-sub); }
     .hidden { display: none !important; }
   </style>
 </head>
 <body>
   <div class="wrap">
     <header class="topbar">
-      <div class="brand">
-        <span>Bo-dock</span>
-        <span id="roleBadge" class="pill">입구 · 모드 선택</span>
-      </div>
-      <div style="display:flex; gap:8px;">
-        <button id="btnSwitchMode" class="btn btn-ghost hidden" type="button">모드 변경 / 로그아웃</button>
+      <div class="brand">Bo-<span class="accent">dock</span> <span id="roleBadge" class="pill">웹 런처</span></div>
+      <div style="display:flex; align-items:center; gap:10px;">
+        <span id="liveClock" style="font-size:13px; color:var(--text-sub); font-weight:700;"></span>
+        <button id="btnSwitchMode" class="btn btn-ghost hidden" type="button">모드 변경</button>
       </div>
     </header>
 
-    <!-- Entry Gate -->
-    <section id="entryView" class="grid-2">
-      <div class="card">
-        <h2>👩‍🏫 교사 로그인 (Teacher)</h2>
-        <p>
-          Bo-dock 전용 로그인 포털(<code>bodock-login.firebaseapp.com</code>)에서 Google 로그인 후
-          교사용 모듈(<code>bdm.web.app/teacher/*</code>)을 실행합니다.
-        </p>
-        <button id="btnTeacherLogin" class="btn btn-cyan" type="button">
-          Google 교사 로그인으로 시작
-        </button>
+    <section id="entryView">
+      <div class="hero">
+        <h1>하나의 입구, <span>역할별 Bo-dock</span></h1>
+        <p>교사 Google 로그인, 교실 바로 수업하기, 학생용 보독까지 — 원하는 역할로 진입하면 <code>bdm.web.app</code>에서 역할 전용 모듈이 즉시 실행됩니다.</p>
       </div>
-
-      <div class="card">
-        <h2>🏫 바로 수업하기 (Class)</h2>
-        <p>
-          로그인 없이 학교 ID와 학년/반만 입력해 교실용 모듈(<code>bdm.web.app/class/*</code>)을 바로 실행합니다. (이 브라우저에 자동 저장)
-        </p>
-        <input id="inputSchoolId" placeholder="학교 ID (예: J10_7530123)" style="margin-bottom:10px;" />
-        <div class="row">
-          <input id="inputGrade" placeholder="학년 (예: 3)" />
-          <input id="inputClassNo" placeholder="반 (예: 2)" />
+      <div class="grid-3">
+        <div class="card">
+          <div>
+            <div class="card-badge b-teal">TEACHER · OAUTH</div>
+            <h2>👩‍🏫 교사 로그인</h2>
+            <p>Bo-dock 전용 로그인 포털에서 Google 로그인 후 교사용 클라우드·시간표·급식 호출·학급 쪽지를 사용합니다.</p>
+          </div>
+          <button id="btnTeacherLogin" class="btn btn-teal" type="button">Google 교사 로그인</button>
         </div>
-        <button id="btnClassStart" class="btn btn-primary" type="button">
-          바로 수업 시작하기
-        </button>
-      </div>
 
-      <div class="card">
-        <h2>🎓 학생용 보독 (Student)</h2>
-        <p>
-          학교 ID와 학년/반을 입력해 학생용 시간표·급식·수행평가·알림 모듈(<code>bdm.web.app/student/*</code>)을 실행합니다.
-        </p>
-        <input id="inputStuSchoolId" placeholder="학교 ID (예: J10_7530123)" style="margin-bottom:10px;" />
-        <div class="row">
-          <input id="inputStuGrade" placeholder="학년 (예: 3)" />
-          <input id="inputStuClassNo" placeholder="반 (예: 2)" />
+        <div class="card">
+          <div>
+            <div class="card-badge b-purple">CLASSROOM · INSTANT</div>
+            <h2>🏫 바로 수업하기</h2>
+            <p>로그인 없이 학교 ID와 학년/반만 입력해 교실 전자칠판용 모듈을 바로 띄웁니다. (브라우저에 자동 저장)</p>
+            <input id="inputSchoolId" placeholder="학교 ID (예: J10_7530123)" style="margin-bottom:8px;" />
+            <div class="row">
+              <input id="inputGrade" placeholder="학년" />
+              <input id="inputClassNo" placeholder="반" />
+            </div>
+          </div>
+          <button id="btnClassStart" class="btn btn-purple" type="button">교실 모드 시작</button>
         </div>
-        <button id="btnStudentStart" class="btn btn-ghost" style="width:100%; border-color:var(--amber); color:var(--amber);" type="button">
-          학생용으로 시작하기
-        </button>
+
+        <div class="card">
+          <div>
+            <div class="card-badge b-orange">STUDENT · CLASS</div>
+            <h2>🎓 학생용 보독</h2>
+            <p>우리 반 시간표, 오늘의 급식·알레르기 19종, 수행평가 일정, 학급 알림을 한눈에 확인합니다.</p>
+            <input id="inputStuSchoolId" placeholder="학교 ID (예: J10_7530123)" style="margin-bottom:8px;" />
+            <div class="row">
+              <input id="inputStuGrade" placeholder="학년" />
+              <input id="inputStuClassNo" placeholder="반" />
+            </div>
+          </div>
+          <button id="btnStudentStart" class="btn btn-orange" type="button">학생용 시작</button>
+        </div>
       </div>
     </section>
 
-    <!-- Launcher Grid -->
     <section id="launcherView" class="hidden">
-      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:14px;">
-        <h2 id="launcherTitle" style="font-size:18px; font-weight:800;">Bo-dock 퍼스트파티 모듈</h2>
-        <span style="font-size:12px; color:var(--muted);">모듈 클릭 시 bdm.web.app으로 안전하게 전달됩니다</span>
+      <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+        <h2 id="launcherTitle" style="font-size:22px; font-weight:900;">Bo-dock 앱 서랍</h2>
+        <span style="font-size:12.5px; color:var(--text-sub);">아이콘을 누르면 bdm.web.app 역할별 모듈로 바로 연결됩니다</span>
       </div>
       <div id="appsGrid" class="apps-grid"></div>
     </section>
@@ -138,37 +166,32 @@
   <script>
     const LOGIN_PORTAL = 'https://bodock-login.firebaseapp.com';
     const BDM_HOST = 'https://bdm.web.app';
-    const STORAGE_KEY = 'bodock_bdo_session_v1';
+    const STORAGE_KEY = 'bodock_bdo_session_v2';
 
     const FIRST_PARTY_MODULES = [
       { id: 'cloud', name: 'CloudDock', icon: '☁️', roles: ['teacher', 'class'], desc: '클라우드 자료 · 판서' },
       { id: 'meal', name: 'EatDock', icon: '🍱', roles: ['teacher', 'class', 'student'], desc: '급식 · 알레르기 19종' },
       { id: 'timetable', name: '시간표', icon: '📅', roles: ['teacher', 'class', 'student'], desc: 'NEIS · 컴시간 시간표' },
-      { id: 'clock', name: 'ClockDock', icon: '⏱️', roles: ['teacher', 'class', 'student'], desc: '시계 · 수업 타이머' },
-      { id: 'msg', name: '학급 쪽지 · 급식 호출', icon: '📢', roles: ['teacher', 'class', 'student'], desc: '실시간 알림 · 호출' },
-      { id: 'assessment', name: '수행평가 · 과제', icon: '📝', roles: ['teacher', 'class', 'student'], desc: '과제 · D-Day 관리' },
-      { id: 'random', name: 'RandomDock', icon: '🎲', roles: ['teacher', 'class'], desc: '발표자 · 주사위 추첨' },
-      { id: 'pendock', name: 'PenDock', icon: '✏️', roles: ['class'], desc: '전자칠판 화이트보드' },
+      { id: 'clock', name: 'ClockDock', icon: '⏱️', roles: ['teacher', 'class', 'student'], desc: '대형 시계 · 타이머' },
+      { id: 'msg', name: '쪽지 · 급식 호출', icon: '📢', roles: ['teacher', 'class', 'student'], desc: '실시간 학급 알림' },
+      { id: 'assessment', name: '수행평가 · 과제', icon: '📝', roles: ['teacher', 'class', 'student'], desc: '과제 · D-Day' },
+      { id: 'random', name: 'RandomDock', icon: '🎲', roles: ['teacher', 'class'], desc: '발표자 · 주사위' },
+      { id: 'pendock', name: 'PenDock', icon: '✏️', roles: ['class'], desc: '화이트보드 판서' },
     ];
 
-    function loadSession() {
-      try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null'); } catch { return null; }
-    }
-    function saveSession(s) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
-    }
+    setInterval(() => {
+      document.getElementById('liveClock').textContent = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+    }, 1000);
+    document.getElementById('liveClock').textContent = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
 
-    // Handle OAuth callback from bodock-login.firebaseapp.com
-    (function consumeOAuthCallback() {
+    function loadSession() { try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null'); } catch { return null; } }
+    function saveSession(s) { localStorage.setItem(STORAGE_KEY, JSON.stringify(s)); }
+
+    (function consumeOAuth() {
       const p = new URLSearchParams(location.search);
       const token = p.get('token');
       if (token) {
-        saveSession({
-          role: 'teacher',
-          token,
-          name: p.get('name') || '교사',
-          schoolId: p.get('schoolId') || '',
-        });
+        saveSession({ role: 'teacher', token, name: p.get('name') || '교사', email: p.get('email') || '' });
         history.replaceState({}, '', location.pathname);
       }
     })();
@@ -177,105 +200,60 @@
       const url = new URL(BDM_HOST);
       url.searchParams.set('role', session.role);
       url.searchParams.set('mod', modId);
-      if (session.role === 'teacher' && session.token) {
-        url.searchParams.set('token', session.token);
-      }
-      if ((session.role === 'class' || session.role === 'student') && session.classCode) {
-        url.searchParams.set('class', session.classCode);
-      }
+      if (session.role === 'teacher' && session.token) url.searchParams.set('token', session.token);
+      if ((session.role === 'class' || session.role === 'student') && session.classCode) url.searchParams.set('class', session.classCode);
       location.href = url.toString();
     }
 
     function render() {
       const session = loadSession();
-      const entryView = document.getElementById('entryView');
-      const launcherView = document.getElementById('launcherView');
-      const roleBadge = document.getElementById('roleBadge');
+      const entry = document.getElementById('entryView');
+      const launcher = document.getElementById('launcherView');
+      const badge = document.getElementById('roleBadge');
       const btnSwitch = document.getElementById('btnSwitchMode');
 
       if (!session) {
-        entryView.classList.remove('hidden');
-        launcherView.classList.add('hidden');
-        btnSwitch.classList.add('hidden');
-        roleBadge.textContent = '입구 · 모드 선택';
+        entry.classList.remove('hidden'); launcher.classList.add('hidden'); btnSwitch.classList.add('hidden');
+        badge.textContent = '웹 런처';
         return;
       }
-
-      entryView.classList.add('hidden');
-      launcherView.classList.remove('hidden');
-      btnSwitch.classList.remove('hidden');
-
-      roleBadge.textContent = session.role === 'teacher'
-        ? `교사용 · ${session.name || '교사'}`
-        : session.role === 'student'
-          ? `학생용 · ${session.classCode}`
-          : `교실용 · ${session.classCode}`;
+      entry.classList.add('hidden'); launcher.classList.remove('hidden'); btnSwitch.classList.remove('hidden');
+      badge.textContent = session.role === 'teacher' ? `교사용 · ${session.name}` : session.role === 'student' ? `학생용 · ${session.classCode}` : `교실용 · ${session.classCode}`;
 
       const grid = document.getElementById('appsGrid');
       grid.innerHTML = '';
-      FIRST_PARTY_MODULES
-        .filter((m) => m.roles.includes(session.role))
-        .forEach((mod) => {
-          const el = document.createElement('button');
-          el.type = 'button';
-          el.className = 'app-tile';
-          el.innerHTML = `
-            <div class="app-icon">${mod.icon}</div>
-            <div class="app-name">${mod.name}</div>
-            <div class="app-tag">${session.role === 'teacher' ? 'teacher' : 'class'} · ${mod.desc}</div>
-          `;
-          el.addEventListener('click', () => launchModule(mod.id, session));
-          grid.appendChild(el);
-        });
+      FIRST_PARTY_MODULES.filter((m) => m.roles.includes(session.role)).forEach((mod) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'app-tile';
+        btn.innerHTML = `<div class="app-icon">${mod.icon}</div><div class="app-name">${mod.name}</div><div class="app-desc">${mod.desc}</div>`;
+        btn.onclick = () => launchModule(mod.id, session);
+        grid.appendChild(btn);
+      });
     }
 
-    document.getElementById('btnTeacherLogin').addEventListener('click', () => {
-      const loginUrl = new URL(LOGIN_PORTAL);
-      loginUrl.searchParams.set('redirect', location.origin + location.pathname);
-      location.href = loginUrl.toString();
-    });
-
-    document.getElementById('btnClassStart').addEventListener('click', () => {
-      const schoolId = document.getElementById('inputSchoolId').value.trim();
-      const grade = document.getElementById('inputGrade').value.trim();
-      const classNo = document.getElementById('inputClassNo').value.trim();
-      if (!schoolId || !grade || !classNo) {
-        alert('학교 ID, 학년, 반을 모두 입력해 주세요.');
-        return;
-      }
-      saveSession({
-        role: 'class',
-        schoolId,
-        grade,
-        classNo,
-        classCode: `${schoolId}_${grade}_${classNo}`,
-      });
+    document.getElementById('btnTeacherLogin').onclick = () => {
+      const u = new URL(LOGIN_PORTAL);
+      u.searchParams.set('redirect', location.origin + location.pathname);
+      location.href = u.toString();
+    };
+    document.getElementById('btnClassStart').onclick = () => {
+      const s = document.getElementById('inputSchoolId').value.trim();
+      const g = document.getElementById('inputGrade').value.trim();
+      const c = document.getElementById('inputClassNo').value.trim();
+      if (!s || !g || !c) return alert('학교 ID, 학년, 반을 모두 입력해 주세요.');
+      saveSession({ role: 'class', schoolId: s, grade: g, classNo: c, classCode: `${s}_${g}_${c}` });
       render();
-    });
-
-    document.getElementById('btnStudentStart').addEventListener('click', () => {
-      const schoolId = document.getElementById('inputStuSchoolId').value.trim();
-      const grade = document.getElementById('inputStuGrade').value.trim();
-      const classNo = document.getElementById('inputStuClassNo').value.trim();
-      if (!schoolId || !grade || !classNo) {
-        alert('학교 ID, 학년, 반을 모두 입력해 주세요.');
-        return;
-      }
-      saveSession({
-        role: 'student',
-        schoolId,
-        grade,
-        classNo,
-        classCode: `${schoolId}_${grade}_${classNo}`,
-      });
+    };
+    document.getElementById('btnStudentStart').onclick = () => {
+      const s = document.getElementById('inputStuSchoolId').value.trim();
+      const g = document.getElementById('inputStuGrade').value.trim();
+      const c = document.getElementById('inputStuClassNo').value.trim();
+      if (!s || !g || !c) return alert('학교 ID, 학년, 반을 모두 입력해 주세요.');
+      saveSession({ role: 'student', schoolId: s, grade: g, classNo: c, classCode: `${s}_${g}_${c}` });
       render();
-    });
-
-    document.getElementById('btnSwitchMode').addEventListener('click', () => {
-      localStorage.removeItem(STORAGE_KEY);
-      render();
-    });
-
+    };
+    document.getElementById('btnSwitchMode').onclick = () => { localStorage.removeItem(STORAGE_KEY); render(); };
     render();
   </script>
 </body>

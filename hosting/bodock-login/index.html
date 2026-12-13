@@ -3,24 +3,35 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Bo-dock 교사 로그인 포털</title>
+  <title>Bo-dock Login — 교사 Google OAuth 포털</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;600;800;900&family=Outfit:wght@600;800;900&display=swap" rel="stylesheet" />
   <style>
-    :root {
-      --bg: #070b14;
-      --surface: #0f172a;
-      --elevated: #1e293b;
-      --border: rgba(148, 163, 184, 0.2);
-      --primary: #3b82f6;
-      --cyan: #22d3ee;
-      --text: #f8fafc;
-      --muted: #94a3b8;
+    @font-face {
+      font-family: 'SiwonhanSeolreim';
+      src: url('https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2312-1@1.1/seolleimcool-SemiBold.woff2') format('woff2');
+      font-weight: normal;
+      font-display: swap;
     }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #070B14;
+      --card-bg: rgba(15, 23, 42, 0.86);
+      --card-border: rgba(255, 255, 255, 0.11);
+      --teal: #00F5D4;
+      --purple: #7F5AF0;
+      --orange: #FF8906;
+      --text: #FFFFFF;
+      --text-sub: #94A3B8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'SiwonhanSeolreim', 'Noto Sans KR', sans-serif; }
     body {
-      min-height: 100vh;
-      background: radial-gradient(circle at top, #101c38 0%, var(--bg) 60%);
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(at 0% 0%, rgba(127, 90, 240, 0.24) 0px, transparent 50%),
+        radial-gradient(at 100% 100%, rgba(0, 245, 212, 0.2) 0px, transparent 50%);
       color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Segoe UI", sans-serif;
+      min-height: 100vh;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -29,124 +40,97 @@
     .card {
       width: 100%;
       max-width: 440px;
-      background: rgba(15, 23, 42, 0.92);
-      border: 1px solid var(--border);
-      border-radius: 22px;
-      padding: 32px 28px;
-      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
-      backdrop-filter: blur(12px);
+      background: var(--card-bg);
+      border: 1.5px solid var(--card-border);
+      border-radius: 26px;
+      padding: 36px 28px;
+      backdrop-filter: blur(22px);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      text-align: center;
     }
-    .badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 11.5px;
-      font-weight: 700;
-      color: var(--cyan);
-      background: rgba(34, 211, 238, 0.12);
-      border: 1px solid rgba(34, 211, 238, 0.3);
-      padding: 4px 10px;
-      border-radius: 999px;
-      margin-bottom: 14px;
+    .badge-icon {
+      width: 72px; height: 72px; border-radius: 22px;
+      background: rgba(0, 245, 212, 0.12);
+      border: 1.5px solid rgba(0, 245, 212, 0.35);
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 34px; margin-bottom: 18px;
     }
-    h1 { font-size: 24px; font-weight: 800; margin-bottom: 8px; }
-    .sub { font-size: 13.5px; color: var(--muted); line-height: 1.5; margin-bottom: 22px; }
-    label { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 6px; }
-    input {
-      width: 100%;
-      padding: 11px 13px;
-      border-radius: 12px;
-      border: 1px solid var(--border);
-      background: var(--elevated);
-      color: var(--text);
-      font-size: 14px;
-      margin-bottom: 14px;
-      outline: none;
+    .pill {
+      display: inline-block; font-size: 11.5px; font-weight: 800; color: var(--teal);
+      background: rgba(0, 245, 212, 0.12); border: 1px solid rgba(0, 245, 212, 0.3);
+      padding: 4px 12px; border-radius: 999px; margin-bottom: 14px;
     }
-    input:focus { border-color: var(--cyan); }
+    h1 { font-family: 'Outfit', 'SiwonhanSeolreim', sans-serif; font-size: 26px; font-weight: 900; margin-bottom: 8px; }
+    p.desc { font-size: 13.5px; color: var(--text-sub); line-height: 1.6; margin-bottom: 24px; }
     .btn {
-      width: 100%;
-      padding: 13px 16px;
-      border-radius: 12px;
-      border: none;
-      font-size: 14.5px;
-      font-weight: 800;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      transition: transform 0.12s ease, opacity 0.12s ease;
+      width: 100%; padding: 15px 18px; border-radius: 15px; font-size: 15px; font-weight: 800;
+      border: none; cursor: pointer; display: flex; align-items: center; justify-content: center;
+      gap: 10px; transition: transform 0.18s ease, box-shadow 0.18s ease;
     }
-    .btn:active { transform: scale(0.99); }
-    .btn-google {
-      background: #ffffff;
-      color: #0f172a;
+    .btn:hover { transform: translateY(-2px); }
+    .btn-teal {
+      background: var(--teal); color: #051014;
+      box-shadow: 0 10px 24px rgba(0, 245, 212, 0.28);
       margin-bottom: 10px;
     }
-    .btn-secondary {
-      background: rgba(59, 130, 246, 0.18);
-      color: #93c5fd;
-      border: 1px solid rgba(59, 130, 246, 0.35);
+    .btn-ghost {
+      background: rgba(255, 255, 255, 0.05); color: var(--text-sub);
+      border: 1px solid var(--card-border);
     }
-    .status {
-      margin-top: 16px;
-      font-size: 12.5px;
-      color: var(--cyan);
-      min-height: 18px;
-      text-align: center;
-    }
-    .footer {
-      margin-top: 20px;
-      padding-top: 14px;
-      border-top: 1px solid var(--border);
-      font-size: 11.5px;
-      color: var(--muted);
-      text-align: center;
-    }
+    .status-msg { margin-top: 18px; font-size: 13px; color: var(--teal); font-weight: 700; min-height: 20px; }
+    .security-note { margin-top: 22px; font-size: 11.5px; color: #64748B; line-height: 1.5; }
   </style>
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
 </head>
 <body>
   <main class="card">
-    <div class="badge">Bo-dock Official OAuth Portal</div>
+    <div class="badge-icon">🔐</div><br />
+    <div class="pill">Bo-dock Official OAuth</div>
     <h1>교사 Google 로그인</h1>
-    <p class="sub">
-      Bo-dock 교사용 웹(<code>bdo.web.app</code>) 및 데스크톱 앱(<code>bodock_tools</code>)과
-      Google Drive · 시간표 · 급식 호출 · 학급 쪽지를 한 번에 연동합니다.
+    <p class="desc">
+      Google 계정으로 한 번 로그인하면 <strong>bdo.web.app</strong>과
+      <strong>Bo-dock 교사용 앱</strong>에서 클라우드 · 시간표 · 급식 호출 · 학급 쪽지가 모두 연동됩니다.
     </p>
 
-    <label for="schoolId">학교 ID (선택)</label>
-    <input id="schoolId" placeholder="예: J10_7530123 (미입력 시 계정 기본 학교 사용)" />
-
-    <label for="teacherName">교사 이름 (표시용)</label>
-    <input id="teacherName" placeholder="예: 김선생님" />
-
-    <button id="btnGoogle" class="btn btn-google" type="button">
-      <span>G</span> Google 계정으로 계속하기
+    <button id="btnGoogle" class="btn btn-teal" type="button">
+      <span>G</span> Google 계정으로 로그인
     </button>
-    <button id="btnBack" class="btn btn-secondary" type="button">
-      bdo.web.app으로 돌아가기
+    <button id="btnBack" class="btn btn-ghost" type="button">
+      ← bdo.web.app으로 돌아가기
     </button>
 
-    <div id="status" class="status"></div>
-    <div class="footer">bodock-login.firebaseapp.com · Zero-Persistence OAuth Bridge</div>
+    <div id="status" class="status-msg"></div>
+    <p class="security-note">
+      bodock-login.firebaseapp.com · Firebase Auth Google OAuth<br />
+      공용 기기에서는 브라우저 종료 시 세션이 자동 파기됩니다.
+    </p>
   </main>
 
   <script>
+    const firebaseConfig = {
+      apiKey: "AIzaSyBMoJZHMBN4eYJtiZR2iGePcmIB7bg8wGo",
+      authDomain: "jiwhosboardest.firebaseapp.com",
+      projectId: "jiwhosboardest",
+      storageBucket: "jiwhosboardest.appspot.com",
+      messagingSenderId: "287519871774",
+      appId: "1:287519871774:web:d259c730cb85b001a1c34a"
+    };
+    firebase.initializeApp(firebaseConfig);
+
     const params = new URLSearchParams(location.search);
     const target = params.get('target') || 'web';
     const port = params.get('port') || '1217';
     const redirect = params.get('redirect') || 'https://bdo.web.app';
     const statusEl = document.getElementById('status');
 
-    function completeAuth(token, name, email, schoolId) {
-      statusEl.textContent = '인증 완료! Bo-dock으로 이동하는 중...';
+    function finishRedirect(token, name, email) {
+      statusEl.textContent = `${name}님 인증 완료! Bo-dock으로 이동합니다...`;
       if (target === 'win' || target === 'desktop') {
         const cb = new URL(`http://127.0.0.1:${encodeURIComponent(port)}/callback`);
         cb.searchParams.set('token', token);
         cb.searchParams.set('name', name);
         cb.searchParams.set('email', email);
-        if (schoolId) cb.searchParams.set('schoolId', schoolId);
         location.href = cb.toString();
         return;
       }
@@ -155,17 +139,24 @@
       dest.searchParams.set('role', 'teacher');
       dest.searchParams.set('name', name);
       dest.searchParams.set('email', email);
-      if (schoolId) dest.searchParams.set('schoolId', schoolId);
       location.href = dest.toString();
     }
 
-    document.getElementById('btnGoogle').addEventListener('click', () => {
-      const schoolId = document.getElementById('schoolId').value.trim();
-      const name = document.getElementById('teacherName').value.trim() || '교사';
-      // Firebase GoogleAuthProvider 연동 전까지 OAuth 세션 토큰 브리지 발급
-      const nonce = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
-      const token = `bd_oauth_${btoa(unescape(encodeURIComponent(name + ':' + nonce))).replace(/=+$/, '')}`;
-      completeAuth(token, name, 'teacher@bodock.school', schoolId);
+    document.getElementById('btnGoogle').addEventListener('click', async () => {
+      statusEl.textContent = 'Google 로그인 창을 여는 중...';
+      try {
+        const provider = new firebase.auth.GoogleAuthProvider();
+        provider.addScope('https://www.googleapis.com/auth/drive.file');
+        const result = await firebase.auth().signInWithPopup(provider);
+        const credential = result.credential;
+        const accessToken = (credential && credential.accessToken) || (await result.user.getIdToken());
+        const name = result.user.displayName || '교사';
+        const email = result.user.email || '';
+        finishRedirect(accessToken, name, email);
+      } catch (err) {
+        statusEl.style.color = '#FF8906';
+        statusEl.textContent = '로그인 실패: ' + (err && err.message ? err.message : String(err));
+      }
     });
 
     document.getElementById('btnBack').addEventListener('click', () => {

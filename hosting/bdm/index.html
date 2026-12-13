@@ -3,73 +3,83 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BDM — Bo-dock Web Module Runtime</title>
+  <title>BDM — Bo-dock Web Module Host</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;600;800;900&family=Outfit:wght@700;800;900&display=swap" rel="stylesheet" />
   <style>
-    :root {
-      --bg: #070b14;
-      --surface: #0f172a;
-      --elevated: #1e293b;
-      --border: rgba(148, 163, 184, 0.2);
-      --primary: #3b82f6;
-      --cyan: #22d3ee;
-      --amber: #f59e0b;
-      --green: #10b981;
-      --text: #f8fafc;
-      --muted: #94a3b8;
+    @font-face {
+      font-family: 'SiwonhanSeolreim';
+      src: url('https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2312-1@1.1/seolleimcool-SemiBold.woff2') format('woff2');
+      font-weight: normal;
+      font-display: swap;
     }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #070B14;
+      --card-bg: rgba(15, 23, 42, 0.86);
+      --card-border: rgba(255, 255, 255, 0.1);
+      --teal: #00F5D4;
+      --purple: #7F5AF0;
+      --orange: #FF8906;
+      --text: #FFFFFF;
+      --text-sub: #94A3B8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'SiwonhanSeolreim', 'Noto Sans KR', sans-serif; }
     body {
       min-height: 100vh;
-      background: var(--bg);
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(at 0% 0%, rgba(127, 90, 240, 0.2) 0px, transparent 50%),
+        radial-gradient(at 100% 100%, rgba(0, 245, 212, 0.16) 0px, transparent 50%);
       color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Segoe UI", sans-serif;
-      display: flex;
-      flex-direction: column;
+      display: flex; flex-direction: column;
     }
     .bar {
-      height: 52px; padding: 0 18px; background: var(--surface);
-      border-bottom: 1px solid var(--border);
+      height: 58px; padding: 0 20px; background: rgba(15, 23, 42, 0.9);
+      border-bottom: 1px solid var(--card-border); backdrop-filter: blur(18px);
       display: flex; align-items: center; justify-content: space-between; gap: 12px;
     }
     .badge {
-      font-size: 11.5px; font-weight: 800; padding: 4px 10px; border-radius: 999px;
-      background: rgba(34, 211, 238, 0.14); color: var(--cyan); border: 1px solid rgba(34, 211, 238, 0.3);
+      font-size: 12px; font-weight: 800; padding: 4px 12px; border-radius: 999px;
+      background: rgba(0, 245, 212, 0.14); color: var(--teal); border: 1px solid rgba(0, 245, 212, 0.35);
     }
     .btn {
-      padding: 8px 14px; border-radius: 9px; border: 1px solid var(--border);
-      background: var(--elevated); color: var(--text); font-size: 13px;
-      font-weight: 700; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px;
+      padding: 9px 14px; border-radius: 11px; border: 1px solid var(--card-border);
+      background: rgba(255, 255, 255, 0.06); color: #FFF; font-size: 13px;
+      font-weight: 800; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px;
     }
-    .btn-primary { background: var(--primary); border-color: transparent; color: #fff; }
-    .btn-cyan { background: var(--cyan); border-color: transparent; color: #060a12; }
-    .main { flex: 1; max-width: 980px; width: 100%; margin: 24px auto; padding: 0 18px; }
-    .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 24px; }
-    h1 { font-size: 22px; font-weight: 800; margin-bottom: 6px; }
-    .meta { font-size: 13px; color: var(--muted); margin-bottom: 20px; }
-    input, textarea {
-      width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border);
-      background: var(--elevated); color: var(--text); font-size: 13.5px; margin-bottom: 10px;
+    .btn-teal { background: var(--teal); color: #051014; border: none; }
+    .btn-purple { background: var(--purple); color: #FFF; border: none; }
+    .main { flex: 1; max-width: 980px; width: 100%; margin: 28px auto; padding: 0 18px; }
+    .panel {
+      background: var(--card-bg); border: 1.5px solid var(--card-border);
+      border-radius: 24px; padding: 28px; backdrop-filter: blur(20px);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
     }
-    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
-    .box { background: var(--elevated); border-radius: 14px; padding: 16px; margin-bottom: 12px; }
-    .big-num { font-size: 46px; font-weight: 900; font-variant-numeric: tabular-nums; color: var(--cyan); }
-    canvas { width: 100%; height: 420px; background: #0b1220; border: 1px solid var(--border); border-radius: 14px; touch-action: none; cursor: crosshair; }
-    code { background: var(--elevated); padding: 2px 6px; border-radius: 6px; color: var(--cyan); }
+    h1 { font-family: 'Outfit', 'SiwonhanSeolreim', sans-serif; font-size: 24px; font-weight: 900; margin-bottom: 6px; }
+    .meta { font-size: 13px; color: var(--text-sub); margin-bottom: 22px; }
+    input {
+      width: 100%; padding: 11px 13px; border-radius: 12px; border: 1px solid var(--card-border);
+      background: rgba(255, 255, 255, 0.06); color: #FFF; font-size: 13.5px; outline: none;
+    }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+    .box { background: rgba(255, 255, 255, 0.04); border: 1px solid var(--card-border); border-radius: 16px; padding: 18px; margin-bottom: 12px; }
+    .big-num { font-family: 'Outfit', sans-serif; font-size: 54px; font-weight: 900; font-variant-numeric: tabular-nums; color: var(--teal); }
+    canvas { width: 100%; height: 420px; background: #0B1220; border: 1px solid var(--card-border); border-radius: 16px; touch-action: none; cursor: crosshair; }
+    code { background: rgba(255, 255, 255, 0.08); padding: 2px 7px; border-radius: 6px; color: var(--teal); }
   </style>
 </head>
 <body>
   <header class="bar">
     <div style="display:flex; align-items:center; gap:10px;">
-      <strong>bdm.web.app</strong>
+      <strong style="font-family:'Outfit',sans-serif; font-size:17px;">bdm.web.app</strong>
       <span id="routeBadge" class="badge">로딩 중...</span>
     </div>
-    <div style="display:flex; gap:8px;">
-      <a class="btn" href="https://bdo.web.app">← bdo.web.app 런처</a>
-    </div>
+    <a class="btn" href="https://bdo.web.app">← bdo.web.app 런처</a>
   </header>
 
   <main class="main">
-    <div id="moduleMount" class="panel">
+    <div class="panel">
       <h1 id="modTitle">모듈 로딩 중...</h1>
       <p id="modMeta" class="meta"></p>
       <div id="modBody"></div>
@@ -77,8 +87,9 @@
   </main>
 
   <script>
-    const SESSION_KEY = 'bodock_bdm_runtime_session_v1';
+    const SESSION_KEY = 'bodock_bdm_runtime_session_v2';
     const VALID_ROLES = new Set(['sys', 'class', 'teacher', 'student']);
+    const ROLE_LABELS = { sys: '시스템 모듈', class: '교실용', teacher: '교사용', student: '학생용' };
 
     function saveRuntimeSession(patch) {
       let cur = {};
@@ -87,9 +98,7 @@
       sessionStorage.setItem(SESSION_KEY, JSON.stringify(next));
       return next;
     }
-    function getRuntimeSession() {
-      try { return JSON.parse(sessionStorage.getItem(SESSION_KEY) || '{}'); } catch { return {}; }
-    }
+    function getRuntimeSession() { try { return JSON.parse(sessionStorage.getItem(SESSION_KEY) || '{}'); } catch { return {}; } }
 
     (function bootstrapRoute() {
       const q = new URLSearchParams(location.search);
@@ -98,11 +107,7 @@
       const qRole = q.get('role');
       const qMod = q.get('mod');
       if (token || classCode || qRole) {
-        saveRuntimeSession({
-          ...(token ? { token } : {}),
-          ...(classCode ? { classCode } : {}),
-          ...(qRole ? { role: qRole } : {}),
-        });
+        saveRuntimeSession({ ...(token ? { token } : {}), ...(classCode ? { classCode } : {}), ...(qRole ? { role: qRole } : {}) });
       }
       if (qMod) {
         const resolvedRole = VALID_ROLES.has(qRole) ? qRole : (token ? 'teacher' : 'class');
@@ -112,8 +117,6 @@
       }
     })();
 
-    const ROLE_LABELS = { sys: '시스템 모듈', class: '교실용', teacher: '교사용', student: '학생용' };
-
     function renderModule(role, modId, session) {
       const body = document.getElementById('modBody');
       const keyPrefix = `bdm_${role}_${modId}_${session.classCode || 'default'}`;
@@ -122,10 +125,10 @@
         let sec = 300, timer = null;
         body.innerHTML = `
           <div class="box" style="text-align:center;">
-            <div id="liveClock" style="font-size:18px; color:var(--muted); margin-bottom:8px;"></div>
+            <div id="liveClock" style="font-size:18px; color:var(--text-sub); margin-bottom:8px;"></div>
             <div id="timerDisp" class="big-num">05:00</div>
-            <div class="row" style="justify-content:center; margin-top:14px;">
-              <button class="btn btn-cyan" id="tToggle">시작</button>
+            <div class="row" style="justify-content:center; margin-top:16px;">
+              <button class="btn btn-teal" id="tToggle">시작</button>
               <button class="btn" id="t1">1분</button>
               <button class="btn" id="t3">3분</button>
               <button class="btn" id="t5">5분</button>
@@ -134,21 +137,14 @@
           </div>`;
         const upd = () => {
           document.getElementById('liveClock').textContent = new Date().toLocaleTimeString('ko-KR');
-          document.getElementById('timerDisp').textContent =
-            `${String(Math.floor(sec/60)).padStart(2,'0')}:${String(sec%60).padStart(2,'0')}`;
+          document.getElementById('timerDisp').textContent = `${String(Math.floor(sec/60)).padStart(2,'0')}:${String(sec%60).padStart(2,'0')}`;
         };
-        upd();
-        setInterval(upd, 1000);
+        upd(); setInterval(upd, 1000);
         document.getElementById('tToggle').onclick = (e) => {
           if (timer) { clearInterval(timer); timer = null; e.target.textContent = '시작'; }
-          else {
-            e.target.textContent = '일시정지';
-            timer = setInterval(() => { if (sec > 0) { sec--; upd(); } else { clearInterval(timer); timer = null; } }, 1000);
-          }
+          else { e.target.textContent = '일시정지'; timer = setInterval(() => { if (sec > 0) { sec--; upd(); } else { clearInterval(timer); timer = null; } }, 1000); }
         };
-        [['t1',60],['t3',180],['t5',300],['t10',600]].forEach(([id, s]) => {
-          document.getElementById(id).onclick = () => { sec = s; upd(); };
-        });
+        [['t1',60],['t3',180],['t5',300],['t10',600]].forEach(([id, s]) => { document.getElementById(id).onclick = () => { sec = s; upd(); }; });
         return;
       }
 
@@ -156,9 +152,9 @@
         body.innerHTML = `
           <div class="box" style="text-align:center;">
             <div id="pickRes" class="big-num">?</div>
-            <div class="row" style="justify-content:center; margin-top:14px;">
-              <input id="maxStu" type="number" value="30" style="width:90px; margin:0;" />
-              <button class="btn btn-cyan" id="btnPick">🎲 발표자 뽑기</button>
+            <div class="row" style="justify-content:center; margin-top:16px;">
+              <input id="maxStu" type="number" value="30" style="width:90px;" />
+              <button class="btn btn-teal" id="btnPick">🎲 발표자 뽑기</button>
             </div>
           </div>`;
         document.getElementById('btnPick').onclick = () => {
@@ -171,26 +167,22 @@
       if (modId === 'pendock') {
         body.innerHTML = `
           <div class="row">
-            <button class="btn btn-cyan" id="penWhite">흰색 펜</button>
+            <button class="btn btn-teal" id="penWhite">흰색 펜</button>
             <button class="btn" id="penYellow">노란 펜</button>
             <button class="btn" id="penClear">전체 지우기</button>
           </div>
           <canvas id="boardCanvas" width="900" height="420"></canvas>`;
         const canvas = document.getElementById('boardCanvas');
         const ctx = canvas.getContext('2d');
-        let drawing = false, color = '#f8fafc';
-        const pos = (e) => {
-          const r = canvas.getBoundingClientRect();
-          const t = e.touches ? e.touches[0] : e;
-          return { x: (t.clientX - r.left) * (canvas.width / r.width), y: (t.clientY - r.top) * (canvas.height / r.height) };
-        };
+        let drawing = false, color = '#FFFFFF';
+        const pos = (e) => { const r = canvas.getBoundingClientRect(); const t = e.touches ? e.touches[0] : e; return { x: (t.clientX - r.left) * (canvas.width / r.width), y: (t.clientY - r.top) * (canvas.height / r.height) }; };
         const start = (e) => { drawing = true; const p = pos(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); };
         const move = (e) => { if (!drawing) return; const p = pos(e); ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.lineTo(p.x, p.y); ctx.stroke(); };
         const end = () => { drawing = false; };
         canvas.addEventListener('mousedown', start); canvas.addEventListener('mousemove', move); window.addEventListener('mouseup', end);
         canvas.addEventListener('touchstart', start); canvas.addEventListener('touchmove', move); window.addEventListener('touchend', end);
-        document.getElementById('penWhite').onclick = () => color = '#f8fafc';
-        document.getElementById('penYellow').onclick = () => color = '#facc15';
+        document.getElementById('penWhite').onclick = () => color = '#FFFFFF';
+        document.getElementById('penYellow').onclick = () => color = '#FACC15';
         document.getElementById('penClear').onclick = () => ctx.clearRect(0, 0, canvas.width, canvas.height);
         return;
       }
@@ -198,13 +190,13 @@
       if (modId === 'meal') {
         body.innerHTML = `
           <div class="box">
-            <div style="font-weight:800; margin-bottom:8px;">🍱 오늘의 급식 · 법정 알레르기 19종 안내</div>
-            <p style="font-size:13px; color:var(--muted); line-height:1.6;">
+            <div style="font-weight:800; font-size:16px; margin-bottom:10px;">🍱 오늘의 급식 · 법정 알레르기 19종</div>
+            <p style="font-size:13px; color:var(--text-sub); line-height:1.7;">
               1.난류 2.우유 3.메밀 4.땅콩 5.대두 6.밀 7.고등어 8.게 9.새우 10.돼지고기
               11.복숭아 12.토마토 13.아황산류 14.호두 15.닭고기 16.쇠고기 17.오징어 18.조개류 19.잣
             </p>
-            ${role === 'teacher' ? '<div class="row" style="margin-top:12px;"><button class="btn btn-cyan" id="btnMealCall">📢 이 식단으로 급식 호출 발송</button></div>' : ''}
-            <div id="mealStatus" style="margin-top:10px; font-size:13px; color:var(--cyan);"></div>
+            ${role === 'teacher' ? '<div class="row" style="margin-top:14px;"><button class="btn btn-teal" id="btnMealCall">📢 급식 호출 발송</button></div>' : ''}
+            <div id="mealStatus" style="margin-top:10px; font-size:13px; color:var(--teal);"></div>
           </div>`;
         if (role === 'teacher') {
           document.getElementById('btnMealCall').onclick = () => {
@@ -220,22 +212,20 @@
         const renderList = () => {
           document.getElementById('itemList').innerHTML = items.length
             ? items.map((t, i) => `<div class="box" style="display:flex; justify-content:space-between; align-items:center;"><span>${t}</span>${role === 'teacher' ? `<button class="btn" data-i="${i}">삭제</button>` : ''}</div>`).join('')
-            : '<div class="box" style="color:var(--muted);">등록된 항목이 없습니다.</div>';
+            : '<div class="box" style="color:var(--text-sub);">등록된 항목이 없습니다.</div>';
           document.querySelectorAll('[data-i]').forEach((b) => {
             b.onclick = () => { items.splice(Number(b.dataset.i), 1); localStorage.setItem(keyPrefix, JSON.stringify(items)); renderList(); };
           });
         };
         body.innerHTML = `
-          ${role === 'teacher' ? `<div class="row"><input id="newItem" placeholder="${modId === 'msg' ? '학급 쪽지/급식 호출 내용' : modId === 'assessment' ? '수행평가/과제 내용' : '클라우드 메모/링크'}" style="margin:0; flex:1;" /><button class="btn btn-primary" id="btnAdd">등록</button></div>` : ''}
+          ${role === 'teacher' ? `<div class="row"><input id="newItem" placeholder="${modId === 'msg' ? '학급 쪽지/급식 호출 내용' : modId === 'assessment' ? '수행평가/과제 내용' : '클라우드 메모/링크'}" style="flex:1;" /><button class="btn btn-purple" id="btnAdd">등록</button></div>` : ''}
           <div id="itemList"></div>`;
         if (role === 'teacher') {
           document.getElementById('btnAdd').onclick = () => {
             const v = document.getElementById('newItem').value.trim();
             if (!v) return;
-            items.unshift(v);
-            localStorage.setItem(keyPrefix, JSON.stringify(items));
-            document.getElementById('newItem').value = '';
-            renderList();
+            items.unshift(v); localStorage.setItem(keyPrefix, JSON.stringify(items));
+            document.getElementById('newItem').value = ''; renderList();
           };
         }
         renderList();
@@ -254,9 +244,7 @@
       document.getElementById('modTitle').textContent = `${modId.toUpperCase()} — ${ROLE_LABELS[role] || role}`;
       document.getElementById('modMeta').innerHTML =
         `경로: <code>/${role}/${modId}</code> · ` +
-        (role === 'teacher'
-          ? `인증: <code>${session.token ? 'Google OAuth 세션 활성' : '미인증'}</code>`
-          : `학급: <code>${session.classCode || '미지정'}</code>`);
+        (role === 'teacher' ? `인증: <code>${session.token ? 'Google OAuth 활성' : '미인증'}</code>` : `학급: <code>${session.classCode || '미지정'}</code>`);
       renderModule(role, modId, session);
     })();
   </script>
