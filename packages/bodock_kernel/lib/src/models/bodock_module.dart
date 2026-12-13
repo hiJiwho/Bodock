@@ -323,6 +323,34 @@ class BodockModuleManifest {
     return '공용';
   }
 
+  /// Resolves the canonical Bo-dock v2.0 Web URL for this module:
+  /// - System: `<mod>.sys.mod.bodock.753210.xyz`
+  /// - First-party: `<mod>.basic.<role>.mod.bodock.753210.xyz`
+  /// - Second/Third (`<type>.<org>.<mod>`): `<type>.mod.bodock.753210.xyz/<org>/<mod>`
+  String resolveWebModuleUrl({String role = 'class'}) {
+    final cleanId = id.trim().toLowerCase();
+    if (layer == BodockLayer.sysmod || isService) {
+      final modName = cleanId.replaceFirst(RegExp(r'^sys-'), '');
+      return 'https://$modName.sys.mod.bodock.753210.xyz';
+    }
+    if (layer == BodockLayer.firstmod) {
+      final parts = cleanId.split('.');
+      if (parts.length >= 3 && parts[1] == 'basic') {
+        return 'https://${parts.sublist(2).join('.')}.basic.${parts[0]}.mod.bodock.753210.xyz';
+      }
+      final modName = cleanId.replaceFirst(RegExp(r'^mod-'), '');
+      return 'https://$modName.basic.$role.mod.bodock.753210.xyz';
+    }
+    final parts = cleanId.split('.');
+    if (parts.length >= 3) {
+      final type = parts[0];
+      final org = parts[1];
+      final modName = parts.sublist(2).join('.');
+      return 'https://$type.mod.bodock.753210.xyz/$org/$modName';
+    }
+    return 'https://$role.mod.bodock.753210.xyz/community/$cleanId';
+  }
+
   BodockModuleManifest copyWith({
     String? name,
     BodockLayer? layer,

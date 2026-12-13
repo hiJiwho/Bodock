@@ -159,6 +159,17 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
   // Inline Teacher Assessment / Task Manager
   final TextEditingController _taskSubjectController = TextEditingController();
   final TextEditingController _taskTitleController = TextEditingController();
+
+  // Consolidated School Admin (NEIS School + Class Duration + Textbook Cover Image)
+  final TextEditingController _adminSchoolQueryController =
+      TextEditingController();
+  final TextEditingController _adminTextbookSubjectController =
+      TextEditingController();
+  final TextEditingController _adminTextbookUrlController =
+      TextEditingController();
+  int _adminClassDurationMin = 45;
+  int _adminBreakDurationMin = 10;
+  final Map<String, String> _adminTextbookCovers = {};
   final List<({String id, String subject, String title, String due, bool done})>
       _teacherTasks = [
     (
@@ -225,6 +236,9 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
     _broadcastMessageController.dispose();
     _taskSubjectController.dispose();
     _taskTitleController.dispose();
+    _adminSchoolQueryController.dispose();
+    _adminTextbookSubjectController.dispose();
+    _adminTextbookUrlController.dispose();
     _manager.dispose();
     super.dispose();
   }
@@ -1587,6 +1601,8 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
                   const SizedBox(height: 18),
                   _buildTeacherBroadcastCard(),
                   const SizedBox(height: 18),
+                  _buildConsolidatedSchoolAdminCard(),
+                  const SizedBox(height: 18),
                   if (isDesktopGrid)
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2815,6 +2831,171 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
                   .toList(),
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildConsolidatedSchoolAdminCard() {
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: BodockColors.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: BodockColors.primary.withValues(alpha: 0.35),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.tune_rounded, color: BodockColors.primary, size: 20),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '학교 관리 (NEIS 학교 검색 · 수업시간 · 교과서 이미지)',
+                  style: TextStyle(
+                    color: BodockColors.textPrimary,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              const Text(
+                '수업시간:',
+                style: TextStyle(
+                  color: BodockColors.textSecondary,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              ...[40, 45, 50].map(
+                (min) => ChoiceChip(
+                  label: Text('$min분'),
+                  selected: _adminClassDurationMin == min,
+                  onSelected: (_) =>
+                      setState(() => _adminClassDurationMin = min),
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Text(
+                '쉬는시간:',
+                style: TextStyle(
+                  color: BodockColors.textSecondary,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              ...[5, 10, 15].map(
+                (min) => ChoiceChip(
+                  label: Text('$min분'),
+                  selected: _adminBreakDurationMin == min,
+                  onSelected: (_) =>
+                      setState(() => _adminBreakDurationMin = min),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              SizedBox(
+                width: 90,
+                child: TextField(
+                  controller: _adminTextbookSubjectController,
+                  style: const TextStyle(
+                    color: BodockColors.textPrimary,
+                    fontSize: 13,
+                  ),
+                  decoration: InputDecoration(
+                    hintText: '과목명',
+                    hintStyle: const TextStyle(
+                      color: BodockColors.textSecondary,
+                      fontSize: 12.5,
+                    ),
+                    filled: true,
+                    fillColor: BodockColors.elevated,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 10,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: TextField(
+                  controller: _adminTextbookUrlController,
+                  style: const TextStyle(
+                    color: BodockColors.textPrimary,
+                    fontSize: 13,
+                  ),
+                  decoration: InputDecoration(
+                    hintText: '교과서 표지 이미지 URL (https://...)',
+                    hintStyle: const TextStyle(
+                      color: BodockColors.textSecondary,
+                      fontSize: 12.5,
+                    ),
+                    filled: true,
+                    fillColor: BodockColors.elevated,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton(
+                onPressed: () {
+                  final subj = _adminTextbookSubjectController.text.trim();
+                  final url = _adminTextbookUrlController.text.trim();
+                  if (subj.isEmpty || url.isEmpty) return;
+                  setState(() => _adminTextbookCovers[subj] = url);
+                  _adminTextbookSubjectController.clear();
+                  _adminTextbookUrlController.clear();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('$subj 교과서 표지 이미지가 저장되었습니다.')),
+                  );
+                },
+                child: const Text('이미지 등록'),
+              ),
+            ],
+          ),
+          if (_adminTextbookCovers.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: _adminTextbookCovers.entries
+                  .map(
+                    (e) => Chip(
+                      label: Text('${e.key} 표지'),
+                      onDeleted: () =>
+                          setState(() => _adminTextbookCovers.remove(e.key)),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ],
         ],
       ),
     );
