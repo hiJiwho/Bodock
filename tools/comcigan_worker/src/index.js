@@ -216,6 +216,8 @@ export default {
         endpoints: [
           '/api/comcigan/search?school=양동중학교',
           '/api/comcigan/timetable?code=<컴시간학교코드>&grade=2&class=1',
+          '/api/comcigan/by-school?region=서울&school=양동중학교&grade=2&class=1',
+          '/api/comcigan/by-neis?office=B10&neisCode=7081508&grade=2&class=1',
         ],
       });
     }
@@ -239,6 +241,75 @@ export default {
       try {
         const result = await fetchComciganTimetable(code, grade, classNo);
         return jsonResp(result, result.ok ? 200 : 404);
+      } catch (err) {
+        return jsonResp({ ok: false, error: String(err) }, 502);
+      }
+    }
+
+    if (path === '/api/comcigan/by-school') {
+      const region = (url.searchParams.get('region') || '').trim();
+      const school = (url.searchParams.get('school') || '').trim();
+      const grade = Number(url.searchParams.get('grade') || 1);
+      const classNo = Number(url.searchParams.get('class') || 1);
+      if (!school) return jsonResp({ ok: false, error: 'school 파라미터가 필요합니다.' }, 400);
+      try {
+        const shortName = school.replace(/학교$/, '');
+        let candidates = await searchComciganSchools(school);
+        if (candidates.length === 0 && shortName !== school) {
+          candidates = await searchComciganSchools(shortName);
+        }
+        const regionShort = region.replace(/(특별시|광역시|특별자치시|특별자치도|도|교육청)/g, '').trim();
+        const filtered = regionShort
+          ? candidates.filter((c) => c.region.includes(regionShort) || region.includes(c.region))
+          : candidates;
+        const matched = filtered.length > 0 ? filtered : candidates;
+        if (matched.length === 1) {
+          const tt = await fetchComciganTimetable(matched[0].code, grade, classNo);
+          return jsonResp({ ...tt, matchedSchool: matched[0] }, tt.ok ? 200 : 404);
+        }
+        return jsonResp({
+          ok: false,
+          ambiguous: matched.length > 1,
+          count: matched.length,
+          candidates: matched,
+          error: matched.length === 0 ? '일치하는 컴시간 학교를 찾지 못했습니다.' : '여러 학교가 검색되어 지역을 더 구체적으로 지정해 주세요.',
+        }, matched.length === 0 ? 404 : 300);
+      } catch (err) {
+        return jsonResp({ ok: false, error: String(err) }, 502);
+      }
+    }
+
+    if (path === '/api/comcigan/by-neis') {
+      const office = (url.searchParams.get('office') || '').trim();
+      const neisCode = (url.searchParams.get('neisCode') || url.searchParams.get('code') || '').trim();
+      const grade = Number(url.searchParams.get('grade') || 1);
+      const classNo = Number(url.searchParams.get('class') || 1);
+      if (!office || !neisCode) {
+        return jsonResp({ ok: false, error: 'office 및 neisCode 파라미터가 필요합니다.' }, 400);
+      }
+      try {
+        const nRes = await fetch(
+          `https://open.neis.go.kr/hub/schoolInfo?Type=json&ATPT_OFCDC_SC_CODE=${encodeURIComponent(office)}&SD_SCHUL_CODE=${encodeURIComponent(neisCode)}`
+        );
+        const nJson = await nRes.json();
+        const row = nJson?.schoolInfo?.[1]?.row?.[0];
+        if (!row) return jsonResp({ ok: false, error: 'NEIS에서 해당 학교를 찾을 수 없습니다.' }, 404);
+        const region = row.ATPT_OFCDC_SC_NM || '';
+        const school = row.SCHUL_NM || '';
+        const regionShort = region.replace(/(특별시|광역시|특별자치시|특별자치도|도|교육청)/g, '').trim();
+        let candidates = await searchComciganSchools(school);
+        if (candidates.length === 0) candidates = await searchComciganSchools(school.replace(/학교$/, ''));
+        const matched = candidates.filter((c) => c.region.includes(regionShort));
+        if (matched.length === 1) {
+          const tt = await fetchComciganTimetable(matched[0].code, grade, classNo);
+          return jsonResp({ ...tt, neis: { office, neisCode, region, school }, matchedSchool: matched[0] }, tt.ok ? 200 : 404);
+        }
+        return jsonResp({
+          ok: false,
+          neis: { office, neisCode, region, school },
+          candidates: matched.length ? matched : candidates,
+          error: 'NEIS 학교 정보로 컴시간 단일 매칭에 실패했습니다.',
+        }, 404);
       } catch (err) {
         return jsonResp({ ok: false, error: String(err) }, 502);
       }
