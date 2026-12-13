@@ -8,3 +8,9 @@ firebase-debug.log
 node_modules/
 *.iml
 .idea/
+# Local wrangler cache & certificates
+.wrangler/
+*.cer
+*.pfx
+*.jks
+*.keystore
