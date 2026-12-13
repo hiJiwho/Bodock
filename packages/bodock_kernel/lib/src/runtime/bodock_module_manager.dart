@@ -249,7 +249,7 @@ class BodockModuleManager extends ChangeNotifier {
       'https://jiwhosboardest-default-rtdb.firebaseio.com';
   static const String _neisBaseUrl = 'https://open.neis.go.kr/hub';
   static const String _neisApiKey = '821179541cf54b6288d51741f30e1c90';
-  static const String _comciganBaseUrl = 'https://comcigan.jiwho.workers.dev';
+  static const String _comciganBaseUrl = 'https://comcigan.753210.xyz';
   static const String _teacherOAuthBaseUrl =
       'https://boardest-teacher-oauth.web.app';
   static const String _driveApiBase = 'https://www.googleapis.com/drive/v3';
