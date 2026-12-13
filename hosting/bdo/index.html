@@ -84,6 +84,30 @@
     .btn-orange { background: var(--orange); color: #051014; box-shadow: 0 8px 20px rgba(255, 137, 6, 0.24); }
     .btn-ghost { width: auto; padding: 8px 14px; background: rgba(255,255,255,0.06); color: var(--text); border: 1px solid var(--card-border); font-size: 12.5px; }
     .apps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 16px; margin-top: 18px; }
+    .widget-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 16px; margin: 18px 0 24px; }
+    .widget-card {
+      background: var(--card-bg); border: 1.5px solid var(--card-border);
+      border-radius: 22px; overflow: hidden; backdrop-filter: blur(18px);
+      display: flex; flex-direction: column;
+    }
+    .widget-head {
+      padding: 10px 14px; border-bottom: 1px solid var(--card-border);
+      display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 800;
+    }
+    .widget-frame { width: 100%; height: 240px; border: none; background: #070B14; }
+    .hotseat-dock {
+      position: sticky; bottom: 16px; margin-top: 28px;
+      background: rgba(15, 23, 42, 0.92); border: 1.5px solid rgba(0, 245, 212, 0.28);
+      border-radius: 24px; padding: 10px 16px; backdrop-filter: blur(22px);
+      display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
+    }
+    .dock-btn {
+      padding: 10px 14px; border-radius: 16px; border: 1px solid var(--card-border);
+      background: rgba(255, 255, 255, 0.06); color: #FFF; font-size: 13px; font-weight: 800;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .dock-btn:hover { border-color: var(--teal); transform: translateY(-2px); }
     .app-tile {
       background: var(--card-bg); border: 1.5px solid var(--card-border);
       border-radius: 22px; padding: 22px 14px; text-align: center; cursor: pointer;
@@ -156,10 +180,15 @@
 
     <section id="launcherView" class="hidden">
       <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
-        <h2 id="launcherTitle" style="font-size:22px; font-weight:900;">Bo-dock 앱 서랍</h2>
-        <span style="font-size:12.5px; color:var(--text-sub);">아이콘을 누르면 bdm.web.app 역할별 모듈로 바로 연결됩니다</span>
+        <h2 id="launcherTitle" style="font-size:22px; font-weight:900;">Launcher3 홈 위젯 (bdm.web.app iframe)</h2>
+        <a class="btn btn-ghost" href="https://bdm.web.app/flutter/" style="text-decoration:none;">⚡ Flutter 100% 웹 런타임</a>
       </div>
+      <div id="widgetGrid" class="widget-grid"></div>
+
+      <h3 style="font-size:17px; font-weight:800; margin-top:8px;">전체 앱 서랍 (App Drawer)</h3>
       <div id="appsGrid" class="apps-grid"></div>
+
+      <nav id="hotseatDock" class="hotseat-dock" aria-label="Launcher3 Hotseat Dock"></nav>
     </section>
   </div>
 
@@ -221,14 +250,54 @@
       badge.textContent = session.role === 'teacher' ? `교사용 · ${session.name}` : session.role === 'student' ? `학생용 · ${session.classCode}` : `교실용 · ${session.classCode}`;
 
       const grid = document.getElementById('appsGrid');
+      const widgetGrid = document.getElementById('widgetGrid');
+      const dock = document.getElementById('hotseatDock');
       grid.innerHTML = '';
-      FIRST_PARTY_MODULES.filter((m) => m.roles.includes(session.role)).forEach((mod) => {
+      widgetGrid.innerHTML = '';
+      dock.innerHTML = '';
+
+      const roleMods = FIRST_PARTY_MODULES.filter((m) => m.roles.includes(session.role));
+
+      // 1. Launcher3 Live Home Widgets via iframe from bdm.web.app
+      ['clock', 'meal', 'msg'].forEach((wId) => {
+        const mod = roleMods.find((m) => m.id === wId);
+        if (!mod) return;
+        const wUrl = new URL(BDM_HOST);
+        wUrl.searchParams.set('role', session.role);
+        wUrl.searchParams.set('mod', mod.id);
+        if (session.role === 'teacher' && session.token) wUrl.searchParams.set('token', session.token);
+        if ((session.role === 'class' || session.role === 'student') && session.classCode) wUrl.searchParams.set('class', session.classCode);
+
+        const card = document.createElement('div');
+        card.className = 'widget-card';
+        card.innerHTML = `
+          <div class="widget-head">
+            <span>${mod.icon} ${mod.name} 위젯</span>
+            <button type="button" class="btn btn-ghost" style="padding:4px 8px; font-size:11px;">전체화면</button>
+          </div>
+          <iframe class="widget-frame" src="${wUrl.toString()}" loading="lazy"></iframe>`;
+        card.querySelector('button').onclick = () => launchModule(mod.id, session);
+        widgetGrid.appendChild(card);
+      });
+
+      // 2. App Drawer Grid
+      roleMods.forEach((mod) => {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'app-tile';
         btn.innerHTML = `<div class="app-icon">${mod.icon}</div><div class="app-name">${mod.name}</div><div class="app-desc">${mod.desc}</div>`;
         btn.onclick = () => launchModule(mod.id, session);
         grid.appendChild(btn);
+      });
+
+      // 3. Bottom Launcher3 Hotseat Dock
+      roleMods.slice(0, 5).forEach((mod) => {
+        const db = document.createElement('button');
+        db.type = 'button';
+        db.className = 'dock-btn';
+        db.innerHTML = `<span>${mod.icon}</span><span>${mod.name}</span>`;
+        db.onclick = () => launchModule(mod.id, session);
+        dock.appendChild(db);
       });
     }
 

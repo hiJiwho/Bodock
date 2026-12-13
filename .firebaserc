@@ -11,7 +11,8 @@
         "bodock-teacher": ["bodock-teacher"],
         "boteach": ["boteach"],
         "bdm": ["bdm"],
-        "bodock-login": ["bodock-login"]
+        "bodock-login": ["bodock-login"],
+        "bodock-admin": ["bodock-admin"]
       }
     }
   }

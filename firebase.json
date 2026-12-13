@@ -110,6 +110,18 @@
           "destination": "/index.html"
         }
       ]
+    },
+    {
+      "target": "bodock-admin",
+      "public": "hosting/bodock-admin",
+      "cleanUrls": true,
+      "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+      "rewrites": [
+        {
+          "source": "**",
+          "destination": "/index.html"
+        }
+      ]
     }
   ]
 }

@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bo-dock Admin — 학교 ID · 교사 통합 관리자 포털</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;600;800;900&family=Outfit:wght@700;800;900&display=swap" rel="stylesheet" />
+  <style>
+    @font-face {
+      font-family: 'SiwonhanSeolreim';
+      src: url('https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2312-1@1.1/seolleimcool-SemiBold.woff2') format('woff2');
+      font-weight: normal;
+      font-display: swap;
+    }
+    :root {
+      --bg: #070B14;
+      --card-bg: rgba(15, 23, 42, 0.9);
+      --card-border: rgba(255, 255, 255, 0.11);
+      --teal: #00F5D4;
+      --purple: #7F5AF0;
+      --orange: #FF8906;
+      --text: #FFFFFF;
+      --text-sub: #94A3B8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'SiwonhanSeolreim', 'Noto Sans KR', sans-serif; }
+    body {
+      min-height: 100vh;
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(at 0% 0%, rgba(127, 90, 240, 0.22) 0px, transparent 50%),
+        radial-gradient(at 100% 100%, rgba(0, 245, 212, 0.18) 0px, transparent 50%);
+      color: var(--text);
+      padding: 24px 20px 60px;
+    }
+    .wrap { max-width: 1080px; margin: 0 auto; }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 14px 20px; background: var(--card-bg); border: 1.5px solid var(--card-border);
+      border-radius: 20px; backdrop-filter: blur(20px); margin-bottom: 24px;
+    }
+    .brand { font-family: 'Outfit', sans-serif; font-size: 20px; font-weight: 900; display: flex; align-items: center; gap: 10px; }
+    .pill {
+      font-size: 11.5px; font-weight: 800; padding: 4px 12px; border-radius: 999px;
+      background: rgba(255, 137, 6, 0.16); color: var(--orange); border: 1px solid rgba(255, 137, 6, 0.35);
+    }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px; }
+    .card {
+      background: var(--card-bg); border: 1.5px solid var(--card-border);
+      border-radius: 24px; padding: 24px; backdrop-filter: blur(20px);
+      box-shadow: 0 20px 44px rgba(0, 0, 0, 0.45);
+    }
+    h2 { font-size: 19px; font-weight: 900; margin-bottom: 8px; }
+    p.sub { font-size: 13px; color: var(--text-sub); margin-bottom: 16px; line-height: 1.5; }
+    label { display: block; font-size: 12px; font-weight: 700; color: var(--text-sub); margin-bottom: 5px; }
+    input {
+      width: 100%; padding: 11px 13px; border-radius: 12px;
+      border: 1px solid var(--card-border); background: rgba(255, 255, 255, 0.06);
+      color: #FFF; font-size: 13.5px; margin-bottom: 11px; outline: none;
+    }
+    input:focus { border-color: var(--teal); }
+    .row { display: flex; gap: 8px; align-items: center; }
+    .btn {
+      padding: 11px 16px; border-radius: 12px; border: none; font-size: 13.5px; font-weight: 800;
+      cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    }
+    .btn-teal { background: var(--teal); color: #051014; }
+    .btn-purple { background: var(--purple); color: #FFF; width: 100%; }
+    .btn-ghost { background: rgba(255,255,255,0.06); color: var(--text); border: 1px solid var(--card-border); }
+    .list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; max-height: 360px; overflow-y: auto; }
+    .item {
+      padding: 12px 14px; border-radius: 14px; background: rgba(255,255,255,0.04);
+      border: 1px solid var(--card-border); display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .school-results {
+      max-height: 150px; overflow-y: auto; margin-bottom: 12px;
+      border: 1px solid var(--card-border); border-radius: 12px; background: rgba(7, 11, 20, 0.9);
+    }
+    .school-opt {
+      width: 100%; text-align: left; padding: 9px 12px; background: transparent; border: none;
+      border-bottom: 1px solid rgba(255,255,255,0.06); color: #FFF; cursor: pointer; font-size: 13px;
+    }
+    .school-opt:hover { background: rgba(0, 245, 212, 0.14); }
+    .status { margin-top: 10px; font-size: 12.5px; color: var(--teal); font-weight: 700; min-height: 18px; }
+    .hidden { display: none !important; }
+    code { background: rgba(255,255,255,0.08); padding: 2px 6px; border-radius: 6px; color: var(--teal); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar">
+      <div class="brand">Bo-<span style="color:var(--teal);">dock</span> Admin <span class="pill">ADMIN CONSOLE</span></div>
+      <div class="row">
+        <a class="btn btn-ghost" href="https://bdo.web.app" style="text-decoration:none;">bdo.web.app</a>
+        <a class="btn btn-ghost" href="https://bodock-login.web.app" style="text-decoration:none;">bodock-login</a>
+      </div>
+    </header>
+
+    <div class="grid">
+      <!-- Register School -->
+      <section class="card">
+        <h2>🏫 신규 학교 ID 등록</h2>
+        <p class="sub">NEIS에서 학교를 검색하고 Bo-dock 전용 학교 ID를 발급·등록합니다. 등록된 학교 ID만 교사 회원가입 및 교실 모드에서 사용할 수 있습니다.</p>
+
+        <label for="qSchool">1. NEIS 학교 검색</label>
+        <div class="row">
+          <input id="qSchool" placeholder="학교 이름 입력 (예: 서울중학교)" />
+          <button id="btnSearch" class="btn btn-teal" style="margin-bottom:11px; white-space:nowrap;" type="button">검색</button>
+        </div>
+        <div id="searchResults" class="school-results hidden"></div>
+
+        <label for="regSchoolId">2. 발급할 학교 ID (고유 코드)</label>
+        <input id="regSchoolId" placeholder="예: J10_7530123 또는 seoul-ms" />
+
+        <label for="regSchoolName">3. 학교명</label>
+        <input id="regSchoolName" placeholder="NEIS 검색 시 자동 입력" />
+
+        <div class="row">
+          <div style="flex:1;"><label for="regOfficeCode">교육청 코드</label><input id="regOfficeCode" placeholder="J10" /></div>
+          <div style="flex:1;"><label for="regNeisCode">NEIS 학교코드</label><input id="regNeisCode" placeholder="7530123" /></div>
+        </div>
+
+        <button id="btnRegister" class="btn btn-purple" type="button">학교 ID 등록 / 업데이트</button>
+        <div id="regStatus" class="status"></div>
+      </section>
+
+      <!-- Registered Schools List -->
+      <section class="card">
+        <div class="row" style="justify-content:space-between; margin-bottom:8px;">
+          <h2>📋 등록된 학교 ID 목록</h2>
+          <button id="btnRefresh" class="btn btn-ghost" type="button">새로고침</button>
+        </div>
+        <p class="sub">Firebase RTDB <code>bodock_schools/</code>에 등록된 학교 목록입니다.</p>
+        <div id="schoolList" class="list">불러오는 중...</div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    const RTDB_BASE = "https://jiwhosboardest-default-rtdb.firebaseio.com";
+    const statusEl = document.getElementById('regStatus');
+
+    async function searchNeis() {
+      const q = document.getElementById('qSchool').value.trim();
+      const box = document.getElementById('searchResults');
+      if (q.length < 2) { statusEl.textContent = '학교 이름을 2글자 이상 입력해 주세요.'; return; }
+      statusEl.textContent = 'NEIS 검색 중...';
+      try {
+        const res = await fetch(`https://open.neis.go.kr/hub/schoolInfo?Type=json&SCHUL_NM=${encodeURIComponent(q)}`);
+        const data = await res.json();
+        const rows = data?.schoolInfo?.[1]?.row || [];
+        if (!rows.length) { box.classList.add('hidden'); statusEl.textContent = '검색 결과가 없습니다.'; return; }
+        box.innerHTML = '';
+        rows.slice(0, 15).forEach((r) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'school-opt';
+          btn.textContent = `${r.SCHUL_NM} (${r.ATPT_OFCDC_SC_NM} · ${r.ATPT_OFCDC_SC_CODE}_${r.SD_SCHUL_CODE})`;
+          btn.onclick = () => {
+            document.getElementById('regSchoolId').value = `${r.ATPT_OFCDC_SC_CODE}_${r.SD_SCHUL_CODE}`;
+            document.getElementById('regSchoolName').value = r.SCHUL_NM;
+            document.getElementById('regOfficeCode').value = r.ATPT_OFCDC_SC_CODE;
+            document.getElementById('regNeisCode').value = r.SD_SCHUL_CODE;
+            box.classList.add('hidden');
+            statusEl.textContent = `${r.SCHUL_NM} 정보가 입력되었습니다. 등록 버튼을 눌러주세요.`;
+          };
+          box.appendChild(btn);
+        });
+        box.classList.remove('hidden');
+        statusEl.textContent = `${rows.length}개 학교 검색됨`;
+      } catch (e) {
+        statusEl.textContent = '검색 오류: ' + String(e);
+      }
+    }
+
+    async function loadSchools() {
+      const listEl = document.getElementById('schoolList');
+      listEl.textContent = '불러오는 중...';
+      try {
+        const data = await fetch(`${RTDB_BASE}/bodock_schools.json`).then(r => r.json());
+        const entries = data ? Object.entries(data) : [];
+        if (!entries.length) {
+          listEl.innerHTML = '<div class="item" style="color:var(--text-sub);">등록된 학교가 없습니다.</div>';
+          return;
+        }
+        listEl.innerHTML = '';
+        entries.forEach(([id, info]) => {
+          const row = document.createElement('div');
+          row.className = 'item';
+          row.innerHTML = `
+            <div>
+              <div style="font-weight:800; font-size:14px;">${info.schoolName || id}</div>
+              <div style="font-size:12px; color:var(--text-sub);">ID: <code>${id}</code> · NEIS: ${info.officeCode || ''}_${info.schoolCode || ''}</div>
+            </div>
+            <button class="btn btn-ghost" style="padding:6px 10px; font-size:12px;" data-del="${id}">삭제</button>`;
+          listEl.appendChild(row);
+        });
+        listEl.querySelectorAll('[data-del]').forEach((b) => {
+          b.onclick = async () => {
+            if (!confirm(`학교 ID "${b.dataset.del}"를 삭제할까요?`)) return;
+            await fetch(`${RTDB_BASE}/bodock_schools/${encodeURIComponent(b.dataset.del)}.json`, { method: 'DELETE' });
+            void loadSchools();
+          };
+        });
+      } catch (e) {
+        listEl.textContent = '불러오기 실패: ' + String(e);
+      }
+    }
+
+    document.getElementById('btnSearch').onclick = () => void searchNeis();
+    document.getElementById('qSchool').addEventListener('keydown', (e) => { if (e.key === 'Enter') void searchNeis(); });
+    document.getElementById('btnRefresh').onclick = () => void loadSchools();
+
+    document.getElementById('btnRegister').onclick = async () => {
+      const schoolId = document.getElementById('regSchoolId').value.trim();
+      const schoolName = document.getElementById('regSchoolName').value.trim();
+      const officeCode = document.getElementById('regOfficeCode').value.trim();
+      const schoolCode = document.getElementById('regNeisCode').value.trim();
+      if (!schoolId || !schoolName) {
+        statusEl.textContent = '학교 ID와 학교명을 입력해 주세요.';
+        return;
+      }
+      statusEl.textContent = '등록 중...';
+      await fetch(`${RTDB_BASE}/bodock_schools/${encodeURIComponent(schoolId)}.json`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ schoolId, schoolName, officeCode, schoolCode, updatedAt: Date.now() }),
+      });
+      statusEl.textContent = `✓ ${schoolName} (${schoolId}) 등록 완료!`;
+      void loadSchools();
+    };
+
+    void loadSchools();
+  </script>
+</body>
+</html>
