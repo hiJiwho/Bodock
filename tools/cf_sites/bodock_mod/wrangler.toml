@@ -1,0 +1,13 @@
+name = "bodock-mod-host"
+compatibility_date = "2026-01-01"
+routes = [
+  { pattern = "class.mod.bodock.753210.xyz", custom_domain = true },
+  { pattern = "teacher.mod.bodock.753210.xyz", custom_domain = true },
+  { pattern = "student.mod.bodock.753210.xyz", custom_domain = true },
+  { pattern = "all.mod.bodock.753210.xyz", custom_domain = true },
+  { pattern = "sys.mod.bodock.753210.xyz", custom_domain = true }
+]
+
+[assets]
+directory = "../../../hosting/bdm"
+not_found_handling = "single-page-application"

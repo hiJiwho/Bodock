@@ -1,0 +1,10 @@
+name = "bodock-fast-launcher"
+compatibility_date = "2026-01-01"
+routes = [
+  { pattern = "fast.bodock.753210.xyz", custom_domain = true },
+  { pattern = "teacher.fast.bodock.753210.xyz", custom_domain = true },
+  { pattern = "class.fast.bodock.753210.xyz", custom_domain = true }
+]
+
+[assets]
+directory = "../../../hosting/bdo"
