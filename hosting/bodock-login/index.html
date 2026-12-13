@@ -16,7 +16,7 @@
     }
     :root {
       --bg: #070B14;
-      --card-bg: rgba(15, 23, 42, 0.88);
+      --card-bg: rgba(15, 23, 42, 0.9);
       --card-border: rgba(255, 255, 255, 0.11);
       --teal: #00F5D4;
       --purple: #7F5AF0;
@@ -32,28 +32,26 @@
         radial-gradient(at 100% 100%, rgba(0, 245, 212, 0.2) 0px, transparent 50%);
       color: var(--text);
       min-height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
+      display: flex; align-items: center; justify-content: center;
       padding: 20px;
     }
     .card {
-      width: 100%; max-width: 460px; background: var(--card-bg);
+      width: 100%; max-width: 480px; background: var(--card-bg);
       border: 1.5px solid var(--card-border); border-radius: 26px;
-      padding: 32px 28px; backdrop-filter: blur(22px);
+      padding: 30px 26px; backdrop-filter: blur(22px);
       box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
     }
-    .header { text-align: center; margin-bottom: 20px; }
+    .header { text-align: center; margin-bottom: 18px; }
     .pill {
       display: inline-block; font-size: 11.5px; font-weight: 800; color: var(--teal);
       background: rgba(0, 245, 212, 0.12); border: 1px solid rgba(0, 245, 212, 0.3);
-      padding: 4px 12px; border-radius: 999px; margin-bottom: 10px;
+      padding: 4px 12px; border-radius: 999px; margin-bottom: 8px;
     }
-    h1 { font-family: 'Outfit', 'SiwonhanSeolreim', sans-serif; font-size: 25px; font-weight: 900; }
+    h1 { font-family: 'Outfit', 'SiwonhanSeolreim', sans-serif; font-size: 24px; font-weight: 900; }
     .tabs {
       display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
       background: rgba(255, 255, 255, 0.04); padding: 5px; border-radius: 14px;
-      border: 1px solid var(--card-border); margin-bottom: 20px;
+      border: 1px solid var(--card-border); margin-bottom: 18px;
     }
     .tab-btn {
       padding: 10px; border-radius: 10px; border: none; background: transparent;
@@ -61,23 +59,43 @@
     }
     .tab-btn.active { background: var(--purple); color: #FFF; }
     label { display: block; font-size: 12px; font-weight: 700; color: var(--text-sub); margin-bottom: 5px; }
-    input {
+    input[type="text"], input:not([type]) {
       width: 100%; padding: 11px 13px; border-radius: 12px;
       border: 1px solid var(--card-border); background: rgba(255, 255, 255, 0.06);
-      color: #FFF; font-size: 13.5px; margin-bottom: 12px; outline: none;
+      color: #FFF; font-size: 13.5px; margin-bottom: 11px; outline: none;
     }
     input:focus { border-color: var(--teal); }
-    .row { display: flex; gap: 8px; }
+    .row { display: flex; gap: 8px; align-items: center; }
+    .school-results {
+      max-height: 150px; overflow-y: auto; margin-bottom: 12px;
+      border: 1px solid var(--card-border); border-radius: 12px; background: rgba(7, 11, 20, 0.85);
+    }
+    .school-item {
+      width: 100%; text-align: left; padding: 9px 12px; background: transparent; border: none;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06); color: #FFF; cursor: pointer; font-size: 13px;
+    }
+    .school-item:hover { background: rgba(0, 245, 212, 0.14); }
+    .selected-school {
+      padding: 9px 12px; border-radius: 11px; margin-bottom: 12px;
+      background: rgba(0, 245, 212, 0.12); border: 1px solid rgba(0, 245, 212, 0.35);
+      font-size: 12.5px; color: var(--teal); font-weight: 700;
+    }
+    .check-row {
+      display: flex; align-items: center; gap: 8px; margin: 6px 0 12px;
+      font-size: 13.5px; color: #FFF; cursor: pointer; user-select: none;
+    }
+    .check-row input { width: 16px; height: 16px; accent-color: var(--teal); margin: 0; }
     .btn {
-      width: 100%; padding: 14px 16px; border-radius: 14px; font-size: 14.5px; font-weight: 800;
+      width: 100%; padding: 13px 16px; border-radius: 14px; font-size: 14.5px; font-weight: 800;
       border: none; cursor: pointer; display: flex; align-items: center; justify-content: center;
       gap: 8px; transition: transform 0.16s ease;
     }
-    .btn:hover { transform: translateY(-2px); }
+    .btn-sm { width: auto; padding: 11px 14px; margin-bottom: 11px; font-size: 13px; white-space: nowrap; }
+    .btn:hover { transform: translateY(-1px); }
     .btn-teal { background: var(--teal); color: #051014; box-shadow: 0 10px 24px rgba(0, 245, 212, 0.24); margin-bottom: 10px; }
     .btn-purple { background: var(--purple); color: #FFF; box-shadow: 0 10px 24px rgba(127, 90, 240, 0.28); margin-bottom: 10px; }
-    .btn-ghost { background: rgba(255, 255, 255, 0.05); color: var(--text-sub); border: 1px solid var(--card-border); }
-    .status-msg { margin-top: 14px; font-size: 13px; color: var(--teal); font-weight: 700; text-align: center; min-height: 20px; }
+    .btn-ghost { background: rgba(255, 255, 255, 0.06); color: var(--text-sub); border: 1px solid var(--card-border); }
+    .status-msg { margin-top: 14px; font-size: 13px; color: var(--teal); font-weight: 700; text-align: center; min-height: 20px; line-height: 1.5; }
     .fallback-box {
       margin-top: 16px; padding: 16px; border-radius: 16px;
       background: rgba(255, 137, 6, 0.1); border: 1px solid rgba(255, 137, 6, 0.35);
@@ -110,24 +128,39 @@
       <button id="btnGoogleLogin" class="btn btn-teal" type="button">G Google 계정으로 로그인</button>
     </section>
 
-    <!-- Signup Panel -->
+    <!-- Signup Panel (Boardest-style: 학교 검색 + 교사 ID + 교사 명 + 담임교사 선택) -->
     <section id="signupPanel" class="hidden">
-      <label for="suSchoolId">학교 ID (필수)</label>
-      <input id="suSchoolId" placeholder="예: J10_7530123" />
-      <label for="suName">교사 이름 (필수)</label>
-      <input id="suName" placeholder="예: 김보독 선생님" />
+      <label for="schoolQuery">1. 학교 검색 (NEIS)</label>
       <div class="row">
+        <input id="schoolQuery" placeholder="학교 이름 입력 (예: 서울중학교)" />
+        <button id="btnSearchSchool" class="btn btn-teal btn-sm" type="button">검색</button>
+      </div>
+      <div id="schoolResults" class="school-results hidden"></div>
+      <div id="selectedSchoolBox" class="selected-school hidden"></div>
+
+      <label for="suTeacherId">2. 교사 ID (필수 · 영문/숫자)</label>
+      <input id="suTeacherId" placeholder="예: teacher_kim01" />
+
+      <label for="suTeacherName">3. 교사 명 (필수)</label>
+      <input id="suTeacherName" placeholder="예: 김보독" />
+
+      <label class="check-row">
+        <input id="suIsHomeroom" type="checkbox" />
+        <span>담임 교사입니다 (선택 — 체크 시 담당 학년/반 입력)</span>
+      </label>
+
+      <div id="homeroomFields" class="row hidden">
         <div style="flex:1;"><label for="suGrade">담당 학년</label><input id="suGrade" placeholder="예: 3" /></div>
         <div style="flex:1;"><label for="suClassNo">담당 반</label><input id="suClassNo" placeholder="예: 2" /></div>
       </div>
+
       <button id="btnGoogleSignup" class="btn btn-purple" type="button">G Google 계정으로 교사 회원가입</button>
     </section>
 
     <button id="btnBack" class="btn btn-ghost" type="button">← bdo.web.app으로 돌아가기</button>
-
     <div id="status" class="status-msg"></div>
 
-    <!-- App Fallback Panel (shown when desktop/mobile loopback fails or manual return is needed) -->
+    <!-- App Fallback Panel -->
     <div id="fallbackBox" class="fallback-box hidden">
       <h3>앱으로 자동 복귀되지 않았나요? (앱 폴백)</h3>
       <p>아래 버튼으로 Bo-dock 앱을 직접 열거나, 인증 토큰을 복사해 앱에 붙여넣으세요.</p>
@@ -154,8 +187,9 @@
     const redirect = params.get('redirect') || 'https://bdo.web.app';
     const statusEl = document.getElementById('status');
     let lastAuthPayload = null;
+    let selectedSchool = null;
 
-    // Tab switching
+    // Tabs
     const tabLogin = document.getElementById('tabLogin');
     const tabSignup = document.getElementById('tabSignup');
     const loginPanel = document.getElementById('loginPanel');
@@ -175,6 +209,63 @@
     tabSignup.onclick = () => setTab('signup');
     if (params.get('mode') === 'signup') setTab('signup');
 
+    // Homeroom toggle
+    document.getElementById('suIsHomeroom').addEventListener('change', (e) => {
+      document.getElementById('homeroomFields').classList.toggle('hidden', !e.target.checked);
+    });
+
+    // NEIS School Search
+    async function searchSchool() {
+      const q = document.getElementById('schoolQuery').value.trim();
+      const listEl = document.getElementById('schoolResults');
+      if (q.length < 2) {
+        statusEl.style.color = '#FF8906';
+        statusEl.textContent = '학교 이름을 2글자 이상 입력해 주세요.';
+        return;
+      }
+      statusEl.style.color = '#00F5D4';
+      statusEl.textContent = 'NEIS에서 학교를 검색하는 중...';
+      try {
+        const res = await fetch(`https://open.neis.go.kr/hub/schoolInfo?Type=json&SCHUL_NM=${encodeURIComponent(q)}`);
+        const data = await res.json();
+        const rows = data?.schoolInfo?.[1]?.row || [];
+        if (rows.length === 0) {
+          listEl.classList.add('hidden');
+          statusEl.style.color = '#FF8906';
+          statusEl.textContent = '검색된 학교가 없습니다.';
+          return;
+        }
+        statusEl.textContent = `${rows.length}개 학교가 검색되었습니다. 아래에서 선택하세요.`;
+        listEl.innerHTML = '';
+        rows.slice(0, 15).forEach((r) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'school-item';
+          btn.textContent = `${r.SCHUL_NM} (${r.ATPT_OFCDC_SC_NM} · ${r.ATPT_OFCDC_SC_CODE}_${r.SD_SCHUL_CODE})`;
+          btn.onclick = () => {
+            selectedSchool = {
+              schoolId: `${r.ATPT_OFCDC_SC_CODE}_${r.SD_SCHUL_CODE}`,
+              schoolName: r.SCHUL_NM,
+              officeCode: r.ATPT_OFCDC_SC_CODE,
+              schoolCode: r.SD_SCHUL_CODE,
+            };
+            const box = document.getElementById('selectedSchoolBox');
+            box.textContent = `✓ 선택된 학교: ${selectedSchool.schoolName} (${selectedSchool.schoolId})`;
+            box.classList.remove('hidden');
+            listEl.classList.add('hidden');
+            statusEl.textContent = '';
+          };
+          listEl.appendChild(btn);
+        });
+        listEl.classList.remove('hidden');
+      } catch (err) {
+        statusEl.style.color = '#FF8906';
+        statusEl.textContent = '학교 검색 오류: ' + String(err);
+      }
+    }
+    document.getElementById('btnSearchSchool').onclick = () => void searchSchool();
+    document.getElementById('schoolQuery').addEventListener('keydown', (e) => { if (e.key === 'Enter') void searchSchool(); });
+
     function showAppFallback(payload) {
       lastAuthPayload = payload;
       document.getElementById('fallbackBox').classList.remove('hidden');
@@ -183,14 +274,13 @@
     async function completeRedirect(payload) {
       statusEl.style.color = '#00F5D4';
       statusEl.textContent = `${payload.name}님 인증 완료! 이동 중...`;
-
       if (target === 'win' || target === 'desktop' || target === 'app') {
         const cb = new URL(`http://127.0.0.1:${encodeURIComponent(port)}/callback`);
         cb.searchParams.set('token', payload.token);
         cb.searchParams.set('name', payload.name);
         cb.searchParams.set('email', payload.email);
+        if (payload.teacherId) cb.searchParams.set('teacherId', payload.teacherId);
         if (payload.schoolId) cb.searchParams.set('schoolId', payload.schoolId);
-        // Show app fallback UI in case local loopback is blocked
         showAppFallback(payload);
         try {
           await fetch(cb.toString(), { mode: 'no-cors' });
@@ -200,26 +290,34 @@
         }
         return;
       }
-
       const dest = new URL(redirect);
       dest.searchParams.set('token', payload.token);
       dest.searchParams.set('role', 'teacher');
       dest.searchParams.set('name', payload.name);
       dest.searchParams.set('email', payload.email);
+      if (payload.teacherId) dest.searchParams.set('teacherId', payload.teacherId);
       if (payload.schoolId) dest.searchParams.set('schoolId', payload.schoolId);
       location.href = dest.toString();
     }
 
     async function runGoogleOAuth(isSignup) {
-      let schoolId = '', customName = '', grade = '', classNo = '';
+      let schoolId = '', schoolName = '', teacherId = '', teacherName = '', isHomeroom = false, grade = '', classNo = '';
       if (isSignup) {
-        schoolId = document.getElementById('suSchoolId').value.trim();
-        customName = document.getElementById('suName').value.trim();
-        grade = document.getElementById('suGrade').value.trim();
-        classNo = document.getElementById('suClassNo').value.trim();
-        if (!schoolId || !customName) {
+        if (!selectedSchool) {
           statusEl.style.color = '#FF8906';
-          statusEl.textContent = '회원가입 시 학교 ID와 교사 이름을 입력해 주세요.';
+          statusEl.textContent = '먼저 학교 검색에서 소속 학교를 선택해 주세요.';
+          return;
+        }
+        schoolId = selectedSchool.schoolId;
+        schoolName = selectedSchool.schoolName;
+        teacherId = document.getElementById('suTeacherId').value.trim();
+        teacherName = document.getElementById('suTeacherName').value.trim();
+        isHomeroom = document.getElementById('suIsHomeroom').checked;
+        grade = isHomeroom ? document.getElementById('suGrade').value.trim() : '';
+        classNo = isHomeroom ? document.getElementById('suClassNo').value.trim() : '';
+        if (!teacherId || !teacherName) {
+          statusEl.style.color = '#FF8906';
+          statusEl.textContent = '교사 ID와 교사 명을 모두 입력해 주세요.';
           return;
         }
       }
@@ -233,27 +331,33 @@
         const credential = result.credential;
         const accessToken = (credential && credential.accessToken) || (await result.user.getIdToken());
         const uid = result.user.uid;
-        const name = customName || result.user.displayName || '교사';
+        const name = teacherName || result.user.displayName || '교사';
         const email = result.user.email || '';
 
         if (isSignup) {
           await fetch(`${RTDB_BASE}/bodock_teachers/${encodeURIComponent(uid)}.json`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ uid, name, email, schoolId, grade, classNo, createdAt: Date.now() }),
+            body: JSON.stringify({ uid, teacherId, name, email, schoolId, schoolName, isHomeroom, grade, classNo, createdAt: Date.now() }),
           }).catch(() => {});
         } else {
           try {
-            const profRes = await fetch(`${RTDB_BASE}/bodock_teachers/${encodeURIComponent(uid)}.json`);
-            const prof = await profRes.json();
-            if (prof && prof.schoolId) schoolId = prof.schoolId;
+            const prof = await fetch(`${RTDB_BASE}/bodock_teachers/${encodeURIComponent(uid)}.json`).then(r => r.json());
+            if (prof) {
+              if (prof.schoolId) schoolId = prof.schoolId;
+              if (prof.teacherId) teacherId = prof.teacherId;
+            }
           } catch {}
         }
 
-        await completeRedirect({ token: accessToken, name, email, schoolId });
+        await completeRedirect({ token: accessToken, name, email, teacherId, schoolId });
       } catch (err) {
         statusEl.style.color = '#FF8906';
-        statusEl.textContent = '인증 오류: ' + (err && err.message ? err.message : String(err));
+        if (err && err.code === 'auth/unauthorized-domain') {
+          statusEl.innerHTML = 'Firebase 콘솔(Authentication → Settings → Authorized domains)에 <code>' + location.hostname + '</code> 도메인이 추가되어 있어야 합니다.';
+        } else {
+          statusEl.textContent = '인증 오류: ' + (err && err.message ? err.message : String(err));
+        }
       }
     }
 
@@ -263,8 +367,7 @@
 
     document.getElementById('btnDeepLink').onclick = () => {
       if (!lastAuthPayload) return;
-      const dl = `bodock://auth?token=${encodeURIComponent(lastAuthPayload.token)}&name=${encodeURIComponent(lastAuthPayload.name)}&schoolId=${encodeURIComponent(lastAuthPayload.schoolId || '')}`;
-      location.href = dl;
+      location.href = `bodock://auth?token=${encodeURIComponent(lastAuthPayload.token)}&name=${encodeURIComponent(lastAuthPayload.name)}&teacherId=${encodeURIComponent(lastAuthPayload.teacherId || '')}&schoolId=${encodeURIComponent(lastAuthPayload.schoolId || '')}`;
     };
     document.getElementById('btnCopyToken').onclick = async () => {
       if (!lastAuthPayload) return;
