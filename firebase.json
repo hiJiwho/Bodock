@@ -28,7 +28,7 @@
       "redirects": [
         {
           "source": "/",
-          "destination": "https://fast.bodock.753210.xyz",
+          "destination": "https://bdo.753210.xyz",
           "type": 301
         }
       ],

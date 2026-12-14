@@ -1,9 +1,7 @@
 name = "bodock-login-portal"
 compatibility_date = "2026-01-01"
 routes = [
-  { pattern = "login.bodock.753210.xyz", custom_domain = true },
-  { pattern = "teacher.login.bodock.753210.xyz", custom_domain = true },
-  { pattern = "student.login.bodock.753210.xyz", custom_domain = true }
+  { pattern = "login.753210.xyz", custom_domain = true }
 ]
 
 [assets]
