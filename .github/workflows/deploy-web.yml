@@ -1,0 +1,74 @@
+name: Build & Deploy Web Sites (Cloudflare Workers)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/bodock_class/**'
+      - 'packages/bodock_kernel/**'
+      - 'hosting/bodock-login/**'
+      - 'tools/comcigan_worker/**'
+      - 'tools/cf_sites/**'
+
+jobs:
+  deploy-workers:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Bodock
+        uses: actions/checkout@v5
+        with:
+          path: Bodock
+
+      - name: Checkout Codock
+        uses: actions/checkout@v5
+        with:
+          repository: hiJiwho/Codock
+          path: Codock
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build Bo-dock Web (teach & fast.bodock)
+        working-directory: Bodock/apps/bodock_class
+        run: |
+          flutter pub get
+          flutter build web --release --no-tree-shake-icons --no-wasm-dry-run
+          grep -q "login\.753210\.xyz" build/web/main.dart.js
+          ! grep -q "login\.bodock\.753210\.xyz" build/web/main.dart.js
+
+      - name: Build Codock Web (edit.codock)
+        working-directory: Codock
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: |
+          npm install --no-audit --no-fund
+          npm run build:web
+
+      - name: Upload Web Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: bodock-codock-web-builds
+          path: |
+            Bodock/apps/bodock_class/build/web
+            Bodock/hosting/bodock-login
+            Codock/dist
+
+      - name: Deploy Cloudflare Workers (requires CLOUDFLARE_API_TOKEN secret)
+        if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx --yes wrangler deploy --config Bodock/tools/cf_sites/bodock_login/wrangler.toml
+          npx --yes wrangler deploy --config Bodock/tools/cf_sites/bodock_teacher/wrangler.toml
+          npx --yes wrangler deploy --config Bodock/tools/cf_sites/bodock_fast/wrangler.toml
+          npx --yes wrangler deploy --config Bodock/tools/cf_sites/codock_edit/wrangler.toml
+          npx --yes wrangler deploy --config Bodock/tools/comcigan_worker/wrangler.toml
