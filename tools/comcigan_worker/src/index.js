@@ -274,7 +274,81 @@ async function bootstrapComciSession() {
     aesHexKey = idx.map((i) => arr[i] || '').join('');
   }
 
-  return { token, route, searchPrefix, tag, ttPrefix, xorKey, aesHexKey };
+  const { schoolCodeDiv, schoolCodeOffset } = extractSchoolCodeDecoder(deobf);
+
+  return { token, route, searchPrefix, tag, ttPrefix, xorKey, aesHexKey, schoolCodeDiv, schoolCodeOffset };
+}
+
+export function extractSchoolCodeDecoder(deobf) {
+  if (!deobf || typeof deobf !== 'string') {
+    return { schoolCodeDiv: 0, schoolCodeOffset: 2 };
+  }
+  const varDivMatch = deobf.match(
+    /(?:var|let|const)\s+(\w+)\s*=\s*(\d+)\s*;\s*(?:var|let|const)\s+\w+\s*=\s*Math\.floor\(\s*\w+\[\w+\]\[0\]\s*\/\s*\1\s*\)\s*\+\s*(\d+)/
+  );
+  if (varDivMatch) {
+    return {
+      schoolCodeDiv: Number(varDivMatch[2]) || 0,
+      schoolCodeOffset: Number(varDivMatch[3]) || 2,
+    };
+  }
+  const inlineDivMatch = deobf.match(
+    /Math\.floor\(\s*\w+\[\w+\]\[0\]\s*\/\s*(\d+)\s*\)\s*\+\s*(\d+)/
+  );
+  if (inlineDivMatch) {
+    return {
+      schoolCodeDiv: Number(inlineDivMatch[1]) || 0,
+      schoolCodeOffset: Number(inlineDivMatch[2]) || 2,
+    };
+  }
+  return { schoolCodeDiv: 0, schoolCodeOffset: 2 };
+}
+
+export function parseSchoolSearchRows(rows, { xorKey = '', schoolCodeDiv = 0, schoolCodeOffset = 2 } = {}) {
+  if (!Array.isArray(rows)) return [];
+  const schools = [];
+  for (const r of rows) {
+    if (!Array.isArray(r) || r.length < 4) continue;
+    const tagVal = Number(r[0]);
+    if (!Number.isFinite(tagVal)) continue;
+
+    let rawCode;
+    if (schoolCodeDiv > 0) {
+      // Current Comcigan obfuscated row format:
+      // r[0] === 0 is a non-selectable notice/header row; valid rows encode the
+      // school-code column index via Math.floor(r[0] / k) + offset, and the
+      // cell value itself is XOR+EUC-KR+Base64 encoded.
+      if (tagVal === 0) continue;
+      const codeIdx = Math.floor(tagVal / schoolCodeDiv) + schoolCodeOffset;
+      if (codeIdx < 3 || codeIdx >= r.length) continue;
+      rawCode = r[codeIdx];
+    } else {
+      // Legacy Comcigan row format: [0, region, name, code]
+      if (tagVal !== 0) continue;
+      rawCode = r[3];
+    }
+
+    let code = NaN;
+    if (typeof rawCode === 'number') {
+      code = rawCode;
+    } else if (typeof rawCode === 'string') {
+      const decoded = decodeXorEucKr(rawCode, xorKey);
+      const parsedDecoded = Number(String(decoded).trim());
+      if (Number.isFinite(parsedDecoded) && parsedDecoded > 0) {
+        code = parsedDecoded;
+      } else if (/^\d+$/.test(rawCode.trim())) {
+        code = Number(rawCode.trim());
+      }
+    }
+    if (!Number.isFinite(code) || code <= 0) continue;
+
+    schools.push({
+      region: decodeXorEucKr(r[1], xorKey),
+      name: decodeXorEucKr(r[2], xorKey),
+      code,
+    });
+  }
+  return schools;
 }
 
 async function searchComciganSchools(query) {
@@ -296,13 +370,7 @@ async function searchComciganSchools(query) {
     throw new Error('Invalid JSON from Comcigan school search');
   }
   const rows = Array.isArray(json['학교검색']) ? json['학교검색'] : [];
-  return rows
-    .filter((r) => Array.isArray(r) && r[0] === 0)
-    .map((r) => ({
-      region: decodeXorEucKr(r[1], ctx.xorKey),
-      name: decodeXorEucKr(r[2], ctx.xorKey),
-      code: Number(r[3]),
-    }));
+  return parseSchoolSearchRows(rows, ctx);
 }
 
 async function fetchComciganRawTimetable(schoolCode, weekOffset = 0) {

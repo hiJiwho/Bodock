@@ -4,6 +4,8 @@ import worker, {
   matchesTeacherName,
   parseTimetableGrid,
   extractTeacherPeriodsFromRaw,
+  extractSchoolCodeDecoder,
+  parseSchoolSearchRows,
   buildFallbackPayload,
 } from './src/index.js';
 
@@ -242,6 +244,78 @@ await runTest('buildFallbackPayload returns exact contract shape', () => {
     timetable: [],
     warning: 'upstream down',
   });
+});
+
+// 5. School search obfuscated row decoding tests
+await runTest('extractSchoolCodeDecoder parses var-based, inline, and absent divisors', () => {
+  const snippetVar =
+    "function 학교명단_출력하기(data){if(data[i][0]===0){continue;}var k=7908;var r=Math.floor(data[i][0]/k)+2;var data3=Number(Db82(data[i][r]));}";
+  assert.deepEqual(extractSchoolCodeDecoder(snippetVar), { schoolCodeDiv: 7908, schoolCodeOffset: 2 });
+
+  const snippetInline = 'var r=Math.floor(data[i][0]/5123)+3;';
+  assert.deepEqual(extractSchoolCodeDecoder(snippetInline), { schoolCodeDiv: 5123, schoolCodeOffset: 3 });
+
+  assert.deepEqual(extractSchoolCodeDecoder('<html>no decoder</html>'), { schoolCodeDiv: 0, schoolCodeOffset: 2 });
+});
+
+await runTest('parseSchoolSearchRows decodes obfuscated Comcigan rows with XOR/EUC-KR codes and filters notice rows', () => {
+  const xorKey = String.fromCharCode(62, 105, 43, 71, 112, 96, 101, 108, 93, 105, 57, 118);
+  const rows = [
+    // Non-selectable notice row (r[0] === 0) must be skipped in obfuscated mode
+    [0, 'jo+apQ==', 'gI6e+LG/orzs2g==', 'Cl4Yfkc='],
+    // 경기 양동중학교 -> Math.floor(23724 / 7908) + 2 = 5 -> "ClwSf0U=" -> 45985
+    [23724, 'jo+apQ==', 'gI6e+LG/orzs2g==', 'Cl4Yfkc=', 'CVESdkU=', 'ClwSf0U='],
+    // 서울 양동중학교 -> Math.floor(15816 / 7908) + 2 = 4 -> "Cl0adEQ=" -> 44134
+    [15816, 'gsSUqA==', 'gI6e+LG/orzs2g==', 'BlgfdEY=', 'Cl0adEQ=', 'ClkedUQ='],
+  ];
+  const parsed = parseSchoolSearchRows(rows, { xorKey, schoolCodeDiv: 7908, schoolCodeOffset: 2 });
+  assert.deepEqual(parsed, [
+    { region: '경기', name: '양동중학교', code: 45985 },
+    { region: '서울', name: '양동중학교', code: 44134 },
+  ]);
+
+  // Legacy format fallback when schoolCodeDiv === 0
+  const legacyRows = [[0, '서울', '양동중학교', 44134]];
+  assert.deepEqual(parseSchoolSearchRows(legacyRows, { xorKey: '', schoolCodeDiv: 0, schoolCodeOffset: 2 }), [
+    { region: '서울', name: '양동중학교', code: 44134 },
+  ]);
+});
+
+await runTest('/api/comcigan/search returns decoded schools from obfuscated Comcigan search response', async () => {
+  const bootstrapHtml = [
+    "<html><script>window.__HourRequestToken='tok123';",
+    "url:'./121855';var s7='19767l'+encodeURIComponent(sc);btoa(s7+'_2514');",
+    "String.fromCharCode(62,105,43,71,112,96,101,108,93,105,57,118);",
+    "var k=7908;var r=Math.floor(data[i][0]/k)+2;var data3=Number(Db82(data[i][r]));",
+    '</script></html>',
+  ].join('');
+  const searchPayload = {
+    학교검색: [
+      [23724, 'jo+apQ==', 'gI6e+LG/orzs2g==', 'Cl4Yfkc=', 'CVESdkU=', 'ClwSf0U='],
+      [15816, 'gsSUqA==', 'gI6e+LG/orzs2g==', 'BlgfdEY=', 'Cl0adEQ=', 'ClkedUQ='],
+    ],
+  };
+  globalThis.fetch = async (url) => {
+    if (String(url).endsWith('/st')) {
+      return new Response(bootstrapHtml, { status: 200 });
+    }
+    return new Response(JSON.stringify(searchPayload), { status: 200 });
+  };
+  try {
+    const resp = await worker.fetch(new Request('https://comcigan.753210.xyz/api/comcigan/search?school=양동중학교'));
+    assert.equal(resp.status, 200);
+    const body = await resp.json();
+    assert.equal(body.ok, true);
+    assert.equal(body.fallback, false);
+    assert.equal(body.source, 'comcigan-v2');
+    assert.equal(body.count, 2);
+    assert.deepEqual(body.schools, [
+      { region: '경기', name: '양동중학교', code: 45985 },
+      { region: '서울', name: '양동중학교', code: 44134 },
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 console.log(`\nAll ${passed} Comcigan Worker tests passed!`);
