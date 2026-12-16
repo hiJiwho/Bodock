@@ -4,8 +4,10 @@
 #   1. login.753210.xyz        (Bodock/tools/cf_sites/bodock_login)
 #   2. teach.753210.xyz        (Bodock/tools/cf_sites/bodock_teacher)
 #   3. fast.bodock.753210.xyz  (Bodock/tools/cf_sites/bodock_fast)
-#   4. edit.codock.753210.xyz  (Bodock/tools/cf_sites/codock_edit)
-#   5. comcigan.753210.xyz     (Bodock/tools/comcigan_worker)
+#   4. bodock.753210.xyz       (Bodock/tools/cf_sites/bodock_landing)
+#   5. codock.753210.xyz       (Bodock/tools/cf_sites/codock_landing)
+#   6. edit.codock.753210.xyz  (Bodock/tools/cf_sites/codock_edit)
+#   7. comcigan.753210.xyz     (Bodock/tools/comcigan_worker)
 #
 # 사용법:
 #   CLOUDFLARE_API_TOKEN=... ./tools/deploy_all_workers.sh
@@ -48,6 +50,8 @@ echo "=== 3/4) Cloudflare Workers 배포 ==="
 npx wrangler deploy --config "$ROOT/tools/cf_sites/bodock_login/wrangler.toml"
 npx wrangler deploy --config "$ROOT/tools/cf_sites/bodock_teacher/wrangler.toml"
 npx wrangler deploy --config "$ROOT/tools/cf_sites/bodock_fast/wrangler.toml"
+npx wrangler deploy --config "$ROOT/tools/cf_sites/bodock_landing/wrangler.toml"
+npx wrangler deploy --config "$ROOT/tools/cf_sites/codock_landing/wrangler.toml"
 if [[ -d "$CODOCK_DIR/dist" ]]; then
   npx wrangler deploy --config "$ROOT/tools/cf_sites/codock_edit/wrangler.toml"
 fi
@@ -57,5 +61,7 @@ echo "=== 4/4) 배포 완료 ==="
 echo "  - https://login.753210.xyz"
 echo "  - https://teach.753210.xyz"
 echo "  - https://fast.bodock.753210.xyz"
+echo "  - https://bodock.753210.xyz"
+echo "  - https://codock.753210.xyz"
 echo "  - https://edit.codock.753210.xyz"
 echo "  - https://comcigan.753210.xyz"
