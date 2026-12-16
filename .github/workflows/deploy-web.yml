@@ -7,9 +7,15 @@ on:
     paths:
       - 'apps/bodock_class/**'
       - 'packages/bodock_kernel/**'
+      - 'hosting/bodock/**'
+      - 'hosting/codock/**'
       - 'hosting/bodock-login/**'
       - 'tools/comcigan_worker/**'
       - 'tools/cf_sites/**'
+      - '.github/workflows/deploy-web.yml'
+
+permissions:
+  contents: write
 
 jobs:
   deploy-workers:
@@ -58,17 +64,47 @@ jobs:
           name: bodock-codock-web-builds
           path: |
             Bodock/apps/bodock_class/build/web
+            Bodock/hosting/bodock
+            Bodock/hosting/codock
             Bodock/hosting/bodock-login
             Codock/dist
 
+      - name: Publish prebuilt web-dist branch (for token-free Cloudflare Workers Git Integration)
+        run: |
+          rm -rf /tmp/web-dist
+          mkdir -p /tmp/web-dist/apps/bodock_class/build /tmp/web-dist/Codock /tmp/web-dist/hosting /tmp/web-dist/tools
+          cp -r Bodock/apps/bodock_class/build/web /tmp/web-dist/apps/bodock_class/build/web
+          cp -r Codock/dist /tmp/web-dist/Codock/dist
+          cp -r Bodock/hosting/bodock-login /tmp/web-dist/hosting/bodock-login
+          cp -r Bodock/hosting/bodock /tmp/web-dist/hosting/bodock
+          cp -r Bodock/hosting/codock /tmp/web-dist/hosting/codock
+          cp -r Bodock/tools/cf_sites /tmp/web-dist/tools/cf_sites
+          cp -r Bodock/tools/comcigan_worker /tmp/web-dist/tools/comcigan_worker
+          sed -i 's|\.\./\.\./\.\./\.\./Codock/dist|../../../Codock/dist|g' /tmp/web-dist/tools/cf_sites/codock_edit/wrangler.toml
+          cd /tmp/web-dist
+          git init -b web-dist
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "chore(web-dist): publish prebuilt Bo-dock & Codock web assets (${GITHUB_SHA::7})"
+          git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git push --force origin web-dist
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Deploy Cloudflare Workers (requires CLOUDFLARE_API_TOKEN secret)
-        if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
+          if [[ -z "${CLOUDFLARE_API_TOKEN:-}" ]]; then
+            echo "Skipping direct CLI deploy: CLOUDFLARE_API_TOKEN secret is not set (prebuilt assets published to web-dist branch)."
+            exit 0
+          fi
           npx --yes wrangler deploy --config Bodock/tools/cf_sites/bodock_login/wrangler.toml
           npx --yes wrangler deploy --config Bodock/tools/cf_sites/bodock_teacher/wrangler.toml
           npx --yes wrangler deploy --config Bodock/tools/cf_sites/bodock_fast/wrangler.toml
+          npx --yes wrangler deploy --config Bodock/tools/cf_sites/bodock_landing/wrangler.toml
+          npx --yes wrangler deploy --config Bodock/tools/cf_sites/codock_landing/wrangler.toml
           npx --yes wrangler deploy --config Bodock/tools/cf_sites/codock_edit/wrangler.toml
           npx --yes wrangler deploy --config Bodock/tools/comcigan_worker/wrangler.toml

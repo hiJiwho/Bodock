@@ -1,6 +1,9 @@
 name = "bodock-fast-launcher"
 compatibility_date = "2026-01-01"
 workers_dev = true
+routes = [
+  { pattern = "fast.bodock.753210.xyz", custom_domain = true }
+]
 
 [assets]
 directory = "../../../apps/bodock_class/build/web"
