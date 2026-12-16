@@ -1093,6 +1093,7 @@ class BodockModuleManager extends ChangeNotifier {
   }
 
   /// Legacy Firestore lookup helper (kept unused for backward compatibility).
+  // ignore: unused_element
   Future<BodockSchoolLookupResult> _legacyLookupSchoolById(String schoolId) async {
     final normalizedId = schoolId.trim().toLowerCase();
     try {
@@ -1446,7 +1447,7 @@ class BodockModuleManager extends ChangeNotifier {
         return result;
       }
 
-      return _applyTeacherOAuthPayload(
+      return await _applyTeacherOAuthPayload(
         token: result.token,
         email: result.email,
         teacherName: result.teacherName,
@@ -6335,7 +6336,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     final allTeachersSet = <String>{};
     var showingHomeroomFallback = false;
 
-    if (rawComcigan != null) {
+    if (rawComcigan['fallback'] != true && rawComcigan.isNotEmpty) {
       final rawTeacherList =
           (rawComcigan['자료446'] ?? rawComcigan['자료131']) as List<dynamic>? ??
               const [];
