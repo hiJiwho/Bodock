@@ -5,9 +5,8 @@ abstract final class TeacherConsoleConstants {
   static const String appTitle =
       'Bodock-Teacher.web.app — Bo-dock 교사용 통합 웹 콘솔 (v0.8.0.0)';
   static const String appVersion = 'v0.8.0.0';
-  static const String teacherOAuthUrl =
-      'https://boardest-teacher-oauth.web.app';
-  static const String cloudConnectUrl = 'https://boardest-cloud-connect.web.app';
+  static const String teacherOAuthUrl = 'https://login.753210.xyz';
+  static const String cloudConnectUrl = 'https://clouddock.web.app/connect/';
   static const String rtdbBaseUrl =
       'https://jiwhosboardest-default-rtdb.firebaseio.com';
   static const double desktopBreakpoint = 800;
@@ -18,8 +17,8 @@ abstract final class TeacherConsoleConstants {
 /// Active teacher session profile shared across all 8 console tabs.
 class TeacherSession {
   const TeacherSession({
-    this.teacherName = '김지호 선생님',
-    this.schoolName = '보독고등학교',
+    this.teacherName = '선생님',
+    this.schoolName = '우리학교',
     this.schoolCode = 'bodock_demo',
     this.homeroomGrade = 2,
     this.homeroomClass = 3,

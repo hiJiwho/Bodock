@@ -15,6 +15,9 @@ import '../services/remote_wallpaper_service.dart';
 import '../services/wallpaper_luminance_service.dart';
 import '../services/windows_desktop_shell_service.dart';
 import '../widgets/all_apps_drawer.dart';
+import '../features/student/student_home.dart';
+import '../features/teacher/teacher_home.dart';
+import '../theme/boardest_theme.dart';
 import 'home_screen.dart';
 
 /// Top-level Bo-dock Launcher shell:
@@ -31,6 +34,8 @@ class BodockClassShell extends StatefulWidget {
 }
 
 class _BodockClassShellState extends State<BodockClassShell> {
+  static const MethodChannel _windowOverlayChannel =
+      MethodChannel('com.bodock/window_overlay');
   static const String _prefWinAutoStartConfigured =
       'bodock_win_boot_autostart_configured_v1';
   static const String _prefWinAutoStartEnabled =
@@ -64,6 +69,7 @@ class _BodockClassShellState extends State<BodockClassShell> {
       syscalls: BodockSyscalls(onOpenModule: _openModuleById),
     );
     _manager.addListener(_onManagerChanged);
+    _bindWindowOverlayChannel();
     _loadCustomizationAndWallpaperStyle();
     _initPlatformPreferences();
     unawaited(_loadSpecialRoomSettings());
@@ -82,8 +88,38 @@ class _BodockClassShellState extends State<BodockClassShell> {
   }
 
   void _onManagerChanged() {
+    _bindWindowOverlayChannel();
     if (!mounted) return;
     setState(() {});
+  }
+
+  void _bindWindowOverlayChannel() {
+    final bridge = _manager.evcRuntime?.bridge;
+    if (bridge != null && bridge.onWindowOverlay == null) {
+      bridge.onWindowOverlay = _handleWindowOverlay;
+    }
+  }
+
+  Future<Map<String, dynamic>> _handleWindowOverlay(
+    Map<String, dynamic> config,
+  ) async {
+    final enabled = config['enabled'] == true;
+    final passThrough = config['passThrough'] == true;
+    final mode = !enabled ? 0 : (passThrough ? 2 : 1);
+    if (!kIsWeb && (Platform.isWindows || Platform.isMacOS)) {
+      try {
+        await _windowOverlayChannel.invokeMethod<void>('setOverlayMode', mode);
+        await _windowOverlayChannel.invokeMethod<void>(
+          'setWebviewClickThrough',
+          enabled && passThrough,
+        );
+      } on MissingPluginException {
+        // Channel unavailable in headless tests or unsupported runners.
+      } on PlatformException catch (e) {
+        return {'ok': false, 'mode': mode, 'error': e.message, ...config};
+      }
+    }
+    return {'ok': true, 'mode': mode, ...config};
   }
 
   void _syncClassroomAlertPolling() {
@@ -1923,10 +1959,9 @@ class _BodockClassShellState extends State<BodockClassShell> {
         ? const Color(0xFF34D399)
         : (isUrgent ? const Color(0xFFF87171) : BodockColors.cyan);
 
-    return Positioned(
-      top: 0,
-      left: 0,
-      right: 0,
+    return MediaQuery.removePadding(
+      context: context,
+      removeTop: true,
       child: SafeArea(
         child: Padding(
           padding: const EdgeInsets.only(top: 14, left: 16, right: 16),
@@ -2116,10 +2151,9 @@ class _BodockClassShellState extends State<BodockClassShell> {
   Widget _buildTeacherQuickBar() {
     final teacherLabel =
         '${_manager.teacherName.isNotEmpty ? _manager.teacherName : '교사'} 모드';
-    return Positioned(
-      top: 0,
-      left: 0,
-      right: 0,
+    return MediaQuery.removePadding(
+      context: context,
+      removeTop: true,
       child: SafeArea(
         child: Padding(
           padding: const EdgeInsets.only(top: 10, left: 16, right: 16),
@@ -2259,6 +2293,26 @@ class _BodockClassShellState extends State<BodockClassShell> {
     );
   }
 
+  void _openTeacherTools() {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (ctx) => Theme(
+        data: BoardestTokens.dark,
+        child: TeacherHome(
+          manager: _manager,
+          onOpenStore: () {
+            Navigator.of(ctx).pop();
+            _openStore();
+          },
+          onOpenSettings: () {
+            Navigator.of(ctx).pop();
+            _openBodockSettings();
+          },
+          onOpenClassScreen: () => Navigator.of(ctx).pop(),
+        ),
+      ),
+    ));
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!_ready) {
@@ -2270,6 +2324,17 @@ class _BodockClassShellState extends State<BodockClassShell> {
           setState(() => _ready = true);
           _syncClassroomAlertPolling();
         },
+      );
+    }
+
+    if (_manager.userRole == 'student') {
+      return Theme(
+        data: BoardestTokens.dark,
+        child: StudentHome(
+          manager: _manager,
+          onOpenStore: _openStore,
+          onOpenSettings: _openBodockSettings,
+        ),
       );
     }
 
@@ -2358,25 +2423,49 @@ class _BodockClassShellState extends State<BodockClassShell> {
                       ],
                     ),
                   ),
-                if (_isSpecialRoomActive)
-                  Positioned(
-                    top: 0,
-                    left: 0,
-                    child: SafeArea(
-                      child: Padding(
-                        padding: const EdgeInsets.only(top: 10, left: 16),
-                        child: BodockSpecialRoomBadge(
-                          type: _specialRoomType,
-                          roomName: _specialRoomName,
-                          teacherAbbr: _specialRoomTeacherAbbr,
-                          onTap: _openSpecialRoomDialog,
-                        ),
-                      ),
+                // Single top overlay column: badge / teacher bar / alert stack
+                // vertically instead of overlapping each other.
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: SafeArea(
+                    bottom: false,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (_isSpecialRoomActive)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 10, left: 16),
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: BodockSpecialRoomBadge(
+                                type: _specialRoomType,
+                                roomName: _specialRoomName,
+                                teacherAbbr: _specialRoomTeacherAbbr,
+                                onTap: _openSpecialRoomDialog,
+                              ),
+                            ),
+                          ),
+                        if (isTeacherMode) _buildTeacherQuickBar(),
+                        if (activeAlert != null)
+                          _buildClassroomAlertBanner(activeAlert),
+                      ],
                     ),
                   ),
-                if (isTeacherMode) _buildTeacherQuickBar(),
-                if (activeAlert != null)
-                  _buildClassroomAlertBanner(activeAlert),
+                ),
+                if (isTeacherMode)
+                  Positioned(
+                    right: 16,
+                    bottom: 16,
+                    child: FloatingActionButton.extended(
+                      heroTag: 'teacher_tools_fab',
+                      onPressed: _openTeacherTools,
+                      icon: const Icon(Icons.dashboard_customize_rounded),
+                      label: const Text('교사 도구'),
+                    ),
+                  ),
               ],
             );
                 },

@@ -8,6 +8,8 @@ import '../evc/bodock_evc_runtime.dart'
     if (dart.library.js_interop) '../evc/bodock_evc_runtime_web.dart';
 import '../models/bodock_module.dart';
 import '../theme/bodock_design_system.dart';
+import 'bodock_web_platform_stub.dart'
+    if (dart.library.html) 'bodock_web_platform_web.dart';
 import 'bodock_module_manager.dart';
 
 /// Legacy compatibility alias for callers referencing [BodockRfwView].
@@ -176,10 +178,21 @@ class _BodockModuleViewState extends State<BodockModuleView> {
     }
 
     if (rt == null) {
+      final rawId = widget.module.id
+          .replaceFirst(RegExp(r'^(mod-|sys-|first-)'), '')
+          .replaceAll(RegExp(r'-(teacher|student|class)$'), '');
+      final embedUrl = rawId == 'store'
+          ? 'https://store.753210.xyz'
+          : widget.module.id.startsWith('sys-')
+              ? 'https://$rawId.sys.mod.bodock.753210.xyz'
+              : 'https://bodock-mod-first-$rawId.jiwho.workers.dev';
       if (mounted) {
         setState(() {
           _loadingBdm = false;
-          _error = 'dart_eval 런타임이 초기화되지 않았습니다.';
+          _error = null;
+          _bdmWidget = SizedBox.expand(
+            child: bodockWebEmbedIframe(embedUrl, rawId),
+          );
         });
       }
       return;

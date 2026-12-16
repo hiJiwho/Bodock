@@ -1,8 +1,7 @@
 name = "bodock-fast-launcher"
 compatibility_date = "2026-01-01"
-routes = [
-  { pattern = "bdo.753210.xyz", custom_domain = true }
-]
+workers_dev = true
 
 [assets]
-directory = "../../../hosting/bdo"
+directory = "../../../apps/bodock_class/build/web"
+not_found_handling = "single-page-application"

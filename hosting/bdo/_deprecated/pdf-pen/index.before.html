@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Bo-dock PDF · 판서 뷰어 (Second-Layer)</title>
+  <style>
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { font-family:-apple-system,BlinkMacSystemFont,sans-serif; background:#0f172a; color:#f8fafc; height:100vh; display:flex; flex-direction:column; overflow:hidden; }
+    .toolbar { display:flex; align-items:center; gap:10px; padding:10px 16px; background:#1e293b; border-bottom:1px solid #334155; flex-wrap:wrap; }
+    .toolbar button, .toolbar label { padding:7px 12px; border-radius:8px; border:1px solid #475569; background:#0f172a; color:#f8fafc; font-size:13px; cursor:pointer; }
+    .toolbar button.active { border-color:#00f5d4; color:#00f5d4; }
+    .stage { position:relative; flex:1; background:#1e293b; overflow:hidden; }
+    #pdfFrame { position:absolute; inset:0; width:100%; height:100%; border:0; background:#fff; display:none; }
+    #penCanvas { position:absolute; inset:0; width:100%; height:100%; touch-action:none; cursor:crosshair; }
+    .hint { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); color:#94a3b8; text-align:center; pointer-events:none; }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <strong>Bo-dock PDF · 판서</strong>
+    <label>PDF 열기<input type="file" id="pdfInput" accept="application/pdf" hidden /></label>
+    <button id="penBtn" class="active">펜 판서</button>
+    <button id="hlBtn">형광펜</button>
+    <button id="clearBtn">판서 지우기</button>
+    <input type="color" id="colorPicker" value="#ef4444" />
+    <span style="margin-left:auto;font-size:12px;color:#94a3b8">Second-Layer · bdo.web.app/pdf-pen</span>
+  </div>
+  <div class="stage">
+    <div class="hint" id="hint">PDF 파일을 열거나 화면에 바로 판서할 수 있습니다.</div>
+    <iframe id="pdfFrame"></iframe>
+    <canvas id="penCanvas"></canvas>
+  </div>
+  <script>
+    const canvas = document.getElementById('penCanvas');
+    const ctx = canvas.getContext('2d');
+    const pdfFrame = document.getElementById('pdfFrame');
+    const hint = document.getElementById('hint');
+    let drawing = false, mode = 'pen', color = '#ef4444';
+
+    function resize() {
+      const img = ctx.getImageData(0, 0, canvas.width || 1, canvas.height || 1);
+      canvas.width = canvas.clientWidth;
+      canvas.height = canvas.clientHeight;
+      ctx.putImageData(img, 0, 0);
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    canvas.addEventListener('pointerdown', (e) => {
+      drawing = true;
+      hint.style.display = 'none';
+      ctx.beginPath();
+      ctx.moveTo(e.offsetX, e.offsetY);
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!drawing) return;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = mode === 'hl' ? 0.35 : 1.0;
+      ctx.lineWidth = mode === 'hl' ? 18 : 3.5;
+      ctx.lineTo(e.offsetX, e.offsetY);
+      ctx.stroke();
+    });
+    window.addEventListener('pointerup', () => { drawing = false; });
+
+    document.getElementById('penBtn').onclick = () => { mode = 'pen'; penBtn.classList.add('active'); hlBtn.classList.remove('active'); };
+    document.getElementById('hlBtn').onclick = () => { mode = 'hl'; hlBtn.classList.add('active'); penBtn.classList.remove('active'); };
+    document.getElementById('clearBtn').onclick = () => { ctx.clearRect(0, 0, canvas.width, canvas.height); };
+    document.getElementById('colorPicker').oninput = (e) => { color = e.target.value; };
+    document.getElementById('pdfInput').onchange = (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      pdfFrame.src = URL.createObjectURL(file);
+      pdfFrame.style.display = 'block';
+      hint.style.display = 'none';
+    };
+  </script>
+</body>
+</html>

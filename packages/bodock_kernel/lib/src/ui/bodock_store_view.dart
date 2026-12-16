@@ -2,6 +2,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
+import '../evc/bodock_bdm_spec.dart' show BodockModKind;
 import '../models/bodock_module.dart';
 import '../runtime/bodock_module_manager.dart';
 import '../theme/bodock_design_system.dart';
@@ -349,7 +350,11 @@ class _BodockStoreViewState extends State<BodockStoreView> {
   }
 
   Future<void> _openModule(BodockModuleManifest installed) async {
+    final hasBdmPackage = (installed.downloadUrl?.isNotEmpty ?? false) ||
+        (installed.url != null &&
+            BodockModKind.isBdmPackageFile(installed.url!));
     if (installed.isThirdParty &&
+        !hasBdmPackage &&
         installed.url != null &&
         installed.url!.isNotEmpty) {
       await widget.manager.syscalls.openModule('second-layer', {

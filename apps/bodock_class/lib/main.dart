@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'screens/bodock_class_shell.dart';
 import 'screens/home_screen.dart';
 import 'theme/aosp_theme.dart';
+import 'theme/boardest_theme.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -33,12 +34,7 @@ class BodockClassApp extends StatelessWidget {
       title: 'Bo-dock',
       debugShowCheckedModeBanner: false,
       scrollBehavior: const _AospScrollBehavior(),
-      theme: ThemeData(
-        useMaterial3: true,
-        brightness: Brightness.dark,
-        colorSchemeSeed: AospThemeTokens.systemPrimaryDark,
-        scaffoldBackgroundColor: AospThemeTokens.systemSurfaceDark,
-      ),
+      theme: BoardestTokens.dark,
       home: const BodockClassShell(),
     );
   }

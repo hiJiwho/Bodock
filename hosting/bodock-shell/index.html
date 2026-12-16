@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bo-dock</title>
+  <style>
+    :root { --bg:#070B14; --card:rgba(15,23,42,.88); --border:rgba(255,255,255,.12); --teal:#00F5D4; --purple:#7F5AF0; --text:#fff; --sub:#94A3B8; }
+    * { box-sizing:border-box; margin:0; padding:0; font-family:-apple-system,BlinkMacSystemFont,'Noto Sans KR',sans-serif; }
+    body { min-height:100vh; background:var(--bg); color:var(--text); display:flex; align-items:center; justify-content:center; padding:24px; }
+    .box { max-width:680px; width:100%; background:var(--card); border:1px solid var(--border); border-radius:20px; padding:28px; }
+    h1 { font-size:24px; margin-bottom:10px; }
+    h1 span { color:var(--teal); }
+    p { color:var(--sub); font-size:14px; line-height:1.6; margin-bottom:16px; }
+    .badge { display:inline-block; font-size:12px; padding:4px 10px; border-radius:999px; background:rgba(0,245,212,.14); color:var(--teal); margin-bottom:12px; }
+    .links { display:flex; flex-wrap:wrap; gap:10px; }
+    a { color:#051014; background:var(--teal); padding:10px 16px; border-radius:12px; text-decoration:none; font-weight:700; font-size:13px; }
+    a.alt { background:var(--purple); color:#fff; }
+    iframe { width:100%; height:100vh; border:0; position:fixed; inset:0; background:#070B14; }
+  </style>
+</head>
+<body>
+  <div id="app" class="box">로딩 중...</div>
+  <script>
+    (function () {
+      const host = location.hostname.toLowerCase();
+      const path = location.pathname.replace(/^\/+|\/+$/g, '');
+      const app = document.getElementById('app');
+
+      function mountIframe(src, title) {
+        if (window.self !== window.top && location.href.startsWith(src.split('?')[0])) {
+          app.innerHTML = '<h1>리다이렉트 루프가 차단되었습니다.</h1>';
+          return;
+        }
+        document.title = title;
+        document.body.style.padding = '0';
+        document.body.innerHTML = `<iframe src="${src}" title="${title}" allow="clipboard-read; clipboard-write"></iframe>`;
+      }
+
+      // 0. Codock 사이트: codock.753210.xyz (소개) / edit.codock.753210.xyz (웹 에디터)
+      if (host === 'edit.codock.753210.xyz') {
+        mountIframe('https://codock-edit.jiwho.workers.dev/', 'Codock Studio Web Editor');
+        return;
+      }
+      if (host === 'codock.753210.xyz') {
+        mountIframe('https://codock-landing.jiwho.workers.dev/', 'Codock Studio — Bo-dock 공식 모듈 IDE');
+        return;
+      }
+
+      // 1. 로그인 포털: login.bodock.753210.xyz / teacher.login.* / student.login.*
+      if (host === 'login.bodock.753210.xyz' || host.endsWith('.login.bodock.753210.xyz')) {
+        const role = host.startsWith('teacher.') ? 'teacher' : host.startsWith('student.') ? 'student' : 'all';
+        const q = location.search ? `${location.search}&role=${role}` : `?role=${role}`;
+        mountIframe(`https://login.753210.xyz/${q}`, `Bo-dock 로그인 (${role})`);
+        return;
+      }
+
+      // 2. 웹 런처: fast.bodock.753210.xyz / teacher.fast.* / class.fast.*
+      if (host === 'fast.bodock.753210.xyz' || host.endsWith('.fast.bodock.753210.xyz')) {
+        const role = host.startsWith('teacher.') ? 'teacher' : host.startsWith('class.') ? 'class' : 'all';
+        const q = location.search ? `${location.search}&role=${role}` : `?role=${role}`;
+        mountIframe(`https://bodock-fast-launcher.jiwho.workers.dev/${q}`, `Bo-dock 웹 런처 (${role})`);
+        return;
+      }
+
+      // 3. 세컨드·서드 모듈: (class|teacher|student|all).mod.bodock.753210.xyz/<org>/<mod>
+      if (host.endsWith('.mod.bodock.753210.xyz')) {
+        const type = host.split('.')[0]; // class | teacher | student | all
+        const [org, mod] = path.split('/');
+        document.title = mod ? `${mod} — Bo-dock Module` : 'Bo-dock Module Host';
+        if (org && mod) {
+          const target = `https://hijiwho.github.io/Bodock-store/third/${encodeURIComponent(org)}/${encodeURIComponent(mod)}/index.html`;
+          mountIframe(target, `${org}/${mod} (${type})`);
+          return;
+        }
+        app.innerHTML = `
+          <div class="badge">Bo-dock Module Router · ${type}</div>
+          <h1>세컨드 · 서드 <span>모듈 경로</span></h1>
+          <p><code>https://${host}/&lt;소속&gt;/&lt;모듈명&gt;</code> 형식으로 접속하세요.</p>
+          <div class="links">
+            <a href="https://hijiwho.github.io/Bodock-store/">모듈 스토어 보기</a>
+            <a class="alt" href="https://bodock.753210.xyz">Bo-dock 홈</a>
+          </div>`;
+        return;
+      }
+
+      // 4. 기본: 소개 페이지 (bodock.753210.xyz) — bodock.web.app은 301 루프이므로 Workers 직접 마운트
+      mountIframe('https://bodock-landing.jiwho.workers.dev/', 'Bo-dock — 차세대 스마트 스쿨 마이크로커널 OS');
+    })();
+  </script>
+</body>
+</html>

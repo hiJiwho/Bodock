@@ -33,7 +33,9 @@
         radial-gradient(at 100% 100%, rgba(0, 245, 212, 0.16) 0px, transparent 50%);
       color: var(--text);
       display: flex; flex-direction: column;
+      overflow-x: hidden;
     }
+    html.embed-mode .bar { display: none !important; }
     .bar {
       height: 58px; padding: 0 20px; background: rgba(15, 23, 42, 0.92);
       border-bottom: 1px solid var(--card-border); backdrop-filter: blur(18px);
@@ -73,6 +75,11 @@
     canvas { width: 100%; height: 420px; background: #0B1220; border: 1px solid var(--card-border); border-radius: 16px; touch-action: none; cursor: crosshair; }
     code { background: rgba(255, 255, 255, 0.08); padding: 2px 7px; border-radius: 6px; color: var(--teal); }
   </style>
+  <script>
+    if (new URLSearchParams(location.search).get('embed') === '1') {
+      document.documentElement.classList.add('embed-mode');
+    }
+  </script>
 </head>
 <body>
   <header class="bar">
@@ -96,7 +103,7 @@
 
   <script>
     const SESSION_KEY = 'bodock_bdm_runtime_session_v3';
-    const RTDB_BASE = 'https://bodock-os-753210-default-rtdb.firebaseio.com';
+    const RTDB_BASE = 'https://bodock-default-rtdb.asia-southeast1.firebasedatabase.app';
     const VALID_ROLES = new Set(['sys', 'class', 'teacher', 'student']);
     const ROLE_LABELS = { sys: '시스템 모듈', class: '교실용', teacher: '교사용', student: '학생용' };
     const ALLERGY_19 = {
@@ -143,6 +150,12 @@
     async function renderModule(role, modId, session) {
       const body = document.getElementById('modBody');
       const roomKey = (session.classCode || 'demo_ALL').replace(/[^a-zA-Z0-9_-]/g, '_');
+      // Unified RTDB schema: eat_calls/{school}_{g}_{c}, messages/{school}/{g}-{c}/latest
+      const _m = roomKey.match(/^(.*)_(\d+)_(\d+)$/);
+      const schoolCode = _m ? _m[1] : roomKey;
+      const gradeNum = _m ? Number(_m[2]) : null;
+      const classNum = _m ? Number(_m[3]) : null;
+      const msgPath = `${encodeURIComponent(schoolCode)}/${_m ? `${gradeNum}-${classNum}` : 'ALL'}`;
 
       // 0. QR (Zero-Persistence CloudDock QR Session Module: class.basic.qr / teacher.basic.qr)
       if (modId === 'qr') {
@@ -303,8 +316,8 @@
         if (role === 'teacher') {
           document.getElementById('btnSendMealCall').onclick = async () => {
             await fetch(`${RTDB_BASE}/eat_calls/${roomKey}.json`, {
-              method: 'PUT',
-              body: JSON.stringify({ message: '🍱 급식 시간입니다! 손을 씻고 급식실로 이동해 주세요.', createdAt: Date.now() }),
+              method: 'PATCH',
+              body: JSON.stringify({ schoolCode, grade: gradeNum, classNum, called: true, mealMessage: '🍱 급식 시간입니다! 손을 씻고 급식실로 이동해 주세요.', lastCalledAt: Date.now(), calledBy: '교사' }),
             }).catch(() => {});
             alert('RTDB 급식 호출 발송 완료!');
           };
@@ -322,12 +335,12 @@
         async function loadLatest() {
           try {
             const [mRes, eRes] = await Promise.all([
-              fetch(`${RTDB_BASE}/messages/${roomKey}/latest.json`).then(r => r.json()),
+              fetch(`${RTDB_BASE}/messages/${msgPath}/latest.json`).then(r => r.json()),
               fetch(`${RTDB_BASE}/eat_calls/${roomKey}.json`).then(r => r.json()),
             ]);
             const lines = [];
-            if (eRes && eRes.message) lines.push(`🍱 [급식 호출] ${eRes.message}`);
-            if (mRes && mRes.message) lines.push(`💬 [학급 쪽지] ${mRes.message}`);
+            if (eRes && eRes.called && (eRes.mealMessage || eRes.message)) lines.push(`🍱 [급식 호출] ${eRes.mealMessage || eRes.message}`);
+            if (mRes && (mRes.text || mRes.message)) lines.push(`💬 [학급 쪽지] ${mRes.text || mRes.message}`);
             document.getElementById('msgLatest').innerHTML = lines.length ? lines.join('<br/><br/>') : '도착한 알림이 없습니다.';
           } catch { document.getElementById('msgLatest').textContent = 'RTDB 조회 실패'; }
         }
@@ -336,9 +349,9 @@
           document.getElementById('btnSendMsg').onclick = async () => {
             const v = document.getElementById('msgInput').value.trim();
             if (!v) return;
-            await fetch(`${RTDB_BASE}/messages/${roomKey}/latest.json`, {
+            await fetch(`${RTDB_BASE}/messages/${msgPath}/latest.json`, {
               method: 'PUT',
-              body: JSON.stringify({ message: v, sender: '교사', createdAt: Date.now() }),
+              body: JSON.stringify({ schoolCode, classId: _m ? `${gradeNum}-${classNum}` : 'ALL', text: v, message: v, sender: '교사', grade: gradeNum, classNum, sentAt: Date.now() }),
             });
             document.getElementById('msgInput').value = '';
             void loadLatest();

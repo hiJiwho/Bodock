@@ -141,7 +141,7 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
           setState(() {
             _status = status;
             _subStatus = total > 0
-                ? '필수 시스템 모듈 ($completed/$total) · bdo.web.app'
+                ? '필수 시스템 모듈 ($completed/$total) · 753210.xyz'
                 : null;
             _progress = 0.05 + (progress * 0.60);
           });
@@ -304,7 +304,7 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
     final schoolId = _schoolIdController.text.trim();
     if (schoolId.isEmpty) {
       setState(() {
-        _schoolIdError = 'Boardest Control에 등록된 학교 ID를 입력해 주세요.';
+        _schoolIdError = 'NEIS 학교명 또는 학교 코드를 입력해 주세요.';
       });
       return;
     }
@@ -550,7 +550,7 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
                 ),
               ),
               child: Text(
-                'BOARDEST OOBE · STEP $currentStep / 3',
+                'Bo-dock 초기 설정 · STEP $currentStep / 3',
                 style: const TextStyle(
                   color: BodockColors.cyan,
                   fontSize: 11,
@@ -631,8 +631,8 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
             title: role.title,
             subtitle: role.subtitle,
             icon: role.icon,
-            selected: role.id != 'student' && _selectedRole == role.id,
-            disabled: role.id == 'student',
+            selected: _selectedRole == role.id,
+            disabled: false,
           ),
           const SizedBox(height: 12),
         ],
@@ -793,8 +793,8 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
         ? _roomIdController.text.trim().toLowerCase()
         : 'room-id';
     final classroomIdentifier = _dedicatedRoom
-        ? '$previewRoomId@$previewSchoolId.boardest.local'
-        : '$classCode@$previewSchoolId.boardest.local';
+        ? '$previewRoomId@$previewSchoolId.bodock.753210.xyz'
+        : '$classCode@$previewSchoolId.bodock.753210.xyz';
     final hasResolvedMetadata = _lookupResult?.found == true ||
         _atptCode.isNotEmpty ||
         _comciganCode > 0;
@@ -808,7 +808,7 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
           heading: '학교 ID 등록 ($roleBadge)',
           subtitle: isTeacher
               ? 'Google 교사 계정으로 로그인하면 소속 학교 정보와 Google 드라이브가 자동으로 연동됩니다. 또는 학교 ID를 직접 조회할 수 있습니다.'
-              : 'Boardest Control에 등록된 학교 ID를 조회하면 학교명, NEIS 급식 코드, 컴시간 시간표 코드가 자동으로 연동됩니다.',
+              : 'NEIS 학교명(예: 양동중학교) 또는 NEIS 학교 코드를 조회하면 급식·시간표·컴시간 코드가 자동으로 연동됩니다.',
         ),
         const SizedBox(height: 20),
         if (isTeacher) ...[
@@ -846,7 +846,7 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
                   label: Text(
                     _loggingInTeacher
                         ? 'Google 교사 로그인 대기 중...'
-                        : 'Google 계정으로 교사 로그인 (Boardest)',
+                        : 'Google 계정으로 교사 로그인 (Bo-dock)',
                     style: const TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 14,
@@ -1009,7 +1009,7 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
                           ),
                           SizedBox(width: 6),
                           Text(
-                            'Boardest Control 서버 연동 완료',
+                            'NEIS · Bo-dock 학교 연동 완료',
                             style: TextStyle(
                               color: BodockColors.cyan,
                               fontSize: 12,

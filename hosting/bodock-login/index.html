@@ -171,14 +171,15 @@
 
   <script>
     const firebaseConfig = {
-      apiKey: "AIzaSyD74uQtllaoCshLgE0Uca12Gc03fBP2JVA",
-      authDomain: "bodock-os-753210.firebaseapp.com",
-      projectId: "bodock-os-753210",
-      storageBucket: "bodock-os-753210.firebasestorage.app",
-      messagingSenderId: "760461801784",
-      appId: "1:760461801784:web:d2ec2fd54511f91096e9cd"
+      apiKey: "AIzaSyDT4dWnjT28XtorYFsGBslKtlMBtwfpllA",
+      authDomain: "bodock-4e0af.firebaseapp.com",
+      projectId: "bodock",
+      storageBucket: "bodock.firebasestorage.app",
+      messagingSenderId: "502474443872",
+      appId: "1:502474443872:web:4c400aea1557e15519c705",
+      databaseURL: "https://bodock-default-rtdb.asia-southeast1.firebasedatabase.app"
     };
-    const RTDB_BASE = "https://bodock-os-753210-default-rtdb.firebaseio.com";
+    const RTDB_BASE = "https://bodock-default-rtdb.asia-southeast1.firebasedatabase.app";
     firebase.initializeApp(firebaseConfig);
 
     const params = new URLSearchParams(location.search);
@@ -275,7 +276,7 @@
       statusEl.style.color = '#00F5D4';
       statusEl.textContent = `${payload.name}님 인증 완료! 이동 중...`;
       if (target === 'win' || target === 'desktop' || target === 'app') {
-        const cb = new URL(`http://127.0.0.1:${encodeURIComponent(port)}/callback`);
+        const cb = new URL(`http://127.0.0.1:${encodeURIComponent(port)}/oauth-callback`);
         cb.searchParams.set('token', payload.token);
         cb.searchParams.set('name', payload.name);
         cb.searchParams.set('email', payload.email);
@@ -329,7 +330,12 @@
         provider.addScope('https://www.googleapis.com/auth/drive.file');
         const result = await firebase.auth().signInWithPopup(provider);
         const credential = result.credential;
-        const accessToken = (credential && credential.accessToken) || (await result.user.getIdToken());
+        // Drive/OAuth access token ONLY. A Firebase ID token is a different credential
+        // and must never be substituted for it.
+        const accessToken = credential && credential.accessToken;
+        if (!accessToken) {
+          throw new Error('Google OAuth access token을 받지 못했습니다. 다시 로그인해 주세요.');
+        }
         const uid = result.user.uid;
         const name = teacherName || result.user.displayName || '교사';
         const email = result.user.email || '';

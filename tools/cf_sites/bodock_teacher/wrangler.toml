@@ -1,0 +1,10 @@
+name = "bodock-teacher-web"
+compatibility_date = "2026-01-01"
+workers_dev = true
+routes = [
+  { pattern = "teach.753210.xyz", custom_domain = true }
+]
+
+[assets]
+directory = "../../../apps/bodock_class/build/web"
+not_found_handling = "single-page-application"

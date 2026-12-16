@@ -1,0 +1,11 @@
+name: bodock_root
+description: Web-compatible shim for Bodock EVC virtual library package:bodock_root/bridge.dart
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: ">=3.0.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter

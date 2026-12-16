@@ -10,6 +10,8 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'bodock_web_platform_stub.dart'
+    if (dart.library.html) 'bodock_web_platform_web.dart';
 import '../evc/bodock_ab_slot_store.dart';
 import '../evc/bodock_bdm_spec.dart';
 import '../evc/bodock_evc_runtime.dart'
@@ -926,6 +928,55 @@ class BodockModuleManager extends ChangeNotifier {
     }
 
     try {
+      final isNumericCode = RegExp(r'^\d{6,10}$').hasMatch(normalizedId);
+      final neisParam = isNumericCode
+          ? 'SD_SCHUL_CODE=${Uri.encodeComponent(normalizedId)}'
+          : 'SCHUL_NM=${Uri.encodeComponent(schoolId.trim())}';
+      final neisUri = Uri.parse(
+        'https://open.neis.go.kr/hub/schoolInfo?Type=json&pIndex=1&pSize=5&$neisParam',
+      );
+      final resp = await bodockHttpGet(
+        neisUri,
+        timeout: const Duration(seconds: 12),
+      );
+      if (resp.statusCode >= 200 && resp.statusCode < 300) {
+        final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
+        final infoList = decoded['schoolInfo'];
+        if (infoList is List && infoList.length >= 2) {
+          final rows = (infoList[1] as Map<String, dynamic>)['row'];
+          if (rows is List && rows.isNotEmpty) {
+            final row = rows.first as Map<String, dynamic>;
+            final neisCode = (row['SD_SCHUL_CODE'] ?? normalizedId).toString().trim();
+            final neisOffice = (row['ATPT_OFCDC_SC_CODE'] ?? '').toString().trim();
+            final neisName = (row['SCHUL_NM'] ?? schoolId.trim()).toString().trim();
+            return BodockSchoolLookupResult(
+              found: true,
+              schoolId: neisCode,
+              schoolName: neisName,
+              atptCode: neisOffice,
+              sdSchulCode: neisCode,
+            );
+          }
+        }
+      }
+      return BodockSchoolLookupResult(
+        found: false,
+        schoolId: normalizedId,
+        error: 'NEIS에서 학교를 찾을 수 없습니다 ($schoolId). 학교명을 정확히 입력해 주세요.',
+      );
+    } catch (e) {
+      return BodockSchoolLookupResult(
+        found: false,
+        schoolId: normalizedId,
+        error: 'NEIS 학교 조회 중 오류: $e',
+      );
+    }
+  }
+
+  /// Legacy Firestore lookup helper (kept unused for backward compatibility).
+  Future<BodockSchoolLookupResult> _legacyLookupSchoolById(String schoolId) async {
+    final normalizedId = schoolId.trim().toLowerCase();
+    try {
       final firestoreUri = Uri.parse(
         '$_firestoreControlConfigsBaseUrl/${Uri.encodeComponent(normalizedId)}',
       );
@@ -1112,9 +1163,13 @@ class BodockModuleManager extends ChangeNotifier {
     Duration timeout = const Duration(minutes: 3),
   }) async {
     if (kIsWeb) {
+      final redirect = Uri.encodeComponent(Uri.base.toString());
+      final webLoginUrl = 'https://login.bodock.753210.xyz/?role=teacher&redirect=$redirect';
+      bodockWebNavigate(webLoginUrl);
       return const BodockTeacherAuthResult(
-        success: false,
-        error: '웹 환경에서는 로컬 OAuth 콜백 서버를 사용할 수 없습니다.',
+        success: true,
+        email: 'redirecting@bodock.753210.xyz',
+        error: null,
       );
     }
 
@@ -1149,7 +1204,7 @@ class BodockModuleManager extends ChangeNotifier {
         }
 
         final path = req.uri.path;
-        if (path != '/oauth-callback' && !path.endsWith('/oauth-callback')) {
+        if (!path.endsWith('/oauth-callback') && !path.endsWith('/callback')) {
           req.response
             ..statusCode = HttpStatus.notFound
             ..headers.contentType = ContentType.text
@@ -1900,12 +1955,26 @@ class BodockModuleManager extends ChangeNotifier {
             'status': 'pending',
             'createdAt': DateTime.now().millisecondsSinceEpoch,
           };
-          await syscalls.kvSet('sys-auth', 'qr_$sid', pairData);
+          try {
+            await http
+                .put(
+                  Uri.parse('$_rtdbBaseUrl/passkey/sessions/$sid.json'),
+                  headers: const {'Content-Type': 'application/json'},
+                  body: jsonEncode({...pairData, 'status': 'waiting'}),
+                )
+                .timeout(const Duration(seconds: 6));
+          } catch (_) {}
           return pairData;
         case 'pollQrPairSession':
           final sid = params['sessionId']?.toString() ?? '';
-          final saved = await syscalls.kvGet('sys-auth', 'qr_$sid');
-          return saved ?? {'sessionId': sid, 'status': 'pending'};
+          try {
+            final r = await http
+                .get(Uri.parse('$_rtdbBaseUrl/passkey/sessions/$sid.json'))
+                .timeout(const Duration(seconds: 6));
+            final d = jsonDecode(r.body);
+            if (d is Map) return {...d, 'sessionId': sid};
+          } catch (_) {}
+          return {'sessionId': sid, 'status': 'pending'};
         default:
           return {'authenticated': isTeacherSignedIn, 'service': 'sys-auth'};
       }
@@ -2023,24 +2092,37 @@ class BodockModuleManager extends ChangeNotifier {
         case 'sendMealCall':
           final school = params['schoolCode']?.toString() ??
               (_schoolId.isNotEmpty ? _schoolId : 'demo');
+          final g = params['grade']?.toString() ?? '';
+          final c = params['classNum']?.toString() ?? '';
+          final nowMs = DateTime.now().millisecondsSinceEpoch;
           final payload = {
-            'targetClass': params['targetClass'] ?? 'ALL',
-            'message': params['message'] ?? '급식실로 이동해 주세요!',
-            'createdAt': DateTime.now().millisecondsSinceEpoch,
+            'schoolCode': school,
+            'grade': int.tryParse(g) ?? g,
+            'classNum': int.tryParse(c) ?? c,
+            'called': true,
+            'mealMessage': params['message'] ?? '급식실로 이동해 주세요!',
+            'lastCalledAt': nowMs,
+            'calledBy': params['sender'] ?? '교사',
           };
-          return await syscalls.ipcCall('sys-rtdb', 'set', {
-            'path': 'meal_calls/$school/latest',
+          return await syscalls.ipcCall('sys-rtdb', 'patch', {
+            'path': 'eat_calls/${school}_${g}_$c',
             'value': payload,
           });
         case 'sendClassMessage':
           final school = params['schoolCode']?.toString() ??
               (_schoolId.isNotEmpty ? _schoolId : 'demo');
           final targetClass = params['targetClass']?.toString() ?? 'ALL';
+          final parts = targetClass.split(RegExp(r'[-_/]'));
+          final text = (params['message'] ?? params['text'] ?? '').toString();
           final payload = {
-            'targetClass': targetClass,
-            'message': params['message'] ?? '',
+            'schoolCode': school,
+            'classId': targetClass,
+            'text': text,
+            'message': text,
             'sender': params['sender'] ?? '교사',
-            'createdAt': DateTime.now().millisecondsSinceEpoch,
+            'grade': parts.length == 2 ? (int.tryParse(parts[0]) ?? parts[0]) : null,
+            'classNum': parts.length == 2 ? (int.tryParse(parts[1]) ?? parts[1]) : null,
+            'sentAt': DateTime.now().millisecondsSinceEpoch,
           };
           return await syscalls.ipcCall('sys-rtdb', 'set', {
             'path': 'messages/$school/$targetClass/latest',
@@ -3974,7 +4056,6 @@ class BodockModuleManager extends ChangeNotifier {
       if (!kIsWeb) {
         final rt = _evcRuntime ?? await _ensureEvcRuntimeAttached();
         if (rt != null) {
-          rt.unload(manifest.id);
           await rt.abStore.silentAbUpdate(
             moduleId: manifest.id,
             tier: manifest.resolvedTier.name,
@@ -3982,7 +4063,7 @@ class BodockModuleManager extends ChangeNotifier {
             encryptedBytes: bytes,
             expectedSha256: manifest.sha256,
             masterKey: rt.masterKey,
-            skipIfInUse: false,
+            skipIfInUse: true,
           );
           if (manifest.hasBoot && manifest.resolvedTier == BodockTier.system) {
             unawaited(
@@ -4182,8 +4263,16 @@ class BodockModuleManager extends ChangeNotifier {
         throw const FormatException('유효한 manifest.json 객체가 아닙니다.');
       }
       final normalized = Map<String, dynamic>.from(decoded);
-      // Force third-party installs to secondmod to prevent sysmod/firstmod spoofing.
-      normalized['layer'] = BodockLayer.secondmod.name;
+      // Third-party installs may not claim sys/first layers (anti-spoofing);
+      // honour only an explicit 'secondmod' tier, otherwise default to secondmod.
+      final declaredLayer = BodockLayer.fromString(
+        (normalized['tier'] ?? normalized['layer'])?.toString(),
+      );
+      final safeLayer = declaredLayer == BodockLayer.thirdmod
+          ? BodockLayer.thirdmod
+          : BodockLayer.secondmod;
+      normalized['layer'] = safeLayer.name;
+      normalized.remove('tier');
       final rawUrl = normalized['url']?.toString().trim();
       if (rawUrl != null && rawUrl.isNotEmpty && !rawUrl.contains('://')) {
         normalized['url'] = uri.resolve(rawUrl).toString();
@@ -5703,7 +5792,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
       final legacyMsg = results[i];
       if (legacyMsg is! Map<String, dynamic>) continue;
       final body =
-          (legacyMsg['body'] ?? legacyMsg['message'])?.toString().trim() ?? '';
+          (legacyMsg['body'] ?? legacyMsg['message'] ?? legacyMsg['text'])?.toString().trim() ?? '';
       if (body.isEmpty) continue;
       final sentAtMs =
           _parseIntValue(legacyMsg['sentAt'] ?? legacyMsg['timestamp']);

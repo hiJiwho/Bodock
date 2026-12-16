@@ -3,6 +3,10 @@
 #include <dwmapi.h>
 #include <optional>
 
+#include <flutter/method_channel.h>
+#include <flutter/standard_method_codec.h>
+#include <variant>
+
 #include "flutter/generated_plugin_registrant.h"
 
 namespace {
@@ -14,6 +18,60 @@ namespace {
 #ifndef DWMWCP_DONOTROUND
 #define DWMWCP_DONOTROUND 1
 #endif
+
+struct EnumChildData {
+  HWND flutterViewHwnd;
+  bool clickThrough;
+};
+
+BOOL CALLBACK EnumChildProc(HWND hwnd, LPARAM lParam) {
+  EnumChildData* data = reinterpret_cast<EnumChildData*>(lParam);
+  if (hwnd != data->flutterViewHwnd) {
+    EnableWindow(hwnd, data->clickThrough ? FALSE : TRUE);
+    LONG ex = GetWindowLong(hwnd, GWL_EXSTYLE);
+    if (data->clickThrough) {
+      SetWindowLong(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED | WS_EX_TRANSPARENT);
+    } else {
+      SetWindowLong(hwnd, GWL_EXSTYLE, ex & ~(WS_EX_LAYERED | WS_EX_TRANSPARENT));
+    }
+    SetWindowPos(hwnd, NULL, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+  }
+  return TRUE;
+}
+
+std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> g_overlay_channel;
+
+// mode: 0 = wallpaper (HWND_BOTTOM), 1 = clickable overlay, 2 = click-through overlay.
+void ApplyOverlayMode(HWND hwnd, int mode) {
+  HMONITOR hmon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+  MONITORINFO mi = {sizeof(MONITORINFO)};
+  if (!GetMonitorInfo(hmon, &mi)) return;
+  LONG_PTR ex = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
+  if (mode == 1 || mode == 2) {
+    ex |= WS_EX_LAYERED;
+    if (mode == 2) ex |= WS_EX_TRANSPARENT; else ex &= ~WS_EX_TRANSPARENT;
+    SetWindowLongPtr(hwnd, GWL_EXSTYLE, ex);
+    // Near-black color key (1,1,1): transparent yet still hit-testable.
+    SetLayeredWindowAttributes(hwnd, RGB(1, 1, 1), 0, LWA_COLORKEY);
+    SetWindowPos(hwnd, HWND_TOPMOST, mi.rcMonitor.left, mi.rcMonitor.top,
+                 mi.rcMonitor.right - mi.rcMonitor.left,
+                 mi.rcMonitor.bottom - mi.rcMonitor.top,
+                 SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+    if (mode == 1) {
+      BringWindowToTop(hwnd);
+      SetForegroundWindow(hwnd);
+    }
+  } else {
+    ex &= ~(WS_EX_LAYERED | WS_EX_TRANSPARENT);
+    SetWindowLongPtr(hwnd, GWL_EXSTYLE, ex);
+    SetWindowPos(hwnd, HWND_BOTTOM, mi.rcWork.left, mi.rcWork.top,
+                 mi.rcWork.right - mi.rcWork.left,
+                 mi.rcWork.bottom - mi.rcWork.top,
+                 SWP_FRAMECHANGED | SWP_NOACTIVATE);
+    RedrawWindow(hwnd, NULL, NULL, RDW_INVALIDATE | RDW_UPDATENOW);
+  }
+}
 
 }  // namespace
 
@@ -64,6 +122,39 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
+  g_overlay_channel =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(), "com.bodock/window_overlay",
+          &flutter::StandardMethodCodec::GetInstance());
+  g_overlay_channel->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+        HWND hwnd = this->GetHandle();
+        if (call.method_name() == "setOverlayMode") {
+          int mode = 0;
+          if (call.arguments()) {
+            if (auto v = std::get_if<int>(call.arguments())) mode = *v;
+            else if (auto b = std::get_if<bool>(call.arguments())) mode = *b ? 1 : 0;
+          }
+          ApplyOverlayMode(hwnd, mode);
+          result->Success();
+        } else if (call.method_name() == "setWebviewClickThrough") {
+          bool through = false;
+          if (call.arguments()) {
+            if (auto b = std::get_if<bool>(call.arguments())) through = *b;
+          }
+          HWND view = nullptr;
+          if (flutter_controller_ && flutter_controller_->view()) {
+            view = flutter_controller_->view()->GetNativeWindow();
+          }
+          EnumChildData data = {view, through};
+          EnumChildWindows(hwnd, EnumChildProc, reinterpret_cast<LPARAM>(&data));
+          result->Success();
+        } else {
+          result->NotImplemented();
+        }
+      });
+
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
   });
@@ -77,6 +168,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  g_overlay_channel = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }

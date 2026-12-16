@@ -1,0 +1,78 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "eat_calls": {
+      ".read": true,
+      ".indexOn": ["schoolCode", "cafeteriaNum", "isOnline", "lastActive"],
+      "$doc_id": {
+        ".write": "!newData.exists() || newData.hasChildren(['schoolCode', 'grade', 'classNum']) || (data.exists() && newData.child('schoolCode').val() == data.child('schoolCode').val())",
+        ".validate": "!newData.exists() || (newData.hasChildren(['schoolCode']) && newData.child('schoolCode').isString())"
+      }
+    },
+    "messages": {
+      "$school": {
+        "$class_id": {
+          "latest": {
+            ".read": true,
+            ".write": true,
+            ".validate": "!newData.exists() || (newData.hasChildren(['schoolCode', 'classId', 'text', 'sentAt']) && newData.child('schoolCode').isString() && newData.child('text').isString() && newData.child('text').val().length <= 1000 && newData.child('sentAt').isNumber())"
+          }
+        }
+      }
+    },
+    "classrooms": {
+      "$school": { ".read": true, ".write": "auth != null" }
+    },
+    "demo_active_devices": {
+      ".read": true,
+      "$device_id": { ".write": "auth != null" }
+    },
+    "meal_votes": {
+      ".read": true,
+      "$vote_key": { ".write": "auth != null" }
+    },
+    "cloud_pair_sessions": {
+      "$session_id": {
+        ".read": true,
+        ".write": "!data.exists() || !newData.exists() || (data.child('status').val() == 'pending' && (newData.child('status').val() == 'authenticated' || newData.child('status').val() == 'consumed')) || data.child('status').val() == 'authenticated'",
+        ".validate": "newData.hasChildren(['status']) && newData.child('status').isString()"
+      }
+    },
+    "passkey": {
+      ".read": false,
+      ".write": false,
+      "sessions": {
+        "$session_id": {
+          ".read": true,
+          ".write": "!data.exists() || !newData.exists() || (data.child('status').val() == 'waiting' && (newData.child('status').val() == 'approved' || newData.child('status').val() == 'rejected'))",
+          ".validate": "newData.hasChildren(['status']) && newData.child('status').isString()"
+        }
+      },
+      "vaults": {
+        "$teacher_key": { ".read": "auth != null", ".write": "auth != null" }
+      },
+      "auto_otp": {
+        "$token": { ".read": "auth != null", ".write": "auth != null" }
+      }
+    },
+    "passkey_pairs": {
+      "$pair_id": {
+        ".read": true,
+        ".write": "!data.exists() || !newData.exists() || (data.child('status').val() == 'waiting' && newData.child('status').val() == 'approved') || newData.child('status').val() == 'registered'"
+      }
+    },
+    "assessments": { ".read": "auth != null", ".write": "auth != null" },
+    "school_notices": { ".read": true, ".write": "auth != null" },
+    "bodock_schools": {
+      ".read": true,
+      ".write": "auth != null && root.child('bodock_admins').child(auth.uid).val() == true"
+    },
+    "bodock_teachers": {
+      "$uid": { ".read": "auth != null && auth.uid == $uid", ".write": "auth != null && auth.uid == $uid" }
+    },
+    "bodock_admins": {
+      "$uid": { ".read": "auth != null && auth.uid == $uid", ".write": false }
+    }
+  }
+}

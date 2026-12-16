@@ -1,0 +1,9 @@
+name = "bodock-cloud-auth"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+# Deploy: npx wrangler deploy
+# Secrets (set via `wrangler secret put`):
+#   GOOGLE_CLIENT_ID
+#   GOOGLE_CLIENT_SECRET
+#   ALLOWED_ORIGINS (comma-separated, e.g. "https://bodock-login.web.app,https://login.753210.xyz,https://teach.753210.xyz")

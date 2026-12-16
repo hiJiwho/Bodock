@@ -266,6 +266,7 @@
         const wUrl = new URL(BDM_HOST);
         wUrl.searchParams.set('role', session.role);
         wUrl.searchParams.set('mod', mod.id);
+        wUrl.searchParams.set('embed', '1');
         if (session.role === 'teacher' && session.token) wUrl.searchParams.set('token', session.token);
         if ((session.role === 'class' || session.role === 'student') && session.classCode) wUrl.searchParams.set('class', session.classCode);
 

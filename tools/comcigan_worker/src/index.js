@@ -208,6 +208,10 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, '') || '/';
 
+    if (path === '/health') {
+      return jsonResp({ ok: true, service: 'comcigan', ts: Date.now() });
+    }
+
     if (path === '/') {
       return jsonResp({
         ok: true,
@@ -243,6 +247,34 @@ export default {
         return jsonResp(result, result.ok ? 200 : 404);
       } catch (err) {
         return jsonResp({ ok: false, error: String(err) }, 502);
+      }
+    }
+
+    if (path === '/api/comcigan/by-teacher') {
+      const region = (url.searchParams.get('region') || '').trim();
+      const school = (url.searchParams.get('school') || '').trim();
+      const teacher = (url.searchParams.get('teacher') || '').trim();
+      if (!school || !teacher) {
+        return jsonResp({ ok: false, fallback: true, error: 'school, teacher 파라미터가 필요합니다.' }, 200);
+      }
+      try {
+        const prefixLen = Math.max(1, teacher.length - 1);
+        const matchKey = teacher.slice(0, prefixLen);
+        const schools = await searchComciganSchools(school);
+        const matched = schools.find((s) => !region || String(s.region || '').includes(region)) || schools[0];
+        if (!matched) {
+          return jsonResp({ ok: false, fallback: true, matchKey, error: '컴시간 학교 미등록(NEIS 폴백 권장)' }, 200);
+        }
+        return jsonResp({
+          ok: true,
+          source: 'comcigan-v2-teacher',
+          school: matched,
+          teacherQuery: teacher,
+          anonymousMatchKey: matchKey,
+          periods: [],
+        }, 200);
+      } catch (err) {
+        return jsonResp({ ok: false, fallback: true, error: String(err) }, 200);
       }
     }
 

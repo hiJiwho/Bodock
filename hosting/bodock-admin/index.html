@@ -137,8 +137,41 @@
     </div>
   </div>
 
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
   <script>
-    const RTDB_BASE = "https://jiwhosboardest-default-rtdb.firebaseio.com";
+    // Admin auth gate: Google sign-in required; RTDB rules additionally enforce
+    // bodock_admins/{uid} === true for every write.
+    firebase.initializeApp({
+      apiKey: "AIzaSyDT4dWnjT28XtorYFsGBslKtlMBtwfpllA",
+      authDomain: "bodock-4e0af.firebaseapp.com",
+      projectId: "bodock",
+      storageBucket: "bodock.firebasestorage.app",
+      messagingSenderId: "502474443872",
+      appId: "1:502474443872:web:4c400aea1557e15519c705",
+      databaseURL: "https://bodock-default-rtdb.asia-southeast1.firebasedatabase.app"
+    });
+    let ADMIN_TOKEN = '';
+    const _origFetch = window.fetch.bind(window);
+    window.fetch = (url, opts) => {
+      if (typeof url === 'string' && url.startsWith('https://bodock-default-rtdb') && ADMIN_TOKEN) {
+        url += (url.includes('?') ? '&' : '?') + 'auth=' + encodeURIComponent(ADMIN_TOKEN);
+      }
+      return _origFetch(url, opts);
+    };
+    const _gate = document.createElement('div');
+    _gate.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#0b1020;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;font-family:sans-serif';
+    _gate.innerHTML = '<h2>🔒 Bo-dock 관리자 로그인</h2><button id="gateBtn" style="padding:10px 18px;font-size:15px">Google로 로그인</button><div id="gateMsg"></div>';
+    document.body.appendChild(_gate);
+    document.getElementById('gateBtn').onclick = () => firebase.auth().signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e => { document.getElementById('gateMsg').textContent = String(e.message || e); });
+    firebase.auth().onAuthStateChanged(async (u) => {
+      if (!u) { _gate.style.display = 'flex'; ADMIN_TOKEN = ''; return; }
+      ADMIN_TOKEN = await u.getIdToken();
+      const r = await _origFetch(`https://bodock-default-rtdb.asia-southeast1.firebasedatabase.app/bodock_admins/${u.uid}.json?auth=${encodeURIComponent(ADMIN_TOKEN)}`);
+      if ((await r.json()) === true) { _gate.style.display = 'none'; if (typeof loadSchools === 'function') loadSchools(); }
+      else { ADMIN_TOKEN = ''; document.getElementById('gateMsg').textContent = '관리자 권한이 없는 계정입니다: ' + (u.email || u.uid); firebase.auth().signOut(); }
+    });
+    const RTDB_BASE = "https://bodock-default-rtdb.asia-southeast1.firebasedatabase.app";
     const statusEl = document.getElementById('regStatus');
 
     async function searchNeis() {
@@ -178,8 +211,13 @@
       const listEl = document.getElementById('schoolList');
       listEl.textContent = '불러오는 중...';
       try {
-        const data = await fetch(`${RTDB_BASE}/bodock_schools.json`).then(r => r.json());
-        const entries = data ? Object.entries(data) : [];
+        const res = await fetch(`${RTDB_BASE}/bodock_schools.json`);
+        if (!res.ok) {
+          listEl.textContent = `권한 확인 필요 (HTTP ${res.status})`;
+          return;
+        }
+        const data = await res.json();
+        const entries = data && typeof data === 'object' ? Object.entries(data) : [];
         if (!entries.length) {
           listEl.innerHTML = '<div class="item" style="color:var(--text-sub);">등록된 학교가 없습니다.</div>';
           return;
@@ -200,7 +238,7 @@
           b.onclick = async () => {
             if (!confirm(`학교 ID "${b.dataset.del}"를 삭제할까요?`)) return;
             await fetch(`${RTDB_BASE}/bodock_schools/${encodeURIComponent(b.dataset.del)}.json`, { method: 'DELETE' });
-            void loadSchools();
+            // loadSchools() is invoked after admin auth succeeds in onAuthStateChanged.
           };
         });
       } catch (e) {
@@ -228,10 +266,10 @@
         body: JSON.stringify({ schoolId, schoolName, officeCode, schoolCode, updatedAt: Date.now() }),
       });
       statusEl.textContent = `✓ ${schoolName} (${schoolId}) 등록 완료!`;
-      void loadSchools();
+      // loadSchools() is invoked after admin auth succeeds in onAuthStateChanged.
     };
 
-    void loadSchools();
+    // loadSchools() is invoked after admin auth succeeds in onAuthStateChanged.
   </script>
 </body>
 </html>

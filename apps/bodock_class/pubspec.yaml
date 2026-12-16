@@ -22,3 +22,7 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  fonts:
+    - family: SiwonhanSeolreim
+      fonts:
+        - asset: assets/fonts/SEOLEIMcool.ttf

@@ -8,18 +8,21 @@ class BodockPenStroke {
   final int colorValue;
   final double strokeWidth;
   final bool isEraser;
+  final bool isHighlighter;
 
   const BodockPenStroke({
     required this.points,
     required this.colorValue,
     required this.strokeWidth,
     this.isEraser = false,
+    this.isHighlighter = false,
   });
 
   Map<String, dynamic> toJson() => {
         'c': colorValue,
         'w': strokeWidth,
         if (isEraser) 'e': true,
+        if (isHighlighter) 'h': true,
         'p': points.map((o) => [o.dx, o.dy]).toList(growable: false),
       };
 
@@ -36,6 +39,7 @@ class BodockPenStroke {
       colorValue: (json['c'] as num?)?.toInt() ?? 0xFF000000,
       strokeWidth: (json['w'] as num?)?.toDouble() ?? 4.0,
       isEraser: json['e'] == true,
+      isHighlighter: json['h'] == true,
     );
   }
 }
@@ -45,41 +49,112 @@ class BodockPenStroke {
 /// Contains ZERO toolbar UI, ZERO file-format opinions, and ZERO cloud logic.
 /// `sys-pen-tools`, `mod-pendock`, and `mod-tbp` drive this controller.
 class BodockPenController extends ChangeNotifier {
-  final List<BodockPenStroke> _strokes = [];
-  final List<BodockPenStroke> _redoStack = [];
+  final List<List<BodockPenStroke>> _pages = [<BodockPenStroke>[]];
+  final List<List<BodockPenStroke>> _redoPages = [<BodockPenStroke>[]];
+  int _currentPage = 0;
   List<Offset>? _activePoints;
 
   int colorValue = 0xFF1E293B;
   double strokeWidth = 4.0;
   bool eraserMode = false;
+  bool highlighterMode = false;
+  bool partialEraserMode = false;
+  double eraserRadius = 18.0;
   bool passThrough = false;
 
+  List<BodockPenStroke> get _strokes => _pages[_currentPage];
+  List<BodockPenStroke> get _redoStack => _redoPages[_currentPage];
+
+  int get currentPage => _currentPage;
+  int get pageCount => _pages.length;
   List<BodockPenStroke> get strokes => List.unmodifiable(_strokes);
   List<Offset>? get activePoints => _activePoints;
   bool get canUndo => _strokes.isNotEmpty;
   bool get canRedo => _redoStack.isNotEmpty;
 
+  void addPage() {
+    _pages.add(<BodockPenStroke>[]);
+    _redoPages.add(<BodockPenStroke>[]);
+    _currentPage = _pages.length - 1;
+    _activePoints = null;
+    notifyListeners();
+  }
+
+  void setPage(int index) {
+    if (index < 0 || index >= _pages.length || index == _currentPage) return;
+    _currentPage = index;
+    _activePoints = null;
+    notifyListeners();
+  }
+
+  void setHighlighter(bool enabled) {
+    highlighterMode = enabled;
+    if (enabled) {
+      eraserMode = false;
+      partialEraserMode = false;
+    }
+    notifyListeners();
+  }
+
+  void setPartialEraser(bool enabled) {
+    partialEraserMode = enabled;
+    if (enabled) {
+      eraserMode = false;
+      highlighterMode = false;
+    }
+    notifyListeners();
+  }
+
+  void eraseAt(Offset point, {double? radius}) {
+    final r = radius ?? eraserRadius;
+    final r2 = r * r;
+    var removed = false;
+    for (var i = _strokes.length - 1; i >= 0; i--) {
+      final hit = _strokes[i].points.any((p) {
+        final dx = p.dx - point.dx;
+        final dy = p.dy - point.dy;
+        return dx * dx + dy * dy <= r2;
+      });
+      if (hit) {
+        _redoStack.add(_strokes.removeAt(i));
+        removed = true;
+      }
+    }
+    if (removed) notifyListeners();
+  }
+
   void beginStroke(Offset point) {
     if (passThrough) return;
+    if (partialEraserMode) {
+      eraseAt(point);
+      return;
+    }
     _activePoints = <Offset>[point];
     notifyListeners();
   }
 
   void appendPoint(Offset point) {
-    if (passThrough || _activePoints == null) return;
+    if (passThrough) return;
+    if (partialEraserMode) {
+      eraseAt(point);
+      return;
+    }
+    if (_activePoints == null) return;
     _activePoints!.add(point);
     notifyListeners();
   }
 
   void endStroke() {
+    if (partialEraserMode) return;
     if (_activePoints == null) return;
     if (_activePoints!.isNotEmpty) {
       _strokes.add(
         BodockPenStroke(
           points: List<Offset>.from(_activePoints!),
           colorValue: colorValue,
-          strokeWidth: strokeWidth,
+          strokeWidth: highlighterMode ? strokeWidth * 2.5 : strokeWidth,
           isEraser: eraserMode,
+          isHighlighter: highlighterMode && !eraserMode,
         ),
       );
       _redoStack.clear();
@@ -110,8 +185,33 @@ class BodockPenController extends ChangeNotifier {
   String exportJson() =>
       jsonEncode(_strokes.map((s) => s.toJson()).toList(growable: false));
 
+  String exportAllPagesJson() => jsonEncode({
+        'page': _currentPage,
+        'pages': _pages
+            .map((pg) => pg.map((s) => s.toJson()).toList(growable: false))
+            .toList(growable: false),
+      });
+
   void importJson(String raw) {
     final decoded = jsonDecode(raw);
+    if (decoded is Map && decoded['pages'] is List) {
+      final rawPages = decoded['pages'] as List;
+      if (rawPages.isNotEmpty) {
+        _pages
+          ..clear()
+          ..addAll(rawPages.map((pg) => (pg is List ? pg : const [])
+              .whereType<Map>()
+              .map((m) => BodockPenStroke.fromJson(Map<String, dynamic>.from(m)))
+              .toList()));
+        _redoPages
+          ..clear()
+          ..addAll(List.generate(_pages.length, (_) => <BodockPenStroke>[]));
+        _currentPage =
+            ((decoded['page'] as num?)?.toInt() ?? 0).clamp(0, _pages.length - 1);
+        notifyListeners();
+        return;
+      }
+    }
     if (decoded is! List) return;
     _strokes
       ..clear()
@@ -145,15 +245,21 @@ class BodockNativePenEngine extends StatelessWidget {
       builder: (context, _) {
         final canvas = ColoredBox(
           color: backgroundColor,
-          child: CustomPaint(
-            painter: _BodockNativePenPainter(
-              strokes: controller.strokes,
-              activePoints: controller.activePoints,
-              activeColor: Color(controller.colorValue),
-              activeWidth: controller.strokeWidth,
-              activeEraser: controller.eraserMode,
+          child: RepaintBoundary(
+            child: CustomPaint(
+              painter: _BodockNativePenPainter(
+                strokes: controller.strokes,
+                activePoints: controller.activePoints,
+                activeColor: Color(controller.colorValue),
+                activeWidth: controller.highlighterMode
+                    ? controller.strokeWidth * 2.5
+                    : controller.strokeWidth,
+                activeEraser: controller.eraserMode,
+                activeHighlighter:
+                    controller.highlighterMode && !controller.eraserMode,
+              ),
+              size: Size.infinite,
             ),
-            size: Size.infinite,
           ),
         );
 
@@ -179,6 +285,7 @@ class _BodockNativePenPainter extends CustomPainter {
   final Color activeColor;
   final double activeWidth;
   final bool activeEraser;
+  final bool activeHighlighter;
 
   const _BodockNativePenPainter({
     required this.strokes,
@@ -186,6 +293,7 @@ class _BodockNativePenPainter extends CustomPainter {
     required this.activeColor,
     required this.activeWidth,
     required this.activeEraser,
+    required this.activeHighlighter,
   });
 
   @override
@@ -198,6 +306,7 @@ class _BodockNativePenPainter extends CustomPainter {
         Color(stroke.colorValue),
         stroke.strokeWidth,
         stroke.isEraser,
+        stroke.isHighlighter,
       );
     }
     if (activePoints != null && activePoints!.isNotEmpty) {
@@ -207,6 +316,7 @@ class _BodockNativePenPainter extends CustomPainter {
         activeColor,
         activeWidth,
         activeEraser,
+        activeHighlighter,
       );
     }
     canvas.restore();
@@ -218,12 +328,16 @@ class _BodockNativePenPainter extends CustomPainter {
     Color color,
     double width,
     bool isEraser,
+    bool isHighlighter,
   ) {
+    final effectiveColor = isEraser
+        ? Colors.transparent
+        : (isHighlighter ? color.withValues(alpha: 0.35) : color);
     final paint = Paint()
-      ..color = isEraser ? Colors.transparent : color
+      ..color = effectiveColor
       ..blendMode = isEraser ? BlendMode.clear : BlendMode.srcOver
       ..strokeWidth = width
-      ..strokeCap = StrokeCap.round
+      ..strokeCap = isHighlighter ? StrokeCap.square : StrokeCap.round
       ..strokeJoin = StrokeJoin.round
       ..style = PaintingStyle.stroke;
 

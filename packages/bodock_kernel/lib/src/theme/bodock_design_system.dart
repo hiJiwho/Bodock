@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../evc/bodock_bdm_spec.dart' show BodockModuleIds;
+
 /// Bo-dock Design System — Obsidian Carbon + Electric Cobalt / Cyan / Indigo.
 /// Distinct visual identity engineered specifically for Bo-dock microkernel apps.
 abstract final class BodockColors {
@@ -299,7 +301,14 @@ class BodockPluginBrand {
   /// Resolves the brand for [moduleId], with a clean Cobalt/Indigo fallback.
   static BodockPluginBrand of(String moduleId, {String? fallbackName}) {
     final normalized = moduleId.trim().toLowerCase();
-    final direct = registry[normalized];
+    var direct = registry[normalized];
+    if (direct == null) {
+      // v3 canonical IDs (e.g. `clock`) resolve through legacy aliases (`mod-clock`).
+      for (final alias in BodockModuleIds.aliasesFor(normalized)) {
+        direct = registry[alias.toLowerCase()];
+        if (direct != null) break;
+      }
+    }
     if (direct != null) return direct;
 
     if (normalized.startsWith('sys-')) {
@@ -343,7 +352,13 @@ class BodockPluginBrand {
 /// Returns the canonical Bo-dock display name for [moduleId].
 String bodockDisplayName(String moduleId, {String? fallback}) {
   final normalized = moduleId.trim().toLowerCase();
-  final brand = BodockPluginBrand.registry[normalized];
+  BodockPluginBrand? brand = BodockPluginBrand.registry[normalized];
+  if (brand == null) {
+    for (final alias in BodockModuleIds.aliasesFor(normalized)) {
+      brand = BodockPluginBrand.registry[alias.toLowerCase()];
+      if (brand != null) break;
+    }
+  }
   if (brand != null) return brand.displayName;
   if (fallback != null && fallback.trim().isNotEmpty) return fallback.trim();
   return moduleId;

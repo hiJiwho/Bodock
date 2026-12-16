@@ -10,71 +10,95 @@
     .toolbar { display:flex; align-items:center; gap:10px; padding:10px 16px; background:#1e293b; border-bottom:1px solid #334155; flex-wrap:wrap; }
     .toolbar button, .toolbar label { padding:7px 12px; border-radius:8px; border:1px solid #475569; background:#0f172a; color:#f8fafc; font-size:13px; cursor:pointer; }
     .toolbar button.active { border-color:#00f5d4; color:#00f5d4; }
-    .stage { position:relative; flex:1; background:#1e293b; overflow:hidden; }
-    #pdfFrame { position:absolute; inset:0; width:100%; height:100%; border:0; background:#fff; display:none; }
-    #penCanvas { position:absolute; inset:0; width:100%; height:100%; touch-action:none; cursor:crosshair; }
-    .hint { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); color:#94a3b8; text-align:center; pointer-events:none; }
+    #pages { flex:1; overflow:auto; padding:16px; display:flex; flex-direction:column; align-items:center; gap:16px; }
+    .page { position:relative; background:#fff; box-shadow:0 4px 18px #0008; }
+    .page canvas { display:block; }
+    .page canvas.pen { position:absolute; inset:0; touch-action:none; cursor:crosshair; }
+    .hint { color:#94a3b8; margin:auto; text-align:center; }
   </style>
 </head>
 <body>
   <div class="toolbar">
     <strong>Bo-dock PDF · 판서</strong>
     <label>PDF 열기<input type="file" id="pdfInput" accept="application/pdf" hidden /></label>
-    <button id="penBtn" class="active">펜 판서</button>
+    <button id="penBtn" class="active">펜</button>
     <button id="hlBtn">형광펜</button>
-    <button id="clearBtn">판서 지우기</button>
+    <button id="eraBtn">지우개</button>
+    <button id="clearBtn">전체 지우기</button>
     <input type="color" id="colorPicker" value="#ef4444" />
-    <span style="margin-left:auto;font-size:12px;color:#94a3b8">Second-Layer · bdo.web.app/pdf-pen</span>
+    <button id="zoomOut">－</button><span id="zoomLbl" style="font-size:12px">100%</span><button id="zoomIn">＋</button>
+    <span style="margin-left:auto;font-size:12px;color:#94a3b8">Second-Layer · bdo.753210.xyz/pdf-pen</span>
   </div>
-  <div class="stage">
-    <div class="hint" id="hint">PDF 파일을 열거나 화면에 바로 판서할 수 있습니다.</div>
-    <iframe id="pdfFrame"></iframe>
-    <canvas id="penCanvas"></canvas>
-  </div>
+  <div id="pages"><div class="hint" id="hint">PDF 파일을 열면 페이지별로 렌더링되며 각 페이지 위에 판서할 수 있습니다.</div></div>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script>
-    const canvas = document.getElementById('penCanvas');
-    const ctx = canvas.getContext('2d');
-    const pdfFrame = document.getElementById('pdfFrame');
-    const hint = document.getElementById('hint');
-    let drawing = false, mode = 'pen', color = '#ef4444';
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    const pagesEl = document.getElementById('pages'), hint = document.getElementById('hint');
+    let mode = 'pen', color = '#ef4444', scale = 1.0, pdfDoc = null;
+    const strokes = {}; // pageNo -> [{mode,color,pts:[[x,y]...]}] (정규화 좌표 0~1)
+    const $ = (id) => document.getElementById(id);
+    function setMode(m) { mode = m; ['pen','hl','era'].forEach(k => $(k+'Btn').classList.toggle('active', k===m)); }
+    $('penBtn').onclick = () => setMode('pen'); $('hlBtn').onclick = () => setMode('hl'); $('eraBtn').onclick = () => setMode('era');
+    $('colorPicker').oninput = (e) => { color = e.target.value; };
+    $('clearBtn').onclick = () => { for (const k in strokes) strokes[k] = []; redrawAll(); };
+    $('zoomIn').onclick = () => zoom(0.25); $('zoomOut').onclick = () => zoom(-0.25);
+    function zoom(d) { if (!pdfDoc) return; scale = Math.min(3, Math.max(0.5, scale + d)); $('zoomLbl').textContent = Math.round(scale*100)+'%'; renderAll(); }
 
-    function resize() {
-      const img = ctx.getImageData(0, 0, canvas.width || 1, canvas.height || 1);
-      canvas.width = canvas.clientWidth;
-      canvas.height = canvas.clientHeight;
-      ctx.putImageData(img, 0, 0);
+    function drawStrokes(pn, cv) {
+      const c = cv.getContext('2d'); c.clearRect(0,0,cv.width,cv.height);
+      c.lineCap = 'round'; c.lineJoin = 'round';
+      for (const s of strokes[pn] || []) {
+        c.strokeStyle = s.color; c.globalAlpha = s.mode === 'hl' ? 0.35 : 1;
+        c.lineWidth = (s.mode === 'hl' ? 18 : 3.5) * scale;
+        c.beginPath(); s.pts.forEach(([x,y],i) => i ? c.lineTo(x*cv.width,y*cv.height) : c.moveTo(x*cv.width,y*cv.height));
+        if (s.pts.length === 1) c.lineTo(s.pts[0][0]*cv.width+0.1, s.pts[0][1]*cv.height);
+        c.stroke();
+      }
+      c.globalAlpha = 1;
     }
-    window.addEventListener('resize', resize);
-    resize();
-
-    canvas.addEventListener('pointerdown', (e) => {
-      drawing = true;
-      hint.style.display = 'none';
-      ctx.beginPath();
-      ctx.moveTo(e.offsetX, e.offsetY);
-    });
-    canvas.addEventListener('pointermove', (e) => {
-      if (!drawing) return;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.strokeStyle = color;
-      ctx.globalAlpha = mode === 'hl' ? 0.35 : 1.0;
-      ctx.lineWidth = mode === 'hl' ? 18 : 3.5;
-      ctx.lineTo(e.offsetX, e.offsetY);
-      ctx.stroke();
-    });
-    window.addEventListener('pointerup', () => { drawing = false; });
-
-    document.getElementById('penBtn').onclick = () => { mode = 'pen'; penBtn.classList.add('active'); hlBtn.classList.remove('active'); };
-    document.getElementById('hlBtn').onclick = () => { mode = 'hl'; hlBtn.classList.add('active'); penBtn.classList.remove('active'); };
-    document.getElementById('clearBtn').onclick = () => { ctx.clearRect(0, 0, canvas.width, canvas.height); };
-    document.getElementById('colorPicker').oninput = (e) => { color = e.target.value; };
-    document.getElementById('pdfInput').onchange = (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
-      pdfFrame.src = URL.createObjectURL(file);
-      pdfFrame.style.display = 'block';
-      hint.style.display = 'none';
+    function redrawAll() { document.querySelectorAll('canvas.pen').forEach(cv => drawStrokes(+cv.dataset.p, cv)); }
+    function attachPen(cv, pn) {
+      let cur = null;
+      const pos = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX-r.left)/r.width, (e.clientY-r.top)/r.height]; };
+      cv.addEventListener('pointerdown', (e) => {
+        cv.setPointerCapture(e.pointerId); const p = pos(e); strokes[pn] = strokes[pn] || [];
+        if (mode === 'era') { cur = 'era'; erase(pn, p, cv); return; }
+        cur = { mode, color, pts: [p] }; strokes[pn].push(cur); drawStrokes(pn, cv);
+      });
+      cv.addEventListener('pointermove', (e) => {
+        if (!cur) return; const p = pos(e);
+        if (cur === 'era') erase(pn, p, cv); else cur.pts.push(p);
+        drawStrokes(pn, cv);
+      });
+      const end = () => { cur = null; };
+      cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+    }
+    function erase(pn, p, cv) {
+      const r = 0.02; strokes[pn] = (strokes[pn] || []).filter(s => !s.pts.some(q => Math.hypot(q[0]-p[0], (q[1]-p[1])*cv.height/cv.width) < r));
+    }
+    async function renderAll() {
+      pagesEl.innerHTML = '';
+      for (let n = 1; n <= pdfDoc.numPages; n++) {
+        const page = await pdfDoc.getPage(n);
+        const dpr = window.devicePixelRatio || 1, vp = page.getViewport({ scale: scale * 1.3 });
+        const wrap = document.createElement('div'); wrap.className = 'page';
+        const cv = document.createElement('canvas'); cv.width = vp.width*dpr; cv.height = vp.height*dpr;
+        cv.style.width = vp.width+'px'; cv.style.height = vp.height+'px';
+        const pen = document.createElement('canvas'); pen.className = 'pen'; pen.dataset.p = n;
+        pen.width = vp.width*dpr; pen.height = vp.height*dpr; pen.style.width = vp.width+'px'; pen.style.height = vp.height+'px';
+        wrap.append(cv, pen); pagesEl.append(wrap);
+        attachPen(pen, n);
+        await page.render({ canvasContext: cv.getContext('2d'), viewport: page.getViewport({ scale: scale*1.3*dpr }) }).promise;
+        drawStrokes(n, pen);
+      }
+    }
+    $('pdfInput').onchange = async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      try {
+        pdfDoc = await pdfjsLib.getDocument({ data: await f.arrayBuffer() }).promise;
+        for (const k in strokes) delete strokes[k];
+        await renderAll();
+      } catch (err) { hint.textContent = 'PDF를 열 수 없습니다: ' + err.message; pagesEl.prepend(hint); }
     };
   </script>
 </body>

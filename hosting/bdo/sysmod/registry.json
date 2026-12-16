@@ -86,30 +86,6 @@
       "downloadUrl": "https://bdo.web.app/sysmod/sys-drive-0.7.1.0.bodock"
     },
     {
-      "id": "sys-hwp",
-      "name": "HWP · HWPX 문서 뷰어 시스템 툴",
-      "version": "0.7.1.0",
-      "layer": "sysmod",
-      "description": "교실 전자칠판 HWP/HWPX 문서 열람, 텍스트·표 렌더링 및 투명 판서 연동 시스템 뷰어 엔진",
-      "entry": "logic.js",
-      "permissions": [
-        "sys.fs",
-        "sys.ipc",
-        "sys.os"
-      ],
-      "provides": [
-        "sys-hwp"
-      ],
-      "autoStart": true,
-      "required": true,
-      "bundle": "sys-hwp-0.7.1.0.bodock",
-      "sha256": "d06fb17ebe20127a387d24633136581f8e1a209b9c8dc7f010b6243ab511900e",
-      "size": 1618,
-      "sizeBytes": 1618,
-      "updatedAt": "2026-12-06T09:38:00.000Z",
-      "downloadUrl": "https://bdo.web.app/sysmod/sys-hwp-0.7.1.0.bodock"
-    },
-    {
       "id": "sys-neis",
       "name": "Bo-dock 학교 정보(NEIS·컴시간) 서비스",
       "version": "0.7.1.0",
@@ -156,30 +132,6 @@
       "sizeBytes": 1415,
       "updatedAt": "2026-12-06T09:38:00.000Z",
       "downloadUrl": "https://bdo.web.app/sysmod/sys-pdf-0.7.1.0.bodock"
-    },
-    {
-      "id": "sys-ppt-overlay",
-      "name": "PPT · HWP 오버레이 시스템 툴",
-      "version": "0.7.1.0",
-      "layer": "sysmod",
-      "description": "PowerPoint 슬라이드 애니메이션 추적 및 HWP/PPT 화면 위 실시간 투명 판서 오버레이 엔진",
-      "entry": "service.js",
-      "permissions": [
-        "sys.fs",
-        "sys.ipc",
-        "sys.os"
-      ],
-      "provides": [
-        "sys-ppt-overlay"
-      ],
-      "autoStart": true,
-      "required": true,
-      "bundle": "sys-ppt-overlay-0.7.1.0.bodock",
-      "sha256": "93697b30f4b7e96ae844f10cc1c97060aa33c9abd9291e33b034c84f7e73a52b",
-      "size": 1414,
-      "sizeBytes": 1414,
-      "updatedAt": "2026-12-06T09:38:00.000Z",
-      "downloadUrl": "https://bdo.web.app/sysmod/sys-ppt-overlay-0.7.1.0.bodock"
     },
     {
       "id": "sys-rtdb",
@@ -255,30 +207,6 @@
       "sizeBytes": 2291,
       "updatedAt": "2026-12-06T09:38:00.000Z",
       "downloadUrl": "https://bdo.web.app/sysmod/sys-store-0.7.1.0.bodock"
-    },
-    {
-      "id": "sys-tbp",
-      "name": "TBP 스마트 교과서 뷰어",
-      "version": "0.7.1.0",
-      "layer": "sysmod",
-      "description": "bst-textbookpro 전자 저작물 교과서 패키지 및 핫스팟 렌더링 시스템 툴",
-      "entry": "service.js",
-      "permissions": [
-        "sys.fs",
-        "sys.ipc",
-        "sys.os"
-      ],
-      "provides": [
-        "sys-tbp"
-      ],
-      "autoStart": true,
-      "required": true,
-      "bundle": "sys-tbp-0.7.1.0.bodock",
-      "sha256": "cdefa21e6fad1aa961b75c9c0d6aa72028df9a668dc34dc19bdd3d4b9cb099cc",
-      "size": 1418,
-      "sizeBytes": 1418,
-      "updatedAt": "2026-12-06T09:38:00.000Z",
-      "downloadUrl": "https://bdo.web.app/sysmod/sys-tbp-0.7.1.0.bodock"
     }
   ]
 }

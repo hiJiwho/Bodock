@@ -1,4 +1,6 @@
 {
+  "database": { "rules": "database.rules.json" },
+  "firestore": { "rules": "firestore.rules" },
   "hosting": [
     {
       "target": "bodock",
@@ -28,7 +30,7 @@
       "redirects": [
         {
           "source": "/",
-          "destination": "https://bdo.753210.xyz",
+          "destination": "https://fast.bodock.753210.xyz",
           "type": 301
         }
       ],
@@ -135,6 +137,58 @@
           "source": "**",
           "destination": "/index.html"
         }
+      ]
+    },
+    {
+      "target": "bodock-shell",
+      "public": "hosting/bodock-shell",
+      "cleanUrls": true,
+      "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+      "rewrites": [
+        {
+          "source": "**",
+          "destination": "/index.html"
+        }
+      ]
+    },
+    {
+      "target": "codock",
+      "public": "hosting/codock",
+      "cleanUrls": true,
+      "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+      "rewrites": [
+        {
+          "source": "**",
+          "destination": "/index.html"
+        }
+      ]
+    },
+    {
+      "target": "codock-edit",
+      "public": "../Codock/dist",
+      "cleanUrls": true,
+      "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+      "rewrites": [
+        {
+          "source": "**",
+          "destination": "/index.html"
+        }
+      ]
+    },
+    {
+      "target": "bdmsys",
+      "public": "hosting/bdm",
+      "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+      "redirects": [
+        { "source": "**", "destination": "https://bdm.753210.xyz", "type": 301 }
+      ]
+    },
+    {
+      "target": "bdmmod",
+      "public": "hosting/bdm",
+      "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+      "redirects": [
+        { "source": "**", "destination": "https://bdm.753210.xyz", "type": 301 }
       ]
     }
   ]
