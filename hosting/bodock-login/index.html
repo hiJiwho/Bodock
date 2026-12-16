@@ -291,13 +291,35 @@
         }
         return;
       }
+      // If opened as a popup from teach.753210.xyz, fast.bodock.753210.xyz, or edit.codock.753210.xyz,
+      // deliver the real Google OAuth payload directly via postMessage and close the popup.
+      if (window.opener && !window.opener.closed) {
+        try {
+          window.opener.postMessage({
+            type: 'bodock-oauth-result',
+            auth: 'success',
+            token: payload.token,
+            role: 'teacher',
+            name: payload.name,
+            email: payload.email,
+            teacherId: payload.teacherId || '',
+            schoolId: payload.schoolId || '',
+            schoolName: payload.schoolName || '',
+          }, '*');
+          statusEl.textContent = `${payload.name} (${payload.email}) 로그인 완료! 창을 닫습니다...`;
+          setTimeout(() => { try { window.close(); } catch {} }, 400);
+          return;
+        } catch {}
+      }
       const dest = new URL(redirect);
+      dest.searchParams.set('auth', 'success');
       dest.searchParams.set('token', payload.token);
       dest.searchParams.set('role', 'teacher');
       dest.searchParams.set('name', payload.name);
       dest.searchParams.set('email', payload.email);
       if (payload.teacherId) dest.searchParams.set('teacherId', payload.teacherId);
       if (payload.schoolId) dest.searchParams.set('schoolId', payload.schoolId);
+      if (payload.schoolName) dest.searchParams.set('schoolName', payload.schoolName);
       location.href = dest.toString();
     }
 
@@ -328,6 +350,7 @@
       try {
         const provider = new firebase.auth.GoogleAuthProvider();
         provider.addScope('https://www.googleapis.com/auth/drive.file');
+        provider.addScope('https://www.googleapis.com/auth/drive.appdata');
         const result = await firebase.auth().signInWithPopup(provider);
         const credential = result.credential;
         // Drive/OAuth access token ONLY. A Firebase ID token is a different credential
@@ -351,12 +374,13 @@
             const prof = await fetch(`${RTDB_BASE}/bodock_teachers/${encodeURIComponent(uid)}.json`).then(r => r.json());
             if (prof) {
               if (prof.schoolId) schoolId = prof.schoolId;
+              if (prof.schoolName) schoolName = prof.schoolName;
               if (prof.teacherId) teacherId = prof.teacherId;
             }
           } catch {}
         }
 
-        await completeRedirect({ token: accessToken, name, email, teacherId, schoolId });
+        await completeRedirect({ token: accessToken, name, email, teacherId, schoolId, schoolName });
       } catch (err) {
         statusEl.style.color = '#FF8906';
         if (err && err.code === 'auth/unauthorized-domain') {

@@ -174,11 +174,24 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     return (raw * 100.0).roundToDouble() / 100.0;
   }
 
+  bool get _isTeacherMode => widget.bodockManager?.userRole == 'teacher';
+
+  static bool _isDefaultSystemAppItem(LauncherItem item) {
+    final pkg = item.packageName?.trim() ?? '';
+    final url = item.url?.trim() ?? '';
+    return pkg == 'bodock.module.sys-store' ||
+        pkg == 'bodock.module.mod-pendock' ||
+        url == 'bodock://sys-store' ||
+        url == 'bodock://mod-pendock' ||
+        url == 'widget://bodock_pendock_shortcut';
+  }
+
   @override
   void initState() {
     super.initState();
     _service = widget.launcherService ?? PlatformLauncherService();
-    _engine = widget.engineClient ?? LauncherEngineClient();
+    _engine = widget.engineClient ??
+        LauncherEngineClient(seedDefaultSystemApps: !_isTeacherMode);
     _pageController = PageController();
     _allAppsController = AnimationController(
       vsync: this,
@@ -266,8 +279,21 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             ) ??
             await WorkspacePersistenceService.loadRawLayout();
     if (savedLayout != null) {
-      final restored = await _engine.restoreSavedLayout(savedLayout);
+      final restored = await _engine.restoreSavedLayout(
+        savedLayout,
+        allowAutoInjectSystemApps: !_isTeacherMode,
+      );
       if (restored != null) state = restored;
+    } else if (_isTeacherMode) {
+      // Teacher home starts with a clean widget-only canvas without default system apps.
+      for (final item in [
+        ...List<LauncherItem>.from(state.items),
+        ...List<LauncherItem>.from(state.hotseatItems),
+      ]) {
+        if (_isDefaultSystemAppItem(item)) {
+          state = await _engine.removeItem(item.id);
+        }
+      }
     }
     if (!mounted) return;
 
@@ -373,8 +399,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         final savedCountX = (savedForOrientation['countX'] as num?)?.toInt();
         final savedCountY = (savedForOrientation['countY'] as num?)?.toInt();
         if (savedCountX == target.columns && savedCountY == target.rows) {
-          final restored =
-              await _engine.restoreSavedLayout(savedForOrientation);
+          final restored = await _engine.restoreSavedLayout(
+            savedForOrientation,
+            allowAutoInjectSystemApps: !_isTeacherMode,
+          );
           if (restored != null) {
             next = restored;
           }
@@ -1822,18 +1850,24 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       itemBuilder: (context, index) {
         final screenId = state.screenOrder[index];
         final isCurrent = index == _currentPageIndex;
+        final screenItems = state.itemsForScreen(screenId);
+        final showTeacherEmptyHelper =
+            _isTeacherMode && screenItems.isEmpty && !_isDragging;
         final grid = Padding(
           padding: EdgeInsets.symmetric(
             horizontal: (isVerticalBar ? 4.0 : 8.0) * s,
             vertical: 4.0 * s,
           ),
-          child: WorkspaceGrid(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              WorkspaceGrid(
             screenId: screenId,
             countX: state.countX,
             countY: state.countY,
             engineCellWidth: state.cellWidth,
             engineCellHeight: state.cellHeight,
-            items: state.itemsForScreen(screenId),
+            items: screenItems,
             settings: settings,
             manager: widget.bodockManager,
             wallpaperStyle: widget.wallpaperStyle,
@@ -1875,6 +1909,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               _activeDraggedId = null;
               _previewResult = null;
             }),
+          ),
+              if (showTeacherEmptyHelper)
+                Center(
+                  child: _buildTeacherEmptyCanvasHelper(settings),
+                ),
+            ],
           ),
         );
 
@@ -2000,11 +2040,105 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   /// Authentic AOSP Vertical Hotseat (`Hotseat.java` `Gravity.RIGHT`,
   /// `1 col × N rows`, `cellY = N - (rank + 1)` -> rank 0 at BOTTOM,
   /// rank N-1 at TOP, width `~96dp * displayScale`, NO QSB in vertical dock).
+  Widget _buildTeacherEmptyCanvasHelper(LauncherVisualSettings settings) {
+    final s = settings.displayScale.clamp(0.85, 1.35);
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: 20 * s),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: 400 * s),
+        child: Material(
+          key: const Key('teacher_empty_canvas_helper'),
+          color: const Color(0xFFFFFFFF).withValues(alpha: 0.92),
+          elevation: 4,
+          shadowColor: Colors.black.withValues(alpha: 0.12),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: const BorderSide(color: Color(0xFFE2E8F0)),
+          ),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: 22 * s,
+              vertical: 20 * s,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 44 * s,
+                  height: 44 * s,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEFF6FF),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: const Color(0xFF2563EB).withValues(alpha: 0.2),
+                    ),
+                  ),
+                  child: Icon(
+                    Icons.widgets_outlined,
+                    color: const Color(0xFF2563EB),
+                    size: 24 * s,
+                  ),
+                ),
+                SizedBox(height: 12 * s),
+                Text(
+                  '교사용 자유 배치 홈화면',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: const Color(0xFF0F172A),
+                    fontSize: 15.5 * s,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                SizedBox(height: 6 * s),
+                Text(
+                  '위젯 추가 버튼으로 원하는 위젯을 자유롭게 배치하세요',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: const Color(0xFF475569),
+                    fontSize: 13 * s,
+                    height: 1.4,
+                  ),
+                ),
+                SizedBox(height: 14 * s),
+                FilledButton.icon(
+                  key: const Key('teacher_empty_add_widget_button'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF2563EB),
+                    foregroundColor: Colors.white,
+                    padding: EdgeInsets.symmetric(
+                      horizontal: 16 * s,
+                      vertical: 10 * s,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  onPressed: _openWidgetsPickerSheet,
+                  icon: Icon(Icons.add_rounded, size: 18 * s),
+                  label: Text(
+                    '위젯 추가',
+                    style: TextStyle(
+                      fontSize: 13 * s,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildVerticalHotseat(
     EngineWorkspaceState? state,
     LauncherVisualSettings settings,
   ) {
     final hotseat = state?.orderedHotseatItems ?? const <LauncherItem>[];
+    if (_isTeacherMode && hotseat.isEmpty) {
+      return const SizedBox.shrink();
+    }
     final s = settings.displayScale;
 
     return SizedBox(
@@ -2055,31 +2189,33 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          SizedBox(
-            key: const Key('horizontal_hotseat'),
-            height: 66,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                for (final item in hotseat)
-                  Expanded(
-                    child: Center(
-                      child: LauncherIcon(
-                        item: item,
-                        showLabel: false,
-                        iconSize: settings.scaledIconSize,
-                        showNotificationDots: _preferences.notificationDots,
-                        isDarkSurface: settings.isDarkSurface,
-                        onTap: () => _handleTapItem(item),
-                        onSecondaryTap: (details) =>
-                            _handleItemContextMenu(item, details.globalPosition),
+          if (!(_isTeacherMode && hotseat.isEmpty)) ...[
+            SizedBox(
+              key: const Key('horizontal_hotseat'),
+              height: 66,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  for (final item in hotseat)
+                    Expanded(
+                      child: Center(
+                        child: LauncherIcon(
+                          item: item,
+                          showLabel: false,
+                          iconSize: settings.scaledIconSize,
+                          showNotificationDots: _preferences.notificationDots,
+                          isDarkSurface: settings.isDarkSurface,
+                          onTap: () => _handleTapItem(item),
+                          onSecondaryTap: (details) =>
+                              _handleItemContextMenu(item, details.globalPosition),
+                        ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: 12),
+            const SizedBox(height: 12),
+          ],
           _buildQsbPill(settings),
         ],
       ),

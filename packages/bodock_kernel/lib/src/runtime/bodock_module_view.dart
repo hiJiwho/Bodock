@@ -11,6 +11,7 @@ import '../theme/bodock_design_system.dart';
 import 'bodock_web_platform_stub.dart'
     if (dart.library.html) 'bodock_web_platform_web.dart';
 import 'bodock_module_manager.dart';
+import '../ui/bodock_integrated_module_view.dart';
 
 /// Legacy compatibility alias for callers referencing [BodockRfwView].
 /// All module execution is unified on `dart_eval` (`.BDM`), including `webview.sys.BDM`.
@@ -181,18 +182,48 @@ class _BodockModuleViewState extends State<BodockModuleView> {
       final rawId = widget.module.id
           .replaceFirst(RegExp(r'^(mod-|sys-|first-)'), '')
           .replaceAll(RegExp(r'-(teacher|student|class)$'), '');
-      final embedUrl = rawId == 'store'
-          ? 'https://store.753210.xyz'
-          : widget.module.id.startsWith('sys-')
-              ? 'https://$rawId.sys.mod.bodock.753210.xyz'
-              : 'https://bodock-mod-first-$rawId.jiwho.workers.dev';
+
+      // 1. Check if a downloaded .web.BDM / HTML module is persisted in browser IndexedDB/localStorage.
+      final storedPayload = await bodockWebLoadModulePackage(widget.module.id);
+      if (storedPayload != null && storedPayload.isNotEmpty) {
+        try {
+          final parsed = jsonDecode(storedPayload);
+          if (parsed is Map && parsed['html'] is String && (parsed['html'] as String).trim().isNotEmpty) {
+            if (mounted) {
+              setState(() {
+                _loadingBdm = false;
+                _error = null;
+                _bdmWidget = SizedBox.expand(
+                  child: bodockWebEmbedHtml(parsed['html'] as String, rawId),
+                );
+              });
+            }
+            return;
+          }
+        } catch (_) {}
+      }
+
+      // 2. System modules (*.sys.mod.bodock.753210.xyz) remain on sys domain;
+      //    ALL first-party & store modules run natively inside fast.bodock (zero external basic.* link cards).
+      final isSysModule =
+          widget.module.layer == BodockLayer.sysmod && rawId != 'store';
+      final Widget resolvedWebWidget = isSysModule
+          ? SizedBox.expand(
+              child: bodockWebEmbedIframe(
+                'https://$rawId.sys.mod.bodock.753210.xyz',
+                rawId,
+              ),
+            )
+          : BodockIntegratedModuleView(
+              manager: widget.manager,
+              module: widget.module,
+              initialParams: widget.initialParams,
+            );
       if (mounted) {
         setState(() {
           _loadingBdm = false;
           _error = null;
-          _bdmWidget = SizedBox.expand(
-            child: bodockWebEmbedIframe(embedUrl, rawId),
-          );
+          _bdmWidget = resolvedWebWidget;
         });
       }
       return;

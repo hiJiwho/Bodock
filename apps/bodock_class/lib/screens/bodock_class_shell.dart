@@ -61,6 +61,10 @@ class _BodockClassShellState extends State<BodockClassShell> {
       BodockSpecialRoomType.regularClassroom;
   String _specialRoomName = '';
   String _specialRoomTeacherAbbr = '';
+  bool _specialRoomDashboardCollapsed = false;
+  String? _specialRoomNotice;
+  bool _specialRoomNoticeDismissed = false;
+  bool _loadingSpecialRoomNotice = false;
 
   @override
   void initState() {
@@ -195,6 +199,120 @@ class _BodockClassShellState extends State<BodockClassShell> {
       _specialRoomName = loaded.roomName;
       _specialRoomTeacherAbbr = loaded.teacherAbbr;
     });
+    if (loaded.type != BodockSpecialRoomType.regularClassroom) {
+      unawaited(_loadSpecialRoomNotice());
+    }
+  }
+
+  String? _extractNoticeText(dynamic raw) {
+    if (raw == null) return null;
+    if (raw is String) {
+      final trimmed = raw.trim();
+      return trimmed.isEmpty ? null : trimmed;
+    }
+    if (raw is Map) {
+      final title = (raw['title'] ?? '').toString().trim();
+      final body =
+          (raw['body'] ?? raw['message'] ?? raw['text'] ?? raw['content'] ?? '')
+              .toString()
+              .trim();
+      if (title.isNotEmpty && body.isNotEmpty) return '$title — $body';
+      if (body.isNotEmpty) return body;
+      if (title.isNotEmpty) return title;
+      return null;
+    }
+    if (raw is List && raw.isNotEmpty) {
+      return _extractNoticeText(raw.last);
+    }
+    final fallback = raw.toString().trim();
+    return fallback.isEmpty ? null : fallback;
+  }
+
+  Future<void> _loadSpecialRoomNotice({bool refreshTimetable = false}) async {
+    if (_loadingSpecialRoomNotice) return;
+    if (mounted) {
+      setState(() {
+        _loadingSpecialRoomNotice = true;
+        if (refreshTimetable) {
+          _specialRoomNoticeDismissed = false;
+        }
+      });
+    }
+    try {
+      if (refreshTimetable) {
+        unawaited(_manager.refreshSchoolWidgets());
+      }
+      final roomKey = _specialRoomDisplayName;
+      final candidateKeys = <String>[
+        'special_room_notice',
+        if (roomKey.isNotEmpty) 'room_notice_$roomKey',
+        'special_room_alert',
+        'notice',
+      ];
+      String? resolved;
+      for (final key in candidateKeys) {
+        try {
+          final raw = await _manager.syscalls.kvGet('sys-school', key);
+          final text = _extractNoticeText(raw);
+          if (text != null && text.isNotEmpty) {
+            resolved = text;
+            break;
+          }
+        } catch (_) {
+          // Ignore individual KV lookup errors.
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _specialRoomNotice = resolved;
+        if (resolved != null) {
+          _specialRoomNoticeDismissed = false;
+        }
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _loadingSpecialRoomNotice = false);
+      }
+    }
+  }
+
+  int _currentSchoolPeriod() {
+    final now = DateTime.now();
+    final mins = now.hour * 60 + now.minute;
+    if (mins < 9 * 60 + 45) return 1;
+    if (mins < 10 * 60 + 40) return 2;
+    if (mins < 11 * 60 + 35) return 3;
+    if (mins < 12 * 60 + 30) return 4;
+    if (mins < 14 * 60 + 15) return 5;
+    if (mins < 15 * 60 + 10) return 6;
+    return 7;
+  }
+
+  List<dynamic> _todayTimetablePeriods() {
+    final tt = _manager.cachedTodayTimetable;
+    if (tt == null) return const [];
+    if (tt['periods'] is List) return tt['periods'] as List;
+    if (tt['items'] is List) return tt['items'] as List;
+    return const [];
+  }
+
+  String _formatSpecialRoomPeriodLabel(dynamic row) {
+    if (row is Map) {
+      final classLabel =
+          (row['className'] ?? row['classLabel'] ?? row['roomClass'] ?? '')
+              .toString()
+              .trim();
+      final subject =
+          (row['subject'] ?? row['ITRT_CNTNT'] ?? '').toString().trim();
+      final teacher = (row['teacher'] ?? '').toString().trim();
+      final parts = <String>[
+        if (classLabel.isNotEmpty) classLabel,
+        if (subject.isNotEmpty) subject,
+        if (teacher.isNotEmpty) '($teacher)',
+      ];
+      return parts.join(' · ');
+    }
+    return row?.toString().trim() ?? '';
   }
 
   Future<void> _openSpecialRoomDialog() async {
@@ -338,7 +456,12 @@ class _BodockClassShellState extends State<BodockClassShell> {
           _specialRoomType = nextType;
           _specialRoomName = nextName;
           _specialRoomTeacherAbbr = nextAbbr;
+          _specialRoomDashboardCollapsed = false;
+          _specialRoomNoticeDismissed = false;
         });
+        if (enabled) {
+          unawaited(_loadSpecialRoomNotice(refreshTimetable: true));
+        }
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -533,14 +656,32 @@ class _BodockClassShellState extends State<BodockClassShell> {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (storeCtx) => Scaffold(
+          backgroundColor: const Color(0xFFF8FAFC),
           appBar: AppBar(
+            backgroundColor: const Color(0xFFFFFFFF),
+            foregroundColor: const Color(0xFF0F172A),
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            bottom: PreferredSize(
+              preferredSize: const Size.fromHeight(1),
+              child: Container(height: 1, color: const Color(0xFFE2E8F0)),
+            ),
             leading: IconButton(
               key: const Key('bodock_store_back_button'),
               tooltip: '뒤로가기',
-              icon: const Icon(Icons.arrow_back_rounded),
+              icon: const Icon(
+                Icons.arrow_back_rounded,
+                color: Color(0xFF0F172A),
+              ),
               onPressed: () => Navigator.of(storeCtx).pop(),
             ),
-            title: const Text('Bo-dock 스토어'),
+            title: const Text(
+              'Bo-dock 스토어',
+              style: TextStyle(
+                color: Color(0xFF0F172A),
+                fontWeight: FontWeight.w700,
+              ),
+            ),
           ),
           body: BodockStoreView(
             manager: _manager,
@@ -1947,6 +2088,449 @@ class _BodockClassShellState extends State<BodockClassShell> {
     return items;
   }
 
+  Widget _buildSpecialRoomDashboardCard() {
+    final currentPeriod = _currentSchoolPeriod();
+    final rawPeriods = _todayTimetablePeriods();
+    final currentRow = (currentPeriod >= 1 && currentPeriod <= rawPeriods.length)
+        ? rawPeriods[currentPeriod - 1]
+        : null;
+    final currentClassText = _formatSpecialRoomPeriodLabel(currentRow);
+    final incomingLabel = currentClassText.isNotEmpty
+        ? currentClassText
+        : '현재 $currentPeriod교시 배정 학급 없음 (공강)';
+
+    final activeAlert = _manager.activeClassroomAlert;
+    final hasActiveAlert = activeAlert != null;
+    final hasNotice = hasActiveAlert ||
+        (!_specialRoomNoticeDismissed &&
+            _specialRoomNotice != null &&
+            _specialRoomNotice!.trim().isNotEmpty);
+    final noticeText = hasActiveAlert
+        ? [
+            if (activeAlert.title.trim().isNotEmpty) activeAlert.title.trim(),
+            if (activeAlert.body.trim().isNotEmpty) activeAlert.body.trim(),
+          ].join(' — ')
+        : (!_specialRoomNoticeDismissed &&
+                _specialRoomNotice != null &&
+                _specialRoomNotice!.trim().isNotEmpty)
+            ? _specialRoomNotice!.trim()
+            : '수신된 전용실 공지·알림이 없습니다.';
+
+    final roomSubtitle = _specialRoomTeacherAbbr.trim().isNotEmpty
+        ? '${_specialRoomType.label} · 담당 ${_specialRoomTeacherAbbr.trim()}'
+        : _specialRoomType.label;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: Material(
+            key: const Key('bodock_special_room_dashboard_card'),
+            color: const Color(0xFFFFFFFF).withValues(alpha: 0.96),
+            elevation: 6,
+            shadowColor: Colors.black.withValues(alpha: 0.12),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+              side: const BorderSide(color: Color(0xFFE2E8F0)),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Header row: room name, current period chip, timetable button, collapse toggle
+                  Row(
+                    children: [
+                      Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEFF6FF),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: const Color(0xFF2563EB)
+                                .withValues(alpha: 0.25),
+                          ),
+                        ),
+                        child: const Icon(
+                          Icons.meeting_room_rounded,
+                          color: Color(0xFF2563EB),
+                          size: 19,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '전용실 · $_specialRoomDisplayName',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Color(0xFF0F172A),
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            Text(
+                              roomSubtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Color(0xFF475569),
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF2563EB),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          '$currentPeriod교시',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Tooltip(
+                        message: _specialRoomDashboardCollapsed
+                            ? '전용실 현황 펼치기'
+                            : '전용실 현황 접기',
+                        child: IconButton(
+                          visualDensity: VisualDensity.compact,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 32,
+                            minHeight: 32,
+                          ),
+                          icon: Icon(
+                            _specialRoomDashboardCollapsed
+                                ? Icons.expand_more_rounded
+                                : Icons.expand_less_rounded,
+                            color: const Color(0xFF475569),
+                            size: 20,
+                          ),
+                          onPressed: () => setState(() {
+                            _specialRoomDashboardCollapsed =
+                                !_specialRoomDashboardCollapsed;
+                          }),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (!_specialRoomDashboardCollapsed) ...[
+                    const SizedBox(height: 10),
+                    // Current incoming class highlight + open full timetable button
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 9,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEFF6FF),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: const Color(0xFFBFDBFE),
+                        ),
+                      ),
+                      child: Wrap(
+                        spacing: 10,
+                        runSpacing: 6,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.groups_rounded,
+                                size: 17,
+                                color: Color(0xFF2563EB),
+                              ),
+                              const SizedBox(width: 6),
+                              const Text(
+                                '현재 입실 반:',
+                                style: TextStyle(
+                                  color: Color(0xFF475569),
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  incomingLabel,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Color(0xFF0F172A),
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          OutlinedButton.icon(
+                            key: const Key('special_room_open_timetable_button'),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: const Color(0xFF2563EB),
+                              backgroundColor: const Color(0xFFFFFFFF),
+                              side: const BorderSide(color: Color(0xFF93C5FD)),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            onPressed: () => _openModuleById(
+                              'mod-timetable',
+                              {
+                                'dedicatedRoom': true,
+                                'roomName': _specialRoomDisplayName,
+                              },
+                            ),
+                            icon: const Icon(
+                              Icons.calendar_view_week_rounded,
+                              size: 15,
+                            ),
+                            label: const Text(
+                              '전체 시간표',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    // Compact horizontal strip: 1~7교시 사용 학급 시간표
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          for (var period = 1; period <= 7; period++) ...[
+                            if (period > 1) const SizedBox(width: 6),
+                            Builder(
+                              builder: (_) {
+                                final isCurrent = period == currentPeriod;
+                                final row = period <= rawPeriods.length
+                                    ? rawPeriods[period - 1]
+                                    : null;
+                                final text =
+                                    _formatSpecialRoomPeriodLabel(row);
+                                final display =
+                                    text.isNotEmpty ? text : '공강';
+                                return Container(
+                                  width: 92,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 7,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isCurrent
+                                        ? const Color(0xFFEFF6FF)
+                                        : const Color(0xFFF8FAFC),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: isCurrent
+                                          ? const Color(0xFF2563EB)
+                                          : const Color(0xFFE2E8F0),
+                                      width: isCurrent ? 1.4 : 1.0,
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        '$period교시',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: isCurrent
+                                              ? const Color(0xFF2563EB)
+                                              : const Color(0xFF475569),
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        display,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: text.isNotEmpty
+                                              ? const Color(0xFF0F172A)
+                                              : const Color(0xFF94A3B8),
+                                          fontSize: 11.5,
+                                          fontWeight: isCurrent
+                                              ? FontWeight.w700
+                                              : FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    // Special room notice / alert receiver strip
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: hasActiveAlert
+                            ? const Color(0xFFFEF2F2)
+                            : const Color(0xFFF1F5F9),
+                        borderRadius: BorderRadius.circular(11),
+                        border: Border.all(
+                          color: hasActiveAlert
+                              ? const Color(0xFFFECACA)
+                              : const Color(0xFFE2E8F0),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            hasActiveAlert
+                                ? Icons.campaign_rounded
+                                : Icons.notifications_active_outlined,
+                            size: 16,
+                            color: hasActiveAlert
+                                ? const Color(0xFFDC2626)
+                                : const Color(0xFF2563EB),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Text(
+                                  '전용실 공지 · 알림 수신',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: Color(0xFF475569),
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 1),
+                                Text(
+                                  noticeText,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Color(0xFF0F172A),
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Tooltip(
+                            message: '전용실 공지 · 시간표 새로고침',
+                            child: IconButton(
+                              visualDensity: VisualDensity.compact,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minWidth: 30,
+                                minHeight: 30,
+                              ),
+                              icon: _loadingSpecialRoomNotice
+                                  ? const SizedBox(
+                                      width: 14,
+                                      height: 14,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Color(0xFF2563EB),
+                                      ),
+                                    )
+                                  : const Icon(
+                                      Icons.refresh_rounded,
+                                      size: 17,
+                                      color: Color(0xFF475569),
+                                    ),
+                              onPressed: _loadingSpecialRoomNotice
+                                  ? null
+                                  : () => _loadSpecialRoomNotice(
+                                        refreshTimetable: true,
+                                      ),
+                            ),
+                          ),
+                          if (hasNotice)
+                            Tooltip(
+                              message: '알림 닫기',
+                              child: IconButton(
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 30,
+                                  minHeight: 30,
+                                ),
+                                icon: const Icon(
+                                  Icons.close_rounded,
+                                  size: 17,
+                                  color: Color(0xFF475569),
+                                ),
+                                onPressed: () {
+                                  if (hasActiveAlert) {
+                                    _manager.dismissClassroomAlert();
+                                  } else {
+                                    setState(() {
+                                      _specialRoomNoticeDismissed = true;
+                                    });
+                                  }
+                                },
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildClassroomAlertBanner(BodockClassroomAlert alert) {
     final isMealCall = alert.type == 'meal_call';
     final isUrgent = alert.urgent;
@@ -2435,9 +3019,13 @@ class _BodockClassShellState extends State<BodockClassShell> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (_isSpecialRoomActive)
+                        if (_isSpecialRoomActive) ...[
                           Padding(
-                            padding: const EdgeInsets.only(top: 10, left: 16),
+                            padding: const EdgeInsets.only(
+                              top: 10,
+                              left: 16,
+                              right: 16,
+                            ),
                             child: Align(
                               alignment: Alignment.centerLeft,
                               child: BodockSpecialRoomBadge(
@@ -2448,6 +3036,8 @@ class _BodockClassShellState extends State<BodockClassShell> {
                               ),
                             ),
                           ),
+                          _buildSpecialRoomDashboardCard(),
+                        ],
                         if (isTeacherMode) _buildTeacherQuickBar(),
                         if (activeAlert != null)
                           _buildClassroomAlertBanner(activeAlert),

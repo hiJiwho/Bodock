@@ -109,6 +109,18 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
     }
 
     await widget.manager.loadLocalState();
+    if (widget.manager.teacherEmail.trim().isNotEmpty) {
+      final tName = widget.manager.teacherName.trim();
+      final tEmail = widget.manager.teacherEmail.trim();
+      final label = tName.isNotEmpty ? '$tName ($tEmail)' : tEmail;
+      _teacherAuthMessage = '교사 인증 완료: $label';
+      if (widget.manager.schoolId.isNotEmpty && _schoolIdController.text.isEmpty) {
+        _schoolIdController.text = widget.manager.schoolId;
+      }
+      if (widget.manager.schoolName.isNotEmpty && _schoolNameController.text.isEmpty) {
+        _schoolNameController.text = widget.manager.schoolName;
+      }
+    }
 
     // Silent forced boot-time auto-update on every launch (strictly capped at 5s).
     if (widget.manager.oobeCompleted &&
@@ -262,7 +274,7 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
     setState(() {
       _loggingInTeacher = true;
       _teacherAuthError = null;
-      _teacherAuthMessage = '브라우저에서 Boardest Google 교사 로그인을 완료해 주세요...';
+      _teacherAuthMessage = '브라우저에서 Bo-dock Google 교사 로그인을 완료해 주세요...';
       _schoolIdError = null;
     });
 
@@ -271,7 +283,7 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
 
     setState(() {
       _loggingInTeacher = false;
-      if (res.success) {
+      if (res.success && res.email.trim().isNotEmpty) {
         final label = res.teacherName.isNotEmpty
             ? '${res.teacherName} (${res.email})'
             : res.email;
@@ -301,6 +313,14 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
   }
 
   Future<void> _submitSchoolRegistration() async {
+    if (_selectedRole == 'teacher' &&
+        widget.manager.teacherEmail.trim().isEmpty) {
+      setState(() {
+        _teacherAuthError =
+            '교사 모드(웹·앱 공통)는 Google 계정 로그인이 필수입니다. 먼저 Google 계정으로 교사 로그인을 완료해 주세요.';
+      });
+      return;
+    }
     final schoolId = _schoolIdController.text.trim();
     if (schoolId.isEmpty) {
       setState(() {
@@ -807,7 +827,7 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
           currentStep: 2,
           heading: '학교 ID 등록 ($roleBadge)',
           subtitle: isTeacher
-              ? 'Google 교사 계정으로 로그인하면 소속 학교 정보와 Google 드라이브가 자동으로 연동됩니다. 또는 학교 ID를 직접 조회할 수 있습니다.'
+              ? '교사 모드(웹·앱 공통)는 Google 계정 로그인이 필수입니다. 로그인 후 소속 학교 정보와 Google 드라이브(appDataFolder)가 자동으로 연동됩니다.'
               : 'NEIS 학교명(예: 양동중학교) 또는 NEIS 학교 코드를 조회하면 급식·시간표·컴시간 코드가 자동으로 연동됩니다.',
         ),
         const SizedBox(height: 20),
@@ -898,7 +918,7 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: 10),
                 child: Text(
-                  '또는 학교 ID 직접 조회',
+                  '로그인 후 소속 학교 검색 (NEIS)',
                   style: TextStyle(color: Color(0xFF64748B), fontSize: 11),
                 ),
               ),

@@ -20,6 +20,7 @@ class LauncherEngineClient {
     EngineRpcTransport? rpcTransport,
     PlatformIoBridge? ioBridge,
     this.enableProcessSpawn = true,
+    this.seedDefaultSystemApps = true,
   })  : _channel = channel ?? const MethodChannel('com.launcher3.flutter/engine'),
         _customTransport = rpcTransport,
         _ioBridge = ioBridge ?? createPlatformIoBridge();
@@ -28,6 +29,7 @@ class LauncherEngineClient {
   final EngineRpcTransport? _customTransport;
   final PlatformIoBridge _ioBridge;
   final bool enableProcessSpawn;
+  final bool seedDefaultSystemApps;
 
   EngineBackend _backend = EngineBackend.standaloneFallback;
   JvmEngineProcess? _jvmProcess;
@@ -41,7 +43,9 @@ class LauncherEngineClient {
     if (_initialized) {
       return getState();
     }
-    _fallback = _FallbackWorkspaceMirror();
+    _fallback = _FallbackWorkspaceMirror(
+      seedDefaultSystemApps: seedDefaultSystemApps,
+    );
 
     if (_customTransport != null) {
       _backend = EngineBackend.androidJava;
@@ -112,9 +116,17 @@ class LauncherEngineClient {
     return _fallback.handle(request, _backend);
   }
 
-  Future<EngineWorkspaceState?> restoreSavedLayout(Map<String, dynamic> saved) async {
+  Future<EngineWorkspaceState?> restoreSavedLayout(
+    Map<String, dynamic> saved, {
+    bool? allowAutoInjectSystemApps,
+  }) async {
+    final autoInject = allowAutoInjectSystemApps ?? seedDefaultSystemApps;
     if (_backend == EngineBackend.standaloneFallback) {
-      return _fallback.restoreFromMap(saved, _backend);
+      return _fallback.restoreFromMap(
+        saved,
+        _backend,
+        allowAutoInjectSystemApps: autoInject,
+      );
     }
     try {
       final rawItems = saved['items'] as List<dynamic>?;
@@ -196,7 +208,7 @@ class LauncherEngineClient {
         }
       }
       final rawHotseat = (saved['hotseat'] as List?) ?? const [];
-      if (rawHotseat.isNotEmpty) {
+      if (rawHotseat.isNotEmpty || !autoInject) {
         for (final existing in List<LauncherItem>.from(state.hotseatItems)) {
           state = await removeItem(existing.id);
         }
@@ -489,6 +501,56 @@ class LauncherEngineClient {
 /// Deterministic AOSP-mirroring workspace used on Flutter Web and in widget tests
 /// when no native Android Java / desktop JVM engine host is present.
 class _FallbackWorkspaceMirror {
+  _FallbackWorkspaceMirror({this.seedDefaultSystemApps = true}) {
+    if (seedDefaultSystemApps) {
+      _items.add(
+        const LauncherItem(
+          id: 16,
+          title: 'PenDock · 칠판 판서',
+          itemType: AospFavorites.itemTypeAppWidget,
+          container: AospFavorites.containerDesktop,
+          screenId: 0,
+          cellX: 0,
+          cellY: 0,
+          spanX: 3,
+          spanY: 2,
+          packageName: 'bodock.module.mod-pendock',
+          url: 'widget://bodock_pendock_shortcut',
+          colorValue: 0xFF10B981,
+        ),
+      );
+      _hotseat.addAll(const [
+        LauncherItem(
+          id: 14,
+          title: 'Bo-dock 스토어',
+          itemType: AospFavorites.itemTypeApplication,
+          container: AospFavorites.containerHotseat,
+          screenId: 0,
+          cellX: 0,
+          cellY: 0,
+          rank: 0,
+          packageName: 'bodock.module.sys-store',
+          url: 'bodock://sys-store',
+          colorValue: 0xFF3B82F6,
+        ),
+        LauncherItem(
+          id: 15,
+          title: 'PenDock',
+          itemType: AospFavorites.itemTypeApplication,
+          container: AospFavorites.containerHotseat,
+          screenId: 0,
+          cellX: 1,
+          cellY: 0,
+          rank: 1,
+          packageName: 'bodock.module.mod-pendock',
+          url: 'bodock://mod-pendock',
+          colorValue: 0xFF10B981,
+        ),
+      ]);
+    }
+  }
+
+  final bool seedDefaultSystemApps;
   int _countX = 15;
   int _countY = 9;
   int _cellWidth = 64;
@@ -500,55 +562,17 @@ class _FallbackWorkspaceMirror {
 
   bool get _isFineGrid => _countX >= 9 || _countY >= 9;
 
-  /// Default Bo-dock workspace items: includes PenDock shortcut card on Home.
-  final List<LauncherItem> _items = [
-    const LauncherItem(
-      id: 16,
-      title: 'PenDock · 칠판 판서',
-      itemType: AospFavorites.itemTypeAppWidget,
-      container: AospFavorites.containerDesktop,
-      screenId: 0,
-      cellX: 0,
-      cellY: 0,
-      spanX: 3,
-      spanY: 2,
-      packageName: 'bodock.module.mod-pendock',
-      url: 'widget://bodock_pendock_shortcut',
-      colorValue: 0xFF10B981,
-    ),
-  ];
+  /// Workspace items (seeded with PenDock shortcut card only when [seedDefaultSystemApps] is true).
+  final List<LauncherItem> _items = [];
 
-  // Clean Bo-dock Hotseat dock (zero fake dummy apps — starts with Bo-dock Store only)
-  final List<LauncherItem> _hotseat = [
-    const LauncherItem(
-      id: 14,
-      title: 'Bo-dock 스토어',
-      itemType: AospFavorites.itemTypeApplication,
-      container: AospFavorites.containerHotseat,
-      screenId: 0,
-      cellX: 0,
-      cellY: 0,
-      rank: 0,
-      packageName: 'bodock.module.sys-store',
-      url: 'bodock://sys-store',
-      colorValue: 0xFF3B82F6,
-    ),
-    const LauncherItem(
-      id: 15,
-      title: 'PenDock',
-      itemType: AospFavorites.itemTypeApplication,
-      container: AospFavorites.containerHotseat,
-      screenId: 0,
-      cellX: 1,
-      cellY: 0,
-      rank: 1,
-      packageName: 'bodock.module.mod-pendock',
-      url: 'bodock://mod-pendock',
-      colorValue: 0xFF10B981,
-    ),
-  ];
+  /// Hotseat dock items (seeded with Bo-dock Store & PenDock only when [seedDefaultSystemApps] is true).
+  final List<LauncherItem> _hotseat = [];
 
-  EngineWorkspaceState restoreFromMap(Map<String, dynamic> saved, EngineBackend backend) {
+  EngineWorkspaceState restoreFromMap(
+    Map<String, dynamic> saved,
+    EngineBackend backend, {
+    bool? allowAutoInjectSystemApps,
+  }) {
     final savedCountX = (saved['countX'] as num?)?.toInt();
     final savedCountY = (saved['countY'] as num?)?.toInt();
     if (savedCountX != null && savedCountX >= 2) _countX = savedCountX;
@@ -577,7 +601,9 @@ class _FallbackWorkspaceMirror {
         ..clear()
         ..addAll(rawHotseat.whereType<Map>().map((e) => LauncherItem.fromJson(Map<String, dynamic>.from(e))));
     }
-    if (!_hotseat.any((h) => h.packageName == 'bodock.module.mod-pendock' || h.url == 'bodock://mod-pendock')) {
+    final autoInject = allowAutoInjectSystemApps ?? seedDefaultSystemApps;
+    if (autoInject &&
+        !_hotseat.any((h) => h.packageName == 'bodock.module.mod-pendock' || h.url == 'bodock://mod-pendock')) {
       _hotseat.add(
         LauncherItem(
           id: _nextId++,

@@ -252,9 +252,95 @@ class BodockModuleManager extends ChangeNotifier {
   static const String _neisBaseUrl = 'https://open.neis.go.kr/hub';
   static const String _neisApiKey = '821179541cf54b6288d51741f30e1c90';
   static const String _comciganBaseUrl = 'https://comcigan.753210.xyz';
+  static const Duration _defaultComciganTimeout = Duration(seconds: 8);
+
+  http.Client? _comciganHttpClientOverride;
+  Duration _comciganTimeout = _defaultComciganTimeout;
+
+  /// Test hook to inject a mock [http.Client] and strict timeout for Comcigan calls.
+  @visibleForTesting
+  void configureComciganForTest({
+    http.Client? httpClient,
+    Duration? timeout,
+    Map<String, dynamic>? cachedTodayTimetable,
+    Map<String, dynamic>? cachedTeacherTimetable,
+  }) {
+    _comciganHttpClientOverride = httpClient;
+    _comciganTimeout = timeout ?? _defaultComciganTimeout;
+    _comciganClient.configureForTest(
+      httpClient: httpClient,
+      timeout: _comciganTimeout,
+    );
+    if (cachedTodayTimetable != null) {
+      _cachedTodayTimetable = cachedTodayTimetable;
+    }
+    if (cachedTeacherTimetable != null) {
+      _cachedTeacherTimetable = cachedTeacherTimetable;
+    }
+  }
+
+  /// Builds a standardized zero-crash fallback payload when Comcigan is unavailable.
+  static Map<String, dynamic> buildComciganFallbackPayload({
+    String warning = 'Comcigan upstream unavailable; using safe fallback.',
+    Map<String, dynamic>? cachedFallback,
+    Map<String, dynamic> extra = const {},
+  }) {
+    if (cachedFallback != null && cachedFallback.isNotEmpty) {
+      return <String, dynamic>{
+        ...cachedFallback,
+        'ok': true,
+        'fallback': true,
+        'degraded': true,
+        'source': 'comcigan-cache-fallback',
+        'warning': warning,
+        ...extra,
+      };
+    }
+    return <String, dynamic>{
+      'ok': true,
+      'fallback': true,
+      'degraded': true,
+      'source': 'comcigan-fallback',
+      'periods': const <Map<String, dynamic>>[],
+      'timetable': const <dynamic>[],
+      'days': List<List<Map<String, dynamic>>>.generate(
+        5,
+        (_) => const <Map<String, dynamic>>[],
+      ),
+      'warning': warning,
+      ...extra,
+    };
+  }
+
+  Future<http.Response> _comciganHttpGet(Uri uri) async {
+    final overrideClient = _comciganHttpClientOverride;
+    if (overrideClient != null) {
+      return overrideClient.get(uri).timeout(_comciganTimeout);
+    }
+    return bodockHttpGet(uri, timeout: _comciganTimeout);
+  }
+
+  /// Testable entry point for direct Comcigan fetch with cache/empty fallback.
+  @visibleForTesting
+  Future<Map<String, dynamic>> fetchDirectComciganWithFallback({
+    required int schoolCode,
+    required int grade,
+    required int classNo,
+    int weekOffset = 0,
+    Map<String, dynamic>? cachedFallback,
+  }) {
+    return _comciganClient.fetchTimetableSafe(
+      schoolCode,
+      grade: grade,
+      classNo: classNo,
+      weekOffset: weekOffset,
+      cachedFallback: cachedFallback ?? _cachedTodayTimetable,
+    );
+  }
 
   /// Fetches timetable via `comcigan.753210.xyz/api/comcigan/by-neis`
   /// (NEIS office+school code -> region+school name -> Comcigan timetable).
+  /// Never throws; falls back to cached timetable or structured empty payload (`fallback: true`).
   Future<Map<String, dynamic>?> fetchComciganByNeis({
     required String officeCode,
     required String schoolCode,
@@ -268,17 +354,34 @@ class BodockModuleManager extends ChangeNotifier {
         '&neisCode=${Uri.encodeQueryComponent(schoolCode)}'
         '&grade=$grade&class=$classNo',
       );
-      final resp = await bodockHttpGet(uri, timeout: const Duration(seconds: 10));
+      final resp = await _comciganHttpGet(uri);
       if (resp.statusCode >= 200 && resp.statusCode < 300) {
         final decoded = jsonDecode(resp.body);
-        if (decoded is Map<String, dynamic>) return decoded;
+        if (decoded is Map<String, dynamic>) {
+          if (decoded['fallback'] == true && _cachedTodayTimetable != null) {
+            return buildComciganFallbackPayload(
+              warning: decoded['warning']?.toString() ?? 'Comcigan worker degraded; using cached timetable.',
+              cachedFallback: _cachedTodayTimetable,
+            );
+          }
+          return decoded;
+        }
       }
-    } catch (_) {}
-    return null;
+      return buildComciganFallbackPayload(
+        warning: 'Comcigan by-neis HTTP ${resp.statusCode}',
+        cachedFallback: _cachedTodayTimetable,
+      );
+    } on Object catch (e) {
+      return buildComciganFallbackPayload(
+        warning: 'Comcigan by-neis failed: $e',
+        cachedFallback: _cachedTodayTimetable,
+      );
+    }
   }
 
   /// Fetches timetable via `comcigan.753210.xyz/api/comcigan/by-school`
   /// (region + schoolName -> single Comcigan match -> timetable).
+  /// Never throws; falls back to cached timetable or structured empty payload (`fallback: true`).
   Future<Map<String, dynamic>?> fetchComciganBySchool({
     required String region,
     required String schoolName,
@@ -292,16 +395,32 @@ class BodockModuleManager extends ChangeNotifier {
         '&school=${Uri.encodeQueryComponent(schoolName)}'
         '&grade=$grade&class=$classNo',
       );
-      final resp = await bodockHttpGet(uri, timeout: const Duration(seconds: 10));
+      final resp = await _comciganHttpGet(uri);
       if (resp.statusCode >= 200 && resp.statusCode < 300) {
         final decoded = jsonDecode(resp.body);
-        if (decoded is Map<String, dynamic>) return decoded;
+        if (decoded is Map<String, dynamic>) {
+          if (decoded['fallback'] == true && _cachedTodayTimetable != null) {
+            return buildComciganFallbackPayload(
+              warning: decoded['warning']?.toString() ?? 'Comcigan worker degraded; using cached timetable.',
+              cachedFallback: _cachedTodayTimetable,
+            );
+          }
+          return decoded;
+        }
       }
-    } catch (_) {}
-    return null;
+      return buildComciganFallbackPayload(
+        warning: 'Comcigan by-school HTTP ${resp.statusCode}',
+        cachedFallback: _cachedTodayTimetable,
+      );
+    } on Object catch (e) {
+      return buildComciganFallbackPayload(
+        warning: 'Comcigan by-school failed: $e',
+        cachedFallback: _cachedTodayTimetable,
+      );
+    }
   }
   static const String _teacherOAuthBaseUrl =
-      'https://boardest-teacher-oauth.web.app';
+      'https://login.753210.xyz';
   static const String _driveApiBase = 'https://www.googleapis.com/drive/v3';
 
   static const List<String> validRoles = ['teacher', 'class'];
@@ -1124,7 +1243,7 @@ class BodockModuleManager extends ChangeNotifier {
       final uri = Uri.parse(
         '$_comciganBaseUrl/api/comcigan/search?school=${Uri.encodeQueryComponent(trimmed)}',
       );
-      final resp = await bodockHttpGet(uri, timeout: const Duration(seconds: 10));
+      final resp = await _comciganHttpGet(uri);
       if (resp.statusCode < 200 || resp.statusCode >= 300) return 0;
       final decoded = jsonDecode(resp.body);
 
@@ -1164,12 +1283,52 @@ class BodockModuleManager extends ChangeNotifier {
   }) async {
     if (kIsWeb) {
       final redirect = Uri.encodeComponent(Uri.base.toString());
-      final webLoginUrl = 'https://login.bodock.753210.xyz/?role=teacher&redirect=$redirect';
-      bodockWebNavigate(webLoginUrl);
-      return const BodockTeacherAuthResult(
-        success: true,
-        email: 'redirecting@bodock.753210.xyz',
-        error: null,
+      final webLoginUrl =
+          '$_teacherOAuthBaseUrl/?role=teacher&target=web&redirect=$redirect';
+      final payload = await bodockWebStartGoogleOAuth(
+        webLoginUrl,
+        timeout: timeout,
+      );
+      if (payload == null) {
+        return const BodockTeacherAuthResult(
+          success: false,
+          error: 'Google 로그인이 취소되었거나 완료되지 않았습니다.',
+        );
+      }
+      if (payload['redirecting'] == 'true') {
+        return const BodockTeacherAuthResult(
+          success: false,
+          error: 'Google 로그인 페이지로 이동 중입니다. 로그인을 완료해 주세요.',
+        );
+      }
+      if ((payload['error'] ?? '').isNotEmpty) {
+        return BodockTeacherAuthResult(
+          success: false,
+          error: payload['error'],
+        );
+      }
+      final email = (payload['email'] ?? '').trim();
+      final token = (payload['token'] ?? payload['access_token'] ?? '').trim();
+      if (email.isEmpty || token.isEmpty) {
+        return const BodockTeacherAuthResult(
+          success: false,
+          error: 'Google 계정 이메일 또는 Drive 인증 토큰을 받지 못했습니다. 다시 로그인해 주세요.',
+        );
+      }
+      return _applyTeacherOAuthPayload(
+        token: token,
+        email: email,
+        teacherName: (payload['name'] ?? payload['teacherName'] ?? '').trim(),
+        schoolId: (payload['schoolId'] ?? '').trim().toLowerCase(),
+        schoolName: (payload['schoolName'] ?? '').trim(),
+        teacherId: (payload['teacherId'] ?? '').trim(),
+        schoolCode: (payload['schoolCode'] ?? '').trim(),
+        grade: int.tryParse((payload['grade'] ?? '').trim()),
+        classNum: int.tryParse(
+          (payload['classNum'] ?? payload['classNo'] ?? '').trim(),
+        ),
+        cafeteriaNum: (payload['cafeteriaNum'] ?? '').trim(),
+        roomId: (payload['roomId'] ?? '').trim(),
       );
     }
 
@@ -1228,8 +1387,9 @@ class BodockModuleManager extends ChangeNotifier {
         final cafeteriaNum = (q['cafeteriaNum'] ?? '').trim();
         final roomId = (q['roomId'] ?? '').trim();
 
-        final ok = authStatus == 'success' ||
-            (authStatus.isEmpty && (token.isNotEmpty || email.isNotEmpty));
+        final ok = email.isNotEmpty &&
+            (authStatus == 'success' ||
+                (authStatus.isEmpty && token.isNotEmpty));
 
         req.response
           ..statusCode = HttpStatus.ok
@@ -1286,68 +1446,18 @@ class BodockModuleManager extends ChangeNotifier {
         return result;
       }
 
-      _userRole = 'teacher';
-      _teacherDriveToken = result.token;
-      _teacherEmail = result.email;
-      _teacherName = result.teacherName;
-      if (result.schoolId.isNotEmpty) _schoolId = result.schoolId;
-      if (result.schoolName.isNotEmpty) _schoolName = result.schoolName;
-      if (result.teacherId.isNotEmpty) _teacherId = result.teacherId;
-      if (result.schoolCode.isNotEmpty) {
-        _schoolCode = result.schoolCode;
-        if (_sdSchulCode.isEmpty) _sdSchulCode = result.schoolCode;
-      }
-      if (result.grade != null && result.grade! > 0) _grade = result.grade!;
-      if (result.classNum != null && result.classNum! > 0) {
-        _classNo = result.classNum!;
-      }
-      if (result.cafeteriaNum.isNotEmpty) _cafeteriaNum = result.cafeteriaNum;
-      if (result.roomId.isNotEmpty) {
-        _roomId = result.roomId;
-        _dedicatedRoom = true;
-      }
-
-      await _setAuthSessionKv({
-        'accessToken': _teacherDriveToken,
-        'email': _teacherEmail,
-        'teacherName': _teacherName,
-        'teacherId': _teacherId,
-        'schoolId': _schoolId,
-        'schoolName': _schoolName,
-        'schoolCode': _schoolCode,
-        'grade': _grade,
-        'classNum': _classNo,
-        'cafeteriaNum': _cafeteriaNum,
-        'roomId': _roomId,
-        'provider': 'boardest-teacher-oauth',
-        'updatedAt': DateTime.now().millisecondsSinceEpoch,
-      });
-
-      BodockSchoolLookupResult? lookup;
-      if (result.schoolId.isNotEmpty) {
-        lookup = await lookupSchoolById(result.schoolId);
-        if (_schoolName.isEmpty && result.schoolName.isNotEmpty) {
-          _schoolName = result.schoolName;
-        }
-      }
-
-      await _persistProfile();
-      notifyListeners();
-
-      return BodockTeacherAuthResult(
-        success: true,
-        token: _teacherDriveToken,
-        email: _teacherEmail,
-        teacherName: _teacherName,
-        schoolId: _schoolId,
-        schoolName: _schoolName,
-        teacherId: _teacherId,
-        schoolCode: _schoolCode,
-        grade: _grade,
-        classNum: _classNo,
-        cafeteriaNum: _cafeteriaNum,
-        roomId: _roomId,
-        schoolLookup: lookup,
+      return _applyTeacherOAuthPayload(
+        token: result.token,
+        email: result.email,
+        teacherName: result.teacherName,
+        schoolId: result.schoolId,
+        schoolName: result.schoolName,
+        teacherId: result.teacherId,
+        schoolCode: result.schoolCode,
+        grade: result.grade,
+        classNum: result.classNum,
+        cafeteriaNum: result.cafeteriaNum,
+        roomId: result.roomId,
       );
     } catch (e) {
       return BodockTeacherAuthResult(
@@ -1359,6 +1469,91 @@ class BodockModuleManager extends ChangeNotifier {
         await server?.close(force: true);
       } catch (_) {}
     }
+  }
+
+  Future<BodockTeacherAuthResult> _applyTeacherOAuthPayload({
+    required String token,
+    required String email,
+    String teacherName = '',
+    String schoolId = '',
+    String schoolName = '',
+    String teacherId = '',
+    String schoolCode = '',
+    int? grade,
+    int? classNum,
+    String cafeteriaNum = '',
+    String roomId = '',
+  }) async {
+    _userRole = 'teacher';
+    _teacherDriveToken = token;
+    _teacherEmail = email;
+    _teacherName = teacherName;
+    // Propagate teacher Google OAuth credentials directly to Google Drive sync.
+    if (token.isNotEmpty) {
+      _cloudDriveToken = token;
+    }
+    if (email.isNotEmpty) {
+      _cloudTeacherEmail = email;
+    }
+    if (schoolId.isNotEmpty) _schoolId = schoolId;
+    if (schoolName.isNotEmpty) _schoolName = schoolName;
+    if (teacherId.isNotEmpty) _teacherId = teacherId;
+    if (schoolCode.isNotEmpty) {
+      _schoolCode = schoolCode;
+      if (_sdSchulCode.isEmpty) _sdSchulCode = schoolCode;
+    }
+    if (grade != null && grade > 0) _grade = grade;
+    if (classNum != null && classNum > 0) {
+      _classNo = classNum;
+    }
+    if (cafeteriaNum.isNotEmpty) _cafeteriaNum = cafeteriaNum;
+    if (roomId.isNotEmpty) {
+      _roomId = roomId;
+      _dedicatedRoom = true;
+    }
+
+    await _setAuthSessionKv({
+      'accessToken': _teacherDriveToken,
+      'email': _teacherEmail,
+      'teacherName': _teacherName,
+      'teacherId': _teacherId,
+      'schoolId': _schoolId,
+      'schoolName': _schoolName,
+      'schoolCode': _schoolCode,
+      'grade': _grade,
+      'classNum': _classNo,
+      'cafeteriaNum': _cafeteriaNum,
+      'roomId': _roomId,
+      'provider': 'bodock-teacher-oauth',
+      'updatedAt': DateTime.now().millisecondsSinceEpoch,
+    });
+
+    BodockSchoolLookupResult? lookup;
+    if (schoolId.isNotEmpty) {
+      lookup = await lookupSchoolById(schoolId);
+      if (_schoolName.isEmpty && schoolName.isNotEmpty) {
+        _schoolName = schoolName;
+      }
+    }
+
+    await _persistProfile();
+    notifyListeners();
+
+    return BodockTeacherAuthResult(
+      success: true,
+      token: _teacherDriveToken,
+      email: _teacherEmail,
+      teacherName: _teacherName,
+      schoolId: _schoolId,
+      schoolName: _schoolName,
+      teacherId: _teacherId,
+      schoolCode: _schoolCode,
+      grade: _grade,
+      classNum: _classNo,
+      cafeteriaNum: _cafeteriaNum,
+      roomId: _roomId,
+      schoolLookup: lookup,
+    );
   }
 
   /// Opens an external HTTP(S) URL in the OS default browser (Windows/Android/macOS/Linux).
@@ -1782,6 +1977,31 @@ class BodockModuleManager extends ChangeNotifier {
         _decodeCachedMap(prefs.getString(_cacheTodayMealPrefKey));
     _cachedTomorrowMeal =
         _decodeCachedMap(prefs.getString(_cacheTomorrowMealPrefKey));
+
+    // Propagate restored teacher OAuth credentials into Drive sync automatically.
+    if (_teacherDriveToken.isNotEmpty && (_cloudDriveToken == null || _cloudDriveToken!.isEmpty)) {
+      _cloudDriveToken = _teacherDriveToken;
+    }
+    if (_teacherEmail.isNotEmpty && (_cloudTeacherEmail == null || _cloudTeacherEmail!.isEmpty)) {
+      _cloudTeacherEmail = _teacherEmail;
+    }
+
+    // Consume real Web Google OAuth redirect callback (?token=...&email=...) if returning from login.753210.xyz.
+    if (kIsWeb) {
+      final oauthCb = bodockWebConsumeOAuthCallbackParams();
+      if (oauthCb != null &&
+          (oauthCb['email'] ?? '').isNotEmpty &&
+          (oauthCb['token'] ?? '').isNotEmpty) {
+        await _applyTeacherOAuthPayload(
+          token: oauthCb['token']!,
+          email: oauthCb['email']!,
+          teacherName: oauthCb['name'] ?? '',
+          schoolId: (oauthCb['schoolId'] ?? '').toLowerCase(),
+          schoolName: oauthCb['schoolName'] ?? '',
+          teacherId: oauthCb['teacherId'] ?? '',
+        );
+      }
+    }
 
     _registerBuiltInBridgeServices();
     await _ensureEvcRuntimeAttached();
@@ -3194,8 +3414,7 @@ class BodockModuleManager extends ChangeNotifier {
         final uri = Uri.parse(
           '$_comciganBaseUrl/api/comcigan/lookup?code=$code&offset=$offset',
         );
-        final resp =
-            await bodockHttpGet(uri, timeout: const Duration(seconds: 10));
+        final resp = await _comciganHttpGet(uri);
         if (resp.statusCode >= 200 && resp.statusCode < 300) {
           final decoded = jsonDecode(resp.body);
           List<List<Map<String, dynamic>>> days = List.generate(5, (_) => []);
@@ -3295,33 +3514,41 @@ class BodockModuleManager extends ChangeNotifier {
       }
     }
 
-    // 3. Cached fallback
-    final cached = await syscalls.kvGet('sys-neis', cacheKey);
-    if (cached is Map<String, dynamic>) {
-      if (isOwnCurrentTimetable) {
-        _cachedTodayTimetable = cached;
-        notifyListeners();
+    // 3. Cached fallback (KV store or in-memory cache)
+    try {
+      final cached = await syscalls.kvGet('sys-neis', cacheKey);
+      if (cached is Map<String, dynamic>) {
+        final fallbackCached = buildComciganFallbackPayload(
+          warning: 'Comcigan/NEIS unavailable; using cached timetable.',
+          cachedFallback: cached,
+        );
+        if (isOwnCurrentTimetable) {
+          _cachedTodayTimetable = fallbackCached;
+          notifyListeners();
+        }
+        return fallbackCached;
       }
-      return cached;
+    } on Object catch (_) {}
+
+    if (isOwnCurrentTimetable && _cachedTodayTimetable != null) {
+      return buildComciganFallbackPayload(
+        warning: 'Comcigan/NEIS unavailable; using in-memory cached timetable.',
+        cachedFallback: _cachedTodayTimetable,
+      );
     }
 
-    return {
-      'grade': grade,
-      'classNo': classNo,
-      'weekday': weekday,
-      'isWeekend': isWeekend,
-      'comciganCode': code,
-      'schoolName': _schoolName,
-      'periods': const [
-        {'period': 1, 'subject': '국어', 'teacher': '김교사'},
-        {'period': 2, 'subject': '수학', 'teacher': '이교사'},
-        {'period': 3, 'subject': '영어', 'teacher': '박교사'},
-        {'period': 4, 'subject': '정보', 'teacher': '최교사'},
-        {'period': 5, 'subject': '과학', 'teacher': '정교사'},
-        {'period': 6, 'subject': '체육', 'teacher': '한교사'},
-      ],
-      'origin': 'fallback',
-    };
+    return buildComciganFallbackPayload(
+      warning: 'Comcigan/NEIS unavailable; returning empty fallback timetable.',
+      extra: {
+        'grade': grade,
+        'classNo': classNo,
+        'weekday': weekday,
+        'isWeekend': isWeekend,
+        'comciganCode': code,
+        'schoolName': _schoolName,
+        'origin': 'fallback',
+      },
+    );
   }
 
   Future<void> _storeTimetableCache(Map<String, dynamic> result) async {
@@ -4053,7 +4280,34 @@ class BodockModuleManager extends ChangeNotifier {
         }
       }
 
-      if (!kIsWeb) {
+      if (kIsWeb) {
+        String? extractedHtml;
+        try {
+          final zip = ZipDecoder().decodeBytes(bytes);
+          for (final f in zip) {
+            if (f.isFile && f.name.toLowerCase().endsWith('index.html')) {
+              extractedHtml = utf8.decode(f.content as List<int>, allowMalformed: true);
+              break;
+            }
+          }
+        } catch (_) {
+          final asText = utf8.decode(bytes, allowMalformed: true);
+          if (asText.contains('<html') || asText.contains('<!DOCTYPE')) {
+            extractedHtml = asText;
+          }
+        }
+        await bodockWebSaveModulePackage(
+          manifest.id,
+          jsonEncode({
+            'id': manifest.id,
+            'version': manifest.version,
+            'format': manifest.format,
+            'savedAt': DateTime.now().millisecondsSinceEpoch,
+            'base64': base64Encode(bytes),
+            if (extractedHtml != null) 'html': extractedHtml,
+          }),
+        );
+      } else {
         final rt = _evcRuntime ?? await _ensureEvcRuntimeAttached();
         if (rt != null) {
           await rt.abStore.silentAbUpdate(
@@ -4126,8 +4380,24 @@ class BodockModuleManager extends ChangeNotifier {
 
     final archive = ZipDecoder().decodeBytes(bytes);
     if (kIsWeb) {
-      // Flutter Web has no local filesystem (`path_provider` throws MissingPluginException).
-      // Verify archive decoded cleanly, then register in-memory + SharedPreferences.
+      String? extractedHtml;
+      for (final f in archive) {
+        if (f.isFile && f.name.toLowerCase().endsWith('index.html')) {
+          extractedHtml = utf8.decode(f.content as List<int>, allowMalformed: true);
+          break;
+        }
+      }
+      await bodockWebSaveModulePackage(
+        manifest.id,
+        jsonEncode({
+          'id': manifest.id,
+          'version': manifest.version,
+          'format': manifest.format,
+          'savedAt': DateTime.now().millisecondsSinceEpoch,
+          'base64': base64Encode(bytes),
+          if (extractedHtml != null) 'html': extractedHtml,
+        }),
+      );
       final branded = _withBodockBrandName(manifest);
       _installed[branded.id] = branded;
       _availableUpdates.remove(branded.id);
@@ -4492,6 +4762,9 @@ class BodockModuleManager extends ChangeNotifier {
     }
     _installed.remove(id);
     _availableUpdates.remove(id);
+    if (kIsWeb) {
+      await bodockWebDeleteModulePackage(id);
+    }
     if (!kIsWeb && existing?.localPath != null) {
       final dir = Directory(existing!.localPath!);
       if (await dir.exists()) {
@@ -5823,22 +6096,71 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
   // Wave 3A-1 C: Teacher Personal Timetable
   // ───────────────────────────────────────────────────────────────────────────
 
-  static String _normalizeTeacherName(String raw) => raw
-      .replaceAll('선생님', '')
-      .replaceAll('*', '')
-      .replaceAll(RegExp(r'\s+'), '')
-      .trim();
-
-  static bool _matchesTeacherName(String candidate, String target) {
-    final c = _normalizeTeacherName(candidate);
-    final t = _normalizeTeacherName(target);
-    if (c.isEmpty || t.isEmpty) return false;
-    if (c == t) return true;
-    if (c.length >= 2 && t.length >= 2 && c.substring(0, 2) == t.substring(0, 2)) {
-      return true;
+  static String _normalizeTeacherName(
+    String raw, {
+    bool preserveWildcard = false,
+  }) {
+    var s = raw
+        .replaceAll('\u0000', '')
+        .replaceAll('선생님', '')
+        .replaceAll(RegExp(r'\s+'), '')
+        .trim();
+    if (!preserveWildcard) {
+      s = s.replaceAll('*', '');
     }
-    return c.contains(t) || t.contains(c);
+    return s;
   }
+
+  /// Converts a teacher name into its Comcigan `(length - 1)` anonymous matching key.
+  /// - `"김철수"` (3자) -> `"김철"` (2자)
+  /// - `"홍길동"` (3자) -> `"홍길"` (2자)
+  /// - `"남궁민수"` (4자) -> `"남궁민"` (3자)
+  /// - `"이산"` (2자) -> `"이"` (1자)
+  /// - `"김*"` -> `"김"`, `"김철*"` -> `"김철"`
+  static String toAnonymousTeacherKey(String raw) {
+    final withWildcard = _normalizeTeacherName(raw, preserveWildcard: true);
+    if (withWildcard.isEmpty) return '';
+    if (withWildcard.contains('*')) {
+      return withWildcard.replaceAll('*', '').trim();
+    }
+    final runes = withWildcard.runes.toList();
+    if (runes.length <= 1) return withWildcard;
+    return String.fromCharCodes(runes.sublist(0, runes.length - 1));
+  }
+
+  /// Hardened `(length - 1)` anonymous teacher name matcher supporting wildcards (`"김*"`, `"김철*"`).
+  static bool matchesAnonymousTeacherName(String candidate, String target) {
+    final candRaw = _normalizeTeacherName(candidate, preserveWildcard: true);
+    final targetRaw = _normalizeTeacherName(target, preserveWildcard: true);
+    if (candRaw.isEmpty || targetRaw.isEmpty) return false;
+
+    final candHasWildcard = candRaw.contains('*');
+    final targetHasWildcard = targetRaw.contains('*');
+    final candClean = candRaw.replaceAll('*', '');
+    final targetClean = targetRaw.replaceAll('*', '');
+    if (candClean.isEmpty || targetClean.isEmpty) return false;
+
+    if (candClean == targetClean) return true;
+
+    if (targetHasWildcard && candClean.startsWith(targetClean)) return true;
+    if (candHasWildcard && targetClean.startsWith(candClean)) return true;
+
+    final candLen = candClean.runes.length;
+    final targetLen = targetClean.runes.length;
+    if (!candHasWildcard && !targetHasWildcard && candLen == targetLen) {
+      return false;
+    }
+
+    final candKey = toAnonymousTeacherKey(candRaw);
+    final targetKey = toAnonymousTeacherKey(targetRaw);
+    if (candClean == targetKey) return true;
+    if (targetClean == candKey) return true;
+
+    return false;
+  }
+
+  static bool _matchesTeacherName(String candidate, String target) =>
+      matchesAnonymousTeacherName(candidate, target);
 
   /// Scans the Comcigan school timetable across grades & classes for [teacherQuery]
   /// and returns normalized periods for [weekday] plus [availableTeachers].
@@ -5902,6 +6224,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     return {
       'ok': true,
       'teacherQuery': query,
+      'anonymousMatchKey': toAnonymousTeacherKey(query),
       'weekday': targetWeekday,
       'isWeekend': isWeekend,
       'schoolName': _schoolName,
@@ -5910,6 +6233,10 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
       'days': days,
       'availableTeachers': availableTeachers,
       'origin': base['origin'] ?? 'comcigan',
+      if (base['fallback'] == true) 'fallback': true,
+      if (base['degraded'] == true) 'degraded': true,
+      if (base['source'] != null) 'source': base['source'],
+      if (base['warning'] != null) 'warning': base['warning'],
     };
   }
 
@@ -5918,48 +6245,85 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     int offset = 0,
   }) async {
     final targetTeacher = (teacherNameOverride ?? _teacherName).trim();
-
-    var code = _comciganCode;
-    if (code == 0 && _schoolName.isNotEmpty) {
-      code = await _searchComciganSchoolCode(_schoolName);
-      if (code > 0) {
-        _comciganCode = code;
-        await _persistProfile();
+    final anonymousMatchKey = toAnonymousTeacherKey(targetTeacher);
+    final emptyWeekly = <String, List<Map<String, dynamic>>>{
+      '1': [],
+      '2': [],
+      '3': [],
+      '4': [],
+      '5': [],
+    };
+    try {
+      var code = _comciganCode;
+      if (code == 0 && _schoolName.isNotEmpty) {
+        code = await _searchComciganSchoolCode(_schoolName);
+        if (code > 0) {
+          _comciganCode = code;
+          await _persistProfile();
+        }
       }
-    }
 
-    Map<String, dynamic>? rawComcigan;
-    if (code > 0 && !kIsWeb) {
-      try {
-        rawComcigan = await _comciganClient.fetchTimetableRaw(
-          code,
-          weekOffset: offset,
-        );
-      } catch (_) {}
-    }
+      Map<String, dynamic>? rawComcigan;
+      if (code > 0 && !kIsWeb) {
+        try {
+          rawComcigan = await _comciganClient.fetchTimetableRaw(
+            code,
+            weekOffset: offset,
+          );
+        } on Object catch (_) {}
+      }
 
-    if (rawComcigan == null && code > 0) {
-      try {
-        final uri = Uri.parse(
-          '$_comciganBaseUrl/api/comcigan/lookup?code=$code&offset=$offset',
-        );
-        final resp =
-            await bodockHttpGet(uri, timeout: const Duration(seconds: 10));
-        if (resp.statusCode >= 200 && resp.statusCode < 300) {
-          final decoded = jsonDecode(resp.body);
-          if (decoded is Map<String, dynamic>) {
-            final workerData = decoded['data'];
-            if (workerData is Map && workerData['rawJson'] is Map) {
-              rawComcigan = _DirectComciganClient._normalizeComciganMap(
-                Map<String, dynamic>.from(workerData['rawJson'] as Map),
-              );
-            } else {
-              rawComcigan = _DirectComciganClient._normalizeComciganMap(decoded);
+      if (rawComcigan == null && code > 0) {
+        try {
+          final uri = Uri.parse(
+            '$_comciganBaseUrl/api/comcigan/lookup?code=$code&offset=$offset',
+          );
+          final resp = await _comciganHttpGet(uri);
+          if (resp.statusCode >= 200 && resp.statusCode < 300) {
+            final decoded = jsonDecode(resp.body);
+            if (decoded is Map<String, dynamic> && decoded['fallback'] != true) {
+              final workerData = decoded['data'];
+              if (workerData is Map && workerData['rawJson'] is Map) {
+                rawComcigan = _DirectComciganClient._normalizeComciganMap(
+                  Map<String, dynamic>.from(workerData['rawJson'] as Map),
+                );
+              } else if (decoded.containsKey('자료147') ||
+                  decoded.containsKey('자료481') ||
+                  decoded.containsKey('자료446')) {
+                rawComcigan = _DirectComciganClient._normalizeComciganMap(decoded);
+              }
             }
           }
+        } on Object catch (_) {}
+      }
+
+      if (rawComcigan == null) {
+        if (_cachedTeacherTimetable != null) {
+          return buildComciganFallbackPayload(
+            warning: 'Comcigan unavailable; returning cached teacher timetable.',
+            cachedFallback: _cachedTeacherTimetable,
+            extra: {
+              'teacher': targetTeacher,
+              'anonymousMatchKey': anonymousMatchKey,
+            },
+          );
         }
-      } catch (_) {}
-    }
+        return buildComciganFallbackPayload(
+          warning: 'Comcigan unavailable; returning empty teacher timetable fallback.',
+          extra: {
+            'teacher': targetTeacher,
+            'anonymousMatchKey': anonymousMatchKey,
+            'todayPeriods': const <Map<String, dynamic>>[],
+            'weekly': emptyWeekly,
+            'allTeachers': const <String>[],
+            'showingHomeroomFallback': false,
+            'schoolName': _schoolName,
+            'offset': offset,
+            'origin': 'fallback',
+            'updatedAt': DateTime.now().millisecondsSinceEpoch,
+          },
+        );
+      }
 
     final weekly = <String, List<Map<String, dynamic>>>{
       '1': [],
@@ -6119,6 +6483,33 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
       _safeNotifyListeners();
     }
     return result;
+    } on Object catch (e) {
+      if (_cachedTeacherTimetable != null) {
+        return buildComciganFallbackPayload(
+          warning: 'Teacher timetable error ($e); returning cached timetable.',
+          cachedFallback: _cachedTeacherTimetable,
+          extra: {
+            'teacher': targetTeacher,
+            'anonymousMatchKey': anonymousMatchKey,
+          },
+        );
+      }
+      return buildComciganFallbackPayload(
+        warning: 'Teacher timetable error: $e',
+        extra: {
+          'teacher': targetTeacher,
+          'anonymousMatchKey': anonymousMatchKey,
+          'todayPeriods': const <Map<String, dynamic>>[],
+          'weekly': emptyWeekly,
+          'allTeachers': const <String>[],
+          'showingHomeroomFallback': false,
+          'schoolName': _schoolName,
+          'offset': offset,
+          'origin': 'fallback',
+          'updatedAt': DateTime.now().millisecondsSinceEpoch,
+        },
+      );
+    }
   }
 
   static bool _isPathWithin(String parentDir, String childPath) {
@@ -6219,6 +6610,35 @@ class _DirectComciganClient {
     return result;
   }
 
+  static const Duration _defaultTimeout = Duration(seconds: 7);
+
+  http.Client? _httpClient;
+  Duration _timeout = _defaultTimeout;
+
+  void configureForTest({
+    http.Client? httpClient,
+    Duration? timeout,
+  }) {
+    _httpClient = httpClient;
+    _timeout = timeout ?? _defaultTimeout;
+    _baseUrl = null;
+    _hourToken = null;
+    _sessionCookie = null;
+  }
+
+  Future<http.Response> _httpGet(
+    Uri uri, {
+    Map<String, String>? headers,
+    Duration? timeout,
+  }) {
+    final effectiveTimeout = timeout ?? _timeout;
+    final client = _httpClient;
+    if (client != null) {
+      return client.get(uri, headers: headers).timeout(effectiveTimeout);
+    }
+    return http.get(uri, headers: headers).timeout(effectiveTimeout);
+  }
+
   String? _baseUrl;
   String? _hourToken;
   String? _sessionCookie;
@@ -6307,9 +6727,12 @@ class _DirectComciganClient {
     try {
       var resolvedUri = Uri.parse('http://comci.net:4082/st');
       try {
-        final response = await http
-            .get(Uri.parse(_defaultUrl))
-            .timeout(const Duration(seconds: 5));
+        final response = await _httpGet(
+          Uri.parse(_defaultUrl),
+          timeout: _timeout < const Duration(seconds: 5)
+              ? _timeout
+              : const Duration(seconds: 5),
+        );
         final html = utf8.decode(response.bodyBytes, allowMalformed: true);
         final frameRegExp = RegExp(
           r"""<frame\s+[^>]*src=["']([^"']+)["']""",
@@ -6323,8 +6746,7 @@ class _DirectComciganClient {
 
       _baseUrl = '${resolvedUri.scheme}://${resolvedUri.host}:${resolvedUri.port}';
 
-      final frameResponse =
-          await http.get(resolvedUri).timeout(const Duration(seconds: 7));
+      final frameResponse = await _httpGet(resolvedUri);
       final setCookie = frameResponse.headers['set-cookie'];
       if (setCookie != null && setCookie.isNotEmpty) {
         _sessionCookie = setCookie.split(';').first.trim();
@@ -6405,22 +6827,26 @@ class _DirectComciganClient {
   }
 
   String _decryptPayloadIfNeeded(String rawBody) {
-    final trimmed = rawBody.trim();
-    if (trimmed.startsWith('enc5:') || trimmed.startsWith('enc1:')) {
-      final parts = trimmed.split(':');
-      if (parts.length >= 3) {
-        final ivBytes = base64.decode(parts[1]);
-        final cipherBytes = base64.decode(parts[2]);
-        final keyBytes = _ComciganAes256.hexToBytes(_aesKeyHex);
-        final decryptedBytes =
-            _ComciganAes256.decryptCbc(cipherBytes, keyBytes, ivBytes);
-        return utf8
-            .decode(decryptedBytes, allowMalformed: true)
-            .replaceAll('\x00', '')
-            .trim();
+    try {
+      final trimmed = rawBody.trim();
+      if (trimmed.startsWith('enc5:') || trimmed.startsWith('enc1:')) {
+        final parts = trimmed.split(':');
+        if (parts.length >= 3) {
+          final ivBytes = base64.decode(parts[1]);
+          final cipherBytes = base64.decode(parts[2]);
+          final keyBytes = _ComciganAes256.hexToBytes(_aesKeyHex);
+          final decryptedBytes =
+              _ComciganAes256.decryptCbc(cipherBytes, keyBytes, ivBytes);
+          return utf8
+              .decode(decryptedBytes, allowMalformed: true)
+              .replaceAll('\x00', '')
+              .trim();
+        }
       }
+      return _cleanJsonBody(trimmed);
+    } on Object catch (_) {
+      return '';
     }
-    return _cleanJsonBody(trimmed);
   }
 
   static Map<String, dynamic> _normalizeComciganMap(
@@ -6492,9 +6918,10 @@ class _DirectComciganClient {
             Uri.encodeComponent(base64.encode(utf8.encode(queryPayload)));
         final url = '${_baseUrl!}/$_route?$b64Query';
 
-        final response = await http
-            .get(Uri.parse(url), headers: _buildHeaders())
-            .timeout(const Duration(seconds: 7));
+        final response = await _httpGet(
+          Uri.parse(url),
+          headers: _buildHeaders(),
+        );
         if (response.statusCode == 200) {
           final rawText =
               utf8.decode(response.bodyBytes, allowMalformed: true);
@@ -6541,9 +6968,10 @@ class _DirectComciganClient {
           final base64Payload = base64.encode(utf8.encode(payload));
           final url = '${_baseUrl!}/$_route?$base64Payload';
 
-          final response = await http
-              .get(Uri.parse(url), headers: _buildHeaders())
-              .timeout(const Duration(seconds: 7));
+          final response = await _httpGet(
+            Uri.parse(url),
+            headers: _buildHeaders(),
+          );
           if (response.statusCode != 200) continue;
 
           final rawText =
@@ -6561,9 +6989,62 @@ class _DirectComciganClient {
             return normalized;
           }
         }
-      } catch (_) {}
+      } on Object catch (_) {}
     }
     return null;
+  }
+
+  /// Zero-crash wrapper around [fetchTimetableRaw] + [parseWeeklyDays] that
+  /// guarantees a strict timeout and falls back to [cachedFallback] or an empty
+  /// structured payload (`fallback: true`) instead of throwing.
+  Future<Map<String, dynamic>> fetchTimetableSafe(
+    int schoolCode, {
+    required int grade,
+    required int classNo,
+    int weekOffset = 0,
+    Map<String, dynamic>? cachedFallback,
+  }) async {
+    try {
+      final raw = await fetchTimetableRaw(schoolCode, weekOffset: weekOffset);
+      if (raw != null) {
+        final days = parseWeeklyDays(raw, grade: grade, classNo: classNo);
+        if (days.any((d) => d.isNotEmpty)) {
+          return <String, dynamic>{
+            'ok': true,
+            'fallback': false,
+            'degraded': false,
+            'source': 'comcigan-direct',
+            'schoolCode': schoolCode,
+            'grade': grade,
+            'classNo': classNo,
+            'days': days,
+            'periods': days.firstWhere(
+              (d) => d.isNotEmpty,
+              orElse: () => const <Map<String, dynamic>>[],
+            ),
+          };
+        }
+      }
+      return BodockModuleManager.buildComciganFallbackPayload(
+        warning: 'Direct Comcigan unavailable or returned empty timetable.',
+        cachedFallback: cachedFallback,
+        extra: {
+          'schoolCode': schoolCode,
+          'grade': grade,
+          'classNo': classNo,
+        },
+      );
+    } on Object catch (e) {
+      return BodockModuleManager.buildComciganFallbackPayload(
+        warning: 'Direct Comcigan error: $e',
+        cachedFallback: cachedFallback,
+        extra: {
+          'schoolCode': schoolCode,
+          'grade': grade,
+          'classNo': classNo,
+        },
+      );
+    }
   }
 
   /// Parses normalized Comcigan raw JSON into a 5-day Mon–Fri list of period maps

@@ -1,0 +1,1085 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:flutter/material.dart';
+
+import '../models/bodock_module.dart';
+import '../runtime/bodock_module_manager.dart';
+import '../theme/bodock_design_system.dart';
+import 'bodock_store_view.dart';
+
+/// Bright Launcher3 Light Theme palette shared across all integrated first-party
+/// modules inside `fast.bodock.753210.xyz` and `teach.753210.xyz`.
+abstract final class _LightPalette {
+  static const Color bg = Color(0xFFF8FAFC);
+  static const Color surface = Color(0xFFFFFFFF);
+  static const Color subtle = Color(0xFFF1F5F9);
+  static const Color border = Color(0xFFE2E8F0);
+  static const Color textPrimary = Color(0xFF0F172A);
+  static const Color textSecondary = Color(0xFF475569);
+  static const Color accent = Color(0xFF2563EB);
+  static const Color teal = Color(0xFF0D9488);
+  static const Color amber = Color(0xFFD97706);
+}
+
+/// Integrated native-Flutter runner for all first-party Bo-dock modules when
+/// running inside `fast.bodock.753210.xyz` / `teach.753210.xyz` (Web) without
+/// ever falling back to external `*.basic.*` link cards.
+class BodockIntegratedModuleView extends StatefulWidget {
+  const BodockIntegratedModuleView({
+    super.key,
+    required this.manager,
+    required this.module,
+    this.initialParams = const {},
+  });
+
+  final BodockModuleManager manager;
+  final BodockModuleManifest module;
+  final Map<String, dynamic> initialParams;
+
+  @override
+  State<BodockIntegratedModuleView> createState() =>
+      _BodockIntegratedModuleViewState();
+}
+
+class _BodockIntegratedModuleViewState
+    extends State<BodockIntegratedModuleView> {
+  bool _loading = false;
+  String? _statusMessage;
+  List<Map<String, dynamic>> _driveFiles = const [];
+  final TextEditingController _msgController = TextEditingController();
+  final TextEditingController _noticeController = TextEditingController();
+  final List<Map<String, String>> _localMessages = [];
+  final List<Map<String, String>> _roomNotices = [];
+  int _randomMax = 30;
+  int? _pickedNumber;
+  int _selectedCallGrade = 1;
+  int _selectedCallClass = 1;
+
+  String get _canonicalKey {
+    return widget.module.id
+        .trim()
+        .toLowerCase()
+        .replaceFirst(RegExp(r'^(mod-|sys-|first-)'), '')
+        .replaceAll(RegExp(r'-(teacher|student|class)$'), '');
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    widget.manager.addListener(_onManagerUpdated);
+    _bootstrapModuleData();
+  }
+
+  @override
+  void dispose() {
+    widget.manager.removeListener(_onManagerUpdated);
+    _msgController.dispose();
+    _noticeController.dispose();
+    super.dispose();
+  }
+
+  void _onManagerUpdated() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _bootstrapModuleData() async {
+    final key = _canonicalKey;
+    if (key == 'cloud' || key == 'drive-manager' || key == 'files') {
+      await _refreshDriveFiles();
+    } else if (key == 'timetable' || key == 'meal' || key == 'meal-call') {
+      if (widget.manager.cachedTodayTimetable == null ||
+          widget.manager.cachedTodayMeal == null) {
+        unawaited(widget.manager.refreshSchoolWidgets());
+      }
+      await _loadRoomNotices();
+    } else if (key == 'class-msg' || key == 'msgdock' || key == 'teacher') {
+      await _loadRoomNotices();
+    }
+  }
+
+  Future<void> _loadRoomNotices() async {
+    try {
+      final raw = await widget.manager.syscalls.kvGet(
+        'sys-school',
+        'special_room_notices_${widget.manager.roomId.isNotEmpty ? widget.manager.roomId : 'default'}',
+      );
+      if (raw is List && mounted) {
+        setState(() {
+          _roomNotices
+            ..clear()
+            ..addAll(
+              raw.whereType<Map>().map(
+                    (e) => e.map((k, v) => MapEntry(k.toString(), v.toString())),
+                  ),
+            );
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveRoomNotice(String text) async {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return;
+    final now = DateTime.now();
+    final hh = now.hour.toString().padLeft(2, '0');
+    final mm = now.minute.toString().padLeft(2, '0');
+    final entry = <String, String>{
+      'text': trimmed,
+      'sender': widget.manager.teacherName.isNotEmpty
+          ? widget.manager.teacherName
+          : (widget.manager.teacherEmail.isNotEmpty
+              ? widget.manager.teacherEmail
+              : '전용실 관리자'),
+      'time': '$hh:$mm',
+    };
+    setState(() {
+      _roomNotices.insert(0, entry);
+      _noticeController.clear();
+    });
+    try {
+      await widget.manager.syscalls.kvSet(
+        'sys-school',
+        'special_room_notices_${widget.manager.roomId.isNotEmpty ? widget.manager.roomId : 'default'}',
+        _roomNotices,
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _refreshDriveFiles() async {
+    final email = widget.manager.teacherEmail.isNotEmpty
+        ? widget.manager.teacherEmail
+        : (widget.manager.cloudTeacherEmail ?? '');
+    if (email.isEmpty && widget.manager.teacherDriveToken.isEmpty) {
+      return;
+    }
+    if (mounted) {
+      setState(() {
+        _loading = true;
+        _statusMessage = 'Google Drive (appDataFolder) 동기화 중...';
+      });
+    }
+    try {
+      final res = await widget.manager.syscalls.ipcCall(
+        'sys-drive',
+        'listFiles',
+        const {'space': 'appDataFolder'},
+      );
+      final files = (res is Map && res['files'] is List)
+          ? (res['files'] as List)
+              .whereType<Map>()
+              .map((m) => Map<String, dynamic>.from(m))
+              .toList()
+          : <Map<String, dynamic>>[];
+      if (mounted) {
+        setState(() {
+          _driveFiles = files;
+          _loading = false;
+          _statusMessage = files.isEmpty
+              ? 'Google Drive appDataFolder에 저장된 파일이 없습니다.'
+              : 'Google Drive appDataFolder · ${files.length}개 파일 동기화됨';
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _statusMessage = 'Drive 동기화 대기 중 (실제 Google 로그인 필요): $e';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final key = _canonicalKey;
+    if (key == 'store') {
+      return BodockStoreView(manager: widget.manager);
+    }
+
+    final displayName = bodockDisplayName(
+      widget.module.id,
+      fallback: widget.module.name,
+    );
+
+    return Container(
+      color: _LightPalette.bg,
+      child: Column(
+        children: [
+          _buildHeader(displayName),
+          Expanded(
+            child: switch (key) {
+              'timetable' => _buildTimetableBody(),
+              'cloud' || 'drive-manager' || 'files' => _buildCloudBody(),
+              'meal' => _buildMealBody(),
+              'meal-call' || 'mealcall' => _buildMealCallBody(),
+              'class-msg' || 'msgdock' => _buildClassMsgBody(),
+              'clock' => _buildClockBody(),
+              'random' || 'randomdock' => _buildRandomBody(),
+              _ => _buildGenericIntegratedBody(displayName),
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHeader(String title) {
+    final schoolLabel = widget.manager.schoolName.isNotEmpty
+        ? widget.manager.schoolName
+        : 'Bo-dock 통합 런처';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+      decoration: const BoxDecoration(
+        color: _LightPalette.surface,
+        border: Border(bottom: BorderSide(color: _LightPalette.border)),
+      ),
+      child: Row(
+        children: [
+          BodockPluginLogo(moduleId: widget.module.id, size: 32),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    color: _LightPalette.textPrimary,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  '$schoolLabel · fast.bodock 통합 실행',
+                  style: const TextStyle(
+                    color: _LightPalette.textSecondary,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEFF6FF),
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: const Color(0xFFBFDBFE)),
+            ),
+            child: const Text(
+              '내부 통합 모듈',
+              style: TextStyle(
+                color: _LightPalette.accent,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTimetableBody() {
+    final isDedicated = widget.manager.dedicatedRoom ||
+        widget.initialParams['dedicatedRoom'] == true;
+    final roomLabel = widget.manager.roomId.isNotEmpty
+        ? widget.manager.roomId
+        : (widget.initialParams['roomName']?.toString() ?? '특별교실');
+    final tt = widget.manager.cachedTodayTimetable;
+    final rawPeriods = (tt?['periods'] is List)
+        ? (tt!['periods'] as List)
+        : (tt?['items'] is List ? (tt!['items'] as List) : const []);
+
+    // Calculate current period (1~7) from local time for incoming class indicator.
+    final now = DateTime.now();
+    final mins = now.hour * 60 + now.minute;
+    final currentPeriod = mins < 9 * 60 + 45
+        ? 1
+        : mins < 10 * 60 + 40
+            ? 2
+            : mins < 11 * 60 + 35
+                ? 3
+                : mins < 12 * 60 + 30
+                    ? 4
+                    : mins < 14 * 60 + 15
+                        ? 5
+                        : mins < 15 * 60 + 10
+                            ? 6
+                            : 7;
+
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        if (isDedicated) ...[
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFFEFF6FF), Color(0xFFF0FDFA)],
+              ),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0xFF93C5FD)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.meeting_room_rounded,
+                      color: _LightPalette.accent,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '전용실 모드 · $roomLabel',
+                      style: const TextStyle(
+                        color: _LightPalette.textPrimary,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const Spacer(),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _LightPalette.teal,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        '현재 $currentPeriod교시 입실',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  rawPeriods.length >= currentPeriod
+                      ? '현재 입실 반: ${_formatPeriodRow(rawPeriods[currentPeriod - 1], currentPeriod)}'
+                      : '현재 $currentPeriod교시 배정 학급 정보를 동기화하는 중입니다.',
+                  style: const TextStyle(
+                    color: _LightPalette.textPrimary,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
+        _buildLightCard(
+          title: isDedicated
+              ? '교시별 사용 학급 시간표 ($roomLabel)'
+              : '${widget.manager.grade}학년 ${widget.manager.classNo}반 오늘 시간표',
+          trailing: TextButton.icon(
+            onPressed: () => widget.manager.refreshSchoolWidgets(),
+            icon: const Icon(Icons.refresh_rounded, size: 16),
+            label: const Text('새로고침'),
+          ),
+          child: rawPeriods.isEmpty
+              ? const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 20),
+                  child: Text(
+                    '등록된 학교의 컴시간/NEIS 시간표를 불러오는 중이거나 오늘 수업이 없습니다.',
+                    style: TextStyle(color: _LightPalette.textSecondary),
+                  ),
+                )
+              : Column(
+                  children: [
+                    for (var i = 0; i < rawPeriods.length; i++)
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        decoration: BoxDecoration(
+                          color: (i + 1) == currentPeriod
+                              ? const Color(0xFFEFF6FF)
+                              : _LightPalette.subtle,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: (i + 1) == currentPeriod
+                                ? _LightPalette.accent
+                                : _LightPalette.border,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            CircleAvatar(
+                              radius: 14,
+                              backgroundColor: (i + 1) == currentPeriod
+                                  ? _LightPalette.accent
+                                  : _LightPalette.border,
+                              child: Text(
+                                '${i + 1}',
+                                style: TextStyle(
+                                  color: (i + 1) == currentPeriod
+                                      ? Colors.white
+                                      : _LightPalette.textPrimary,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                _formatPeriodRow(rawPeriods[i], i + 1),
+                                style: const TextStyle(
+                                  color: _LightPalette.textPrimary,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            if ((i + 1) == currentPeriod)
+                              const Text(
+                                '진행 중',
+                                style: TextStyle(
+                                  color: _LightPalette.accent,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+        ),
+        if (isDedicated) ...[
+          const SizedBox(height: 16),
+          _buildLightCard(
+            title: '전용실 공지 · 알림 수신',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _noticeController,
+                        decoration: InputDecoration(
+                          hintText: '전용실 공지 입력 (예: 3교시 음악실 악보 지참)',
+                          filled: true,
+                          fillColor: _LightPalette.subtle,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide:
+                                const BorderSide(color: _LightPalette.border),
+                          ),
+                          isDense: true,
+                        ),
+                        onSubmitted: _saveRoomNotice,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      onPressed: () => _saveRoomNotice(_noticeController.text),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: _LightPalette.accent,
+                      ),
+                      child: const Text('공지 등록'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (_roomNotices.isEmpty)
+                  const Text(
+                    '수신된 전용실 공지·알림이 없습니다.',
+                    style: TextStyle(
+                      color: _LightPalette.textSecondary,
+                      fontSize: 13,
+                    ),
+                  )
+                else
+                  for (final n in _roomNotices.take(10))
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFFBEB),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFFDE68A)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.campaign_rounded,
+                            color: _LightPalette.amber,
+                            size: 18,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              n['text'] ?? '',
+                              style: const TextStyle(
+                                color: _LightPalette.textPrimary,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            '${n['sender'] ?? ''} · ${n['time'] ?? ''}',
+                            style: const TextStyle(
+                              color: _LightPalette.textSecondary,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  String _formatPeriodRow(dynamic row, int period) {
+    if (row is Map) {
+      final subj = (row['subject'] ?? row['ITRT_CNTNT'] ?? '').toString().trim();
+      final teacher = (row['teacher'] ?? '').toString().trim();
+      final classLabel = (row['className'] ?? row['classLabel'] ?? '').toString().trim();
+      final parts = <String>[
+        if (classLabel.isNotEmpty) classLabel,
+        if (subj.isNotEmpty) subj,
+        if (teacher.isNotEmpty) '($teacher)',
+      ];
+      return parts.isEmpty ? '$period교시 공강' : parts.join(' · ');
+    }
+    final s = row?.toString().trim() ?? '';
+    return s.isEmpty ? '$period교시 공강' : s;
+  }
+
+  Widget _buildCloudBody() {
+    final email = widget.manager.teacherEmail.isNotEmpty
+        ? widget.manager.teacherEmail
+        : (widget.manager.cloudTeacherEmail ?? '');
+    final isConnected =
+        email.isNotEmpty && widget.manager.teacherDriveToken.isNotEmpty;
+
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        _buildLightCard(
+          title: 'Google Drive (appDataFolder) 연결 상태',
+          trailing: FilledButton.icon(
+            onPressed: _loading
+                ? null
+                : () async {
+                    if (!isConnected) {
+                      final res = await widget.manager.startTeacherGoogleLogin();
+                      if (res.success) {
+                        await _refreshDriveFiles();
+                      } else if (mounted) {
+                        setState(() => _statusMessage = res.error);
+                      }
+                    } else {
+                      await _refreshDriveFiles();
+                    }
+                  },
+            style: FilledButton.styleFrom(
+              backgroundColor: _LightPalette.accent,
+            ),
+            icon: Icon(
+              isConnected ? Icons.sync_rounded : Icons.login_rounded,
+              size: 16,
+            ),
+            label: Text(isConnected ? '동기화' : 'Google 계정 로그인'),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    isConnected
+                        ? Icons.cloud_done_rounded
+                        : Icons.cloud_off_rounded,
+                    color: isConnected
+                        ? _LightPalette.teal
+                        : _LightPalette.textSecondary,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      isConnected
+                          ? '연결된 실제 계정: $email (appDataFolder 활성)'
+                          : 'Google 계정으로 로그인하면 실제 Google Drive appDataFolder와 연동됩니다.',
+                      style: const TextStyle(
+                        color: _LightPalette.textPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (_statusMessage != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _statusMessage!,
+                  style: const TextStyle(
+                    color: _LightPalette.textSecondary,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        _buildLightCard(
+          title: '내 드라이브 · appDataFolder 파일',
+          child: _loading
+              ? const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(24),
+                    child: CircularProgressIndicator(),
+                  ),
+                )
+              : _driveFiles.isEmpty
+                  ? const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 20),
+                      child: Text(
+                        '표시할 파일이 없습니다. Google 계정 로그인 후 동기화를 눌러 주세요.',
+                        style: TextStyle(color: _LightPalette.textSecondary),
+                      ),
+                    )
+                  : Column(
+                      children: [
+                        for (final f in _driveFiles)
+                          ListTile(
+                            dense: true,
+                            leading: const Icon(
+                              Icons.insert_drive_file_outlined,
+                              color: _LightPalette.accent,
+                            ),
+                            title: Text(
+                              f['name']?.toString() ?? '이름 없는 파일',
+                              style: const TextStyle(
+                                color: _LightPalette.textPrimary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            subtitle: Text(
+                              f['mimeType']?.toString() ?? 'appDataFolder',
+                              style: const TextStyle(
+                                color: _LightPalette.textSecondary,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMealBody() {
+    final meal = widget.manager.cachedTodayMeal;
+    final dishes = (meal?['dishes'] is List)
+        ? (meal!['dishes'] as List).map((e) => e.toString()).toList()
+        : <String>[];
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        _buildLightCard(
+          title: '오늘의 급식 (NEIS)',
+          trailing: TextButton.icon(
+            onPressed: () => widget.manager.refreshSchoolWidgets(),
+            icon: const Icon(Icons.refresh_rounded, size: 16),
+            label: const Text('새로고침'),
+          ),
+          child: dishes.isEmpty
+              ? const Text(
+                  '오늘 급식 정보를 불러오는 중이거나 급식이 없는 날입니다.',
+                  style: TextStyle(color: _LightPalette.textSecondary),
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final d in dishes)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Text(
+                          '• $d',
+                          style: const TextStyle(
+                            color: _LightPalette.textPrimary,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMealCallBody() {
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        _buildLightCard(
+          title: '급식 호출 (Meal-Call · Launcher3 라이트)',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<int>(
+                      value: _selectedCallGrade,
+                      decoration: const InputDecoration(
+                        labelText: '학년',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: [1, 2, 3, 4, 5, 6]
+                          .map((g) => DropdownMenuItem(
+                                value: g,
+                                child: Text('$g학년'),
+                              ))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setState(() => _selectedCallGrade = v);
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: DropdownButtonFormField<int>(
+                      value: _selectedCallClass,
+                      decoration: const InputDecoration(
+                        labelText: '반',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: List.generate(15, (i) => i + 1)
+                          .map((c) => DropdownMenuItem(
+                                value: c,
+                                child: Text('$c반'),
+                              ))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setState(() => _selectedCallClass = v);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              FilledButton.icon(
+                onPressed: () async {
+                  await widget.manager.syscalls.kvSet(
+                    'sys-school',
+                    'last_meal_call',
+                    {
+                      'grade': _selectedCallGrade,
+                      'classNo': _selectedCallClass,
+                      'at': DateTime.now().toIso8601String(),
+                    },
+                  );
+                  if (mounted) {
+                    setState(() {
+                      _statusMessage =
+                          '$_selectedCallGrade학년 $_selectedCallClass반 급식실 이동 호출을 전송했습니다.';
+                    });
+                  }
+                },
+                style: FilledButton.styleFrom(
+                  backgroundColor: _LightPalette.teal,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+                icon: const Icon(Icons.restaurant_rounded),
+                label: Text(
+                  '$_selectedCallGrade학년 $_selectedCallClass반 급식 호출 보내기',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+              if (_statusMessage != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  _statusMessage!,
+                  style: const TextStyle(
+                    color: _LightPalette.teal,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildClassMsgBody() {
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        _buildLightCard(
+          title: '학급 · 전용실 쪽지 (Class-Msg)',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _msgController,
+                      decoration: InputDecoration(
+                        hintText: '학급 또는 전용실에 보낼 쪽지를 입력하세요',
+                        filled: true,
+                        fillColor: _LightPalette.subtle,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: () {
+                      final text = _msgController.text.trim();
+                      if (text.isEmpty) return;
+                      final now = DateTime.now();
+                      setState(() {
+                        _localMessages.insert(0, {
+                          'text': text,
+                          'time':
+                              '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}',
+                        });
+                        _msgController.clear();
+                      });
+                    },
+                    style: FilledButton.styleFrom(
+                      backgroundColor: _LightPalette.accent,
+                    ),
+                    child: const Text('전송'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              if (_localMessages.isEmpty)
+                const Text(
+                  '최근 전송한 쪽지가 없습니다.',
+                  style: TextStyle(color: _LightPalette.textSecondary),
+                )
+              else
+                for (final m in _localMessages)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: _LightPalette.subtle,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            m['text'] ?? '',
+                            style: const TextStyle(
+                              color: _LightPalette.textPrimary,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          m['time'] ?? '',
+                          style: const TextStyle(
+                            color: _LightPalette.textSecondary,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildClockBody() {
+    final now = DateTime.now();
+    final hh = now.hour.toString().padLeft(2, '0');
+    final mm = now.minute.toString().padLeft(2, '0');
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '$hh:$mm',
+            style: const TextStyle(
+              color: _LightPalette.textPrimary,
+              fontSize: 72,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -2,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '${now.year}년 ${now.month}월 ${now.day}일',
+            style: const TextStyle(
+              color: _LightPalette.textSecondary,
+              fontSize: 18,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRandomBody() {
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: _buildLightCard(
+          title: '랜덤 번호 추첨 (RandomDock)',
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                _pickedNumber == null ? '—' : '$_pickedNumber번',
+                style: const TextStyle(
+                  color: _LightPalette.accent,
+                  fontSize: 56,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Text(
+                    '최대 번호: ',
+                    style: TextStyle(color: _LightPalette.textSecondary),
+                  ),
+                  DropdownButton<int>(
+                    value: _randomMax,
+                    items: [20, 25, 30, 35, 40]
+                        .map((n) => DropdownMenuItem(value: n, child: Text('$n번')))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setState(() => _randomMax = v);
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: () {
+                  setState(() {
+                    _pickedNumber = Random().nextInt(_randomMax) + 1;
+                  });
+                },
+                style: FilledButton.styleFrom(
+                  backgroundColor: _LightPalette.accent,
+                ),
+                icon: const Icon(Icons.casino_rounded),
+                label: const Text('추첨하기'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGenericIntegratedBody(String title) {
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: _buildLightCard(
+          title: title,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                widget.module.description.isNotEmpty
+                    ? widget.module.description
+                    : '$title 모듈이 fast.bodock 통합 런처 안에서 실행 중입니다.',
+                style: const TextStyle(
+                  color: _LightPalette.textSecondary,
+                  fontSize: 14,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                '모듈 ID: ${widget.module.id} · v${widget.module.version}',
+                style: const TextStyle(
+                  color: _LightPalette.textSecondary,
+                  fontSize: 12,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLightCard({
+    required String title,
+    required Widget child,
+    Widget? trailing,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: _LightPalette.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _LightPalette.border),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x0A0F172A),
+            blurRadius: 12,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                    color: _LightPalette.textPrimary,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              if (trailing != null) trailing,
+            ],
+          ),
+          const SizedBox(height: 12),
+          child,
+        ],
+      ),
+    );
+  }
+}
