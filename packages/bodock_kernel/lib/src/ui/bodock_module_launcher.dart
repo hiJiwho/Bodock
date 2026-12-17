@@ -644,6 +644,7 @@ abstract final class BodockModuleLauncher {
             manager: manager,
             module: targetModule,
             initialParams: resolvedParams,
+            onClose: () => Navigator.of(context, rootNavigator: true).maybePop(),
           ),
         ),
       );
@@ -652,13 +653,14 @@ abstract final class BodockModuleLauncher {
 
     await Navigator.of(context, rootNavigator: true).push<void>(
       MaterialPageRoute<void>(
-        builder: (_) => Scaffold(
+        builder: (routeContext) => Scaffold(
           backgroundColor: BodockColors.background,
           body: SafeArea(
             child: BodockModuleView(
               manager: manager,
               module: targetModule,
               initialParams: resolvedParams,
+              onClose: () => Navigator.of(routeContext, rootNavigator: true).pop(),
             ),
           ),
         ),

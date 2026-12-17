@@ -21,12 +21,14 @@ class BodockIntegratedModuleView extends StatefulWidget {
     required this.module,
     this.initialParams = const {},
     this.hideHeader = false,
+    this.onClose,
   });
 
   final BodockModuleManager manager;
   final BodockModuleManifest module;
   final Map<String, dynamic> initialParams;
   final bool hideHeader;
+  final VoidCallback? onClose;
 
   @override
   State<BodockIntegratedModuleView> createState() =>
@@ -306,11 +308,18 @@ class _BodockIntegratedModuleViewState
       context,
       CallbackShortcuts(
         bindings: <ShortcutActivator, VoidCallback>{
-          const SingleActivator(LogicalKeyboardKey.escape): () =>
-              Navigator.of(context).maybePop(),
+          const SingleActivator(LogicalKeyboardKey.escape): _handleClose,
         },
         child: Focus(
           autofocus: true,
+          onKeyEvent: (_, event) {
+            if (event is KeyDownEvent &&
+                event.logicalKey == LogicalKeyboardKey.escape) {
+              _handleClose();
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
+          },
           child: ColoredBox(
             color: BodockSurfaceTokens.bg,
             child: Column(
@@ -444,6 +453,14 @@ class _BodockIntegratedModuleViewState
     return '$schoolLabel · $modeLabel';
   }
 
+  void _handleClose() {
+    if (widget.onClose != null) {
+      widget.onClose!();
+      return;
+    }
+    Navigator.of(context, rootNavigator: true).maybePop();
+  }
+
   Widget _buildHeader(String title) {
     final isTimetable = _canonicalKey == 'timetable';
     const bg = BodockSurfaceTokens.surface;
@@ -456,15 +473,10 @@ class _BodockIntegratedModuleViewState
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final width = constraints.maxWidth.isFinite
-            ? constraints.maxWidth
-            : MediaQuery.sizeOf(context).width;
-        // Reserve right-side safe area based on actual window width so header
-        // content never overlaps modal floating-mode toggle or close controls.
-        final rightInset = width >= 600 ? 148.0 : 4.0;
         return Container(
+          width: constraints.maxWidth.isFinite ? constraints.maxWidth : null,
           constraints: const BoxConstraints(minHeight: 56),
-          padding: EdgeInsets.fromLTRB(16, 0, rightInset, 0),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
           decoration: BoxDecoration(
             color: bg,
             border: Border(bottom: BorderSide(color: border)),
@@ -539,7 +551,7 @@ class _BodockIntegratedModuleViewState
                     Icons.close_rounded,
                     color: primaryText,
                   ),
-                  onPressed: () => Navigator.of(context).maybePop(),
+                  onPressed: _handleClose,
                 ),
               ),
             ],
