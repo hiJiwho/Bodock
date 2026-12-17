@@ -129,14 +129,32 @@ class BodockPermissionGuard {
   /// or bridge action (e.g. `fs.readText`, `os.launchProcess`) to a canonical
   /// capability identifier.
   static String capabilityForChannel(String channel) {
-    final trimmed = channel.trim();
-    if (trimmed.isEmpty) return '';
-    final dotIdx = trimmed.indexOf('.');
-    final prefix = dotIdx > 0 ? trimmed.substring(0, dotIdx) : trimmed;
+    final normalized = channel.trim().replaceAll('\\', '/');
+    if (normalized.isEmpty) return '';
+    // Windows drive paths (e.g. C:\Users\jiwho\x.txt) and POSIX absolute paths
+    // always map to the `fs` capability (strictly system-only).
+    if (RegExp(r'^[a-zA-Z]:/').hasMatch(normalized) ||
+        normalized.startsWith('/')) {
+      final hasNonSlash = normalized.replaceAll('/', '').isNotEmpty;
+      return hasNonSlash ? 'fs' : '';
+    }
+    final cleaned = normalized.replaceFirst(RegExp(r'^/+'), '');
+    if (cleaned.isEmpty) return '';
+    final dotIdx = cleaned.indexOf('.');
+    final slashIdx = cleaned.indexOf('/');
+    int sepIdx = -1;
+    if (dotIdx > 0 && slashIdx > 0) {
+      sepIdx = dotIdx < slashIdx ? dotIdx : slashIdx;
+    } else if (dotIdx > 0) {
+      sepIdx = dotIdx;
+    } else if (slashIdx > 0) {
+      sepIdx = slashIdx;
+    }
+    final prefix = sepIdx > 0 ? cleaned.substring(0, sepIdx) : cleaned;
     final lowerPrefix = prefix.toLowerCase();
 
     if (lowerPrefix == 'os' || lowerPrefix == 'ipc') {
-      return trimmed;
+      return cleaned;
     }
     if (lowerPrefix == 'fs' ||
         lowerPrefix == 'net' ||

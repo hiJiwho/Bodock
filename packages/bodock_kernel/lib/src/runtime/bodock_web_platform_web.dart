@@ -15,6 +15,176 @@ void bodockWebNavigate(String url) {
   html.window.location.assign(url);
 }
 
+final Map<String, Timer> _popupPollTimers = <String, Timer>{};
+
+/// Returns `true` when running inside a mobile browser user agent.
+bool bodockWebIsMobileBrowser() {
+  try {
+    final ua = html.window.navigator.userAgent.toLowerCase();
+    return RegExp(r'android|iphone|ipad|ipod|mobile').hasMatch(ua);
+  } catch (_) {
+    return false;
+  }
+}
+
+/// Returns `true` when the current web page was opened with `?popup=1`.
+bool bodockWebIsPopupMode() {
+  try {
+    final uri = Uri.parse(html.window.location.href);
+    return uri.queryParameters['popup'] == '1';
+  } catch (_) {
+    return false;
+  }
+}
+
+/// Returns the `module` query parameter when opened in popup mode, or `null`.
+String? bodockWebPopupModuleId() {
+  try {
+    final uri = Uri.parse(html.window.location.href);
+    final raw = uri.queryParameters['module']?.trim();
+    return (raw == null || raw.isEmpty) ? null : raw;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Closes the current browser popup window.
+void bodockWebCloseWindow() {
+  try {
+    html.window.close();
+  } catch (_) {}
+}
+
+/// Resolves the popup target URL for [moduleId] on web.
+String bodockWebModulePopupUrl(
+  String moduleId, {
+  required bool isSystemModule,
+}) {
+  if (isSystemModule) {
+    return 'https://$moduleId.sys.mod.bodock.753210.xyz';
+  }
+  final current = Uri.parse(html.window.location.href);
+  final nextParams = Map<String, String>.from(current.queryParameters)
+    ..['module'] = moduleId
+    ..['popup'] = '1';
+  return Uri(
+    scheme: current.scheme,
+    userInfo: current.userInfo,
+    host: current.host,
+    port: current.hasPort ? current.port : null,
+    path: current.path,
+    queryParameters: nextParams,
+  ).toString();
+}
+
+String _escapeHtml(String value) => value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+
+/// Synchronously opens an `about:blank` popup window before any `await`,
+/// injects a dark loading spinner HTML page, and navigates via
+/// `popup.location.replace(url)`. Returns `false` if blocked by the browser.
+bool bodockWebOpenModulePopup({
+  required String moduleId,
+  required String title,
+  required bool isSystemModule,
+  VoidCallback? onClosed,
+}) {
+  final safeId = moduleId.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+  final width = 1280;
+  final height = 860;
+  int left = 80;
+  int top = 60;
+  try {
+    final screenW = html.window.screen?.width ?? 1440;
+    final screenH = html.window.screen?.height ?? 900;
+    left = ((screenW - width) ~/ 2).clamp(0, screenW);
+    top = ((screenH - height) ~/ 2).clamp(0, screenH);
+  } catch (_) {}
+
+  html.WindowBase? popup;
+  try {
+    popup = html.window.open(
+      'about:blank',
+      'bodock_mod_$safeId',
+      'popup=yes,width=$width,height=$height,left=$left,top=$top,resizable=yes,scrollbars=yes',
+    );
+  } catch (_) {
+    popup = null;
+  }
+  if (popup == null) {
+    return false;
+  }
+
+  final activePopup = popup;
+  final safeTitle = _escapeHtml(title.isNotEmpty ? title : moduleId);
+  try {
+    if (activePopup is html.Window) {
+      final doc = activePopup.document;
+      if (doc is html.HtmlDocument) {
+        doc.title = 'Bo-dock · $title';
+        final styleEl = html.StyleElement()
+          ..text =
+              'html,body{margin:0;height:100%;background:#0b1020;color:#f8fafc;'
+              'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;'
+              'display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px}'
+              '.spinner{width:36px;height:36px;border:3px solid rgba(34,211,238,.25);'
+              'border-top-color:#22d3ee;border-radius:50%;animation:s .8s linear infinite}'
+              '@keyframes s{to{transform:rotate(360deg)}}'
+              'p{font-size:14px;color:#94a3b8;margin:0}';
+        doc.head?.append(styleEl);
+        final body = doc.body;
+        if (body != null) {
+          body.children.clear();
+          body.append(html.DivElement()..classes.add('spinner'));
+          body.append(
+            html.ParagraphElement()..text = 'Bo-dock · $safeTitle 여는 중…',
+          );
+        }
+      }
+    }
+  } catch (_) {}
+
+  final targetUrl = bodockWebModulePopupUrl(
+    moduleId,
+    isSystemModule: isSystemModule,
+  );
+  try {
+    final loc = activePopup.location;
+    if (loc is html.Location) {
+      loc.replace(targetUrl);
+    } else {
+      loc.href = targetUrl;
+    }
+  } catch (_) {
+    try {
+      activePopup.location.href = targetUrl;
+    } catch (_) {}
+  }
+
+  _popupPollTimers.remove(safeId)?.cancel();
+  _popupPollTimers[safeId] = Timer.periodic(
+    const Duration(milliseconds: 500),
+    (timer) {
+      var closed = false;
+      try {
+        closed = activePopup.closed == true;
+      } catch (_) {
+        closed = true;
+      }
+      if (closed) {
+        timer.cancel();
+        _popupPollTimers.remove(safeId);
+        onClosed?.call();
+      }
+    },
+  );
+  return true;
+}
+
 /// Starts real Web Google OAuth at [loginUrl].
 ///
 /// Defaults to **same-window redirect** (`window.location.assign(loginUrl)`)

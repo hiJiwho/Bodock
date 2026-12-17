@@ -37,6 +37,7 @@ class BodockSchoolLookupResult {
     this.atptCode = '',
     this.sdSchulCode = '',
     this.schoolKind = '',
+    this.officeName = '',
     this.timeSettings = const {},
     this.error,
   });
@@ -48,6 +49,7 @@ class BodockSchoolLookupResult {
   final String atptCode;
   final String sdSchulCode;
   final String schoolKind;
+  final String officeName;
   final Map<String, dynamic> timeSettings;
   final String? error;
 
@@ -59,6 +61,7 @@ class BodockSchoolLookupResult {
         'atptCode': atptCode,
         'sdSchulCode': sdSchulCode,
         'schoolKind': schoolKind,
+        'officeName': officeName,
         'timeSettings': timeSettings,
         if (error != null) 'error': error,
       };
@@ -452,6 +455,39 @@ class BodockModuleManager extends ChangeNotifier {
     'mod-drive-manager',
     'files',
     'mod-filesdock',
+    // 미구현 플레이스홀더 및 구형 second-layer 테스트 모듈 (앱 서랍·OOBE 기본 노출 숨김, 라우팅·스토어 원천 엔트리 유지)
+    'calculator',
+    'mod-calculator',
+    'calendar',
+    'mod-calendar',
+    'memo',
+    'mod-memo',
+    'noise',
+    'mod-noise',
+    'otp-passkey',
+    'mod-otp-passkey',
+    'pc-sync',
+    'mod-pc-sync',
+    'search',
+    'mod-search',
+    'video',
+    'mod-video',
+    'class-monitor',
+    'mod-class-monitor',
+    'dday',
+    'mod-dday',
+    'dictionary',
+    'mod-dictionary',
+    'poll',
+    'mod-poll',
+    'seat-chart',
+    'mod-seat-chart',
+    'scoreboard',
+    'mod-scoreboard',
+    'pdf-pen',
+    'mod-pdf-pen',
+    'timer-web',
+    'mod-timer-web',
   };
 
   /// Mandatory Layer 1A System Modules downloaded automatically on first boot.
@@ -1053,54 +1089,79 @@ class BodockModuleManager extends ChangeNotifier {
     await syscalls.kvSet('sys-school', _sysSchoolProfileKvKey, payload);
   }
 
-  /// Looks up a school in Boardest Control Firestore (`control_configs/{schoolId}`),
-  /// resolves NEIS office/school codes (`atptCode`, `sdSchulCode`), and persists the profile.
+  /// Searches NEIS `schoolInfo` (`pSize=10`) by school name (or 6~10 digit NEIS code)
+  /// and returns all matching candidates so duplicate school names can be disambiguated.
+  Future<List<BodockSchoolLookupResult>> lookupSchoolsByName(
+    String query,
+  ) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return const [];
+    final isNumericCode = RegExp(r'^\d{6,10}$').hasMatch(trimmed);
+    final neisParam = isNumericCode
+        ? 'SD_SCHUL_CODE=${Uri.encodeComponent(trimmed)}'
+        : 'SCHUL_NM=${Uri.encodeComponent(trimmed)}';
+    final neisUri = Uri.parse(
+      'https://open.neis.go.kr/hub/schoolInfo?Type=json&pIndex=1&pSize=10&$neisParam',
+    );
+    final resp = await bodockHttpGet(
+      neisUri,
+      timeout: const Duration(seconds: 12),
+    );
+    if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      return const [];
+    }
+    final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
+    final infoList = decoded['schoolInfo'];
+    if (infoList is! List || infoList.length < 2) return const [];
+    final rows = (infoList[1] as Map<String, dynamic>)['row'];
+    if (rows is! List || rows.isEmpty) return const [];
+    final results = <BodockSchoolLookupResult>[];
+    for (final raw in rows) {
+      if (raw is! Map) continue;
+      final row = Map<String, dynamic>.from(raw);
+      final neisCode =
+          (row['SD_SCHUL_CODE'] ?? trimmed.toLowerCase()).toString().trim();
+      final neisOffice = (row['ATPT_OFCDC_SC_CODE'] ?? '').toString().trim();
+      final neisName = (row['SCHUL_NM'] ?? trimmed).toString().trim();
+      final schoolKind = (row['SCHUL_KND_SC_NM'] ?? '').toString().trim();
+      final officeName = (row['ATPT_OFCDC_SC_NM'] ?? '').toString().trim();
+      if (neisCode.isEmpty) continue;
+      results.add(
+        BodockSchoolLookupResult(
+          found: true,
+          schoolId: neisCode,
+          schoolName: neisName,
+          atptCode: neisOffice,
+          sdSchulCode: neisCode,
+          schoolKind: schoolKind,
+          officeName: officeName,
+        ),
+      );
+    }
+    return results;
+  }
+
+  /// Looks up a school via NEIS `schoolInfo` (`pSize=10`) and returns the first match.
+  /// Resolves NEIS office/school codes (`atptCode`, `sdSchulCode`).
   Future<BodockSchoolLookupResult> lookupSchoolById(String schoolId) async {
     final normalizedId = schoolId.trim().toLowerCase();
     if (normalizedId.isEmpty) {
       return const BodockSchoolLookupResult(
         found: false,
         schoolId: '',
-        error: '학교 ID를 입력해 주세요.',
+        error: '학교 이름을 입력해 주세요.',
       );
     }
 
     try {
-      final isNumericCode = RegExp(r'^\d{6,10}$').hasMatch(normalizedId);
-      final neisParam = isNumericCode
-          ? 'SD_SCHUL_CODE=${Uri.encodeComponent(normalizedId)}'
-          : 'SCHUL_NM=${Uri.encodeComponent(schoolId.trim())}';
-      final neisUri = Uri.parse(
-        'https://open.neis.go.kr/hub/schoolInfo?Type=json&pIndex=1&pSize=5&$neisParam',
-      );
-      final resp = await bodockHttpGet(
-        neisUri,
-        timeout: const Duration(seconds: 12),
-      );
-      if (resp.statusCode >= 200 && resp.statusCode < 300) {
-        final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
-        final infoList = decoded['schoolInfo'];
-        if (infoList is List && infoList.length >= 2) {
-          final rows = (infoList[1] as Map<String, dynamic>)['row'];
-          if (rows is List && rows.isNotEmpty) {
-            final row = rows.first as Map<String, dynamic>;
-            final neisCode = (row['SD_SCHUL_CODE'] ?? normalizedId).toString().trim();
-            final neisOffice = (row['ATPT_OFCDC_SC_CODE'] ?? '').toString().trim();
-            final neisName = (row['SCHUL_NM'] ?? schoolId.trim()).toString().trim();
-            return BodockSchoolLookupResult(
-              found: true,
-              schoolId: neisCode,
-              schoolName: neisName,
-              atptCode: neisOffice,
-              sdSchulCode: neisCode,
-            );
-          }
-        }
+      final candidates = await lookupSchoolsByName(schoolId);
+      if (candidates.isNotEmpty) {
+        return candidates.first;
       }
       return BodockSchoolLookupResult(
         found: false,
         schoolId: normalizedId,
-        error: 'NEIS에서 학교를 찾을 수 없습니다 ($schoolId). 학교명을 정확히 입력해 주세요.',
+        error: 'NEIS에서 학교를 찾을 수 없습니다 ($schoolId). 학교 이름을 정확히 입력해 주세요.',
       );
     } catch (e) {
       return BodockSchoolLookupResult(

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../evc/bodock_bdm_spec.dart' show BodockModuleIds;
 import '../models/bodock_module.dart';
 import '../runtime/bodock_module_manager.dart';
 import '../theme/bodock_design_system.dart';
@@ -70,6 +71,7 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
   String? _teacherAuthMessage;
   String? _teacherAuthError;
   BodockSchoolLookupResult? _lookupResult;
+  List<BodockSchoolLookupResult> _schoolCandidates = const [];
   String _atptCode = '';
   String _sdSchulCode = '';
   int _comciganCode = 0;
@@ -200,9 +202,14 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
       await widget.manager.fetchRegistry(force: true);
       final firstMods = widget.manager.allCatalogModules
           .where(
-            (m) =>
-                m.layer == BodockLayer.firstmod &&
-                !BodockModuleManager.hiddenStudentModuleIds.contains(m.id),
+            (m) {
+              final canonical = BodockModuleIds.canonicalize(m.id);
+              return m.layer == BodockLayer.firstmod &&
+                  !BodockModuleManager.hiddenStudentModuleIds.contains(m.id) &&
+                  !BodockModuleManager.hiddenLegacyModuleIds.contains(m.id) &&
+                  !BodockModuleManager.hiddenStudentModuleIds.contains(canonical) &&
+                  !BodockModuleManager.hiddenLegacyModuleIds.contains(canonical);
+            },
           )
           .toList();
 
@@ -242,11 +249,25 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
     }
   }
 
+  void _selectSchoolCandidate(BodockSchoolLookupResult res) {
+    setState(() {
+      _lookupResult = res;
+      _schoolCandidates = const [];
+      if (res.schoolName.isNotEmpty) {
+        _schoolNameController.text = res.schoolName;
+      }
+      _atptCode = res.atptCode;
+      _sdSchulCode = res.sdSchulCode;
+      _comciganCode = res.comciganCode;
+      _schoolIdError = null;
+    });
+  }
+
   Future<void> _lookupSchoolId() async {
-    final schoolId = _schoolIdController.text.trim();
-    if (schoolId.isEmpty) {
+    final query = _schoolIdController.text.trim();
+    if (query.isEmpty) {
       setState(() {
-        _schoolIdError = '조회할 학교 ID를 입력해 주세요.';
+        _schoolIdError = '학교 이름을 입력해 주세요.';
       });
       return;
     }
@@ -255,26 +276,36 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
       _lookingUpSchool = true;
       _schoolIdError = null;
       _lookupResult = null;
+      _schoolCandidates = const [];
     });
 
-    final res = await widget.manager.lookupSchoolById(schoolId);
-    if (!mounted) return;
-
-    setState(() {
-      _lookingUpSchool = false;
-      _lookupResult = res;
-      if (res.found) {
-        if (res.schoolName.isNotEmpty) {
-          _schoolNameController.text = res.schoolName;
-        }
-        _atptCode = res.atptCode;
-        _sdSchulCode = res.sdSchulCode;
-        _comciganCode = res.comciganCode;
-        _schoolIdError = null;
+    try {
+      final candidates = await widget.manager.lookupSchoolsByName(query);
+      if (!mounted) return;
+      if (candidates.isEmpty) {
+        setState(() {
+          _lookingUpSchool = false;
+          _schoolIdError = 'NEIS에서 학교를 찾을 수 없습니다 ($query). 학교 이름을 정확히 입력해 주세요.';
+        });
+      } else if (candidates.length == 1) {
+        setState(() {
+          _lookingUpSchool = false;
+        });
+        _selectSchoolCandidate(candidates.first);
       } else {
-        _schoolIdError = res.error ?? '학교 정보를 찾을 수 없습니다.';
+        setState(() {
+          _lookingUpSchool = false;
+          _schoolCandidates = candidates;
+          _schoolIdError = null;
+        });
       }
-    });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _lookingUpSchool = false;
+        _schoolIdError = 'NEIS 학교 조회 중 오류: $e';
+      });
+    }
   }
 
   Future<void> _startTeacherGoogleLogin() async {
@@ -335,7 +366,7 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
     final schoolId = _schoolIdController.text.trim();
     if (schoolId.isEmpty) {
       setState(() {
-        _schoolIdError = 'NEIS 학교명 또는 학교 코드를 입력해 주세요.';
+        _schoolIdError = '학교 이름을 입력해 주세요.';
       });
       return;
     }
@@ -362,8 +393,10 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
       if (_lookupResult == null &&
           _atptCode.isEmpty &&
           _comciganCode == 0) {
-        final res = await widget.manager.lookupSchoolById(schoolId);
-        if (res.found) {
+        final candidates = await widget.manager.lookupSchoolsByName(schoolId);
+        if (candidates.length == 1) {
+          final res = candidates.first;
+          _lookupResult = res;
           if (_schoolNameController.text.trim().isEmpty &&
               res.schoolName.isNotEmpty) {
             _schoolNameController.text = res.schoolName;
@@ -371,6 +404,14 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
           _atptCode = res.atptCode;
           _sdSchulCode = res.sdSchulCode;
           _comciganCode = res.comciganCode;
+        } else if (candidates.length > 1) {
+          if (!mounted) return;
+          setState(() {
+            _savingProfile = false;
+            _schoolCandidates = candidates;
+            _schoolIdError = '동명 학교가 여러 곳입니다. 아래 목록에서 학교를 선택해 주세요.';
+          });
+          return;
         }
       }
 
@@ -398,10 +439,20 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
 
   Future<void> _finalizeOobeProfile() async {
     final roomId = _dedicatedRoom ? _roomIdController.text.trim() : '';
+    final resolvedSchoolId = _sdSchulCode.isNotEmpty
+        ? _sdSchulCode
+        : (_lookupResult?.schoolId.isNotEmpty == true
+            ? _lookupResult!.schoolId
+            : _schoolIdController.text.trim());
+    final resolvedSchoolName = _schoolNameController.text.trim().isNotEmpty
+        ? _schoolNameController.text.trim()
+        : (_lookupResult?.schoolName.isNotEmpty == true
+            ? _lookupResult!.schoolName
+            : _schoolIdController.text.trim());
     await widget.manager.saveOobeProfile(
       role: _selectedRole,
-      schoolId: _schoolIdController.text.trim(),
-      schoolName: _schoolNameController.text.trim(),
+      schoolId: resolvedSchoolId,
+      schoolName: resolvedSchoolName,
       grade: _grade,
       classNo: _classNo,
       comciganCode: _comciganCode,
@@ -816,9 +867,11 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
     final showGradeClass =
         _selectedRole == 'student' || _selectedRole == 'class';
     final roleBadge = BodockModuleManager.roleAudienceLabel(_selectedRole);
-    final previewSchoolId = _schoolIdController.text.trim().isNotEmpty
-        ? _schoolIdController.text.trim().toLowerCase()
-        : 'school-id';
+    final previewSchoolId = _sdSchulCode.isNotEmpty
+        ? _sdSchulCode.toLowerCase()
+        : (_schoolIdController.text.trim().isNotEmpty
+            ? _schoolIdController.text.trim().toLowerCase()
+            : 'school-id');
     final classCode = '$_grade${_classNo.toString().padLeft(2, '0')}';
     final previewRoomId = _roomIdController.text.trim().isNotEmpty
         ? _roomIdController.text.trim().toLowerCase()
@@ -836,10 +889,10 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
       children: [
         _buildStepHeader(
           currentStep: 2,
-          heading: '학교 ID 등록 ($roleBadge)',
+          heading: '학교 등록 (NEIS 자동 연동)',
           subtitle: isTeacher
               ? '교사 모드(웹·앱 공통)는 Google 계정 로그인이 필수입니다. 로그인 후 소속 학교 정보와 Google 드라이브(appDataFolder)가 자동으로 연동됩니다.'
-              : 'NEIS 학교명(예: 양동중학교) 또는 NEIS 학교 코드를 조회하면 급식·시간표·컴시간 코드가 자동으로 연동됩니다.',
+              : '$roleBadge · 학교 이름을 조회하면 교육청 코드와 NEIS 학교 코드가 자동으로 연동됩니다.',
         ),
         const SizedBox(height: 20),
         if (isTeacher) ...[
@@ -960,14 +1013,15 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
                         setState(() {
                           _schoolIdError = null;
                           _lookupResult = null;
+                          _schoolCandidates = const [];
                           _atptCode = '';
                           _sdSchulCode = '';
                           _comciganCode = 0;
                         });
                       },
                       decoration: InputDecoration(
-                        labelText: '학교 ID (필수)',
-                        hintText: '예: seoul-hs-01',
+                        labelText: '학교 이름',
+                        hintText: '예: 양동중학교',
                         errorText: _schoolIdError,
                         prefixIcon: const Icon(
                           Icons.apartment_rounded,
@@ -1017,6 +1071,99 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
                   ),
                 ],
               ),
+              if (_schoolCandidates.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: BodockColors.background,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: BodockColors.cyan.withAlpha(80),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        '검색 결과 ${_schoolCandidates.length}건 · 학교를 선택해 주세요',
+                        style: const TextStyle(
+                          color: BodockColors.cyan,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      for (final cand in _schoolCandidates)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: () => _selectSchoolCandidate(cand),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
+                              ),
+                              decoration: BoxDecoration(
+                                color: BodockColors.surface,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: BodockColors.border),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.school_outlined,
+                                    size: 18,
+                                    color: BodockColors.cyan,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          cand.schoolName,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          [
+                                            if (cand.officeName.isNotEmpty)
+                                              cand.officeName
+                                            else if (cand.atptCode.isNotEmpty)
+                                              cand.atptCode,
+                                            if (cand.schoolKind.isNotEmpty)
+                                              cand.schoolKind,
+                                            cand.sdSchulCode,
+                                          ].join(' · '),
+                                          style: const TextStyle(
+                                            color: Color(0xFF94A3B8),
+                                            fontSize: 11.5,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const Icon(
+                                    Icons.chevron_right_rounded,
+                                    color: BodockColors.cyan,
+                                    size: 20,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
               if (hasResolvedMetadata) ...[
                 const SizedBox(height: 12),
                 Container(
@@ -1061,10 +1208,12 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
                                 : '미지정',
                           ),
                           _buildInfoBadge(
-                            'NEIS 코드',
-                            (_atptCode.isNotEmpty && _sdSchulCode.isNotEmpty)
-                                ? '$_atptCode / $_sdSchulCode'
-                                : '미조회',
+                            '교육청 코드',
+                            _atptCode.isNotEmpty ? _atptCode : '미조회',
+                          ),
+                          _buildInfoBadge(
+                            'NEIS 학교 코드',
+                            _sdSchulCode.isNotEmpty ? _sdSchulCode : '미조회',
                           ),
                           _buildInfoBadge(
                             '컴시간 코드',

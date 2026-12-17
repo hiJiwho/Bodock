@@ -88,6 +88,7 @@ class AllAppsDrawer extends StatefulWidget {
 
 class _AllAppsDrawerState extends State<AllAppsDrawer> {
   final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
   final ScrollController _scrollController = ScrollController();
 
   String _query = '';
@@ -110,6 +111,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
     _popupHideTimer?.cancel();
     _scrollController.removeListener(_onScrollChanged);
     _scrollController.dispose();
+    _searchFocusNode.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -126,6 +128,8 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
   }
 
   void _dismissDrawer() {
+    _searchFocusNode.unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
     if (widget.onClose != null) {
       widget.onClose!();
     } else if (Navigator.of(context).canPop()) {
@@ -590,6 +594,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
                             child: TextField(
                               key: const Key('all_apps_search_field'),
                               controller: _searchController,
+                              focusNode: _searchFocusNode,
                               autofocus: widget.autoFocusSearch,
                               onChanged: (value) => setState(() {
                                 _query = value;

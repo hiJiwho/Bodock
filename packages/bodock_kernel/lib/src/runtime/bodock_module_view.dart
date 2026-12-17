@@ -56,14 +56,14 @@ class BodockModuleView extends StatefulWidget {
 class _BodockModuleViewState extends State<BodockModuleView> {
   Widget? _bdmWidget;
   String? _bdmLoadedSha;
-  bool _loadingBdm = false;
+  bool _loadingBdm = true;
   String? _error;
 
   @override
   void initState() {
     super.initState();
     widget.manager.addListener(_onManagerChangedForBdm);
-    unawaited(_loadModule());
+    unawaited(Future<void>.microtask(_loadModule));
   }
 
   @override
@@ -503,7 +503,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
                 ),
                 Positioned.fill(
                   child: bodockWebEmbedIframe(
-                    'https://$rawId.sys.mod.bodock.753210.xyz',
+                    widget.module.resolveWebModuleUrl(),
                     rawId,
                   ),
                 ),
@@ -533,15 +533,30 @@ class _BodockModuleViewState extends State<BodockModuleView> {
     }
 
     if (_bdmWidget != null) {
+      void handleEsc() {
+        if (widget.onClose != null) {
+          widget.onClose!();
+          return;
+        }
+        Navigator.of(context, rootNavigator: true).maybePop();
+      }
+
       return _wrapMaterialHost(
         context,
         CallbackShortcuts(
           bindings: <ShortcutActivator, VoidCallback>{
-            const SingleActivator(LogicalKeyboardKey.escape): () =>
-                Navigator.of(context).maybePop(),
+            const SingleActivator(LogicalKeyboardKey.escape): handleEsc,
           },
           child: Focus(
             autofocus: true,
+            onKeyEvent: (_, event) {
+              if (event is KeyDownEvent &&
+                  event.logicalKey == LogicalKeyboardKey.escape) {
+                handleEsc();
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            },
             child: _bdmWidget!,
           ),
         ),
@@ -549,10 +564,26 @@ class _BodockModuleViewState extends State<BodockModuleView> {
     }
 
     if (_loadingBdm) {
-      return const Center(
-        child: CircularProgressIndicator(
-          strokeWidth: 2,
-          color: BodockColors.cyan,
+      return const ColoredBox(
+        color: BodockSurfaceTokens.bg,
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircularProgressIndicator(
+                strokeWidth: 2.5,
+                color: BodockSurfaceTokens.accent,
+              ),
+              SizedBox(height: 12),
+              Text(
+                '모듈을 여는 중…',
+                style: TextStyle(
+                  color: BodockSurfaceTokens.textSecondary,
+                  fontSize: 13,
+                ),
+              ),
+            ],
+          ),
         ),
       );
     }
