@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: bodock-release-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   analyze:
     runs-on: ubuntu-latest
@@ -91,6 +95,7 @@ jobs:
   build-macos:
     needs: analyze
     runs-on: macos-latest
+    timeout-minutes: 25
     continue-on-error: true
     steps:
       - uses: actions/checkout@v5
@@ -127,7 +132,7 @@ jobs:
 
   publish-latest-release:
     needs: [build-android, build-windows, build-macos]
-    if: always() && needs.build-android.result == 'success' && needs.build-windows.result == 'success'
+    if: always() && !cancelled() && needs.build-android.result == 'success' && needs.build-windows.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -144,6 +149,13 @@ jobs:
           RELEASE_NOTES: "Direct download builds & Online Installers for Bo-dock Launcher and Bo-dock Tools v0.7.2.0 (Android APK, Windows ZIP & Online Installer .exe, macOS ZIP & Online Installer .app.zip)."
         run: |
           set -euo pipefail
+          if [ "${GITHUB_REF:-}" = "refs/heads/main" ]; then
+            LATEST_MAIN_SHA="$(git ls-remote origin refs/heads/main | awk '{print $1}' || true)"
+            if [ -n "$LATEST_MAIN_SHA" ] && [ "$LATEST_MAIN_SHA" != "$GITHUB_SHA" ]; then
+              echo "구 커밋 빌드이므로 publish 생략 (built=$GITHUB_SHA, latest main=$LATEST_MAIN_SHA)"
+              exit 0
+            fi
+          fi
           if [ -z "$GH_TOKEN" ]; then
             echo "Error: Neither RELEASE_REPO_TOKEN nor STORE_MIRROR_TOKEN is set." >&2
             exit 1
