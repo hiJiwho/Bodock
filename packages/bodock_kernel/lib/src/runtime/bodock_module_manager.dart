@@ -7084,7 +7084,7 @@ class _DirectComciganClient {
         }
       }
       return BodockModuleManager.buildComciganFallbackPayload(
-        warning: 'Direct Comcigan unavailable or returned empty timetable.',
+        warning: '컴시간 시간표를 불러오지 못했거나 데이터가 비어 있습니다.',
         cachedFallback: cachedFallback,
         extra: {
           'schoolCode': schoolCode,
@@ -7094,7 +7094,7 @@ class _DirectComciganClient {
       );
     } on Object catch (e) {
       return BodockModuleManager.buildComciganFallbackPayload(
-        warning: 'Direct Comcigan error: $e',
+        warning: '컴시간 시간표 오류: $e',
         cachedFallback: cachedFallback,
         extra: {
           'schoolCode': schoolCode,

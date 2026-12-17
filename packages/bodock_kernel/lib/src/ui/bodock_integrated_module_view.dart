@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../models/bodock_module.dart';
 import '../runtime/bodock_module_manager.dart';
@@ -313,13 +314,23 @@ class _BodockIntegratedModuleViewState
       fallback: widget.module.name,
     );
 
+    final isTimetable = key == 'timetable';
     return _wrapMaterialHost(
       context,
-      Column(
-        children: [
-          if (!widget.hideHeader) _buildHeader(displayName),
-          Expanded(
-            child: switch (key) {
+      CallbackShortcuts(
+        bindings: <ShortcutActivator, VoidCallback>{
+          const SingleActivator(LogicalKeyboardKey.escape): () =>
+              Navigator.of(context).maybePop(),
+        },
+        child: Focus(
+          autofocus: true,
+          child: ColoredBox(
+            color: isTimetable ? BodockColors.background : _LightPalette.bg,
+            child: Column(
+              children: [
+                if (!widget.hideHeader) _buildHeader(displayName),
+                Expanded(
+                  child: switch (key) {
               'timetable' => _buildTimetableBody(),
               'cloud' || 'drive-manager' || 'files' => _buildCloudBody(),
               'meal' => _buildMealBody(),
@@ -328,10 +339,13 @@ class _BodockIntegratedModuleViewState
               'assessment' || 'taskdock' => _buildAssessmentBody(),
               'clock' => _buildClockBody(),
               'random' || 'randomdock' => _buildRandomBody(),
-              _ => _buildGenericIntegratedBody(displayName),
-            },
+                    _ => _buildGenericIntegratedBody(displayName),
+                  },
+                ),
+              ],
+            ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -394,6 +408,20 @@ class _BodockIntegratedModuleViewState
   }
 
   Widget _buildHeader(String title) {
+    final isTimetable = _canonicalKey == 'timetable';
+    final bg = isTimetable ? BodockColors.surface : _LightPalette.surface;
+    final border = isTimetable ? BodockColors.border : _LightPalette.border;
+    final primaryText =
+        isTimetable ? BodockColors.textPrimary : _LightPalette.textPrimary;
+    final secondaryText =
+        isTimetable ? BodockColors.textSecondary : _LightPalette.textSecondary;
+    final badgeBg =
+        isTimetable ? BodockColors.elevated : const Color(0xFFEFF6FF);
+    final badgeBorder = isTimetable
+        ? BodockColors.cyan.withValues(alpha: 0.35)
+        : const Color(0xFFBFDBFE);
+    final badgeText = isTimetable ? BodockColors.cyan : _LightPalette.accent;
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth.isFinite
@@ -401,82 +429,86 @@ class _BodockIntegratedModuleViewState
             : MediaQuery.sizeOf(context).width;
         // Reserve right-side safe area based on actual window width so header
         // content never overlaps modal floating-mode toggle or close controls.
-        final rightInset = width >= 600 ? 148.0 : 12.0;
+        final rightInset = width >= 600 ? 148.0 : 4.0;
         return Container(
-          constraints: const BoxConstraints(minHeight: 52),
-          padding: EdgeInsets.fromLTRB(20, 8, rightInset, 8),
-          decoration: const BoxDecoration(
-            color: _LightPalette.surface,
-            border: Border(bottom: BorderSide(color: _LightPalette.border)),
+          constraints: const BoxConstraints(minHeight: 56),
+          padding: EdgeInsets.fromLTRB(16, 0, rightInset, 0),
+          decoration: BoxDecoration(
+            color: bg,
+            border: Border(bottom: BorderSide(color: border)),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               BodockPluginLogo(moduleId: widget.module.id, size: 32),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        color: _LightPalette.textPrimary,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFEFF6FF),
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: const Color(0xFFBFDBFE)),
-                      ),
-                      child: const Text(
-                        '내부 통합 모듈',
-                        style: TextStyle(
-                          color: _LightPalette.accent,
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w600,
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          isTimetable ? '컴시간 시간표' : title,
+                          style: TextStyle(
+                            color: primaryText,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: badgeBg,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: badgeBorder),
+                          ),
+                          child: Text(
+                            isTimetable ? '실시간 시간표' : '내부 통합 모듈',
+                            style: TextStyle(
+                              color: badgeText,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _buildHeaderSubtitle(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: secondaryText,
+                        fontSize: 12,
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  _buildHeaderSubtitle(),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: _LightPalette.textSecondary,
-                    fontSize: 12,
+              ),
+              const SizedBox(width: 4),
+              SizedBox(
+                width: 56,
+                height: 56,
+                child: IconButton(
+                  key: const Key('bodock_integrated_close_button'),
+                  tooltip: '닫기 (Esc)',
+                  iconSize: 22,
+                  padding: EdgeInsets.zero,
+                  icon: Icon(
+                    Icons.close_rounded,
+                    color: primaryText,
                   ),
+                  onPressed: () => Navigator.of(context).maybePop(),
                 ),
-              ],
-            ),
-          ),
-              const SizedBox(width: 8),
-              IconButton(
-                key: const Key('bodock_integrated_close_button'),
-                tooltip: '닫기',
-                visualDensity: VisualDensity.compact,
-                iconSize: 18,
-                icon: const Icon(
-                  Icons.close_rounded,
-                  color: _LightPalette.textSecondary,
-                ),
-                onPressed: () => Navigator.of(context).maybePop(),
               ),
             ],
           ),
@@ -520,11 +552,11 @@ class _BodockIntegratedModuleViewState
           Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFFEFF6FF), Color(0xFFF0FDFA)],
-              ),
+              color: BodockColors.card,
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFF93C5FD)),
+              border: Border.all(
+                color: BodockColors.cyan.withValues(alpha: 0.4),
+              ),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -533,13 +565,13 @@ class _BodockIntegratedModuleViewState
                   children: [
                     const Icon(
                       Icons.meeting_room_rounded,
-                      color: _LightPalette.accent,
+                      color: BodockColors.cyan,
                     ),
                     const SizedBox(width: 8),
                     Text(
                       '전용실 모드 · $roomLabel',
                       style: const TextStyle(
-                        color: _LightPalette.textPrimary,
+                        color: BodockColors.textPrimary,
                         fontSize: 16,
                         fontWeight: FontWeight.w800,
                       ),
@@ -551,13 +583,16 @@ class _BodockIntegratedModuleViewState
                         vertical: 4,
                       ),
                       decoration: BoxDecoration(
-                        color: _LightPalette.teal,
+                        color: BodockColors.cyan.withValues(alpha: 0.18),
                         borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: BodockColors.cyan.withValues(alpha: 0.45),
+                        ),
                       ),
                       child: Text(
                         '현재 $currentPeriod교시 입실',
                         style: const TextStyle(
-                          color: Colors.white,
+                          color: BodockColors.cyan,
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
                         ),
@@ -571,7 +606,7 @@ class _BodockIntegratedModuleViewState
                       ? '현재 입실 반: ${_formatPeriodRow(rawPeriods[currentPeriod - 1], currentPeriod)}'
                       : '현재 $currentPeriod교시 배정 학급 정보를 동기화하는 중입니다.',
                   style: const TextStyle(
-                    color: _LightPalette.textPrimary,
+                    color: BodockColors.textPrimary,
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
                   ),
@@ -581,24 +616,51 @@ class _BodockIntegratedModuleViewState
           ),
           const SizedBox(height: 16),
         ],
-        _buildLightCard(
-          title: isDedicated
-              ? '교시별 사용 학급 시간표 ($roomLabel)'
-              : '${widget.manager.grade}학년 ${widget.manager.classNo}반 오늘 시간표',
-          trailing: TextButton.icon(
-            onPressed: () => widget.manager.refreshSchoolWidgets(),
-            icon: const Icon(Icons.refresh_rounded, size: 16),
-            label: const Text('새로고침'),
+        Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: BodockColors.surface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: BodockColors.border),
           ),
-          child: rawPeriods.isEmpty
-              ? const Padding(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      isDedicated
+                          ? '교시별 사용 학급 시간표 ($roomLabel)'
+                          : '${widget.manager.grade}학년 ${widget.manager.classNo}반 오늘 시간표',
+                      style: const TextStyle(
+                        color: BodockColors.textPrimary,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => widget.manager.refreshSchoolWidgets(),
+                    style: TextButton.styleFrom(
+                      foregroundColor: BodockColors.cyan,
+                    ),
+                    icon: const Icon(Icons.refresh_rounded, size: 16),
+                    label: const Text('새로고침'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (rawPeriods.isEmpty)
+                const Padding(
                   padding: EdgeInsets.symmetric(vertical: 20),
                   child: Text(
-                    '등록된 학교의 컴시간/NEIS 시간표를 불러오는 중이거나 오늘 수업이 없습니다.',
-                    style: TextStyle(color: _LightPalette.textSecondary),
+                    '등록된 학교의 컴시간/나이스 시간표를 불러오는 중이거나 오늘 수업이 없습니다.',
+                    style: TextStyle(color: BodockColors.textSecondary),
                   ),
                 )
-              : Column(
+              else
+                Column(
                   children: [
                     for (var i = 0; i < rawPeriods.length; i++)
                       Container(
@@ -609,13 +671,13 @@ class _BodockIntegratedModuleViewState
                         ),
                         decoration: BoxDecoration(
                           color: (i + 1) == currentPeriod
-                              ? const Color(0xFFEFF6FF)
-                              : _LightPalette.subtle,
+                              ? BodockColors.elevated
+                              : BodockColors.card,
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
                             color: (i + 1) == currentPeriod
-                                ? _LightPalette.accent
-                                : _LightPalette.border,
+                                ? BodockColors.cyan
+                                : BodockColors.border,
                           ),
                         ),
                         child: Row(
@@ -623,14 +685,14 @@ class _BodockIntegratedModuleViewState
                             CircleAvatar(
                               radius: 14,
                               backgroundColor: (i + 1) == currentPeriod
-                                  ? _LightPalette.accent
-                                  : _LightPalette.border,
+                                  ? BodockColors.cyan
+                                  : BodockColors.border,
                               child: Text(
                                 '${i + 1}',
                                 style: TextStyle(
                                   color: (i + 1) == currentPeriod
-                                      ? Colors.white
-                                      : _LightPalette.textPrimary,
+                                      ? BodockColors.background
+                                      : BodockColors.textPrimary,
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
                                 ),
@@ -641,7 +703,7 @@ class _BodockIntegratedModuleViewState
                               child: Text(
                                 _formatPeriodRow(rawPeriods[i], i + 1),
                                 style: const TextStyle(
-                                  color: _LightPalette.textPrimary,
+                                  color: BodockColors.textPrimary,
                                   fontSize: 14,
                                   fontWeight: FontWeight.w600,
                                 ),
@@ -651,7 +713,7 @@ class _BodockIntegratedModuleViewState
                               const Text(
                                 '진행 중',
                                 style: TextStyle(
-                                  color: _LightPalette.accent,
+                                  color: BodockColors.cyan,
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
                                 ),
@@ -661,6 +723,8 @@ class _BodockIntegratedModuleViewState
                       ),
                   ],
                 ),
+            ],
+          ),
         ),
         if (isDedicated) ...[
           const SizedBox(height: 16),

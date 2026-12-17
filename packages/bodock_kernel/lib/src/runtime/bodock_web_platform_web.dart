@@ -340,6 +340,7 @@ Widget bodockWebEmbedIframe(String url, String viewId) {
         ..style.border = 'none'
         ..style.width = '100%'
         ..style.height = '100%'
+        ..style.backgroundColor = '#0A0D14'
         ..allow = 'clipboard-read; clipboard-write; microphone; camera';
       return iframe;
     });
