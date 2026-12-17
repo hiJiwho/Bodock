@@ -403,7 +403,8 @@ class _BodockIntegratedModuleViewState
         // content never overlaps modal floating-mode toggle or close controls.
         final rightInset = width >= 600 ? 148.0 : 12.0;
         return Container(
-          padding: EdgeInsets.fromLTRB(20, 14, rightInset, 14),
+          constraints: const BoxConstraints(minHeight: 52),
+          padding: EdgeInsets.fromLTRB(20, 8, rightInset, 8),
           decoration: const BoxDecoration(
             color: _LightPalette.surface,
             border: Border(bottom: BorderSide(color: _LightPalette.border)),
@@ -470,6 +471,7 @@ class _BodockIntegratedModuleViewState
                 key: const Key('bodock_integrated_close_button'),
                 tooltip: '닫기',
                 visualDensity: VisualDensity.compact,
+                iconSize: 18,
                 icon: const Icon(
                   Icons.close_rounded,
                   color: _LightPalette.textSecondary,

@@ -235,8 +235,8 @@ class _FloatingModuleWindow extends StatelessWidget {
                       onPanUpdate: (d) =>
                           controller.moveWindow(entry.id, d.delta, viewport),
                       child: Container(
-                        height: 42,
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        height: 48,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
                         decoration: BoxDecoration(
                           color: BodockColors.elevated.withValues(alpha: 0.92),
                           border: Border(
@@ -276,7 +276,7 @@ class _FloatingModuleWindow extends StatelessWidget {
                             IconButton(
                               tooltip: '닫기',
                               visualDensity: VisualDensity.compact,
-                              iconSize: 16,
+                              iconSize: 18,
                               onPressed: () => controller.closeWindow(entry.id),
                               icon: const Icon(
                                 Icons.close_rounded,

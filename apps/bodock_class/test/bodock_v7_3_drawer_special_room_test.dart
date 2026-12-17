@@ -71,19 +71,19 @@ void main() {
         await tester.tap(find.text('ClockDock'));
         expect(drawerClosedCount, 1);
         await tester.pump();
-        expect(openedModules, ['mod-clock']);
+        expect(openedModules, ['clock']);
 
         // EatDock
         await tester.tap(find.text('EatDock'));
         expect(drawerClosedCount, 2);
         await tester.pump();
-        expect(openedModules, ['mod-clock', 'mod-meal']);
+        expect(openedModules, ['clock', 'meal']);
 
         // PenDock
         await tester.tap(find.text('PenDock'));
         expect(drawerClosedCount, 3);
         await tester.pump();
-        expect(openedModules, ['mod-clock', 'mod-meal', 'mod-pendock']);
+        expect(openedModules, ['clock', 'meal', 'pendock']);
       },
     );
 
