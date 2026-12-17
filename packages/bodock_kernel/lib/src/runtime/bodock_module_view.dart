@@ -35,6 +35,7 @@ class BodockModuleView extends StatefulWidget {
     this.onOpenWebView,
     this.evcRuntime,
     this.hideHeader = false,
+    this.onClose,
   });
 
   final BodockModuleManager manager;
@@ -46,6 +47,7 @@ class BodockModuleView extends StatefulWidget {
   final Widget Function(String url, String moduleId)? onOpenWebView;
   final BodockEvcRuntime? evcRuntime;
   final bool hideHeader;
+  final VoidCallback? onClose;
 
   @override
   State<BodockModuleView> createState() => _BodockModuleViewState();
@@ -218,6 +220,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
               module: widget.module,
               initialParams: widget.initialParams,
               hideHeader: widget.hideHeader,
+              onClose: widget.onClose,
             );
       if (mounted) {
         setState(() {
@@ -460,7 +463,13 @@ class _BodockModuleViewState extends State<BodockModuleView> {
                         Icons.close_rounded,
                         color: BodockColors.textPrimary,
                       ),
-                      onPressed: () => Navigator.of(context).maybePop(),
+                      onPressed: () {
+                        if (widget.onClose != null) {
+                          widget.onClose!();
+                          return;
+                        }
+                        Navigator.of(context, rootNavigator: true).maybePop();
+                      },
                     ),
                   ),
                 ],
