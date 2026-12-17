@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 
+import '../models/bodock_native_modules.dart';
+
 /// Non-web stub for browser redirect, Google OAuth, popups, and embedded views.
 void bodockWebNavigate(String url) {}
 
@@ -24,7 +26,7 @@ String bodockWebModulePopupUrl(
   String moduleId, {
   required bool isSystemModule,
 }) {
-  if (isSystemModule) {
+  if (isSystemModule && !bodockIsNativeIntegratedModule(moduleId)) {
     return 'https://$moduleId.sys.mod.bodock.753210.xyz?embed=1&chrome=0';
   }
   return '?module=${Uri.encodeComponent(moduleId)}&popup=1&chrome=0';
