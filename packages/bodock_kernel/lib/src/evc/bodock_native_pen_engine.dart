@@ -58,6 +58,8 @@ class BodockPenController extends ChangeNotifier {
   double strokeWidth = 4.0;
   bool eraserMode = false;
   bool highlighterMode = false;
+  double highlighterWidthMultiplier = 4.0;
+  int highlighterAlpha = 0x66;
   bool partialEraserMode = false;
   double eraserRadius = 18.0;
   bool passThrough = false;
@@ -152,7 +154,9 @@ class BodockPenController extends ChangeNotifier {
         BodockPenStroke(
           points: List<Offset>.from(_activePoints!),
           colorValue: colorValue,
-          strokeWidth: highlighterMode ? strokeWidth * 2.5 : strokeWidth,
+          strokeWidth: highlighterMode
+              ? strokeWidth * highlighterWidthMultiplier
+              : strokeWidth,
           isEraser: eraserMode,
           isHighlighter: highlighterMode && !eraserMode,
         ),
@@ -252,11 +256,12 @@ class BodockNativePenEngine extends StatelessWidget {
                 activePoints: controller.activePoints,
                 activeColor: Color(controller.colorValue),
                 activeWidth: controller.highlighterMode
-                    ? controller.strokeWidth * 2.5
+                    ? controller.strokeWidth * controller.highlighterWidthMultiplier
                     : controller.strokeWidth,
                 activeEraser: controller.eraserMode,
                 activeHighlighter:
                     controller.highlighterMode && !controller.eraserMode,
+                highlighterAlpha: controller.highlighterAlpha,
               ),
               size: Size.infinite,
             ),
@@ -286,6 +291,7 @@ class _BodockNativePenPainter extends CustomPainter {
   final double activeWidth;
   final bool activeEraser;
   final bool activeHighlighter;
+  final int highlighterAlpha;
 
   const _BodockNativePenPainter({
     required this.strokes,
@@ -294,6 +300,7 @@ class _BodockNativePenPainter extends CustomPainter {
     required this.activeWidth,
     required this.activeEraser,
     required this.activeHighlighter,
+    this.highlighterAlpha = 0x66,
   });
 
   @override
@@ -332,7 +339,7 @@ class _BodockNativePenPainter extends CustomPainter {
   ) {
     final effectiveColor = isEraser
         ? Colors.transparent
-        : (isHighlighter ? color.withValues(alpha: 0.35) : color);
+        : (isHighlighter ? color.withAlpha(highlighterAlpha) : color);
     final paint = Paint()
       ..color = effectiveColor
       ..blendMode = isEraser ? BlendMode.clear : BlendMode.srcOver

@@ -35,6 +35,7 @@ export 'src/services/boardest_migration_loader.dart';
 export 'src/services/sleep_scheduler_service.dart';
 export 'src/services/teacher_parity_service.dart';
 export 'src/ui/bodock_store_view.dart';
+export 'src/ui/bodock_pen_dock_view.dart';
 export 'src/oobe/bodock_brand_identity.dart';
 export 'src/oobe/bodock_oobe_bridge.dart';
 export 'src/ui/bodock_oobe_fallback.dart';
