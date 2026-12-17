@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../models/bodock_module.dart';
 import '../runtime/bodock_module_manager.dart';
 import '../theme/bodock_design_system.dart';
+import 'bodock_pen_dock_view.dart';
 import 'bodock_store_view.dart';
 
 
@@ -326,19 +327,23 @@ class _BodockIntegratedModuleViewState
               children: [
                 if (!widget.hideHeader) _buildHeader(displayName),
                 Expanded(
-                  child: _wrapModuleBody(
-                    switch (key) {
-              'timetable' => _buildTimetableBody(),
-              'cloud' || 'drive-manager' || 'files' => _buildCloudBody(),
-              'meal' => _buildMealBody(),
-              'meal-call' || 'mealcall' => _buildMealCallBody(),
-              'class-msg' || 'msgdock' => _buildClassMsgBody(),
-              'assessment' || 'taskdock' => _buildAssessmentBody(),
-              'clock' => _buildClockBody(),
-              'random' || 'randomdock' => _buildRandomBody(),
-                      _ => _buildGenericIntegratedBody(displayName),
-                    },
-                  ),
+                  child: (key == 'pendock' || key == 'pen-dock')
+                      ? BodockPenDockView(manager: widget.manager)
+                      : _wrapModuleBody(
+                          switch (key) {
+                            'timetable' => _buildTimetableBody(),
+                            'cloud' || 'drive-manager' || 'files' =>
+                              _buildCloudBody(),
+                            'meal' => _buildMealBody(),
+                            'meal-call' || 'mealcall' => _buildMealCallBody(),
+                            'class-msg' || 'msgdock' => _buildClassMsgBody(),
+                            'assessment' || 'taskdock' =>
+                              _buildAssessmentBody(),
+                            'clock' => _buildClockBody(),
+                            'random' || 'randomdock' => _buildRandomBody(),
+                            _ => _buildGenericIntegratedBody(displayName),
+                          },
+                        ),
                 ),
               ],
             ),
