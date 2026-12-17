@@ -215,32 +215,6 @@
       "updatedAt": "2026-12-06T09:38:00.000Z",
       "downloadUrl": "https://bdo.web.app/sysmod/sys-store-0.7.1.0.bodock",
       "webUrl": "https://store.sys.mod.bodock.753210.xyz"
-    },
-    {
-      "id": "oobe",
-      "name": "Bo-dock OOBE 설정",
-      "version": "1.0.0",
-      "tier": "system",
-      "layer": "sysmod",
-      "category": "system",
-      "description": "최초 실행 역할 선택·학교 검색·모듈 초기 설치 시스템 모듈 (오프라인 시 커널 폴백)",
-      "entry": "logic.js",
-      "icon": "rocket_launch",
-      "accentColor": "#22D3EE",
-      "permissions": [
-        "sys.net",
-        "sys.kv",
-        "sys.ipc",
-        "sys.os"
-      ],
-      "autoStart": false,
-      "required": false,
-      "provides": [
-        "oobe"
-      ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/oobe.sys.BDM",
-      "webUrl": "https://oobe.sys.mod.bodock.753210.xyz",
-      "updatedAt": "2026-12-17T00:00:00.000Z"
     }
   ]
 }

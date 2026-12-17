@@ -9,3 +9,11 @@
 /store/*
   Access-Control-Allow-Origin: *
   Cache-Control: public, max-age=300
+
+/*.BDM
+  Content-Type: application/octet-stream
+  X-Content-Type-Options: nosniff
+
+/**/*.BDM
+  Content-Type: application/octet-stream
+  X-Content-Type-Options: nosniff
