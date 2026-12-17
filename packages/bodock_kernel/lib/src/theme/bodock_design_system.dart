@@ -27,6 +27,75 @@ abstract final class BodockColors {
   static const Color pink = Color(0xFFEC4899);
 }
 
+/// Unified dark surface tokens shared by modules, store, timetable, and shell chrome.
+/// All body text colors maintain WCAG AA (>= 4.5:1) contrast on [surface] and [bg].
+abstract final class BodockSurfaceTokens {
+  static const Color bg = BodockColors.background;
+  static const Color surface = BodockColors.surface;
+  static const Color surfaceAlt = BodockColors.card;
+  static const Color outline = BodockColors.border;
+  static const Color textPrimary = BodockColors.textPrimary;
+  static const Color textSecondary = BodockColors.textSecondary;
+  static const Color accent = BodockColors.cyan;
+  static const Color accentSoft = BodockColors.elevated;
+  static const Color success = BodockColors.success;
+  static const Color warning = BodockColors.warning;
+  static const Color danger = BodockColors.danger;
+  static const Color onAccent = BodockColors.background;
+}
+
+/// Shared typography scale tailored for classroom interactive displays and tablets.
+abstract final class BodockTextStyles {
+  static const TextStyle titleLarge = TextStyle(
+    color: BodockSurfaceTokens.textPrimary,
+    fontSize: 28,
+    fontWeight: FontWeight.w700,
+    height: 1.25,
+  );
+  static const TextStyle title = TextStyle(
+    color: BodockSurfaceTokens.textPrimary,
+    fontSize: 24,
+    fontWeight: FontWeight.w700,
+    height: 1.25,
+  );
+  static const TextStyle sectionTitle = TextStyle(
+    color: BodockSurfaceTokens.textPrimary,
+    fontSize: 18,
+    fontWeight: FontWeight.w700,
+    height: 1.3,
+  );
+  static const TextStyle body = TextStyle(
+    color: BodockSurfaceTokens.textPrimary,
+    fontSize: 18,
+    fontWeight: FontWeight.w400,
+    height: 1.45,
+  );
+  static const TextStyle bodyMuted = TextStyle(
+    color: BodockSurfaceTokens.textSecondary,
+    fontSize: 18,
+    fontWeight: FontWeight.w400,
+    height: 1.45,
+  );
+  static const TextStyle subtitle = TextStyle(
+    color: BodockSurfaceTokens.textSecondary,
+    fontSize: 14,
+    fontWeight: FontWeight.w500,
+    height: 1.35,
+  );
+  static const TextStyle label = TextStyle(
+    color: BodockSurfaceTokens.textPrimary,
+    fontSize: 14,
+    fontWeight: FontWeight.w600,
+    height: 1.25,
+  );
+  static const TextStyle caption = TextStyle(
+    color: BodockSurfaceTokens.textSecondary,
+    fontSize: 12,
+    fontWeight: FontWeight.w500,
+    height: 1.3,
+  );
+}
+
 /// Returns the shared Material 3 ThemeData for Bo-dock kernel screens.
 ThemeData bodockThemeData() {
   return ThemeData(
