@@ -9,6 +9,7 @@ import '../evc/bodock_bdm_spec.dart';
 import '../evc/bodock_evc_runtime.dart'
     if (dart.library.js_interop) '../evc/bodock_evc_runtime_web.dart';
 import '../models/bodock_module.dart';
+import '../models/bodock_native_modules.dart';
 import '../theme/bodock_design_system.dart';
 import 'bodock_web_platform_stub.dart'
     if (dart.library.html) 'bodock_web_platform_web.dart';
@@ -185,38 +186,13 @@ class _BodockModuleViewState extends State<BodockModuleView> {
       return;
     }
 
-    final rawSysId = widget.module.id
-        .trim()
-        .toLowerCase()
-        .replaceFirst(RegExp(r'^(mod-|sys-|first-)'), '')
-        .replaceAll(RegExp(r'-(teacher|student|class)$'), '');
+    final rawSysId = bodockNormalizeNativeModuleId(widget.module.id);
 
     // First-party modules with complete native Dart UIs route directly to
     // BodockIntegratedModuleView on BOTH Web and Windows so they never fall
     // into incomplete .BDM scaffolds, raw JSON payloads, or "준비 중" stubs.
-    const nativeIntegratedModules = <String>{
-      'timetable',
-      'timetabledock',
-      'assessment',
-      'taskdock',
-      'meal',
-      'eat',
-      'eatdock',
-      'meal-call',
-      'mealcall',
-      'eat-call',
-      'eatcall',
-      'mealcalldock',
-      'teacher',
-      'teacherdock',
-      'teacher-hub',
-      'pendock',
-      'pen-dock',
-      'board-tools',
-      'boardest',
-      'whiteboard',
-    };
-    if (nativeIntegratedModules.contains(rawSysId) && !widget.isWidgetMode) {
+    if (bodockIsNativeIntegratedModule(widget.module.id) &&
+        !widget.isWidgetMode) {
       if (mounted) {
         setState(() {
           _loadingBdm = false;
@@ -331,7 +307,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
         if (mounted) {
           setState(() {
             _loadingBdm = false;
-            _error = '웹 .BDM 모듈(${widget.module.id}) 준비 실패: $e';
+            _error = bodockSanitizeDisplayText('웹 .BDM 모듈(${widget.module.id}) 준비 실패: $e');
           });
         }
         return;
@@ -498,7 +474,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
         debugPrint('[BodockModuleView] $detail');
         setState(() {
           _loadingBdm = false;
-          _error = detail;
+          _error = bodockSanitizeDisplayText(detail);
         });
       }
     } catch (e) {
@@ -506,7 +482,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
       if (mounted) {
         setState(() {
           _loadingBdm = false;
-          _error = '모듈($resolvedId) 로드 실패: $e';
+          _error = bodockSanitizeDisplayText('모듈($resolvedId) 로드 실패: $e');
         });
       }
     }
@@ -1013,7 +989,9 @@ class _BodockModuleViewState extends State<BodockModuleView> {
                     ),
                     const SizedBox(height: 12),
                     Text(
-                      _error ?? '모듈(${widget.module.id})을 불러오는 중입니다.',
+                      _error != null
+                          ? bodockSanitizeDisplayText(_error)
+                          : '모듈(${widget.module.id})을 불러오는 중입니다.',
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         fontSize: 13,

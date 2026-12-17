@@ -14,6 +14,7 @@ import '../runtime/bodock_window_policy.dart';
 import '../runtime/bodock_native_window_launcher_stub.dart'
     if (dart.library.io) '../runtime/bodock_native_window_launcher_io.dart';
 import '../models/bodock_module.dart';
+import '../models/bodock_native_modules.dart';
 import '../runtime/bodock_kernel_update_service.dart';
 import '../runtime/bodock_module_manager.dart';
 import '../runtime/bodock_module_view.dart';
@@ -1034,7 +1035,9 @@ abstract final class BodockModuleLauncher {
     if (windowMode == BodockWindowMode.webPopupWindow) {
       final isSysModule = targetModule.layer == BodockLayer.sysmod &&
           canonicalId != 'store' &&
-          canonicalId != 'sys-store';
+          canonicalId != 'sys-store' &&
+          !bodockIsNativeIntegratedModule(targetModule.id) &&
+          !bodockIsNativeIntegratedModule(canonicalId);
       final displayTitle = bodockDisplayName(
         targetModule.id,
         fallback: targetModule.name,
