@@ -475,83 +475,97 @@ class _BodockIntegratedModuleViewState
       builder: (context, constraints) {
         return Container(
           width: constraints.maxWidth.isFinite ? constraints.maxWidth : null,
-          constraints: const BoxConstraints(minHeight: 56),
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          height: 56,
           decoration: BoxDecoration(
             color: bg,
             border: Border(bottom: BorderSide(color: border)),
           ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
+          child: Stack(
+            fit: StackFit.expand,
             children: [
-              BodockPluginLogo(moduleId: widget.module.id, size: 32),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
+              Padding(
+                padding: const EdgeInsets.only(left: 16, right: 72),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          isTimetable ? '컴시간 시간표' : title,
-                          style: TextStyle(
-                            color: primaryText,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
+                    BodockPluginLogo(moduleId: widget.module.id, size: 32),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                isTimetable ? '컴시간 시간표' : title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: primaryText,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: badgeBg,
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(color: badgeBorder),
+                                ),
+                                child: Text(
+                                  isTimetable ? '실시간 시간표' : '내부 통합 모듈',
+                                  style: const TextStyle(
+                                    color: badgeText,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: badgeBg,
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(color: badgeBorder),
-                          ),
-                          child: Text(
-                            isTimetable ? '실시간 시간표' : '내부 통합 모듈',
-                            style: TextStyle(
-                              color: badgeText,
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w600,
+                          const SizedBox(height: 1),
+                          Text(
+                            _buildHeaderSubtitle(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: secondaryText,
+                              fontSize: 11.5,
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      _buildHeaderSubtitle(),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: secondaryText,
-                        fontSize: 12,
+                        ],
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 4),
-              SizedBox(
-                width: 56,
-                height: 56,
-                child: IconButton(
-                  key: const Key('bodock_integrated_close_button'),
-                  tooltip: '닫기 (Esc)',
-                  iconSize: 22,
-                  padding: EdgeInsets.zero,
-                  icon: Icon(
-                    Icons.close_rounded,
-                    color: primaryText,
+              Positioned(
+                top: 0,
+                bottom: 0,
+                right: 8,
+                child: SizedBox(
+                  width: 56,
+                  height: 56,
+                  child: IconButton(
+                    key: const Key('bodock_integrated_close_button'),
+                    tooltip: '닫기 (Esc)',
+                    iconSize: 22,
+                    padding: EdgeInsets.zero,
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      color: primaryText,
+                    ),
+                    onPressed: _handleClose,
                   ),
-                  onPressed: _handleClose,
                 ),
               ),
             ],

@@ -280,7 +280,7 @@ class BodockEvalPlugin implements EvalPlugin {
         BodockPermissionGuard.enforce(
           callerTier: callerTier,
           callerModuleId: callerModuleId,
-          capability: BodockModuleIds.canonicalize(targetModuleId),
+          capability: BodockPermissionGuard.capabilityForChannel(targetModuleId),
         );
         return $Widget.wrap(
           _BodockEmbeddedModuleHost(

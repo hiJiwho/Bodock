@@ -170,8 +170,21 @@ class BodockPermissionGuard {
     }
     if (lowerPrefix == 'comcigan') return 'timetable';
     if (lowerPrefix == 'drive' || lowerPrefix == 'rtdb') return 'cloud-core';
-    if (lowerPrefix == 'messaging' || lowerPrefix == 'eat_calls') {
+    if (lowerPrefix == 'messaging' ||
+        lowerPrefix == 'eat_calls' ||
+        lowerPrefix == 'eat_call' ||
+        lowerPrefix == 'eat-call' ||
+        lowerPrefix == 'eatcall' ||
+        lowerPrefix == 'meal_calls' ||
+        lowerPrefix == 'meal_call' ||
+        lowerPrefix == 'meal-call' ||
+        lowerPrefix == 'mealcall' ||
+        lowerPrefix == 'class-msg' ||
+        lowerPrefix == 'msgdock') {
       return 'class-messaging';
+    }
+    if (lowerPrefix == 'meal' || lowerPrefix == 'eat') {
+      return 'neis';
     }
     return BodockModuleIds.canonicalize(prefix);
   }
