@@ -33,6 +33,7 @@ class BodockModuleView extends StatefulWidget {
     this.initialParams = const {},
     this.onOpenWebView,
     this.evcRuntime,
+    this.hideHeader = false,
   });
 
   final BodockModuleManager manager;
@@ -43,6 +44,7 @@ class BodockModuleView extends StatefulWidget {
   final Map<String, dynamic> initialParams;
   final Widget Function(String url, String moduleId)? onOpenWebView;
   final BodockEvcRuntime? evcRuntime;
+  final bool hideHeader;
 
   @override
   State<BodockModuleView> createState() => _BodockModuleViewState();
@@ -73,7 +75,8 @@ class _BodockModuleViewState extends State<BodockModuleView> {
         oldWidget.spanX != widget.spanX ||
         oldWidget.spanY != widget.spanY ||
         oldWidget.initialParams != widget.initialParams ||
-        oldWidget.evcRuntime != widget.evcRuntime) {
+        oldWidget.evcRuntime != widget.evcRuntime ||
+        oldWidget.hideHeader != widget.hideHeader) {
       _bdmWidget = null;
       _bdmLoadedSha = null;
       _error = null;
@@ -218,6 +221,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
               manager: widget.manager,
               module: widget.module,
               initialParams: widget.initialParams,
+              hideHeader: widget.hideHeader,
             );
       if (mounted) {
         setState(() {
@@ -424,7 +428,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            if (!widget.isWidgetMode)
+            if (!widget.isWidgetMode && !widget.hideHeader)
               BodockModuleHeader(
                 moduleId: widget.module.id,
                 title: bodockDisplayName(

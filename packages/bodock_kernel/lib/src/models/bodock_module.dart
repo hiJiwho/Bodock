@@ -150,25 +150,6 @@ class BodockModuleManifest {
   static const List<String> defaultRoles = ['teacher', 'student', 'class'];
   static const List<String> defaultModes = ['classroom', 'teacher'];
 
-  static const Set<String> defaultModalModuleIds = {
-    'clock',
-    'random',
-    'noise',
-    'timetable',
-    'meal',
-    'assessment',
-    'mod-clock',
-    'mod-randomdock',
-    'mod-noise',
-    'mod-noisedock',
-    'mod-mealcall-teacher',
-    'mod-msgdock-teacher',
-    'mod-assessment-teacher',
-    'mod-timetable',
-    'mod-meal',
-    'mod-assessment',
-  };
-
   const BodockModuleManifest({
     required this.id,
     required this.name,
@@ -282,10 +263,6 @@ class BodockModuleManifest {
       final lower = explicit.toLowerCase();
       if (lower == 'modal') return BodockPresentationMode.modal;
       if (lower == 'fullscreen') return BodockPresentationMode.fullScreen;
-    }
-    if (defaultModalModuleIds.contains(id) ||
-        defaultModalModuleIds.contains(canonicalId)) {
-      return BodockPresentationMode.modal;
     }
     return BodockPresentationMode.fullScreen;
   }

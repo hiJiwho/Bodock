@@ -215,11 +215,15 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
     }
     final modId = _extractBodockModuleId(item);
     if (modId == null) return false;
+    final canonical = BodockModuleIds.canonicalize(modId);
     if (BodockModuleManager.hiddenStudentModuleIds.contains(modId) ||
-        BodockModuleManager.hiddenLegacyModuleIds.contains(modId)) {
+        BodockModuleManager.hiddenLegacyModuleIds.contains(modId) ||
+        BodockModuleManager.hiddenStudentModuleIds.contains(canonical) ||
+        BodockModuleManager.hiddenLegacyModuleIds.contains(canonical)) {
       return true;
     }
     if (modId == 'second-layer' ||
+        canonical == 'webview' ||
         (modId.startsWith('sys-') && modId != 'sys-store')) {
       return true;
     }
@@ -232,7 +236,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
     String? moduleId,
   ) {
     if (manager == null || moduleId == null || moduleId.isEmpty) return null;
-    if (moduleId == 'sys-store') return null;
+    if (BodockModuleIds.canonicalize(moduleId) == 'store') return null;
     return manager.findModuleById(moduleId);
   }
 
@@ -241,10 +245,20 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
     BodockModuleManifest? manifest,
   ) {
     if (manifest != null) return manifest.isThirdParty;
-    if (moduleId == null || moduleId.isEmpty || moduleId == 'sys-store') {
+    if (moduleId == null || moduleId.isEmpty) {
       return false;
     }
-    if (BodockPluginBrand.registry.containsKey(moduleId)) return false;
+    final canonical = BodockModuleIds.canonicalize(moduleId);
+    if (canonical == 'store') return false;
+    if (BodockModuleIds.systemModules.contains(canonical) ||
+        BodockModuleIds.firstPartyModules.contains(canonical)) {
+      return false;
+    }
+    for (final alias in BodockModuleIds.aliasesFor(moduleId)) {
+      if (BodockPluginBrand.registry.containsKey(alias.toLowerCase())) {
+        return false;
+      }
+    }
     if (moduleId.startsWith('sys-') || moduleId.startsWith('mod-')) {
       return false;
     }
@@ -262,7 +276,8 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
   }
 
   List<LauncherItem> _filterApps(BodockModuleManager? manager) {
-    final seenBodockIds = <String>{};
+    final seenBodockIds = <String, int>{};
+    final seenBodockRawIds = <String, String>{};
     final seenSystemKeys = <String>{};
     final base = <LauncherItem>[];
     for (final item in widget.apps) {
@@ -273,7 +288,19 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
       if (_drawerCategory == 1 && !isBodock) continue;
       if (_drawerCategory == 2 && isBodock) continue;
       if (isBodock) {
-        if (!seenBodockIds.add(modId)) continue;
+        final canonical = BodockModuleIds.canonicalize(modId);
+        final existingIdx = seenBodockIds[canonical];
+        if (existingIdx != null) {
+          final existingRaw = seenBodockRawIds[canonical] ?? '';
+          // Prefer canonical (v3) ID item over legacy `mod-*` / `sys-*` alias.
+          if (modId == canonical && existingRaw != canonical) {
+            base[existingIdx] = item;
+            seenBodockRawIds[canonical] = modId;
+          }
+          continue;
+        }
+        seenBodockIds[canonical] = base.length;
+        seenBodockRawIds[canonical] = modId;
       } else {
         final sysKey =
             (item.packageName?.trim().isNotEmpty == true)
@@ -414,16 +441,6 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
     final screenSize = MediaQuery.sizeOf(context);
     final s = AospThemeTokens.computeDisplayScale(screenSize);
     final isTablet = widget.isTabletLayout ?? (screenSize.width >= 600);
-    final isLandscapeTablet = isTablet && screenSize.width > screenSize.height;
-    final targetMaxW = isLandscapeTablet
-        ? AospThemeTokens.tabletAllAppsMaxWidthLandscape * s
-        : AospThemeTokens.tabletAllAppsMaxWidthPortrait * s;
-    final sheetMaxWidth = isTablet
-        ? targetMaxW.clamp(
-            320.0,
-            (screenSize.width - 48.0 * s).clamp(320.0, 2400.0),
-          )
-        : AospThemeTokens.desktopWorkspaceMaxWidth;
 
     final scope = BodockDrawerModuleScope.maybeOf(context);
     final manager = widget.bodockManager ?? scope?.manager;
@@ -448,12 +465,14 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
     final showCategorizedBodock =
         _drawerCategory == 1 && thirdPartyBodockItems.isNotEmpty;
 
-    final columns = isTablet ? 6 : widget.settings.gridColumns.clamp(4, 5);
+    final columns = isTablet
+        ? (screenSize.width / (148.0 * s)).floor().clamp(6, 10)
+        : widget.settings.gridColumns.clamp(4, 5);
     final cellHeight =
         isTablet ? 122.0 * s : AospThemeTokens.allAppsCellHeight + 6.0;
     final tileIconSize = isTablet ? 60.0 * s : widget.settings.iconSize;
     final tileFontSize = isTablet ? 14.0 * s : widget.settings.iconTextSize;
-    final horizontalPad = isTablet ? 24.0 * s : 16.0;
+    final horizontalPad = isTablet ? 28.0 * s : 16.0;
     final gridCrossSpacing = isTablet ? 16.0 * s : 8.0;
     final gridMainSpacing = isTablet ? 12.0 * s : 4.0;
     final searchHeight = AospThemeTokens.allAppsSearchBarHeight * s;
@@ -472,116 +491,74 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
           widget.settings.isDarkSurface ? Brightness.dark : Brightness.light,
       colorSchemeSeed: widget.settings.primaryColor,
     );
-    final handleColor = widget.settings.isDarkSurface
-        ? widget.settings.outlineVariant
-        : widget.settings.widgetPickerCollapseHandle;
-
     return Theme(
       data: localTheme,
-      child: Align(
-        alignment: Alignment.bottomCenter,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: sheetMaxWidth),
-          child: Material(
-            key: isTablet
-                ? const Key('all_apps_tablet_sheet')
-                : const Key('all_apps_phone_sheet'),
-            color: widget.settings.allAppsScrim,
-            elevation: isTablet ? 8 : 0,
-            shadowColor: Colors.black54,
-            borderRadius: BorderRadius.vertical(
-              top: Radius.circular(AospThemeTokens.dialogCornerRadius * s),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: SafeArea(
-              top: false,
-              bottom: true,
-              child: Column(
+      child: SizedBox.expand(
+        child: Material(
+          key: isTablet
+              ? const Key('all_apps_tablet_sheet')
+              : const Key('all_apps_phone_sheet'),
+          color: widget.settings.allAppsScrim,
+          elevation: 0,
+          clipBehavior: Clip.antiAlias,
+          child: SafeArea(
+            top: true,
+            bottom: true,
+            child: Column(
                 children: [
-                  // Top drag handle + explicit Back button bar
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onVerticalDragEnd: (details) {
-                      if ((details.primaryVelocity ?? 0) > 260) {
-                        _dismissDrawer();
-                      }
-                    },
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        horizontalPad * 0.75,
-                        8 * s,
-                        horizontalPad * 0.75,
-                        4 * s,
-                      ),
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: Tooltip(
-                              message: '뒤로가기',
-                              child: Material(
-                                color: widget.settings.popupColorPrimary
-                                    .withValues(alpha: 0.72),
-                                shape: StadiumBorder(
-                                  side: BorderSide(
-                                    color: const Color(0xFF22D3EE)
-                                        .withValues(alpha: 0.35),
-                                    width: 1.0,
-                                  ),
-                                ),
-                                clipBehavior: Clip.antiAlias,
-                                child: InkWell(
-                                  key: const Key('all_apps_back_button'),
-                                  onTap: _dismissDrawer,
-                                  child: Padding(
-                                    padding: EdgeInsets.symmetric(
-                                      horizontal: 10 * s,
-                                      vertical: 6 * s,
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          Icons.arrow_back_rounded,
-                                          size: 18 * s,
-                                          color: const Color(0xFF22D3EE),
-                                        ),
-                                        SizedBox(width: 4 * s),
-                                        Text(
-                                          '뒤로가기',
-                                          style: TextStyle(
-                                            color: widget.settings.onSurface,
-                                            fontSize: 12.5 * s,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
+                  // Full-screen top navigation bar with explicit Back button
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      horizontalPad * 0.75,
+                      8 * s,
+                      horizontalPad * 0.75,
+                      6 * s,
+                    ),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Tooltip(
+                        message: '뒤로가기',
+                        child: Material(
+                          color: widget.settings.popupColorPrimary
+                              .withValues(alpha: 0.72),
+                          shape: StadiumBorder(
+                            side: BorderSide(
+                              color: const Color(0xFF22D3EE)
+                                  .withValues(alpha: 0.35),
+                              width: 1.0,
                             ),
                           ),
-                          GestureDetector(
-                            behavior: HitTestBehavior.opaque,
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            key: const Key('all_apps_back_button'),
                             onTap: _dismissDrawer,
                             child: Padding(
                               padding: EdgeInsets.symmetric(
-                                horizontal: 20 * s,
-                                vertical: 10 * s,
+                                horizontal: 10 * s,
+                                vertical: 6 * s,
                               ),
-                              child: Container(
-                                width: AospThemeTokens.sheetHandleWidth * s,
-                                height: AospThemeTokens.sheetHandleHeight * s,
-                                decoration: BoxDecoration(
-                                  color: handleColor,
-                                  borderRadius: BorderRadius.circular(2 * s),
-                                ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.arrow_back_rounded,
+                                    size: 18 * s,
+                                    color: const Color(0xFF22D3EE),
+                                  ),
+                                  SizedBox(width: 4 * s),
+                                  Text(
+                                    '뒤로가기',
+                                    style: TextStyle(
+                                      color: widget.settings.onSurface,
+                                      fontSize: 12.5 * s,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
@@ -1018,7 +995,6 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
               ),
             ),
           ),
-        ),
       ),
     );
   }

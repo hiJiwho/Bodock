@@ -98,19 +98,19 @@ void main() {
         // PenDock must appear exactly once (duplicate mod-board-tools hidden)
         expect(find.text('PenDock'), findsOneWidget);
 
-        // Tapping ClockDock closes drawer AND launches mod-clock on post-frame
+        // Tapping ClockDock closes drawer AND launches canonical `clock` on post-frame
         await tester.tap(find.text('ClockDock'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 50));
         expect(drawerClosedCount, 1);
-        expect(openedModules, contains('mod-clock'));
+        expect(openedModules, contains('clock'));
 
-        // Tapping EatDock closes drawer AND launches mod-meal on post-frame
+        // Tapping EatDock closes drawer AND launches canonical `meal` on post-frame
         await tester.tap(find.text('EatDock'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 50));
         expect(drawerClosedCount, 2);
-        expect(openedModules, contains('mod-meal'));
+        expect(openedModules, contains('meal'));
       },
     );
   });

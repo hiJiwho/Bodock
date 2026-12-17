@@ -31,11 +31,13 @@ class BodockIntegratedModuleView extends StatefulWidget {
     required this.manager,
     required this.module,
     this.initialParams = const {},
+    this.hideHeader = false,
   });
 
   final BodockModuleManager manager;
   final BodockModuleManifest module;
   final Map<String, dynamic> initialParams;
+  final bool hideHeader;
 
   @override
   State<BodockIntegratedModuleView> createState() =>
@@ -315,7 +317,7 @@ class _BodockIntegratedModuleViewState
       context,
       Column(
         children: [
-          _buildHeader(displayName),
+          if (!widget.hideHeader) _buildHeader(displayName),
           Expanded(
             child: switch (key) {
               'timetable' => _buildTimetableBody(),
@@ -392,20 +394,25 @@ class _BodockIntegratedModuleViewState
   }
 
   Widget _buildHeader(String title) {
-    final screenWidth = MediaQuery.sizeOf(context).width;
-    // Reserve right-side safe area on modal layouts so header content never
-    // overlaps the floating-mode toggle or close controls.
-    final rightInset = screenWidth >= 600 ? 148.0 : 20.0;
-    return Container(
-      padding: EdgeInsets.fromLTRB(20, 14, rightInset, 14),
-      decoration: const BoxDecoration(
-        color: _LightPalette.surface,
-        border: Border(bottom: BorderSide(color: _LightPalette.border)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          BodockPluginLogo(moduleId: widget.module.id, size: 32),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+        // Reserve right-side safe area based on actual window width so header
+        // content never overlaps modal floating-mode toggle or close controls.
+        final rightInset = width >= 600 ? 148.0 : 12.0;
+        return Container(
+          constraints: const BoxConstraints(minHeight: 52),
+          padding: EdgeInsets.fromLTRB(20, 8, rightInset, 8),
+          decoration: const BoxDecoration(
+            color: _LightPalette.surface,
+            border: Border(bottom: BorderSide(color: _LightPalette.border)),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              BodockPluginLogo(moduleId: widget.module.id, size: 32),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -459,8 +466,22 @@ class _BodockIntegratedModuleViewState
               ],
             ),
           ),
-        ],
-      ),
+              const SizedBox(width: 8),
+              IconButton(
+                key: const Key('bodock_integrated_close_button'),
+                tooltip: '닫기',
+                visualDensity: VisualDensity.compact,
+                iconSize: 18,
+                icon: const Icon(
+                  Icons.close_rounded,
+                  color: _LightPalette.textSecondary,
+                ),
+                onPressed: () => Navigator.of(context).maybePop(),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
