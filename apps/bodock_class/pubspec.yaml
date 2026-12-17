@@ -26,3 +26,9 @@ flutter:
     - family: SiwonhanSeolreim
       fonts:
         - asset: assets/fonts/SEOLEIMcool.ttf
+
+dependency_overrides:
+  dart_eval:
+    path: ../../third_party/dart_eval
+  flutter_eval:
+    path: ../../third_party/flutter_eval
