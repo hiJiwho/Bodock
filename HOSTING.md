@@ -23,3 +23,31 @@
 - 모듈 사이트: `tools/web_modules/build_web_module.sh <first|sys> <id>` → `npx wrangler pages deploy out/<tier>-<id> --project-name bodock-mod-<tier>-<id>`
 - 구 도메인 `*.web.app`(Firebase Hosting)은 점진 폐기, `Bodock/firebase.json`의 hosting 타깃은 301 리다이렉트만 유지.
 - 정리 이력: `hosting/bdo/_deprecated/`에 sys-hwp·sys-tbp·sys-ppt-overlay 번들, 구 레지스트리, 구 pdf-pen 보관.
+
+## 시스템 모듈 전용 도메인 (`*.sys.mod.bodock.753210.xyz`)
+
+레지스트리(`hosting/bodock/registry.json`, `hosting/bodock/store/registry.json`, `hosting/bdo/sysmod/registry.json`)의 각 시스템 모듈 엔트리에는 `webUrl` 필드로 전용 도메인이 명시되어 있으며, `BodockModuleManifest.resolveWebModuleUrl()` 및 시스템 iframe 뷰가 이를 우선 사용합니다.
+
+기존 13개 시스템 모듈은 `tools/deploy_0400.sh`의 병렬 `wrangler deploy`(`tools/web_modules/out/sys-<id>/wrangler.toml`)로 개별 Worker에 배포되며, 통합 와일드카드 호스트 설정 템플릿은 `tools/cf_sites/sysmod_host/wrangler.toml`(`bodock-sysmod-host`)에 보관되어 있습니다.
+
+| 모듈 ID | 전용 도메인 (`webUrl`) | 서빙 대상 (Worker / 빌드 산출물) | 상태 |
+|---|---|---|---|
+| `auth` | `https://auth.sys.mod.bodock.753210.xyz` | `sys-auth` Worker (`tools/web_modules/out/sys-auth`) | 정상 (`main.dart.js` 200) |
+| `class-messaging` | `https://class-messaging.sys.mod.bodock.753210.xyz` | `sys-class-messaging` Worker (`tools/web_modules/out/sys-class-messaging`) | 정상 (`main.dart.js` 200) |
+| `cloud-core` | `https://cloud-core.sys.mod.bodock.753210.xyz` | `sys-cloud-core` Worker (`tools/web_modules/out/sys-cloud-core`) | 정상 (`main.dart.js` 200) |
+| `files-core` | `https://files-core.sys.mod.bodock.753210.xyz` | `sys-files-core` Worker (`tools/web_modules/out/sys-files-core`) | 정상 (`main.dart.js` 200) |
+| `neis` | `https://neis.sys.mod.bodock.753210.xyz` | `sys-neis` Worker (`tools/web_modules/out/sys-neis`) | 정상 (`main.dart.js` 200) |
+| `office-overlay` | `https://office-overlay.sys.mod.bodock.753210.xyz` | `sys-office-overlay` Worker (`tools/web_modules/out/sys-office-overlay`) | 정상 (`main.dart.js` 200) |
+| `pdf-viewer` | `https://pdf-viewer.sys.mod.bodock.753210.xyz` | `sys-pdf-viewer` Worker (`tools/web_modules/out/sys-pdf-viewer`) | 정상 (`main.dart.js` 200) |
+| `pen-tools` | `https://pen-tools.sys.mod.bodock.753210.xyz` | `sys-pen-tools` Worker (`tools/web_modules/out/sys-pen-tools`) | 정상 (`main.dart.js` 200) |
+| `scheduler` | `https://scheduler.sys.mod.bodock.753210.xyz` | `sys-scheduler` Worker (`tools/web_modules/out/sys-scheduler`) | 정상 (`main.dart.js` 200) |
+| `school` | `https://school.sys.mod.bodock.753210.xyz` | `sys-school` Worker (`tools/web_modules/out/sys-school`) | 정상 (`main.dart.js` 200) |
+| `store` | `https://store.sys.mod.bodock.753210.xyz` | `sys-store` Worker (`store.753210.xyz` 별도 배포 중) | **DNS 레코드 필요** (NXDOMAIN) |
+| `tbp-viewer` | `https://tbp-viewer.sys.mod.bodock.753210.xyz` | `sys-tbp-viewer` Worker (`tools/web_modules/out/sys-tbp-viewer`) | 정상 (`main.dart.js` 200) |
+| `timetable` | `https://timetable.sys.mod.bodock.753210.xyz` | `sys-timetable` Worker (`tools/web_modules/out/sys-timetable`) | 정상 (`main.dart.js` 200) |
+| `webview` | `https://webview.sys.mod.bodock.753210.xyz` | `sys-webview` Worker (`tools/web_modules/out/sys-webview`) | 정상 (`main.dart.js` 200) |
+
+### 운영 절차 (`bodock-sysmod-host`)
+1. 개별 모듈 빌드: `tools/web_modules/build_web_module.sh sys <id>`
+2. 배포: `tools/deploy_0400.sh --execute` (13종 병렬 배포 + `sys-store` 별도 배포)
+3. 통합 와일드카드 Worker(`bodock-sysmod-host`)로 전환 시 `tools/cf_sites/sysmod_host/src/index.js` 라우터 및 에셋을 추가하면 `deploy-web.yml`(`CLOUDFLARE_API_TOKEN` 설정 시)이 자동 배포합니다.

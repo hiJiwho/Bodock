@@ -175,6 +175,7 @@ class BodockModuleManifest {
     this.minKernelVersion = '',
     this.roles = defaultRoles,
     this.url,
+    this.webUrl,
     this.downloadUrl,
     this.sha256,
     this.size = 0,
@@ -207,6 +208,7 @@ class BodockModuleManifest {
   final String minKernelVersion;
   final List<String> roles;
   final String? url;
+  final String? webUrl;
   final String? downloadUrl;
   final String? sha256;
   final int size;
@@ -304,6 +306,10 @@ class BodockModuleManifest {
   /// - System: `<mod>.sys.mod.bodock.753210.xyz` (only sys domains are kept)
   /// - First-party & Store modules: executed internally inside `fast.bodock.753210.xyz`
   String resolveWebModuleUrl({String role = 'class'}) {
+    final explicitWebUrl = (webUrl ?? raw['webUrl']?.toString() ?? '').trim();
+    if (explicitWebUrl.isNotEmpty) {
+      return explicitWebUrl;
+    }
     final cleanId = id.trim().toLowerCase();
     if (layer == BodockLayer.sysmod || isService) {
       final modName = cleanId.replaceFirst(RegExp(r'^sys-'), '');
@@ -333,6 +339,7 @@ class BodockModuleManifest {
     String? version,
     List<String>? roles,
     String? url,
+    String? webUrl,
     String? downloadUrl,
     String? sha256,
     int? size,
@@ -368,6 +375,7 @@ class BodockModuleManifest {
       minKernelVersion: minKernelVersion ?? this.minKernelVersion,
       roles: roles ?? this.roles,
       url: url ?? this.url,
+      webUrl: webUrl ?? this.webUrl,
       downloadUrl: downloadUrl ?? this.downloadUrl,
       sha256: sha256 ?? this.sha256,
       size: size ?? this.size,
@@ -440,6 +448,7 @@ class BodockModuleManifest {
       minKernelVersion: (json['minKernelVersion'] ?? '').toString(),
       roles: parsedRoles,
       url: json['url'] as String?,
+      webUrl: json['webUrl'] as String?,
       downloadUrl: json['downloadUrl'] as String?,
       sha256: json['sha256'] as String?,
       size: parsedSize,
@@ -476,6 +485,7 @@ class BodockModuleManifest {
       if (minKernelVersion.isNotEmpty) 'minKernelVersion': minKernelVersion,
       'roles': roles,
       if (url != null) 'url': url,
+      if (webUrl != null) 'webUrl': webUrl,
       if (downloadUrl != null) 'downloadUrl': downloadUrl,
       if (sha256 != null) 'sha256': sha256,
       'size': size,

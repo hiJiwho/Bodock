@@ -108,3 +108,6 @@ jobs:
           npx --yes wrangler deploy --config Bodock/tools/cf_sites/codock_landing/wrangler.toml
           npx --yes wrangler deploy --config Bodock/tools/cf_sites/codock_edit/wrangler.toml
           npx --yes wrangler deploy --config Bodock/tools/comcigan_worker/wrangler.toml
+          if [[ -f Bodock/tools/cf_sites/sysmod_host/wrangler.toml ]] && [[ -f Bodock/tools/cf_sites/sysmod_host/src/index.js ]]; then
+            npx --yes wrangler deploy --config Bodock/tools/cf_sites/sysmod_host/wrangler.toml
+          fi

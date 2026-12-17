@@ -503,7 +503,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
                 ),
                 Positioned.fill(
                   child: bodockWebEmbedIframe(
-                    'https://$rawId.sys.mod.bodock.753210.xyz',
+                    widget.module.resolveWebModuleUrl(),
                     rawId,
                   ),
                 ),
