@@ -1240,6 +1240,34 @@
         "defaultSpanX": 2,
         "defaultSpanY": 2
       }
+    },
+    {
+      "id": "oobe",
+      "package": "oobe",
+      "name": "Bo-dock OOBE Setup",
+      "description": "최초 실행 역할 선택·학교 검색·모듈 초기 설치 시스템 모듈",
+      "version": "1.0.0",
+      "tier": "system",
+      "layer": "sysmod",
+      "format": "sys.BDM",
+      "encrypted": true,
+      "required": false,
+      "modes": [
+        "classroom",
+        "teacher"
+      ],
+      "entryLibrary": "package:oobe/main.dart",
+      "hasUi": true,
+      "hasBoot": true,
+      "hasWidget": false,
+      "permissions": [
+        "net",
+        "kv",
+        "ipc",
+        "event"
+      ],
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/oobe.sys.BDM",
+      "webUrl": "https://oobe.sys.mod.bodock.753210.xyz"
     }
   ]
 }

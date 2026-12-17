@@ -37,6 +37,7 @@
 | `cloud-core` | `https://cloud-core.sys.mod.bodock.753210.xyz` | `sys-cloud-core` Worker (`tools/web_modules/out/sys-cloud-core`) | 정상 (`main.dart.js` 200) |
 | `files-core` | `https://files-core.sys.mod.bodock.753210.xyz` | `sys-files-core` Worker (`tools/web_modules/out/sys-files-core`) | 정상 (`main.dart.js` 200) |
 | `neis` | `https://neis.sys.mod.bodock.753210.xyz` | `sys-neis` Worker (`tools/web_modules/out/sys-neis`) | 정상 (`main.dart.js` 200) |
+| `oobe` | `https://oobe.sys.mod.bodock.753210.xyz` | `sys-oobe` Worker (신규 예정, 미배포 시 커널 폴백) | **배포 예정** (폴백 내장) |
 | `office-overlay` | `https://office-overlay.sys.mod.bodock.753210.xyz` | `sys-office-overlay` Worker (`tools/web_modules/out/sys-office-overlay`) | 정상 (`main.dart.js` 200) |
 | `pdf-viewer` | `https://pdf-viewer.sys.mod.bodock.753210.xyz` | `sys-pdf-viewer` Worker (`tools/web_modules/out/sys-pdf-viewer`) | 정상 (`main.dart.js` 200) |
 | `pen-tools` | `https://pen-tools.sys.mod.bodock.753210.xyz` | `sys-pen-tools` Worker (`tools/web_modules/out/sys-pen-tools`) | 정상 (`main.dart.js` 200) |
