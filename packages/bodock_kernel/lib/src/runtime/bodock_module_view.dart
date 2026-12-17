@@ -307,7 +307,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
         if (mounted) {
           setState(() {
             _loadingBdm = false;
-            _error = '웹 .BDM 모듈(${widget.module.id}) 준비 실패: $e';
+            _error = bodockSanitizeDisplayText('웹 .BDM 모듈(${widget.module.id}) 준비 실패: $e');
           });
         }
         return;
@@ -474,7 +474,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
         debugPrint('[BodockModuleView] $detail');
         setState(() {
           _loadingBdm = false;
-          _error = detail;
+          _error = bodockSanitizeDisplayText(detail);
         });
       }
     } catch (e) {
@@ -482,7 +482,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
       if (mounted) {
         setState(() {
           _loadingBdm = false;
-          _error = '모듈($resolvedId) 로드 실패: $e';
+          _error = bodockSanitizeDisplayText('모듈($resolvedId) 로드 실패: $e');
         });
       }
     }
@@ -989,7 +989,9 @@ class _BodockModuleViewState extends State<BodockModuleView> {
                     ),
                     const SizedBox(height: 12),
                     Text(
-                      _error ?? '모듈(${widget.module.id})을 불러오는 중입니다.',
+                      _error != null
+                          ? bodockSanitizeDisplayText(_error)
+                          : '모듈(${widget.module.id})을 불러오는 중입니다.',
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         fontSize: 13,

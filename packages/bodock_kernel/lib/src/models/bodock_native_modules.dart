@@ -31,6 +31,11 @@ const Set<String> bodockNativeIntegratedModuleIds = <String>{
   'board-tools',
   'boardest',
   'whiteboard',
+  'cloud',
+  'clouddock',
+  'files',
+  'drive-manager',
+  'filesdock',
 };
 
 /// Normalizes [rawId] for native-integrated module lookup:
