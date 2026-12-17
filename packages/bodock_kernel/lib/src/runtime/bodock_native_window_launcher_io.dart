@@ -78,6 +78,10 @@ class BodockNativeWindowLauncher {
 
     final executable = executablePathOverride ?? Platform.resolvedExecutable;
     if (executable.isEmpty) {
+      debugPrint(
+        '[BodockNativeWindowLauncher] Failed to launch "$canonicalId": '
+        'Platform.resolvedExecutable is empty',
+      );
       return BodockNativeWindowLaunchResult(
         launched: false,
         error: 'Platform.resolvedExecutable is empty',
@@ -106,12 +110,20 @@ class BodockNativeWindowLauncher {
         );
       } catch (_) {}
 
+      debugPrint(
+        '[BodockNativeWindowLauncher] Launched native sub-window for '
+        '"$canonicalId" (pid=$pid, args=$cliArgs)',
+      );
       return BodockNativeWindowLaunchResult(
         launched: true,
         pid: pid,
         args: cliArgs,
       );
     } catch (e) {
+      debugPrint(
+        '[BodockNativeWindowLauncher] Failed to launch native sub-window for '
+        '"$canonicalId" (args=$cliArgs): $e',
+      );
       return BodockNativeWindowLaunchResult(
         launched: false,
         error: e.toString(),

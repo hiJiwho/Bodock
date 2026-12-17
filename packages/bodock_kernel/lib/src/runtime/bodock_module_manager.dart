@@ -442,6 +442,37 @@ class BodockModuleManager extends ChangeNotifier {
     _moduleHttpClientOverride = httpClient;
   }
 
+  /// Test hook to seed store registries and installed modules without network I/O.
+  @visibleForTesting
+  void seedStoreStateForTest({
+    List<BodockModuleManifest>? registryModules,
+    List<BodockModuleManifest>? sysmodRegistryModules,
+    List<BodockModuleManifest>? installedModules,
+  }) {
+    if (registryModules != null) {
+      _registry = BodockRegistry(
+        portalUrl: '',
+        cdnBaseUrl: '',
+        presets: const {},
+        modules: registryModules,
+      );
+    }
+    if (sysmodRegistryModules != null) {
+      _sysmodRegistry = BodockRegistry(
+        portalUrl: '',
+        cdnBaseUrl: '',
+        presets: const {},
+        modules: sysmodRegistryModules,
+      );
+    }
+    if (installedModules != null) {
+      _installed
+        ..clear()
+        ..addEntries(installedModules.map((m) => MapEntry(m.id, m)));
+    }
+    notifyListeners();
+  }
+
   /// Test hook to inject a mock [http.Client] and strict timeout for Comcigan calls.
   @visibleForTesting
   void configureComciganForTest({
@@ -1097,6 +1128,50 @@ class BodockModuleManager extends ChangeNotifier {
     return m.copyWith(name: brandedName, description: brandedDesc);
   }
 
+  static int moduleLayerTrustRank(BodockLayer layer) {
+    switch (layer) {
+      case BodockLayer.sysmod:
+        return 4;
+      case BodockLayer.firstmod:
+        return 3;
+      case BodockLayer.secondmod:
+        return 2;
+      case BodockLayer.thirdmod:
+        return 1;
+    }
+  }
+
+  /// Deterministic precedence rule when multiple manifests share an ID/canonical ID:
+  /// 1. Installed manifest wins over uninstalled.
+  /// 2. Higher-trust layer (`sysmod` > `firstmod` > `secondmod` > `thirdmod`) wins.
+  /// 3. Higher semantic version wins.
+  /// 4. Canonical prefix-free ID wins, then lexicographical `id` tie-breaker.
+  static bool shouldPreferModuleCandidate(
+    BodockModuleManifest candidate,
+    BodockModuleManifest existing, {
+    bool candidateInstalled = false,
+    bool existingInstalled = false,
+  }) {
+    if (candidateInstalled != existingInstalled) {
+      return candidateInstalled;
+    }
+    final candidateRank = moduleLayerTrustRank(candidate.layer);
+    final existingRank = moduleLayerTrustRank(existing.layer);
+    if (candidateRank != existingRank) {
+      return candidateRank > existingRank;
+    }
+    if (isNewerVersion(candidate.version, existing.version)) return true;
+    if (isNewerVersion(existing.version, candidate.version)) return false;
+    final candidateCanonical =
+        candidate.id == BodockModuleIds.canonicalize(candidate.id);
+    final existingCanonical =
+        existing.id == BodockModuleIds.canonicalize(existing.id);
+    if (candidateCanonical != existingCanonical) {
+      return candidateCanonical;
+    }
+    return candidate.id.compareTo(existing.id) < 0;
+  }
+
   List<BodockModuleManifest> get allCatalogModules {
     final map = <String, BodockModuleManifest>{};
     for (final m in builtInCatalogModules) {
@@ -1104,12 +1179,28 @@ class BodockModuleManager extends ChangeNotifier {
     }
     for (final m
         in _sysmodRegistry?.modules ?? const <BodockModuleManifest>[]) {
-      map[m.id] = _withBodockBrandName(m);
+      final branded = _withBodockBrandName(m);
+      final existing = map[branded.id];
+      if (existing == null ||
+          shouldPreferModuleCandidate(
+            branded,
+            existing,
+            candidateInstalled: _installed.containsKey(branded.id),
+            existingInstalled: _installed.containsKey(existing.id),
+          )) {
+        map[branded.id] = branded;
+      }
     }
     for (final m in _registry?.modules ?? const <BodockModuleManifest>[]) {
       final branded = _withBodockBrandName(m);
       final existing = map[branded.id];
-      if (existing == null || isNewerVersion(branded.version, existing.version)) {
+      if (existing == null ||
+          shouldPreferModuleCandidate(
+            branded,
+            existing,
+            candidateInstalled: _installed.containsKey(branded.id),
+            existingInstalled: _installed.containsKey(existing.id),
+          )) {
         map[branded.id] = branded;
       }
     }
@@ -1143,24 +1234,72 @@ class BodockModuleManager extends ChangeNotifier {
   };
 
   /// Version-agnostic module lookup:
-  /// 1. Searches [installedModules] by exact `m.id == id` (never filtering by version).
-  /// 2. Falls back to [allCatalogModules] by `m.id == id`.
+  /// 1. Searches [installedModules] by exact `m.id == id`, then canonical/alias match.
+  /// 2. Falls back to [allCatalogModules] by exact `m.id == id`, then canonical/alias match
+  ///    using [shouldPreferModuleCandidate] for deterministic duplicate resolution.
   /// 3. Synthesizes a clean fallback manifest for known built-in native Dock modules
   ///    so launching never fails due to version mismatch.
   BodockModuleManifest? findModuleById(String id) {
-    final canonicalId = id == 'mod-board-tools' ? 'mod-pendock' : id;
-    final installed = _installed[canonicalId];
-    if (installed != null) return installed;
+    final trimmed = id.trim();
+    if (trimmed.isEmpty) return null;
+    final lookupId = trimmed == 'mod-board-tools' ? 'mod-pendock' : trimmed;
+    final exactInstalled = _installed[lookupId];
+    if (exactInstalled != null) return exactInstalled;
 
-    for (final m in allCatalogModules) {
-      if (m.id == canonicalId) return m;
+    final canonical = BodockModuleIds.canonicalize(lookupId);
+    final aliases = BodockModuleIds.aliasesFor(lookupId).toSet();
+
+    BodockModuleManifest? bestInstalled;
+    for (final m in _installed.values) {
+      if (aliases.contains(m.id) ||
+          BodockModuleIds.canonicalize(m.id) == canonical) {
+        if (bestInstalled == null ||
+            shouldPreferModuleCandidate(
+              m,
+              bestInstalled,
+              candidateInstalled: true,
+              existingInstalled: true,
+            )) {
+          bestInstalled = m;
+        }
+      }
+    }
+    if (bestInstalled != null) return bestInstalled;
+
+    final catalog = allCatalogModules;
+    for (final m in catalog) {
+      if (m.id == lookupId) return m;
     }
 
-    if (_knownBuiltInNativeModuleIds.contains(canonicalId)) {
-      for (final builtIn in builtInCatalogModules) {
-        if (builtIn.id == canonicalId) return builtIn;
+    BodockModuleManifest? bestCatalog;
+    for (final m in catalog) {
+      if (aliases.contains(m.id) ||
+          BodockModuleIds.canonicalize(m.id) == canonical) {
+        if (bestCatalog == null ||
+            shouldPreferModuleCandidate(
+              m,
+              bestCatalog,
+              candidateInstalled: _installed.containsKey(m.id),
+              existingInstalled: _installed.containsKey(bestCatalog.id),
+            )) {
+          bestCatalog = m;
+        }
       }
-      if (id == 'mod-noisedock') {
+    }
+    if (bestCatalog != null) return bestCatalog;
+
+    final matchedBuiltInId = _knownBuiltInNativeModuleIds.contains(lookupId)
+        ? lookupId
+        : aliases.cast<String?>().firstWhere(
+              (a) => a != null && _knownBuiltInNativeModuleIds.contains(a),
+              orElse: () => null,
+            );
+
+    if (matchedBuiltInId != null) {
+      for (final builtIn in builtInCatalogModules) {
+        if (builtIn.id == matchedBuiltInId) return builtIn;
+      }
+      if (matchedBuiltInId == 'mod-noisedock') {
         return const BodockModuleManifest(
           id: 'mod-noisedock',
           name: 'NoiseDock',
@@ -1175,7 +1314,7 @@ class BodockModuleManager extends ChangeNotifier {
           roles: ['class', 'teacher'],
         );
       }
-      if (id == 'second-layer') {
+      if (matchedBuiltInId == 'second-layer') {
         return const BodockModuleManifest(
           id: 'second-layer',
           name: '웹 뷰어',
@@ -1189,8 +1328,8 @@ class BodockModuleManager extends ChangeNotifier {
         );
       }
       return BodockModuleManifest(
-        id: id,
-        name: bodockDisplayName(id, fallback: id),
+        id: matchedBuiltInId,
+        name: bodockDisplayName(matchedBuiltInId, fallback: matchedBuiltInId),
         version: '0.7.3.0',
         layer: BodockLayer.firstmod,
         entry: 'logic.js',

@@ -1,3 +1,4 @@
+import 'dart:async' show FutureOr;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/gestures.dart';
@@ -7,6 +8,7 @@ import '../evc/bodock_bdm_spec.dart' show BodockModKind;
 import '../models/bodock_module.dart';
 import '../runtime/bodock_module_manager.dart';
 import '../theme/bodock_design_system.dart';
+import 'bodock_module_launcher.dart';
 
 /// Bo-dock Module Store & Central Update Manager — shared by Bo-dock Class and Bo-dock Tools.
 /// Manages System (Layer 1A), First-Party (Layer 1B), and Second-Party / Third-Party (Layer 2) modules:
@@ -21,8 +23,22 @@ class BodockStoreView extends StatefulWidget {
   });
 
   final BodockModuleManager manager;
-  final void Function(BodockModuleManifest module)? onOpenModule;
+  final FutureOr<void> Function(BodockModuleManifest module)? onOpenModule;
   final Future<void> Function(BodockModuleManifest module)? onModuleInstalled;
+
+  /// Normalizes a module ID for Store deduplication and matching.
+  @visibleForTesting
+  static String normalizeStoreModuleId(String rawId) =>
+      _BodockStoreViewState._normalizeStoreModuleId(rawId);
+
+  /// Deduplicates Store catalog entries by canonical ID with deterministic precedence
+  /// (installed > higher-trust layer > newer version > canonical ID).
+  @visibleForTesting
+  static List<BodockModuleManifest> dedupeCatalog(
+    List<BodockModuleManifest> raw, {
+    BodockModuleManager? manager,
+  }) =>
+      _BodockStoreViewState._dedupeCatalogWithManager(raw, manager: manager);
 
   @override
   State<BodockStoreView> createState() => _BodockStoreViewState();
@@ -63,7 +79,8 @@ class _BodockStoreViewState extends State<BodockStoreView> {
   }
 
   static String _normalizeStoreModuleId(String rawId) {
-    final normalized = rawId
+    final canonical = BodockModuleLauncher.normalizeModuleId(rawId);
+    final normalized = canonical
         .trim()
         .toLowerCase()
         .replaceAll('_', '-')
@@ -139,20 +156,32 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         BodockModuleManager.hiddenStudentModuleIds.contains(m.id);
   }
 
-  static List<BodockModuleManifest> _dedupeCatalog(
-    List<BodockModuleManifest> raw,
-  ) {
+  static List<BodockModuleManifest> _dedupeCatalogWithManager(
+    List<BodockModuleManifest> raw, {
+    BodockModuleManager? manager,
+  }) {
     final byKey = <String, BodockModuleManifest>{};
     for (final mod in raw) {
       if (_isHiddenModule(mod)) continue;
       final key = _normalizeStoreModuleId(mod.id);
       final existing = byKey[key];
-      if (existing == null || _compareVersions(mod.version, existing.version) > 0) {
+      if (existing == null ||
+          BodockModuleManager.shouldPreferModuleCandidate(
+            mod,
+            existing,
+            candidateInstalled: manager?.getInstalled(mod.id) != null,
+            existingInstalled: manager?.getInstalled(existing.id) != null,
+          )) {
         byKey[key] = mod;
       }
     }
     return byKey.values.toList();
   }
+
+  List<BodockModuleManifest> _dedupeCatalog(
+    List<BodockModuleManifest> raw,
+  ) =>
+      _dedupeCatalogWithManager(raw, manager: widget.manager);
 
   List<BodockModuleManifest> _resolveEffectiveUpdates(
     List<BodockModuleManifest> allCatalog,
@@ -469,24 +498,64 @@ class _BodockStoreViewState extends State<BodockStoreView> {
   }
 
   Future<void> _openModule(BodockModuleManifest installed) async {
-    final hasBdmPackage = (installed.downloadUrl?.isNotEmpty ?? false) ||
-        (installed.url != null &&
-            BodockModKind.isBdmPackageFile(installed.url!));
-    if (installed.isThirdParty &&
-        !hasBdmPackage &&
-        installed.url != null &&
-        installed.url!.isNotEmpty) {
-      await widget.manager.syscalls.openModule('second-layer', {
-        'url': installed.url!,
-        'title': installed.name,
-        'moduleId': installed.id,
-      });
-      return;
-    }
-    if (widget.onOpenModule != null) {
-      widget.onOpenModule!(installed);
-    } else {
-      await widget.manager.syscalls.openModule(installed.id);
+    final normalizedId = BodockModuleLauncher.normalizeModuleId(installed.id);
+    final authoritative =
+        widget.manager.findModuleById(normalizedId) ?? installed;
+    final target = authoritative.id == normalizedId
+        ? authoritative
+        : authoritative.copyWith(id: normalizedId);
+
+    final hasBdmPackage = (authoritative.downloadUrl?.isNotEmpty ?? false) ||
+        (authoritative.url != null &&
+            BodockModKind.isBdmPackageFile(authoritative.url!));
+    try {
+      if (authoritative.isThirdParty &&
+          !hasBdmPackage &&
+          authoritative.url != null &&
+          authoritative.url!.isNotEmpty) {
+        final params = <String, dynamic>{
+          'url': authoritative.url!,
+          'title': authoritative.name,
+          'moduleId': normalizedId,
+        };
+        if (widget.manager.syscalls.onOpenModule != null) {
+          await widget.manager.syscalls.openModule('second-layer', params);
+        } else {
+          await BodockModuleLauncher.openById(
+            context,
+            widget.manager,
+            'second-layer',
+            params: params,
+            onOpenStore: () {},
+            fallbackModule: authoritative,
+          );
+        }
+        return;
+      }
+
+      if (widget.onOpenModule != null) {
+        await widget.onOpenModule!(target);
+      } else {
+        await BodockModuleLauncher.openById(
+          context,
+          widget.manager,
+          normalizedId,
+          onOpenStore: () {},
+          fallbackModule: authoritative,
+        );
+      }
+    } catch (e, st) {
+      debugPrint(
+        '[BodockStoreView] Failed to open module "$normalizedId": $e\n$st',
+      );
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            content: Text('모듈($normalizedId)을 열지 못했습니다: $e'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
     }
   }
 
@@ -1696,16 +1765,15 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     List<BodockModuleManifest> updates,
     List<BodockModuleManifest> allCatalog,
   ) {
-    // Combine installed system modules with remote sysmod catalog entries.
-    final sysMap = <String, BodockModuleManifest>{};
-    for (final m in widget.manager.installedServices) {
-      if (_isHiddenModule(m)) continue;
-      sysMap[_normalizeStoreModuleId(m.id)] = m;
-    }
-    for (final m in allCatalog.where((m) => m.isService)) {
-      if (_isHiddenModule(m)) continue;
-      sysMap[_normalizeStoreModuleId(m.id)] = m;
-    }
+    // Combine installed system modules with remote sysmod catalog entries,
+    // deduplicating deterministically by canonical ID.
+    final sysList = _dedupeCatalog([
+      ...widget.manager.installedServices,
+      ...allCatalog.where((m) => m.isService),
+    ]);
+    final sysMap = <String, BodockModuleManifest>{
+      for (final m in sysList) _normalizeStoreModuleId(m.id): m,
+    };
     final filteredUpdates = updates.where(_matchesSearch).toList();
     final systemModules = sysMap.values.where(_matchesSearch).toList()
       ..sort((a, b) => a.id.compareTo(b.id));
@@ -1958,10 +2026,6 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       );
     }
 
-    final isSecondPartyUrl = installed.isThirdParty &&
-        installed.url != null &&
-        installed.url!.isNotEmpty;
-
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1992,22 +2056,22 @@ class _BodockStoreViewState extends State<BodockStoreView> {
             ],
           ),
         ),
-        if (widget.onOpenModule != null || isSecondPartyUrl) ...[
-          const SizedBox(width: 4),
-          TextButton(
-            key: Key('bodock_store_open_${installed.id}'),
-            style: TextButton.styleFrom(
-              foregroundColor: BodockSurfaceTokens.accent,
-              minimumSize: const Size(56, 40),
-              tapTargetSize: MaterialTapTargetSize.padded,
-            ),
-            onPressed: () => _openModule(installed),
-            child: const Text(
-              '열기',
-              style: TextStyle(fontWeight: FontWeight.w700),
-            ),
+        const SizedBox(width: 4),
+        TextButton(
+          key: Key('bodock_store_open_${installed.id}'),
+          style: TextButton.styleFrom(
+            foregroundColor: BodockSurfaceTokens.accent,
+            minimumSize: const Size(56, 40),
+            tapTargetSize: MaterialTapTargetSize.padded,
           ),
-        ],
+          onPressed: () {
+            _openModule(installed);
+          },
+          child: const Text(
+            '열기',
+            style: TextStyle(fontWeight: FontWeight.w700),
+          ),
+        ),
         IconButton(
           tooltip: '제거',
           icon: const Icon(

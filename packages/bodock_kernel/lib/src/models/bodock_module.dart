@@ -329,6 +329,7 @@ class BodockModuleManifest {
   }
 
   BodockModuleManifest copyWith({
+    String? id,
     String? name,
     BodockLayer? layer,
     BodockTier? tier,
@@ -361,7 +362,7 @@ class BodockModuleManifest {
     final nextTier =
         tier ?? (layer != null ? layer.toTier() : this.tier);
     return BodockModuleManifest(
-      id: id,
+      id: id ?? this.id,
       name: name ?? this.name,
       version: version ?? this.version,
       layer: nextLayer,
