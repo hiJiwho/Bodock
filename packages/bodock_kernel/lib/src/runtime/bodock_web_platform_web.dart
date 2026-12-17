@@ -5,6 +5,8 @@ import 'dart:html' as html;
 import 'dart:ui_web' as ui_web;
 import 'package:flutter/widgets.dart';
 
+import '../models/bodock_module.dart';
+
 final Set<String> _registeredViews = <String>{};
 const String _kWebModStoragePrefix = 'bodock_web_bdm_pkg_v1:';
 const String _kWebModIndexKey = 'bodock_web_bdm_index_v1';
@@ -37,6 +39,17 @@ bool bodockWebIsPopupMode() {
   }
 }
 
+/// Returns `true` when the current web page was opened with `?chrome=0`
+/// (suppresses the 56px shell header in popup windows).
+bool bodockWebIsChromeHidden() {
+  try {
+    final uri = Uri.parse(html.window.location.href);
+    return uri.queryParameters['chrome'] == '0';
+  } catch (_) {
+    return false;
+  }
+}
+
 /// Returns the `module` query parameter when opened in popup mode, or `null`.
 String? bodockWebPopupModuleId() {
   try {
@@ -61,12 +74,13 @@ String bodockWebModulePopupUrl(
   required bool isSystemModule,
 }) {
   if (isSystemModule) {
-    return 'https://$moduleId.sys.mod.bodock.753210.xyz';
+    return 'https://$moduleId.sys.mod.bodock.753210.xyz?embed=1&chrome=0';
   }
   final current = Uri.parse(html.window.location.href);
   final nextParams = Map<String, String>.from(current.queryParameters)
     ..['module'] = moduleId
-    ..['popup'] = '1';
+    ..['popup'] = '1'
+    ..['chrome'] = '0';
   return Uri(
     scheme: current.scheme,
     userInfo: current.userInfo,
@@ -501,12 +515,13 @@ Future<List<String>> bodockWebListStoredModuleIds() async {
 
 /// Embeds a live module directly inside the Flutter Web Launcher3 window via HtmlElementView.
 Widget bodockWebEmbedIframe(String url, String viewId) {
-  final safeViewId = 'bodock-mod-frame-$viewId-${url.hashCode}';
+  final embedUrl = appendBodockEmbedParam(url);
+  final safeViewId = 'bodock-mod-frame-$viewId-${embedUrl.hashCode}';
   if (!_registeredViews.contains(safeViewId)) {
     _registeredViews.add(safeViewId);
     ui_web.platformViewRegistry.registerViewFactory(safeViewId, (int _) {
       final iframe = html.IFrameElement()
-        ..src = url
+        ..src = embedUrl
         ..style.border = 'none'
         ..style.width = '100%'
         ..style.height = '100%'

@@ -429,30 +429,6 @@ class _BodockIntegratedModuleViewState
     );
   }
 
-  String _buildHeaderSubtitle() {
-    final schoolLabel = widget.manager.schoolName.isNotEmpty
-        ? widget.manager.schoolName
-        : 'Bo-dock';
-    final isDedicated = widget.manager.dedicatedRoom ||
-        widget.initialParams['dedicatedRoom'] == true;
-    final modeLabel = switch (_canonicalKey) {
-      'timetable' => isDedicated
-          ? '전용실 시간표'
-          : (widget.manager.grade > 0 && widget.manager.classNo > 0
-              ? '${widget.manager.grade}학년 ${widget.manager.classNo}반 시간표'
-              : '시간표'),
-      'assessment' || 'taskdock' => '수행평가 · 과제 관리',
-      'meal' => '오늘의 급식',
-      'meal-call' || 'mealcall' => '급식 호출',
-      'class-msg' || 'msgdock' => '학급 메시지',
-      'cloud' || 'drive-manager' || 'files' => '수업 자료 · 드라이브',
-      'clock' => '교실 시계',
-      'random' || 'randomdock' => '번호 추첨',
-      _ => '학급 도구',
-    };
-    return '$schoolLabel · $modeLabel';
-  }
-
   void _handleClose() {
     if (widget.onClose != null) {
       widget.onClose!();
@@ -466,17 +442,13 @@ class _BodockIntegratedModuleViewState
     const bg = BodockSurfaceTokens.surface;
     const border = BodockSurfaceTokens.outline;
     const primaryText = BodockSurfaceTokens.textPrimary;
-    const secondaryText = BodockSurfaceTokens.textSecondary;
-    const badgeBg = BodockSurfaceTokens.accentSoft;
-    final badgeBorder = BodockSurfaceTokens.accent.withValues(alpha: 0.35);
-    const badgeText = BodockSurfaceTokens.accent;
 
     return LayoutBuilder(
       builder: (context, constraints) {
         return Container(
           width: constraints.maxWidth.isFinite ? constraints.maxWidth : null,
           height: 56,
-          decoration: BoxDecoration(
+          decoration: const BoxDecoration(
             color: bg,
             border: Border(bottom: BorderSide(color: border)),
           ),
@@ -484,65 +456,37 @@ class _BodockIntegratedModuleViewState
             fit: StackFit.expand,
             children: [
               Padding(
-                padding: const EdgeInsets.only(left: 16, right: 72),
+                padding: const EdgeInsets.only(left: 4, right: 64),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    BodockPluginLogo(moduleId: widget.module.id, size: 32),
-                    const SizedBox(width: 12),
+                    SizedBox(
+                      width: 48,
+                      height: 56,
+                      child: IconButton(
+                        key: const Key('bodock_integrated_back_button'),
+                        tooltip: '뒤로',
+                        iconSize: 18,
+                        padding: EdgeInsets.zero,
+                        icon: const Icon(
+                          Icons.arrow_back_ios_new_rounded,
+                          color: primaryText,
+                        ),
+                        onPressed: _handleClose,
+                      ),
+                    ),
+                    BodockPluginLogo(moduleId: widget.module.id, size: 28),
+                    const SizedBox(width: 10),
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 4,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              Text(
-                                isTimetable ? '컴시간 시간표' : title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: primaryText,
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: badgeBg,
-                                  borderRadius: BorderRadius.circular(999),
-                                  border: Border.all(color: badgeBorder),
-                                ),
-                                child: Text(
-                                  isTimetable ? '실시간 시간표' : '내부 통합 모듈',
-                                  style: const TextStyle(
-                                    color: badgeText,
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 1),
-                          Text(
-                            _buildHeaderSubtitle(),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: secondaryText,
-                              fontSize: 11.5,
-                            ),
-                          ),
-                        ],
+                      child: Text(
+                        isTimetable ? '컴시간 시간표' : title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: primaryText,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ],

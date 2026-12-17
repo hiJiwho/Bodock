@@ -10,6 +10,9 @@ on:
       - 'hosting/bodock/**'
       - 'hosting/codock/**'
       - 'hosting/bodock-login/**'
+      - 'hosting/bdm/**'
+      - 'hosting/bodock-shell/**'
+      - 'hosting/bdo/**'
       - 'tools/comcigan_worker/**'
       - 'tools/cf_sites/**'
       - '.github/workflows/deploy-web.yml'
@@ -67,6 +70,7 @@ jobs:
             Bodock/hosting/bodock
             Bodock/hosting/codock
             Bodock/hosting/bodock-login
+            Bodock/hosting/bdm
             Codock/dist
 
       - name: Publish prebuilt web-dist branch (for token-free Cloudflare Workers Git Integration)
@@ -78,6 +82,7 @@ jobs:
           cp -r Bodock/hosting/bodock-login /tmp/web-dist/hosting/bodock-login
           cp -r Bodock/hosting/bodock /tmp/web-dist/hosting/bodock
           cp -r Bodock/hosting/codock /tmp/web-dist/hosting/codock
+          cp -r Bodock/hosting/bdm /tmp/web-dist/hosting/bdm
           cp -r Bodock/tools/cf_sites /tmp/web-dist/tools/cf_sites
           cp -r Bodock/tools/comcigan_worker /tmp/web-dist/tools/comcigan_worker
           sed -i 's|\.\./\.\./\.\./\.\./Codock/dist|../../../Codock/dist|g' /tmp/web-dist/tools/cf_sites/codock_edit/wrangler.toml
@@ -105,6 +110,7 @@ jobs:
           npx --yes wrangler deploy --config Bodock/tools/cf_sites/bodock_teacher/wrangler.toml
           npx --yes wrangler deploy --config Bodock/tools/cf_sites/bodock_fast/wrangler.toml
           npx --yes wrangler deploy --config Bodock/tools/cf_sites/bodock_landing/wrangler.toml
+          npx --yes wrangler deploy --config Bodock/tools/cf_sites/bodock_mod/wrangler.toml
           npx --yes wrangler deploy --config Bodock/tools/cf_sites/codock_landing/wrangler.toml
           npx --yes wrangler deploy --config Bodock/tools/cf_sites/codock_edit/wrangler.toml
           npx --yes wrangler deploy --config Bodock/tools/comcigan_worker/wrangler.toml

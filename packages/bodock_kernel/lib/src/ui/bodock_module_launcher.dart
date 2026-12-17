@@ -1088,6 +1088,7 @@ abstract final class BodockModuleLauncher {
             manager: manager,
             module: targetModule,
             initialParams: resolvedParams,
+            hideHeader: true,
             onClose: () => Navigator.of(context, rootNavigator: true).maybePop(),
           ),
         ),
@@ -1130,6 +1131,7 @@ abstract final class BodockModuleLauncher {
                 body: SafeArea(
                   child: Column(
                     children: [
+                      if (!bodockWebIsChromeHidden())
                       Container(
                         height: 56,
                         decoration: const BoxDecoration(

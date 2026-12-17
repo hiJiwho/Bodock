@@ -305,18 +305,22 @@ class BodockModuleManifest {
   /// Resolves the canonical Bo-dock Web URL for this module:
   /// - System: `<mod>.sys.mod.bodock.753210.xyz` (only sys domains are kept)
   /// - First-party & Store modules: executed internally inside `fast.bodock.753210.xyz`
-  String resolveWebModuleUrl({String role = 'class'}) {
+  String resolveWebModuleUrl({String role = 'class', bool embed = true}) {
     final explicitWebUrl = (webUrl ?? raw['webUrl']?.toString() ?? '').trim();
+    String resolved;
     if (explicitWebUrl.isNotEmpty) {
-      return explicitWebUrl;
+      resolved = explicitWebUrl;
+    } else {
+      final cleanId = id.trim().toLowerCase();
+      if (layer == BodockLayer.sysmod || isService) {
+        final modName = cleanId.replaceFirst(RegExp(r'^sys-'), '');
+        resolved = 'https://$modName.sys.mod.bodock.753210.xyz';
+      } else {
+        final host = role == 'teacher' ? 'teach.753210.xyz' : 'fast.bodock.753210.xyz';
+        resolved = 'https://$host/?module=${Uri.encodeComponent(cleanId)}';
+      }
     }
-    final cleanId = id.trim().toLowerCase();
-    if (layer == BodockLayer.sysmod || isService) {
-      final modName = cleanId.replaceFirst(RegExp(r'^sys-'), '');
-      return 'https://$modName.sys.mod.bodock.753210.xyz';
-    }
-    final host = role == 'teacher' ? 'teach.753210.xyz' : 'fast.bodock.753210.xyz';
-    return 'https://$host/?module=${Uri.encodeComponent(cleanId)}';
+    return embed ? appendBodockEmbedParam(resolved) : resolved;
   }
 
   BodockModuleManifest copyWith({
@@ -561,4 +565,21 @@ class BodockRegistry {
       schemaVersion: (json['schemaVersion'] as num?)?.toInt() ?? 2,
     );
   }
+}
+
+/// Ensures `embed=1` is present on any `http`/`https` module URL so embedded
+/// webviews and iframes hide their own top bar and avoid double headers.
+String appendBodockEmbedParam(String url) {
+  final trimmed = url.trim();
+  if (trimmed.isEmpty) return trimmed;
+  final uri = Uri.tryParse(trimmed);
+  if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+    return trimmed;
+  }
+  if (uri.queryParameters['embed'] == '1') {
+    return trimmed;
+  }
+  final nextParams = Map<String, String>.from(uri.queryParameters)
+    ..['embed'] = '1';
+  return uri.replace(queryParameters: nextParams).toString();
 }

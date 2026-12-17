@@ -151,7 +151,7 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
   String _inferFallbackSysmodWebUrl(String canonicalId) {
     if (_inferFallbackLayer(canonicalId) != BodockLayer.sysmod) return '';
     if (canonicalId == 'second-layer') return '';
-    return 'https://$canonicalId.sys.mod.bodock.753210.xyz';
+    return appendBodockEmbedParam('https://$canonicalId.sys.mod.bodock.753210.xyz');
   }
 
   Future<void> _restoreSavedWindowSize() async {
@@ -288,6 +288,7 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
                             manager: _manager,
                             module: _module!,
                             initialParams: _buildInitialParams(),
+                            hideHeader: true,
                             onClose: () => unawaited(_handleClose()),
                           ),
                         ),

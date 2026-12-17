@@ -3,6 +3,8 @@ import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+
+import '../models/bodock_module.dart';
 import 'package:webview_flutter/webview_flutter.dart' as wf;
 import 'package:webview_windows/webview_windows.dart' as ww;
 
@@ -234,7 +236,7 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
     if (widget.initialUrl != oldWidget.initialUrl &&
         widget.initialUrl != null &&
         widget.initialUrl!.isNotEmpty) {
-      unawaited(_controller.loadUrl(widget.initialUrl!));
+      unawaited(_controller.loadUrl(appendBodockEmbedParam(widget.initialUrl!)));
     } else if (widget.initialHtml != oldWidget.initialHtml &&
         widget.initialHtml != null) {
       unawaited(
@@ -284,7 +286,7 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
             baseUrl: widget.baseUrl,
           );
         } else if (widget.initialUrl != null && widget.initialUrl!.isNotEmpty) {
-          await _controller.loadUrl(widget.initialUrl!);
+          await _controller.loadUrl(appendBodockEmbedParam(widget.initialUrl!));
         }
         if (mounted) setState(() {});
         return;
@@ -309,7 +311,7 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
             baseUrl: widget.baseUrl,
           );
         } else if (widget.initialUrl != null && widget.initialUrl!.isNotEmpty) {
-          await _controller.loadUrl(widget.initialUrl!);
+          await _controller.loadUrl(appendBodockEmbedParam(widget.initialUrl!));
         }
         if (mounted) setState(() {});
         return;
@@ -331,7 +333,7 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
       );
       widget.onPageFinished?.call(widget.baseUrl ?? 'about:blank');
     } else if (widget.initialUrl != null && widget.initialUrl!.isNotEmpty) {
-      await _controller.loadUrl(widget.initialUrl!);
+      await _controller.loadUrl(appendBodockEmbedParam(widget.initialUrl!));
       widget.onPageFinished?.call(widget.initialUrl!);
     }
     if (mounted) setState(() {});

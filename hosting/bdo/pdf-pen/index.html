@@ -16,6 +16,12 @@
     .page canvas.pen { position:absolute; inset:0; touch-action:none; cursor:crosshair; }
     .hint { color:#94a3b8; margin:auto; text-align:center; }
   </style>
+  <style>
+    html.embed-mode .toolbar { display: none !important; }
+  </style>
+  <script>
+    (function(){var q=new URLSearchParams(location.search);if(q.get('embed')==='1'||q.get('chrome')==='0')document.documentElement.classList.add('embed-mode');})();
+  </script>
 </head>
 <body>
   <div class="toolbar">

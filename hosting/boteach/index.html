@@ -194,6 +194,12 @@
     footer { text-align: center; color: var(--muted); font-size: 0.82rem; margin-top: 36px; }
     footer a { color: var(--cyan); text-decoration: none; }
   </style>
+  <style>
+    html.embed-mode header, nav { display: none !important; }
+  </style>
+  <script>
+    (function(){var q=new URLSearchParams(location.search);if(q.get('embed')==='1'||q.get('chrome')==='0')document.documentElement.classList.add('embed-mode');})();
+  </script>
 </head>
 <body>
   <header>

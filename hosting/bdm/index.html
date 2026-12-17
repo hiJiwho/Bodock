@@ -76,9 +76,12 @@
     code { background: rgba(255, 255, 255, 0.08); padding: 2px 7px; border-radius: 6px; color: var(--teal); }
   </style>
   <script>
-    if (new URLSearchParams(location.search).get('embed') === '1') {
-      document.documentElement.classList.add('embed-mode');
-    }
+    (function () {
+      const q = new URLSearchParams(location.search);
+      if (q.get('embed') === '1' || q.get('chrome') === '0') {
+        document.documentElement.classList.add('embed-mode');
+      }
+    })();
   </script>
 </head>
 <body>
@@ -125,15 +128,25 @@
       const token = q.get('token');
       const classCode = q.get('class');
       const qRole = q.get('role');
-      const qMod = q.get('mod');
+      const qModule = q.get('module') || q.get('mod');
+      const embed = q.get('embed');
+      const chrome = q.get('chrome');
+      if (embed === '1' || chrome === '0') {
+        document.documentElement.classList.add('embed-mode');
+      }
       if (token || classCode || qRole) {
         saveRuntimeSession({ ...(token ? { token } : {}), ...(classCode ? { classCode } : {}), ...(qRole ? { role: qRole } : {}) });
       }
-      if (qMod) {
-        const resolvedRole = VALID_ROLES.has(qRole) ? qRole : (token ? 'teacher' : 'class');
-        history.replaceState({}, '', `/${resolvedRole}/${encodeURIComponent(qMod)}`);
+      const nextParams = new URLSearchParams();
+      if (qRole && VALID_ROLES.has(qRole) && qRole !== 'sys') nextParams.set('role', qRole);
+      if (embed === '1') nextParams.set('embed', '1');
+      if (chrome === '0') nextParams.set('chrome', '0');
+      const qs = nextParams.toString() ? `?${nextParams.toString()}` : '';
+      if (qModule) {
+        const prefix = qRole === 'sys' ? 'sys' : 'mod';
+        history.replaceState({}, '', `/${prefix}/${encodeURIComponent(qModule)}${qs}`);
       } else if (token || classCode) {
-        history.replaceState({}, '', location.pathname);
+        history.replaceState({}, '', `${location.pathname}${qs}`);
       }
     })();
 
@@ -446,14 +459,37 @@
     }
 
     (function mount() {
+      const q = new URLSearchParams(location.search);
+      if (q.get('embed') === '1' || q.get('chrome') === '0') {
+        document.documentElement.classList.add('embed-mode');
+      }
       const parts = location.pathname.replace(/^\/+|\/+$/g, '').split('/').filter(Boolean);
-      const role = VALID_ROLES.has(parts[0]) ? parts[0] : 'class';
-      const modId = parts[1] || 'cloud';
+      const qRole = q.get('role');
+      let role = 'class';
+      let modId = 'cloud';
+      let displayPath = '/mod/cloud';
+      if (parts[0] === 'mod') {
+        role = VALID_ROLES.has(qRole) ? qRole : 'class';
+        modId = decodeURIComponent(parts[1] || 'cloud');
+        displayPath = `/mod/${modId}`;
+      } else if (parts[0] === 'sys') {
+        role = 'sys';
+        modId = decodeURIComponent(parts[1] || 'auth');
+        displayPath = `/sys/${modId}`;
+      } else if (VALID_ROLES.has(parts[0])) {
+        role = parts[0];
+        modId = decodeURIComponent(parts[1] || 'cloud');
+        displayPath = `/${role}/${modId}`;
+      } else if (parts[0]) {
+        role = VALID_ROLES.has(qRole) ? qRole : 'class';
+        modId = decodeURIComponent(parts[0]);
+        displayPath = `/mod/${modId}`;
+      }
       const session = getRuntimeSession();
-      document.getElementById('routeBadge').textContent = `/${role}/${modId}`;
+      document.getElementById('routeBadge').textContent = displayPath;
       document.getElementById('modTitle').textContent = `${modId.toUpperCase()} — ${ROLE_LABELS[role] || role}`;
       document.getElementById('modMeta').innerHTML =
-        `경로: <code>/${role}/${modId}</code> · ` +
+        `경로: <code>${displayPath}</code> · ` +
         (role === 'teacher' ? `인증: <code>${session.token ? 'Google OAuth 활성' : '미인증'}</code>` : `학급: <code>${session.classCode || '미지정'}</code>`);
       void renderModule(role, modId, session);
     })();
