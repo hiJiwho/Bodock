@@ -185,68 +185,36 @@ class _BodockModuleViewState extends State<BodockModuleView> {
       return;
     }
 
-    if (rt == null) {
-      final rawId = widget.module.id
-          .replaceFirst(RegExp(r'^(mod-|sys-|first-)'), '')
-          .replaceAll(RegExp(r'-(teacher|student|class)$'), '');
-
-      // 1. Check if a downloaded .web.BDM / HTML module is persisted in browser IndexedDB/localStorage.
-      final storedPayload = await bodockWebLoadModulePackage(widget.module.id);
-      if (storedPayload != null && storedPayload.isNotEmpty) {
-        try {
-          final parsed = jsonDecode(storedPayload);
-          if (parsed is Map && parsed['html'] is String && (parsed['html'] as String).trim().isNotEmpty) {
-            if (mounted) {
-              setState(() {
-                _loadingBdm = false;
-                _error = null;
-                _bdmWidget = SizedBox.expand(
-                  child: bodockWebEmbedHtml(parsed['html'] as String, rawId),
-                );
-              });
-            }
-            return;
-          }
-        } catch (_) {}
-      }
-
-      // 2. System modules (*.sys.mod.bodock.753210.xyz) remain on sys domain;
-      //    ALL first-party & store modules run natively inside fast.bodock (zero external basic.* link cards).
-      const nativeDartSysModules = <String>{'store', 'timetable'};
-      final isSysModule =
-          widget.module.layer == BodockLayer.sysmod &&
-          !nativeDartSysModules.contains(rawId);
-      final Widget resolvedWebWidget = isSysModule
-          ? _buildSysModuleIframeShell(rawId)
-          : BodockIntegratedModuleView(
-              manager: widget.manager,
-              module: widget.module,
-              initialParams: widget.initialParams,
-              hideHeader: widget.hideHeader,
-              onClose: widget.onClose,
-            );
-      if (mounted) {
-        setState(() {
-          _loadingBdm = false;
-          _error = null;
-          _bdmWidget = resolvedWebWidget;
-        });
-      }
-      return;
-    }
-
     final rawSysId = widget.module.id
+        .trim()
+        .toLowerCase()
         .replaceFirst(RegExp(r'^(mod-|sys-|first-)'), '')
         .replaceAll(RegExp(r'-(teacher|student|class)$'), '');
-    const nativeDartSysModules = <String>{'store', 'timetable'};
-    final isSysModule =
-        widget.module.layer == BodockLayer.sysmod &&
-        !nativeDartSysModules.contains(rawSysId);
 
+    // First-party modules with complete native Dart UIs route directly to
+    // BodockIntegratedModuleView on BOTH Web and Windows so they never fall
+    // into incomplete .BDM scaffolds, raw JSON payloads, or "준비 중" stubs.
     const nativeIntegratedModules = <String>{
       'timetable',
+      'timetabledock',
       'assessment',
       'taskdock',
+      'meal',
+      'eat',
+      'eatdock',
+      'meal-call',
+      'mealcall',
+      'eat-call',
+      'eatcall',
+      'mealcalldock',
+      'teacher',
+      'teacherdock',
+      'teacher-hub',
+      'pendock',
+      'pen-dock',
+      'board-tools',
+      'boardest',
+      'whiteboard',
     };
     if (nativeIntegratedModules.contains(rawSysId) && !widget.isWidgetMode) {
       if (mounted) {
@@ -260,6 +228,53 @@ class _BodockModuleViewState extends State<BodockModuleView> {
             hideHeader: widget.hideHeader,
             onClose: widget.onClose,
           );
+        });
+      }
+      return;
+    }
+
+    const nativeDartSysModules = <String>{'store', 'timetable'};
+    final isSysModule =
+        widget.module.layer == BodockLayer.sysmod &&
+        !nativeDartSysModules.contains(rawSysId);
+
+    if (rt == null) {
+      // 1. Check if a downloaded .web.BDM / HTML module is persisted in browser IndexedDB/localStorage.
+      final storedPayload = await bodockWebLoadModulePackage(widget.module.id);
+      if (storedPayload != null && storedPayload.isNotEmpty) {
+        try {
+          final parsed = jsonDecode(storedPayload);
+          if (parsed is Map && parsed['html'] is String && (parsed['html'] as String).trim().isNotEmpty) {
+            if (mounted) {
+              setState(() {
+                _loadingBdm = false;
+                _error = null;
+                _bdmWidget = SizedBox.expand(
+                  child: bodockWebEmbedHtml(parsed['html'] as String, rawSysId),
+                );
+              });
+            }
+            return;
+          }
+        } catch (_) {}
+      }
+
+      // 2. System modules (*.sys.mod.bodock.753210.xyz) remain on sys domain;
+      //    ALL first-party & store modules run natively inside fast.bodock (zero external basic.* link cards).
+      final Widget resolvedWebWidget = isSysModule
+          ? _buildSysModuleIframeShell(rawSysId)
+          : BodockIntegratedModuleView(
+              manager: widget.manager,
+              module: widget.module,
+              initialParams: widget.initialParams,
+              hideHeader: widget.hideHeader,
+              onClose: widget.onClose,
+            );
+      if (mounted) {
+        setState(() {
+          _loadingBdm = false;
+          _error = null;
+          _bdmWidget = resolvedWebWidget;
         });
       }
       return;

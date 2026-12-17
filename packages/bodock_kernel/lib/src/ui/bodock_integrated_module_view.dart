@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../models/bodock_module.dart';
 import '../runtime/bodock_module_manager.dart';
+import '../services/meal_dish_parser.dart';
 import '../theme/bodock_design_system.dart';
 import 'bodock_pen_dock_view.dart';
 import 'bodock_store_view.dart';
@@ -56,6 +57,16 @@ class _BodockIntegratedModuleViewState
   int _selectedCallGrade = 1;
   int _selectedCallClass = 1;
   bool _timetableWeeklyView = true;
+  bool _schoolDataLoading = false;
+  int _mealDayOffset = 0;
+  bool _sendingMealCall = false;
+  final List<Map<String, dynamic>> _mealCallHistory = [];
+
+  bool get _hasSchoolConfig =>
+      widget.manager.schoolName.trim().isNotEmpty ||
+      widget.manager.comciganCode > 0 ||
+      widget.manager.sdSchulCode.trim().isNotEmpty ||
+      widget.manager.schoolId.trim().isNotEmpty;
 
   String get _canonicalKey {
     return widget.module.id
@@ -90,18 +101,165 @@ class _BodockIntegratedModuleViewState
 
   Future<void> _bootstrapModuleData() async {
     final key = _canonicalKey;
-    if (key == 'cloud' || key == 'drive-manager' || key == 'files') {
+    if (key == 'cloud' || key == 'drive-manager' || key == 'files' || key == 'filesdock') {
       await _refreshDriveFiles();
-    } else if (key == 'timetable' || key == 'meal' || key == 'meal-call') {
-      if (widget.manager.cachedTodayTimetable == null ||
-          widget.manager.cachedTodayMeal == null) {
-        unawaited(widget.manager.refreshSchoolWidgets());
+    } else if (key == 'timetable' ||
+        key == 'timetabledock' ||
+        key == 'meal' ||
+        key == 'eat' ||
+        key == 'eatdock' ||
+        key == 'meal-call' ||
+        key == 'mealcall' ||
+        key == 'eat-call' ||
+        key == 'eatcall' ||
+        key == 'mealcalldock') {
+      if (_hasSchoolConfig &&
+          (widget.manager.cachedTodayTimetable == null ||
+              widget.manager.cachedTodayMeal == null)) {
+        unawaited(_refreshSchoolData());
+      }
+      if (key == 'meal-call' ||
+          key == 'mealcall' ||
+          key == 'eat-call' ||
+          key == 'eatcall' ||
+          key == 'mealcalldock') {
+        await _loadMealCallHistory();
       }
       await _loadRoomNotices();
-    } else if (key == 'class-msg' || key == 'msgdock' || key == 'teacher') {
+    } else if (key == 'class-msg' ||
+        key == 'msgdock' ||
+        key == 'teacher' ||
+        key == 'teacherdock' ||
+        key == 'teacher-hub') {
+      if (_hasSchoolConfig &&
+          (widget.manager.cachedTodayTimetable == null ||
+              widget.manager.cachedTodayMeal == null)) {
+        unawaited(_refreshSchoolData());
+      }
       await _loadRoomNotices();
+      await _loadMealCallHistory();
     } else if (key == 'assessment' || key == 'taskdock') {
       await _loadAssessments();
+    }
+  }
+
+  Future<void> _refreshSchoolData() async {
+    if (_schoolDataLoading) return;
+    if (mounted) {
+      setState(() => _schoolDataLoading = true);
+    }
+    try {
+      await widget.manager.refreshSchoolWidgets();
+    } catch (_) {
+      // Fallbacks are handled inside BodockModuleManager; never crash UI.
+    } finally {
+      if (mounted) {
+        setState(() => _schoolDataLoading = false);
+      }
+    }
+  }
+
+  Future<void> _loadMealCallHistory() async {
+    try {
+      final raw = await widget.manager.syscalls.kvGet(
+        'sys-school',
+        'meal_call_history',
+      );
+      if (raw is List && mounted) {
+        setState(() {
+          _mealCallHistory
+            ..clear()
+            ..addAll(
+              raw.whereType<Map>().map(
+                    (e) => e.map((k, v) => MapEntry(k.toString(), v)),
+                  ),
+            );
+        });
+        return;
+      }
+      final last = await widget.manager.syscalls.kvGet(
+        'sys-school',
+        'last_meal_call',
+      );
+      if (last is Map && mounted) {
+        setState(() {
+          _mealCallHistory
+            ..clear()
+            ..add(last.map((k, v) => MapEntry(k.toString(), v)));
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _sendMealCall() async {
+    if (_sendingMealCall) return;
+    final grade = _selectedCallGrade;
+    final classNo = _selectedCallClass;
+    final now = DateTime.now();
+    final timeLabel =
+        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+    final entry = <String, dynamic>{
+      'grade': grade,
+      'classNo': classNo,
+      'at': now.toIso8601String(),
+      'time': timeLabel,
+      'sender': widget.manager.teacherName.isNotEmpty
+          ? widget.manager.teacherName
+          : '교사',
+    };
+
+    if (mounted) {
+      setState(() => _sendingMealCall = true);
+    }
+
+    var syncedRtdb = false;
+    try {
+      final res = await widget.manager.syscalls.ipcCall(
+        'sys-rtdb',
+        'sendMealCall',
+        {
+          'grade': grade,
+          'classNo': classNo,
+          'schoolId': widget.manager.schoolId,
+          'at': entry['at'],
+        },
+      );
+      if (res is Map && res['ok'] == true) {
+        syncedRtdb = true;
+      }
+    } catch (_) {
+      // Offline or RTDB unconfigured: persist locally cleanly.
+    }
+
+    entry['synced'] = syncedRtdb;
+
+    try {
+      await widget.manager.syscalls.kvSet('sys-school', 'last_meal_call', entry);
+      final updatedHistory = <Map<String, dynamic>>[
+        entry,
+        ..._mealCallHistory,
+      ].take(12).toList();
+      await widget.manager.syscalls.kvSet(
+        'sys-school',
+        'meal_call_history',
+        updatedHistory,
+      );
+      if (mounted) {
+        setState(() {
+          _mealCallHistory
+            ..clear()
+            ..addAll(updatedHistory);
+        });
+      }
+    } catch (_) {}
+
+    if (mounted) {
+      setState(() {
+        _sendingMealCall = false;
+        _statusMessage = syncedRtdb
+            ? '$grade학년 $classNo반 급식실 이동 호출을 실시간 전송했습니다.'
+            : '$grade학년 $classNo반 급식실 이동 호출을 전송했습니다.';
+      });
     }
   }
 
@@ -308,15 +466,25 @@ class _BodockIntegratedModuleViewState
               children: [
                 if (!widget.hideHeader) _buildHeader(displayName),
                 Expanded(
-                  child: (key == 'pendock' || key == 'pen-dock')
+                  child: (key == 'pendock' ||
+                          key == 'pen-dock' ||
+                          key == 'board-tools' ||
+                          key == 'boardest' ||
+                          key == 'whiteboard')
                       ? BodockPenDockView(manager: widget.manager)
                       : _wrapModuleBody(
                           switch (key) {
-                            'timetable' => _buildTimetableBody(),
+                            'timetable' || 'timetabledock' =>
+                              _buildTimetableBody(),
                             'cloud' || 'drive-manager' || 'files' || 'filesdock' =>
                               _buildCloudBody(),
-                            'meal' || 'eatdock' => _buildMealBody(),
-                            'meal-call' || 'mealcall' => _buildMealCallBody(),
+                            'meal' || 'eat' || 'eatdock' => _buildMealBody(),
+                            'meal-call' ||
+                            'mealcall' ||
+                            'eat-call' ||
+                            'eatcall' ||
+                            'mealcalldock' =>
+                              _buildMealCallBody(),
                             'class-msg' || 'msgdock' => _buildClassMsgBody(),
                             'assessment' || 'taskdock' =>
                               _buildAssessmentBody(),
@@ -426,7 +594,7 @@ class _BodockIntegratedModuleViewState
   }
 
   Widget _buildHeader(String title) {
-    final isTimetable = _canonicalKey == 'timetable';
+    final isTimetable = _canonicalKey == 'timetable' || _canonicalKey == 'timetabledock';
     const bg = BodockSurfaceTokens.surface;
     const border = BodockSurfaceTokens.outline;
     const primaryText = BodockSurfaceTokens.textPrimary;
@@ -653,7 +821,8 @@ class _BodockIntegratedModuleViewState
                       ),
                       const SizedBox(width: 8),
                       TextButton.icon(
-                        onPressed: () => widget.manager.refreshSchoolWidgets(),
+                        key: const Key('bodock_timetable_refresh_button'),
+                        onPressed: _schoolDataLoading ? null : _refreshSchoolData,
                         style: TextButton.styleFrom(
                           foregroundColor: BodockColors.cyan,
                         ),
@@ -664,6 +833,51 @@ class _BodockIntegratedModuleViewState
                   ),
                 ],
               ),
+              if (widget.manager.schoolName.isNotEmpty ||
+                  (tt?['origin']?.toString().isNotEmpty ?? false)) ...[
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (widget.manager.schoolName.isNotEmpty)
+                      Text(
+                        widget.manager.schoolName,
+                        style: const TextStyle(
+                          color: BodockColors.textSecondary,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    if (tt?['origin'] != null &&
+                        tt!['origin'].toString().trim().isNotEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: BodockColors.elevated,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: BodockColors.border),
+                        ),
+                        child: Text(
+                          switch (tt['origin'].toString().toLowerCase()) {
+                            'comcigan' => '컴시간 연동',
+                            'neis' => 'NEIS 연동',
+                            _ => '오프라인 캐시',
+                          },
+                          style: const TextStyle(
+                            color: BodockColors.cyan,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
               const SizedBox(height: 14),
               if (_timetableWeeklyView)
                 _buildWeeklyTimetableGrid(
@@ -672,14 +886,10 @@ class _BodockIntegratedModuleViewState
                   currentWeekday: now.weekday,
                   currentPeriod: currentPeriod,
                 )
+              else if (_schoolDataLoading && rawPeriods.isEmpty)
+                _buildTimetableLoadingState()
               else if (rawPeriods.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 20),
-                  child: Text(
-                    '등록된 학교의 컴시간/나이스 시간표를 불러오는 중이거나 오늘 수업이 없습니다.',
-                    style: TextStyle(color: BodockColors.textSecondary),
-                  ),
-                )
+                _buildTimetableEmptyState(isWeekly: false)
               else
                 Column(
                   children: [
@@ -979,54 +1189,330 @@ class _BodockIntegratedModuleViewState
     );
   }
 
+  Widget _buildTimetableLoadingState() {
+    return Padding(
+      key: const Key('bodock_timetable_loading_state'),
+      padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: const [
+            SizedBox(
+              width: 26,
+              height: 26,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.5,
+                color: BodockColors.cyan,
+              ),
+            ),
+            SizedBox(height: 12),
+            Text(
+              '컴시간 · NEIS 시간표를 불러오는 중입니다…',
+              style: TextStyle(
+                color: BodockColors.textSecondary,
+                fontSize: 13.5,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTimetableEmptyState({required bool isWeekly}) {
+    final unconfigured = !_hasSchoolConfig;
+    return Padding(
+      key: const Key('bodock_timetable_empty_state'),
+      padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.calendar_today_outlined,
+              size: 34,
+              color: BodockColors.textSecondary,
+            ),
+            const SizedBox(height: 10),
+            Text(
+              unconfigured
+                  ? '학교·학년·반이 설정되지 않았습니다'
+                  : (isWeekly ? '표시할 주간 시간표가 없습니다' : '오늘 등록된 수업이 없습니다'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: BodockColors.textPrimary,
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              unconfigured
+                  ? '학교와 학년·반 정보를 먼저 설정한 뒤 새로고침을 눌러 시간표를 불러오세요.'
+                  : '주말·공휴일이거나 아직 학교 시간표가 등록되지 않았습니다.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: BodockColors.textSecondary,
+                fontSize: 13,
+              ),
+            ),
+            const SizedBox(height: 14),
+            OutlinedButton.icon(
+              onPressed: _schoolDataLoading ? null : _refreshSchoolData,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: BodockColors.cyan,
+                side: const BorderSide(color: BodockColors.border),
+              ),
+              icon: const Icon(Icons.refresh_rounded, size: 16),
+              label: const Text('다시 불러오기'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildMealBody() {
-    final meal = widget.manager.cachedTodayMeal;
-    final dishes = (meal?['dishes'] is List)
-        ? (meal!['dishes'] as List).map((e) => e.toString()).toList()
-        : <String>[];
+    final meal = _mealDayOffset == 0
+        ? widget.manager.cachedTodayMeal
+        : widget.manager.cachedTomorrowMeal;
+    final rawDishes = (meal?['dishes'] is List)
+        ? (meal!['dishes'] as List)
+        : const <dynamic>[];
+    final parsedDishes = BodockMealDishParser.parseList(rawDishes);
+    final calories = (meal?['calories'] ?? '').toString().trim();
+    final dateLabel = (meal?['dateLabel'] ?? '').toString().trim();
+    final schoolName = (meal?['schoolName'] ?? widget.manager.schoolName)
+        .toString()
+        .trim();
+
     return ListView(
       padding: const EdgeInsets.only(top: 24, bottom: 24),
       children: [
         _buildLightCard(
-          title: '오늘의 급식 (NEIS)',
-          trailing: TextButton.icon(
-            onPressed: () => widget.manager.refreshSchoolWidgets(),
-            icon: const Icon(Icons.refresh_rounded, size: 16),
-            label: const Text('새로고침'),
+          title: _mealDayOffset == 0 ? '오늘의 급식 (NEIS)' : '내일의 급식 (NEIS)',
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ChoiceChip(
+                key: const Key('bodock_meal_today_tab'),
+                label: const Text('오늘'),
+                selected: _mealDayOffset == 0,
+                onSelected: (_) => setState(() => _mealDayOffset = 0),
+                visualDensity: VisualDensity.compact,
+              ),
+              const SizedBox(width: 6),
+              ChoiceChip(
+                key: const Key('bodock_meal_tomorrow_tab'),
+                label: const Text('내일'),
+                selected: _mealDayOffset == 1,
+                onSelected: (_) => setState(() => _mealDayOffset = 1),
+                visualDensity: VisualDensity.compact,
+              ),
+              const SizedBox(width: 6),
+              TextButton.icon(
+                key: const Key('bodock_meal_refresh_button'),
+                onPressed: _schoolDataLoading ? null : _refreshSchoolData,
+                icon: const Icon(Icons.refresh_rounded, size: 16),
+                label: const Text('새로고침'),
+              ),
+            ],
           ),
-          child: dishes.isEmpty
-              ? const Text(
-                  '오늘 급식 정보를 불러오는 중이거나 급식이 없는 날입니다.',
-                  style: TextStyle(color: BodockSurfaceTokens.textSecondary),
-                )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (schoolName.isNotEmpty ||
+                  dateLabel.isNotEmpty ||
+                  calories.isNotEmpty) ...[
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    for (final d in dishes)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 4),
+                    if (schoolName.isNotEmpty)
+                      Text(
+                        schoolName,
+                        style: const TextStyle(
+                          color: BodockSurfaceTokens.textSecondary,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    if (dateLabel.isNotEmpty)
+                      Text(
+                        dateLabel,
+                        style: const TextStyle(
+                          color: BodockSurfaceTokens.textSecondary,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    if (calories.isNotEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: BodockSurfaceTokens.accentSoft,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: BodockSurfaceTokens.outline,
+                          ),
+                        ),
                         child: Text(
-                          '• $d',
+                          calories,
                           style: const TextStyle(
-                            color: BodockSurfaceTokens.textPrimary,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w500,
+                            color: BodockSurfaceTokens.accent,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),
                   ],
                 ),
+                const SizedBox(height: 12),
+              ],
+              if (_schoolDataLoading && parsedDishes.isEmpty)
+                const Padding(
+                  key: Key('bodock_meal_loading_state'),
+                  padding: EdgeInsets.symmetric(vertical: 28),
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: CircularProgressIndicator(strokeWidth: 2.5),
+                        ),
+                        SizedBox(height: 10),
+                        Text(
+                          'NEIS 급식 식단을 불러오는 중입니다…',
+                          style: TextStyle(
+                            color: BodockSurfaceTokens.textSecondary,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else if (parsedDishes.isEmpty)
+                Padding(
+                  key: const Key('bodock_meal_empty_state'),
+                  padding: const EdgeInsets.symmetric(vertical: 24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.restaurant_menu_rounded,
+                        size: 32,
+                        color: BodockSurfaceTokens.textSecondary,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        !_hasSchoolConfig
+                            ? '학교 정보가 설정되지 않았습니다.'
+                            : (_mealDayOffset == 0
+                                ? '오늘 등록된 급식 식단이 없습니다.'
+                                : '내일 등록된 급식 식단이 없습니다.'),
+                        style: const TextStyle(
+                          color: BodockSurfaceTokens.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      const Text(
+                        '주말·공휴일이거나 NEIS 식단 정보가 아직 등록되지 않았습니다.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: BodockSurfaceTokens.textSecondary,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final dish in parsedDishes)
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 11,
+                        ),
+                        decoration: BoxDecoration(
+                          color: BodockSurfaceTokens.surfaceAlt,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: BodockSurfaceTokens.outline,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                dish.name.isNotEmpty ? dish.name : dish.raw,
+                                style: const TextStyle(
+                                  color: BodockSurfaceTokens.textPrimary,
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            if (dish.hasAllergens) ...[
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  dish.allergyNames.take(4).join(' · '),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: BodockSurfaceTokens.warning,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+            ],
+          ),
         ),
       ],
     );
   }
 
   Widget _buildMealCallBody() {
+    final meal = widget.manager.cachedTodayMeal;
+    final rawDishes = (meal?['dishes'] is List)
+        ? (meal!['dishes'] as List)
+        : const <dynamic>[];
+    final parsedDishes = BodockMealDishParser.parseList(rawDishes);
+
     return ListView(
       padding: const EdgeInsets.only(top: 24, bottom: 24),
       children: [
         _buildLightCard(
-          title: '급식 호출',
+          title: '실시간 급식 호출 (MealCallDock)',
+          trailing: TextButton.icon(
+            onPressed: () {
+              setState(() {
+                _selectedCallClass =
+                    _selectedCallClass < 15 ? _selectedCallClass + 1 : 1;
+              });
+            },
+            icon: const Icon(Icons.skip_next_rounded, size: 18),
+            label: const Text('다음 반'),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -1079,25 +1565,10 @@ class _BodockIntegratedModuleViewState
                   constraints: const BoxConstraints(maxWidth: 560),
                   child: SizedBox(
                     width: double.infinity,
-                    height: 64,
+                    height: 60,
                     child: FilledButton.icon(
-                      onPressed: () async {
-                        await widget.manager.syscalls.kvSet(
-                          'sys-school',
-                          'last_meal_call',
-                          {
-                            'grade': _selectedCallGrade,
-                            'classNo': _selectedCallClass,
-                            'at': DateTime.now().toIso8601String(),
-                          },
-                        );
-                        if (mounted) {
-                          setState(() {
-                            _statusMessage =
-                                '$_selectedCallGrade학년 $_selectedCallClass반 급식실 이동 호출을 전송했습니다.';
-                          });
-                        }
-                      },
+                      key: const Key('bodock_mealcall_send_button'),
+                      onPressed: _sendingMealCall ? null : _sendMealCall,
                       style: FilledButton.styleFrom(
                         backgroundColor: BodockSurfaceTokens.accent,
                         foregroundColor: BodockSurfaceTokens.onAccent,
@@ -1106,7 +1577,7 @@ class _BodockIntegratedModuleViewState
                       label: Text(
                         '$_selectedCallGrade학년 $_selectedCallClass반 급식 호출 보내기',
                         style: const TextStyle(
-                          fontSize: 18,
+                          fontSize: 17,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -1126,6 +1597,95 @@ class _BodockIntegratedModuleViewState
               ],
             ],
           ),
+        ),
+        if (parsedDishes.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          _buildLightCard(
+            title: '오늘의 급식 식단 미리보기',
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final dish in parsedDishes)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: BodockSurfaceTokens.surfaceAlt,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: BodockSurfaceTokens.outline),
+                    ),
+                    child: Text(
+                      dish.name.isNotEmpty ? dish.name : dish.raw,
+                      style: const TextStyle(
+                        color: BodockSurfaceTokens.textPrimary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 16),
+        _buildLightCard(
+          title: '최근 급식 호출 내역',
+          child: _mealCallHistory.isEmpty
+              ? const Text(
+                  '아직 전송한 급식 호출 내역이 없습니다.',
+                  style: TextStyle(
+                    color: BodockSurfaceTokens.textSecondary,
+                    fontSize: 13,
+                  ),
+                )
+              : Column(
+                  children: [
+                    for (final item in _mealCallHistory.take(8))
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: BodockSurfaceTokens.surfaceAlt,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: BodockSurfaceTokens.outline,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.campaign_rounded,
+                              size: 18,
+                              color: BodockSurfaceTokens.accent,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                '${item['grade']}학년 ${item['classNo']}반 급식 호출',
+                                style: const TextStyle(
+                                  color: BodockSurfaceTokens.textPrimary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              (item['time'] ?? '').toString(),
+                              style: const TextStyle(
+                                color: BodockSurfaceTokens.textSecondary,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
         ),
       ],
     );
@@ -1752,13 +2312,10 @@ class _BodockIntegratedModuleViewState
     }
 
     if (!columns.values.any((l) => l.isNotEmpty)) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 20),
-        child: Text(
-          '등록된 학교의 주간 시간표 데이터를 불러오는 중입니다. 학교/학년/반 설정 후 새로고침해 주세요.',
-          style: TextStyle(color: BodockColors.textSecondary),
-        ),
-      );
+      if (_schoolDataLoading) {
+        return _buildTimetableLoadingState();
+      }
+      return _buildTimetableEmptyState(isWeekly: true);
     }
 
     var maxPeriods = 6;
@@ -1770,7 +2327,11 @@ class _BodockIntegratedModuleViewState
     String cellText(dynamic raw) {
       if (raw == null) return '-';
       if (raw is Map) {
-        final subj = (raw['subject'] ?? raw['name'] ?? raw['title'] ?? '')
+        final subj = (raw['subject'] ??
+                raw['ITRT_CNTNT'] ??
+                raw['name'] ??
+                raw['title'] ??
+                '')
             .toString()
             .trim();
         final teacher = (raw['teacher'] ?? '').toString().trim();
@@ -1878,13 +2439,27 @@ class _BodockIntegratedModuleViewState
     final schoolName = widget.manager.schoolName.isNotEmpty
         ? widget.manager.schoolName
         : '미연결 학교';
+    final teacherLabel = widget.manager.teacherName.isNotEmpty
+        ? widget.manager.teacherName
+        : (widget.manager.teacherEmail.isNotEmpty
+            ? widget.manager.teacherEmail
+            : '교사 모드');
+    final tt = widget.manager.cachedTodayTimetable;
+    final rawPeriods = (tt?['periods'] is List)
+        ? (tt!['periods'] as List)
+        : const <dynamic>[];
+    final meal = widget.manager.cachedTodayMeal;
+    final mealDishes = (meal?['dishes'] is List)
+        ? BodockMealDishParser.parseList(meal!['dishes'] as List)
+        : const <BodockParsedDish>[];
+
     return ListView(
       padding: const EdgeInsets.only(top: 24, bottom: 24),
       children: [
         _buildLightCard(
           title: '교사 허브 · 학급 현황',
           trailing: TextButton.icon(
-            onPressed: () => widget.manager.refreshSchoolWidgets(),
+            onPressed: _schoolDataLoading ? null : _refreshSchoolData,
             icon: const Icon(Icons.refresh_rounded, size: 16),
             label: const Text('동기화'),
           ),
@@ -1892,23 +2467,60 @@ class _BodockIntegratedModuleViewState
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '$schoolName · ${widget.manager.grade}학년 ${widget.manager.classNo}반',
+                '$schoolName · ${widget.manager.grade}학년 ${widget.manager.classNo}반 · $teacherLabel',
                 style: BodockTextStyles.subtitle,
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _buildAssessmentStatPill(
+                    label: '오늘 수업',
+                    value: rawPeriods.isNotEmpty ? '${rawPeriods.length}교시' : '미등록',
+                    color: BodockSurfaceTokens.accent,
+                    bgColor: BodockSurfaceTokens.accentSoft,
+                  ),
+                  _buildAssessmentStatPill(
+                    label: '오늘 급식',
+                    value: mealDishes.isNotEmpty
+                        ? '${mealDishes.length}가지 메뉴'
+                        : '미등록',
+                    color: BodockSurfaceTokens.success,
+                    bgColor: BodockSurfaceTokens.surfaceAlt,
+                  ),
+                  _buildAssessmentStatPill(
+                    label: '학급 공지',
+                    value: '${_roomNotices.length}건',
+                    color: BodockSurfaceTokens.warning,
+                    bgColor: BodockSurfaceTokens.warning.withValues(alpha: 0.14),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
               Text(
-                '연결된 교실의 시간표·급식·수행평가·학급 공지를 한 곳에서 확인하고 동기화할 수 있습니다.',
+                '연결된 교실의 시간표·급식·수행평가·학급 공지를 한 곳에서 확인하고 제어할 수 있습니다.',
                 style: BodockTextStyles.bodyMuted,
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
               Wrap(
                 spacing: 10,
                 runSpacing: 10,
                 children: [
                   ActionChip(
                     avatar: const Icon(Icons.calendar_view_week_rounded, size: 18),
-                    label: const Text('시간표 동기화'),
-                    onPressed: () => widget.manager.refreshSchoolWidgets(),
+                    label: const Text('시간표 열기'),
+                    onPressed: () => widget.manager.syscalls.openModule('timetable'),
+                  ),
+                  ActionChip(
+                    avatar: const Icon(Icons.restaurant_rounded, size: 18),
+                    label: const Text('오늘 급식'),
+                    onPressed: () => widget.manager.syscalls.openModule('meal'),
+                  ),
+                  ActionChip(
+                    avatar: const Icon(Icons.notifications_active_rounded, size: 18),
+                    label: const Text('급식 호출'),
+                    onPressed: () => widget.manager.syscalls.openModule('meal-call'),
                   ),
                   ActionChip(
                     avatar: const Icon(Icons.assignment_turned_in_rounded, size: 18),
@@ -1920,8 +2532,101 @@ class _BodockIntegratedModuleViewState
                     label: const Text('학급 알림 전송'),
                     onPressed: () => widget.manager.syscalls.openModule('class-msg'),
                   ),
+                  ActionChip(
+                    avatar: const Icon(Icons.draw_rounded, size: 18),
+                    label: const Text('판서 캔버스'),
+                    onPressed: () => widget.manager.syscalls.openModule('pendock'),
+                  ),
                 ],
               ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        _buildLightCard(
+          title: '교사 · 학급 공지 등록',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      key: const Key('bodock_teacher_notice_input'),
+                      controller: _noticeController,
+                      decoration: InputDecoration(
+                        hintText: '학급 공지를 입력하세요 (예: 5교시 강당 이동)',
+                        filled: true,
+                        fillColor: BodockSurfaceTokens.surfaceAlt,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: const BorderSide(
+                            color: BodockSurfaceTokens.outline,
+                          ),
+                        ),
+                        isDense: true,
+                      ),
+                      onSubmitted: _saveRoomNotice,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    key: const Key('bodock_teacher_notice_submit'),
+                    onPressed: () => _saveRoomNotice(_noticeController.text),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: BodockSurfaceTokens.accent,
+                    ),
+                    child: const Text('공지 등록'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (_roomNotices.isEmpty)
+                const Text(
+                  '등록된 학급 공지가 없습니다.',
+                  style: TextStyle(
+                    color: BodockSurfaceTokens.textSecondary,
+                    fontSize: 13,
+                  ),
+                )
+              else
+                for (final n in _roomNotices.take(8))
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: BodockSurfaceTokens.surfaceAlt,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: BodockSurfaceTokens.outline),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.campaign_rounded,
+                          color: BodockSurfaceTokens.accent,
+                          size: 18,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            n['text'] ?? '',
+                            style: const TextStyle(
+                              color: BodockSurfaceTokens.textPrimary,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '${n['sender'] ?? ''} · ${n['time'] ?? ''}',
+                          style: const TextStyle(
+                            color: BodockSurfaceTokens.textSecondary,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
             ],
           ),
         ),

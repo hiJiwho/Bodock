@@ -56,8 +56,17 @@ class BodockSyscalls {
     final rt = _evcRuntime;
     if (rt != null) {
       // Priority 1: Live handler registered on BodockRootBridge by a booted .sys.BDM
-      final cleanMethod = method.trim().replaceAll('\\', '/').replaceAll('/', '.');
-      for (final alias in BodockModuleIds.aliasesFor(serviceId.trim().replaceAll('\\', '/'))) {
+      final cleanService = serviceId
+          .trim()
+          .replaceAll('\\', '/')
+          .replaceAll(RegExp(r'^[/\.]+|[/\.]+$'), '');
+      final cleanMethod = method
+          .trim()
+          .replaceAll('\\', '/')
+          .replaceAll(RegExp(r'^[/\.]+|[/\.]+$'), '')
+          .replaceAll(RegExp(r'/+'), '.');
+      if (cleanService.isNotEmpty && cleanMethod.isNotEmpty) {
+      for (final alias in BodockModuleIds.aliasesFor(cleanService)) {
         final channel = '$alias.$cleanMethod';
         if (rt.bridge.hasIpc(channel)) {
           try {
@@ -76,6 +85,7 @@ class BodockSyscalls {
             );
           }
         }
+      }
       }
 
       // Priority 2: Installed .sys.BDM module `handleIpc(method, payloadJson)`
