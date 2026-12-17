@@ -653,18 +653,34 @@ class _BodockClassShellState extends State<BodockClassShell>
     );
   }
 
-  void _openModule(
+  Future<void> _openModule(
     BodockModuleManifest module, {
     Map<String, dynamic> params = const {},
-  }) {
+  }) async {
     if (!mounted) return;
-    BodockModuleLauncher.open(
-      _launchContext,
-      _manager,
-      module,
-      params: params,
-      onOpenStore: _openStore,
-    );
+    final normalizedId = BodockModuleLauncher.normalizeModuleId(module.id);
+    try {
+      await BodockModuleLauncher.openById(
+        _launchContext,
+        _manager,
+        normalizedId,
+        params: params,
+        onOpenStore: _openStore,
+        fallbackModule: module,
+      );
+    } catch (e, st) {
+      debugPrint(
+        '[BodockClassShell] Failed to open module "$normalizedId": $e\n$st',
+      );
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(_launchContext)?.showSnackBar(
+          SnackBar(
+            content: Text('모듈($normalizedId)을 열지 못했습니다: $e'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
   }
 
   void _openStore() {
@@ -714,9 +730,7 @@ class _BodockClassShellState extends State<BodockClassShell>
               ),
               body: BodockStoreView(
                 manager: _manager,
-                onOpenModule: (mod) {
-                  _openModule(mod);
-                },
+                onOpenModule: (mod) => _openModule(mod),
                 onModuleInstalled: (_) async {
                   if (mounted) setState(() {});
                 },

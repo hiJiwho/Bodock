@@ -932,7 +932,7 @@ abstract final class BodockModuleLauncher {
     return BodockModuleIds.canonicalize(trimmed);
   }
 
-  static Future<void> openById(
+  static Future<bool> openById(
     BuildContext context,
     BodockModuleManager manager,
     String moduleId, {
@@ -940,26 +940,35 @@ abstract final class BodockModuleLauncher {
     required VoidCallback onOpenStore,
     bool forceFullScreen = false,
     bool openAsFloating = false,
+    BodockModuleManifest? fallbackModule,
   }) async {
     final canonicalId = normalizeModuleId(moduleId);
     if (canonicalId == 'store' || canonicalId == 'sys-store') {
       onOpenStore();
-      return;
+      return true;
     }
 
-    final module = manager.findModuleById(canonicalId);
+    final module = manager.findModuleById(canonicalId) ??
+        manager.findModuleById(moduleId.trim()) ??
+        fallbackModule;
 
     if (module == null) {
-      final messenger = ScaffoldMessenger.maybeOf(context);
-      messenger?.showSnackBar(
-        SnackBar(
-          content: Text('모듈($canonicalId)이 설치되어 있지 않습니다. 스토어에서 설치해 주세요.'),
-          backgroundColor: BodockColors.elevated,
-          behavior: SnackBarBehavior.floating,
-        ),
+      debugPrint(
+        '[BodockModuleLauncher] openById: module not found for '
+        '"$moduleId" (canonical="$canonicalId")',
       );
+      if (context.mounted) {
+        final messenger = ScaffoldMessenger.maybeOf(context);
+        messenger?.showSnackBar(
+          SnackBar(
+            content: Text('모듈($canonicalId)이 설치되어 있지 않습니다. 스토어에서 설치해 주세요.'),
+            backgroundColor: BodockColors.elevated,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
       onOpenStore();
-      return;
+      return false;
     }
 
     await open(
@@ -971,6 +980,7 @@ abstract final class BodockModuleLauncher {
       forceFullScreen: forceFullScreen,
       openAsFloating: openAsFloating,
     );
+    return true;
   }
 
   static Future<void> open(
@@ -1049,19 +1059,34 @@ abstract final class BodockModuleLauncher {
         targetModule.id,
         fallback: targetModule.name,
       );
-      final nativeResult = await BodockNativeWindowLauncher.launch(
-        moduleId: canonicalId,
-        role: manager.userRole,
-        bare: true,
-        title: displayTitle,
-        url: resolvedParams['url']?.toString(),
-      );
+      BodockNativeWindowLaunchResult nativeResult;
+      try {
+        nativeResult = await BodockNativeWindowLauncher.launch(
+          moduleId: canonicalId,
+          role: manager.userRole,
+          bare: true,
+          title: displayTitle,
+          url: resolvedParams['url']?.toString(),
+        );
+      } catch (e, st) {
+        debugPrint(
+          '[BodockModuleLauncher] OS 서브 창 실행 예외(module=$canonicalId): $e\n$st',
+        );
+        nativeResult = BodockNativeWindowLaunchResult(
+          launched: false,
+          error: e.toString(),
+        );
+      }
       if (nativeResult.launched) {
+        debugPrint(
+          '[BodockModuleLauncher] OS 서브 창 실행 성공: '
+          'module=$canonicalId, pid=${nativeResult.pid}, args=${nativeResult.args}',
+        );
         return;
       }
       debugPrint(
-        '[BodockModuleLauncher] OS 서브 창 실행 실패(${nativeResult.error ?? 'unknown'}), '
-        '인앱 창으로 폴백합니다.',
+        '[BodockModuleLauncher] OS 서브 창 실행 실패(module=$canonicalId, '
+        'error=${nativeResult.error ?? 'unknown'}), 인앱 창으로 폴백합니다.',
       );
       if (context.mounted) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
