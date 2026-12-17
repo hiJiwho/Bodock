@@ -18,3 +18,11 @@
 
 /assets/*
   Cache-Control: public, max-age=604800, stale-while-revalidate=2592000
+
+/*.BDM
+  Content-Type: application/octet-stream
+  X-Content-Type-Options: nosniff
+
+/**/*.BDM
+  Content-Type: application/octet-stream
+  X-Content-Type-Options: nosniff

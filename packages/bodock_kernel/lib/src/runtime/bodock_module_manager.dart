@@ -14,6 +14,7 @@ import 'bodock_web_platform_stub.dart'
     if (dart.library.html) 'bodock_web_platform_web.dart';
 import '../evc/bodock_ab_slot_store.dart';
 import '../evc/bodock_bdm_spec.dart';
+import '../evc/bodock_module_crypto.dart';
 import '../evc/bodock_evc_runtime.dart'
     if (dart.library.js_interop) '../evc/bodock_evc_runtime_web.dart';
 import '../evc/bodock_root_bridge.dart';
@@ -271,7 +272,14 @@ class BodockModuleManager extends ChangeNotifier {
   static const Duration _defaultComciganTimeout = Duration(seconds: 8);
 
   http.Client? _comciganHttpClientOverride;
+  http.Client? _moduleHttpClientOverride;
   Duration _comciganTimeout = _defaultComciganTimeout;
+
+  /// Test hook to inject a mock [http.Client] for `.BDM` module downloads.
+  @visibleForTesting
+  void configureModuleHttpClientForTest(http.Client? httpClient) {
+    _moduleHttpClientOverride = httpClient;
+  }
 
   /// Test hook to inject a mock [http.Client] and strict timeout for Comcigan calls.
   @visibleForTesting
@@ -4385,21 +4393,40 @@ class BodockModuleManager extends ChangeNotifier {
         final resp = await bodockHttpGet(
           parsedUri,
           timeout: const Duration(seconds: 20),
+          client: _moduleHttpClientOverride,
         );
         if (resp.statusCode < 200 || resp.statusCode >= 300) {
           throw HttpException(
-            'Failed to download ${manifest.id} (${resp.statusCode})',
+            '모듈(${manifest.id}) 다운로드에 실패했습니다 (HTTP ${resp.statusCode}). 기존 설치된 모듈은 유지됩니다.',
             uri: parsedUri,
+          );
+        }
+        final contentType = (resp.headers['content-type'] ?? '').toLowerCase();
+        if (contentType.contains('text/html')) {
+          throw FormatException(
+            '모듈(${manifest.id}) 다운로드 응답이 올바르지 않습니다 (HTML 페이지가 반환되었습니다: $contentType). 기존 설치된 모듈은 유지됩니다.',
           );
         }
         bytes = resp.bodyBytes;
       }
 
-      if (manifest.sha256 != null && manifest.sha256!.isNotEmpty) {
+      // Verify BDEC magic header (0x42, 0x44, 0x45, 0x43) before touching slots.
+      if (bytes.length < BodockModuleCrypto.magic.length ||
+          bytes[0] != BodockModuleCrypto.magic[0] ||
+          bytes[1] != BodockModuleCrypto.magic[1] ||
+          bytes[2] != BodockModuleCrypto.magic[2] ||
+          bytes[3] != BodockModuleCrypto.magic[3]) {
+        throw FormatException(
+          '유효한 .BDM 패키지 형식이 아닙니다 (BDEC 매직 헤더 불일치: ${manifest.id}). 기존 설치된 모듈은 유지됩니다.',
+        );
+      }
+
+      final expectedSha = manifest.sha256?.trim();
+      if (expectedSha != null && expectedSha.isNotEmpty) {
         final digest = sha256.convert(bytes).toString();
-        if (digest.toLowerCase() != manifest.sha256!.toLowerCase()) {
+        if (digest.toLowerCase() != expectedSha.toLowerCase()) {
           throw StateError(
-            'SHA-256 mismatch for ${manifest.id}: expected ${manifest.sha256}, got $digest',
+            '모듈(${manifest.id}) 무결성(SHA-256) 검증에 실패했습니다 (예상 $expectedSha, 실제 $digest). 기존 설치된 모듈은 유지됩니다.',
           );
         }
       }

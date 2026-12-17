@@ -156,6 +156,7 @@ Future<http.Response> bodockHttpGet(
   Duration timeout = const Duration(seconds: 15),
   int retries = 1,
   Duration retryDelay = const Duration(milliseconds: 300),
+  http.Client? client,
 }) async {
   final mergedHeaders = <String, String>{
     'User-Agent': bodockBrowserUserAgent,
@@ -166,7 +167,10 @@ Future<http.Response> bodockHttpGet(
   var attempt = 0;
   while (true) {
     try {
-      return await http.get(uri, headers: mergedHeaders).timeout(timeout);
+      final req = client != null
+          ? client.get(uri, headers: mergedHeaders)
+          : http.get(uri, headers: mergedHeaders);
+      return await req.timeout(timeout);
     } on TimeoutException {
       if (attempt >= retries) rethrow;
     } on SocketException {
