@@ -414,16 +414,6 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
     final screenSize = MediaQuery.sizeOf(context);
     final s = AospThemeTokens.computeDisplayScale(screenSize);
     final isTablet = widget.isTabletLayout ?? (screenSize.width >= 600);
-    final isLandscapeTablet = isTablet && screenSize.width > screenSize.height;
-    final targetMaxW = isLandscapeTablet
-        ? AospThemeTokens.tabletAllAppsMaxWidthLandscape * s
-        : AospThemeTokens.tabletAllAppsMaxWidthPortrait * s;
-    final sheetMaxWidth = isTablet
-        ? targetMaxW.clamp(
-            320.0,
-            (screenSize.width - 48.0 * s).clamp(320.0, 2400.0),
-          )
-        : AospThemeTokens.desktopWorkspaceMaxWidth;
 
     final scope = BodockDrawerModuleScope.maybeOf(context);
     final manager = widget.bodockManager ?? scope?.manager;
@@ -448,12 +438,14 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
     final showCategorizedBodock =
         _drawerCategory == 1 && thirdPartyBodockItems.isNotEmpty;
 
-    final columns = isTablet ? 6 : widget.settings.gridColumns.clamp(4, 5);
+    final columns = isTablet
+        ? (screenSize.width / (148.0 * s)).floor().clamp(6, 10)
+        : widget.settings.gridColumns.clamp(4, 5);
     final cellHeight =
         isTablet ? 122.0 * s : AospThemeTokens.allAppsCellHeight + 6.0;
     final tileIconSize = isTablet ? 60.0 * s : widget.settings.iconSize;
     final tileFontSize = isTablet ? 14.0 * s : widget.settings.iconTextSize;
-    final horizontalPad = isTablet ? 24.0 * s : 16.0;
+    final horizontalPad = isTablet ? 28.0 * s : 16.0;
     final gridCrossSpacing = isTablet ? 16.0 * s : 8.0;
     final gridMainSpacing = isTablet ? 12.0 * s : 4.0;
     final searchHeight = AospThemeTokens.allAppsSearchBarHeight * s;
@@ -478,25 +470,18 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
 
     return Theme(
       data: localTheme,
-      child: Align(
-        alignment: Alignment.bottomCenter,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: sheetMaxWidth),
-          child: Material(
-            key: isTablet
-                ? const Key('all_apps_tablet_sheet')
-                : const Key('all_apps_phone_sheet'),
-            color: widget.settings.allAppsScrim,
-            elevation: isTablet ? 8 : 0,
-            shadowColor: Colors.black54,
-            borderRadius: BorderRadius.vertical(
-              top: Radius.circular(AospThemeTokens.dialogCornerRadius * s),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: SafeArea(
-              top: false,
-              bottom: true,
-              child: Column(
+      child: SizedBox.expand(
+        child: Material(
+          key: isTablet
+              ? const Key('all_apps_tablet_sheet')
+              : const Key('all_apps_phone_sheet'),
+          color: widget.settings.allAppsScrim,
+          elevation: 0,
+          clipBehavior: Clip.antiAlias,
+          child: SafeArea(
+            top: true,
+            bottom: true,
+            child: Column(
                 children: [
                   // Top drag handle + explicit Back button bar
                   GestureDetector(
@@ -1018,7 +1003,6 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
               ),
             ),
           ),
-        ),
       ),
     );
   }

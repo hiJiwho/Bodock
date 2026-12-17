@@ -2284,13 +2284,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   ) {
     final predicted = PlatformLauncherService.defaultPredictedApps();
     final isWide = mediaSize.width >= 600.0;
-    final s = settings.displayScale;
-    final sheetMaxWidth = isVerticalBar
-        ? (AospThemeTokens.tabletAllAppsMaxWidthLandscape * s)
-            .clamp(600.0, mediaSize.width - 48.0)
-        : (isWide
-            ? AospThemeTokens.tabletAllAppsMaxWidthPortrait
-            : double.infinity);
 
     return AnimatedBuilder(
       animation: _allAppsController,
@@ -2314,17 +2307,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                     : Colors.black.withValues(alpha: 0.42 * t),
               ),
             ),
-            Align(
-              alignment: Alignment.bottomCenter,
+            Positioned.fill(
               child: FractionalTranslation(
                 translation: Offset(0, 1.0 - t),
-                child: FractionallySizedBox(
-                  heightFactor: isWide ? 0.90 : 0.94,
-                  widthFactor: 1.0,
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(maxWidth: sheetMaxWidth),
-                      child: AllAppsDrawer(
+                child: AllAppsDrawer(
                         apps: [...widget.bodockModuleItems, ..._installedApps],
                         bodockManager: widget.bodockManager,
                         onOpenBodockModule: widget.onOpenBodockModule,
@@ -2362,12 +2348,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                           _closeAllAppsDrawer();
                         },
                         onStartDragToHome: _startExternalDrag,
-                        onAppInfo: _handleAppInfo,
-                        onUninstall: _handleUninstallApp,
-                        onClose: _closeAllAppsDrawer,
-                      ),
-                    ),
-                  ),
+                  onAppInfo: _handleAppInfo,
+                  onUninstall: _handleUninstallApp,
+                  onClose: _closeAllAppsDrawer,
                 ),
               ),
             ),

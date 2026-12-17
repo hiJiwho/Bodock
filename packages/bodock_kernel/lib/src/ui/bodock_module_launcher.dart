@@ -335,14 +335,15 @@ class _FloatingModuleWindow extends StatelessWidget {
   }
 }
 
-/// Glassmorphic centered popup modal for compact Bo-dock modules.
+/// Glassmorphic centered popup modal exclusively for modules that explicitly
+/// declare `presentation: "modal"`.
 /// Automatically falls back to full-screen navigation on narrow screens (< 600px).
 abstract final class BodockPopupModal {
   static Future<T?> show<T>(
     BuildContext context, {
     required Widget child,
-    double maxWidth = 860,
-    double maxHeight = 700,
+    double maxWidth = 1280,
+    double maxHeight = 900,
     bool barrierDismissible = true,
     VoidCallback? onPopOutFloating,
   }) {
@@ -622,10 +623,12 @@ abstract final class BodockModuleLauncher {
       MaterialPageRoute<void>(
         builder: (_) => Scaffold(
           backgroundColor: BodockColors.background,
-          body: BodockModuleView(
-            manager: manager,
-            module: targetModule,
-            initialParams: resolvedParams,
+          body: SafeArea(
+            child: BodockModuleView(
+              manager: manager,
+              module: targetModule,
+              initialParams: resolvedParams,
+            ),
           ),
         ),
       ),
