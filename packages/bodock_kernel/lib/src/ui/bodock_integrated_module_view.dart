@@ -45,6 +45,7 @@ class _BodockIntegratedModuleViewState
   final TextEditingController _noticeController = TextEditingController();
   final TextEditingController _taskSubjectController = TextEditingController();
   final TextEditingController _taskTitleController = TextEditingController();
+  final FocusNode _taskTitleFocusNode = FocusNode();
   final TextEditingController _taskDdayController = TextEditingController();
   final List<Map<String, String>> _localMessages = [];
   final List<Map<String, String>> _roomNotices = [];
@@ -78,6 +79,7 @@ class _BodockIntegratedModuleViewState
     _noticeController.dispose();
     _taskSubjectController.dispose();
     _taskTitleController.dispose();
+    _taskTitleFocusNode.dispose();
     _taskDdayController.dispose();
     super.dispose();
   }
@@ -103,55 +105,30 @@ class _BodockIntegratedModuleViewState
     }
   }
 
-  static const List<Map<String, dynamic>> _defaultAssessments = [
-    {
-      'id': 'default-1',
-      'subject': '수학',
-      'title': '함수 단원 수행평가',
-      'dday': 'D-2',
-      'done': false,
-    },
-    {
-      'id': 'default-2',
-      'subject': '영어',
-      'title': '리스닝 구술 평가',
-      'dday': 'D-5',
-      'done': false,
-    },
-    {
-      'id': 'default-3',
-      'subject': '과학',
-      'title': '실험 보고서 제출',
-      'dday': 'D-7',
-      'done': false,
-    },
-  ];
-
   Future<void> _loadAssessments() async {
     try {
-      final raw = await widget.manager.syscalls.kvGet('mod-assessment', 'items');
-      if (raw is List && raw.isNotEmpty && mounted) {
+      dynamic raw = await widget.manager.syscalls.kvGet('mod-assessment', 'items');
+      if (raw is! List || raw.isEmpty) {
+        final alt = await widget.manager.syscalls.kvGet(
+          'assessment',
+          'mod_assessment_items',
+        );
+        if (alt is List && alt.isNotEmpty) {
+          raw = alt;
+        }
+      }
+      if (raw is List && mounted) {
         final parsed = raw
             .whereType<Map>()
             .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
             .toList();
-        if (parsed.isNotEmpty) {
-          setState(() {
-            _assessments
-              ..clear()
-              ..addAll(parsed);
-          });
-          return;
-        }
+        setState(() {
+          _assessments
+            ..clear()
+            ..addAll(parsed);
+        });
       }
     } catch (_) {}
-    if (mounted && _assessments.isEmpty) {
-      setState(() {
-        _assessments.addAll(
-          _defaultAssessments.map((e) => Map<String, dynamic>.from(e)),
-        );
-      });
-    }
   }
 
   Future<void> _persistAssessments() async {
@@ -1321,7 +1298,9 @@ class _BodockIntegratedModuleViewState
                     ),
                   );
                   final titleField = TextField(
+                    key: const Key('bodock_assessment_title_input'),
                     controller: _taskTitleController,
+                    focusNode: _taskTitleFocusNode,
                     onSubmitted: (_) => _addAssessment(),
                     style: const TextStyle(
                       color: BodockSurfaceTokens.textPrimary,
@@ -1445,15 +1424,54 @@ class _BodockIntegratedModuleViewState
         _buildLightCard(
           title: '수행평가 · 과제 목록 (${filtered.length})',
           child: filtered.isEmpty
-              ? const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 20),
+              ? Padding(
+                  key: const Key('bodock_assessment_empty_state'),
+                  padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
                   child: Center(
-                    child: Text(
-                      '표시할 수행평가 · 과제 항목이 없습니다.',
-                      style: TextStyle(
-                        color: BodockSurfaceTokens.textSecondary,
-                        fontSize: 13.5,
-                      ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.assignment_outlined,
+                          size: 36,
+                          color: BodockSurfaceTokens.textSecondary,
+                        ),
+                        const SizedBox(height: 10),
+                        const Text(
+                          '수행평가 없음',
+                          style: TextStyle(
+                            color: BodockSurfaceTokens.textPrimary,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        const Text(
+                          '등록된 수행평가 · 과제가 없습니다. 새 일정을 추가해 보세요.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: BodockSurfaceTokens.textSecondary,
+                            fontSize: 13,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        FilledButton.icon(
+                          key: const Key('bodock_assessment_empty_add_button'),
+                          onPressed: () {
+                            if (_taskTitleController.text.trim().isNotEmpty) {
+                              _addAssessment();
+                            } else {
+                              _taskTitleFocusNode.requestFocus();
+                            }
+                          },
+                          style: FilledButton.styleFrom(
+                            backgroundColor: BodockSurfaceTokens.accent,
+                            foregroundColor: BodockSurfaceTokens.onAccent,
+                          ),
+                          icon: const Icon(Icons.add_task_rounded, size: 18),
+                          label: const Text('수행평가 추가'),
+                        ),
+                      ],
                     ),
                   ),
                 )

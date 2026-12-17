@@ -196,6 +196,47 @@ void main() {
       expect(find.textContaining('오늘 시간표'), findsOneWidget);
     });
 
+
+    testWidgets('TaskDock renders empty state ("수행평가 없음" + 추가) without debug JSON chip and adds items', (tester) async {
+      final manager = BodockModuleManager();
+      const assessmentManifest = BodockModuleManifest(
+        id: 'assessment',
+        name: 'TaskDock',
+        version: '2.0.0',
+        layer: BodockLayer.firstmod,
+        entry: 'main.dart',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BodockIntegratedModuleView(
+              manager: manager,
+              module: assessmentManifest,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('bodock_assessment_empty_state')), findsOneWidget);
+      expect(find.text('수행평가 없음'), findsOneWidget);
+      expect(find.byKey(const Key('bodock_assessment_empty_add_button')), findsOneWidget);
+      // No raw IPC debug JSON chip leaked into release UI
+      expect(find.textContaining('{"ok":'), findsNothing);
+
+      // Add a new assessment item and verify empty state transitions to item row
+      await tester.enterText(
+        find.byKey(const Key('bodock_assessment_title_input')),
+        '영어 발표 수행평가',
+      );
+      await tester.tap(find.text('추가'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('영어 발표 수행평가'), findsOneWidget);
+      expect(find.byKey(const Key('bodock_assessment_empty_state')), findsNothing);
+    });
+
     testWidgets('TeacherDock and unknown modules do not show "준비 중입니다" stub text', (tester) async {
       final manager = BodockModuleManager();
       const teacherManifest = BodockModuleManifest(
