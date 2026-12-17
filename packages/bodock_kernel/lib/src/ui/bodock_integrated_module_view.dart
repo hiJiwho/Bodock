@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -12,6 +13,58 @@ import 'bodock_pen_dock_view.dart';
 import 'bodock_store_view.dart';
 
 
+
+/// Default user-facing Korean fallback shown when dynamic IPC/status text
+/// contains a raw JSON payload instead of a human-readable message.
+const String kBodockDefaultSanitizedFallback =
+    '연동 정보를 불러오지 못했습니다. 다시 시도해 주세요.';
+
+final RegExp _bodockRawJsonSignatureRe = RegExp(
+  r'\{\s*"(?:ok|error|data|service|method)"\s*:',
+);
+
+/// Returns `true` when [text] looks like a raw JSON payload or embeds an IPC
+/// debug envelope (e.g. `{"ok":...}`, `{"error":...}`, `{"data":...}`, or a
+/// valid JSON object/array string `{...}` / `[...]`).
+bool bodockLooksLikeRawJson(String? text) {
+  if (text == null) return false;
+  final trimmed = text.trim();
+  if (trimmed.isEmpty) return false;
+
+  if (_bodockRawJsonSignatureRe.hasMatch(trimmed)) {
+    return true;
+  }
+
+  final isObjectCandidate = trimmed.startsWith('{') && trimmed.endsWith('}');
+  final isArrayCandidate = trimmed.startsWith('[') && trimmed.endsWith(']');
+  if (isObjectCandidate || isArrayCandidate) {
+    try {
+      final decoded = jsonDecode(trimmed);
+      if (decoded is Map || decoded is List) {
+        return true;
+      }
+    } catch (_) {
+      // Not valid JSON (e.g. "[공지] ..."); allow normal display text.
+    }
+  }
+  return false;
+}
+
+/// Sanitizes dynamic status, error, or IPC text before displaying it in UI.
+///
+/// Replaces null, blank, or raw-JSON strings ([bodockLooksLikeRawJson]) with
+/// [fallback].
+String bodockSanitizeDisplayText(
+  String? text, {
+  String fallback = kBodockDefaultSanitizedFallback,
+}) {
+  if (text == null) return fallback;
+  final trimmed = text.trim();
+  if (trimmed.isEmpty || bodockLooksLikeRawJson(trimmed)) {
+    return fallback;
+  }
+  return trimmed;
+}
 
 /// Integrated native-Flutter runner for all first-party Bo-dock modules when
 /// running inside `fast.bodock.753210.xyz` / `teach.753210.xyz` (Web) without
@@ -41,6 +94,7 @@ class _BodockIntegratedModuleViewState
     extends State<BodockIntegratedModuleView> {
   bool _loading = false;
   String? _statusMessage;
+  bool _statusRequiresRetry = false;
   List<Map<String, dynamic>> _driveFiles = const [];
   final TextEditingController _msgController = TextEditingController();
   final TextEditingController _noticeController = TextEditingController();
@@ -101,7 +155,7 @@ class _BodockIntegratedModuleViewState
 
   Future<void> _bootstrapModuleData() async {
     final key = _canonicalKey;
-    if (key == 'cloud' || key == 'drive-manager' || key == 'files' || key == 'filesdock') {
+    if (key == 'cloud' || key == 'clouddock' || key == 'drive-manager' || key == 'files' || key == 'filesdock') {
       await _refreshDriveFiles();
     } else if (key == 'timetable' ||
         key == 'timetabledock' ||
@@ -256,6 +310,7 @@ class _BodockIntegratedModuleViewState
     if (mounted) {
       setState(() {
         _sendingMealCall = false;
+        _statusRequiresRetry = false;
         _statusMessage = syncedRtdb
             ? '$grade학년 $classNo반 급식실 이동 호출을 실시간 전송했습니다.'
             : '$grade학년 $classNo반 급식실 이동 호출을 전송했습니다.';
@@ -395,6 +450,7 @@ class _BodockIntegratedModuleViewState
     if (mounted) {
       setState(() {
         _loading = true;
+        _statusRequiresRetry = false;
         _statusMessage = 'Google Drive (appDataFolder) 동기화 중...';
       });
     }
@@ -404,6 +460,27 @@ class _BodockIntegratedModuleViewState
         'listFiles',
         const {'space': 'appDataFolder'},
       );
+      if (res is Map && res['ok'] == false) {
+        final rawErr = res['error']?.toString();
+        if (mounted) {
+          setState(() {
+            _loading = false;
+            _statusRequiresRetry = true;
+            _statusMessage = bodockSanitizeDisplayText(rawErr);
+          });
+        }
+        return;
+      }
+      if (res is String && bodockLooksLikeRawJson(res)) {
+        if (mounted) {
+          setState(() {
+            _loading = false;
+            _statusRequiresRetry = true;
+            _statusMessage = kBodockDefaultSanitizedFallback;
+          });
+        }
+        return;
+      }
       final files = (res is Map && res['files'] is List)
           ? (res['files'] as List)
               .whereType<Map>()
@@ -414,6 +491,7 @@ class _BodockIntegratedModuleViewState
         setState(() {
           _driveFiles = files;
           _loading = false;
+          _statusRequiresRetry = false;
           _statusMessage = files.isEmpty
               ? 'Google Drive appDataFolder에 저장된 파일이 없습니다.'
               : 'Google Drive appDataFolder · ${files.length}개 파일 동기화됨';
@@ -421,9 +499,16 @@ class _BodockIntegratedModuleViewState
       }
     } catch (e) {
       if (mounted) {
+        final rawErr = e.toString();
+        final looksRaw = bodockLooksLikeRawJson(rawErr);
         setState(() {
           _loading = false;
-          _statusMessage = 'Drive 동기화 대기 중 (실제 Google 로그인 필요): $e';
+          _statusRequiresRetry = looksRaw;
+          _statusMessage = looksRaw
+              ? kBodockDefaultSanitizedFallback
+              : bodockSanitizeDisplayText(
+                  'Drive 동기화 대기 중 (실제 Google 로그인 필요): $rawErr',
+                );
         });
       }
     }
@@ -476,7 +561,11 @@ class _BodockIntegratedModuleViewState
                           switch (key) {
                             'timetable' || 'timetabledock' =>
                               _buildTimetableBody(),
-                            'cloud' || 'drive-manager' || 'files' || 'filesdock' =>
+                            'cloud' ||
+                            'clouddock' ||
+                            'drive-manager' ||
+                            'files' ||
+                            'filesdock' =>
                               _buildCloudBody(),
                             'meal' || 'eat' || 'eatdock' => _buildMealBody(),
                             'meal-call' ||
@@ -703,9 +792,24 @@ class _BodockIntegratedModuleViewState
                             ? 6
                             : 7;
 
+    final ttErrorRaw = tt?['error']?.toString();
+    final hasRawJsonPeriod = rawPeriods.any(
+      (p) => p is String && bodockLooksLikeRawJson(p),
+    );
+    final showTtFallback =
+        (ttErrorRaw != null && ttErrorRaw.trim().isNotEmpty) ||
+        hasRawJsonPeriod;
+
     return ListView(
       padding: const EdgeInsets.only(top: 24, bottom: 24),
       children: [
+        if (showTtFallback) ...[
+          _buildSanitizedInfoFallback(
+            message: ttErrorRaw,
+            onRetry: _refreshSchoolData,
+          ),
+          const SizedBox(height: 16),
+        ],
         if (isDedicated) ...[
           Container(
             padding: const EdgeInsets.all(18),
@@ -1022,7 +1126,10 @@ class _BodockIntegratedModuleViewState
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
-                              n['text'] ?? '',
+                              bodockSanitizeDisplayText(
+                                n['text'],
+                                fallback: '',
+                              ),
                               style: const TextStyle(
                                 color: BodockSurfaceTokens.textPrimary,
                                 fontSize: 13,
@@ -1031,7 +1138,7 @@ class _BodockIntegratedModuleViewState
                             ),
                           ),
                           Text(
-                            '${n['sender'] ?? ''} · ${n['time'] ?? ''}',
+                            '${bodockSanitizeDisplayText(n['sender'], fallback: '관리자')} · ${bodockSanitizeDisplayText(n['time'], fallback: '')}',
                             style: const TextStyle(
                               color: BodockSurfaceTokens.textSecondary,
                               fontSize: 11,
@@ -1050,9 +1157,18 @@ class _BodockIntegratedModuleViewState
 
   String _formatPeriodRow(dynamic row, int period) {
     if (row is Map) {
-      final subj = (row['subject'] ?? row['ITRT_CNTNT'] ?? '').toString().trim();
-      final teacher = (row['teacher'] ?? '').toString().trim();
-      final classLabel = (row['className'] ?? row['classLabel'] ?? '').toString().trim();
+      final subj = bodockSanitizeDisplayText(
+        (row['subject'] ?? row['ITRT_CNTNT'] ?? '').toString(),
+        fallback: '',
+      );
+      final teacher = bodockSanitizeDisplayText(
+        (row['teacher'] ?? '').toString(),
+        fallback: '',
+      );
+      final classLabel = bodockSanitizeDisplayText(
+        (row['className'] ?? row['classLabel'] ?? '').toString(),
+        fallback: '',
+      );
       final parts = <String>[
         if (classLabel.isNotEmpty) classLabel,
         if (subj.isNotEmpty) subj,
@@ -1060,7 +1176,7 @@ class _BodockIntegratedModuleViewState
       ];
       return parts.isEmpty ? '$period교시 공강' : parts.join(' · ');
     }
-    final s = row?.toString().trim() ?? '';
+    final s = bodockSanitizeDisplayText(row?.toString(), fallback: '');
     return s.isEmpty ? '$period교시 공강' : s;
   }
 
@@ -1085,7 +1201,10 @@ class _BodockIntegratedModuleViewState
                       if (res.success) {
                         await _refreshDriveFiles();
                       } else if (mounted) {
-                        setState(() => _statusMessage = res.error);
+                        setState(() {
+                          _statusRequiresRetry = true;
+                          _statusMessage = bodockSanitizeDisplayText(res.error);
+                        });
                       }
                     } else {
                       await _refreshDriveFiles();
@@ -1128,14 +1247,21 @@ class _BodockIntegratedModuleViewState
                 ],
               ),
               if (_statusMessage != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  _statusMessage!,
-                  style: const TextStyle(
-                    color: BodockSurfaceTokens.textSecondary,
-                    fontSize: 12,
+                const SizedBox(height: 10),
+                if (_statusRequiresRetry ||
+                    bodockLooksLikeRawJson(_statusMessage))
+                  _buildSanitizedInfoFallback(
+                    message: _statusMessage,
+                    onRetry: _refreshDriveFiles,
+                  )
+                else
+                  Text(
+                    bodockSanitizeDisplayText(_statusMessage),
+                    style: const TextStyle(
+                      color: BodockSurfaceTokens.textSecondary,
+                      fontSize: 12,
+                    ),
                   ),
-                ),
               ],
             ],
           ),
@@ -1168,14 +1294,20 @@ class _BodockIntegratedModuleViewState
                               color: BodockSurfaceTokens.accent,
                             ),
                             title: Text(
-                              f['name']?.toString() ?? '이름 없는 파일',
+                              bodockSanitizeDisplayText(
+                                f['name']?.toString(),
+                                fallback: '이름 없는 파일',
+                              ),
                               style: const TextStyle(
                                 color: BodockSurfaceTokens.textPrimary,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
                             subtitle: Text(
-                              f['mimeType']?.toString() ?? 'appDataFolder',
+                              bodockSanitizeDisplayText(
+                                f['mimeType']?.toString(),
+                                fallback: 'appDataFolder',
+                              ),
                               style: const TextStyle(
                                 color: BodockSurfaceTokens.textSecondary,
                                 fontSize: 11,
@@ -1279,12 +1411,31 @@ class _BodockIntegratedModuleViewState
     final rawDishes = (meal?['dishes'] is List)
         ? (meal!['dishes'] as List)
         : const <dynamic>[];
-    final parsedDishes = BodockMealDishParser.parseList(rawDishes);
-    final calories = (meal?['calories'] ?? '').toString().trim();
-    final dateLabel = (meal?['dateLabel'] ?? '').toString().trim();
-    final schoolName = (meal?['schoolName'] ?? widget.manager.schoolName)
-        .toString()
-        .trim();
+    final mealErrorRaw = meal?['error']?.toString();
+    final hasRawJsonDish = rawDishes.any(
+      (d) => bodockLooksLikeRawJson(d?.toString()),
+    );
+    final parsedDishes = BodockMealDishParser.parseList(rawDishes)
+        .where(
+          (d) =>
+              !bodockLooksLikeRawJson(d.raw) && !bodockLooksLikeRawJson(d.name),
+        )
+        .toList();
+    final calories = bodockSanitizeDisplayText(
+      (meal?['calories'] ?? '').toString(),
+      fallback: '',
+    );
+    final dateLabel = bodockSanitizeDisplayText(
+      (meal?['dateLabel'] ?? '').toString(),
+      fallback: '',
+    );
+    final schoolName = bodockSanitizeDisplayText(
+      (meal?['schoolName'] ?? widget.manager.schoolName).toString(),
+      fallback: '',
+    );
+    final showMealFallback =
+        (mealErrorRaw != null && mealErrorRaw.trim().isNotEmpty) ||
+        hasRawJsonDish;
 
     return ListView(
       padding: const EdgeInsets.only(top: 24, bottom: 24),
@@ -1321,6 +1472,13 @@ class _BodockIntegratedModuleViewState
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (showMealFallback) ...[
+                _buildSanitizedInfoFallback(
+                  message: mealErrorRaw,
+                  onRetry: _refreshSchoolData,
+                ),
+                const SizedBox(height: 12),
+              ],
               if (schoolName.isNotEmpty ||
                   dateLabel.isNotEmpty ||
                   calories.isNotEmpty) ...[
@@ -1496,7 +1654,12 @@ class _BodockIntegratedModuleViewState
     final rawDishes = (meal?['dishes'] is List)
         ? (meal!['dishes'] as List)
         : const <dynamic>[];
-    final parsedDishes = BodockMealDishParser.parseList(rawDishes);
+    final parsedDishes = BodockMealDishParser.parseList(rawDishes)
+        .where(
+          (d) =>
+              !bodockLooksLikeRawJson(d.raw) && !bodockLooksLikeRawJson(d.name),
+        )
+        .toList();
 
     return ListView(
       padding: const EdgeInsets.only(top: 24, bottom: 24),
@@ -1587,13 +1750,20 @@ class _BodockIntegratedModuleViewState
               ),
               if (_statusMessage != null) ...[
                 const SizedBox(height: 12),
-                Text(
-                  _statusMessage!,
-                  style: const TextStyle(
-                    color: BodockSurfaceTokens.success,
-                    fontWeight: FontWeight.w600,
+                if (_statusRequiresRetry ||
+                    bodockLooksLikeRawJson(_statusMessage))
+                  _buildSanitizedInfoFallback(
+                    message: _statusMessage,
+                    onRetry: _sendMealCall,
+                  )
+                else
+                  Text(
+                    bodockSanitizeDisplayText(_statusMessage),
+                    style: const TextStyle(
+                      color: BodockSurfaceTokens.success,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
               ],
             ],
           ),
@@ -1787,7 +1957,10 @@ class _BodockIntegratedModuleViewState
 
     final subjects = <String>{};
     for (final item in _assessments) {
-      final s = (item['subject'] ?? '').toString().trim();
+      final s = bodockSanitizeDisplayText(
+        (item['subject'] ?? '').toString(),
+        fallback: '',
+      );
       if (s.isNotEmpty) subjects.add(s);
     }
     final filterOptions = <String>['전체', '진행 중', '완료', ...subjects];
@@ -2086,9 +2259,18 @@ class _BodockIntegratedModuleViewState
 
   Widget _buildAssessmentRow(Map<String, dynamic> item) {
     final isDone = item['done'] == true;
-    final subject = (item['subject'] ?? '공통').toString();
-    final title = (item['title'] ?? item['name'] ?? '수행평가').toString();
-    final dday = (item['dday'] ?? '일정').toString();
+    final subject = bodockSanitizeDisplayText(
+      item['subject']?.toString(),
+      fallback: '공통',
+    );
+    final title = bodockSanitizeDisplayText(
+      (item['title'] ?? item['name'])?.toString(),
+      fallback: '수행평가',
+    );
+    final dday = bodockSanitizeDisplayText(
+      item['dday']?.toString(),
+      fallback: '일정',
+    );
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -2327,18 +2509,23 @@ class _BodockIntegratedModuleViewState
     String cellText(dynamic raw) {
       if (raw == null) return '-';
       if (raw is Map) {
-        final subj = (raw['subject'] ??
-                raw['ITRT_CNTNT'] ??
-                raw['name'] ??
-                raw['title'] ??
-                '')
-            .toString()
-            .trim();
-        final teacher = (raw['teacher'] ?? '').toString().trim();
+        final subj = bodockSanitizeDisplayText(
+          (raw['subject'] ??
+                  raw['ITRT_CNTNT'] ??
+                  raw['name'] ??
+                  raw['title'] ??
+                  '')
+              .toString(),
+          fallback: '',
+        );
+        final teacher = bodockSanitizeDisplayText(
+          (raw['teacher'] ?? '').toString(),
+          fallback: '',
+        );
         if (subj.isEmpty) return '-';
         return teacher.isNotEmpty ? '$subj\n$teacher' : subj;
       }
-      final s = raw.toString().trim();
+      final s = bodockSanitizeDisplayText(raw.toString(), fallback: '');
       return s.isEmpty ? '-' : s;
     }
 
@@ -2436,14 +2623,16 @@ class _BodockIntegratedModuleViewState
   }
 
   Widget _buildTeacherHubBody() {
-    final schoolName = widget.manager.schoolName.isNotEmpty
-        ? widget.manager.schoolName
-        : '미연결 학교';
-    final teacherLabel = widget.manager.teacherName.isNotEmpty
-        ? widget.manager.teacherName
-        : (widget.manager.teacherEmail.isNotEmpty
-            ? widget.manager.teacherEmail
-            : '교사 모드');
+    final schoolName = bodockSanitizeDisplayText(
+      widget.manager.schoolName,
+      fallback: '미연결 학교',
+    );
+    final teacherLabel = bodockSanitizeDisplayText(
+      widget.manager.teacherName.isNotEmpty
+          ? widget.manager.teacherName
+          : widget.manager.teacherEmail,
+      fallback: '교사 모드',
+    );
     final tt = widget.manager.cachedTodayTimetable;
     final rawPeriods = (tt?['periods'] is List)
         ? (tt!['periods'] as List)
@@ -2451,11 +2640,27 @@ class _BodockIntegratedModuleViewState
     final meal = widget.manager.cachedTodayMeal;
     final mealDishes = (meal?['dishes'] is List)
         ? BodockMealDishParser.parseList(meal!['dishes'] as List)
+            .where(
+              (d) =>
+                  !bodockLooksLikeRawJson(d.raw) &&
+                  !bodockLooksLikeRawJson(d.name),
+            )
+            .toList()
         : const <BodockParsedDish>[];
+    final hubErrorRaw = (tt?['error'] ?? meal?['error'])?.toString();
+    final showHubFallback =
+        hubErrorRaw != null && hubErrorRaw.trim().isNotEmpty;
 
     return ListView(
       padding: const EdgeInsets.only(top: 24, bottom: 24),
       children: [
+        if (showHubFallback) ...[
+          _buildSanitizedInfoFallback(
+            message: hubErrorRaw,
+            onRetry: _refreshSchoolData,
+          ),
+          const SizedBox(height: 16),
+        ],
         _buildLightCard(
           title: '교사 허브 · 학급 현황',
           trailing: TextButton.icon(
@@ -2609,7 +2814,10 @@ class _BodockIntegratedModuleViewState
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            n['text'] ?? '',
+                            bodockSanitizeDisplayText(
+                              n['text'],
+                              fallback: '',
+                            ),
                             style: const TextStyle(
                               color: BodockSurfaceTokens.textPrimary,
                               fontSize: 13,
@@ -2618,7 +2826,7 @@ class _BodockIntegratedModuleViewState
                           ),
                         ),
                         Text(
-                          '${n['sender'] ?? ''} · ${n['time'] ?? ''}',
+                          '${bodockSanitizeDisplayText(n['sender'], fallback: '관리자')} · ${bodockSanitizeDisplayText(n['time'], fallback: '')}',
                           style: const TextStyle(
                             color: BodockSurfaceTokens.textSecondary,
                             fontSize: 11,
@@ -2674,9 +2882,10 @@ class _BodockIntegratedModuleViewState
               ),
               const SizedBox(height: 10),
               Text(
-                widget.module.description.isNotEmpty
-                    ? widget.module.description
-                    : '보독 스토어에서 해당 모듈(.BDM)을 설치한 뒤 실행해 주세요.',
+                bodockSanitizeDisplayText(
+                  widget.module.description,
+                  fallback: '보독 스토어에서 해당 모듈(.BDM)을 설치한 뒤 실행해 주세요.',
+                ),
                 textAlign: TextAlign.center,
                 style: BodockTextStyles.bodyMuted,
               ),
@@ -2707,6 +2916,56 @@ class _BodockIntegratedModuleViewState
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildSanitizedInfoFallback({
+    String? message,
+    required VoidCallback onRetry,
+    Key? key,
+  }) {
+    final safeMessage = bodockSanitizeDisplayText(message);
+    return Container(
+      key: key ?? const Key('bodock_sanitized_info_fallback'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: BodockSurfaceTokens.surfaceAlt,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: BodockSurfaceTokens.outline),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          const Icon(
+            Icons.info_outline_rounded,
+            size: 20,
+            color: BodockSurfaceTokens.warning,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              safeMessage,
+              style: const TextStyle(
+                color: BodockSurfaceTokens.textPrimary,
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          OutlinedButton.icon(
+            key: const Key('bodock_sanitized_retry_button'),
+            onPressed: onRetry,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: BodockSurfaceTokens.accent,
+              side: const BorderSide(color: BodockSurfaceTokens.outline),
+              visualDensity: VisualDensity.compact,
+            ),
+            icon: const Icon(Icons.refresh_rounded, size: 16),
+            label: const Text('다시 시도'),
+          ),
+        ],
+      ),
     );
   }
 
