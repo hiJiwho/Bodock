@@ -678,6 +678,7 @@ class _BodockClassShellState extends State<BodockClassShell>
             foregroundColor: BodockSurfaceTokens.textPrimary,
             surfaceTintColor: Colors.transparent,
             elevation: 0,
+            scrolledUnderElevation: 0,
             bottom: PreferredSize(
               preferredSize: const Size.fromHeight(1),
               child: Container(height: 1, color: BodockSurfaceTokens.outline),

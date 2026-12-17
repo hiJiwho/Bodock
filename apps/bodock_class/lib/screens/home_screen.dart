@@ -1951,9 +1951,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     required double displayScale,
   }) {
     final s = displayScale;
-    final indicatorHeight = (AospThemeTokens.pageIndicatorHeight + 8.0) * s;
+    final indicatorHeight =
+        ((AospThemeTokens.pageIndicatorHeight + 8.0) * s).clamp(48.0, 64.0);
     return GestureDetector(
-      behavior: HitTestBehavior.translucent,
+      behavior: HitTestBehavior.opaque,
       onTap: _openAllAppsDrawer,
       child: SizedBox(
         height: indicatorHeight,
@@ -2003,30 +2004,36 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   key: const Key('all_apps_drawer_handle'),
                   onTap: _openAllAppsDrawer,
                   mouseCursor: SystemMouseCursors.click,
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: 12.0 * s,
-                      vertical: 4.0 * s,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: 48.0,
+                      minHeight: 48.0,
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.keyboard_arrow_up_rounded,
-                          size: 16.0 * s,
-                          color: Colors.white.withValues(alpha: 0.92),
-                        ),
-                        SizedBox(width: 4.0 * s),
-                        Text(
-                          '앱 서랍',
-                          style: TextStyle(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 14.0 * s,
+                        vertical: 10.0 * s,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.keyboard_arrow_up_rounded,
+                            size: 16.0 * s,
                             color: Colors.white.withValues(alpha: 0.92),
-                            fontSize: 12.0 * s,
-                            fontWeight: FontWeight.w500,
-                            height: 1.1,
                           ),
-                        ),
-                      ],
+                          SizedBox(width: 4.0 * s),
+                          Text(
+                            '앱 서랍',
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.92),
+                              fontSize: 12.0 * s,
+                              fontWeight: FontWeight.w500,
+                              height: 1.1,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
