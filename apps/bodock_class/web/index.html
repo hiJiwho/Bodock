@@ -175,6 +175,107 @@
     })();
   </script>
 
+  <script>
+    (function () {
+      if (!('serviceWorker' in navigator)) return;
+
+      var RELOAD_FLAG = 'bodock_sw_reloaded';
+      var reloading = false;
+      var hadController = !!navigator.serviceWorker.controller;
+
+      function canReloadOnce() {
+        if (reloading) return false;
+        try {
+          if (!window.sessionStorage) return false;
+          if (window.sessionStorage.getItem(RELOAD_FLAG) === '1') return false;
+          window.sessionStorage.setItem(RELOAD_FLAG, '1');
+          reloading = true;
+          return true;
+        } catch (_) {
+          return false;
+        }
+      }
+
+      function cleanupStaleCaches() {
+        if (typeof caches === 'undefined' || !caches.keys) {
+          return Promise.resolve();
+        }
+        return caches
+          .keys()
+          .then(function (keys) {
+            var stale = keys.filter(function (key) {
+              return (
+                key === 'flutter-app-cache' ||
+                key === 'flutter-temp-cache' ||
+                key.indexOf('flutter-') === 0 ||
+                key.indexOf('bodock-sw-') === 0
+              );
+            });
+            return Promise.all(
+              stale.map(function (key) {
+                return caches.delete(key).catch(function () {});
+              })
+            );
+          })
+          .catch(function () {});
+      }
+
+      function requestSkipWaiting(worker) {
+        if (!worker) return;
+        try {
+          worker.postMessage('skipWaiting');
+        } catch (_) {}
+      }
+
+      function watchRegistration(reg) {
+        if (!reg) return;
+        if (reg.waiting) {
+          requestSkipWaiting(reg.waiting);
+        }
+        reg.addEventListener('updatefound', function () {
+          var installing = reg.installing;
+          if (!installing) return;
+          installing.addEventListener('statechange', function () {
+            if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+              requestSkipWaiting(installing);
+            } else if (installing.state === 'activated') {
+              cleanupStaleCaches();
+            }
+          });
+        });
+        try {
+          reg.update();
+        } catch (_) {}
+      }
+
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        if (!hadController) {
+          hadController = true;
+          return;
+        }
+        var triggerReload = function () {
+          if (canReloadOnce()) {
+            window.location.reload();
+          }
+        };
+        cleanupStaleCaches().then(triggerReload, triggerReload);
+      });
+
+      navigator.serviceWorker
+        .getRegistration()
+        .then(function (existingReg) {
+          if (!existingReg && !navigator.serviceWorker.controller) {
+            cleanupStaleCaches();
+            return;
+          }
+          return navigator.serviceWorker
+            .register('flutter_service_worker.js', { updateViaCache: 'none' })
+            .then(watchRegistration);
+        })
+        .catch(function () {});
+    })();
+  </script>
+
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader
