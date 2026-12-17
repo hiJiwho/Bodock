@@ -62,6 +62,84 @@ void main() {
       expect(jsonDecode(res2)['count'], 1);
     });
 
+
+    test('allows first-tier IPC methods (getMessages/sendMessage/setMessages/sendMealCall/etc.) & service+method routing', () async {
+      final fallbackCalls = <String>[];
+      final bridge = BodockRootBridge(
+        onFallbackIpc: (channel, payloadJson) async {
+          fallbackCalls.add(channel);
+          if (channel == 'class-messaging.getMessages') {
+            return jsonEncode({'ok': true, 'messages': ['수행평가 공지'], 'items': ['수행평가 공지']});
+          }
+          return jsonEncode({'ok': true, 'channel': channel});
+        },
+      );
+
+      // Exact payload shape emitted by assessment.flutter.BDM on Web
+      final assessmentRes = await bridge.invokeBridge(
+        'ipc.call',
+        jsonEncode({
+          'service': 'class-messaging',
+          'method': 'getMessages',
+          'params': {'schoolCode': 'TEST'},
+        }),
+        callerTier: BodockTier.first,
+        callerModuleId: 'assessment',
+      );
+      final assessmentDecoded = jsonDecode(assessmentRes) as Map<String, dynamic>;
+      expect(assessmentDecoded['ok'], isTrue);
+      expect(assessmentDecoded['messages'], contains('수행평가 공지'));
+      expect(fallbackCalls, contains('class-messaging.getMessages'));
+
+      // Bare method names used across first-party modules must also be permitted for tier=first
+      for (final cap in const [
+        'getMessages',
+        'sendMessage',
+        'setMessages',
+        'sendClassMessage',
+        'sendMealCall',
+        'getMeal',
+        'getMonthMeals',
+        'getSchedule',
+        'getTimetable',
+        'getCurrentSlot',
+        'getProfile',
+        'getState',
+        'listFiles',
+        'listDir',
+        'getSession',
+        'setSession',
+      ]) {
+        expect(
+          BodockPermissionGuard.isAllowed(BodockTier.first, cap),
+          isTrue,
+          reason: 'Expected tier=first to allow $cap',
+        );
+      }
+
+      // External tiers (second/third) remain strictly blocked from messaging/auth/cloud/files
+      for (final cap in const [
+        'getMessages',
+        'sendMessage',
+        'setMessages',
+        'sendMealCall',
+        'class-messaging.getMessages',
+        'cloud-core.listFiles',
+        'auth.getSession',
+      ]) {
+        expect(
+          BodockPermissionGuard.isAllowed(BodockTier.second, cap),
+          isFalse,
+          reason: 'Expected tier=second to block $cap',
+        );
+        expect(
+          BodockPermissionGuard.isAllowed(BodockTier.third, cap),
+          isFalse,
+          reason: 'Expected tier=third to block $cap',
+        );
+      }
+    });
+
     test('continues to reject bare backslash and Windows drive paths', () async {
       final bridge = BodockRootBridge();
 
