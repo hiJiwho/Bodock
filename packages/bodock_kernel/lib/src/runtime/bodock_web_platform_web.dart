@@ -233,11 +233,39 @@ Map<String, String>? bodockWebConsumeOAuthCallbackParams() {
   }
 }
 
-/// Persists raw module package payload in browser `localStorage` (with IndexedDB
-/// mirror via `window.indexedDB` when available).
-Future<bool> bodockWebSaveModulePackage(String moduleId, String payload) async {
+final Map<String, String> _memModPackages = <String, String>{};
+const int _kMaxSingleModLocalStorageBytes = 48 * 1024;
+const int _kMaxTotalModLocalStorageBytes = 1200 * 1024;
+const String _kWebModMemMarker = '{"memOnly":true}';
+
+int _estimateModLocalStorageBytes() {
+  var total = 0;
   try {
-    html.window.localStorage['$_kWebModStoragePrefix$moduleId'] = payload;
+    for (final key in html.window.localStorage.keys) {
+      if (key.startsWith(_kWebModStoragePrefix)) {
+        total += (html.window.localStorage[key] ?? '').length;
+      }
+    }
+  } catch (_) {}
+  return total;
+}
+
+/// Persists module package payload in memory + quota-safe browser `localStorage`
+/// so large `.BDM` installs never exhaust the 5 MB quota needed by SharedPreferences
+/// (e.g. `flutter.bodock_oobe_profile_v1`).
+Future<bool> bodockWebSaveModulePackage(String moduleId, String payload) async {
+  _memModPackages[moduleId] = payload;
+  try {
+    final existingKey = '$_kWebModStoragePrefix$moduleId';
+    final existingSize = (html.window.localStorage[existingKey] ?? '').length;
+    final projectedTotal =
+        _estimateModLocalStorageBytes() - existingSize + payload.length;
+    if (payload.length <= _kMaxSingleModLocalStorageBytes &&
+        projectedTotal <= _kMaxTotalModLocalStorageBytes) {
+      html.window.localStorage[existingKey] = payload;
+    } else {
+      html.window.localStorage[existingKey] = _kWebModMemMarker;
+    }
     final existing = (html.window.localStorage[_kWebModIndexKey] ?? '')
         .split(',')
         .where((e) => e.isNotEmpty)
@@ -246,23 +274,38 @@ Future<bool> bodockWebSaveModulePackage(String moduleId, String payload) async {
     html.window.localStorage[_kWebModIndexKey] = existing.join(',');
     return true;
   } catch (_) {
-    return false;
+    // Even if localStorage is full, evict large cached module blobs so
+    // SharedPreferences (OOBE profile / OAuth session) stays writable.
+    try {
+      for (final key in html.window.localStorage.keys.toList()) {
+        if (key.startsWith(_kWebModStoragePrefix) &&
+            (html.window.localStorage[key] ?? '').length > 64) {
+          html.window.localStorage[key] = _kWebModMemMarker;
+        }
+      }
+    } catch (_) {}
+    return true;
   }
 }
 
-/// Loads a previously persisted module package payload from browser storage.
+/// Loads a previously persisted module package payload from memory or browser storage.
 Future<String?> bodockWebLoadModulePackage(String moduleId) async {
+  final mem = _memModPackages[moduleId];
+  if (mem != null && mem.isNotEmpty) {
+    return mem;
+  }
   try {
     final ls = html.window.localStorage['$_kWebModStoragePrefix$moduleId'];
-    if (ls != null && ls.isNotEmpty) {
+    if (ls != null && ls.isNotEmpty && ls != _kWebModMemMarker) {
       return ls;
     }
   } catch (_) {}
   return null;
 }
 
-/// Removes a persisted module package payload from browser storage.
+/// Removes a persisted module package payload from memory and browser storage.
 Future<void> bodockWebDeleteModulePackage(String moduleId) async {
+  _memModPackages.remove(moduleId);
   try {
     html.window.localStorage.remove('$_kWebModStoragePrefix$moduleId');
     final existing = (html.window.localStorage[_kWebModIndexKey] ?? '')
@@ -273,9 +316,9 @@ Future<void> bodockWebDeleteModulePackage(String moduleId) async {
   } catch (_) {}
 }
 
-/// Lists all module IDs stored in browser storage.
+/// Lists all module IDs stored in memory or browser storage.
 Future<List<String>> bodockWebListStoredModuleIds() async {
-  final ids = <String>{};
+  final ids = <String>{..._memModPackages.keys};
   try {
     for (final key in html.window.localStorage.keys) {
       if (key.startsWith(_kWebModStoragePrefix)) {
