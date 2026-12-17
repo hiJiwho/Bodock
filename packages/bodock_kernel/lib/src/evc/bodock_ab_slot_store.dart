@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import '../runtime/bodock_web_platform_stub.dart'
+    if (dart.library.html) '../runtime/bodock_web_platform_web.dart';
 import 'bodock_bdm_spec.dart';
 import 'bodock_module_crypto.dart';
 
@@ -100,18 +102,54 @@ class BodockAbModuleRecord {
 /// 4. Atomically swap active slot and re-enable.
 /// 5. Auto-rollback to previous slot if the new active slot fails to boot.
 class BodockAbSlotStore {
-  final Directory rootDir;
+  static const String _webIndexKey = 'bodock_ab_index_v1';
+
+  final Directory? rootDir;
   final Map<String, BodockAbModuleRecord> _records = {};
   final Set<String> _inUseModules = {};
   final Map<String, Uint8List> _decryptedCache = {};
+  final Map<String, Uint8List> _webSlotBytes = {};
 
-  BodockAbSlotStore(this.rootDir);
+  BodockAbSlotStore(Directory this.rootDir);
 
-  File get _indexFile => File('${rootDir.path}${Platform.pathSeparator}ab_index.json');
+  /// Web/in-memory A/B slot store backed by memory cache + browser IndexedDB.
+  BodockAbSlotStore.web() : rootDir = null;
+
+  bool get isWebStore => rootDir == null || kIsWeb;
+
+  String _webSlotKey(String moduleId, String slot) {
+    final safe = moduleId.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+    return 'bodock_ab_slot_v1:${safe}_$slot';
+  }
+
+  File get _indexFile =>
+      File('${rootDir!.path}${Platform.pathSeparator}ab_index.json');
 
   Future<void> init() async {
-    if (!await rootDir.exists()) {
-      await rootDir.create(recursive: true);
+    if (isWebStore) {
+      try {
+        final rawStr = await bodockWebLoadModulePackage(_webIndexKey);
+        if (rawStr != null && rawStr.isNotEmpty) {
+          final raw = jsonDecode(rawStr);
+          if (raw is Map<String, dynamic>) {
+            _records.clear();
+            for (final entry in raw.entries) {
+              if (entry.value is Map) {
+                final rec = BodockAbModuleRecord.fromJson(
+                  Map<String, dynamic>.from(entry.value as Map),
+                );
+                if (rec.id.isNotEmpty) _records[rec.id] = rec;
+              }
+            }
+          }
+        }
+      } catch (e) {
+        debugPrint('[BodockAbSlotStore] Failed to load web ab_index: $e');
+      }
+      return;
+    }
+    if (!await rootDir!.exists()) {
+      await rootDir!.create(recursive: true);
     }
     if (await _indexFile.exists()) {
       try {
@@ -147,14 +185,14 @@ class BodockAbSlotStore {
     final safe = moduleId.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
     final kind = BodockModKind.fromTier(tier ?? _records[moduleId]?.tier ?? 'first');
     return File(
-      '${rootDir.path}${Platform.pathSeparator}${safe}_slot_$slot${kind.extension}',
+      '${rootDir!.path}${Platform.pathSeparator}${safe}_slot_$slot${kind.extension}',
     );
   }
 
   File _legacySlotFile(String moduleId, String slot) {
     final safe = moduleId.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
     return File(
-      '${rootDir.path}${Platform.pathSeparator}${safe}_slot_$slot.bdec',
+      '${rootDir!.path}${Platform.pathSeparator}${safe}_slot_$slot.bdec',
     );
   }
 
@@ -216,8 +254,14 @@ class BodockAbSlotStore {
       await _persistIndex();
     }
 
-    final file = _slotFile(moduleId, targetSlot, tier: tier);
-    await file.writeAsBytes(encryptedBytes, flush: true);
+    if (isWebStore) {
+      final slotKey = _webSlotKey(moduleId, targetSlot);
+      _webSlotBytes[slotKey] = Uint8List.fromList(encryptedBytes);
+      await bodockWebSaveModulePackage(slotKey, base64Encode(encryptedBytes));
+    } else {
+      final file = _slotFile(moduleId, targetSlot, tier: tier);
+      await file.writeAsBytes(encryptedBytes, flush: true);
+    }
 
     final now = DateTime.now().millisecondsSinceEpoch;
     final updated = existing == null
@@ -258,13 +302,28 @@ class BodockAbSlotStore {
     if (rec == null || !rec.enabled) return null;
     final cached = _decryptedCache[moduleId];
     if (cached != null) return cached;
-    final file = await _resolveExistingSlotFile(
-      moduleId,
-      rec.activeSlot,
-      tier: rec.tier,
-    );
-    if (file == null) return null;
-    final raw = await file.readAsBytes();
+    Uint8List? raw;
+    if (isWebStore) {
+      final slotKey = _webSlotKey(moduleId, rec.activeSlot);
+      raw = _webSlotBytes[slotKey];
+      if (raw == null) {
+        final b64 = await bodockWebLoadModulePackage(slotKey);
+        if (b64 != null && b64.isNotEmpty) {
+          raw = Uint8List.fromList(base64Decode(b64));
+          _webSlotBytes[slotKey] = raw;
+        }
+      }
+    } else {
+      final file = await _resolveExistingSlotFile(
+        moduleId,
+        rec.activeSlot,
+        tier: rec.tier,
+      );
+      if (file != null) {
+        raw = await file.readAsBytes();
+      }
+    }
+    if (raw == null) return null;
     final result = BodockModuleCrypto.isEncryptedEnvelope(raw)
         ? BodockModuleCrypto.decrypt(
             envelope: raw,
@@ -281,12 +340,21 @@ class BodockAbSlotStore {
     final rec = _records[moduleId];
     if (rec == null || !rec.canRollback) return false;
     final prevSlot = rec.inactiveSlot;
-    final prevFile = await _resolveExistingSlotFile(
-      moduleId,
-      prevSlot,
-      tier: rec.tier,
-    );
-    if (prevFile == null) return false;
+    if (isWebStore) {
+      final slotKey = _webSlotKey(moduleId, prevSlot);
+      if (!_webSlotBytes.containsKey(slotKey)) {
+        final b64 = await bodockWebLoadModulePackage(slotKey);
+        if (b64 == null || b64.isEmpty) return false;
+        _webSlotBytes[slotKey] = Uint8List.fromList(base64Decode(b64));
+      }
+    } else {
+      final prevFile = await _resolveExistingSlotFile(
+        moduleId,
+        prevSlot,
+        tier: rec.tier,
+      );
+      if (prevFile == null) return false;
+    }
 
     _decryptedCache.remove(moduleId);
     _records[moduleId] = rec.copyWith(
@@ -302,6 +370,10 @@ class BodockAbSlotStore {
     final map = <String, dynamic>{};
     for (final entry in _records.entries) {
       map[entry.key] = entry.value.toJson();
+    }
+    if (isWebStore) {
+      await bodockWebSaveModulePackage(_webIndexKey, jsonEncode(map));
+      return;
     }
     final tmp = File('${_indexFile.path}.tmp');
     await tmp.writeAsString(jsonEncode(map), flush: true);

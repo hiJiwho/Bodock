@@ -57,19 +57,29 @@ Future<Map<String, String>?> bodockWebStartGoogleOAuth(
 /// Non-web platforms always return null.
 Map<String, String>? bodockWebConsumeOAuthCallbackParams() => null;
 
+final Map<String, String> _stubMemModPackages = <String, String>{};
+
 /// Persists raw module package payload (base64/JSON) in browser storage
-/// (IndexedDB with localStorage fallback). No-op on non-web platforms.
-Future<bool> bodockWebSaveModulePackage(String moduleId, String payload) async =>
-    false;
+/// (IndexedDB with localStorage fallback on Web; in-memory map on non-web/tests).
+Future<bool> bodockWebSaveModulePackage(String moduleId, String payload) async {
+  _stubMemModPackages[moduleId] = payload;
+  return true;
+}
 
 /// Loads a previously persisted module package payload from browser storage.
-Future<String?> bodockWebLoadModulePackage(String moduleId) async => null;
+Future<String?> bodockWebLoadModulePackage(String moduleId) async =>
+    _stubMemModPackages[moduleId];
 
 /// Removes a persisted module package payload from browser storage.
-Future<void> bodockWebDeleteModulePackage(String moduleId) async {}
+Future<void> bodockWebDeleteModulePackage(String moduleId) async {
+  _stubMemModPackages.remove(moduleId);
+}
 
 /// Lists all module IDs stored in browser storage.
-Future<List<String>> bodockWebListStoredModuleIds() async => const [];
+Future<List<String>> bodockWebListStoredModuleIds() async {
+  final ids = _stubMemModPackages.keys.toList()..sort();
+  return ids;
+}
 
 Widget bodockWebEmbedIframe(String url, String viewId) {
   return const SizedBox.shrink();
