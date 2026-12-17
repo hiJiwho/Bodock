@@ -311,9 +311,9 @@ class _BodockIntegratedModuleViewState
       fallback: widget.module.name,
     );
 
-    return Material(
-      color: _LightPalette.bg,
-      child: Column(
+    return _wrapMaterialHost(
+      context,
+      Column(
         children: [
           _buildHeader(displayName),
           Expanded(
@@ -331,6 +331,39 @@ class _BodockIntegratedModuleViewState
           ),
         ],
       ),
+    );
+  }
+
+  Widget _wrapMaterialHost(BuildContext context, Widget child) {
+    final lightTheme = ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.light,
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: _LightPalette.accent,
+        brightness: Brightness.light,
+        surface: _LightPalette.surface,
+      ),
+      scaffoldBackgroundColor: _LightPalette.bg,
+    );
+    final themed = Theme(
+      data: lightTheme,
+      child: Material(
+        color: _LightPalette.bg,
+        child: child,
+      ),
+    );
+    if (Localizations.of<MaterialLocalizations>(
+            context, MaterialLocalizations) !=
+        null) {
+      return themed;
+    }
+    return Localizations(
+      locale: const Locale('en', 'US'),
+      delegates: const <LocalizationsDelegate<dynamic>>[
+        DefaultMaterialLocalizations.delegate,
+        DefaultWidgetsLocalizations.delegate,
+      ],
+      child: themed,
     );
   }
 
