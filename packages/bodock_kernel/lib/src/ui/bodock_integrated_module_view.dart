@@ -298,7 +298,10 @@ class _BodockIntegratedModuleViewState
   Widget build(BuildContext context) {
     final key = _canonicalKey;
     if (key == 'store') {
-      return BodockStoreView(manager: widget.manager);
+      return BodockStoreView(
+        manager: widget.manager,
+        onOpenModule: (m) => widget.manager.syscalls.openModule(m.id),
+      );
     }
 
     final displayName = bodockDisplayName(
