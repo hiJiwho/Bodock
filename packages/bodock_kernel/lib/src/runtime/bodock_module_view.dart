@@ -232,6 +232,47 @@ class _BodockModuleViewState extends State<BodockModuleView> {
       return;
     }
 
+    final rawSysId = widget.module.id
+        .replaceFirst(RegExp(r'^(mod-|sys-|first-)'), '')
+        .replaceAll(RegExp(r'-(teacher|student|class)\$'), '');
+    final isSysModule =
+        widget.module.layer == BodockLayer.sysmod && rawSysId != 'store';
+
+    if (isSysModule) {
+      final webUrl = widget.module.resolveWebModuleUrl();
+      final displayTitle = (BodockModuleIds.canonicalize(widget.module.id) ==
+                  'timetable' ||
+              rawSysId == 'timetable')
+          ? '컴시간 시간표'
+          : bodockDisplayName(
+              widget.module.id,
+              fallback: widget.module.name.contains('Direct Comcigan')
+                  ? '컴시간 시간표'
+                  : widget.module.name,
+            );
+      final webWidget = await _delegateToWebViewSysMod(
+        rt: rt,
+        url: webUrl,
+        html: '',
+        title: displayTitle,
+        spanX: effectiveSpanX,
+        spanY: effectiveSpanY,
+        widgetEntry: widget.module.widget?.entry ?? '',
+      );
+      if (!mounted) return;
+      setState(() {
+        _loadingBdm = false;
+        _error = null;
+        _bdmWidget = webWidget != null
+            ? _buildSysModuleNativeHostShell(
+                rawSysId,
+                Expanded(child: webWidget),
+              )
+            : _buildSysModuleWebFallbackShell(rawSysId, webUrl);
+      });
+      return;
+    }
+
     final resolvedId = rt.resolveInstalledModuleId(widget.module.id);
     if (resolvedId == null) {
       if (mounted) {
@@ -385,6 +426,233 @@ class _BodockModuleViewState extends State<BodockModuleView> {
         });
       }
     }
+  }
+
+  Widget _buildSysModuleHeader(String rawId) {
+    final canonical = BodockModuleIds.canonicalize(widget.module.id);
+    final isTimetable = canonical == 'timetable' || rawId == 'timetable';
+    final displayTitle = isTimetable
+        ? '컴시간 시간표'
+        : bodockDisplayName(
+            widget.module.id,
+            fallback: widget.module.name.contains('Direct Comcigan')
+                ? '컴시간 시간표'
+                : widget.module.name,
+          );
+    final subtitle = isTimetable
+        ? '컴시간·나이스 실시간 주간/오늘 시간표'
+        : (widget.module.description.trim().isNotEmpty
+            ? widget.module.description
+            : 'Bo-dock 시스템 모듈');
+
+    return Container(
+      height: 56,
+      decoration: const BoxDecoration(
+        color: BodockSurfaceTokens.surface,
+        border: Border(
+          bottom: BorderSide(color: BodockSurfaceTokens.outline),
+        ),
+      ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 16, right: 72),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                BodockPluginLogo(moduleId: widget.module.id, size: 32),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        displayTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: BodockSurfaceTokens.textPrimary,
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: BodockSurfaceTokens.textSecondary,
+                          fontSize: 11.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Positioned(
+            top: 0,
+            bottom: 0,
+            right: 8,
+            child: SizedBox(
+              width: 56,
+              height: 56,
+              child: IconButton(
+                key: const Key('bodock_integrated_close_button'),
+                tooltip: '닫기 (Esc)',
+                iconSize: 22,
+                padding: EdgeInsets.zero,
+                icon: const Icon(
+                  Icons.close_rounded,
+                  color: BodockSurfaceTokens.textPrimary,
+                ),
+                onPressed: () {
+                  if (widget.onClose != null) {
+                    widget.onClose!();
+                    return;
+                  }
+                  Navigator.of(context, rootNavigator: true).maybePop();
+                },
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSysModuleNativeHostShell(String rawId, Widget body) {
+    return ColoredBox(
+      color: BodockSurfaceTokens.bg,
+      child: Column(
+        children: [
+          if (!widget.hideHeader) _buildSysModuleHeader(rawId),
+          body,
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSysModuleWebFallbackShell(String rawId, String webUrl) {
+    final canonical = BodockModuleIds.canonicalize(widget.module.id);
+    final isTimetable = canonical == 'timetable' || rawId == 'timetable';
+    final displayTitle = isTimetable
+        ? '컴시간 시간표'
+        : bodockDisplayName(
+            widget.module.id,
+            fallback: widget.module.name.contains('Direct Comcigan')
+                ? '컴시간 시간표'
+                : widget.module.name,
+          );
+
+    return _buildSysModuleNativeHostShell(
+      rawId,
+      Expanded(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: Container(
+              margin: const EdgeInsets.all(24),
+              padding: const EdgeInsets.all(28),
+              decoration: BoxDecoration(
+                color: BodockSurfaceTokens.surface,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: BodockSurfaceTokens.outline),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  BodockPluginLogo(moduleId: widget.module.id, size: 56),
+                  const SizedBox(height: 16),
+                  Text(
+                    displayTitle,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: BodockSurfaceTokens.textPrimary,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    '이 시스템 모듈은 웹 모듈(.sys.mod)로 제공됩니다.\n내장 웹뷰를 초기화할 수 없어 외부 브라우저로 열 수 있습니다.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: BodockSurfaceTokens.textSecondary,
+                      fontSize: 13.5,
+                      height: 1.5,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: BodockSurfaceTokens.surfaceAlt,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: BodockSurfaceTokens.outline),
+                    ),
+                    child: SelectableText(
+                      webUrl,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: BodockSurfaceTokens.accent,
+                        fontSize: 12.5,
+                        fontFamily: 'monospace',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      FilledButton.icon(
+                        key: const Key('bodock_sysmod_open_browser_button'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: BodockSurfaceTokens.accent,
+                          foregroundColor: BodockSurfaceTokens.onAccent,
+                          minimumSize: const Size(168, 48),
+                        ),
+                        onPressed: () {
+                          final bridge = (widget.evcRuntime ?? widget.manager.evcRuntime)?.bridge;
+                          if (bridge != null) {
+                            unawaited(bridge.osOpenUrl(webUrl));
+                          }
+                        },
+                        icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                        label: const Text('브라우저에서 열기'),
+                      ),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: BodockSurfaceTokens.textPrimary,
+                          side: const BorderSide(
+                            color: BodockSurfaceTokens.outline,
+                          ),
+                          minimumSize: const Size(120, 48),
+                        ),
+                        onPressed: () => _loadModule(forceReload: true),
+                        icon: const Icon(Icons.refresh_rounded, size: 18),
+                        label: const Text('다시 시도'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _buildSysModuleIframeShell(String rawId) {
