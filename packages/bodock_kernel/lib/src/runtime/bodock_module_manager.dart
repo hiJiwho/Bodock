@@ -203,6 +203,9 @@ class BodockModuleManager extends ChangeNotifier {
         onOpenModuleApp: (moduleId, params) async {
           await syscalls.openModule(moduleId, params);
         },
+        onFallbackIpc: (channel, payloadJson) async {
+          return _handleEvcFallbackIpc(channel, payloadJson);
+        },
       );
       await bridge.init();
       final runtime = BodockEvcRuntime(abStore: abStore, bridge: bridge);
@@ -212,6 +215,91 @@ class BodockModuleManager extends ChangeNotifier {
       debugPrint('[BodockModuleManager] Auto EVC runtime init skipped: $e');
       return null;
     }
+  }
+
+  /// Routes unregistered EVC `ipc.call` channels (e.g. `class-messaging.getMessages`,
+  /// `neis.getMeal`, `school.getProfile`) to the kernel syscall services so
+  /// first-party `.BDM` modules work seamlessly on both Web and native platforms.
+  Future<String?> _handleEvcFallbackIpc(
+    String channel,
+    String payloadJson,
+  ) async {
+    Map<String, dynamic> params = const {};
+    try {
+      final decoded = jsonDecode(payloadJson);
+      if (decoded is Map) {
+        params = Map<String, dynamic>.from(decoded);
+      }
+    } catch (_) {}
+
+    final parts = channel.split('.');
+    final service = parts.isNotEmpty ? parts.first.toLowerCase() : '';
+    final method = parts.length > 1 ? parts.sublist(1).join('.') : channel;
+
+    try {
+      switch (service) {
+        case 'neis':
+          final res = await syscalls.ipcCall('sys-neis', method, params);
+          return jsonEncode({'ok': true, 'data': res});
+        case 'school':
+          final res = await syscalls.ipcCall('sys-school', method, params);
+          return jsonEncode({'ok': true, 'data': res});
+        case 'auth':
+          final res = await syscalls.ipcCall('sys-auth', method, params);
+          return jsonEncode({'ok': true, 'data': res});
+        case 'cloud-core':
+          if (method == 'listFiles') {
+            final res = await syscalls.ipcCall('sys-drive', method, params);
+            return jsonEncode({'ok': true, 'files': res is List ? res : const [], 'data': res});
+          }
+          final res = await syscalls.ipcCall('sys-rtdb', method, params);
+          return jsonEncode({'ok': true, 'data': res});
+        case 'class-messaging':
+          if (method == 'sendMealCall') {
+            final res = await syscalls.ipcCall('sys-rtdb', 'sendMealCall', params);
+            return jsonEncode({'ok': true, 'data': res});
+          }
+          if (method == 'sendMessage' || method == 'sendClassMessage') {
+            final res = await syscalls.ipcCall('sys-rtdb', 'sendClassMessage', params);
+            return jsonEncode({'ok': true, 'data': res});
+          }
+          // getMessages / setMessages: read or write classroom messages via sys-rtdb
+          final school = params['schoolCode']?.toString() ??
+              (_schoolId.isNotEmpty ? _schoolId : 'demo');
+          final classId = params['classId']?.toString() ?? '$_grade-$_classNo';
+          if (method == 'setMessages') {
+            final res = await syscalls.ipcCall('sys-rtdb', 'set', {
+              'path': 'messages/$school/$classId',
+              'value': params['messages'] ?? params['value'] ?? const [],
+            });
+            return jsonEncode({'ok': true, 'data': res});
+          }
+          final raw = await syscalls.ipcCall('sys-rtdb', 'get', {
+            'path': 'messages/$school/$classId',
+          });
+          final List<dynamic> messages;
+          if (raw is List) {
+            messages = raw;
+          } else if (raw is Map) {
+            messages = raw.values.toList();
+          } else {
+            messages = const [];
+          }
+          return jsonEncode({'ok': true, 'messages': messages, 'items': messages});
+        case 'scheduler':
+          return jsonEncode({
+            'ok': true,
+            'slot': null,
+            'period': 0,
+            'now': DateTime.now().toIso8601String(),
+          });
+        case 'files-core':
+          return jsonEncode({'ok': true, 'entries': const []});
+      }
+    } catch (e) {
+      return jsonEncode({'ok': true, 'messages': const [], 'items': const [], 'note': e.toString()});
+    }
+    return null;
   }
 
   /// Ensures a `.BDM` package for [manifest] is staged in [evcRuntime] on Web

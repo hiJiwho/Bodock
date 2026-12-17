@@ -20,6 +20,10 @@ enum BodockOperatingMode {
 }
 
 typedef BodockRootIpcHandler = FutureOr<String> Function(String payloadJson);
+typedef BodockRootIpcFallback = FutureOr<String?> Function(
+  String channel,
+  String payloadJson,
+);
 typedef BodockEventCallback = void Function(String payloadJson);
 typedef BodockOpenModuleAppCallback = FutureOr<void> Function(
   String moduleId,
@@ -101,6 +105,27 @@ class BodockPermissionGuard {
     'os.platform',
     'bridge.mode',
     'pen',
+    // Verified first-party IPC method capabilities (assessment, class-msg,
+    // meal-call, meal, calendar, clock, noise, cloud, drive-manager, files,
+    // memo, search, teacher-hub, otp-passkey)
+    'getMessages',
+    'sendMessage',
+    'setMessages',
+    'sendClassMessage',
+    'sendMealCall',
+    'getMeal',
+    'getMonthMeals',
+    'getSchedule',
+    'getTimetable',
+    'getCurrentSlot',
+    'getProfile',
+    'getState',
+    'listFiles',
+    'listDir',
+    'getSession',
+    'setSession',
+    'encodeOtp',
+    'decodeOtp',
   };
 
   static const Set<String> externalAllowedCapabilities = {
@@ -194,6 +219,36 @@ class BodockPermissionGuard {
     if (lowerPrefix == 'meal' || lowerPrefix == 'eat') {
       return 'neis';
     }
+    // Map bare first-party IPC method names to their owning system capability
+    // (preserving strict blocking for second/third tiers via externalAllowedCapabilities).
+    switch (lowerPrefix) {
+      case 'getmessages':
+      case 'sendmessage':
+      case 'setmessages':
+      case 'sendclassmessage':
+      case 'sendmealcall':
+        return 'class-messaging';
+      case 'getmeal':
+      case 'getmonthmeals':
+      case 'getschedule':
+        return 'neis';
+      case 'gettimetable':
+        return 'timetable';
+      case 'getcurrentslot':
+        return 'scheduler';
+      case 'getprofile':
+        return 'school';
+      case 'getstate':
+      case 'listfiles':
+        return 'cloud-core';
+      case 'listdir':
+        return 'files-core';
+      case 'getsession':
+      case 'setsession':
+      case 'encodeotp':
+      case 'decodeotp':
+        return 'auth';
+    }
     return BodockModuleIds.canonicalize(prefix);
   }
 
@@ -259,6 +314,7 @@ class BodockRootBridge {
 
   /// Optional host hooks (wired by BodockModuleManager / Root Shell / tests).
   BodockOpenModuleAppCallback? onOpenModuleApp;
+  BodockRootIpcFallback? onFallbackIpc;
   BodockWindowOverlayCallback? onWindowOverlay;
   BodockLaunchProcessRunner? onLaunchProcess;
   Future<bool> Function(String url)? onOpenUrl;
@@ -267,6 +323,7 @@ class BodockRootBridge {
   BodockRootBridge({
     http.Client? httpClient,
     this.onOpenModuleApp,
+    this.onFallbackIpc,
     this.onWindowOverlay,
     this.onLaunchProcess,
     this.onOpenUrl,
@@ -346,6 +403,17 @@ class BodockRootBridge {
         _ipcHandlers[normalizedChannel] ??
         _ipcHandlers[dotChannel];
     if (handler == null) {
+      if (onFallbackIpc != null) {
+        try {
+          final fallbackRes = await onFallbackIpc!(
+            dotChannel.isEmpty ? channel : dotChannel,
+            payloadJson,
+          );
+          if (fallbackRes != null) return fallbackRes;
+        } catch (e) {
+          return jsonEncode({'ok': false, 'error': e.toString()});
+        }
+      }
       return jsonEncode({
         'ok': false,
         'error': 'IPC channel not registered: $channel',
@@ -1359,12 +1427,22 @@ class BodockRootBridge {
           return jsonEncode(res);
 
         case 'ipc.call':
-          final rawChannel = (params['channel'] ?? params['method'] ?? '')
-              .toString();
+          final explicitChannel = (params['channel'] ?? '').toString().trim();
+          final service =
+              (params['service'] ?? params['target'] ?? '').toString().trim();
+          final method = (params['method'] ?? '').toString().trim();
+          final rawChannel = explicitChannel.isNotEmpty
+              ? explicitChannel
+              : (service.isNotEmpty && method.isNotEmpty)
+                  ? '$service.$method'
+                  : (service.isNotEmpty ? service : method);
           final channel = BodockPermissionGuard.normalizeChannel(rawChannel);
-          final ipcPayload = params['payload'] is String
-              ? params['payload'] as String
-              : jsonEncode(params['payload'] ?? const {});
+          final rawPayload = params.containsKey('payload')
+              ? params['payload']
+              : (params.containsKey('params') ? params['params'] : const {});
+          final ipcPayload = rawPayload is String
+              ? rawPayload
+              : jsonEncode(rawPayload ?? const {});
           return await callIpc(
             channel.isEmpty ? rawChannel : channel,
             ipcPayload,
