@@ -1177,6 +1177,18 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     final baseTheme = bodockThemeData();
     final darkTheme = baseTheme.copyWith(
       scaffoldBackgroundColor: BodockSurfaceTokens.bg,
+      appBarTheme: const AppBarTheme(
+        backgroundColor: BodockSurfaceTokens.surface,
+        foregroundColor: BodockSurfaceTokens.textPrimary,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        iconTheme: IconThemeData(color: BodockSurfaceTokens.textPrimary),
+        titleTextStyle: TextStyle(
+          color: BodockSurfaceTokens.textPrimary,
+          fontSize: 18,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
       colorScheme: baseTheme.colorScheme.copyWith(
         primary: BodockSurfaceTokens.accent,
         onPrimary: BodockSurfaceTokens.onAccent,

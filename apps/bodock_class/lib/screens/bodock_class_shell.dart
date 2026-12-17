@@ -656,29 +656,29 @@ class _BodockClassShellState extends State<BodockClassShell> {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (storeCtx) => Scaffold(
-          backgroundColor: const Color(0xFFF8FAFC),
+          backgroundColor: BodockSurfaceTokens.bg,
           appBar: AppBar(
-            backgroundColor: const Color(0xFFFFFFFF),
-            foregroundColor: const Color(0xFF0F172A),
+            backgroundColor: BodockSurfaceTokens.surface,
+            foregroundColor: BodockSurfaceTokens.textPrimary,
             surfaceTintColor: Colors.transparent,
             elevation: 0,
             bottom: PreferredSize(
               preferredSize: const Size.fromHeight(1),
-              child: Container(height: 1, color: const Color(0xFFE2E8F0)),
+              child: Container(height: 1, color: BodockSurfaceTokens.outline),
             ),
             leading: IconButton(
               key: const Key('bodock_store_back_button'),
               tooltip: '뒤로가기',
               icon: const Icon(
                 Icons.arrow_back_rounded,
-                color: Color(0xFF0F172A),
+                color: BodockSurfaceTokens.textPrimary,
               ),
               onPressed: () => Navigator.of(storeCtx).pop(),
             ),
             title: const Text(
               'Bo-dock 스토어',
               style: TextStyle(
-                color: Color(0xFF0F172A),
+                color: BodockSurfaceTokens.textPrimary,
                 fontWeight: FontWeight.w700,
               ),
             ),
