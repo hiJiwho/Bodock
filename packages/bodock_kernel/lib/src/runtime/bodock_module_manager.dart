@@ -931,8 +931,9 @@ class BodockModuleManager extends ChangeNotifier {
   /// Combined deduplicated catalog of both public store and system registries.
   BodockModuleManifest _withBodockBrandName(BodockModuleManifest m) {
     final brandedName = bodockDisplayName(m.id, fallback: m.name);
-    if (brandedName == m.name) return m;
-    return m.copyWith(name: brandedName);
+    final brandedDesc = bodockDisplayDescription(m.id, fallback: m.description);
+    if (brandedName == m.name && brandedDesc == m.description) return m;
+    return m.copyWith(name: brandedName, description: brandedDesc);
   }
 
   List<BodockModuleManifest> get allCatalogModules {

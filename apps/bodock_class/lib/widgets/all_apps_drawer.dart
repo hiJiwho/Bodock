@@ -1219,7 +1219,10 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
             (activeFraction * (trackHeight - thumbHeight)).clamp(0.0, trackHeight - thumbHeight);
 
         void handleLocalY(double localY) {
-          final f = (localY / trackHeight).clamp(0.0, 1.0);
+          final usableHeight =
+              (trackHeight - thumbHeight).clamp(1.0, double.infinity);
+          final centeredY = localY - (thumbHeight / 2);
+          final f = (centeredY / usableHeight).clamp(0.0, 1.0);
           _scrollToFraction(f, filtered, columns, hasHeader, cellHeight);
         }
 
@@ -1233,7 +1236,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
           onTapDown: (d) => handleLocalY(d.localPosition.dy),
           onTapUp: (_) => _endFastScroll(),
           child: SizedBox(
-            width: 20,
+            width: 48,
             height: trackHeight,
             child: Stack(
               alignment: Alignment.topCenter,

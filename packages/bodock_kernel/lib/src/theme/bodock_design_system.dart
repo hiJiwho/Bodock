@@ -219,7 +219,7 @@ class BodockPluginBrand {
     ),
     'mod-board-tools': BodockPluginBrand(
       id: 'mod-board-tools',
-      displayName: 'PenDock',
+      displayName: '판서 도구 (구버전)',
       tagline: '전자칠판 판서 · 도형 · 레이저 포인터',
       gradientStart: Color(0xFF10B981),
       gradientEnd: Color(0xFF06B6D4),
@@ -259,7 +259,7 @@ class BodockPluginBrand {
     ),
     'sys-pdf': BodockPluginBrand(
       id: 'sys-pdf',
-      displayName: 'PDF Viewer Plugin',
+      displayName: 'PDF 판서 뷰어',
       tagline: 'Bo-dock 시스템 PDF 판서 뷰어',
       gradientStart: Color(0xFFEF4444),
       gradientEnd: Color(0xFFB91C1C),
@@ -268,7 +268,7 @@ class BodockPluginBrand {
     ),
     'pdf-pen': BodockPluginBrand(
       id: 'pdf-pen',
-      displayName: 'PDF Viewer Plugin',
+      displayName: 'PDF 판서 (구버전)',
       tagline: 'Bo-dock 시스템 PDF 판서 뷰어',
       gradientStart: Color(0xFFEF4444),
       gradientEnd: Color(0xFFB91C1C),
@@ -313,7 +313,7 @@ class BodockPluginBrand {
     ),
     'sys-store': BodockPluginBrand(
       id: 'sys-store',
-      displayName: 'Bo-dock Store',
+      displayName: 'Bo-dock 스토어',
       tagline: '모듈 스토어 & 자동 업데이트',
       gradientStart: Color(0xFF3B82F6),
       gradientEnd: Color(0xFF22D3EE),
@@ -787,4 +787,28 @@ class BodockModuleHeader extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Returns a localized Korean description for [moduleId] when registered in
+/// [BodockPluginBrand.registry] (preventing stale English descriptions on
+/// installed module cards), falling back to [fallback] for custom modules.
+String bodockDisplayDescription(String moduleId, {String fallback = ''}) {
+  final normalized = moduleId.trim().toLowerCase();
+  BodockPluginBrand? direct = BodockPluginBrand.registry[normalized];
+  if (direct == null) {
+    for (final alias in BodockModuleIds.aliasesFor(normalized)) {
+      direct = BodockPluginBrand.registry[alias.toLowerCase()];
+      if (direct != null) break;
+    }
+  }
+  if (direct != null && direct.tagline.trim().isNotEmpty) {
+    return direct.tagline;
+  }
+  final cleanFallback = fallback.trim();
+  if (cleanFallback.isNotEmpty) {
+    final hasKorean = RegExp(r'[가-힣]').hasMatch(cleanFallback);
+    if (hasKorean) return cleanFallback;
+  }
+  final resolved = BodockPluginBrand.of(moduleId).tagline.trim();
+  return resolved.isNotEmpty ? resolved : cleanFallback;
 }

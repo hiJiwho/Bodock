@@ -79,6 +79,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       'calcdock' => 'calculator',
       'randomdock' => 'random',
       'board-tools' => 'pendock',
+      'pdf-pen' || 'mod-pdf-pen' => 'pdf',
       _ => normalized,
     };
   }
@@ -1176,12 +1177,14 @@ class _BodockStoreViewState extends State<BodockStoreView> {
   Widget _wrapMaterialHost(BuildContext context, Widget child) {
     final baseTheme = bodockThemeData();
     final darkTheme = baseTheme.copyWith(
+      brightness: Brightness.dark,
       scaffoldBackgroundColor: BodockSurfaceTokens.bg,
       appBarTheme: const AppBarTheme(
         backgroundColor: BodockSurfaceTokens.surface,
         foregroundColor: BodockSurfaceTokens.textPrimary,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
+        scrolledUnderElevation: 0,
         iconTheme: IconThemeData(color: BodockSurfaceTokens.textPrimary),
         titleTextStyle: TextStyle(
           color: BodockSurfaceTokens.textPrimary,
@@ -1306,7 +1309,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             const Text(
-                              'Bo-dock Store',
+                              'Bo-dock 스토어',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -1685,10 +1688,12 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     // Combine installed system modules with remote sysmod catalog entries.
     final sysMap = <String, BodockModuleManifest>{};
     for (final m in widget.manager.installedServices) {
-      sysMap[m.id] = m;
+      if (_isHiddenModule(m)) continue;
+      sysMap[_normalizeStoreModuleId(m.id)] = m;
     }
     for (final m in allCatalog.where((m) => m.isService)) {
-      sysMap[m.id] = m;
+      if (_isHiddenModule(m)) continue;
+      sysMap[_normalizeStoreModuleId(m.id)] = m;
     }
     final filteredUpdates = updates.where(_matchesSearch).toList();
     final systemModules = sysMap.values.where(_matchesSearch).toList()
@@ -1804,8 +1809,8 @@ class _BodockStoreViewState extends State<BodockStoreView> {
           children: [
             Text(
               forceSystemStatus && isInstalled && !hasUpdate
-                  ? '최신 버전 유지 중 · ${mod.description}'
-                  : mod.description,
+                  ? '최신 버전 유지 중 · ${bodockDisplayDescription(mod.id, fallback: mod.description)}'
+                  : bodockDisplayDescription(mod.id, fallback: mod.description),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
