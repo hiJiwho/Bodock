@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "bodock",
+  "appName": "Bo-dock",
+  "shortName": "Bo-dock",
+  "tagline": "교실·전자칠판·학교 현장을 위한 모듈형 플랫폼",
+  "logoUrl": "https://bodock.753210.xyz/favicon.png",
+  "accentColor": "#22D3EE",
+  "backgroundColor": "#0B1220",
+  "surfaceColor": "#111A2C",
+  "oobeModuleId": "oobe",
+  "oobeWebUrl": "https://oobe.sys.mod.bodock.753210.xyz",
+  "updatedAt": "2026-12-17T00:00:00Z"
+}
