@@ -13,6 +13,9 @@ export 'src/runtime/bodock_module_manager.dart';
 export 'src/runtime/bodock_kernel_update_service.dart';
 export 'src/runtime/bodock_module_view.dart';
 export 'src/runtime/bodock_window_policy.dart';
+export 'src/runtime/bodock_sub_window_args.dart';
+export 'src/runtime/bodock_native_window_launcher_stub.dart'
+    if (dart.library.io) 'src/runtime/bodock_native_window_launcher_io.dart';
 export 'src/runtime/bodock_web_platform_stub.dart'
     if (dart.library.html) 'src/runtime/bodock_web_platform_web.dart'
     show
@@ -38,6 +41,7 @@ export 'src/ui/bodock_bootstrap_host.dart';
 export 'src/ui/bodock_bootstrap_screen.dart';
 export 'src/ui/bodock_local_qr_view.dart';
 export 'src/ui/bodock_module_launcher.dart';
+export 'src/ui/bodock_module_sub_window_app.dart';
 export 'src/evc/bodock_bdm_spec.dart';
 export 'src/evc/bodock_module_crypto.dart';
 export 'src/evc/bodock_ab_slot_store.dart';

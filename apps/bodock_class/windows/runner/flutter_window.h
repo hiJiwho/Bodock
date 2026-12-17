@@ -12,7 +12,10 @@
 class FlutterWindow : public Win32Window {
  public:
   // Creates a new FlutterWindow hosting a Flutter view running |project|.
-  explicit FlutterWindow(const flutter::DartProject& project);
+  // When |is_sub_window| is true, keeps standard OS window chrome (title bar,
+  // taskbar, Alt+Tab, Snap, resizable frame) instead of wallpaper takeover.
+  explicit FlutterWindow(const flutter::DartProject& project,
+                         bool is_sub_window = false);
   virtual ~FlutterWindow();
 
  protected:
@@ -25,6 +28,9 @@ class FlutterWindow : public Win32Window {
  private:
   // The project to run.
   flutter::DartProject project_;
+
+  // True when launched with `--module=<id>` as an independent module OS window.
+  bool is_sub_window_ = false;
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;

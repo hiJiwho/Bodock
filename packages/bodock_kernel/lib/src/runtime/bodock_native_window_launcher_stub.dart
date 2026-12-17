@@ -1,0 +1,67 @@
+import 'dart:ui';
+
+import 'package:flutter/foundation.dart';
+
+/// Result of attempting to spawn a native OS module sub-window process.
+class BodockNativeWindowLaunchResult {
+  const BodockNativeWindowLaunchResult({
+    required this.launched,
+    this.pid,
+    this.error,
+    this.args = const <String>[],
+  });
+
+  final bool launched;
+  final int? pid;
+  final String? error;
+  final List<String> args;
+}
+
+/// Web/non-IO stub for native OS module sub-window launcher.
+class BodockNativeWindowLauncher {
+  BodockNativeWindowLauncher._();
+
+  static final ValueNotifier<Set<String>> openModuleIds =
+      ValueNotifier<Set<String>>(<String>{});
+
+  @visibleForTesting
+  static dynamic processStarterOverride;
+
+  @visibleForTesting
+  static Future<bool> Function(int pid)? isProcessAliveOverride;
+
+  @visibleForTesting
+  static String? executablePathOverride;
+
+  @visibleForTesting
+  static VoidCallback? exitOverride;
+
+  static Future<BodockNativeWindowLaunchResult> launch({
+    required String moduleId,
+    String? role,
+    bool bare = true,
+    String? title,
+    String? url,
+  }) async {
+    return const BodockNativeWindowLaunchResult(
+      launched: false,
+      error: 'Native OS module sub-window is not supported on Web.',
+    );
+  }
+
+  @visibleForTesting
+  static Future<void> pollActiveProcesses() async {}
+
+  static Future<void> setNativeWindowTitle(String title) async {}
+
+  static Future<void> setNativeWindowSize({
+    required double width,
+    required double height,
+  }) async {}
+
+  static Future<Size?> getNativeWindowSize() async => null;
+
+  static Future<void> closeCurrentNativeWindow() async {}
+
+  static void disposeForTest() {}
+}

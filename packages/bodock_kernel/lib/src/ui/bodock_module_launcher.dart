@@ -11,6 +11,8 @@ import '../evc/bodock_bdm_spec.dart';
 import '../runtime/bodock_web_platform_stub.dart'
     if (dart.library.html) '../runtime/bodock_web_platform_web.dart';
 import '../runtime/bodock_window_policy.dart';
+import '../runtime/bodock_native_window_launcher_stub.dart'
+    if (dart.library.io) '../runtime/bodock_native_window_launcher_io.dart';
 import '../models/bodock_module.dart';
 import '../runtime/bodock_kernel_update_service.dart';
 import '../runtime/bodock_module_manager.dart';
@@ -1020,6 +1022,33 @@ abstract final class BodockModuleLauncher {
     }
 
     if (windowMode == BodockWindowMode.desktopWindow) {
+      final displayTitle = bodockDisplayName(
+        targetModule.id,
+        fallback: targetModule.name,
+      );
+      final nativeResult = await BodockNativeWindowLauncher.launch(
+        moduleId: canonicalId,
+        role: manager.userRole,
+        bare: true,
+        title: displayTitle,
+        url: resolvedParams['url']?.toString(),
+      );
+      if (nativeResult.launched) {
+        return;
+      }
+      debugPrint(
+        '[BodockModuleLauncher] OS 서브 창 실행 실패(${nativeResult.error ?? 'unknown'}), '
+        '인앱 창으로 폴백합니다.',
+      );
+      if (context.mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            content: Text('별도 OS 창을 열지 못해 인앱 창으로 열었습니다'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+      if (!context.mounted) return;
       await showGeneralDialog<void>(
         context: context,
         barrierDismissible: false,
