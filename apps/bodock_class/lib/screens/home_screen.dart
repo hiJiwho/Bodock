@@ -2234,7 +2234,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       shadowColor: Colors.black38,
       child: InkWell(
         key: const Key('qsb_search_bar'),
-        onTap: () => _openAllAppsDrawer(autoFocusSearch: true),
+        onTap: () => _openAllAppsDrawer(autoFocusSearch: false),
         borderRadius: BorderRadius.circular(radius),
         child: SizedBox(
           height: AospThemeTokens.qsbBarHeight * s,

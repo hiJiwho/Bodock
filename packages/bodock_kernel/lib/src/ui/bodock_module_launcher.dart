@@ -1,6 +1,7 @@
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../evc/bodock_bdm_spec.dart';
 import '../models/bodock_module.dart';
@@ -653,17 +654,119 @@ abstract final class BodockModuleLauncher {
 
     await Navigator.of(context, rootNavigator: true).push<void>(
       MaterialPageRoute<void>(
-        builder: (routeContext) => Scaffold(
-          backgroundColor: BodockColors.background,
-          body: SafeArea(
-            child: BodockModuleView(
-              manager: manager,
-              module: targetModule,
-              initialParams: resolvedParams,
-              onClose: () => Navigator.of(routeContext, rootNavigator: true).pop(),
+        builder: (routeContext) {
+          void closeRoute() {
+            final nav = Navigator.of(routeContext, rootNavigator: true);
+            if (nav.canPop()) nav.pop();
+          }
+
+          final displayTitle = bodockDisplayName(
+            targetModule.id,
+            fallback: targetModule.name,
+          );
+          final subtitle = targetModule.description.isNotEmpty
+              ? targetModule.description
+              : 'Bo-dock 모듈';
+
+          return CallbackShortcuts(
+            bindings: <ShortcutActivator, VoidCallback>{
+              const SingleActivator(LogicalKeyboardKey.escape): closeRoute,
+            },
+            child: Focus(
+              autofocus: true,
+              onKeyEvent: (_, event) {
+                if (event is KeyDownEvent &&
+                    event.logicalKey == LogicalKeyboardKey.escape) {
+                  closeRoute();
+                  return KeyEventResult.handled;
+                }
+                return KeyEventResult.ignored;
+              },
+              child: Scaffold(
+                backgroundColor: BodockSurfaceTokens.bg,
+                body: SafeArea(
+                  child: Column(
+                    children: [
+                      Container(
+                        height: 56,
+                        padding: const EdgeInsets.only(left: 16, right: 4),
+                        decoration: const BoxDecoration(
+                          color: BodockSurfaceTokens.surface,
+                          border: Border(
+                            bottom: BorderSide(
+                              color: BodockSurfaceTokens.outline,
+                            ),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            BodockPluginLogo(
+                              moduleId: targetModule.id,
+                              size: 32,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    displayTitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: BodockSurfaceTokens.textPrimary,
+                                      fontSize: 15.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  Text(
+                                    subtitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: BodockSurfaceTokens.textSecondary,
+                                      fontSize: 11.5,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            SizedBox(
+                              width: 56,
+                              height: 56,
+                              child: IconButton(
+                                key: const Key('bodock_integrated_close_button'),
+                                tooltip: '닫기 (Esc)',
+                                iconSize: 22,
+                                padding: EdgeInsets.zero,
+                                icon: const Icon(
+                                  Icons.close_rounded,
+                                  color: BodockSurfaceTokens.textPrimary,
+                                ),
+                                onPressed: closeRoute,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: BodockModuleView(
+                          manager: manager,
+                          module: targetModule,
+                          initialParams: resolvedParams,
+                          hideHeader: true,
+                          onClose: closeRoute,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }
