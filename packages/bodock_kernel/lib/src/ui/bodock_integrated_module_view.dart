@@ -311,7 +311,7 @@ class _BodockIntegratedModuleViewState
       fallback: widget.module.name,
     );
 
-    return Container(
+    return Material(
       color: _LightPalette.bg,
       child: Column(
         children: [
