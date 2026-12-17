@@ -181,6 +181,7 @@ class BodockModuleManifest {
     this.size = 0,
     this.localPath,
     this.presentation,
+    this.pending = false,
     this.raw = const {},
   });
 
@@ -214,7 +215,11 @@ class BodockModuleManifest {
   final int size;
   final String? localPath;
   final String? presentation;
+  final bool pending;
   final Map<String, dynamic> raw;
+
+  /// True when the registry marks this module entry as `pending: true`.
+  bool get isPending => pending || raw['pending'] == true;
 
   /// Canonical prefix-free module ID (e.g. `'mod-clock'` -> `'clock'`).
   String get canonicalId => BodockModuleIds.canonicalize(id);
@@ -348,6 +353,7 @@ class BodockModuleManifest {
     String? sha256,
     int? size,
     String? presentation,
+    bool? pending,
     Map<String, dynamic>? raw,
   }) {
     final nextLayer =
@@ -385,6 +391,7 @@ class BodockModuleManifest {
       size: size ?? this.size,
       localPath: localPath ?? this.localPath,
       presentation: presentation ?? this.presentation,
+      pending: pending ?? this.pending,
       raw: raw ?? this.raw,
     );
   }
@@ -458,6 +465,7 @@ class BodockModuleManifest {
       size: parsedSize,
       localPath: localPath ?? json['localPath'] as String?,
       presentation: json['presentation'] as String?,
+      pending: json['pending'] == true,
       raw: Map<String, dynamic>.from(json),
     );
   }
@@ -496,6 +504,7 @@ class BodockModuleManifest {
       'sizeBytes': size,
       if (localPath != null) 'localPath': localPath,
       'presentation': ?resolvedPresentation,
+      if (isPending) 'pending': true,
     };
   }
 
