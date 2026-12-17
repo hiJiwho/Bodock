@@ -410,66 +410,79 @@ class _BodockModuleViewState extends State<BodockModuleView> {
         children: [
           if (!widget.hideHeader)
             Container(
-              constraints: const BoxConstraints(minHeight: 56),
-              padding: const EdgeInsets.only(left: 16, right: 4),
+              height: 56,
               decoration: const BoxDecoration(
                 color: BodockColors.surface,
                 border: Border(
                   bottom: BorderSide(color: BodockColors.border),
                 ),
               ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
+              child: Stack(
+                fit: StackFit.expand,
                 children: [
-                  BodockPluginLogo(moduleId: widget.module.id, size: 32),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
+                  Padding(
+                    padding: const EdgeInsets.only(left: 16, right: 72),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        Text(
-                          displayTitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: BodockColors.textPrimary,
-                            fontSize: 15.5,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 1),
-                        Text(
-                          subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: BodockColors.textSecondary,
-                            fontSize: 11.5,
+                        BodockPluginLogo(moduleId: widget.module.id, size: 32),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                displayTitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: BodockColors.textPrimary,
+                                  fontSize: 15.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 1),
+                              Text(
+                                subtitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: BodockColors.textSecondary,
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
                   ),
-                  SizedBox(
-                    width: 56,
-                    height: 56,
-                    child: IconButton(
-                      key: const Key('bodock_integrated_close_button'),
-                      tooltip: '닫기 (Esc)',
-                      iconSize: 22,
-                      padding: EdgeInsets.zero,
-                      icon: const Icon(
-                        Icons.close_rounded,
-                        color: BodockColors.textPrimary,
+                  Positioned(
+                    top: 0,
+                    bottom: 0,
+                    right: 8,
+                    child: SizedBox(
+                      width: 56,
+                      height: 56,
+                      child: IconButton(
+                        key: const Key('bodock_integrated_close_button'),
+                        tooltip: '닫기 (Esc)',
+                        iconSize: 22,
+                        padding: EdgeInsets.zero,
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          color: BodockColors.textPrimary,
+                        ),
+                        onPressed: () {
+                          if (widget.onClose != null) {
+                            widget.onClose!();
+                            return;
+                          }
+                          Navigator.of(context, rootNavigator: true).maybePop();
+                        },
                       ),
-                      onPressed: () {
-                        if (widget.onClose != null) {
-                          widget.onClose!();
-                          return;
-                        }
-                        Navigator.of(context, rootNavigator: true).maybePop();
-                      },
                     ),
                   ),
                 ],
@@ -606,6 +619,36 @@ class _BodockModuleViewState extends State<BodockModuleView> {
                   fallback: widget.module.name,
                 ),
                 subtitle: widget.module.description,
+                onBack: () {
+                  if (widget.onClose != null) {
+                    widget.onClose!();
+                    return;
+                  }
+                  Navigator.of(context, rootNavigator: true).maybePop();
+                },
+                trailing: [
+                  SizedBox(
+                    width: 56,
+                    height: 56,
+                    child: IconButton(
+                      key: const Key('bodock_integrated_close_button'),
+                      tooltip: '닫기 (Esc)',
+                      iconSize: 22,
+                      padding: EdgeInsets.zero,
+                      icon: const Icon(
+                        Icons.close_rounded,
+                        color: BodockColors.textPrimary,
+                      ),
+                      onPressed: () {
+                        if (widget.onClose != null) {
+                          widget.onClose!();
+                          return;
+                        }
+                        Navigator.of(context, rootNavigator: true).maybePop();
+                      },
+                    ),
+                  ),
+                ],
               ),
             Expanded(
               child: Center(

@@ -84,8 +84,8 @@ class BodockFloatingWindowController extends ChangeNotifier {
     final idx = _windows.indexWhere((w) => w.id == id);
     if (idx < 0) return;
     final entry = _windows[idx];
-    final maxX = (viewport.width - 140).clamp(0.0, double.infinity);
-    final maxY = (viewport.height - 64).clamp(0.0, double.infinity);
+    final maxX = (viewport.width - entry.size.width).clamp(0.0, double.infinity);
+    final maxY = (viewport.height - 56).clamp(0.0, double.infinity);
     entry.offset = Offset(
       (entry.offset.dx + delta.dx).clamp(0.0, maxX),
       (entry.offset.dy + delta.dy).clamp(0.0, maxY),
@@ -204,12 +204,13 @@ class _FloatingModuleWindow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final title = bodockDisplayName(entry.module.id, fallback: entry.module.name);
-    final width = entry.minimized ? 260.0 : entry.size.width;
-    final height = entry.minimized ? 46.0 : entry.size.height;
+    final rawWidth = entry.minimized ? 260.0 : entry.size.width;
+    final width = math.min(rawWidth, viewport.width);
+    final height = entry.minimized ? 56.0 : math.min(entry.size.height, viewport.height);
 
     return Positioned(
-      left: entry.offset.dx.clamp(0.0, (viewport.width - 120).clamp(0.0, double.infinity)),
-      top: entry.offset.dy.clamp(0.0, (viewport.height - 56).clamp(0.0, double.infinity)),
+      left: entry.offset.dx.clamp(0.0, math.max(0.0, viewport.width - width)),
+      top: entry.offset.dy.clamp(0.0, math.max(0.0, viewport.height - 56)),
       width: width,
       height: height,
       child: GestureDetector(
@@ -220,8 +221,8 @@ class _FloatingModuleWindow extends StatelessWidget {
             moduleId: entry.module.id,
             title: title,
             isMinimized: entry.minimized,
-            headerHeight: 46,
-            closeButtonSize: 44,
+            headerHeight: 56,
+            closeButtonSize: 56,
             resizeHandleSize: 12,
             borderRadius: 18,
             onClose: () => controller.closeWindow(entry.id),
@@ -262,8 +263,8 @@ class BodockModuleWindow extends StatelessWidget {
     this.isMaximized = false,
     this.onToggleMinimize,
     this.isMinimized = false,
-    this.headerHeight = 52,
-    this.closeButtonSize = 48,
+    this.headerHeight = 56,
+    this.closeButtonSize = 56,
     this.resizeHandleSize = 12,
     this.borderRadius = 16,
   });
@@ -318,88 +319,121 @@ class BodockModuleWindow extends StatelessWidget {
                 onPanUpdate: (d) => onHeaderDrag?.call(d.delta),
                 child: Container(
                   height: headerHeight,
-                  padding: const EdgeInsets.only(left: 14, right: 4),
                   decoration: const BoxDecoration(
                     color: BodockSurfaceTokens.surfaceAlt,
                     border: Border(
                       bottom: BorderSide(color: BodockSurfaceTokens.outline),
                     ),
                   ),
-                  child: Row(
+                  child: Stack(
+                    fit: StackFit.expand,
                     children: [
-                      BodockPluginLogo(moduleId: moduleId, size: 26),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
+                      Padding(
+                        padding: EdgeInsets.only(
+                          left: 14,
+                          right: closeButtonSize +
+                              8 +
+                              (onToggleMinimize != null ? 44 : 0) +
+                              (onToggleMaximize != null ? 44 : 0) +
+                              4,
+                        ),
+                        child: Row(
                           children: [
-                            Text(
-                              title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: BodockSurfaceTokens.textPrimary,
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
+                            BodockPluginLogo(moduleId: moduleId, size: 26),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: BodockSurfaceTokens.textPrimary,
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  if (subtitle != null &&
+                                      subtitle!.isNotEmpty &&
+                                      !isMinimized)
+                                    Text(
+                                      subtitle!,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: BodockSurfaceTokens.textSecondary,
+                                        fontSize: 11,
+                                      ),
+                                    ),
+                                ],
                               ),
                             ),
-                            if (subtitle != null &&
-                                subtitle!.isNotEmpty &&
-                                !isMinimized)
-                              Text(
-                                subtitle!,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: BodockSurfaceTokens.textSecondary,
-                                  fontSize: 11,
-                                ),
-                              ),
                           ],
                         ),
                       ),
-                      if (onToggleMinimize != null)
-                        IconButton(
-                          tooltip: isMinimized ? '펼치기' : '최소화',
-                          visualDensity: VisualDensity.compact,
-                          iconSize: 18,
-                          onPressed: onToggleMinimize,
-                          icon: Icon(
-                            isMinimized
-                                ? Icons.open_in_full_rounded
-                                : Icons.minimize_rounded,
-                            color: BodockSurfaceTokens.accent,
-                          ),
-                        ),
-                      if (onToggleMaximize != null)
-                        IconButton(
-                          key: const Key('bodock_window_maximize_toggle'),
-                          tooltip: isMaximized ? '이전 크기로' : '최대화',
-                          visualDensity: VisualDensity.compact,
-                          iconSize: 18,
-                          onPressed: onToggleMaximize,
-                          icon: Icon(
-                            isMaximized
-                                ? Icons.close_fullscreen_rounded
-                                : Icons.open_in_full_rounded,
-                            color: BodockSurfaceTokens.textSecondary,
-                          ),
-                        ),
-                      SizedBox(
-                        width: closeButtonSize,
-                        height: closeButtonSize,
-                        child: IconButton(
-                          key: const Key('bodock_integrated_close_button'),
-                          tooltip: '닫기 (Esc)',
-                          iconSize: 20,
-                          padding: EdgeInsets.zero,
-                          onPressed: onClose,
-                          icon: const Icon(
-                            Icons.close_rounded,
-                            color: BodockSurfaceTokens.textPrimary,
-                          ),
+                      Positioned(
+                        top: 0,
+                        bottom: 0,
+                        right: 8,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            if (onToggleMinimize != null)
+                              SizedBox(
+                                width: 44,
+                                height: 44,
+                                child: IconButton(
+                                  tooltip: isMinimized ? '펼치기' : '최소화',
+                                  visualDensity: VisualDensity.compact,
+                                  iconSize: 18,
+                                  onPressed: onToggleMinimize,
+                                  icon: Icon(
+                                    isMinimized
+                                        ? Icons.open_in_full_rounded
+                                        : Icons.minimize_rounded,
+                                    color: BodockSurfaceTokens.accent,
+                                  ),
+                                ),
+                              ),
+                            if (onToggleMaximize != null)
+                              SizedBox(
+                                width: 44,
+                                height: 44,
+                                child: IconButton(
+                                  key: const Key('bodock_window_maximize_toggle'),
+                                  tooltip: isMaximized ? '이전 크기로' : '최대화',
+                                  visualDensity: VisualDensity.compact,
+                                  iconSize: 18,
+                                  onPressed: onToggleMaximize,
+                                  icon: Icon(
+                                    isMaximized
+                                        ? Icons.close_fullscreen_rounded
+                                        : Icons.open_in_full_rounded,
+                                    color: BodockSurfaceTokens.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            SizedBox(
+                              width: closeButtonSize,
+                              height: closeButtonSize,
+                              child: IconButton(
+                                key: const Key('bodock_integrated_close_button'),
+                                tooltip: '닫기 (Esc)',
+                                iconSize: 22,
+                                padding: EdgeInsets.zero,
+                                onPressed: onClose,
+                                icon: const Icon(
+                                  Icons.close_rounded,
+                                  color: BodockSurfaceTokens.textPrimary,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
@@ -554,16 +588,27 @@ class _DesktopModuleWindowOverlayState
   @override
   Widget build(BuildContext context) {
     final viewport = MediaQuery.sizeOf(context);
-    final size = _maximized
-        ? viewport
-        : _clampedSize(_windowSize ?? _defaultSizeFor(viewport), viewport);
-    final centered = Offset(
-      math.max(0.0, (viewport.width - size.width) / 2),
-      math.max(0.0, (viewport.height - size.height) / 2),
+    final pad = MediaQuery.paddingOf(context);
+    final usableSize = Size(
+      math.max(0.0, viewport.width - pad.left - pad.right),
+      math.max(0.0, viewport.height - pad.top - pad.bottom),
     );
+    final size = _maximized
+        ? usableSize
+        : _clampedSize(_windowSize ?? _defaultSizeFor(usableSize), usableSize);
+    final centered = Offset(
+      pad.left + math.max(0.0, (usableSize.width - size.width) / 2),
+      pad.top + math.max(0.0, (usableSize.height - size.height) / 2),
+    );
+    final rawOffset = _maximized
+        ? Offset(pad.left, pad.top)
+        : (_windowOffset ?? centered);
     final offset = _maximized
-        ? Offset.zero
-        : _clampedOffset(_windowOffset ?? centered, size, viewport);
+        ? rawOffset
+        : Offset(
+            rawOffset.dx.clamp(pad.left, math.max(pad.left, viewport.width - pad.right - size.width)),
+            rawOffset.dy.clamp(pad.top, math.max(pad.top, viewport.height - pad.bottom - size.height)),
+          );
 
     final displayTitle = bodockDisplayName(
       widget.module.id,
@@ -743,8 +788,8 @@ abstract final class BodockPopupModal {
                               Positioned.fill(child: child),
                               if (onPopOutFloating != null)
                                 Positioned(
-                                  top: 10,
-                                  right: 54,
+                                  top: 12,
+                                  right: 68,
                                   child: Tooltip(
                                     message: '플로팅 위젯 모드로 전환',
                                     child: Material(
@@ -790,27 +835,30 @@ abstract final class BodockPopupModal {
                                   ),
                                 ),
                               Positioned(
-                                top: 10,
-                                right: 10,
-                                child: Tooltip(
-                                  message: '닫기',
-                                  child: Material(
-                                    color: BodockColors.elevated
-                                        .withValues(alpha: 0.88),
-                                    borderRadius: BorderRadius.circular(10),
-                                    child: InkWell(
-                                      key: const Key(
-                                        'bodock_modal_close_button',
-                                      ),
-                                      borderRadius: BorderRadius.circular(10),
-                                      onTap: () =>
-                                          Navigator.of(dialogContext).pop(),
-                                      child: const Padding(
-                                        padding: EdgeInsets.all(6),
-                                        child: Icon(
-                                          Icons.close_rounded,
-                                          size: 18,
-                                          color: BodockColors.textPrimary,
+                                top: 0,
+                                right: 8,
+                                child: SizedBox(
+                                  width: 56,
+                                  height: 56,
+                                  child: Tooltip(
+                                    message: '닫기',
+                                    child: Material(
+                                      color: BodockColors.elevated
+                                          .withValues(alpha: 0.88),
+                                      borderRadius: BorderRadius.circular(12),
+                                      child: InkWell(
+                                        key: const Key(
+                                          'bodock_modal_close_button',
+                                        ),
+                                        borderRadius: BorderRadius.circular(12),
+                                        onTap: () =>
+                                            Navigator.of(dialogContext).pop(),
+                                        child: const Center(
+                                          child: Icon(
+                                            Icons.close_rounded,
+                                            size: 22,
+                                            color: BodockColors.textPrimary,
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -1055,7 +1103,6 @@ abstract final class BodockModuleLauncher {
                     children: [
                       Container(
                         height: 56,
-                        padding: const EdgeInsets.only(left: 16, right: 4),
                         decoration: const BoxDecoration(
                           color: BodockSurfaceTokens.surface,
                           border: Border(
@@ -1064,54 +1111,67 @@ abstract final class BodockModuleLauncher {
                             ),
                           ),
                         ),
-                        child: Row(
+                        child: Stack(
+                          fit: StackFit.expand,
                           children: [
-                            BodockPluginLogo(
-                              moduleId: targetModule.id,
-                              size: 32,
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                mainAxisSize: MainAxisSize.min,
+                            Padding(
+                              padding: const EdgeInsets.only(left: 16, right: 72),
+                              child: Row(
                                 children: [
-                                  Text(
-                                    displayTitle,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: BodockSurfaceTokens.textPrimary,
-                                      fontSize: 15.5,
-                                      fontWeight: FontWeight.w700,
-                                    ),
+                                  BodockPluginLogo(
+                                    moduleId: targetModule.id,
+                                    size: 32,
                                   ),
-                                  Text(
-                                    subtitle,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: BodockSurfaceTokens.textSecondary,
-                                      fontSize: 11.5,
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          displayTitle,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: BodockSurfaceTokens.textPrimary,
+                                            fontSize: 15.5,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                        Text(
+                                          subtitle,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: BodockSurfaceTokens.textSecondary,
+                                            fontSize: 11.5,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 ],
                               ),
                             ),
-                            SizedBox(
-                              width: 56,
-                              height: 56,
-                              child: IconButton(
-                                key: const Key('bodock_integrated_close_button'),
-                                tooltip: '닫기 (Esc)',
-                                iconSize: 22,
-                                padding: EdgeInsets.zero,
-                                icon: const Icon(
-                                  Icons.close_rounded,
-                                  color: BodockSurfaceTokens.textPrimary,
+                            Positioned(
+                              top: 0,
+                              bottom: 0,
+                              right: 8,
+                              child: SizedBox(
+                                width: 56,
+                                height: 56,
+                                child: IconButton(
+                                  key: const Key('bodock_integrated_close_button'),
+                                  tooltip: '닫기 (Esc)',
+                                  iconSize: 22,
+                                  padding: EdgeInsets.zero,
+                                  icon: const Icon(
+                                    Icons.close_rounded,
+                                    color: BodockSurfaceTokens.textPrimary,
+                                  ),
+                                  onPressed: closeRoute,
                                 ),
-                                onPressed: closeRoute,
                               ),
                             ),
                           ],
