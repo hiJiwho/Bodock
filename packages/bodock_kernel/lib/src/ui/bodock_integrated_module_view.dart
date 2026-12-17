@@ -54,6 +54,7 @@ class _BodockIntegratedModuleViewState
   int? _pickedNumber;
   int _selectedCallGrade = 1;
   int _selectedCallClass = 1;
+  bool _timetableWeeklyView = true;
 
   String get _canonicalKey {
     return widget.module.id
@@ -332,15 +333,17 @@ class _BodockIntegratedModuleViewState
                       : _wrapModuleBody(
                           switch (key) {
                             'timetable' => _buildTimetableBody(),
-                            'cloud' || 'drive-manager' || 'files' =>
+                            'cloud' || 'drive-manager' || 'files' || 'filesdock' =>
                               _buildCloudBody(),
-                            'meal' => _buildMealBody(),
+                            'meal' || 'eatdock' => _buildMealBody(),
                             'meal-call' || 'mealcall' => _buildMealCallBody(),
                             'class-msg' || 'msgdock' => _buildClassMsgBody(),
                             'assessment' || 'taskdock' =>
                               _buildAssessmentBody(),
                             'clock' => _buildClockBody(),
                             'random' || 'randomdock' => _buildRandomBody(),
+                            'teacher' || 'teacherdock' || 'teacher-hub' =>
+                              _buildTeacherHubBody(),
                             _ => _buildGenericIntegratedBody(displayName),
                           },
                         ),
@@ -624,7 +627,7 @@ class _BodockIntegratedModuleViewState
           const SizedBox(height: 16),
         ],
         Container(
-          padding: const EdgeInsets.only(top: 24, bottom: 24),
+          padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
             color: BodockColors.surface,
             borderRadius: BorderRadius.circular(18),
@@ -633,32 +636,63 @@ class _BodockIntegratedModuleViewState
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                alignment: WrapAlignment.spaceBetween,
                 children: [
-                  Expanded(
-                    child: Text(
-                      isDedicated
-                          ? '교시별 사용 학급 시간표 ($roomLabel)'
-                          : '${widget.manager.grade}학년 ${widget.manager.classNo}반 오늘 시간표',
-                      style: const TextStyle(
-                        color: BodockColors.textPrimary,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                      ),
+                  Text(
+                    isDedicated
+                        ? '교시별 사용 학급 시간표 ($roomLabel)'
+                        : '${widget.manager.grade}학년 ${widget.manager.classNo}반 '
+                            '${_timetableWeeklyView ? "주간 시간표" : "오늘 시간표"}',
+                    style: const TextStyle(
+                      color: BodockColors.textPrimary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                  TextButton.icon(
-                    onPressed: () => widget.manager.refreshSchoolWidgets(),
-                    style: TextButton.styleFrom(
-                      foregroundColor: BodockColors.cyan,
-                    ),
-                    icon: const Icon(Icons.refresh_rounded, size: 16),
-                    label: const Text('새로고침'),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ChoiceChip(
+                        key: const Key('bodock_timetable_weekly_tab'),
+                        label: const Text('주간'),
+                        selected: _timetableWeeklyView,
+                        onSelected: (_) =>
+                            setState(() => _timetableWeeklyView = true),
+                      ),
+                      const SizedBox(width: 6),
+                      ChoiceChip(
+                        key: const Key('bodock_timetable_daily_tab'),
+                        label: const Text('일간'),
+                        selected: !_timetableWeeklyView,
+                        onSelected: (_) =>
+                            setState(() => _timetableWeeklyView = false),
+                      ),
+                      const SizedBox(width: 8),
+                      TextButton.icon(
+                        onPressed: () => widget.manager.refreshSchoolWidgets(),
+                        style: TextButton.styleFrom(
+                          foregroundColor: BodockColors.cyan,
+                        ),
+                        icon: const Icon(Icons.refresh_rounded, size: 16),
+                        label: const Text('새로고침'),
+                      ),
+                    ],
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
-              if (rawPeriods.isEmpty)
+              const SizedBox(height: 14),
+              if (_timetableWeeklyView)
+                _buildWeeklyTimetableGrid(
+                  tt: tt,
+                  todayPeriods: rawPeriods,
+                  currentWeekday: now.weekday,
+                  currentPeriod: currentPeriod,
+                )
+              else if (rawPeriods.isEmpty)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 20),
                   child: Text(
@@ -1654,6 +1688,226 @@ class _BodockIntegratedModuleViewState
     );
   }
 
+  Widget _buildWeeklyTimetableGrid({
+    required Map<String, dynamic>? tt,
+    required List<dynamic> todayPeriods,
+    required int currentWeekday,
+    required int currentPeriod,
+  }) {
+    const dayLabels = ['월', '화', '수', '목', '금'];
+    final Map<int, List<dynamic>> columns = {
+      for (var d = 0; d < 5; d++) d: <dynamic>[],
+    };
+
+    final rawDays = tt?['days'];
+    if (rawDays is List) {
+      for (var d = 0; d < rawDays.length && d < 5; d++) {
+        final item = rawDays[d];
+        if (item is List) {
+          columns[d] = item;
+        } else if (item is Map && item['periods'] is List) {
+          columns[d] = item['periods'] as List;
+        }
+      }
+    } else if (rawDays is Map) {
+      for (var d = 0; d < 5; d++) {
+        final v = rawDays[dayLabels[d]] ??
+            rawDays['$d'] ??
+            rawDays['${d + 1}'] ??
+            rawDays[d] ??
+            rawDays[d + 1];
+        if (v is List) {
+          columns[d] = v;
+        } else if (v is Map && v['periods'] is List) {
+          columns[d] = v['periods'] as List;
+        }
+      }
+    }
+
+    final hasAnyWeekly = columns.values.any((l) => l.isNotEmpty);
+    if (!hasAnyWeekly && todayPeriods.isNotEmpty) {
+      final todayIdx = (currentWeekday - 1).clamp(0, 4);
+      columns[todayIdx] = todayPeriods;
+    }
+
+    if (!columns.values.any((l) => l.isNotEmpty)) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 20),
+        child: Text(
+          '등록된 학교의 주간 시간표 데이터를 불러오는 중입니다. 학교/학년/반 설정 후 새로고침해 주세요.',
+          style: TextStyle(color: BodockColors.textSecondary),
+        ),
+      );
+    }
+
+    var maxPeriods = 6;
+    for (final list in columns.values) {
+      if (list.length > maxPeriods) maxPeriods = list.length;
+    }
+    if (maxPeriods > 8) maxPeriods = 8;
+
+    String cellText(dynamic raw) {
+      if (raw == null) return '-';
+      if (raw is Map) {
+        final subj = (raw['subject'] ?? raw['name'] ?? raw['title'] ?? '')
+            .toString()
+            .trim();
+        final teacher = (raw['teacher'] ?? '').toString().trim();
+        if (subj.isEmpty) return '-';
+        return teacher.isNotEmpty ? '$subj\n$teacher' : subj;
+      }
+      final s = raw.toString().trim();
+      return s.isEmpty ? '-' : s;
+    }
+
+    final todayCol = currentWeekday >= 1 && currentWeekday <= 5
+        ? currentWeekday - 1
+        : -1;
+
+    return Table(
+      key: const Key('bodock_timetable_weekly_grid'),
+      border: TableBorder.all(
+        color: BodockColors.border,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      columnWidths: const {0: FixedColumnWidth(52)},
+      defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+      children: [
+        TableRow(
+          decoration: const BoxDecoration(color: BodockColors.elevated),
+          children: [
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 10),
+              child: Text(
+                '교시',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: BodockColors.textSecondary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            for (var d = 0; d < 5; d++)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Text(
+                  dayLabels[d],
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: d == todayCol
+                        ? BodockColors.cyan
+                        : BodockColors.textPrimary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+          ],
+        ),
+        for (var p = 0; p < maxPeriods; p++)
+          TableRow(
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Text(
+                  '${p + 1}',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: (p + 1) == currentPeriod
+                        ? BodockColors.cyan
+                        : BodockColors.textSecondary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              for (var d = 0; d < 5; d++)
+                Container(
+                  color: (d == todayCol && (p + 1) == currentPeriod)
+                      ? BodockColors.cyan.withValues(alpha: 0.14)
+                      : null,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 10,
+                  ),
+                  child: Text(
+                    p < columns[d]!.length ? cellText(columns[d]![p]) : '-',
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: (d == todayCol && (p + 1) == currentPeriod)
+                          ? BodockColors.cyan
+                          : BodockColors.textPrimary,
+                      fontSize: 12,
+                      fontWeight: (d == todayCol && (p + 1) == currentPeriod)
+                          ? FontWeight.w700
+                          : FontWeight.w500,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  Widget _buildTeacherHubBody() {
+    final schoolName = widget.manager.schoolName.isNotEmpty
+        ? widget.manager.schoolName
+        : '미연결 학교';
+    return ListView(
+      padding: const EdgeInsets.only(top: 24, bottom: 24),
+      children: [
+        _buildLightCard(
+          title: '교사 허브 · 학급 현황',
+          trailing: TextButton.icon(
+            onPressed: () => widget.manager.refreshSchoolWidgets(),
+            icon: const Icon(Icons.refresh_rounded, size: 16),
+            label: const Text('동기화'),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '$schoolName · ${widget.manager.grade}학년 ${widget.manager.classNo}반',
+                style: BodockTextStyles.subtitle,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '연결된 교실의 시간표·급식·수행평가·학급 공지를 한 곳에서 확인하고 동기화할 수 있습니다.',
+                style: BodockTextStyles.bodyMuted,
+              ),
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  ActionChip(
+                    avatar: const Icon(Icons.calendar_view_week_rounded, size: 18),
+                    label: const Text('시간표 동기화'),
+                    onPressed: () => widget.manager.refreshSchoolWidgets(),
+                  ),
+                  ActionChip(
+                    avatar: const Icon(Icons.assignment_turned_in_rounded, size: 18),
+                    label: const Text('수행평가 확인'),
+                    onPressed: () => widget.manager.syscalls.openModule('assessment'),
+                  ),
+                  ActionChip(
+                    avatar: const Icon(Icons.campaign_rounded, size: 18),
+                    label: const Text('학급 알림 전송'),
+                    onPressed: () => widget.manager.syscalls.openModule('class-msg'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildGenericIntegratedBody(String title) {
     final brand = BodockPluginBrand.of(
       widget.module.id,
@@ -1688,7 +1942,7 @@ class _BodockIntegratedModuleViewState
               ),
               const SizedBox(height: 20),
               Text(
-                '$title 기능은 준비 중입니다',
+                '$title 모듈이 설치되지 않았습니다',
                 textAlign: TextAlign.center,
                 style: BodockTextStyles.title,
               ),
@@ -1696,7 +1950,7 @@ class _BodockIntegratedModuleViewState
               Text(
                 widget.module.description.isNotEmpty
                     ? widget.module.description
-                    : '빠른 시일 내에 업데이트로 제공될 예정입니다.',
+                    : '보독 스토어에서 해당 모듈(.BDM)을 설치한 뒤 실행해 주세요.',
                 textAlign: TextAlign.center,
                 style: BodockTextStyles.bodyMuted,
               ),

@@ -75,6 +75,8 @@ class BodockPermissionGuard {
     'auth',
     'cloud-core',
     'class-messaging',
+    'assessment',
+    'taskdock',
     'school',
     'neis',
     'timetable',
@@ -128,8 +130,14 @@ class BodockPermissionGuard {
   /// Maps an IPC channel (e.g. `sys-auth.getToken`, `cloud-core.listFiles`)
   /// or bridge action (e.g. `fs.readText`, `os.launchProcess`) to a canonical
   /// capability identifier.
+  /// Normalizes an IPC channel string by trimming whitespace and converting
+  /// Windows backslashes (`\`) into forward slashes (`/`).
+  static String normalizeChannel(String channel) {
+    return channel.trim().replaceAll('\\', '/');
+  }
+
   static String capabilityForChannel(String channel) {
-    final normalized = channel.trim().replaceAll('\\', '/');
+    final normalized = normalizeChannel(channel);
     if (normalized.isEmpty) return '';
     // Windows drive paths (e.g. C:\Users\jiwho\x.txt) and POSIX absolute paths
     // always map to the `fs` capability (strictly system-only).
@@ -326,13 +334,17 @@ class BodockRootBridge {
     BodockTier callerTier = BodockTier.system,
     String callerModuleId = 'root',
   ]) async {
+    final normalizedChannel = BodockPermissionGuard.normalizeChannel(channel);
     BodockPermissionGuard.enforce(
       callerTier: callerTier,
       callerModuleId: callerModuleId,
-      capability: channel,
+      capability: normalizedChannel.isEmpty ? channel : normalizedChannel,
     );
 
-    final handler = _ipcHandlers[channel];
+    final dotChannel = normalizedChannel.replaceAll('/', '.');
+    final handler = _ipcHandlers[channel] ??
+        _ipcHandlers[normalizedChannel] ??
+        _ipcHandlers[dotChannel];
     if (handler == null) {
       return jsonEncode({
         'ok': false,
@@ -1347,12 +1359,14 @@ class BodockRootBridge {
           return jsonEncode(res);
 
         case 'ipc.call':
-          final channel = params['channel']?.toString() ?? '';
+          final rawChannel = (params['channel'] ?? params['method'] ?? '')
+              .toString();
+          final channel = BodockPermissionGuard.normalizeChannel(rawChannel);
           final ipcPayload = params['payload'] is String
               ? params['payload'] as String
               : jsonEncode(params['payload'] ?? const {});
           return await callIpc(
-            channel,
+            channel.isEmpty ? rawChannel : channel,
             ipcPayload,
             callerTier,
             callerModuleId,

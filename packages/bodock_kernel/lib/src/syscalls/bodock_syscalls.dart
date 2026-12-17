@@ -56,8 +56,9 @@ class BodockSyscalls {
     final rt = _evcRuntime;
     if (rt != null) {
       // Priority 1: Live handler registered on BodockRootBridge by a booted .sys.BDM
-      for (final alias in BodockModuleIds.aliasesFor(serviceId)) {
-        final channel = '$alias.$method';
+      final cleanMethod = method.trim().replaceAll('\\', '/').replaceAll('/', '.');
+      for (final alias in BodockModuleIds.aliasesFor(serviceId.trim().replaceAll('\\', '/'))) {
+        final channel = '$alias.$cleanMethod';
         if (rt.bridge.hasIpc(channel)) {
           try {
             final raw = await rt.bridge.callIpc(channel, jsonEncode(params));

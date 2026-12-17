@@ -1,0 +1,169 @@
+import 'dart:convert';
+
+import 'package:bodock_kernel/bodock_kernel.dart';
+import 'package:bodock_kernel/src/ui/bodock_integrated_module_view.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  group('TaskDock (assessment) & MealCallDock (meal-call) IPC normalization', () {
+    test('allows TaskDock (first tier) assessment/taskdock channels with slash/backslash normalization', () async {
+      final bridge = BodockRootBridge();
+      bridge.registerIpc('assessment.list', (_) => '{"ok":true,"items":["수학 수행"]}');
+      bridge.registerIpc('taskdock.sync', (_) => '{"ok":true,"synced":true}');
+
+      // Dot-separated and backslash-separated channels both normalize & dispatch cleanly.
+      final res1 = await bridge.callIpc(
+        'assessment.list',
+        '{}',
+        BodockTier.first,
+        'assessment',
+      );
+      expect(jsonDecode(res1)['ok'], isTrue);
+
+      final res2 = await bridge.callIpc(
+        r'assessment\list',
+        '{}',
+        BodockTier.first,
+        'assessment',
+      );
+      expect(jsonDecode(res2)['ok'], isTrue);
+
+      final res3 = await bridge.invokeBridge(
+        'ipc.call',
+        jsonEncode({'channel': r'taskdock\sync', 'payload': {}}),
+        callerTier: BodockTier.first,
+        callerModuleId: 'assessment',
+      );
+      expect(jsonDecode(res3)['synced'], isTrue);
+
+      expect(BodockModuleIds.canonicalize('taskdock'), 'assessment');
+    });
+
+    test('allows MealCallDock (first tier) meal-call/class-messaging channels with normalization', () async {
+      final bridge = BodockRootBridge();
+      bridge.registerIpc('meal-call.latest', (_) => '{"ok":true,"grade":3,"classNo":2}');
+      bridge.registerIpc('class-messaging.latest', (_) => '{"ok":true,"count":1}');
+
+      final res1 = await bridge.callIpc(
+        r'meal-call\latest',
+        '{}',
+        BodockTier.first,
+        'meal-call',
+      );
+      expect(jsonDecode(res1)['grade'], 3);
+
+      final res2 = await bridge.invokeBridge(
+        'ipc.call',
+        jsonEncode({'channel': r'class-messaging\latest', 'payload': {}}),
+        callerTier: BodockTier.first,
+        callerModuleId: 'meal-call',
+      );
+      expect(jsonDecode(res2)['count'], 1);
+    });
+
+    test('continues to reject bare backslash and Windows drive paths', () async {
+      final bridge = BodockRootBridge();
+
+      expect(
+        () => bridge.callIpc(r'\\', '{}', BodockTier.first, 'assessment'),
+        throwsA(isA<BodockPermissionException>()),
+      );
+      expect(
+        () => bridge.callIpc(r'\', '{}', BodockTier.first, 'meal-call'),
+        throwsA(isA<BodockPermissionException>()),
+      );
+      expect(
+        () => bridge.callIpc(
+          r'C:\Users\teacher\secret.txt',
+          '{}',
+          BodockTier.first,
+          'assessment',
+        ),
+        throwsA(isA<BodockPermissionException>()),
+      );
+    });
+  });
+
+  group('Native Dart TimetableDock & removal of "준비 중입니다" stubs', () {
+    testWidgets('TimetableDock renders weekly/daily toggle natively without external browser dependency', (tester) async {
+      final manager = BodockModuleManager();
+      const timetableManifest = BodockModuleManifest(
+        id: 'timetable',
+        name: 'TimetableDock',
+        version: '1.0.0',
+        layer: BodockLayer.sysmod,
+        entry: 'main.dart',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BodockIntegratedModuleView(
+              manager: manager,
+              module: timetableManifest,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byKey(const Key('bodock_timetable_weekly_tab')), findsOneWidget);
+      expect(find.byKey(const Key('bodock_timetable_daily_tab')), findsOneWidget);
+      expect(find.text('브라우저에서 열기'), findsNothing);
+      expect(find.textContaining('준비 중입니다'), findsNothing);
+
+      await tester.tap(find.byKey(const Key('bodock_timetable_daily_tab')));
+      await tester.pump();
+      expect(find.textContaining('오늘 시간표'), findsOneWidget);
+    });
+
+    testWidgets('TeacherDock and unknown modules do not show "준비 중입니다" stub text', (tester) async {
+      final manager = BodockModuleManager();
+      const teacherManifest = BodockModuleManifest(
+        id: 'teacherdock',
+        name: 'TeacherDock',
+        version: '1.0.0',
+        layer: BodockLayer.firstmod,
+        entry: 'main.dart',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BodockIntegratedModuleView(
+              manager: manager,
+              module: teacherManifest,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.textContaining('교사 허브'), findsOneWidget);
+      expect(find.textContaining('준비 중입니다'), findsNothing);
+
+      const unknownManifest = BodockModuleManifest(
+        id: 'custom-uninstalled',
+        name: 'CustomDock',
+        version: '1.0.0',
+        layer: BodockLayer.secondmod,
+        entry: 'main.dart',
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BodockIntegratedModuleView(
+              manager: manager,
+              module: unknownManifest,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.textContaining('모듈이 설치되지 않았습니다'), findsOneWidget);
+      expect(find.textContaining('준비 중입니다'), findsNothing);
+    });
+  });
+}
