@@ -1951,96 +1951,104 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     required double displayScale,
   }) {
     final s = displayScale;
-    final indicatorHeight =
+    const verticalHitSlop = 8.0;
+    const minPillHeight = 32.0;
+    final baseHeight =
         ((AospThemeTokens.pageIndicatorHeight + 8.0) * s).clamp(48.0, 64.0);
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: _openAllAppsDrawer,
-      child: SizedBox(
-        height: indicatorHeight,
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            if (pageCount > 1) ...[
-              for (var i = 0; i < pageCount; i++)
-                GestureDetector(
-                  onTap: () {
-                    if (_pageController.positions.length == 1) {
-                      _pageController.animateToPage(
-                        i,
-                        duration: Duration(milliseconds: isTablet ? 420 : 300),
-                        curve: Curves.easeOutCubic,
-                      );
-                    }
-                  },
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 150),
-                    curve: Curves.easeOutCubic,
-                    width: (i == _currentPageIndex ? 14.0 : 6.0) * s,
-                    height: 6.0 * s,
-                    margin: EdgeInsets.symmetric(horizontal: 5.0 * s),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(3.0 * s),
-                      color: i == _currentPageIndex
-                          ? Colors.white
-                          : Colors.white.withValues(alpha: 0.5),
-                    ),
+    final minContainerHeight = baseHeight < (minPillHeight + verticalHitSlop * 2)
+        ? (minPillHeight + verticalHitSlop * 2)
+        : baseHeight;
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: minContainerHeight),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          if (pageCount > 1) ...[
+            for (var i = 0; i < pageCount; i++)
+              GestureDetector(
+                onTap: () {
+                  if (_pageController.positions.length == 1) {
+                    _pageController.animateToPage(
+                      i,
+                      duration: Duration(milliseconds: isTablet ? 420 : 300),
+                      curve: Curves.easeOutCubic,
+                    );
+                  }
+                },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  curve: Curves.easeOutCubic,
+                  width: (i == _currentPageIndex ? 14.0 : 6.0) * s,
+                  height: 6.0 * s,
+                  margin: EdgeInsets.symmetric(horizontal: 5.0 * s),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(3.0 * s),
+                    color: i == _currentPageIndex
+                        ? Colors.white
+                        : Colors.white.withValues(alpha: 0.5),
                   ),
                 ),
-              SizedBox(width: 10.0 * s),
-            ],
-            Tooltip(
-              message: '앱 서랍 열기 (전체 · Bo-dock 모듈 · 시스템 앱)',
-              child: Material(
-                color: Colors.white.withValues(alpha: 0.14),
-                shape: StadiumBorder(
-                  side: BorderSide(
-                    color: Colors.white.withValues(alpha: 0.24),
-                    width: 1.0,
-                  ),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  key: const Key('all_apps_drawer_handle'),
-                  onTap: _openAllAppsDrawer,
-                  mouseCursor: SystemMouseCursors.click,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      minWidth: 48.0,
-                      minHeight: 48.0,
+              ),
+            SizedBox(width: 10.0 * s),
+          ],
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _openAllAppsDrawer,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: verticalHitSlop),
+              child: Tooltip(
+                message: '앱 서랍 열기 (전체 · Bo-dock 모듈 · 시스템 앱)',
+                child: Material(
+                  color: Colors.white.withValues(alpha: 0.14),
+                  shape: StadiumBorder(
+                    side: BorderSide(
+                      color: Colors.white.withValues(alpha: 0.24),
+                      width: 1.0,
                     ),
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: 14.0 * s,
-                        vertical: 10.0 * s,
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    key: const Key('all_apps_drawer_handle'),
+                    onTap: _openAllAppsDrawer,
+                    mouseCursor: SystemMouseCursors.click,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minWidth: 48.0,
+                        minHeight: minPillHeight,
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.keyboard_arrow_up_rounded,
-                            size: 16.0 * s,
-                            color: Colors.white.withValues(alpha: 0.92),
-                          ),
-                          SizedBox(width: 4.0 * s),
-                          Text(
-                            '앱 서랍',
-                            style: TextStyle(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 14.0 * s,
+                          vertical: 8.0 * s,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.keyboard_arrow_up_rounded,
+                              size: 16.0 * s,
                               color: Colors.white.withValues(alpha: 0.92),
-                              fontSize: 12.0 * s,
-                              fontWeight: FontWeight.w500,
-                              height: 1.1,
                             ),
-                          ),
-                        ],
+                            SizedBox(width: 4.0 * s),
+                            Text(
+                              '앱 서랍',
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.92),
+                                fontSize: 12.0 * s,
+                                fontWeight: FontWeight.w500,
+                                height: 1.1,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
