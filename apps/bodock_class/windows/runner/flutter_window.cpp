@@ -1,7 +1,12 @@
 #include "flutter_window.h"
 
 #include <dwmapi.h>
+#include <flutter_windows.h>
+
+#include <cmath>
+#include <cstdint>
 #include <optional>
+#include <string>
 
 #include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
@@ -18,6 +23,75 @@ namespace {
 #ifndef DWMWCP_DONOTROUND
 #define DWMWCP_DONOTROUND 1
 #endif
+
+constexpr int kSubWindowMinLogicalWidth = 960;
+constexpr int kSubWindowMinLogicalHeight = 640;
+
+int MinInt(int a, int b) { return a < b ? a : b; }
+int ClampInt(int v, int lo, int hi) {
+  if (v < lo) return lo;
+  if (v > hi) return hi;
+  return v;
+}
+
+std::wstring Utf8ToWide(const std::string& utf8) {
+  if (utf8.empty()) return std::wstring();
+  int needed = MultiByteToWideChar(
+      CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), nullptr, 0);
+  if (needed <= 0) return std::wstring();
+  std::wstring wide(static_cast<size_t>(needed), L'\0');
+  MultiByteToWideChar(
+      CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), &wide[0], needed);
+  return wide;
+}
+
+UINT GetWindowDpiSafe(HWND hwnd) {
+  HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+  UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
+  return dpi > 0 ? dpi : 96;
+}
+
+void ClampAndCenterSubWindow(HWND hwnd, double logical_width,
+                             double logical_height) {
+  HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+  MONITORINFO mi = {sizeof(MONITORINFO)};
+  if (!GetMonitorInfo(monitor, &mi)) return;
+
+  UINT dpi = GetWindowDpiSafe(hwnd);
+  double scale = dpi / 96.0;
+
+  int work_w = mi.rcWork.right - mi.rcWork.left;
+  int work_h = mi.rcWork.bottom - mi.rcWork.top;
+  int max_w = static_cast<int>(std::floor(work_w * 0.90));
+  int max_h = static_cast<int>(std::floor(work_h * 0.90));
+  int min_w = MinInt(static_cast<int>(std::lround(kSubWindowMinLogicalWidth * scale)), max_w);
+  int min_h = MinInt(static_cast<int>(std::lround(kSubWindowMinLogicalHeight * scale)), max_h);
+
+  int desired_w = static_cast<int>(std::lround(logical_width * scale));
+  int desired_h = static_cast<int>(std::lround(logical_height * scale));
+  int final_w = ClampInt(desired_w, min_w, max_w);
+  int final_h = ClampInt(desired_h, min_h, max_h);
+
+  int x = mi.rcWork.left + (work_w - final_w) / 2;
+  int y = mi.rcWork.top + (work_h - final_h) / 2;
+  SetWindowPos(hwnd, nullptr, x, y, final_w, final_h,
+               SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+bool IsProcessAliveWin32(int pid) {
+  if (pid <= 0) return false;
+  HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE,
+                         static_cast<DWORD>(pid));
+  if (h == nullptr) {
+    DWORD err = GetLastError();
+    return err == ERROR_ACCESS_DENIED;
+  }
+  DWORD exit_code = 0;
+  bool alive = GetExitCodeProcess(h, &exit_code) != 0 &&
+               exit_code == STILL_ACTIVE;
+  CloseHandle(h);
+  return alive;
+}
 
 struct EnumChildData {
   HWND flutterViewHwnd;
@@ -75,8 +149,9 @@ void ApplyOverlayMode(HWND hwnd, int mode) {
 
 }  // namespace
 
-FlutterWindow::FlutterWindow(const flutter::DartProject& project)
-    : project_(project) {}
+FlutterWindow::FlutterWindow(const flutter::DartProject& project,
+                             bool is_sub_window)
+    : project_(project), is_sub_window_(is_sub_window) {}
 
 FlutterWindow::~FlutterWindow() {}
 
@@ -85,27 +160,40 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
 
-  // Borderless full-desktop wallpaper takeover on Windows:
-  // Strip window chrome, disable rounded corners, and pin to desktop work area
-  // at HWND_BOTTOM so Bo-dock Launcher acts as a real interactive wallpaper.
   HWND hwnd = GetHandle();
   if (hwnd != nullptr) {
-    LONG_PTR style = GetWindowLongPtr(hwnd, GWL_STYLE);
-    style &= ~(WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX |
-               WS_SYSMENU);
-    SetWindowLongPtr(hwnd, GWL_STYLE, style);
+    if (!is_sub_window_) {
+      // Borderless full-desktop wallpaper takeover on Windows:
+      // Strip window chrome, disable rounded corners, and pin to desktop work area
+      // at HWND_BOTTOM so Bo-dock Launcher acts as a real interactive wallpaper.
+      LONG_PTR style = GetWindowLongPtr(hwnd, GWL_STYLE);
+      style &= ~(WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX |
+                 WS_SYSMENU);
+      SetWindowLongPtr(hwnd, GWL_STYLE, style);
 
-    DWORD corner_preference = DWMWCP_DONOTROUND;
-    DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE,
-                          &corner_preference, sizeof(corner_preference));
+      DWORD corner_preference = DWMWCP_DONOTROUND;
+      DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE,
+                            &corner_preference, sizeof(corner_preference));
 
-    MONITORINFO mi = {sizeof(mi)};
-    HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY);
-    if (GetMonitorInfo(monitor, &mi)) {
-      SetWindowPos(hwnd, HWND_BOTTOM, mi.rcWork.left, mi.rcWork.top,
-                   mi.rcWork.right - mi.rcWork.left,
-                   mi.rcWork.bottom - mi.rcWork.top,
-                   SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+      MONITORINFO mi = {sizeof(mi)};
+      HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY);
+      if (GetMonitorInfo(monitor, &mi)) {
+        SetWindowPos(hwnd, HWND_BOTTOM, mi.rcWork.left, mi.rcWork.top,
+                     mi.rcWork.right - mi.rcWork.left,
+                     mi.rcWork.bottom - mi.rcWork.top,
+                     SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+      }
+    } else {
+      // Standard OS sub-window for a single Bo-dock module:
+      // Keep WS_OVERLAPPEDWINDOW chrome (taskbar, Alt+Tab, Snap, move/resize),
+      // clamp initial size within [960x640, 90% work area], and center.
+      RECT rect{};
+      GetWindowRect(hwnd, &rect);
+      UINT dpi = GetWindowDpiSafe(hwnd);
+      double scale = dpi / 96.0;
+      double logical_w = (rect.right - rect.left) / scale;
+      double logical_h = (rect.bottom - rect.top) / scale;
+      ClampAndCenterSubWindow(hwnd, logical_w, logical_h);
     }
   }
 
@@ -131,6 +219,10 @@ bool FlutterWindow::OnCreate() {
              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
         HWND hwnd = this->GetHandle();
         if (call.method_name() == "setOverlayMode") {
+          if (this->is_sub_window_) {
+            result->Success();
+            return;
+          }
           int mode = 0;
           if (call.arguments()) {
             if (auto v = std::get_if<int>(call.arguments())) mode = *v;
@@ -150,6 +242,63 @@ bool FlutterWindow::OnCreate() {
           EnumChildData data = {view, through};
           EnumChildWindows(hwnd, EnumChildProc, reinterpret_cast<LPARAM>(&data));
           result->Success();
+        } else if (call.method_name() == "setWindowTitle") {
+          if (hwnd != nullptr && call.arguments()) {
+            if (auto title = std::get_if<std::string>(call.arguments())) {
+              std::wstring wide = Utf8ToWide(*title);
+              if (!wide.empty()) {
+                SetWindowTextW(hwnd, wide.c_str());
+              }
+            }
+          }
+          result->Success();
+        } else if (call.method_name() == "setWindowSize") {
+          if (hwnd != nullptr && this->is_sub_window_ && call.arguments()) {
+            if (auto map = std::get_if<flutter::EncodableMap>(call.arguments())) {
+              auto w_it = map->find(flutter::EncodableValue("width"));
+              auto h_it = map->find(flutter::EncodableValue("height"));
+              if (w_it != map->end() && h_it != map->end()) {
+                double w = 0.0;
+                double h = 0.0;
+                if (auto wd = std::get_if<double>(&w_it->second)) w = *wd;
+                else if (auto wi = std::get_if<int>(&w_it->second)) w = static_cast<double>(*wi);
+                if (auto hd = std::get_if<double>(&h_it->second)) h = *hd;
+                else if (auto hi = std::get_if<int>(&h_it->second)) h = static_cast<double>(*hi);
+                if (w > 0.0 && h > 0.0) {
+                  ClampAndCenterSubWindow(hwnd, w, h);
+                }
+              }
+            }
+          }
+          result->Success();
+        } else if (call.method_name() == "getWindowSize") {
+          if (hwnd != nullptr) {
+            RECT rect{};
+            if (GetWindowRect(hwnd, &rect)) {
+              UINT dpi = GetWindowDpiSafe(hwnd);
+              double scale = dpi / 96.0;
+              flutter::EncodableMap out;
+              out[flutter::EncodableValue("width")] =
+                  flutter::EncodableValue((rect.right - rect.left) / scale);
+              out[flutter::EncodableValue("height")] =
+                  flutter::EncodableValue((rect.bottom - rect.top) / scale);
+              result->Success(flutter::EncodableValue(out));
+              return;
+            }
+          }
+          result->Success();
+        } else if (call.method_name() == "closeWindow") {
+          if (hwnd != nullptr) {
+            PostMessage(hwnd, WM_CLOSE, 0, 0);
+          }
+          result->Success();
+        } else if (call.method_name() == "isProcessAlive") {
+          int pid = 0;
+          if (call.arguments()) {
+            if (auto v = std::get_if<int>(call.arguments())) pid = *v;
+            else if (auto v64 = std::get_if<int64_t>(call.arguments())) pid = static_cast<int>(*v64);
+          }
+          result->Success(flutter::EncodableValue(IsProcessAliveWin32(pid)));
         } else {
           result->NotImplemented();
         }
@@ -193,6 +342,32 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   switch (message) {
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
+      break;
+    case WM_GETMINMAXINFO:
+      if (is_sub_window_) {
+        MINMAXINFO* mmi = reinterpret_cast<MINMAXINFO*>(lparam);
+        HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        MONITORINFO mi = {sizeof(MONITORINFO)};
+        if (GetMonitorInfo(monitor, &mi)) {
+          UINT dpi = GetWindowDpiSafe(hwnd);
+          double scale = dpi / 96.0;
+          int work_w = mi.rcWork.right - mi.rcWork.left;
+          int work_h = mi.rcWork.bottom - mi.rcWork.top;
+          int max_w = static_cast<int>(std::floor(work_w * 0.90));
+          int max_h = static_cast<int>(std::floor(work_h * 0.90));
+          int min_w = MinInt(
+              static_cast<int>(std::lround(kSubWindowMinLogicalWidth * scale)),
+              max_w);
+          int min_h = MinInt(
+              static_cast<int>(std::lround(kSubWindowMinLogicalHeight * scale)),
+              max_h);
+          mmi->ptMinTrackSize.x = min_w;
+          mmi->ptMinTrackSize.y = min_h;
+          mmi->ptMaxTrackSize.x = max_w;
+          mmi->ptMaxTrackSize.y = max_h;
+          return 0;
+        }
+      }
       break;
   }
 

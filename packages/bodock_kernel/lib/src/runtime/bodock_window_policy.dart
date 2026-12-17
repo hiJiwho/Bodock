@@ -5,7 +5,8 @@ import 'bodock_web_platform_stub.dart'
 
 /// Platform-aware default presentation policy for launching Bo-dock modules.
 enum BodockWindowMode {
-  /// Centered, draggable, resizable in-app window (Windows/macOS/Linux desktop).
+  /// Separate native OS sub-window via `Process.start` (detached), falling back
+  /// to a centered in-app window on failure (Windows/macOS/Linux desktop).
   desktopWindow,
 
   /// Separate browser popup window launched synchronously via `about:blank`

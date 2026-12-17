@@ -7,9 +7,20 @@ import 'screens/home_screen.dart';
 import 'theme/aosp_theme.dart';
 import 'theme/boardest_theme.dart';
 
-void main() {
+void main(List<String> args) {
   WidgetsFlutterBinding.ensureInitialized();
   installBodockHttpOverrides();
+
+  final subWindowArgs = BodockSubWindowArgs.tryParse(args);
+  if (subWindowArgs != null) {
+    runApp(
+      BodockModuleSubWindowApp(
+        args: subWindowArgs,
+      ),
+    );
+    return;
+  }
+
   runApp(const BodockClassApp());
 }
 

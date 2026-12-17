@@ -2012,6 +2012,86 @@ class BodockModuleManager extends ChangeNotifier {
   /// school widget refresh when school profile data is present.
   Future<void> initialize() => loadLocalState();
 
+  /// Lightweight read-only local state loader for standalone OS module
+  /// sub-windows (`--module=<id>`). Reads global `SharedPreferences` keys
+  /// without mutating global keys or triggering background widget refreshes,
+  /// preventing concurrent write collisions with the main launcher process.
+  Future<void> loadLocalStateForSubWindow({String? roleOverride}) async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_installedPrefKey);
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        for (final m in BodockModuleManifest.decodeList(raw)) {
+          _installed[m.id] = m;
+        }
+      } catch (_) {}
+    }
+    final rawIcons = prefs.getString(_customIconsPrefKey);
+    if (rawIcons != null && rawIcons.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawIcons) as Map<String, dynamic>;
+        decoded.forEach((k, v) {
+          if (v is String) _customIconPaths[k] = v;
+        });
+      } catch (_) {}
+    }
+    final rawOobe = prefs.getString(_oobeProfilePrefKey);
+    if (rawOobe != null && rawOobe.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawOobe) as Map<String, dynamic>;
+        final role = decoded['role']?.toString() ?? 'class';
+        _userRole = validRoles.contains(role) ? role : 'class';
+        _schoolId = decoded['schoolId']?.toString() ?? '';
+        _schoolName = decoded['schoolName']?.toString() ?? '';
+        _comciganCode = _parseIntValue(decoded['comciganCode']);
+        _atptCode = decoded['atptCode']?.toString() ?? '';
+        _sdSchulCode = decoded['sdSchulCode']?.toString() ?? '';
+        _schoolKind = decoded['schoolKind']?.toString() ?? '';
+        if (decoded['timeSettings'] is Map) {
+          _timeSettings = Map<String, dynamic>.from(
+            decoded['timeSettings'] as Map,
+          );
+        }
+        _grade = (decoded['grade'] as num?)?.toInt() ?? 1;
+        _classNo = (decoded['classNo'] as num?)?.toInt() ?? 1;
+        _teacherDriveToken = decoded['teacherDriveToken']?.toString() ?? '';
+        _teacherEmail = decoded['teacherEmail']?.toString() ?? '';
+        _teacherName = decoded['teacherName']?.toString() ?? '';
+        _dedicatedRoom = decoded['dedicatedRoom'] == true;
+        _roomId = decoded['roomId']?.toString() ?? '';
+        final savedCafeteria = decoded['cafeteriaNum']?.toString().trim() ?? '';
+        _cafeteriaNum = savedCafeteria.isNotEmpty ? savedCafeteria : '1';
+        _teacherId = decoded['teacherId']?.toString() ?? '';
+        _schoolCode = decoded['schoolCode']?.toString() ?? '';
+        _oobeCompleted = decoded['oobeCompleted'] == true;
+      } catch (_) {}
+    }
+
+    if (roleOverride != null && validRoles.contains(roleOverride)) {
+      _userRole = roleOverride;
+    }
+
+    _cachedTodayTimetable =
+        _decodeCachedMap(prefs.getString(_cacheTodayTimetablePrefKey));
+    _cachedTodayMeal =
+        _decodeCachedMap(prefs.getString(_cacheTodayMealPrefKey));
+    _cachedTomorrowMeal =
+        _decodeCachedMap(prefs.getString(_cacheTomorrowMealPrefKey));
+
+    if (_teacherDriveToken.isNotEmpty &&
+        (_cloudDriveToken == null || _cloudDriveToken!.isEmpty)) {
+      _cloudDriveToken = _teacherDriveToken;
+    }
+    if (_teacherEmail.isNotEmpty &&
+        (_cloudTeacherEmail == null || _cloudTeacherEmail!.isEmpty)) {
+      _cloudTeacherEmail = _teacherEmail;
+    }
+
+    _registerBuiltInBridgeServices();
+    await _ensureEvcRuntimeAttached();
+    notifyListeners();
+  }
+
   Future<void> loadLocalState() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_installedPrefKey);

@@ -2,7 +2,9 @@
 """Reconcile Bo-dock module registries.
 
 - Removes known ghost modules with no real .BDM artifact.
-- Excludes any entry missing a valid non-empty sha256 digest.
+- Preserves `pending: true` system-tier entries (e.g. `oobe` with webUrl before
+  its .BDM bundle is published) even when `sha256` is not yet set.
+- Excludes any other entry missing a valid non-empty sha256 digest.
 - Deduplicates entries by id (preferring `system` tier when duplicate exists,
   e.g. keeping `timetable` as `system` with `timetable.sys.mod.bodock.753210.xyz`).
 - Recomputes `counts` (system/first/second/third) from the actual module list
@@ -47,6 +49,10 @@ def _tier_priority(entry: dict) -> int:
     return 3
 
 
+def _is_pending_system(entry: dict) -> bool:
+    return entry.get("pending") is True and _tier_priority(entry) == 0
+
+
 def reconcile_modules(modules: list[dict]) -> tuple[list[dict], list[str]]:
     removed: list[str] = []
     by_id: dict[str, dict] = {}
@@ -61,7 +67,7 @@ def reconcile_modules(modules: list[dict]) -> tuple[list[dict], list[str]]:
         if mod_id in GHOST_IDS:
             removed.append(f"{mod_id} (ghost)")
             continue
-        if not sha:
+        if not sha and not _is_pending_system(mod):
             removed.append(f"{mod_id} (missing sha256)")
             continue
 
