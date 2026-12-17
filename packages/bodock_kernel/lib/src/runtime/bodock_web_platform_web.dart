@@ -8,6 +8,7 @@ import 'dart:ui_web' as ui_web;
 import 'package:flutter/widgets.dart';
 
 import '../models/bodock_module.dart';
+import '../models/bodock_native_modules.dart';
 
 final Set<String> _registeredViews = <String>{};
 const String _kWebModStoragePrefix = 'bodock_web_bdm_pkg_v1:';
@@ -75,7 +76,7 @@ String bodockWebModulePopupUrl(
   String moduleId, {
   required bool isSystemModule,
 }) {
-  if (isSystemModule) {
+  if (isSystemModule && !bodockIsNativeIntegratedModule(moduleId)) {
     return 'https://$moduleId.sys.mod.bodock.753210.xyz?embed=1&chrome=0';
   }
   final current = Uri.parse(html.window.location.href);
