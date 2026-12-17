@@ -1,5 +1,6 @@
 import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../evc/bodock_bdm_spec.dart' show BodockModKind;
@@ -484,6 +485,8 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     }
     if (widget.onOpenModule != null) {
       widget.onOpenModule!(installed);
+    } else {
+      await widget.manager.syscalls.openModule(installed.id);
     }
   }
 
@@ -1673,11 +1676,19 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       );
     }
 
-    return ListView.separated(
-      padding: const EdgeInsets.all(16),
-      itemCount: filtered.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 10),
-      itemBuilder: (context, index) => _buildModuleCard(filtered[index]),
+    return ScrollConfiguration(
+      behavior: const MaterialScrollBehavior().copyWith(
+        dragDevices: const {
+          PointerDeviceKind.touch,
+          PointerDeviceKind.trackpad,
+        },
+      ),
+      child: ListView.separated(
+        padding: const EdgeInsets.all(16),
+        itemCount: filtered.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 10),
+        itemBuilder: (context, index) => _buildModuleCard(filtered[index]),
+      ),
     );
   }
 
@@ -1984,8 +1995,11 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         if (widget.onOpenModule != null || isSecondPartyUrl) ...[
           const SizedBox(width: 4),
           TextButton(
+            key: Key('bodock_store_open_${installed.id}'),
             style: TextButton.styleFrom(
               foregroundColor: BodockSurfaceTokens.accent,
+              minimumSize: const Size(56, 40),
+              tapTargetSize: MaterialTapTargetSize.padded,
             ),
             onPressed: () => _openModule(installed),
             child: const Text(

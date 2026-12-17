@@ -281,43 +281,72 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
                         child: CircularProgressIndicator(strokeWidth: 2.5),
                       ),
                     )
-                  : Stack(
+                  : Column(
                       children: [
-                        Positioned.fill(
-                          child: BodockModuleView(
-                            manager: _manager,
-                            module: _module!,
-                            initialParams: _buildInitialParams(),
-                            hideHeader: true,
-                            onClose: () => unawaited(_handleClose()),
+                        Container(
+                          key: const Key('bodock_sub_window_header'),
+                          height: 52,
+                          padding: const EdgeInsets.only(left: 16, right: 8),
+                          decoration: const BoxDecoration(
+                            color: BodockSurfaceTokens.surface,
+                            border: Border(
+                              bottom: BorderSide(
+                                color: BodockSurfaceTokens.outline,
+                              ),
+                            ),
                           ),
-                        ),
-                        Positioned(
-                          top: 8,
-                          right: 8,
-                          child: SizedBox(
-                            width: 56,
-                            height: 56,
-                            child: Tooltip(
-                              message: '닫기 (Esc)',
-                              child: Material(
-                                color: Colors.black.withValues(alpha: 0.45),
-                                borderRadius: BorderRadius.circular(14),
-                                child: InkWell(
-                                  key: const Key(
-                                    'bodock_integrated_close_button',
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  _windowTitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: BodockSurfaceTokens.textPrimary,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
                                   ),
-                                  borderRadius: BorderRadius.circular(14),
-                                  onTap: () => unawaited(_handleClose()),
-                                  child: const Center(
-                                    child: Icon(
-                                      Icons.close_rounded,
-                                      size: 24,
-                                      color: Colors.white,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              SizedBox(
+                                width: 48,
+                                height: 40,
+                                child: Tooltip(
+                                  message: '닫기 (Esc)',
+                                  child: Material(
+                                    color: BodockColors.elevated,
+                                    borderRadius: BorderRadius.circular(10),
+                                    child: InkWell(
+                                      key: const Key(
+                                        'bodock_integrated_close_button',
+                                      ),
+                                      borderRadius: BorderRadius.circular(10),
+                                      onTap: () => unawaited(_handleClose()),
+                                      child: const Center(
+                                        child: Icon(
+                                          Icons.close_rounded,
+                                          size: 20,
+                                          color: BodockSurfaceTokens.textPrimary,
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
+                            ],
+                          ),
+                        ),
+                        Expanded(
+                          child: KeyedSubtree(
+                            key: const Key('bodock_sub_window_content'),
+                            child: BodockModuleView(
+                              manager: _manager,
+                              module: _module!,
+                              initialParams: _buildInitialParams(),
+                              hideHeader: true,
+                              onClose: () => unawaited(_handleClose()),
                             ),
                           ),
                         ),

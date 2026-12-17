@@ -671,41 +671,57 @@ class _BodockClassShellState extends State<BodockClassShell>
     if (!mounted) return;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (storeCtx) => Scaffold(
-          backgroundColor: BodockSurfaceTokens.bg,
-          appBar: AppBar(
-            backgroundColor: BodockSurfaceTokens.surface,
-            foregroundColor: BodockSurfaceTokens.textPrimary,
-            surfaceTintColor: Colors.transparent,
-            elevation: 0,
-            scrolledUnderElevation: 0,
-            bottom: PreferredSize(
-              preferredSize: const Size.fromHeight(1),
-              child: Container(height: 1, color: BodockSurfaceTokens.outline),
-            ),
-            leading: IconButton(
-              key: const Key('bodock_store_back_button'),
-              tooltip: '뒤로가기',
-              icon: const Icon(
-                Icons.arrow_back_rounded,
-                color: BodockSurfaceTokens.textPrimary,
-              ),
-              onPressed: () => Navigator.of(storeCtx).pop(),
-            ),
-            title: const Text(
-              'Bo-dock 스토어',
-              style: TextStyle(
-                color: BodockSurfaceTokens.textPrimary,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-          body: BodockStoreView(
-            manager: _manager,
-            onOpenModule: _openModule,
-            onModuleInstalled: (_) async {
-              if (mounted) setState(() {});
+        builder: (storeCtx) => CallbackShortcuts(
+          bindings: <ShortcutActivator, VoidCallback>{
+            const SingleActivator(LogicalKeyboardKey.escape): () {
+              Navigator.of(storeCtx).maybePop();
             },
+          },
+          child: Focus(
+            autofocus: true,
+            child: Scaffold(
+              backgroundColor: BodockSurfaceTokens.bg,
+              appBar: AppBar(
+                backgroundColor: BodockSurfaceTokens.surface,
+                foregroundColor: BodockSurfaceTokens.textPrimary,
+                surfaceTintColor: Colors.transparent,
+                elevation: 0,
+                scrolledUnderElevation: 0,
+                bottom: PreferredSize(
+                  preferredSize: const Size.fromHeight(1),
+                  child: Container(height: 1, color: BodockSurfaceTokens.outline),
+                ),
+                leading: SizedBox(
+                  width: 56,
+                  height: 56,
+                  child: IconButton(
+                    key: const Key('bodock_store_back_button'),
+                    tooltip: '뒤로가기',
+                    icon: const Icon(
+                      Icons.arrow_back_rounded,
+                      color: BodockSurfaceTokens.textPrimary,
+                    ),
+                    onPressed: () => Navigator.of(storeCtx).maybePop(),
+                  ),
+                ),
+                title: const Text(
+                  'Bo-dock 스토어',
+                  style: TextStyle(
+                    color: BodockSurfaceTokens.textPrimary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              body: BodockStoreView(
+                manager: _manager,
+                onOpenModule: (mod) {
+                  _openModule(mod);
+                },
+                onModuleInstalled: (_) async {
+                  if (mounted) setState(() {});
+                },
+              ),
+            ),
           ),
         ),
       ),

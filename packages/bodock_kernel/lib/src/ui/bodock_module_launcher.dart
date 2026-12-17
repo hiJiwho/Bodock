@@ -785,86 +785,109 @@ abstract final class BodockPopupModal {
                         ),
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(23),
-                          child: Stack(
+                          child: Column(
                             children: [
-                              Positioned.fill(child: child),
-                              if (onPopOutFloating != null)
-                                Positioned(
-                                  top: 12,
-                                  right: 68,
-                                  child: Tooltip(
-                                    message: '플로팅 위젯 모드로 전환',
-                                    child: Material(
-                                      color: BodockColors.elevated
-                                          .withValues(alpha: 0.88),
-                                      borderRadius: BorderRadius.circular(10),
-                                      child: InkWell(
-                                        key: const Key(
-                                          'bodock_modal_float_toggle',
-                                        ),
-                                        borderRadius: BorderRadius.circular(10),
-                                        onTap: () {
-                                          Navigator.of(dialogContext).pop();
-                                          onPopOutFloating();
-                                        },
-                                        child: const Padding(
-                                          padding: EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 6,
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Icon(
-                                                Icons.picture_in_picture_alt_rounded,
-                                                size: 15,
-                                                color: BodockColors.cyan,
-                                              ),
-                                              SizedBox(width: 4),
-                                              Text(
-                                                '플로팅',
-                                                style: TextStyle(
-                                                  color: BodockColors.cyan,
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
+                              Container(
+                                key: const Key('bodock_modal_header'),
+                                height: 52,
+                                padding: const EdgeInsets.only(left: 16, right: 8),
+                                decoration: const BoxDecoration(
+                                  color: BodockColors.surface,
+                                  border: Border(
+                                    bottom: BorderSide(
+                                      color: BodockColors.border,
                                     ),
                                   ),
                                 ),
-                              Positioned(
-                                top: 0,
-                                right: 8,
-                                child: SizedBox(
-                                  width: 56,
-                                  height: 56,
-                                  child: Tooltip(
-                                    message: '닫기',
-                                    child: Material(
-                                      color: BodockColors.elevated
-                                          .withValues(alpha: 0.88),
-                                      borderRadius: BorderRadius.circular(12),
-                                      child: InkWell(
-                                        key: const Key(
-                                          'bodock_modal_close_button',
+                                child: Row(
+                                  children: [
+                                    const Spacer(),
+                                    if (onPopOutFloating != null) ...[
+                                      Tooltip(
+                                        message: '플로팅 위젯 모드로 전환',
+                                        child: Material(
+                                          color: BodockColors.elevated,
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                          child: InkWell(
+                                            key: const Key(
+                                              'bodock_modal_float_toggle',
+                                            ),
+                                            borderRadius:
+                                                BorderRadius.circular(10),
+                                            onTap: () {
+                                              Navigator.of(dialogContext).pop();
+                                              onPopOutFloating();
+                                            },
+                                            child: const Padding(
+                                              padding: EdgeInsets.symmetric(
+                                                horizontal: 10,
+                                                vertical: 7,
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(
+                                                    Icons
+                                                        .picture_in_picture_alt_rounded,
+                                                    size: 15,
+                                                    color: BodockColors.cyan,
+                                                  ),
+                                                  SizedBox(width: 4),
+                                                  Text(
+                                                    '플로팅',
+                                                    style: TextStyle(
+                                                      color: BodockColors.cyan,
+                                                      fontSize: 11,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
                                         ),
-                                        borderRadius: BorderRadius.circular(12),
-                                        onTap: () =>
-                                            Navigator.of(dialogContext).pop(),
-                                        child: const Center(
-                                          child: Icon(
-                                            Icons.close_rounded,
-                                            size: 22,
-                                            color: BodockColors.textPrimary,
+                                      ),
+                                      const SizedBox(width: 8),
+                                    ],
+                                    SizedBox(
+                                      width: 44,
+                                      height: 40,
+                                      child: Tooltip(
+                                        message: '닫기',
+                                        child: Material(
+                                          color: BodockColors.elevated,
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                          child: InkWell(
+                                            key: const Key(
+                                              'bodock_modal_close_button',
+                                            ),
+                                            borderRadius:
+                                                BorderRadius.circular(10),
+                                            onTap: () => Navigator.of(
+                                              dialogContext,
+                                            ).pop(),
+                                            child: const Center(
+                                              child: Icon(
+                                                Icons.close_rounded,
+                                                size: 20,
+                                                color:
+                                                    BodockColors.textPrimary,
+                                              ),
+                                            ),
                                           ),
                                         ),
                                       ),
                                     ),
-                                  ),
+                                  ],
+                                ),
+                              ),
+                              Expanded(
+                                child: KeyedSubtree(
+                                  key: const Key('bodock_modal_content'),
+                                  child: child,
                                 ),
                               ),
                             ],
