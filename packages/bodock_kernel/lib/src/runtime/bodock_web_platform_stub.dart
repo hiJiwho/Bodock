@@ -1,7 +1,41 @@
 import 'package:flutter/widgets.dart';
 
-/// Non-web stub for browser redirect, Google OAuth, and embedded views.
+/// Non-web stub for browser redirect, Google OAuth, popups, and embedded views.
 void bodockWebNavigate(String url) {}
+
+/// Returns `true` when running inside a mobile browser UA. Always `false` off web.
+bool bodockWebIsMobileBrowser() => false;
+
+/// Returns `true` when the current web page was opened with `?popup=1`.
+bool bodockWebIsPopupMode() => false;
+
+/// Returns the `module` query parameter when opened in popup mode, or `null`.
+String? bodockWebPopupModuleId() => null;
+
+/// Closes the current browser popup window. No-op off web.
+void bodockWebCloseWindow() {}
+
+/// Resolves the popup URL for [moduleId] on web.
+String bodockWebModulePopupUrl(
+  String moduleId, {
+  required bool isSystemModule,
+}) {
+  if (isSystemModule) {
+    return 'https://$moduleId.sys.mod.bodock.753210.xyz';
+  }
+  return '?module=${Uri.encodeComponent(moduleId)}&popup=1';
+}
+
+/// Synchronously opens an `about:blank` popup window before any `await`,
+/// injects a dark loading spinner HTML page, and navigates to the module URL.
+/// Returns `false` if blocked or unsupported (off web).
+bool bodockWebOpenModulePopup({
+  required String moduleId,
+  required String title,
+  required bool isSystemModule,
+  VoidCallback? onClosed,
+}) =>
+    false;
 
 /// Starts real Web Google OAuth (same-window redirect by default, or popup
 /// when [usePopup] is true). Non-web platforms always return null.

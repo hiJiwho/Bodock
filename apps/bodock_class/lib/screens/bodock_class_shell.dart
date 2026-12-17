@@ -33,7 +33,8 @@ class BodockClassShell extends StatefulWidget {
   State<BodockClassShell> createState() => _BodockClassShellState();
 }
 
-class _BodockClassShellState extends State<BodockClassShell> {
+class _BodockClassShellState extends State<BodockClassShell>
+    with WidgetsBindingObserver {
   static const MethodChannel _windowOverlayChannel =
       MethodChannel('com.bodock/window_overlay');
   static const String _prefWinAutoStartConfigured =
@@ -69,6 +70,7 @@ class _BodockClassShellState extends State<BodockClassShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _manager = BodockModuleManager(
       syscalls: BodockSyscalls(onOpenModule: _openModuleById),
     );
@@ -83,12 +85,26 @@ class _BodockClassShellState extends State<BodockClassShell> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _manager.removeListener(_onManagerChanged);
     _manager.stopClassroomAlertPolling();
     _floatingController.dispose();
     _sleepScheduler.dispose();
     _customization.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.android &&
+        (state == AppLifecycleState.paused ||
+            state == AppLifecycleState.hidden)) {
+      _floatingController.closeAll();
+      if (mounted) {
+        Navigator.of(context, rootNavigator: true).popUntil((r) => r.isFirst);
+      }
+    }
   }
 
   void _onManagerChanged() {
@@ -2931,6 +2947,31 @@ class _BodockClassShellState extends State<BodockClassShell> {
           _syncClassroomAlertPolling();
         },
       );
+    }
+
+    if (kIsWeb && bodockWebIsPopupMode()) {
+      final popupModId = bodockWebPopupModuleId();
+      if (popupModId != null && popupModId.isNotEmpty) {
+        final canonical = BodockModuleLauncher.normalizeModuleId(popupModId);
+        final mod = _manager.findModuleById(canonical) ??
+            BodockModuleManifest(
+              id: canonical,
+              name: bodockDisplayName(canonical, fallback: canonical),
+              version: kBodockAppVersion,
+              layer: BodockLayer.firstmod,
+              entry: 'logic.js',
+            );
+        return Scaffold(
+          backgroundColor: BodockSurfaceTokens.bg,
+          body: SafeArea(
+            child: BodockModuleView(
+              manager: _manager,
+              module: mod,
+              onClose: bodockWebCloseWindow,
+            ),
+          ),
+        );
+      }
     }
 
     if (_manager.userRole == 'student') {

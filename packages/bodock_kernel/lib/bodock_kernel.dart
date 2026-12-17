@@ -12,6 +12,16 @@ export 'src/syscalls/bodock_syscalls.dart';
 export 'src/runtime/bodock_module_manager.dart';
 export 'src/runtime/bodock_kernel_update_service.dart';
 export 'src/runtime/bodock_module_view.dart';
+export 'src/runtime/bodock_window_policy.dart';
+export 'src/runtime/bodock_web_platform_stub.dart'
+    if (dart.library.html) 'src/runtime/bodock_web_platform_web.dart'
+    show
+        bodockWebIsMobileBrowser,
+        bodockWebIsPopupMode,
+        bodockWebPopupModuleId,
+        bodockWebCloseWindow,
+        bodockWebModulePopupUrl,
+        bodockWebOpenModulePopup;
 export 'src/services/bell_schedule_calculator.dart';
 export 'src/services/meal_dish_parser.dart';
 export 'src/services/cp949_decoder.dart';
