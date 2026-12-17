@@ -2967,6 +2967,7 @@ class _BodockClassShellState extends State<BodockClassShell>
             child: BodockModuleView(
               manager: _manager,
               module: mod,
+              hideHeader: bodockWebIsChromeHidden(),
               onClose: bodockWebCloseWindow,
             ),
           ),

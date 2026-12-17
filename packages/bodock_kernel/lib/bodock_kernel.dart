@@ -21,6 +21,7 @@ export 'src/runtime/bodock_web_platform_stub.dart'
     show
         bodockWebIsMobileBrowser,
         bodockWebIsPopupMode,
+        bodockWebIsChromeHidden,
         bodockWebPopupModuleId,
         bodockWebCloseWindow,
         bodockWebModulePopupUrl,

@@ -13,17 +13,23 @@
         'login.bodock.753210.xyz':         { origin: 'https://login.753210.xyz' },
         'student.login.bodock.753210.xyz': { origin: 'https://login.753210.xyz', defaultRole: 'student' },
         'teacher.login.bodock.753210.xyz': { origin: 'https://login.753210.xyz', defaultRole: 'teacher' },
-        'all.mod.bodock.753210.xyz':       { origin: 'https://bdm.753210.xyz' },
-        'class.mod.bodock.753210.xyz':     { origin: 'https://bdm.753210.xyz', defaultRole: 'class' },
-        'student.mod.bodock.753210.xyz':   { origin: 'https://bdm.753210.xyz', defaultRole: 'student' },
-        'teacher.mod.bodock.753210.xyz':   { origin: 'https://bdm.753210.xyz', defaultRole: 'teacher' },
+        'mod.bodock.753210.xyz':           { origin: 'https://bdm.753210.xyz', pathPrefix: '/mod' },
+        'sys.mod.bodock.753210.xyz':       { origin: 'https://bdm.753210.xyz', pathPrefix: '/sys' },
+        'all.mod.bodock.753210.xyz':       { origin: 'https://bdm.753210.xyz', pathPrefix: '/mod' },
+        'class.mod.bodock.753210.xyz':     { origin: 'https://bdm.753210.xyz', pathPrefix: '/mod', defaultRole: 'class' },
+        'student.mod.bodock.753210.xyz':   { origin: 'https://bdm.753210.xyz', pathPrefix: '/mod', defaultRole: 'student' },
+        'teacher.mod.bodock.753210.xyz':   { origin: 'https://bdm.753210.xyz', pathPrefix: '/mod', defaultRole: 'teacher' },
         'codock.753210.xyz':               { origin: 'https://codock-landing.jiwho.workers.dev' },
         'edit.codock.753210.xyz':          { origin: 'https://codock-edit.jiwho.workers.dev' }
       };
 
       var host = location.hostname.toLowerCase();
       var rule = ROUTES[host] || { origin: 'https://bodock.753210.xyz' };
-      var url = new URL(location.pathname || '/', rule.origin);
+      var pathname = location.pathname || '/';
+      if (rule.pathPrefix && pathname !== '/' && !/^\/(mod|sys|class|teacher|student|store)(\/|$)/.test(pathname)) {
+        pathname = rule.pathPrefix + (pathname.charAt(0) === '/' ? pathname : '/' + pathname);
+      }
+      var url = new URL(pathname, rule.origin);
       var params = new URLSearchParams(location.search);
       if (rule.defaultRole && !params.has('role')) {
         params.set('role', rule.defaultRole);

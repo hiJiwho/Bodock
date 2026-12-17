@@ -9,6 +9,10 @@ bool bodockWebIsMobileBrowser() => false;
 /// Returns `true` when the current web page was opened with `?popup=1`.
 bool bodockWebIsPopupMode() => false;
 
+/// Returns `true` when the current web page was opened with `?chrome=0`
+/// (suppresses the 56px shell header in popup windows).
+bool bodockWebIsChromeHidden() => false;
+
 /// Returns the `module` query parameter when opened in popup mode, or `null`.
 String? bodockWebPopupModuleId() => null;
 
@@ -21,9 +25,9 @@ String bodockWebModulePopupUrl(
   required bool isSystemModule,
 }) {
   if (isSystemModule) {
-    return 'https://$moduleId.sys.mod.bodock.753210.xyz';
+    return 'https://$moduleId.sys.mod.bodock.753210.xyz?embed=1&chrome=0';
   }
-  return '?module=${Uri.encodeComponent(moduleId)}&popup=1';
+  return '?module=${Uri.encodeComponent(moduleId)}&popup=1&chrome=0';
 }
 
 /// Synchronously opens an `about:blank` popup window before any `await`,

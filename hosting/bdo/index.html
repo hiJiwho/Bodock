@@ -122,6 +122,12 @@
     .app-desc { font-size: 11.5px; color: var(--text-sub); }
     .hidden { display: none !important; }
   </style>
+  <style>
+    html.embed-mode .topbar { display: none !important; }
+  </style>
+  <script>
+    (function(){var q=new URLSearchParams(location.search);if(q.get('embed')==='1'||q.get('chrome')==='0')document.documentElement.classList.add('embed-mode');})();
+  </script>
 </head>
 <body>
   <div class="wrap">

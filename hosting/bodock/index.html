@@ -71,6 +71,12 @@
     .card p { font-size: 13.5px; color: var(--text-sub); line-height: 1.65; }
     footer { text-align: center; margin-top: 56px; font-size: 12.5px; color: #64748B; }
   </style>
+  <style>
+    html.embed-mode .nav { display: none !important; }
+  </style>
+  <script>
+    (function(){var q=new URLSearchParams(location.search);if(q.get('embed')==='1'||q.get('chrome')==='0')document.documentElement.classList.add('embed-mode');})();
+  </script>
 </head>
 <body>
   <div class="wrap">
