@@ -243,7 +243,12 @@ class _BodockModuleViewState extends State<BodockModuleView> {
         widget.module.layer == BodockLayer.sysmod &&
         !nativeDartSysModules.contains(rawSysId);
 
-    if (rawSysId == 'timetable' && !widget.isWidgetMode) {
+    const nativeIntegratedModules = <String>{
+      'timetable',
+      'assessment',
+      'taskdock',
+    };
+    if (nativeIntegratedModules.contains(rawSysId) && !widget.isWidgetMode) {
       if (mounted) {
         setState(() {
           _loadingBdm = false;
