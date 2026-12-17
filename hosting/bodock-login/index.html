@@ -157,8 +157,15 @@
       <button id="btnGoogleSignup" class="btn btn-purple" type="button">G Google 계정으로 교사 회원가입</button>
     </section>
 
-    <button id="btnBack" class="btn btn-ghost" type="button">← bdo.web.app으로 돌아가기</button>
+    <button id="btnBack" class="btn btn-ghost" type="button">← 이전 페이지로 돌아가기</button>
     <div id="status" class="status-msg"></div>
+
+    <!-- Popup Fallback Panel (shown if Chrome storage partitioning drops redirect result) -->
+    <div id="popupFallbackBox" class="fallback-box hidden">
+      <h3>브라우저 쿠키 차단으로 리다이렉트 인증이 중단되었나요?</h3>
+      <p>Chrome 제3자 쿠키 제한 환경에서는 아래 팝업 방식으로 즉시 로그인을 완료할 수 있습니다.</p>
+      <button id="btnPopupFallback" class="btn btn-teal" type="button">G 팝업 창으로 Google 로그인</button>
+    </div>
 
     <!-- App Fallback Panel -->
     <div id="fallbackBox" class="fallback-box hidden">
@@ -180,15 +187,46 @@
       databaseURL: "https://bodock-default-rtdb.asia-southeast1.firebasedatabase.app"
     };
     const RTDB_BASE = "https://bodock-default-rtdb.asia-southeast1.firebasedatabase.app";
+    const PENDING_OAUTH_KEY = "bodock_pending_oauth_v1";
+    const PENDING_TTL_MS = 10 * 60 * 1000;
     firebase.initializeApp(firebaseConfig);
 
     const params = new URLSearchParams(location.search);
-    const target = params.get('target') || 'web';
-    const port = params.get('port') || '1217';
-    const redirect = params.get('redirect') || 'https://bdo.web.app';
     const statusEl = document.getElementById('status');
+    const popupFallbackBox = document.getElementById('popupFallbackBox');
     let lastAuthPayload = null;
     let selectedSchool = null;
+    let pendingMetaCache = null;
+
+    function loadPendingState() {
+      for (const store of [sessionStorage, localStorage]) {
+        try {
+          const raw = store.getItem(PENDING_OAUTH_KEY);
+          if (!raw) continue;
+          const parsed = JSON.parse(raw);
+          if (parsed && (!parsed.ts || Date.now() - parsed.ts < PENDING_TTL_MS)) {
+            return parsed;
+          }
+        } catch {}
+      }
+      return null;
+    }
+
+    function savePendingState(meta) {
+      const payload = JSON.stringify({ ...meta, ts: Date.now() });
+      try { sessionStorage.setItem(PENDING_OAUTH_KEY, payload); } catch {}
+      try { localStorage.setItem(PENDING_OAUTH_KEY, payload); } catch {}
+    }
+
+    function clearPendingState() {
+      try { sessionStorage.removeItem(PENDING_OAUTH_KEY); } catch {}
+      try { localStorage.removeItem(PENDING_OAUTH_KEY); } catch {}
+    }
+
+    const restoredPending = loadPendingState();
+    let target = params.get('target') || (restoredPending && restoredPending.target) || 'web';
+    let port = params.get('port') || (restoredPending && restoredPending.port) || '1217';
+    let redirect = params.get('redirect') || (restoredPending && restoredPending.redirect) || 'https://fast.bodock.753210.xyz';
 
     // Tabs
     const tabLogin = document.getElementById('tabLogin');
@@ -272,16 +310,33 @@
       document.getElementById('fallbackBox').classList.remove('hidden');
     }
 
-    async function completeRedirect(payload) {
+    function createGoogleProvider() {
+      const provider = new firebase.auth.GoogleAuthProvider();
+      provider.addScope('https://www.googleapis.com/auth/drive.file');
+      provider.addScope('https://www.googleapis.com/auth/drive.appdata');
+      provider.setCustomParameters({ prompt: 'select_account' });
+      return provider;
+    }
+
+    async function completeRedirect(payload, destOverride) {
       statusEl.style.color = '#00F5D4';
       statusEl.textContent = `${payload.name}님 인증 완료! 이동 중...`;
-      if (target === 'win' || target === 'desktop' || target === 'app') {
-        const cb = new URL(`http://127.0.0.1:${encodeURIComponent(port)}/oauth-callback`);
+      const activeTarget = payload.target || target;
+      const activePort = payload.port || port;
+      const activeRedirect = destOverride || payload.redirect || redirect;
+
+      if (activeTarget === 'win' || activeTarget === 'desktop' || activeTarget === 'app') {
+        const cb = new URL(`http://127.0.0.1:${encodeURIComponent(activePort)}/oauth-callback`);
+        cb.searchParams.set('auth', 'success');
         cb.searchParams.set('token', payload.token);
+        cb.searchParams.set('accessToken', payload.token);
         cb.searchParams.set('name', payload.name);
         cb.searchParams.set('email', payload.email);
+        cb.searchParams.set('role', 'teacher');
+        if (payload.idToken) cb.searchParams.set('idToken', payload.idToken);
         if (payload.teacherId) cb.searchParams.set('teacherId', payload.teacherId);
         if (payload.schoolId) cb.searchParams.set('schoolId', payload.schoolId);
+        if (payload.schoolName) cb.searchParams.set('schoolName', payload.schoolName);
         showAppFallback(payload);
         try {
           await fetch(cb.toString(), { mode: 'no-cors' });
@@ -291,6 +346,7 @@
         }
         return;
       }
+
       // If opened as a popup from teach.753210.xyz, fast.bodock.753210.xyz, or edit.codock.753210.xyz,
       // deliver the real Google OAuth payload directly via postMessage and close the popup.
       if (window.opener && !window.opener.closed) {
@@ -299,6 +355,9 @@
             type: 'bodock-oauth-result',
             auth: 'success',
             token: payload.token,
+            accessToken: payload.token,
+            access_token: payload.token,
+            idToken: payload.idToken || '',
             role: 'teacher',
             name: payload.name,
             email: payload.email,
@@ -311,99 +370,215 @@
           return;
         } catch {}
       }
-      const dest = new URL(redirect);
+
+      // Same-window redirect back to teach.753210.xyz / fast.bodock.753210.xyz / redirect URL.
+      const dest = new URL(activeRedirect);
       dest.searchParams.set('auth', 'success');
       dest.searchParams.set('token', payload.token);
+      dest.searchParams.set('accessToken', payload.token);
       dest.searchParams.set('role', 'teacher');
       dest.searchParams.set('name', payload.name);
       dest.searchParams.set('email', payload.email);
+      if (payload.idToken) dest.searchParams.set('idToken', payload.idToken);
       if (payload.teacherId) dest.searchParams.set('teacherId', payload.teacherId);
       if (payload.schoolId) dest.searchParams.set('schoolId', payload.schoolId);
       if (payload.schoolName) dest.searchParams.set('schoolName', payload.schoolName);
-      location.href = dest.toString();
+      location.replace(dest.toString());
     }
 
-    async function runGoogleOAuth(isSignup) {
-      let schoolId = '', schoolName = '', teacherId = '', teacherName = '', isHomeroom = false, grade = '', classNo = '';
+    async function finalizeAuthResult(result, meta) {
+      const credential = result && result.credential;
+      // Drive/OAuth access token ONLY. A Firebase ID token is a different credential
+      // and must never be substituted for it.
+      const accessToken = credential && credential.accessToken;
+      if (!accessToken) {
+        throw new Error('Google OAuth access token을 받지 못했습니다. 다시 로그인해 주세요.');
+      }
+      const idToken = (credential && credential.idToken) || '';
+      const uid = result.user.uid;
+      const isSignup = Boolean(meta && meta.isSignup);
+      let schoolId = (meta && meta.schoolId) || '';
+      let schoolName = (meta && meta.schoolName) || '';
+      let teacherId = (meta && meta.teacherId) || '';
+      const teacherName = (meta && meta.teacherName) || '';
+      const isHomeroom = Boolean(meta && meta.isHomeroom);
+      const grade = (meta && meta.grade) || '';
+      const classNo = (meta && meta.classNo) || '';
+      const name = teacherName || result.user.displayName || '교사';
+      const email = result.user.email || '';
+
+      if (isSignup) {
+        await fetch(`${RTDB_BASE}/bodock_teachers/${encodeURIComponent(uid)}.json`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ uid, teacherId, name, email, schoolId, schoolName, isHomeroom, grade, classNo, createdAt: Date.now() }),
+        }).catch(() => {});
+      } else {
+        try {
+          const prof = await fetch(`${RTDB_BASE}/bodock_teachers/${encodeURIComponent(uid)}.json`).then(r => r.json());
+          if (prof) {
+            if (prof.schoolId) schoolId = prof.schoolId;
+            if (prof.schoolName) schoolName = prof.schoolName;
+            if (prof.teacherId) teacherId = prof.teacherId;
+          }
+        } catch {}
+      }
+
+      clearPendingState();
+      await completeRedirect({
+        token: accessToken,
+        idToken,
+        name,
+        email,
+        teacherId,
+        schoolId,
+        schoolName,
+        target: (meta && meta.target) || target,
+        port: (meta && meta.port) || port,
+        redirect: (meta && meta.redirect) || redirect,
+      });
+    }
+
+    function collectOAuthMeta(isSignup) {
+      const meta = {
+        isSignup,
+        schoolId: '',
+        schoolName: '',
+        teacherId: '',
+        teacherName: '',
+        isHomeroom: false,
+        grade: '',
+        classNo: '',
+        target,
+        port,
+        redirect,
+      };
       if (isSignup) {
         if (!selectedSchool) {
           statusEl.style.color = '#FF8906';
           statusEl.textContent = '먼저 학교 검색에서 소속 학교를 선택해 주세요.';
-          return;
+          return null;
         }
-        schoolId = selectedSchool.schoolId;
-        schoolName = selectedSchool.schoolName;
-        teacherId = document.getElementById('suTeacherId').value.trim();
-        teacherName = document.getElementById('suTeacherName').value.trim();
-        isHomeroom = document.getElementById('suIsHomeroom').checked;
-        grade = isHomeroom ? document.getElementById('suGrade').value.trim() : '';
-        classNo = isHomeroom ? document.getElementById('suClassNo').value.trim() : '';
-        if (!teacherId || !teacherName) {
+        meta.schoolId = selectedSchool.schoolId;
+        meta.schoolName = selectedSchool.schoolName;
+        meta.teacherId = document.getElementById('suTeacherId').value.trim();
+        meta.teacherName = document.getElementById('suTeacherName').value.trim();
+        meta.isHomeroom = document.getElementById('suIsHomeroom').checked;
+        meta.grade = meta.isHomeroom ? document.getElementById('suGrade').value.trim() : '';
+        meta.classNo = meta.isHomeroom ? document.getElementById('suClassNo').value.trim() : '';
+        if (!meta.teacherId || !meta.teacherName) {
           statusEl.style.color = '#FF8906';
           statusEl.textContent = '교사 ID와 교사 명을 모두 입력해 주세요.';
-          return;
+          return null;
         }
       }
+      return meta;
+    }
 
+    function renderAuthError(err) {
+      statusEl.style.color = '#FF8906';
+      if (err && err.code === 'auth/unauthorized-domain') {
+        statusEl.innerHTML = 'Firebase 콘솔(Authentication → Settings → Authorized domains)에 <code>' + location.hostname + '</code> 도메인이 추가되어 있어야 합니다.';
+      } else {
+        statusEl.textContent = '인증 오류: ' + (err && err.message ? err.message : String(err));
+      }
+    }
+
+    async function runGoogleOAuthPopup(meta) {
+      popupFallbackBox.classList.add('hidden');
       statusEl.style.color = '#00F5D4';
       statusEl.textContent = 'Google 인증 창을 여는 중...';
       try {
-        const provider = new firebase.auth.GoogleAuthProvider();
-        provider.addScope('https://www.googleapis.com/auth/drive.file');
-        provider.addScope('https://www.googleapis.com/auth/drive.appdata');
+        const provider = createGoogleProvider();
         const result = await firebase.auth().signInWithPopup(provider);
-        const credential = result.credential;
-        // Drive/OAuth access token ONLY. A Firebase ID token is a different credential
-        // and must never be substituted for it.
-        const accessToken = credential && credential.accessToken;
-        if (!accessToken) {
-          throw new Error('Google OAuth access token을 받지 못했습니다. 다시 로그인해 주세요.');
-        }
-        const uid = result.user.uid;
-        const name = teacherName || result.user.displayName || '교사';
-        const email = result.user.email || '';
-
-        if (isSignup) {
-          await fetch(`${RTDB_BASE}/bodock_teachers/${encodeURIComponent(uid)}.json`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ uid, teacherId, name, email, schoolId, schoolName, isHomeroom, grade, classNo, createdAt: Date.now() }),
-          }).catch(() => {});
-        } else {
-          try {
-            const prof = await fetch(`${RTDB_BASE}/bodock_teachers/${encodeURIComponent(uid)}.json`).then(r => r.json());
-            if (prof) {
-              if (prof.schoolId) schoolId = prof.schoolId;
-              if (prof.schoolName) schoolName = prof.schoolName;
-              if (prof.teacherId) teacherId = prof.teacherId;
-            }
-          } catch {}
-        }
-
-        await completeRedirect({ token: accessToken, name, email, teacherId, schoolId, schoolName });
+        await finalizeAuthResult(result, meta);
       } catch (err) {
-        statusEl.style.color = '#FF8906';
-        if (err && err.code === 'auth/unauthorized-domain') {
-          statusEl.innerHTML = 'Firebase 콘솔(Authentication → Settings → Authorized domains)에 <code>' + location.hostname + '</code> 도메인이 추가되어 있어야 합니다.';
+        renderAuthError(err);
+      }
+    }
+
+    async function runGoogleOAuth(isSignup, forcePopup = false) {
+      const meta = collectOAuthMeta(isSignup);
+      if (!meta) return;
+      pendingMetaCache = meta;
+
+      const isOpenedAsPopup = Boolean(window.opener && !window.opener.closed);
+      // Use popup only if explicitly requested or if login page itself was opened as a popup.
+      if (forcePopup || isOpenedAsPopup) {
+        await runGoogleOAuthPopup(meta);
+        return;
+      }
+
+      // Default same-window redirect flow via Firebase signInWithRedirect + getRedirectResult.
+      statusEl.style.color = '#00F5D4';
+      statusEl.textContent = 'Google 계정 인증 페이지로 이동 중...';
+      savePendingState(meta);
+      try {
+        const provider = createGoogleProvider();
+        await firebase.auth().signInWithRedirect(provider);
+      } catch (err) {
+        clearPendingState();
+        // Fallback to popup on same-origin top-level window if redirect cannot start.
+        if (err && err.code !== 'auth/unauthorized-domain') {
+          await runGoogleOAuthPopup(meta);
         } else {
-          statusEl.textContent = '인증 오류: ' + (err && err.message ? err.message : String(err));
+          renderAuthError(err);
         }
       }
     }
 
-    document.getElementById('btnGoogleLogin').onclick = () => void runGoogleOAuth(false);
-    document.getElementById('btnGoogleSignup').onclick = () => void runGoogleOAuth(true);
+    // Complete pending Firebase signInWithRedirect on page load (handles Chrome storage partitioning).
+    async function handleRedirectReturn() {
+      const pending = loadPendingState();
+      if (pending) {
+        statusEl.style.color = '#00F5D4';
+        statusEl.textContent = 'Google 인증 결과를 확인하는 중...';
+      }
+      try {
+        const result = await firebase.auth().getRedirectResult();
+        if (result && result.user) {
+          await finalizeAuthResult(result, pending || { isSignup: false, target, port, redirect });
+          return;
+        }
+        // Chrome third-party cookie / storage partitioning can cause getRedirectResult()
+        // to return null after returning from firebaseapp.com. Surface a 1-click popup fallback
+        // while keeping the saved target/redirect context intact.
+        if (pending) {
+          pendingMetaCache = pending;
+          clearPendingState();
+          statusEl.style.color = '#FF8906';
+          statusEl.textContent = '브라우저 스토리지 분할로 리다이렉트 세션을 읽지 못했습니다. 아래 팝업 로그인을 눌러 완료해 주세요.';
+          popupFallbackBox.classList.remove('hidden');
+        }
+      } catch (err) {
+        clearPendingState();
+        renderAuthError(err);
+        if (pending) {
+          pendingMetaCache = pending;
+          popupFallbackBox.classList.remove('hidden');
+        }
+      }
+    }
+
+    document.getElementById('btnGoogleLogin').onclick = () => void runGoogleOAuth(false, false);
+    document.getElementById('btnGoogleSignup').onclick = () => void runGoogleOAuth(true, false);
+    document.getElementById('btnPopupFallback').onclick = () => {
+      const meta = pendingMetaCache || collectOAuthMeta(!signupPanel.classList.contains('hidden'));
+      if (meta) void runGoogleOAuthPopup(meta);
+    };
     document.getElementById('btnBack').onclick = () => { location.href = redirect; };
 
     document.getElementById('btnDeepLink').onclick = () => {
       if (!lastAuthPayload) return;
-      location.href = `bodock://auth?token=${encodeURIComponent(lastAuthPayload.token)}&name=${encodeURIComponent(lastAuthPayload.name)}&teacherId=${encodeURIComponent(lastAuthPayload.teacherId || '')}&schoolId=${encodeURIComponent(lastAuthPayload.schoolId || '')}`;
+      location.href = `bodock://auth?token=${encodeURIComponent(lastAuthPayload.token)}&name=${encodeURIComponent(lastAuthPayload.name)}&email=${encodeURIComponent(lastAuthPayload.email || '')}&teacherId=${encodeURIComponent(lastAuthPayload.teacherId || '')}&schoolId=${encodeURIComponent(lastAuthPayload.schoolId || '')}`;
     };
     document.getElementById('btnCopyToken').onclick = async () => {
       if (!lastAuthPayload) return;
       await navigator.clipboard.writeText(lastAuthPayload.token);
       statusEl.textContent = '인증 토큰이 클립보드에 복사되었습니다!';
     };
+
+    void handleRedirectReturn();
   </script>
 </body>
 </html>

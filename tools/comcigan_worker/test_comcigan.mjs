@@ -7,6 +7,7 @@ import worker, {
   extractSchoolCodeDecoder,
   parseSchoolSearchRows,
   buildFallbackPayload,
+  clearComciSessionCache,
 } from './src/index.js';
 
 let passed = 0;
@@ -315,6 +316,97 @@ await runTest('/api/comcigan/search returns decoded schools from obfuscated Comc
     ]);
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+// 6. In-memory session cache & auto-invalidation retry tests
+await runTest('searchComciganSchools reuses cached bootstrap session on warm calls (1 upstream POST)', async () => {
+  clearComciSessionCache();
+  let bootstrapCalls = 0;
+  let postCalls = 0;
+  const bootstrapHtml = [
+    "<html><script>window.__HourRequestToken='tok_warm';",
+    "url:'./121855';var s7='19767l'+encodeURIComponent(sc);btoa(s7+'_2514');",
+    "String.fromCharCode(62,105,43,71,112,96,101,108,93,105,57,118);",
+    "var k=7908;var r=Math.floor(data[i][0]/k)+2;var data3=Number(Db82(data[i][r]));",
+    '</script></html>',
+  ].join('');
+  const searchPayload = {
+    학교검색: [
+      [15816, 'gsSUqA==', 'gI6e+LG/orzs2g==', 'BlgfdEY=', 'Cl0adEQ=', 'ClkedUQ='],
+    ],
+  };
+  globalThis.fetch = async (url) => {
+    if (String(url).endsWith('/st')) {
+      bootstrapCalls++;
+      return new Response(bootstrapHtml, { status: 200 });
+    }
+    postCalls++;
+    return new Response(JSON.stringify(searchPayload), { status: 200 });
+  };
+  try {
+    const r1 = await worker.fetch(new Request('https://comcigan.753210.xyz/api/comcigan/search?school=양동중학교'));
+    const b1 = await r1.json();
+    assert.equal(b1.ok, true);
+    assert.equal(b1.fallback, false);
+    assert.equal(b1.count, 1);
+
+    const r2 = await worker.fetch(new Request('https://comcigan.753210.xyz/api/comcigan/search?school=양동중학교'));
+    const b2 = await r2.json();
+    assert.equal(b2.ok, true);
+    assert.equal(b2.fallback, false);
+    assert.equal(b2.count, 1);
+
+    assert.equal(bootstrapCalls, 1, 'Expected only 1 bootstrap call across 2 searches');
+    assert.equal(postCalls, 2, 'Expected 2 search POST calls');
+  } finally {
+    globalThis.fetch = originalFetch;
+    clearComciSessionCache();
+  }
+});
+
+await runTest('stale cached session auto-invalidates and retries once on corrupt/invalid JSON', async () => {
+  clearComciSessionCache();
+  let bootstrapCalls = 0;
+  let postCalls = 0;
+  const bootstrapHtml = [
+    "<html><script>window.__HourRequestToken='tok_retry';",
+    "url:'./121855';var s7='19767l'+encodeURIComponent(sc);btoa(s7+'_2514');",
+    "String.fromCharCode(62,105,43,71,112,96,101,108,93,105,57,118);",
+    "var k=7908;var r=Math.floor(data[i][0]/k)+2;var data3=Number(Db82(data[i][r]));",
+    '</script></html>',
+  ].join('');
+  const searchPayload = {
+    학교검색: [
+      [15816, 'gsSUqA==', 'gI6e+LG/orzs2g==', 'BlgfdEY=', 'Cl0adEQ=', 'ClkedUQ='],
+    ],
+  };
+  globalThis.fetch = async (url) => {
+    if (String(url).endsWith('/st')) {
+      bootstrapCalls++;
+      return new Response(bootstrapHtml, { status: 200 });
+    }
+    postCalls++;
+    // 1st POST warms the cache; 2nd POST simulates stale token corrupt response; 3rd POST succeeds after retry
+    if (postCalls === 2) {
+      return new Response('<<<STALE_SESSION_GARBAGE>>>', { status: 200 });
+    }
+    return new Response(JSON.stringify(searchPayload), { status: 200 });
+  };
+  try {
+    const r1 = await worker.fetch(new Request('https://comcigan.753210.xyz/api/comcigan/search?school=양동중학교'));
+    assert.equal((await r1.json()).fallback, false);
+
+    const r2 = await worker.fetch(new Request('https://comcigan.753210.xyz/api/comcigan/search?school=양동중학교'));
+    const b2 = await r2.json();
+    assert.equal(b2.ok, true);
+    assert.equal(b2.fallback, false);
+    assert.equal(b2.count, 1);
+    assert.equal(bootstrapCalls, 2, 'Expected cache invalidation + 1 fresh bootstrap');
+    assert.equal(postCalls, 3, 'Expected 1 retry POST after stale session failure');
+  } finally {
+    globalThis.fetch = originalFetch;
+    clearComciSessionCache();
   }
 });
 

@@ -1,20 +1,22 @@
 import 'package:flutter/widgets.dart';
 
-/// Non-web stub for browser redirect, Google OAuth popup, and embedded views.
+/// Non-web stub for browser redirect, Google OAuth, and embedded views.
 void bodockWebNavigate(String url) {}
 
-/// Opens a popup window for real Google OAuth on web and awaits the postMessage
-/// callback. Non-web platforms always return null.
+/// Starts real Web Google OAuth (same-window redirect by default, or popup
+/// when [usePopup] is true). Non-web platforms always return null.
 Future<Map<String, String>?> bodockWebStartGoogleOAuth(
   String loginUrl, {
   Duration timeout = const Duration(minutes: 3),
+  bool usePopup = false,
 }) async {
   return null;
 }
 
-/// Reads OAuth callback query parameters from the current browser URL (when
-/// returning from a full-page redirect) and strips sensitive tokens from the
-/// address bar. Non-web platforms always return null.
+/// Reads OAuth callback parameters from the current browser URL (query string
+/// or hash fragment) when returning from a full-page redirect, persists them in
+/// `localStorage`, and strips sensitive tokens from the address bar.
+/// Non-web platforms always return null.
 Map<String, String>? bodockWebConsumeOAuthCallbackParams() => null;
 
 /// Persists raw module package payload (base64/JSON) in browser storage

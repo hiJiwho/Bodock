@@ -207,6 +207,8 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
           .toList();
 
       if (!mounted) return;
+      final returnedFromTeacherOAuth =
+          widget.manager.teacherEmail.trim().isNotEmpty;
       setState(() {
         _allFirstPartyCandidates = firstMods;
         if (widget.manager.schoolId.isNotEmpty) {
@@ -220,7 +222,12 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
         _comciganCode = widget.manager.comciganCode;
         _grade = widget.manager.grade;
         _classNo = widget.manager.classNo;
-        _step = _BootstrapStep.roleSelection;
+        if (returnedFromTeacherOAuth) {
+          _selectedRole = 'teacher';
+          _step = _BootstrapStep.schoolRegistration;
+        } else {
+          _step = _BootstrapStep.roleSelection;
+        }
         _progress = 0.90;
         _subStatus = null;
       });
@@ -305,6 +312,10 @@ class _BodockBootstrapScreenState extends State<BodockBootstrapScreen> {
           _sdSchulCode = widget.manager.sdSchulCode;
           _comciganCode = widget.manager.comciganCode;
         }
+      } else if ((res.error ?? '').contains('이동 중')) {
+        _loggingInTeacher = true;
+        _teacherAuthMessage = res.error;
+        _teacherAuthError = null;
       } else {
         _teacherAuthMessage = null;
         _teacherAuthError = res.error ?? '교사 Google 로그인에 실패했습니다.';

@@ -75,6 +75,71 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         m.category.toLowerCase().contains(q);
   }
 
+  static String _normalizeStoreModuleId(String rawId) {
+    final normalized = rawId
+        .trim()
+        .toLowerCase()
+        .replaceAll('_', '-')
+        .replaceFirst(RegExp(r'^(mod-|sys-|first-|second-|third-)'), '')
+        .replaceAll(RegExp(r'-(teacher|student|class)$'), '');
+    return switch (normalized) {
+      'taskdock' => 'assessment',
+      'eatdock' => 'meal',
+      'eatcall' || 'mealcall' => 'meal-call',
+      'msgdock' || 'classmsg' => 'class-msg',
+      'clockdock' => 'clock',
+      'clouddock' => 'cloud',
+      'filesdock' => 'files',
+      'calcdock' => 'calculator',
+      'randomdock' => 'random',
+      'board-tools' => 'pendock',
+      _ => normalized,
+    };
+  }
+
+  BodockModuleManifest? _findInstalledModule(BodockModuleManifest mod) {
+    final exact = widget.manager.getInstalled(mod.id);
+    if (exact != null) return exact;
+    final targetKey = _normalizeStoreModuleId(mod.id);
+    for (final inst in widget.manager.installedModules) {
+      if (_normalizeStoreModuleId(inst.id) == targetKey) {
+        return inst;
+      }
+    }
+    return null;
+  }
+
+  BodockModuleManifest? _findPendingUpdate(BodockModuleManifest mod) {
+    final exact = widget.manager.getAvailableUpdate(mod.id);
+    if (exact != null) return exact;
+    final targetKey = _normalizeStoreModuleId(mod.id);
+    for (final upd in widget.manager.availableUpdates) {
+      if (_normalizeStoreModuleId(upd.id) == targetKey) {
+        return upd;
+      }
+    }
+    return null;
+  }
+
+  List<BodockModuleManifest> _resolveEffectiveUpdates(
+    List<BodockModuleManifest> allCatalog,
+  ) {
+    final byKey = <String, BodockModuleManifest>{};
+    for (final upd in widget.manager.availableUpdates) {
+      byKey[_normalizeStoreModuleId(upd.id)] = upd;
+    }
+    for (final mod in allCatalog) {
+      final key = _normalizeStoreModuleId(mod.id);
+      if (byKey.containsKey(key)) continue;
+      final installed = _findInstalledModule(mod);
+      if (installed != null &&
+          installed.version.trim() != mod.version.trim()) {
+        byKey[key] = mod;
+      }
+    }
+    return byKey.values.toList();
+  }
+
   static ({String label, String description, IconData icon}) _permissionInfo(
     String rawPermission,
   ) {
@@ -908,7 +973,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     try {
       if (isUpdate) {
         await widget.manager.updateModule(module);
-        final updated = widget.manager.getInstalled(module.id) ?? module;
+        final updated = _findInstalledModule(module) ?? module;
         if (widget.onModuleInstalled != null) {
           await widget.onModuleInstalled!(updated);
         }
@@ -944,9 +1009,10 @@ class _BodockStoreViewState extends State<BodockStoreView> {
   }
 
   Future<void> _updateAll() async {
-    final pending = List<BodockModuleManifest>.from(
-      widget.manager.availableUpdates,
-    );
+    final allCatalog = widget.manager.allCatalogModules.isNotEmpty
+        ? widget.manager.allCatalogModules
+        : widget.manager.installedModules;
+    final pending = _resolveEffectiveUpdates(allCatalog);
     if (pending.isEmpty) return;
 
     setState(() => _updatingAll = true);
@@ -956,7 +1022,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       for (final mod in pending) {
         try {
           await widget.manager.updateModule(mod);
-          final installed = widget.manager.getInstalled(mod.id) ?? mod;
+          final installed = _findInstalledModule(mod) ?? mod;
           updated.add(installed);
           if (widget.onModuleInstalled != null) {
             await widget.onModuleInstalled!(installed);
@@ -1133,10 +1199,10 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       AnimatedBuilder(
         animation: widget.manager,
         builder: (context, _) {
-          final updates = widget.manager.availableUpdates;
           final allCatalog = widget.manager.allCatalogModules.isNotEmpty
               ? widget.manager.allCatalogModules
               : widget.manager.installedModules;
+          final updates = _resolveEffectiveUpdates(allCatalog);
           final roleAudience =
               BodockModuleManager.roleAudienceLabel(widget.manager.userRole);
 
@@ -1610,16 +1676,17 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     BodockModuleManifest mod, {
     bool forceSystemStatus = false,
   }) {
-    final installed = widget.manager.getInstalled(mod.id);
+    final installed = _findInstalledModule(mod);
     final isInstalled = installed != null;
-    final pendingUpdate = widget.manager.getAvailableUpdate(mod.id);
+    final pendingUpdate = _findPendingUpdate(mod);
     final targetRemote = pendingUpdate ?? mod;
     final hasUpdate = isInstalled &&
         (pendingUpdate != null ||
             BodockModuleManager.isNewerVersion(
               targetRemote.version,
               installed.version,
-            ));
+            ) ||
+            targetRemote.version.trim() != installed.version.trim());
     final busy = _busyIds.contains(mod.id) || _updatingAll;
 
     final versionLabel = isInstalled
@@ -1806,7 +1873,35 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (widget.onOpenModule != null || isSecondPartyUrl)
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: BoxDecoration(
+            color: _StoreLightPalette.subtle,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: _StoreLightPalette.border),
+          ),
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.check_circle_outline_rounded,
+                size: 14,
+                color: _StoreLightPalette.success,
+              ),
+              SizedBox(width: 4),
+              Text(
+                '설치됨',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: _StoreLightPalette.textSecondary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (widget.onOpenModule != null || isSecondPartyUrl) ...[
+          const SizedBox(width: 4),
           TextButton(
             style: TextButton.styleFrom(
               foregroundColor: _StoreLightPalette.accent,
@@ -1817,13 +1912,14 @@ class _BodockStoreViewState extends State<BodockStoreView> {
               style: TextStyle(fontWeight: FontWeight.w700),
             ),
           ),
+        ],
         IconButton(
           tooltip: '제거',
           icon: const Icon(
             Icons.delete_outline,
             color: _StoreLightPalette.textSecondary,
           ),
-          onPressed: () => _confirmAndUninstall(mod),
+          onPressed: () => _confirmAndUninstall(installed),
         ),
       ],
     );
