@@ -215,11 +215,15 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
     }
     final modId = _extractBodockModuleId(item);
     if (modId == null) return false;
+    final canonical = BodockModuleIds.canonicalize(modId);
     if (BodockModuleManager.hiddenStudentModuleIds.contains(modId) ||
-        BodockModuleManager.hiddenLegacyModuleIds.contains(modId)) {
+        BodockModuleManager.hiddenLegacyModuleIds.contains(modId) ||
+        BodockModuleManager.hiddenStudentModuleIds.contains(canonical) ||
+        BodockModuleManager.hiddenLegacyModuleIds.contains(canonical)) {
       return true;
     }
     if (modId == 'second-layer' ||
+        canonical == 'webview' ||
         (modId.startsWith('sys-') && modId != 'sys-store')) {
       return true;
     }
@@ -232,7 +236,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
     String? moduleId,
   ) {
     if (manager == null || moduleId == null || moduleId.isEmpty) return null;
-    if (moduleId == 'sys-store') return null;
+    if (BodockModuleIds.canonicalize(moduleId) == 'store') return null;
     return manager.findModuleById(moduleId);
   }
 
@@ -241,10 +245,20 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
     BodockModuleManifest? manifest,
   ) {
     if (manifest != null) return manifest.isThirdParty;
-    if (moduleId == null || moduleId.isEmpty || moduleId == 'sys-store') {
+    if (moduleId == null || moduleId.isEmpty) {
       return false;
     }
-    if (BodockPluginBrand.registry.containsKey(moduleId)) return false;
+    final canonical = BodockModuleIds.canonicalize(moduleId);
+    if (canonical == 'store') return false;
+    if (BodockModuleIds.systemModules.contains(canonical) ||
+        BodockModuleIds.firstPartyModules.contains(canonical)) {
+      return false;
+    }
+    for (final alias in BodockModuleIds.aliasesFor(moduleId)) {
+      if (BodockPluginBrand.registry.containsKey(alias.toLowerCase())) {
+        return false;
+      }
+    }
     if (moduleId.startsWith('sys-') || moduleId.startsWith('mod-')) {
       return false;
     }
@@ -262,7 +276,8 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
   }
 
   List<LauncherItem> _filterApps(BodockModuleManager? manager) {
-    final seenBodockIds = <String>{};
+    final seenBodockIds = <String, int>{};
+    final seenBodockRawIds = <String, String>{};
     final seenSystemKeys = <String>{};
     final base = <LauncherItem>[];
     for (final item in widget.apps) {
@@ -273,7 +288,19 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
       if (_drawerCategory == 1 && !isBodock) continue;
       if (_drawerCategory == 2 && isBodock) continue;
       if (isBodock) {
-        if (!seenBodockIds.add(modId)) continue;
+        final canonical = BodockModuleIds.canonicalize(modId);
+        final existingIdx = seenBodockIds[canonical];
+        if (existingIdx != null) {
+          final existingRaw = seenBodockRawIds[canonical] ?? '';
+          // Prefer canonical (v3) ID item over legacy `mod-*` / `sys-*` alias.
+          if (modId == canonical && existingRaw != canonical) {
+            base[existingIdx] = item;
+            seenBodockRawIds[canonical] = modId;
+          }
+          continue;
+        }
+        seenBodockIds[canonical] = base.length;
+        seenBodockRawIds[canonical] = modId;
       } else {
         final sysKey =
             (item.packageName?.trim().isNotEmpty == true)

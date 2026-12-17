@@ -1985,30 +1985,45 @@ class _BodockClassShellState extends State<BodockClassShell> {
   List<BodockModuleManifest> _collectDrawerModules() {
     final byId = <String, BodockModuleManifest>{};
 
-    bool isHiddenModule(BodockModuleManifest mod) =>
-        mod.isService ||
-        mod.id == 'sys-store' ||
-        mod.id == 'second-layer' ||
-        mod.id.startsWith('sys-') ||
-        BodockModuleManager.hiddenStudentModuleIds.contains(mod.id) ||
-        BodockModuleManager.hiddenLegacyModuleIds.contains(mod.id);
+    bool isHiddenModule(BodockModuleManifest mod) {
+      final canonical = BodockModuleIds.canonicalize(mod.id);
+      return mod.isService ||
+          mod.id == 'sys-store' ||
+          canonical == 'store' ||
+          mod.id == 'second-layer' ||
+          canonical == 'webview' ||
+          mod.id.startsWith('sys-') ||
+          BodockModuleManager.hiddenStudentModuleIds.contains(mod.id) ||
+          BodockModuleManager.hiddenLegacyModuleIds.contains(mod.id) ||
+          BodockModuleManager.hiddenStudentModuleIds.contains(canonical) ||
+          BodockModuleManager.hiddenLegacyModuleIds.contains(canonical);
+    }
+
+    void putPreferCanonical(BodockModuleManifest mod) {
+      final key = BodockModuleIds.canonicalize(mod.id);
+      final existing = byId[key];
+      if (existing == null || (mod.id == key && existing.id != key)) {
+        byId[key] = mod;
+      }
+    }
 
     // 1. Core role-appropriate modules first.
     for (final mod in _manager.installedAppsForCurrentRole) {
       if (isHiddenModule(mod)) continue;
-      byId[mod.id] = mod;
+      putPreferCanonical(mod);
     }
 
     // 2. Ensure ALL installed non-service modules (including every third-party
-    // secondmod / custom module) are included purely by `module.id` regardless
-    // of version or custom role metadata.
+    // secondmod / custom module) are included, deduplicated by canonical ID
+    // with canonical v3 IDs preferred over legacy `mod-*` / `sys-*` aliases.
     for (final mod in _manager.installedModules) {
       if (isHiddenModule(mod)) continue;
-      if (byId.containsKey(mod.id)) continue;
+      final key = BodockModuleIds.canonicalize(mod.id);
+      if (byId.containsKey(key) && mod.id != key) continue;
       if (mod.isThirdParty) {
-        byId[mod.id] = mod;
+        putPreferCanonical(mod);
       } else if (mod.supportsRole(_manager.userRole)) {
-        byId[mod.id] = mod;
+        putPreferCanonical(mod);
       }
     }
 

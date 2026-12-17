@@ -178,8 +178,19 @@ class LauncherIcon extends StatelessWidget {
 
   static bool _isFirstPartyOrSystemModule(String moduleId) {
     final normalized = moduleId.trim().toLowerCase();
-    return normalized.startsWith('sys-') ||
-        BodockPluginBrand.registry.containsKey(normalized);
+    if (normalized.isEmpty) return false;
+    final canonical = BodockModuleIds.canonicalize(normalized);
+    if (normalized.startsWith('sys-') ||
+        BodockModuleIds.systemModules.contains(canonical) ||
+        BodockModuleIds.firstPartyModules.contains(canonical)) {
+      return true;
+    }
+    for (final alias in BodockModuleIds.aliasesFor(normalized)) {
+      if (BodockPluginBrand.registry.containsKey(alias.toLowerCase())) {
+        return true;
+      }
+    }
+    return false;
   }
 
   Widget _buildThirdPartyModuleIcon(

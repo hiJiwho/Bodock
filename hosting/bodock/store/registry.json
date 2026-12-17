@@ -5,7 +5,7 @@
   "bootstrapUrl": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/store.sys.BDM",
   "counts": {
     "system": 14,
-    "first": 19,
+    "first": 25,
     "second": 2,
     "third": 0
   },
@@ -1038,48 +1038,6 @@
       "sha256": "e3ad76595b693d5cf914b54d1d8817e0851d46d31504e6f0870156b74f0ace76",
       "sizeBytes": 775601,
       "rawEvcBytes": 775548
-    },
-    {
-      "id": "timetable",
-      "package": "timetable",
-      "name": "TimetableDock",
-      "description": "Today and weekly classroom/teacher timetable viewer with live period time editor and cell overrides.",
-      "version": "2.0.0",
-      "tier": "first",
-      "format": "flutter.BDM",
-      "encrypted": true,
-      "required": false,
-      "modes": [
-        "classroom",
-        "teacher"
-      ],
-      "entryLibrary": "package:timetable/main.dart",
-      "hasUi": true,
-      "hasBoot": false,
-      "hasWidget": true,
-      "widget": {
-        "enabled": true,
-        "entry": "buildWidget",
-        "defaultSpanX": 2,
-        "defaultSpanY": 2,
-        "minSpanX": 1,
-        "minSpanY": 1,
-        "maxSpanX": 4,
-        "maxSpanY": 4,
-        "refreshSec": 300
-      },
-      "permissions": [
-        "timetable",
-        "school",
-        "scheduler",
-        "kv",
-        "toast",
-        "theme"
-      ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/timetable.flutter.BDM",
-      "sha256": "39574600e4599d969155d21a71d69aa2db9fb7cb08734f4b81e95fdcdb4b8bf1",
-      "sizeBytes": 776918,
-      "rawEvcBytes": 776865
     },
     {
       "id": "video",

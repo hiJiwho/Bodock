@@ -2,6 +2,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
+import '../evc/bodock_bdm_spec.dart';
 import '../models/bodock_module.dart';
 import '../runtime/bodock_kernel_update_service.dart';
 import '../runtime/bodock_module_manager.dart';
@@ -297,6 +298,7 @@ class _FloatingModuleWindow extends StatelessWidget {
                                   manager: manager,
                                   module: entry.module,
                                   initialParams: entry.params,
+                                  hideHeader: true,
                                 ),
                               ),
                             ),
@@ -466,6 +468,34 @@ abstract final class BodockPopupModal {
                                     ),
                                   ),
                                 ),
+                              Positioned(
+                                top: 10,
+                                right: 10,
+                                child: Tooltip(
+                                  message: '닫기',
+                                  child: Material(
+                                    color: BodockColors.elevated
+                                        .withValues(alpha: 0.88),
+                                    borderRadius: BorderRadius.circular(10),
+                                    child: InkWell(
+                                      key: const Key(
+                                        'bodock_modal_close_button',
+                                      ),
+                                      borderRadius: BorderRadius.circular(10),
+                                      onTap: () =>
+                                          Navigator.of(dialogContext).pop(),
+                                      child: const Padding(
+                                        padding: EdgeInsets.all(6),
+                                        child: Icon(
+                                          Icons.close_rounded,
+                                          size: 18,
+                                          color: BodockColors.textPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
                             ],
                           ),
                         ),
@@ -500,11 +530,12 @@ abstract final class BodockPopupModal {
 /// Shared launcher dispatching Bo-dock modules to [BodockPopupModal],
 /// [BodockFloatingWindowController], or full-screen [MaterialPageRoute].
 abstract final class BodockModuleLauncher {
-  /// Canonicalizes legacy duplicate module IDs (e.g., `mod-board-tools` -> `mod-pendock`).
+  /// Canonicalizes legacy duplicate module IDs via [BodockModuleIds.canonicalize]
+  /// (preserving the `mod-board-tools` -> `mod-pendock` compatibility rule).
   static String normalizeModuleId(String rawId) {
     final trimmed = rawId.trim().replaceAll(RegExp(r'/+$'), '');
     if (trimmed == 'mod-board-tools') return 'mod-pendock';
-    return trimmed;
+    return BodockModuleIds.canonicalize(trimmed);
   }
 
   static Future<void> openById(
@@ -517,7 +548,7 @@ abstract final class BodockModuleLauncher {
     bool openAsFloating = false,
   }) async {
     final canonicalId = normalizeModuleId(moduleId);
-    if (canonicalId == 'sys-store') {
+    if (canonicalId == 'store' || canonicalId == 'sys-store') {
       onOpenStore();
       return;
     }
@@ -558,7 +589,7 @@ abstract final class BodockModuleLauncher {
     bool openAsFloating = false,
   }) async {
     final canonicalId = normalizeModuleId(module.id);
-    if (canonicalId == 'sys-store') {
+    if (canonicalId == 'store' || canonicalId == 'sys-store') {
       onOpenStore();
       return;
     }
