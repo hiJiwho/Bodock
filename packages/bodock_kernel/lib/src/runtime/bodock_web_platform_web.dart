@@ -2,6 +2,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:html' as html;
+import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
 import 'dart:ui_web' as ui_web;
 import 'package:flutter/widgets.dart';
 
@@ -421,6 +423,160 @@ final Map<String, String> _memModPackages = <String, String>{};
 const int _kMaxSingleModLocalStorageBytes = 48 * 1024;
 const int _kMaxTotalModLocalStorageBytes = 1200 * 1024;
 const String _kWebModMemMarker = '{"memOnly":true}';
+const String _kIdbDbName = 'bodock_bdm_cache_v1';
+const String _kIdbStoreName = 'packages';
+
+Future<JSObject?>? _idbFuture;
+
+Future<JSAny?> _idbRequestToFuture(JSObject req) {
+  final completer = Completer<JSAny?>();
+  req['onsuccess'] = ((JSAny? _) {
+    if (!completer.isCompleted) {
+      completer.complete(req['result']);
+    }
+  }).toJS;
+  req['onerror'] = ((JSAny? _) {
+    if (!completer.isCompleted) {
+      completer.completeError(req['error'] ?? 'IndexedDB request failed');
+    }
+  }).toJS;
+  return completer.future;
+}
+
+Future<JSObject?> _openBdmCacheDb() {
+  return _idbFuture ??= () async {
+    try {
+      final factory = globalContext['indexedDB'];
+      if (factory == null || !factory.isA<JSObject>()) return null;
+      final req = (factory as JSObject).callMethod<JSObject>(
+        'open'.toJS,
+        _kIdbDbName.toJS,
+        1.toJS,
+      );
+      req['onupgradeneeded'] = ((JSAny? event) {
+        try {
+          JSObject target = req;
+          if (event != null && event.isA<JSObject>()) {
+            final t = (event as JSObject)['target'];
+            if (t != null && t.isA<JSObject>()) {
+              target = t as JSObject;
+            }
+          }
+          final dbAny = target['result'];
+          if (dbAny == null || !dbAny.isA<JSObject>()) return;
+          final db = dbAny as JSObject;
+          final names = db['objectStoreNames'];
+          final hasStore = names != null &&
+              names.isA<JSObject>() &&
+              (names as JSObject)
+                  .callMethod<JSBoolean>('contains'.toJS, _kIdbStoreName.toJS)
+                  .toDart;
+          if (!hasStore) {
+            db.callMethod<JSAny?>(
+              'createObjectStore'.toJS,
+              _kIdbStoreName.toJS,
+            );
+          }
+        } catch (_) {}
+      }).toJS;
+      final db = await _idbRequestToFuture(req);
+      return (db != null && db.isA<JSObject>()) ? db as JSObject : null;
+    } catch (_) {
+      return null;
+    }
+  }();
+}
+
+Future<bool> _idbPut(String key, String value) async {
+  try {
+    final db = await _openBdmCacheDb();
+    if (db == null) return false;
+    final txn = db.callMethod<JSObject>(
+      'transaction'.toJS,
+      _kIdbStoreName.toJS,
+      'readwrite'.toJS,
+    );
+    final store = txn.callMethod<JSObject>(
+      'objectStore'.toJS,
+      _kIdbStoreName.toJS,
+    );
+    final req = store.callMethod<JSObject>('put'.toJS, value.toJS, key.toJS);
+    await _idbRequestToFuture(req);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+Future<String?> _idbGet(String key) async {
+  try {
+    final db = await _openBdmCacheDb();
+    if (db == null) return null;
+    final txn = db.callMethod<JSObject>(
+      'transaction'.toJS,
+      _kIdbStoreName.toJS,
+      'readonly'.toJS,
+    );
+    final store = txn.callMethod<JSObject>(
+      'objectStore'.toJS,
+      _kIdbStoreName.toJS,
+    );
+    final req = store.callMethod<JSObject>('get'.toJS, key.toJS);
+    final res = await _idbRequestToFuture(req);
+    if (res != null && res.isA<JSString>()) {
+      return (res as JSString).toDart;
+    }
+    return null;
+  } catch (_) {
+    return null;
+  }
+}
+
+Future<void> _idbDelete(String key) async {
+  try {
+    final db = await _openBdmCacheDb();
+    if (db == null) return;
+    final txn = db.callMethod<JSObject>(
+      'transaction'.toJS,
+      _kIdbStoreName.toJS,
+      'readwrite'.toJS,
+    );
+    final store = txn.callMethod<JSObject>(
+      'objectStore'.toJS,
+      _kIdbStoreName.toJS,
+    );
+    final req = store.callMethod<JSObject>('delete'.toJS, key.toJS);
+    await _idbRequestToFuture(req);
+  } catch (_) {}
+}
+
+Future<List<String>> _idbListKeys() async {
+  try {
+    final db = await _openBdmCacheDb();
+    if (db == null) return const [];
+    final txn = db.callMethod<JSObject>(
+      'transaction'.toJS,
+      _kIdbStoreName.toJS,
+      'readonly'.toJS,
+    );
+    final store = txn.callMethod<JSObject>(
+      'objectStore'.toJS,
+      _kIdbStoreName.toJS,
+    );
+    final req = store.callMethod<JSObject>('getAllKeys'.toJS);
+    final res = await _idbRequestToFuture(req);
+    if (res != null && res.isA<JSArray>()) {
+      final arr = (res as JSArray).toDart;
+      return arr
+          .where((e) => e != null && e.isA<JSString>())
+          .map((e) => (e! as JSString).toDart)
+          .toList();
+    }
+    return const [];
+  } catch (_) {
+    return const [];
+  }
+}
 
 int _estimateModLocalStorageBytes() {
   var total = 0;
@@ -434,17 +590,19 @@ int _estimateModLocalStorageBytes() {
   return total;
 }
 
-/// Persists module package payload in memory + quota-safe browser `localStorage`
-/// so large `.BDM` installs never exhaust the 5 MB quota needed by SharedPreferences
-/// (e.g. `flutter.bodock_oobe_profile_v1`).
+/// Persists module package payload in L1 memory cache + L2 IndexedDB
+/// (`bodock_bdm_cache_v1`), with quota-safe `localStorage` fallback so large
+/// `.BDM` binaries persist across reloads without exhausting `localStorage`.
 Future<bool> bodockWebSaveModulePackage(String moduleId, String payload) async {
   _memModPackages[moduleId] = payload;
+  final savedIdb = await _idbPut(moduleId, payload);
   try {
     final existingKey = '$_kWebModStoragePrefix$moduleId';
     final existingSize = (html.window.localStorage[existingKey] ?? '').length;
     final projectedTotal =
         _estimateModLocalStorageBytes() - existingSize + payload.length;
-    if (payload.length <= _kMaxSingleModLocalStorageBytes &&
+    if (!savedIdb &&
+        payload.length <= _kMaxSingleModLocalStorageBytes &&
         projectedTotal <= _kMaxTotalModLocalStorageBytes) {
       html.window.localStorage[existingKey] = payload;
     } else {
@@ -458,8 +616,6 @@ Future<bool> bodockWebSaveModulePackage(String moduleId, String payload) async {
     html.window.localStorage[_kWebModIndexKey] = existing.join(',');
     return true;
   } catch (_) {
-    // Even if localStorage is full, evict large cached module blobs so
-    // SharedPreferences (OOBE profile / OAuth session) stays writable.
     try {
       for (final key in html.window.localStorage.keys.toList()) {
         if (key.startsWith(_kWebModStoragePrefix) &&
@@ -472,24 +628,32 @@ Future<bool> bodockWebSaveModulePackage(String moduleId, String payload) async {
   }
 }
 
-/// Loads a previously persisted module package payload from memory or browser storage.
+/// Loads a previously persisted module package payload from memory, IndexedDB,
+/// or `localStorage` fallback.
 Future<String?> bodockWebLoadModulePackage(String moduleId) async {
   final mem = _memModPackages[moduleId];
   if (mem != null && mem.isNotEmpty) {
     return mem;
   }
+  final idbVal = await _idbGet(moduleId);
+  if (idbVal != null && idbVal.isNotEmpty) {
+    _memModPackages[moduleId] = idbVal;
+    return idbVal;
+  }
   try {
     final ls = html.window.localStorage['$_kWebModStoragePrefix$moduleId'];
     if (ls != null && ls.isNotEmpty && ls != _kWebModMemMarker) {
+      _memModPackages[moduleId] = ls;
       return ls;
     }
   } catch (_) {}
   return null;
 }
 
-/// Removes a persisted module package payload from memory and browser storage.
+/// Removes a persisted module package payload from memory, IndexedDB, and `localStorage`.
 Future<void> bodockWebDeleteModulePackage(String moduleId) async {
   _memModPackages.remove(moduleId);
+  await _idbDelete(moduleId);
   try {
     html.window.localStorage.remove('$_kWebModStoragePrefix$moduleId');
     final existing = (html.window.localStorage[_kWebModIndexKey] ?? '')
@@ -500,9 +664,10 @@ Future<void> bodockWebDeleteModulePackage(String moduleId) async {
   } catch (_) {}
 }
 
-/// Lists all module IDs stored in memory or browser storage.
+/// Lists all module IDs stored in memory, IndexedDB, or `localStorage`.
 Future<List<String>> bodockWebListStoredModuleIds() async {
   final ids = <String>{..._memModPackages.keys};
+  ids.addAll(await _idbListKeys());
   try {
     for (final key in html.window.localStorage.keys) {
       if (key.startsWith(_kWebModStoragePrefix)) {

@@ -183,16 +183,21 @@ class BodockModuleManager extends ChangeNotifier {
   }
 
   /// Auto-creates and attaches a persistent [BodockAbSlotStore] +
-  /// [BodockRootBridge] + [BodockEvcRuntime] on non-Web platforms.
+  /// [BodockRootBridge] + [BodockEvcRuntime] on both Web (memory + IndexedDB)
+  /// and native platforms.
   Future<BodockEvcRuntime?> _ensureEvcRuntimeAttached() async {
-    if (kIsWeb) return null;
     if (_evcRuntime != null) return _evcRuntime;
     try {
-      final root = await _modulesRootDir();
-      final abDir = Directory(
-        '${root.path}${Platform.pathSeparator}ab_slots',
-      );
-      final abStore = BodockAbSlotStore(abDir);
+      final BodockAbSlotStore abStore;
+      if (kIsWeb) {
+        abStore = BodockAbSlotStore.web();
+      } else {
+        final root = await _modulesRootDir();
+        final abDir = Directory(
+          '${root.path}${Platform.pathSeparator}ab_slots',
+        );
+        abStore = BodockAbSlotStore(abDir);
+      }
       await abStore.init();
       final bridge = BodockRootBridge(
         onOpenModuleApp: (moduleId, params) async {
@@ -207,6 +212,74 @@ class BodockModuleManager extends ChangeNotifier {
       debugPrint('[BodockModuleManager] Auto EVC runtime init skipped: $e');
       return null;
     }
+  }
+
+  /// Ensures a `.BDM` package for [manifest] is staged in [evcRuntime] on Web
+  /// (checking memory/IndexedDB cache first, then fetching from [packageUrl]).
+  Future<bool> ensureBdmStagedForExecution(BodockModuleManifest manifest) async {
+    final rt = _evcRuntime ?? await _ensureEvcRuntimeAttached();
+    if (rt == null) return false;
+    if (rt.resolveInstalledModuleId(manifest.id) != null) return true;
+
+    Uint8List? bytes;
+    if (kIsWeb) {
+      final stored = await bodockWebLoadModulePackage(manifest.id);
+      if (stored != null && stored.isNotEmpty) {
+        try {
+          final parsed = jsonDecode(stored);
+          if (parsed is Map && parsed['base64'] is String) {
+            bytes = Uint8List.fromList(base64Decode(parsed['base64'] as String));
+          }
+        } catch (_) {}
+      }
+    }
+
+    if (bytes == null) {
+      final bdmUrl = manifest.packageUrl;
+      if (bdmUrl == null || bdmUrl.isEmpty) return false;
+      final parsedUri = Uri.tryParse(bdmUrl);
+      if (parsedUri == null) return false;
+      final resp = await bodockHttpGet(
+        parsedUri,
+        timeout: const Duration(seconds: 20),
+        client: _moduleHttpClientOverride,
+      );
+      if (resp.statusCode < 200 || resp.statusCode >= 300) {
+        throw HttpException(
+          '모듈(${manifest.id}) .BDM 다운로드 실패 (HTTP ${resp.statusCode})',
+          uri: parsedUri,
+        );
+      }
+      bytes = resp.bodyBytes;
+      if (kIsWeb) {
+        await bodockWebSaveModulePackage(
+          manifest.id,
+          jsonEncode({
+            'id': manifest.id,
+            'version': manifest.version,
+            'format': manifest.format,
+            'savedAt': DateTime.now().millisecondsSinceEpoch,
+            'base64': base64Encode(bytes),
+          }),
+        );
+      }
+    }
+
+    if (bytes.length < BodockModuleCrypto.magic.length ||
+        !BodockModuleCrypto.isEncryptedEnvelope(bytes)) {
+      return false;
+    }
+
+    await rt.abStore.silentAbUpdate(
+      moduleId: manifest.id,
+      tier: manifest.resolvedTier.name,
+      version: manifest.version,
+      encryptedBytes: bytes,
+      expectedSha256: manifest.sha256,
+      masterKey: rt.masterKey,
+      skipIfInUse: false,
+    );
+    return rt.resolveInstalledModuleId(manifest.id) != null;
   }
   static const String defaultStoreRegistryUrl =
       'https://bodock.753210.xyz/store/registry.json';
@@ -4539,26 +4612,25 @@ class BodockModuleManager extends ChangeNotifier {
             if (extractedHtml != null) 'html': extractedHtml,
           }),
         );
-      } else {
-        final rt = _evcRuntime ?? await _ensureEvcRuntimeAttached();
-        if (rt != null) {
-          await rt.abStore.silentAbUpdate(
-            moduleId: manifest.id,
-            tier: manifest.resolvedTier.name,
-            version: manifest.version,
-            encryptedBytes: bytes,
-            expectedSha256: manifest.sha256,
-            masterKey: rt.masterKey,
-            skipIfInUse: true,
+      }
+      final rt = _evcRuntime ?? await _ensureEvcRuntimeAttached();
+      if (rt != null) {
+        await rt.abStore.silentAbUpdate(
+          moduleId: manifest.id,
+          tier: manifest.resolvedTier.name,
+          version: manifest.version,
+          encryptedBytes: bytes,
+          expectedSha256: manifest.sha256,
+          masterKey: rt.masterKey,
+          skipIfInUse: true,
+        );
+        if (manifest.hasBoot && manifest.resolvedTier == BodockTier.system) {
+          unawaited(
+            rt.bootModule(
+              manifest.id,
+              libraryUri: manifest.entryLibrary,
+            ),
           );
-          if (manifest.hasBoot && manifest.resolvedTier == BodockTier.system) {
-            unawaited(
-              rt.bootModule(
-                manifest.id,
-                libraryUri: manifest.entryLibrary,
-              ),
-            );
-          }
         }
       }
 

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -273,8 +274,45 @@ class _BodockModuleViewState extends State<BodockModuleView> {
       return;
     }
 
-    final resolvedId = rt.resolveInstalledModuleId(widget.module.id);
+    String? resolvedId = rt.resolveInstalledModuleId(widget.module.id);
+    if (resolvedId == null && kIsWeb && widget.module.isBdmPackage) {
+      try {
+        final staged = await widget.manager.ensureBdmStagedForExecution(
+          widget.module,
+        );
+        if (staged) {
+          resolvedId = rt.resolveInstalledModuleId(widget.module.id);
+        }
+      } catch (e) {
+        debugPrint(
+          '[BodockModuleView] Web .BDM staging failed for ${widget.module.id}: $e',
+        );
+        if (mounted) {
+          setState(() {
+            _loadingBdm = false;
+            _error = '웹 .BDM 모듈(${widget.module.id}) 준비 실패: $e';
+          });
+        }
+        return;
+      }
+    }
     if (resolvedId == null) {
+      if (kIsWeb && !widget.module.isBdmPackage) {
+        if (mounted) {
+          setState(() {
+            _loadingBdm = false;
+            _error = null;
+            _bdmWidget = BodockIntegratedModuleView(
+              manager: widget.manager,
+              module: widget.module,
+              initialParams: widget.initialParams,
+              hideHeader: widget.hideHeader,
+              onClose: widget.onClose,
+            );
+          });
+        }
+        return;
+      }
       if (mounted) {
         setState(() {
           _loadingBdm = false;
@@ -412,9 +450,14 @@ class _BodockModuleViewState extends State<BodockModuleView> {
           _error = null;
         });
       } else {
+        final rtErr = rt.lastErrorFor(resolvedId);
+        final detail = (rtErr != null && rtErr.isNotEmpty)
+            ? '모듈($resolvedId) 실행 오류: $rtErr'
+            : '모듈($resolvedId)이 유효한 Flutter 위젯을 반환하지 않았습니다.';
+        debugPrint('[BodockModuleView] $detail');
         setState(() {
           _loadingBdm = false;
-          _error = '모듈($resolvedId)이 유효한 Flutter 위젯을 반환하지 않았습니다.';
+          _error = detail;
         });
       }
     } catch (e) {

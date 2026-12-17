@@ -164,6 +164,71 @@ class BodockEvalPlugin implements EvalPlugin {
         ),
       ),
     );
+
+    final doubleType = BridgeTypeAnnotation(BridgeTypeRef(CoreTypes.double));
+
+    registry.defineBridgeTopLevelFunction(
+      BridgeFunctionDeclaration(
+        libraryUri,
+        'bodockContainer',
+        BridgeFunctionDef(
+          returns: widgetType,
+          params: [
+            BridgeParameter('colorValue', intType, false),
+            BridgeParameter('padding', doubleType, false),
+            BridgeParameter('borderRadius', doubleType, false),
+            BridgeParameter('child', widgetType, false),
+          ],
+        ),
+      ),
+    );
+
+    registry.defineBridgeTopLevelFunction(
+      BridgeFunctionDeclaration(
+        libraryUri,
+        'bodockIcon',
+        BridgeFunctionDef(
+          returns: widgetType,
+          params: [
+            BridgeParameter('codePoint', intType, false),
+            BridgeParameter('size', doubleType, false),
+            BridgeParameter('colorValue', intType, false),
+          ],
+        ),
+      ),
+    );
+
+    registry.defineBridgeTopLevelFunction(
+      BridgeFunctionDeclaration(
+        libraryUri,
+        'bodockMaterial',
+        BridgeFunctionDef(
+          returns: widgetType,
+          params: [
+            BridgeParameter('colorValue', intType, false),
+            BridgeParameter('elevation', doubleType, false),
+            BridgeParameter('borderRadius', doubleType, false),
+            BridgeParameter('child', widgetType, false),
+          ],
+        ),
+      ),
+    );
+
+    registry.defineBridgeTopLevelFunction(
+      BridgeFunctionDeclaration(
+        libraryUri,
+        'bodockStyledText',
+        BridgeFunctionDef(
+          returns: widgetType,
+          params: [
+            BridgeParameter('text', stringType, false),
+            BridgeParameter('fontSize', doubleType, false),
+            BridgeParameter('colorValue', intType, false),
+            BridgeParameter('bold', boolType, false),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -292,6 +357,88 @@ class BodockEvalPlugin implements EvalPlugin {
         );
       },
     );
+
+    runtime.registerBridgeFuncRegisters(
+      libraryUri,
+      'bodockContainer',
+      (rt, r, s, c) {
+        final colorValue = _readInt(r, s, c, 0, fallback: 0x00000000);
+        final padding = _readDouble(r, s, c, 1, fallback: 0.0);
+        final borderRadius = _readDouble(r, s, c, 2, fallback: 0.0);
+        final child = _readWidget(r, s, c, 3);
+        return $Widget.wrap(
+          Container(
+            padding: padding > 0 ? EdgeInsets.all(padding) : null,
+            decoration: BoxDecoration(
+              color: Color(colorValue),
+              borderRadius: borderRadius > 0
+                  ? BorderRadius.circular(borderRadius)
+                  : null,
+            ),
+            child: child,
+          ),
+        );
+      },
+    );
+
+    runtime.registerBridgeFuncRegisters(
+      libraryUri,
+      'bodockIcon',
+      (rt, r, s, c) {
+        final codePoint = _readInt(r, s, c, 0, fallback: 0xe88a);
+        final size = _readDouble(r, s, c, 1, fallback: 24.0);
+        final colorValue = _readInt(r, s, c, 2, fallback: 0xFFFFFFFF);
+        return $Widget.wrap(
+          Icon(
+            _resolveConstIconData(codePoint),
+            size: size,
+            color: Color(colorValue),
+          ),
+        );
+      },
+    );
+
+    runtime.registerBridgeFuncRegisters(
+      libraryUri,
+      'bodockMaterial',
+      (rt, r, s, c) {
+        final colorValue = _readInt(r, s, c, 0, fallback: 0xFF141824);
+        final elevation = _readDouble(r, s, c, 1, fallback: 0.0);
+        final borderRadius = _readDouble(r, s, c, 2, fallback: 0.0);
+        final child = _readWidget(r, s, c, 3);
+        return $Widget.wrap(
+          Material(
+            color: Color(colorValue),
+            elevation: elevation,
+            borderRadius: borderRadius > 0
+                ? BorderRadius.circular(borderRadius)
+                : null,
+            child: child,
+          ),
+        );
+      },
+    );
+
+    runtime.registerBridgeFuncRegisters(
+      libraryUri,
+      'bodockStyledText',
+      (rt, r, s, c) {
+        final text = _readString(r, s, c, 0);
+        final fontSize = _readDouble(r, s, c, 1, fallback: 14.0);
+        final colorValue = _readInt(r, s, c, 2, fallback: 0xFFFFFFFF);
+        final bold = _readBool(r, s, c, 3);
+        return $Widget.wrap(
+          Text(
+            text,
+            style: TextStyle(
+              fontSize: fontSize,
+              color: Color(colorValue),
+              fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
+            ),
+          ),
+        );
+      },
+    );
   }
 
   static Object? _argAt(Object? r, Object? s, Object? c, int index) {
@@ -341,6 +488,55 @@ class BodockEvalPlugin implements EvalPlugin {
     if (val is bool) return val;
     return fallback;
   }
+
+  static double _readDouble(
+    Object? r,
+    Object? s,
+    Object? c,
+    int index, {
+    double fallback = 0.0,
+  }) {
+    final val = _argAt(r, s, c, index);
+    if (val is num) return val.toDouble();
+    return fallback;
+  }
+
+  static Widget _readWidget(
+    Object? r,
+    Object? s,
+    Object? c,
+    int index,
+  ) {
+    final val = _argAt(r, s, c, index);
+    if (val is Widget) return val;
+    return const SizedBox.shrink();
+  }
+
+  static const Map<int, IconData> _constIcons = <int, IconData>{
+    0xe88a: Icons.home,
+    0xe1b1: Icons.widgets,
+    0xe8b5: Icons.schedule,
+    0xe878: Icons.event,
+    0xe56c: Icons.restaurant,
+    0xe2c7: Icons.folder,
+    0xe3c9: Icons.edit,
+    0xe8b8: Icons.settings,
+    0xe5d5: Icons.refresh,
+    0xe5cd: Icons.close,
+    0xe5ca: Icons.check,
+    0xe000: Icons.error_outline,
+    0xe88e: Icons.info_outline,
+    0xe0be: Icons.mail_outline,
+    0xe7f4: Icons.notifications,
+    0xe80c: Icons.school,
+    0xe145: Icons.add,
+    0xe872: Icons.delete_outline,
+    0xe2c4: Icons.download,
+    0xe89e: Icons.open_in_new,
+  };
+
+  static IconData _resolveConstIconData(int codePoint) =>
+      _constIcons[codePoint] ?? Icons.widgets;
 }
 
 class _BodockEmbeddedModuleHost extends StatefulWidget {
@@ -420,6 +616,16 @@ class BodockEvcRuntime {
   final Map<String, Runtime> _loadedRuntimes = {};
   final Map<String, BodockPenController> _penControllers = {};
   final Map<String, BodockNativeWebViewController> _webViewControllers = {};
+  final Map<String, String> _lastErrors = {};
+
+  /// Returns the most recent runtime execution error recorded for [moduleId].
+  String? lastErrorFor(String moduleId) {
+    for (final alias in BodockModuleIds.aliasesFor(moduleId)) {
+      final err = _lastErrors[alias];
+      if (err != null && err.isNotEmpty) return err;
+    }
+    return _lastErrors[moduleId];
+  }
 
   BodockEvcRuntime({
     required this.abStore,
@@ -525,8 +731,14 @@ class BodockEvcRuntime {
         arguments: arguments,
       );
       final unwrapped = result is $Value ? result.$value : result;
+      _lastErrors.remove(resolvedId);
       return BodockEvcExecResult(ok: true, value: unwrapped);
-    } catch (e) {
+    } catch (e, st) {
+      final errMsg = '$e';
+      _lastErrors[resolvedId] = errMsg;
+      debugPrint(
+        '[BodockEvcRuntime] executeFunction($resolvedId::$functionName) failed: $errMsg\n$st',
+      );
       unload(resolvedId);
       final rolled = await abStore.rollback(resolvedId);
       if (rolled) {
@@ -571,6 +783,7 @@ class BodockEvcRuntime {
     if (res.ok && res.value is Widget) {
       return res.value as Widget;
     }
+    String? err = res.error;
     if (!res.ok && arguments.isNotEmpty) {
       // Fallback to zero-arg buildRoot() when module doesn't accept params.
       final retry = await executeFunction(
@@ -581,6 +794,14 @@ class BodockEvcRuntime {
       if (retry.ok && retry.value is Widget) {
         return retry.value as Widget;
       }
+      err = retry.error ?? err;
+    }
+    if (err != null && err.isNotEmpty) {
+      final resolvedId = resolveInstalledModuleId(moduleId) ?? moduleId;
+      _lastErrors[resolvedId] = err;
+      debugPrint(
+        '[BodockEvcRuntime] buildModuleWidget($resolvedId::$entryFunction) failed: $err',
+      );
     }
     return null;
   }
@@ -629,6 +850,13 @@ class BodockEvcRuntime {
     );
     if (fallback.ok && fallback.value is Widget) {
       return fallback.value as Widget;
+    }
+    final err = fallback.error;
+    if (err != null && err.isNotEmpty) {
+      _lastErrors[resolvedId] = err;
+      debugPrint(
+        '[BodockEvcRuntime] buildModuleHomeWidget($resolvedId::$entryFunction) failed: $err',
+      );
     }
     return null;
   }
