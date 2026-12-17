@@ -81,6 +81,8 @@ class BodockPermissionGuard {
     'class-messaging',
     'assessment',
     'taskdock',
+    'teacher',
+    'teacher-hub',
     'school',
     'neis',
     'timetable',
@@ -201,7 +203,11 @@ class BodockPermissionGuard {
         lowerPrefix == 'pen') {
       return lowerPrefix;
     }
-    if (lowerPrefix == 'comcigan') return 'timetable';
+    if (lowerPrefix == 'comcigan' ||
+        lowerPrefix == 'timetabledock' ||
+        lowerPrefix == 'mod-timetable') {
+      return 'timetable';
+    }
     if (lowerPrefix == 'drive' || lowerPrefix == 'rtdb') return 'cloud-core';
     if (lowerPrefix == 'messaging' ||
         lowerPrefix == 'eat_calls' ||
@@ -212,12 +218,32 @@ class BodockPermissionGuard {
         lowerPrefix == 'meal_call' ||
         lowerPrefix == 'meal-call' ||
         lowerPrefix == 'mealcall' ||
+        lowerPrefix == 'mealcalldock' ||
+        lowerPrefix == 'mod-mealcall-teacher' ||
+        lowerPrefix == 'mod-msgdock-teacher' ||
         lowerPrefix == 'class-msg' ||
         lowerPrefix == 'msgdock') {
       return 'class-messaging';
     }
-    if (lowerPrefix == 'meal' || lowerPrefix == 'eat') {
+    if (lowerPrefix == 'meal' ||
+        lowerPrefix == 'eat' ||
+        lowerPrefix == 'eatdock' ||
+        lowerPrefix == 'mod-meal') {
       return 'neis';
+    }
+    if (lowerPrefix == 'teacher' ||
+        lowerPrefix == 'teacherdock' ||
+        lowerPrefix == 'teacher-hub' ||
+        lowerPrefix == 'mod-teacher') {
+      return 'teacher-hub';
+    }
+    if (lowerPrefix == 'pendock' ||
+        lowerPrefix == 'pen-dock' ||
+        lowerPrefix == 'boardest' ||
+        lowerPrefix == 'whiteboard' ||
+        lowerPrefix == 'mod-pendock' ||
+        lowerPrefix == 'mod-board-tools') {
+      return 'pen-tools';
     }
     // Map bare first-party IPC method names to their owning system capability
     // (preserving strict blocking for second/third tiers via externalAllowedCapabilities).
@@ -398,7 +424,9 @@ class BodockRootBridge {
       capability: normalizedChannel.isEmpty ? channel : normalizedChannel,
     );
 
-    final dotChannel = normalizedChannel.replaceAll('/', '.');
+    final dotChannel = normalizedChannel
+        .replaceAll(RegExp(r'/+'), '.')
+        .replaceAll(RegExp(r'\.{2,}'), '.');
     final handler = _ipcHandlers[channel] ??
         _ipcHandlers[normalizedChannel] ??
         _ipcHandlers[dotChannel];
@@ -1428,14 +1456,22 @@ class BodockRootBridge {
 
         case 'ipc.call':
           final explicitChannel = (params['channel'] ?? '').toString().trim();
-          final service =
+          final rawService =
               (params['service'] ?? params['target'] ?? '').toString().trim();
-          final method = (params['method'] ?? '').toString().trim();
+          final rawMethod = (params['method'] ?? '').toString().trim();
+          final cleanService = BodockPermissionGuard.normalizeChannel(rawService)
+              .replaceAll(RegExp(r'^[/\.]+|[/\.]+$'), '');
+          final cleanMethod = BodockPermissionGuard.normalizeChannel(rawMethod)
+              .replaceAll(RegExp(r'^[/\.]+|[/\.]+$'), '');
           final rawChannel = explicitChannel.isNotEmpty
               ? explicitChannel
-              : (service.isNotEmpty && method.isNotEmpty)
-                  ? '$service.$method'
-                  : (service.isNotEmpty ? service : method);
+              : (cleanService.isNotEmpty && cleanMethod.isNotEmpty)
+                  ? '$cleanService.$cleanMethod'
+                  : (cleanService.isNotEmpty
+                      ? cleanService
+                      : (cleanMethod.isNotEmpty
+                          ? cleanMethod
+                          : (rawService.isNotEmpty ? rawService : rawMethod)));
           final channel = BodockPermissionGuard.normalizeChannel(rawChannel);
           final rawPayload = params.containsKey('payload')
               ? params['payload']
