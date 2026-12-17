@@ -107,20 +107,71 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     return null;
   }
 
+  static int _compareVersions(String a, String b) {
+    final pa = a
+        .trim()
+        .replaceFirst(RegExp(r'^[vV]'), '')
+        .split(RegExp(r'[.+-]'))
+        .map((s) => int.tryParse(s) ?? 0)
+        .toList();
+    final pb = b
+        .trim()
+        .replaceFirst(RegExp(r'^[vV]'), '')
+        .split(RegExp(r'[.+-]'))
+        .map((s) => int.tryParse(s) ?? 0)
+        .toList();
+    final maxLen = pa.length > pb.length ? pa.length : pb.length;
+    for (var i = 0; i < maxLen; i++) {
+      final va = i < pa.length ? pa[i] : 0;
+      final vb = i < pb.length ? pb[i] : 0;
+      if (va != vb) return va.compareTo(vb);
+    }
+    return 0;
+  }
+
+  static bool _isHiddenModule(BodockModuleManifest m) {
+    final id = m.id.trim().toLowerCase();
+    final canonical = _normalizeStoreModuleId(id);
+    return BodockModuleManager.hiddenLegacyModuleIds.contains(id) ||
+        BodockModuleManager.hiddenLegacyModuleIds.contains(canonical) ||
+        BodockModuleManager.hiddenStudentModuleIds.contains(m.id);
+  }
+
+  static List<BodockModuleManifest> _dedupeCatalog(
+    List<BodockModuleManifest> raw,
+  ) {
+    final byKey = <String, BodockModuleManifest>{};
+    for (final mod in raw) {
+      if (_isHiddenModule(mod)) continue;
+      final key = _normalizeStoreModuleId(mod.id);
+      final existing = byKey[key];
+      if (existing == null || _compareVersions(mod.version, existing.version) > 0) {
+        byKey[key] = mod;
+      }
+    }
+    return byKey.values.toList();
+  }
+
   List<BodockModuleManifest> _resolveEffectiveUpdates(
     List<BodockModuleManifest> allCatalog,
   ) {
     final byKey = <String, BodockModuleManifest>{};
     for (final upd in widget.manager.availableUpdates) {
-      byKey[_normalizeStoreModuleId(upd.id)] = upd;
+      if (_isHiddenModule(upd)) continue;
+      final key = _normalizeStoreModuleId(upd.id);
+      final existing = byKey[key];
+      if (existing == null || _compareVersions(upd.version, existing.version) > 0) {
+        byKey[key] = upd;
+      }
     }
-    for (final mod in allCatalog) {
+    for (final mod in _dedupeCatalog(allCatalog)) {
       final key = _normalizeStoreModuleId(mod.id);
-      if (byKey.containsKey(key)) continue;
       final installed = _findInstalledModule(mod);
-      if (installed != null &&
-          installed.version.trim() != mod.version.trim()) {
-        byKey[key] = mod;
+      if (installed != null && _compareVersions(mod.version, installed.version) > 0) {
+        final existing = byKey[key];
+        if (existing == null || _compareVersions(mod.version, existing.version) > 0) {
+          byKey[key] = mod;
+        }
       }
     }
     return byKey.values.toList();
@@ -1563,8 +1614,8 @@ class _BodockStoreViewState extends State<BodockStoreView> {
 
   Widget _buildCatalogList(List<BodockModuleManifest> allCatalog) {
     final currentRole = widget.manager.userRole;
-    final filtered = allCatalog.where((m) {
-      if (BodockModuleManager.hiddenStudentModuleIds.contains(m.id)) {
+    final filtered = _dedupeCatalog(allCatalog).where((m) {
+      if (_isHiddenModule(m)) {
         return false;
       }
       if (_filter != 'all' && m.layer.name != _filter) {

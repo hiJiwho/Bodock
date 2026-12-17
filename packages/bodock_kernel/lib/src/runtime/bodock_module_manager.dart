@@ -447,6 +447,11 @@ class BodockModuleManager extends ChangeNotifier {
   /// (e.g. `mod-board-tools` duplicated `PenDock` alongside `mod-pendock`).
   static const Set<String> hiddenLegacyModuleIds = {
     'mod-board-tools',
+    // CloudDock 하나로 통합 노출 (DriveManager · FilesDock는 라우팅·설치 기록 유지)
+    'drive-manager',
+    'mod-drive-manager',
+    'files',
+    'mod-filesdock',
   };
 
   /// Mandatory Layer 1A System Modules downloaded automatically on first boot.

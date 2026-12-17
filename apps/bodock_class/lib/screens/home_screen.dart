@@ -513,6 +513,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   }
 
   void _closeAllAppsDrawer() {
+    FocusManager.instance.primaryFocus?.unfocus();
     FocusScope.of(context).unfocus();
     _allAppsController.reverse();
   }
@@ -2308,9 +2309,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               ),
             ),
             Positioned.fill(
-              child: FractionalTranslation(
-                translation: Offset(0, 1.0 - t),
-                child: AllAppsDrawer(
+              child: ExcludeSemantics(
+                excluding: t <= 0.05,
+                child: IgnorePointer(
+                  ignoring: t <= 0.05,
+                  child: FractionalTranslation(
+                    translation: Offset(0, 1.0 - t),
+                    child: AllAppsDrawer(
                         apps: [...widget.bodockModuleItems, ..._installedApps],
                         bodockManager: widget.bodockManager,
                         onOpenBodockModule: widget.onOpenBodockModule,
@@ -2351,6 +2356,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   onAppInfo: _handleAppInfo,
                   onUninstall: _handleUninstallApp,
                   onClose: _closeAllAppsDrawer,
+                ),
+                  ),
                 ),
               ),
             ),

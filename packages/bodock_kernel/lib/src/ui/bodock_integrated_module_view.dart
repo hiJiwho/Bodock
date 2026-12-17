@@ -1680,6 +1680,10 @@ class _BodockIntegratedModuleViewState
   }
 
   Widget _buildGenericIntegratedBody(String title) {
+    final brand = BodockPluginBrand.of(
+      widget.module.id,
+      fallbackName: title,
+    );
     return ListView(
       padding: const EdgeInsets.only(top: 24, bottom: 24),
       children: [
@@ -1687,19 +1691,63 @@ class _BodockIntegratedModuleViewState
           title: title,
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
+              const SizedBox(height: 12),
+              Container(
+                width: 68,
+                height: 68,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [brand.gradientStart, brand.gradientEnd],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: Icon(
+                  brand.icon,
+                  color: Colors.white,
+                  size: 34,
+                ),
+              ),
+              const SizedBox(height: 20),
+              Text(
+                '$title 기능은 준비 중입니다',
+                textAlign: TextAlign.center,
+                style: BodockTextStyles.title,
+              ),
+              const SizedBox(height: 10),
               Text(
                 widget.module.description.isNotEmpty
                     ? widget.module.description
-                    : '$title 모듈이 실행 중입니다.',
+                    : '빠른 시일 내에 업데이트로 제공될 예정입니다.',
+                textAlign: TextAlign.center,
                 style: BodockTextStyles.bodyMuted,
               ),
-              const SizedBox(height: 16),
-              Text(
-                '모듈 ID: ${widget.module.id} · v${widget.module.version}',
-                style: BodockTextStyles.subtitle,
+              const SizedBox(height: 24),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 320),
+                child: SizedBox(
+                  width: double.infinity,
+                  height: 52,
+                  child: FilledButton.icon(
+                    onPressed: () {
+                      Navigator.of(context).maybePop();
+                    },
+                    icon: const Icon(Icons.storefront_rounded, size: 20),
+                    label: const Text('스토어에서 확인'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: BodockSurfaceTokens.accent,
+                      foregroundColor: BodockSurfaceTokens.onAccent,
+                      textStyle: BodockTextStyles.label.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
               ),
+              const SizedBox(height: 12),
             ],
           ),
         ),

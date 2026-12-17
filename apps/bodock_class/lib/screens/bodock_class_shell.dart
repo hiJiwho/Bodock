@@ -2848,12 +2848,19 @@ class _BodockClassShellState extends State<BodockClassShell> {
                             ),
                           ),
                           const SizedBox(width: 6),
-                          _buildTeacherQuickAction(
-                            icon: Icons.draw_rounded,
-                            label: '판서',
-                            color: const Color(0xFFFB7185),
-                            onTap: () =>
-                                _openModuleById('mod-pendock', const {}),
+                          Tooltip(
+                            message: 'PenDock 판서 열기',
+                            child: Semantics(
+                              label: 'PenDock 판서 열기',
+                              button: true,
+                              child: _buildTeacherQuickAction(
+                                icon: Icons.draw_rounded,
+                                label: '판서',
+                                color: const Color(0xFFFB7185),
+                                onTap: () =>
+                                    _openModuleById('mod-pendock', const {}),
+                              ),
+                            ),
                           ),
                         ],
                         const SizedBox(width: 6),

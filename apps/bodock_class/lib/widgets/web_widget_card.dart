@@ -729,7 +729,7 @@ class WebWidgetCard extends StatelessWidget {
         accent = const Color(0xFF10B981);
         badgeIcon = Icons.draw_rounded;
         title = veryCompact ? 'PenDock' : 'PenDock · 칠판 판서';
-        trailingBadge = '1/2/N 분할';
+        trailingBadge = '1·2·4분할';
         break;
       case 'bodock_assessment_list':
         final brand = BodockPluginBrand.registry['mod-assessment'];
@@ -902,7 +902,7 @@ class WebWidgetCard extends StatelessWidget {
                   if (!veryCompact) ...[
                     const SizedBox(height: 3),
                     Text(
-                      '멀티페이지 · 1/2/N 분할',
+                      '멀티페이지 · 1·2·4분할',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(

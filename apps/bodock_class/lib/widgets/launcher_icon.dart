@@ -259,11 +259,23 @@ class LauncherIcon extends StatelessWidget {
                     ),
                   )
                 : Center(
-                    child: Icon(
-                      effectiveIcon,
-                      size: size * (showThirdPartyBadge ? 0.46 : 0.54),
-                      color: Colors.white,
-                    ),
+                    child: (effectiveIcon == Icons.widgets_rounded ||
+                                effectiveIcon == Icons.extension_rounded) &&
+                            target.title.trim().isNotEmpty
+                        ? Text(
+                            target.title.trim().characters.first.toUpperCase(),
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: size * (showThirdPartyBadge ? 0.42 : 0.48),
+                              fontWeight: FontWeight.w800,
+                              height: 1.0,
+                            ),
+                          )
+                        : Icon(
+                            effectiveIcon,
+                            size: size * (showThirdPartyBadge ? 0.46 : 0.54),
+                            color: Colors.white,
+                          ),
                   ),
           ),
           if (showThirdPartyBadge)
