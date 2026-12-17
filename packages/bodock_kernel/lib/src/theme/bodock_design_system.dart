@@ -27,6 +27,75 @@ abstract final class BodockColors {
   static const Color pink = Color(0xFFEC4899);
 }
 
+/// Unified dark surface tokens shared by modules, store, timetable, and shell chrome.
+/// All body text colors maintain WCAG AA (>= 4.5:1) contrast on [surface] and [bg].
+abstract final class BodockSurfaceTokens {
+  static const Color bg = BodockColors.background;
+  static const Color surface = BodockColors.surface;
+  static const Color surfaceAlt = BodockColors.card;
+  static const Color outline = BodockColors.border;
+  static const Color textPrimary = BodockColors.textPrimary;
+  static const Color textSecondary = BodockColors.textSecondary;
+  static const Color accent = BodockColors.cyan;
+  static const Color accentSoft = BodockColors.elevated;
+  static const Color success = BodockColors.success;
+  static const Color warning = BodockColors.warning;
+  static const Color danger = BodockColors.danger;
+  static const Color onAccent = BodockColors.background;
+}
+
+/// Shared typography scale tailored for classroom interactive displays and tablets.
+abstract final class BodockTextStyles {
+  static const TextStyle titleLarge = TextStyle(
+    color: BodockSurfaceTokens.textPrimary,
+    fontSize: 28,
+    fontWeight: FontWeight.w700,
+    height: 1.25,
+  );
+  static const TextStyle title = TextStyle(
+    color: BodockSurfaceTokens.textPrimary,
+    fontSize: 24,
+    fontWeight: FontWeight.w700,
+    height: 1.25,
+  );
+  static const TextStyle sectionTitle = TextStyle(
+    color: BodockSurfaceTokens.textPrimary,
+    fontSize: 18,
+    fontWeight: FontWeight.w700,
+    height: 1.3,
+  );
+  static const TextStyle body = TextStyle(
+    color: BodockSurfaceTokens.textPrimary,
+    fontSize: 18,
+    fontWeight: FontWeight.w400,
+    height: 1.45,
+  );
+  static const TextStyle bodyMuted = TextStyle(
+    color: BodockSurfaceTokens.textSecondary,
+    fontSize: 18,
+    fontWeight: FontWeight.w400,
+    height: 1.45,
+  );
+  static const TextStyle subtitle = TextStyle(
+    color: BodockSurfaceTokens.textSecondary,
+    fontSize: 14,
+    fontWeight: FontWeight.w500,
+    height: 1.35,
+  );
+  static const TextStyle label = TextStyle(
+    color: BodockSurfaceTokens.textPrimary,
+    fontSize: 14,
+    fontWeight: FontWeight.w600,
+    height: 1.25,
+  );
+  static const TextStyle caption = TextStyle(
+    color: BodockSurfaceTokens.textSecondary,
+    fontSize: 12,
+    fontWeight: FontWeight.w500,
+    height: 1.3,
+  );
+}
+
 /// Returns the shared Material 3 ThemeData for Bo-dock kernel screens.
 ThemeData bodockThemeData() {
   return ThemeData(
@@ -296,6 +365,126 @@ class BodockPluginBrand {
       icon: Icons.account_balance_rounded,
       badgeText: 'SYS',
     ),
+    'store': BodockPluginBrand(
+      id: 'store',
+      displayName: 'Bo-dock 스토어',
+      tagline: '모듈 스토어 & 자동 업데이트',
+      gradientStart: Color(0xFF0EA5E9),
+      gradientEnd: Color(0xFF2563EB),
+      icon: Icons.storefront_rounded,
+    ),
+    'drive-manager': BodockPluginBrand(
+      id: 'drive-manager',
+      displayName: 'DriveManager',
+      tagline: '교사용 드라이브 관리',
+      gradientStart: Color(0xFF0284C7),
+      gradientEnd: Color(0xFF0D9488),
+      icon: Icons.drive_folder_upload_rounded,
+    ),
+    'memo': BodockPluginBrand(
+      id: 'memo',
+      displayName: 'MemoDock',
+      tagline: '교실 대형 알림 메모보드',
+      gradientStart: Color(0xFFF59E0B),
+      gradientEnd: Color(0xFFD97706),
+      icon: Icons.sticky_note_2_rounded,
+    ),
+    'noise': BodockPluginBrand(
+      id: 'noise',
+      displayName: 'NoiseDock',
+      tagline: '교실 소음 측정기',
+      gradientStart: Color(0xFFEC4899),
+      gradientEnd: Color(0xFFDB2777),
+      icon: Icons.graphic_eq_rounded,
+    ),
+    'otp-passkey': BodockPluginBrand(
+      id: 'otp-passkey',
+      displayName: 'OtpPasskey',
+      tagline: 'OTP & 패스키 인증',
+      gradientStart: Color(0xFF4F46E5),
+      gradientEnd: Color(0xFF0EA5E9),
+      icon: Icons.key_rounded,
+    ),
+    'pc-sync': BodockPluginBrand(
+      id: 'pc-sync',
+      displayName: 'PC 연동',
+      tagline: 'PC 화면 · 파일 연동',
+      gradientStart: Color(0xFF0891B2),
+      gradientEnd: Color(0xFF2563EB),
+      icon: Icons.desktop_windows_rounded,
+    ),
+    'search': BodockPluginBrand(
+      id: 'search',
+      displayName: 'SearchDock',
+      tagline: '교실 통합 검색 브라우저',
+      gradientStart: Color(0xFF2563EB),
+      gradientEnd: Color(0xFF7C3AED),
+      icon: Icons.travel_explore_rounded,
+    ),
+    'video': BodockPluginBrand(
+      id: 'video',
+      displayName: 'VideoDock',
+      tagline: '수업 영상 플레이어',
+      gradientStart: Color(0xFFE11D48),
+      gradientEnd: Color(0xFFF97316),
+      icon: Icons.play_circle_fill_rounded,
+    ),
+    'class-monitor': BodockPluginBrand(
+      id: 'class-monitor',
+      displayName: '교실 모니터',
+      tagline: '실시간 학급 상태 모니터링',
+      gradientStart: Color(0xFF0D9488),
+      gradientEnd: Color(0xFF22C55E),
+      icon: Icons.monitor_heart_rounded,
+    ),
+    'dday': BodockPluginBrand(
+      id: 'dday',
+      displayName: '디데이',
+      tagline: '시험 · 행사 D-Day 카운트다운',
+      gradientStart: Color(0xFFF43F5E),
+      gradientEnd: Color(0xFFEC4899),
+      icon: Icons.event_available_rounded,
+    ),
+    'dictionary': BodockPluginBrand(
+      id: 'dictionary',
+      displayName: '사전',
+      tagline: '국어 · 영어 통합 사전',
+      gradientStart: Color(0xFF7C3AED),
+      gradientEnd: Color(0xFF6366F1),
+      icon: Icons.menu_book_rounded,
+    ),
+    'poll': BodockPluginBrand(
+      id: 'poll',
+      displayName: '실시간 투표',
+      tagline: '학급 즉석 투표 · 의견 수집',
+      gradientStart: Color(0xFF10B981),
+      gradientEnd: Color(0xFF0EA5E9),
+      icon: Icons.poll_rounded,
+    ),
+    'seat-chart': BodockPluginBrand(
+      id: 'seat-chart',
+      displayName: '자리배치',
+      tagline: '교실 자리 배치 · 랜덤 변경',
+      gradientStart: Color(0xFF6366F1),
+      gradientEnd: Color(0xFFA855F7),
+      icon: Icons.event_seat_rounded,
+    ),
+    'scoreboard': BodockPluginBrand(
+      id: 'scoreboard',
+      displayName: '점수판',
+      tagline: '모둠별 점수 · 보드 게임판',
+      gradientStart: Color(0xFFEA580C),
+      gradientEnd: Color(0xFFF59E0B),
+      icon: Icons.scoreboard_rounded,
+    ),
+    'calendar': BodockPluginBrand(
+      id: 'calendar',
+      displayName: '학사일정',
+      tagline: '학사일정 · 교내 공지',
+      gradientStart: Color(0xFF14B8A6),
+      gradientEnd: Color(0xFF3B82F6),
+      icon: Icons.calendar_month_rounded,
+    ),
   };
 
   /// Resolves the brand for [moduleId], with a clean Cobalt/Indigo fallback.
@@ -338,12 +527,26 @@ class BodockPluginBrand {
       );
     }
 
+    // 브랜드 미등록 모듈은 정규 ID 해시로 고유 색상 배정 (동일 파란 4칸 반복 방지)
+    final canonical = BodockModuleIds.canonicalize(normalized);
+    const palettes = <(Color, Color)>[
+      (Color(0xFF0EA5E9), Color(0xFF2563EB)),
+      (Color(0xFF6366F1), Color(0xFFA855F7)),
+      (Color(0xFF10B981), Color(0xFF0D9488)),
+      (Color(0xFFF59E0B), Color(0xFFEA580C)),
+      (Color(0xFFEC4899), Color(0xFFF43F5E)),
+      (Color(0xFF0891B2), Color(0xFF14B8A6)),
+      (Color(0xFF7C3AED), Color(0xFF4F46E5)),
+      (Color(0xFF22C55E), Color(0xFF0EA5E9)),
+    ];
+    final hash = canonical.codeUnits.fold<int>(0, (acc, c) => (acc * 31 + c) & 0x7FFFFFFF);
+    final pair = palettes[hash % palettes.length];
     return BodockPluginBrand(
       id: moduleId,
       displayName: fallbackName ?? moduleId,
       tagline: 'Bo-dock 모듈',
-      gradientStart: BodockColors.primary,
-      gradientEnd: BodockColors.cyan,
+      gradientStart: pair.$1,
+      gradientEnd: pair.$2,
       icon: Icons.widgets_rounded,
     );
   }

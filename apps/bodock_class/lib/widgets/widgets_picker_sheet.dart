@@ -224,7 +224,7 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
           minSpanX: 2,
           minSpanY: 2,
           colorValue: 0xFF10B981,
-          description: '멀티페이지(01/01) · 1/2/N 분할 판서 바로 열기',
+          description: '멀티페이지(01/01) · 1·2·4분할 판서 바로 열기',
         ),
       ],
     ),

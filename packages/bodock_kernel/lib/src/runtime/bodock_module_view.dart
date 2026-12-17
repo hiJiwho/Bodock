@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../evc/bodock_bdm_spec.dart';
 import '../evc/bodock_evc_runtime.dart'
@@ -211,12 +212,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
       final isSysModule =
           widget.module.layer == BodockLayer.sysmod && rawId != 'store';
       final Widget resolvedWebWidget = isSysModule
-          ? SizedBox.expand(
-              child: bodockWebEmbedIframe(
-                'https://$rawId.sys.mod.bodock.753210.xyz',
-                rawId,
-              ),
-            )
+          ? _buildSysModuleIframeShell(rawId)
           : BodockIntegratedModuleView(
               manager: widget.manager,
               module: widget.module,
@@ -388,6 +384,128 @@ class _BodockModuleViewState extends State<BodockModuleView> {
     }
   }
 
+  Widget _buildSysModuleIframeShell(String rawId) {
+    final canonical = BodockModuleIds.canonicalize(widget.module.id);
+    final isTimetable = canonical == 'timetable' || rawId == 'timetable';
+    final displayTitle = isTimetable
+        ? '컴시간 시간표'
+        : bodockDisplayName(
+            widget.module.id,
+            fallback: widget.module.name.contains('Direct Comcigan')
+                ? '컴시간 시간표'
+                : widget.module.name,
+          );
+    final subtitle = isTimetable
+        ? '컴시간·나이스 실시간 주간/오늘 시간표'
+        : (widget.module.description.trim().isNotEmpty
+            ? widget.module.description
+            : 'Bo-dock 시스템 모듈');
+
+    return ColoredBox(
+      color: BodockColors.background,
+      child: Column(
+        children: [
+          if (!widget.hideHeader)
+            Container(
+              constraints: const BoxConstraints(minHeight: 56),
+              padding: const EdgeInsets.only(left: 16, right: 4),
+              decoration: const BoxDecoration(
+                color: BodockColors.surface,
+                border: Border(
+                  bottom: BorderSide(color: BodockColors.border),
+                ),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  BodockPluginLogo(moduleId: widget.module.id, size: 32),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          displayTitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: BodockColors.textPrimary,
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 1),
+                        Text(
+                          subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: BodockColors.textSecondary,
+                            fontSize: 11.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  SizedBox(
+                    width: 56,
+                    height: 56,
+                    child: IconButton(
+                      key: const Key('bodock_integrated_close_button'),
+                      tooltip: '닫기 (Esc)',
+                      iconSize: 22,
+                      padding: EdgeInsets.zero,
+                      icon: const Icon(
+                        Icons.close_rounded,
+                        color: BodockColors.textPrimary,
+                      ),
+                      onPressed: () => Navigator.of(context).maybePop(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          Expanded(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                const ColoredBox(
+                  color: BodockColors.surface,
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        CircularProgressIndicator(
+                          strokeWidth: 2.5,
+                          color: BodockColors.cyan,
+                        ),
+                        SizedBox(height: 12),
+                        Text(
+                          '시간표 모듈을 불러오는 중…',
+                          style: TextStyle(
+                            color: BodockColors.textSecondary,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Positioned.fill(
+                  child: bodockWebEmbedIframe(
+                    'https://$rawId.sys.mod.bodock.753210.xyz',
+                    rawId,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _wrapMaterialHost(BuildContext context, Widget child) {
     final hasMaterial =
         context.findAncestorWidgetOfExactType<Material>() != null;
@@ -406,7 +524,19 @@ class _BodockModuleViewState extends State<BodockModuleView> {
     }
 
     if (_bdmWidget != null) {
-      return _wrapMaterialHost(context, _bdmWidget!);
+      return _wrapMaterialHost(
+        context,
+        CallbackShortcuts(
+          bindings: <ShortcutActivator, VoidCallback>{
+            const SingleActivator(LogicalKeyboardKey.escape): () =>
+                Navigator.of(context).maybePop(),
+          },
+          child: Focus(
+            autofocus: true,
+            child: _bdmWidget!,
+          ),
+        ),
+      );
     }
 
     if (_loadingBdm) {

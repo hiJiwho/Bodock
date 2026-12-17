@@ -7,20 +7,6 @@ import '../models/bodock_module.dart';
 import '../runtime/bodock_module_manager.dart';
 import '../theme/bodock_design_system.dart';
 
-class _StoreLightPalette {
-  static const Color background = Color(0xFFF8FAFC);
-  static const Color surface = Color(0xFFFFFFFF);
-  static const Color subtle = Color(0xFFF1F5F9);
-  static const Color border = Color(0xFFE2E8F0);
-  static const Color textPrimary = Color(0xFF0F172A);
-  static const Color textSecondary = Color(0xFF475569);
-  static const Color accent = Color(0xFF2563EB);
-  static const Color accentSoft = Color(0xFFEFF6FF);
-  static const Color danger = Color(0xFFDC2626);
-  static const Color warning = Color(0xFFD97706);
-  static const Color success = Color(0xFF0D9488);
-}
-
 /// Bo-dock Module Store & Central Update Manager — shared by Bo-dock Class and Bo-dock Tools.
 /// Manages System (Layer 1A), First-Party (Layer 1B), and Second-Party / Third-Party (Layer 2) modules:
 /// role-based filtering, one-tap install (including 2nd-party URL-only modules and sideloading),
@@ -121,20 +107,71 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     return null;
   }
 
+  static int _compareVersions(String a, String b) {
+    final pa = a
+        .trim()
+        .replaceFirst(RegExp(r'^[vV]'), '')
+        .split(RegExp(r'[.+-]'))
+        .map((s) => int.tryParse(s) ?? 0)
+        .toList();
+    final pb = b
+        .trim()
+        .replaceFirst(RegExp(r'^[vV]'), '')
+        .split(RegExp(r'[.+-]'))
+        .map((s) => int.tryParse(s) ?? 0)
+        .toList();
+    final maxLen = pa.length > pb.length ? pa.length : pb.length;
+    for (var i = 0; i < maxLen; i++) {
+      final va = i < pa.length ? pa[i] : 0;
+      final vb = i < pb.length ? pb[i] : 0;
+      if (va != vb) return va.compareTo(vb);
+    }
+    return 0;
+  }
+
+  static bool _isHiddenModule(BodockModuleManifest m) {
+    final id = m.id.trim().toLowerCase();
+    final canonical = _normalizeStoreModuleId(id);
+    return BodockModuleManager.hiddenLegacyModuleIds.contains(id) ||
+        BodockModuleManager.hiddenLegacyModuleIds.contains(canonical) ||
+        BodockModuleManager.hiddenStudentModuleIds.contains(m.id);
+  }
+
+  static List<BodockModuleManifest> _dedupeCatalog(
+    List<BodockModuleManifest> raw,
+  ) {
+    final byKey = <String, BodockModuleManifest>{};
+    for (final mod in raw) {
+      if (_isHiddenModule(mod)) continue;
+      final key = _normalizeStoreModuleId(mod.id);
+      final existing = byKey[key];
+      if (existing == null || _compareVersions(mod.version, existing.version) > 0) {
+        byKey[key] = mod;
+      }
+    }
+    return byKey.values.toList();
+  }
+
   List<BodockModuleManifest> _resolveEffectiveUpdates(
     List<BodockModuleManifest> allCatalog,
   ) {
     final byKey = <String, BodockModuleManifest>{};
     for (final upd in widget.manager.availableUpdates) {
-      byKey[_normalizeStoreModuleId(upd.id)] = upd;
+      if (_isHiddenModule(upd)) continue;
+      final key = _normalizeStoreModuleId(upd.id);
+      final existing = byKey[key];
+      if (existing == null || _compareVersions(upd.version, existing.version) > 0) {
+        byKey[key] = upd;
+      }
     }
-    for (final mod in allCatalog) {
+    for (final mod in _dedupeCatalog(allCatalog)) {
       final key = _normalizeStoreModuleId(mod.id);
-      if (byKey.containsKey(key)) continue;
       final installed = _findInstalledModule(mod);
-      if (installed != null &&
-          installed.version.trim() != mod.version.trim()) {
-        byKey[key] = mod;
+      if (installed != null && _compareVersions(mod.version, installed.version) > 0) {
+        final existing = byKey[key];
+        if (existing == null || _compareVersions(mod.version, existing.version) > 0) {
+          byKey[key] = mod;
+        }
       }
     }
     return byKey.values.toList();
@@ -245,24 +282,24 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       barrierLabel: '닫기',
       barrierColor: Colors.black38,
       pageBuilder: (ctx, _, _) => AlertDialog(
-        backgroundColor: _StoreLightPalette.surface,
+        backgroundColor: BodockSurfaceTokens.surface,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
-          side: const BorderSide(color: _StoreLightPalette.border),
+          side: const BorderSide(color: BodockSurfaceTokens.outline),
         ),
         title: const Row(
           children: [
             Icon(
               Icons.shield_outlined,
-              color: _StoreLightPalette.accent,
+              color: BodockSurfaceTokens.accent,
               size: 22,
             ),
             SizedBox(width: 8),
             Text(
               '권한 요청 확인',
               style: TextStyle(
-                color: _StoreLightPalette.textPrimary,
+                color: BodockSurfaceTokens.textPrimary,
                 fontSize: 17,
                 fontWeight: FontWeight.w800,
               ),
@@ -279,7 +316,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                 Text(
                   '"$displayName" (v${module.version}) 서드파티 모듈이 설치 시 다음 권한을 요청합니다.',
                   style: const TextStyle(
-                    color: _StoreLightPalette.textSecondary,
+                    color: BodockSurfaceTokens.textSecondary,
                     fontSize: 13,
                     height: 1.4,
                   ),
@@ -289,7 +326,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                   Text(
                     '개발자: $developer',
                     style: const TextStyle(
-                      color: _StoreLightPalette.textSecondary,
+                      color: BodockSurfaceTokens.textSecondary,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
@@ -307,9 +344,9 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                           vertical: 10,
                         ),
                         decoration: BoxDecoration(
-                          color: _StoreLightPalette.subtle,
+                          color: BodockSurfaceTokens.surfaceAlt,
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: _StoreLightPalette.border),
+                          border: Border.all(color: BodockSurfaceTokens.outline),
                         ),
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -317,7 +354,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                             Icon(
                               info.icon,
                               size: 18,
-                              color: _StoreLightPalette.accent,
+                              color: BodockSurfaceTokens.accent,
                             ),
                             const SizedBox(width: 10),
                             Expanded(
@@ -330,7 +367,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                                         child: Text(
                                           info.label,
                                           style: const TextStyle(
-                                            color: _StoreLightPalette.textPrimary,
+                                            color: BodockSurfaceTokens.textPrimary,
                                             fontSize: 13,
                                             fontWeight: FontWeight.w700,
                                           ),
@@ -343,17 +380,17 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                                           vertical: 2,
                                         ),
                                         decoration: BoxDecoration(
-                                          color: _StoreLightPalette.surface,
+                                          color: BodockSurfaceTokens.surface,
                                           borderRadius:
                                               BorderRadius.circular(6),
                                           border: Border.all(
-                                            color: _StoreLightPalette.border,
+                                            color: BodockSurfaceTokens.outline,
                                           ),
                                         ),
                                         child: Text(
                                           perm,
                                           style: const TextStyle(
-                                            color: _StoreLightPalette.accent,
+                                            color: BodockSurfaceTokens.accent,
                                             fontSize: 10.5,
                                             fontWeight: FontWeight.w600,
                                           ),
@@ -365,7 +402,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                                   Text(
                                     info.description,
                                     style: const TextStyle(
-                                      color: _StoreLightPalette.textSecondary,
+                                      color: BodockSurfaceTokens.textSecondary,
                                       fontSize: 11.5,
                                       height: 1.35,
                                     ),
@@ -382,7 +419,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                 const Text(
                   '신뢰할 수 있는 개발자의 모듈인 경우에만 허용 후 설치하세요.',
                   style: TextStyle(
-                    color: _StoreLightPalette.textSecondary,
+                    color: BodockSurfaceTokens.textSecondary,
                     fontSize: 11.5,
                   ),
                 ),
@@ -393,15 +430,15 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         actions: [
           TextButton(
             style: TextButton.styleFrom(
-              foregroundColor: _StoreLightPalette.textSecondary,
+              foregroundColor: BodockSurfaceTokens.textSecondary,
             ),
             onPressed: () => Navigator.of(ctx).pop(false),
             child: const Text('취소'),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: _StoreLightPalette.accent,
-              foregroundColor: Colors.white,
+              backgroundColor: BodockSurfaceTokens.accent,
+              foregroundColor: BodockSurfaceTokens.onAccent,
             ),
             onPressed: () => Navigator.of(ctx).pop(true),
             child: const Text(
@@ -513,10 +550,10 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                           child: Container(
                             padding: const EdgeInsets.all(22),
                             decoration: BoxDecoration(
-                              color: _StoreLightPalette.surface,
+                              color: BodockSurfaceTokens.surface,
                               borderRadius: BorderRadius.circular(22),
                               border: Border.all(
-                                color: _StoreLightPalette.border,
+                                color: BodockSurfaceTokens.outline,
                                 width: 1.2,
                               ),
                               boxShadow: [
@@ -537,16 +574,16 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                                       width: 38,
                                       height: 38,
                                       decoration: BoxDecoration(
-                                        color: _StoreLightPalette.accentSoft,
+                                        color: BodockSurfaceTokens.accentSoft,
                                         borderRadius: BorderRadius.circular(10),
                                         border: Border.all(
-                                          color: _StoreLightPalette.accent
+                                          color: BodockSurfaceTokens.accent
                                               .withValues(alpha: 0.25),
                                         ),
                                       ),
                                       child: const Icon(
                                         Icons.extension_rounded,
-                                        color: _StoreLightPalette.accent,
+                                        color: BodockSurfaceTokens.accent,
                                         size: 20,
                                       ),
                                     ),
@@ -559,7 +596,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                                           Text(
                                             '서드파티 모듈 설치',
                                             style: TextStyle(
-                                              color: _StoreLightPalette.textPrimary,
+                                              color: BodockSurfaceTokens.textPrimary,
                                               fontSize: 17,
                                               fontWeight: FontWeight.w800,
                                             ),
@@ -568,7 +605,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                                           Text(
                                             'manifest.json · .bodock 패키지 · 웹 앱 URL 또는 로컬 파일',
                                             style: TextStyle(
-                                              color: _StoreLightPalette.textSecondary,
+                                              color: BodockSurfaceTokens.textSecondary,
                                               fontSize: 12,
                                             ),
                                           ),
@@ -581,7 +618,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                                           : () => Navigator.of(ctx).pop(),
                                       icon: const Icon(
                                         Icons.close_rounded,
-                                        color: _StoreLightPalette.textSecondary,
+                                        color: BodockSurfaceTokens.textSecondary,
                                       ),
                                     ),
                                   ],
@@ -594,24 +631,24 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                                         Icons.link_rounded,
                                         size: 16,
                                         color: mode == 'url'
-                                            ? _StoreLightPalette.accent
-                                            : _StoreLightPalette.textSecondary,
+                                            ? BodockSurfaceTokens.accent
+                                            : BodockSurfaceTokens.textSecondary,
                                       ),
                                       label: Text(
                                         'URL 설치',
                                         style: TextStyle(
                                           color: mode == 'url'
-                                              ? _StoreLightPalette.accent
-                                              : _StoreLightPalette.textPrimary,
+                                              ? BodockSurfaceTokens.accent
+                                              : BodockSurfaceTokens.textPrimary,
                                           fontWeight: FontWeight.w600,
                                         ),
                                       ),
-                                      backgroundColor: _StoreLightPalette.subtle,
-                                      selectedColor: _StoreLightPalette.accentSoft,
+                                      backgroundColor: BodockSurfaceTokens.surfaceAlt,
+                                      selectedColor: BodockSurfaceTokens.accentSoft,
                                       side: BorderSide(
                                         color: mode == 'url'
-                                            ? _StoreLightPalette.accent
-                                            : _StoreLightPalette.border,
+                                            ? BodockSurfaceTokens.accent
+                                            : BodockSurfaceTokens.outline,
                                       ),
                                       selected: mode == 'url',
                                       onSelected: submitting
@@ -627,24 +664,24 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                                         Icons.folder_open_rounded,
                                         size: 16,
                                         color: mode == 'file'
-                                            ? _StoreLightPalette.accent
-                                            : _StoreLightPalette.textSecondary,
+                                            ? BodockSurfaceTokens.accent
+                                            : BodockSurfaceTokens.textSecondary,
                                       ),
                                       label: Text(
                                         '로컬 .bodock 파일',
                                         style: TextStyle(
                                           color: mode == 'file'
-                                              ? _StoreLightPalette.accent
-                                              : _StoreLightPalette.textPrimary,
+                                              ? BodockSurfaceTokens.accent
+                                              : BodockSurfaceTokens.textPrimary,
                                           fontWeight: FontWeight.w600,
                                         ),
                                       ),
-                                      backgroundColor: _StoreLightPalette.subtle,
-                                      selectedColor: _StoreLightPalette.accentSoft,
+                                      backgroundColor: BodockSurfaceTokens.surfaceAlt,
+                                      selectedColor: BodockSurfaceTokens.accentSoft,
                                       side: BorderSide(
                                         color: mode == 'file'
-                                            ? _StoreLightPalette.accent
-                                            : _StoreLightPalette.border,
+                                            ? BodockSurfaceTokens.accent
+                                            : BodockSurfaceTokens.outline,
                                       ),
                                       selected: mode == 'file',
                                       onSelected: submitting
@@ -661,40 +698,40 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                                   controller: inputController,
                                   enabled: !submitting,
                                   style: const TextStyle(
-                                    color: _StoreLightPalette.textPrimary,
+                                    color: BodockSurfaceTokens.textPrimary,
                                     fontSize: 13.5,
                                   ),
                                   decoration: InputDecoration(
                                     filled: true,
-                                    fillColor: _StoreLightPalette.subtle,
+                                    fillColor: BodockSurfaceTokens.surfaceAlt,
                                     labelText: mode == 'url'
                                         ? 'URL (manifest.json / .bodock / https://...)'
                                         : '로컬 .bodock 파일 경로',
                                     labelStyle: const TextStyle(
-                                      color: _StoreLightPalette.textSecondary,
+                                      color: BodockSurfaceTokens.textSecondary,
                                     ),
                                     hintText: mode == 'url'
                                         ? 'https://example.com/manifest.json'
                                         : '/path/to/my-module.bodock',
                                     hintStyle: const TextStyle(
-                                      color: _StoreLightPalette.textSecondary,
+                                      color: BodockSurfaceTokens.textSecondary,
                                     ),
                                     border: OutlineInputBorder(
                                       borderRadius: BorderRadius.circular(12),
                                       borderSide: const BorderSide(
-                                        color: _StoreLightPalette.border,
+                                        color: BodockSurfaceTokens.outline,
                                       ),
                                     ),
                                     enabledBorder: OutlineInputBorder(
                                       borderRadius: BorderRadius.circular(12),
                                       borderSide: const BorderSide(
-                                        color: _StoreLightPalette.border,
+                                        color: BodockSurfaceTokens.outline,
                                       ),
                                     ),
                                     focusedBorder: OutlineInputBorder(
                                       borderRadius: BorderRadius.circular(12),
                                       borderSide: const BorderSide(
-                                        color: _StoreLightPalette.accent,
+                                        color: BodockSurfaceTokens.accent,
                                         width: 1.5,
                                       ),
                                     ),
@@ -710,10 +747,10 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                                     vertical: 10,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: _StoreLightPalette.subtle,
+                                    color: BodockSurfaceTokens.surfaceAlt,
                                     borderRadius: BorderRadius.circular(12),
                                     border: Border.all(
-                                      color: _StoreLightPalette.border,
+                                      color: BodockSurfaceTokens.outline,
                                     ),
                                   ),
                                   child: Column(
@@ -725,7 +762,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                                             ? '로컬 사이드로딩 안내: bodock-cli.mjs pack 명령으로 생성한 .bodock(또는 .zip) 파일의 전체 경로를 입력하세요.'
                                             : 'URL 설치 안내: manifest.json, .bodock 패키지 URL 또는 로컬 개발 서버 주소를 입력하세요.',
                                         style: const TextStyle(
-                                          color: _StoreLightPalette.textSecondary,
+                                          color: BodockSurfaceTokens.textSecondary,
                                           fontSize: 11.5,
                                           height: 1.35,
                                         ),
@@ -738,22 +775,21 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                                             ? [
                                                 ActionChip(
                                                   backgroundColor:
-                                                      _StoreLightPalette.surface,
+                                                      BodockSurfaceTokens.surface,
                                                   side: const BorderSide(
                                                     color:
-                                                        _StoreLightPalette.border,
+                                                        BodockSurfaceTokens.outline,
                                                   ),
                                                   avatar: const Icon(
                                                     Icons.auto_fix_high_rounded,
                                                     size: 14,
                                                     color:
-                                                        _StoreLightPalette.accent,
+                                                        BodockSurfaceTokens.accent,
                                                   ),
                                                   label: const Text(
                                                     '예시 경로 채우기',
                                                     style: TextStyle(
-                                                      color: _StoreLightPalette
-                                                          .textPrimary,
+                                                      color: BodockSurfaceTokens.textPrimary,
                                                       fontSize: 11.5,
                                                     ),
                                                   ),
@@ -781,22 +817,21 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                                                 ),
                                                 ActionChip(
                                                   backgroundColor:
-                                                      _StoreLightPalette.surface,
+                                                      BodockSurfaceTokens.surface,
                                                   side: const BorderSide(
                                                     color:
-                                                        _StoreLightPalette.border,
+                                                        BodockSurfaceTokens.outline,
                                                   ),
                                                   avatar: const Icon(
                                                     Icons.folder_outlined,
                                                     size: 14,
                                                     color:
-                                                        _StoreLightPalette.accent,
+                                                        BodockSurfaceTokens.accent,
                                                   ),
                                                   label: const Text(
                                                     'Downloads 예시',
                                                     style: TextStyle(
-                                                      color: _StoreLightPalette
-                                                          .textPrimary,
+                                                      color: BodockSurfaceTokens.textPrimary,
                                                       fontSize: 11.5,
                                                     ),
                                                   ),
@@ -826,22 +861,21 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                                             : [
                                                 ActionChip(
                                                   backgroundColor:
-                                                      _StoreLightPalette.surface,
+                                                      BodockSurfaceTokens.surface,
                                                   side: const BorderSide(
                                                     color:
-                                                        _StoreLightPalette.border,
+                                                        BodockSurfaceTokens.outline,
                                                   ),
                                                   avatar: const Icon(
                                                     Icons.terminal_rounded,
                                                     size: 14,
                                                     color:
-                                                        _StoreLightPalette.accent,
+                                                        BodockSurfaceTokens.accent,
                                                   ),
                                                   label: const Text(
                                                     '로컬 개발 서버 예시',
                                                     style: TextStyle(
-                                                      color: _StoreLightPalette
-                                                          .textPrimary,
+                                                      color: BodockSurfaceTokens.textPrimary,
                                                       fontSize: 11.5,
                                                     ),
                                                   ),
@@ -877,7 +911,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                                   Text(
                                     dialogError!,
                                     style: const TextStyle(
-                                      color: _StoreLightPalette.danger,
+                                      color: BodockSurfaceTokens.danger,
                                       fontSize: 12.5,
                                       fontWeight: FontWeight.w600,
                                     ),
@@ -890,7 +924,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                                     TextButton(
                                       style: TextButton.styleFrom(
                                         foregroundColor:
-                                            _StoreLightPalette.textSecondary,
+                                            BodockSurfaceTokens.textSecondary,
                                       ),
                                       onPressed: submitting
                                           ? null
@@ -901,8 +935,8 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                                     FilledButton.icon(
                                       style: FilledButton.styleFrom(
                                         backgroundColor:
-                                            _StoreLightPalette.accent,
-                                        foregroundColor: Colors.white,
+                                            BodockSurfaceTokens.accent,
+                                        foregroundColor: BodockSurfaceTokens.onAccent,
                                         padding: const EdgeInsets.symmetric(
                                           horizontal: 18,
                                           vertical: 12,
@@ -916,7 +950,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                                               height: 16,
                                               child: CircularProgressIndicator(
                                                 strokeWidth: 2,
-                                                color: Colors.white,
+                                                color: BodockSurfaceTokens.onAccent,
                                               ),
                                             )
                                           : const Icon(
@@ -1040,10 +1074,10 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       } else if (updated.isNotEmpty && failed.isNotEmpty) {
         message =
             '${updated.length}개 업데이트 완료, ${failed.length}개 실패 (${failed.join(', ')})';
-        bgColor = _StoreLightPalette.warning;
+        bgColor = BodockSurfaceTokens.warning;
       } else {
         message = '모듈 업데이트 실패 (${failed.join(', ')})';
-        bgColor = _StoreLightPalette.danger;
+        bgColor = BodockSurfaceTokens.danger;
       }
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         SnackBar(
@@ -1057,7 +1091,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
           SnackBar(
             content: Text('일괄 업데이트 중 오류: $e'),
-            backgroundColor: _StoreLightPalette.danger,
+            backgroundColor: BodockSurfaceTokens.danger,
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -1075,35 +1109,35 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       barrierLabel: '닫기',
       barrierColor: Colors.black38,
       pageBuilder: (ctx, _, _) => AlertDialog(
-        backgroundColor: _StoreLightPalette.surface,
+        backgroundColor: BodockSurfaceTokens.surface,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: _StoreLightPalette.border),
+          side: const BorderSide(color: BodockSurfaceTokens.outline),
         ),
         title: const Text(
           '모듈 제거',
           style: TextStyle(
-            color: _StoreLightPalette.textPrimary,
+            color: BodockSurfaceTokens.textPrimary,
             fontWeight: FontWeight.w700,
           ),
         ),
         content: Text(
           '$displayName 모듈을 제거하시겠습니까?\n스토어에서 언제든 다시 설치할 수 있습니다.',
-          style: const TextStyle(color: _StoreLightPalette.textSecondary),
+          style: const TextStyle(color: BodockSurfaceTokens.textSecondary),
         ),
         actions: [
           TextButton(
             style: TextButton.styleFrom(
-              foregroundColor: _StoreLightPalette.textSecondary,
+              foregroundColor: BodockSurfaceTokens.textSecondary,
             ),
             onPressed: () => Navigator.of(ctx).pop(false),
             child: const Text('취소'),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: _StoreLightPalette.danger,
-              foregroundColor: Colors.white,
+              backgroundColor: BodockSurfaceTokens.danger,
+              foregroundColor: BodockSurfaceTokens.textPrimary,
             ),
             onPressed: () => Navigator.of(ctx).pop(true),
             child: const Text('제거'),
@@ -1129,7 +1163,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
           SnackBar(
             content: Text('$displayName 제거 실패: $e'),
-            backgroundColor: _StoreLightPalette.danger,
+            backgroundColor: BodockSurfaceTokens.danger,
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -1140,40 +1174,70 @@ class _BodockStoreViewState extends State<BodockStoreView> {
   }
 
   Widget _wrapMaterialHost(BuildContext context, Widget child) {
-    final lightTheme = ThemeData(
-      useMaterial3: true,
-      brightness: Brightness.light,
-      scaffoldBackgroundColor: _StoreLightPalette.background,
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: _StoreLightPalette.accent,
-        brightness: Brightness.light,
-        surface: _StoreLightPalette.surface,
+    final baseTheme = bodockThemeData();
+    final darkTheme = baseTheme.copyWith(
+      scaffoldBackgroundColor: BodockSurfaceTokens.bg,
+      colorScheme: baseTheme.colorScheme.copyWith(
+        primary: BodockSurfaceTokens.accent,
+        onPrimary: BodockSurfaceTokens.onAccent,
+        surface: BodockSurfaceTokens.surface,
+        onSurface: BodockSurfaceTokens.textPrimary,
+        outline: BodockSurfaceTokens.outline,
       ),
-      textTheme: ThemeData.light().textTheme.apply(
-            bodyColor: _StoreLightPalette.textPrimary,
-            displayColor: _StoreLightPalette.textPrimary,
-          ),
+      textTheme: baseTheme.textTheme.apply(
+        bodyColor: BodockSurfaceTokens.textPrimary,
+        displayColor: BodockSurfaceTokens.textPrimary,
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: BodockSurfaceTokens.accent,
+          foregroundColor: BodockSurfaceTokens.onAccent,
+          minimumSize: const Size(0, 48),
+          textStyle: BodockTextStyles.label,
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: BodockSurfaceTokens.textPrimary,
+          side: const BorderSide(color: BodockSurfaceTokens.outline),
+          minimumSize: const Size(0, 48),
+          textStyle: BodockTextStyles.label,
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: BodockSurfaceTokens.textSecondary,
+          minimumSize: const Size(0, 48),
+          textStyle: BodockTextStyles.label,
+        ),
+      ),
       chipTheme: ChipThemeData(
-        backgroundColor: _StoreLightPalette.subtle,
-        selectedColor: _StoreLightPalette.accentSoft,
-        side: const BorderSide(color: _StoreLightPalette.border),
-        labelStyle: const TextStyle(
-          color: _StoreLightPalette.textPrimary,
+        backgroundColor: BodockSurfaceTokens.surfaceAlt,
+        selectedColor: BodockSurfaceTokens.accentSoft,
+        side: const BorderSide(color: BodockSurfaceTokens.outline),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        labelStyle: BodockTextStyles.label.copyWith(
+          color: BodockSurfaceTokens.textPrimary,
           fontWeight: FontWeight.w600,
-          fontSize: 12.5,
         ),
-        secondaryLabelStyle: const TextStyle(
-          color: _StoreLightPalette.accent,
+        secondaryLabelStyle: BodockTextStyles.label.copyWith(
+          color: BodockSurfaceTokens.accent,
           fontWeight: FontWeight.w700,
-          fontSize: 12.5,
         ),
-        checkmarkColor: _StoreLightPalette.accent,
+        checkmarkColor: BodockSurfaceTokens.accent,
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: BodockSurfaceTokens.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: BodockSurfaceTokens.outline),
+        ),
       ),
     );
     final themed = Theme(
-      data: lightTheme,
+      data: darkTheme,
       child: Material(
-        color: _StoreLightPalette.background,
+        color: BodockSurfaceTokens.bg,
         child: child,
       ),
     );
@@ -1216,9 +1280,9 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                     vertical: 12,
                   ),
                   decoration: BoxDecoration(
-                    color: _StoreLightPalette.surface,
+                    color: BodockSurfaceTokens.surface,
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: _StoreLightPalette.border),
+                    border: Border.all(color: BodockSurfaceTokens.outline),
                   ),
                   child: Row(
                     children: [
@@ -1234,7 +1298,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                color: _StoreLightPalette.textPrimary,
+                                color: BodockSurfaceTokens.textPrimary,
                                 fontSize: 16.5,
                                 fontWeight: FontWeight.w800,
                               ),
@@ -1245,7 +1309,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                color: _StoreLightPalette.textSecondary,
+                                color: BodockSurfaceTokens.textSecondary,
                                 fontSize: 12,
                               ),
                             ),
@@ -1255,10 +1319,10 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                       const SizedBox(width: 8),
                       OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
-                          foregroundColor: _StoreLightPalette.accent,
-                          backgroundColor: _StoreLightPalette.accentSoft,
+                          foregroundColor: BodockSurfaceTokens.accent,
+                          backgroundColor: BodockSurfaceTokens.accentSoft,
                           side: BorderSide(
-                            color: _StoreLightPalette.accent
+                            color: BodockSurfaceTokens.accent
                                 .withValues(alpha: 0.35),
                           ),
                           padding: const EdgeInsets.symmetric(
@@ -1282,7 +1346,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                         tooltip: '스토어 및 업데이트 새로고침',
                         icon: const Icon(
                           Icons.refresh_rounded,
-                          color: _StoreLightPalette.accent,
+                          color: BodockSurfaceTokens.accent,
                         ),
                         onPressed: _loading || _updatingAll ? null : _refresh,
                       ),
@@ -1296,21 +1360,21 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                   controller: _searchController,
                   onChanged: (value) => setState(() => _searchQuery = value),
                   style: const TextStyle(
-                    color: _StoreLightPalette.textPrimary,
+                    color: BodockSurfaceTokens.textPrimary,
                     fontSize: 13.5,
                   ),
                   decoration: InputDecoration(
                     isDense: true,
                     filled: true,
-                    fillColor: _StoreLightPalette.subtle,
+                    fillColor: BodockSurfaceTokens.surfaceAlt,
                     hintText: '모듈 이름, ID, 설명, 개발자, 카테고리 검색...',
                     hintStyle: const TextStyle(
-                      color: _StoreLightPalette.textSecondary,
+                      color: BodockSurfaceTokens.textSecondary,
                       fontSize: 13,
                     ),
                     prefixIcon: const Icon(
                       Icons.search_rounded,
-                      color: _StoreLightPalette.accent,
+                      color: BodockSurfaceTokens.accent,
                       size: 20,
                     ),
                     suffixIcon: _searchQuery.isNotEmpty
@@ -1318,7 +1382,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                             tooltip: '검색어 지우기',
                             icon: const Icon(
                               Icons.close_rounded,
-                              color: _StoreLightPalette.textSecondary,
+                              color: BodockSurfaceTokens.textSecondary,
                               size: 18,
                             ),
                             onPressed: () {
@@ -1334,17 +1398,17 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                       borderSide:
-                          const BorderSide(color: _StoreLightPalette.border),
+                          const BorderSide(color: BodockSurfaceTokens.outline),
                     ),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                       borderSide:
-                          const BorderSide(color: _StoreLightPalette.border),
+                          const BorderSide(color: BodockSurfaceTokens.outline),
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                       borderSide: const BorderSide(
-                        color: _StoreLightPalette.accent,
+                        color: BodockSurfaceTokens.accent,
                         width: 1.4,
                       ),
                     ),
@@ -1408,20 +1472,20 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                         avatar: const Icon(
                           Icons.verified_user_outlined,
                           size: 16,
-                          color: _StoreLightPalette.accent,
+                          color: BodockSurfaceTokens.accent,
                         ),
                         label: Text(
                           roleAudience,
                           style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
-                            color: _StoreLightPalette.accent,
+                            color: BodockSurfaceTokens.accent,
                           ),
                         ),
-                        backgroundColor: _StoreLightPalette.accentSoft,
+                        backgroundColor: BodockSurfaceTokens.accentSoft,
                         side: BorderSide(
                           color:
-                              _StoreLightPalette.accent.withValues(alpha: 0.3),
+                              BodockSurfaceTokens.accent.withValues(alpha: 0.3),
                         ),
                         visualDensity: VisualDensity.compact,
                       ),
@@ -1433,16 +1497,16 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
                             color: _showAllRoles
-                                ? _StoreLightPalette.accent
-                                : _StoreLightPalette.textPrimary,
+                                ? BodockSurfaceTokens.accent
+                                : BodockSurfaceTokens.textPrimary,
                           ),
                         ),
-                        backgroundColor: _StoreLightPalette.subtle,
-                        selectedColor: _StoreLightPalette.accentSoft,
+                        backgroundColor: BodockSurfaceTokens.surfaceAlt,
+                        selectedColor: BodockSurfaceTokens.accentSoft,
                         side: BorderSide(
                           color: _showAllRoles
-                              ? _StoreLightPalette.accent
-                              : _StoreLightPalette.border,
+                              ? BodockSurfaceTokens.accent
+                              : BodockSurfaceTokens.outline,
                         ),
                         selected: _showAllRoles,
                         onSelected: (selected) =>
@@ -1458,7 +1522,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                       const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                   child: Text(
                     _error!,
-                    style: const TextStyle(color: _StoreLightPalette.warning, fontWeight: FontWeight.w600),
+                    style: const TextStyle(color: BodockSurfaceTokens.warning, fontWeight: FontWeight.w600),
                   ),
                 ),
               if (_loading && allCatalog.isEmpty)
@@ -1483,17 +1547,17 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        color: _StoreLightPalette.accentSoft,
+        color: BodockSurfaceTokens.accentSoft,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: _StoreLightPalette.accent.withValues(alpha: 0.35),
+          color: BodockSurfaceTokens.accent.withValues(alpha: 0.35),
         ),
       ),
       child: Row(
         children: [
           const Icon(
             Icons.system_update_alt_rounded,
-            color: _StoreLightPalette.accent,
+            color: BodockSurfaceTokens.accent,
             size: 28,
           ),
           const SizedBox(width: 12),
@@ -1506,7 +1570,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                   style: const TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 15,
-                    color: _StoreLightPalette.textPrimary,
+                    color: BodockSurfaceTokens.textPrimary,
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -1516,7 +1580,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontSize: 12,
-                    color: _StoreLightPalette.textSecondary,
+                    color: BodockSurfaceTokens.textSecondary,
                   ),
                 ),
               ],
@@ -1525,8 +1589,8 @@ class _BodockStoreViewState extends State<BodockStoreView> {
           const SizedBox(width: 12),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: _StoreLightPalette.accent,
-              foregroundColor: Colors.white,
+              backgroundColor: BodockSurfaceTokens.accent,
+              foregroundColor: BodockSurfaceTokens.onAccent,
             ),
             onPressed: _updatingAll ? null : _updateAll,
             child: _updatingAll
@@ -1535,7 +1599,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                     height: 16,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      color: Colors.white,
+                      color: BodockSurfaceTokens.onAccent,
                     ),
                   )
                 : const Text(
@@ -1550,8 +1614,8 @@ class _BodockStoreViewState extends State<BodockStoreView> {
 
   Widget _buildCatalogList(List<BodockModuleManifest> allCatalog) {
     final currentRole = widget.manager.userRole;
-    final filtered = allCatalog.where((m) {
-      if (BodockModuleManager.hiddenStudentModuleIds.contains(m.id)) {
+    final filtered = _dedupeCatalog(allCatalog).where((m) {
+      if (_isHiddenModule(m)) {
         return false;
       }
       if (_filter != 'all' && m.layer.name != _filter) {
@@ -1576,7 +1640,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
               hasQuery
                   ? '"${_searchQuery.trim()}"에 해당하는 모듈이 없습니다.'
                   : '표시할 모듈이 없습니다.',
-              style: const TextStyle(color: _StoreLightPalette.textSecondary),
+              style: const TextStyle(color: BodockSurfaceTokens.textSecondary),
             ),
             if (hasQuery) ...[
               const SizedBox(height: 8),
@@ -1624,7 +1688,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         if (filteredUpdates.isNotEmpty) ...[
           Text(
             '업데이트 대기 중 (${filteredUpdates.length}개)',
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: _StoreLightPalette.textPrimary),
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: BodockSurfaceTokens.textPrimary),
           ),
           const SizedBox(height: 8),
           for (final mod in filteredUpdates) ...[
@@ -1638,19 +1702,19 @@ class _BodockStoreViewState extends State<BodockStoreView> {
             const Icon(
               Icons.shield_outlined,
               size: 18,
-              color: _StoreLightPalette.accent,
+              color: BodockSurfaceTokens.accent,
             ),
             const SizedBox(width: 6),
             Text(
               '설치된 시스템 모듈 (${widget.manager.installedServices.length}개)',
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: _StoreLightPalette.textPrimary),
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: BodockSurfaceTokens.textPrimary),
             ),
           ],
         ),
         const SizedBox(height: 4),
         const Text(
           'Layer 1A 시스템 모듈은 삭제할 수 없으며, Bo-dock 스토어를 통해서만 최신 버전으로 업데이트됩니다.',
-          style: TextStyle(fontSize: 12, color: _StoreLightPalette.textSecondary),
+          style: TextStyle(fontSize: 12, color: BodockSurfaceTokens.textSecondary),
         ),
         const SizedBox(height: 10),
         if (systemModules.isEmpty)
@@ -1659,7 +1723,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
             child: Center(
               child: Text(
                 '설치된 시스템 모듈이 없습니다.',
-                style: TextStyle(color: _StoreLightPalette.textSecondary),
+                style: TextStyle(color: BodockSurfaceTokens.textSecondary),
               ),
             ),
           )
@@ -1706,19 +1770,19 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         mod.isThirdParty && (developerName.isNotEmpty || permissions.isNotEmpty);
 
     return Card(
-      color: _StoreLightPalette.surface,
+      color: BodockSurfaceTokens.surface,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: _StoreLightPalette.border),
+        side: const BorderSide(color: BodockSurfaceTokens.outline),
       ),
       child: ListTile(
         leading: BodockPluginLogo(moduleId: mod.id, size: 42),
         title: Text(
           '$displayName  ($versionLabel)',
           style: const TextStyle(
-            color: _StoreLightPalette.textPrimary,
+            color: BodockSurfaceTokens.textPrimary,
             fontWeight: FontWeight.w700,
           ),
         ),
@@ -1733,7 +1797,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                color: _StoreLightPalette.textSecondary,
+                color: BodockSurfaceTokens.textSecondary,
               ),
             ),
             if (showThirdPartyMeta) ...[
@@ -1745,7 +1809,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                     const Icon(
                       Icons.code_rounded,
                       size: 13,
-                      color: _StoreLightPalette.accent,
+                      color: BodockSurfaceTokens.accent,
                     ),
                     const SizedBox(width: 4),
                     Flexible(
@@ -1754,7 +1818,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          color: _StoreLightPalette.textSecondary,
+                          color: BodockSurfaceTokens.textSecondary,
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,
                         ),
@@ -1778,16 +1842,16 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
-                            color: _StoreLightPalette.subtle,
+                            color: BodockSurfaceTokens.surfaceAlt,
                             borderRadius: BorderRadius.circular(8),
                             border: Border.all(
-                              color: _StoreLightPalette.border,
+                              color: BodockSurfaceTokens.outline,
                             ),
                           ),
                           child: Text(
                             perm,
                             style: const TextStyle(
-                              color: _StoreLightPalette.accent,
+                              color: BodockSurfaceTokens.accent,
                               fontSize: 10.5,
                               fontWeight: FontWeight.w600,
                             ),
@@ -1825,8 +1889,8 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     if (hasUpdate && isInstalled) {
       return FilledButton(
         style: FilledButton.styleFrom(
-          backgroundColor: _StoreLightPalette.accent,
-          foregroundColor: Colors.white,
+          backgroundColor: BodockSurfaceTokens.accent,
+          foregroundColor: BodockSurfaceTokens.onAccent,
         ),
         onPressed: () => _installOrUpdate(mod, isUpdate: true),
         child: Text('업데이트 (v${installed.version} → v${mod.version})'),
@@ -1836,8 +1900,8 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     if (!isInstalled) {
       return FilledButton(
         style: FilledButton.styleFrom(
-          backgroundColor: _StoreLightPalette.accent,
-          foregroundColor: Colors.white,
+          backgroundColor: BodockSurfaceTokens.accent,
+          foregroundColor: BodockSurfaceTokens.onAccent,
         ),
         onPressed: () => _installOrUpdate(mod, isUpdate: false),
         child: const Text('설치'),
@@ -1850,18 +1914,18 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         avatar: Icon(
           Icons.verified_user,
           size: 16,
-          color: _StoreLightPalette.success,
+          color: BodockSurfaceTokens.success,
         ),
         label: Text(
           '최신 · 시스템',
           style: TextStyle(
             fontSize: 12,
-            color: _StoreLightPalette.textPrimary,
+            color: BodockSurfaceTokens.textPrimary,
             fontWeight: FontWeight.w600,
           ),
         ),
-        backgroundColor: _StoreLightPalette.subtle,
-        side: BorderSide(color: _StoreLightPalette.border),
+        backgroundColor: BodockSurfaceTokens.surfaceAlt,
+        side: BorderSide(color: BodockSurfaceTokens.outline),
         visualDensity: VisualDensity.compact,
       );
     }
@@ -1876,9 +1940,9 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(
-            color: _StoreLightPalette.subtle,
+            color: BodockSurfaceTokens.surfaceAlt,
             borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: _StoreLightPalette.border),
+            border: Border.all(color: BodockSurfaceTokens.outline),
           ),
           child: const Row(
             mainAxisSize: MainAxisSize.min,
@@ -1886,14 +1950,14 @@ class _BodockStoreViewState extends State<BodockStoreView> {
               Icon(
                 Icons.check_circle_outline_rounded,
                 size: 14,
-                color: _StoreLightPalette.success,
+                color: BodockSurfaceTokens.success,
               ),
               SizedBox(width: 4),
               Text(
                 '설치됨',
                 style: TextStyle(
                   fontSize: 11.5,
-                  color: _StoreLightPalette.textSecondary,
+                  color: BodockSurfaceTokens.textSecondary,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -1904,7 +1968,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
           const SizedBox(width: 4),
           TextButton(
             style: TextButton.styleFrom(
-              foregroundColor: _StoreLightPalette.accent,
+              foregroundColor: BodockSurfaceTokens.accent,
             ),
             onPressed: () => _openModule(installed),
             child: const Text(
@@ -1917,7 +1981,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
           tooltip: '제거',
           icon: const Icon(
             Icons.delete_outline,
-            color: _StoreLightPalette.textSecondary,
+            color: BodockSurfaceTokens.textSecondary,
           ),
           onPressed: () => _confirmAndUninstall(installed),
         ),

@@ -376,8 +376,8 @@
     {
       "id": "timetable",
       "package": "timetable",
-      "name": "Bo-dock Direct Comcigan Timetable Engine",
-      "description": "Direct Comcigan client with CP949/EUC-KR decoder + mojibake repair, class/teacher/dedicated-room weekly timetable.",
+      "name": "컴시간 시간표",
+      "description": "컴시간·나이스 실시간 주간/오늘 시간표",
       "version": "2.0.0",
       "tier": "system",
       "format": "sys.BDM",

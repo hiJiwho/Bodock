@@ -13,7 +13,7 @@ import 'launcher_icon.dart';
 /// `all_apps_content.xml`, `all_apps_fast_scroller.xml`, `ItemLongClickListener.java`):
 /// - Full-height rounded top sheet (`26dp` top corners, `allAppsScrim` bg)
 /// - `32dp × 4dp` sheet drag handle
-/// - `48dp` pill search bar (`Search apps`)
+/// - `48dp` pill search bar (`앱 검색`)
 /// - `PredictionRowView` (4–5 circular predicted icons) + `128dp × 2dp` divider
 /// - Alphabetical A–Z circular icon grid (`allAppsCellHeight = 104dp`)
 /// - Right-edge interactive A–Z fast scroller rail with `75dp × 62dp` popup bubble
@@ -601,7 +601,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
                                 fontSize: 16 * s,
                               ),
                               decoration: InputDecoration(
-                                hintText: 'Search apps',
+                                hintText: '앱 검색',
                                 hintStyle: TextStyle(
                                   color: widget.settings.onSurfaceVariant,
                                   fontSize: 16 * s,
