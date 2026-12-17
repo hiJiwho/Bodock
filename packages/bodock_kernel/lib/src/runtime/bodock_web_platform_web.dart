@@ -1,5 +1,6 @@
 // ignore_for_file: avoid_web_libraries_in_flutter, deprecated_member_use
 import 'dart:async';
+import 'dart:convert';
 import 'dart:html' as html;
 import 'dart:ui_web' as ui_web;
 import 'package:flutter/widgets.dart';
@@ -7,20 +8,32 @@ import 'package:flutter/widgets.dart';
 final Set<String> _registeredViews = <String>{};
 const String _kWebModStoragePrefix = 'bodock_web_bdm_pkg_v1:';
 const String _kWebModIndexKey = 'bodock_web_bdm_index_v1';
+const String _kWebOAuthSessionKey = 'bodock_web_oauth_session_v1';
 
 /// Navigates the current browser tab to [url] (used for real Web Google OAuth redirect).
 void bodockWebNavigate(String url) {
   html.window.location.assign(url);
 }
 
-/// Opens [loginUrl] in a real Google OAuth popup window and awaits the
-/// `bodock-oauth-result` postMessage from `login.753210.xyz`.
-/// If the browser blocks popups, falls back to full-page navigation and
-/// returns `{'redirecting': 'true'}`.
+/// Starts real Web Google OAuth at [loginUrl].
+///
+/// Defaults to **same-window redirect** (`window.location.assign(loginUrl)`)
+/// so Chrome third-party storage partitioning never breaks `window.opener` or
+/// `signInWithPopup`. Returns `{'redirecting': 'true'}` immediately when
+/// redirecting.
+///
+/// Pass `usePopup: true` only when a popup window + `postMessage` flow is
+/// explicitly requested.
 Future<Map<String, String>?> bodockWebStartGoogleOAuth(
   String loginUrl, {
   Duration timeout = const Duration(minutes: 3),
+  bool usePopup = false,
 }) async {
+  if (!usePopup) {
+    html.window.location.assign(loginUrl);
+    return const {'redirecting': 'true'};
+  }
+
   html.WindowBase? popup;
   try {
     popup = html.window.open(
@@ -90,16 +103,47 @@ Future<Map<String, String>?> bodockWebStartGoogleOAuth(
   }
 }
 
-/// Reads OAuth callback query parameters from the current browser URL (when
-/// returning from a full-page redirect) and strips sensitive tokens from the
-/// address bar via `history.replaceState`.
+Map<String, String> _parseFragmentParams(String fragment) {
+  if (fragment.isEmpty) return const <String, String>{};
+  var raw = fragment;
+  final qIdx = raw.indexOf('?');
+  if (qIdx >= 0) {
+    raw = raw.substring(qIdx + 1);
+  } else if (raw.startsWith('/')) {
+    raw = raw.substring(1);
+  }
+  if (!raw.contains('=')) return const <String, String>{};
+  try {
+    return Uri.splitQueryString(raw);
+  } catch (_) {
+    return const <String, String>{};
+  }
+}
+
+/// Reads OAuth callback parameters from the current browser URL (query string
+/// or hash fragment) when returning from a full-page redirect, persists them in
+/// `localStorage`, and strips sensitive tokens from the address bar via
+/// `history.replaceState`.
 Map<String, String>? bodockWebConsumeOAuthCallbackParams() {
   try {
     final uri = Uri.parse(html.window.location.href);
-    final q = uri.queryParameters;
-    final token = (q['token'] ?? q['access_token'] ?? '').trim();
-    final email = (q['email'] ?? '').trim();
-    final auth = (q['auth'] ?? '').trim().toLowerCase();
+    final queryParams = uri.queryParameters;
+    final hashParams = _parseFragmentParams(uri.fragment);
+    final merged = <String, String>{
+      ...hashParams,
+      ...queryParams,
+    };
+
+    final token = (merged['token'] ??
+            merged['accessToken'] ??
+            merged['access_token'] ??
+            '')
+        .trim();
+    final idToken =
+        (merged['idToken'] ?? merged['id_token'] ?? '').trim();
+    final email = (merged['email'] ?? '').trim();
+    final auth = (merged['auth'] ?? '').trim().toLowerCase();
+
     if (token.isEmpty && email.isEmpty && auth != 'success') {
       return null;
     }
@@ -107,26 +151,80 @@ Map<String, String>? bodockWebConsumeOAuthCallbackParams() {
     final result = <String, String>{
       'auth': auth.isNotEmpty ? auth : 'success',
       'token': token,
+      'accessToken': token,
+      'access_token': token,
+      if (idToken.isNotEmpty) 'idToken': idToken,
       'email': email,
-      'name': (q['name'] ?? q['teacherName'] ?? '').trim(),
-      'teacherId': (q['teacherId'] ?? '').trim(),
-      'schoolId': (q['schoolId'] ?? '').trim(),
-      'schoolName': (q['schoolName'] ?? '').trim(),
-      'role': (q['role'] ?? 'teacher').trim(),
+      'name': (merged['name'] ?? merged['teacherName'] ?? '').trim(),
+      'teacherId': (merged['teacherId'] ?? '').trim(),
+      'schoolId': (merged['schoolId'] ?? '').trim(),
+      'schoolName': (merged['schoolName'] ?? '').trim(),
+      'schoolCode': (merged['schoolCode'] ?? '').trim(),
+      'grade': (merged['grade'] ?? '').trim(),
+      'classNum': (merged['classNum'] ?? merged['classNo'] ?? '').trim(),
+      'cafeteriaNum': (merged['cafeteriaNum'] ?? '').trim(),
+      'roomId': (merged['roomId'] ?? '').trim(),
+      'role': (merged['role'] ?? 'teacher').trim(),
     };
 
-    final cleaned = Map<String, String>.from(q)
-      ..remove('token')
-      ..remove('access_token')
-      ..remove('email')
-      ..remove('name')
-      ..remove('teacherName')
-      ..remove('teacherId')
-      ..remove('schoolId')
-      ..remove('schoolName')
-      ..remove('auth');
-    final nextUri = uri.replace(
-      queryParameters: cleaned.isEmpty ? null : cleaned,
+    try {
+      html.window.localStorage[_kWebOAuthSessionKey] = jsonEncode({
+        ...result,
+        'savedAt': DateTime.now().millisecondsSinceEpoch,
+      });
+    } catch (_) {}
+
+    const oauthKeys = <String>{
+      'token',
+      'accessToken',
+      'access_token',
+      'idToken',
+      'id_token',
+      'email',
+      'name',
+      'teacherName',
+      'teacherId',
+      'schoolId',
+      'schoolName',
+      'schoolCode',
+      'grade',
+      'classNum',
+      'classNo',
+      'cafeteriaNum',
+      'roomId',
+      'role',
+      'auth',
+    };
+
+    final cleanedQuery = Map<String, String>.from(queryParams)
+      ..removeWhere((k, _) => oauthKeys.contains(k));
+
+    String? cleanedFragment = uri.fragment.isEmpty ? null : uri.fragment;
+    if (hashParams.isNotEmpty) {
+      final remainingHash = Map<String, String>.from(hashParams)
+        ..removeWhere((k, _) => oauthKeys.contains(k));
+      if (remainingHash.isEmpty) {
+        final qIdx = uri.fragment.indexOf('?');
+        cleanedFragment = qIdx > 0 ? uri.fragment.substring(0, qIdx) : null;
+      } else {
+        final encoded = Uri(queryParameters: remainingHash).query;
+        final qIdx = uri.fragment.indexOf('?');
+        cleanedFragment = qIdx > 0
+            ? '${uri.fragment.substring(0, qIdx)}?$encoded'
+            : encoded;
+      }
+    }
+
+    final nextUri = Uri(
+      scheme: uri.scheme,
+      userInfo: uri.userInfo,
+      host: uri.host,
+      port: uri.hasPort ? uri.port : null,
+      path: uri.path,
+      queryParameters: cleanedQuery.isEmpty ? null : cleanedQuery,
+      fragment: (cleanedFragment == null || cleanedFragment.isEmpty)
+          ? null
+          : cleanedFragment,
     );
     html.window.history.replaceState(null, '', nextUri.toString());
     return result;

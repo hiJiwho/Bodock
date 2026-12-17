@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -147,11 +148,14 @@ String? _readWindowsSystemProxy() {
 }
 
 /// Performs an HTTP GET with a standard browser `User-Agent` header and
-/// retries once automatically on [SocketException].
+/// retries automatically on transient network errors ([TimeoutException],
+/// [SocketException], [HandshakeException], [TlsException], [http.ClientException]).
 Future<http.Response> bodockHttpGet(
   Uri uri, {
   Map<String, String>? headers,
   Duration timeout = const Duration(seconds: 15),
+  int retries = 1,
+  Duration retryDelay = const Duration(milliseconds: 300),
 }) async {
   final mergedHeaders = <String, String>{
     'User-Agent': bodockBrowserUserAgent,
@@ -159,11 +163,23 @@ Future<http.Response> bodockHttpGet(
     ...?headers,
   };
 
-  try {
-    return await http.get(uri, headers: mergedHeaders).timeout(timeout);
-  } on SocketException {
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    return await http.get(uri, headers: mergedHeaders).timeout(timeout);
+  var attempt = 0;
+  while (true) {
+    try {
+      return await http.get(uri, headers: mergedHeaders).timeout(timeout);
+    } on TimeoutException {
+      if (attempt >= retries) rethrow;
+    } on SocketException {
+      if (attempt >= retries) rethrow;
+    } on HandshakeException {
+      if (attempt >= retries) rethrow;
+    } on TlsException {
+      if (attempt >= retries) rethrow;
+    } on http.ClientException {
+      if (attempt >= retries) rethrow;
+    }
+    attempt++;
+    await Future<void>.delayed(retryDelay);
   }
 }
 

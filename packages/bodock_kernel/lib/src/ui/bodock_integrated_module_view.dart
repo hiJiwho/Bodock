@@ -49,8 +49,13 @@ class _BodockIntegratedModuleViewState
   List<Map<String, dynamic>> _driveFiles = const [];
   final TextEditingController _msgController = TextEditingController();
   final TextEditingController _noticeController = TextEditingController();
+  final TextEditingController _taskSubjectController = TextEditingController();
+  final TextEditingController _taskTitleController = TextEditingController();
+  final TextEditingController _taskDdayController = TextEditingController();
   final List<Map<String, String>> _localMessages = [];
   final List<Map<String, String>> _roomNotices = [];
+  final List<Map<String, dynamic>> _assessments = [];
+  String _assessmentFilter = '전체';
   int _randomMax = 30;
   int? _pickedNumber;
   int _selectedCallGrade = 1;
@@ -76,6 +81,9 @@ class _BodockIntegratedModuleViewState
     widget.manager.removeListener(_onManagerUpdated);
     _msgController.dispose();
     _noticeController.dispose();
+    _taskSubjectController.dispose();
+    _taskTitleController.dispose();
+    _taskDdayController.dispose();
     super.dispose();
   }
 
@@ -95,7 +103,108 @@ class _BodockIntegratedModuleViewState
       await _loadRoomNotices();
     } else if (key == 'class-msg' || key == 'msgdock' || key == 'teacher') {
       await _loadRoomNotices();
+    } else if (key == 'assessment' || key == 'taskdock') {
+      await _loadAssessments();
     }
+  }
+
+  static const List<Map<String, dynamic>> _defaultAssessments = [
+    {
+      'id': 'default-1',
+      'subject': '수학',
+      'title': '함수 단원 수행평가',
+      'dday': 'D-2',
+      'done': false,
+    },
+    {
+      'id': 'default-2',
+      'subject': '영어',
+      'title': '리스닝 구술 평가',
+      'dday': 'D-5',
+      'done': false,
+    },
+    {
+      'id': 'default-3',
+      'subject': '과학',
+      'title': '실험 보고서 제출',
+      'dday': 'D-7',
+      'done': false,
+    },
+  ];
+
+  Future<void> _loadAssessments() async {
+    try {
+      final raw = await widget.manager.syscalls.kvGet('mod-assessment', 'items');
+      if (raw is List && raw.isNotEmpty && mounted) {
+        final parsed = raw
+            .whereType<Map>()
+            .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
+            .toList();
+        if (parsed.isNotEmpty) {
+          setState(() {
+            _assessments
+              ..clear()
+              ..addAll(parsed);
+          });
+          return;
+        }
+      }
+    } catch (_) {}
+    if (mounted && _assessments.isEmpty) {
+      setState(() {
+        _assessments.addAll(
+          _defaultAssessments.map((e) => Map<String, dynamic>.from(e)),
+        );
+      });
+    }
+  }
+
+  Future<void> _persistAssessments() async {
+    try {
+      await widget.manager.syscalls.kvSet(
+        'mod-assessment',
+        'items',
+        _assessments,
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _addAssessment() async {
+    final title = _taskTitleController.text.trim();
+    if (title.isEmpty) return;
+    final subject = _taskSubjectController.text.trim().isNotEmpty
+        ? _taskSubjectController.text.trim()
+        : '공통';
+    final dday = _taskDdayController.text.trim().isNotEmpty
+        ? _taskDdayController.text.trim()
+        : 'D-7';
+    final item = <String, dynamic>{
+      'id': 'task-${DateTime.now().millisecondsSinceEpoch}',
+      'subject': subject,
+      'title': title,
+      'dday': dday,
+      'done': false,
+    };
+    setState(() {
+      _assessments.insert(0, item);
+      _taskTitleController.clear();
+      _taskDdayController.clear();
+    });
+    await _persistAssessments();
+  }
+
+  Future<void> _toggleAssessmentDone(Map<String, dynamic> item) async {
+    setState(() {
+      item['done'] = !(item['done'] == true);
+    });
+    await _persistAssessments();
+  }
+
+  Future<void> _deleteAssessment(Map<String, dynamic> item) async {
+    setState(() {
+      _assessments.remove(item);
+    });
+    await _persistAssessments();
   }
 
   Future<void> _loadRoomNotices() async {
@@ -214,6 +323,7 @@ class _BodockIntegratedModuleViewState
               'meal' => _buildMealBody(),
               'meal-call' || 'mealcall' => _buildMealCallBody(),
               'class-msg' || 'msgdock' => _buildClassMsgBody(),
+              'assessment' || 'taskdock' => _buildAssessmentBody(),
               'clock' => _buildClockBody(),
               'random' || 'randomdock' => _buildRandomBody(),
               _ => _buildGenericIntegratedBody(displayName),
@@ -224,56 +334,96 @@ class _BodockIntegratedModuleViewState
     );
   }
 
-  Widget _buildHeader(String title) {
+  String _buildHeaderSubtitle() {
     final schoolLabel = widget.manager.schoolName.isNotEmpty
         ? widget.manager.schoolName
-        : 'Bo-dock 통합 런처';
+        : 'Bo-dock';
+    final isDedicated = widget.manager.dedicatedRoom ||
+        widget.initialParams['dedicatedRoom'] == true;
+    final modeLabel = switch (_canonicalKey) {
+      'timetable' => isDedicated
+          ? '전용실 시간표'
+          : (widget.manager.grade > 0 && widget.manager.classNo > 0
+              ? '${widget.manager.grade}학년 ${widget.manager.classNo}반 시간표'
+              : '시간표'),
+      'assessment' || 'taskdock' => '수행평가 · 과제 관리',
+      'meal' => '오늘의 급식',
+      'meal-call' || 'mealcall' => '급식 호출',
+      'class-msg' || 'msgdock' => '학급 메시지',
+      'cloud' || 'drive-manager' || 'files' => '수업 자료 · 드라이브',
+      'clock' => '교실 시계',
+      'random' || 'randomdock' => '번호 추첨',
+      _ => '학급 도구',
+    };
+    return '$schoolLabel · $modeLabel';
+  }
+
+  Widget _buildHeader(String title) {
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    // Reserve right-side safe area on modal layouts so header content never
+    // overlaps the floating-mode toggle or close controls.
+    final rightInset = screenWidth >= 600 ? 148.0 : 20.0;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+      padding: EdgeInsets.fromLTRB(20, 14, rightInset, 14),
       decoration: const BoxDecoration(
         color: _LightPalette.surface,
         border: Border(bottom: BorderSide(color: _LightPalette.border)),
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           BodockPluginLogo(moduleId: widget.module.id, size: 32),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    color: _LightPalette.textPrimary,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        color: _LightPalette.textPrimary,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEFF6FF),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: const Color(0xFFBFDBFE)),
+                      ),
+                      child: const Text(
+                        '내부 통합 모듈',
+                        style: TextStyle(
+                          color: _LightPalette.accent,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
+                const SizedBox(height: 2),
                 Text(
-                  '$schoolLabel · fast.bodock 통합 실행',
+                  _buildHeaderSubtitle(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     color: _LightPalette.textSecondary,
                     fontSize: 12,
                   ),
                 ),
               ],
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              color: const Color(0xFFEFF6FF),
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(color: const Color(0xFFBFDBFE)),
-            ),
-            child: const Text(
-              '내부 통합 모듈',
-              style: TextStyle(
-                color: _LightPalette.accent,
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-              ),
             ),
           ),
         ],
@@ -919,6 +1069,368 @@ class _BodockIntegratedModuleViewState
     );
   }
 
+  Widget _buildAssessmentBody() {
+    final total = _assessments.length;
+    final doneCount = _assessments.where((e) => e['done'] == true).length;
+    final activeCount = total - doneCount;
+
+    final subjects = <String>{};
+    for (final item in _assessments) {
+      final s = (item['subject'] ?? '').toString().trim();
+      if (s.isNotEmpty) subjects.add(s);
+    }
+    final filterOptions = <String>['전체', '진행 중', '완료', ...subjects];
+    final effectiveFilter =
+        filterOptions.contains(_assessmentFilter) ? _assessmentFilter : '전체';
+
+    final filtered = _assessments.where((item) {
+      final isDone = item['done'] == true;
+      if (effectiveFilter == '전체') return true;
+      if (effectiveFilter == '진행 중') return !isDone;
+      if (effectiveFilter == '완료') return isDone;
+      return (item['subject'] ?? '').toString().trim() == effectiveFilter;
+    }).toList();
+
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          children: [
+            _buildAssessmentStatPill(
+              label: '전체 일정',
+              value: '$total건',
+              color: _LightPalette.accent,
+              bgColor: const Color(0xFFEFF6FF),
+            ),
+            _buildAssessmentStatPill(
+              label: '진행 중',
+              value: '$activeCount건',
+              color: _LightPalette.amber,
+              bgColor: const Color(0xFFFFFBEB),
+            ),
+            _buildAssessmentStatPill(
+              label: '완료됨',
+              value: '$doneCount건',
+              color: _LightPalette.teal,
+              bgColor: const Color(0xFFF0FDFA),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        _buildLightCard(
+          title: '새 수행평가 · 과제 추가',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final compact = constraints.maxWidth < 520;
+                  final subjectField = TextField(
+                    controller: _taskSubjectController,
+                    style: const TextStyle(
+                      color: _LightPalette.textPrimary,
+                      fontSize: 13.5,
+                    ),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      labelText: '과목',
+                      hintText: '예: 수학',
+                      filled: true,
+                      fillColor: _LightPalette.subtle,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide:
+                            const BorderSide(color: _LightPalette.border),
+                      ),
+                    ),
+                  );
+                  final titleField = TextField(
+                    controller: _taskTitleController,
+                    onSubmitted: (_) => _addAssessment(),
+                    style: const TextStyle(
+                      color: _LightPalette.textPrimary,
+                      fontSize: 13.5,
+                    ),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      labelText: '수행평가 · 과제 내용',
+                      hintText: '예: 함수 단원 수행평가 제출',
+                      filled: true,
+                      fillColor: _LightPalette.subtle,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide:
+                            const BorderSide(color: _LightPalette.border),
+                      ),
+                    ),
+                  );
+                  final ddayField = TextField(
+                    controller: _taskDdayController,
+                    onSubmitted: (_) => _addAssessment(),
+                    style: const TextStyle(
+                      color: _LightPalette.textPrimary,
+                      fontSize: 13.5,
+                    ),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      labelText: 'D-Day / 기한',
+                      hintText: 'D-3',
+                      filled: true,
+                      fillColor: _LightPalette.subtle,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide:
+                            const BorderSide(color: _LightPalette.border),
+                      ),
+                    ),
+                  );
+                  final addBtn = FilledButton.icon(
+                    onPressed: _addAssessment,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: _LightPalette.accent,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 13,
+                      ),
+                    ),
+                    icon: const Icon(Icons.add_task_rounded, size: 18),
+                    label: const Text(
+                      '추가',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  );
+
+                  if (compact) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(child: subjectField),
+                            const SizedBox(width: 8),
+                            Expanded(child: ddayField),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        titleField,
+                        const SizedBox(height: 10),
+                        addBtn,
+                      ],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      SizedBox(width: 110, child: subjectField),
+                      const SizedBox(width: 8),
+                      Expanded(child: titleField),
+                      const SizedBox(width: 8),
+                      SizedBox(width: 104, child: ddayField),
+                      const SizedBox(width: 8),
+                      addBtn,
+                    ],
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final option in filterOptions)
+              ChoiceChip(
+                label: Text(
+                  option,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: effectiveFilter == option
+                        ? _LightPalette.accent
+                        : _LightPalette.textPrimary,
+                  ),
+                ),
+                selected: effectiveFilter == option,
+                selectedColor: const Color(0xFFEFF6FF),
+                backgroundColor: _LightPalette.surface,
+                side: BorderSide(
+                  color: effectiveFilter == option
+                      ? _LightPalette.accent
+                      : _LightPalette.border,
+                ),
+                onSelected: (_) => setState(() => _assessmentFilter = option),
+                visualDensity: VisualDensity.compact,
+              ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        _buildLightCard(
+          title: '수행평가 · 과제 목록 (${filtered.length})',
+          child: filtered.isEmpty
+              ? const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 20),
+                  child: Center(
+                    child: Text(
+                      '표시할 수행평가 · 과제 항목이 없습니다.',
+                      style: TextStyle(
+                        color: _LightPalette.textSecondary,
+                        fontSize: 13.5,
+                      ),
+                    ),
+                  ),
+                )
+              : Column(
+                  children: [
+                    for (final item in filtered)
+                      _buildAssessmentRow(item),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAssessmentStatPill({
+    required String label,
+    required String value,
+    required Color color,
+    required Color bgColor,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              color: _LightPalette.textSecondary,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            value,
+            style: TextStyle(
+              color: color,
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAssessmentRow(Map<String, dynamic> item) {
+    final isDone = item['done'] == true;
+    final subject = (item['subject'] ?? '공통').toString();
+    final title = (item['title'] ?? item['name'] ?? '수행평가').toString();
+    final dday = (item['dday'] ?? '일정').toString();
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: isDone ? _LightPalette.subtle : _LightPalette.bg,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isDone ? _LightPalette.border : const Color(0xFFCBD5E1),
+        ),
+      ),
+      child: Row(
+        children: [
+          Checkbox(
+            value: isDone,
+            activeColor: _LightPalette.teal,
+            onChanged: (_) => _toggleAssessmentDone(item),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: isDone
+                  ? _LightPalette.subtle
+                  : const Color(0xFFEFF6FF),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: isDone
+                    ? _LightPalette.border
+                    : const Color(0xFFBFDBFE),
+              ),
+            ),
+            child: Text(
+              subject,
+              style: TextStyle(
+                color: isDone
+                    ? _LightPalette.textSecondary
+                    : _LightPalette.accent,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              title,
+              style: TextStyle(
+                color: isDone
+                    ? _LightPalette.textSecondary
+                    : _LightPalette.textPrimary,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                decoration: isDone ? TextDecoration.lineThrough : null,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: isDone
+                  ? const Color(0xFFF0FDFA)
+                  : const Color(0xFFFFFBEB),
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(
+                color: isDone
+                    ? const Color(0xFF99F6E4)
+                    : const Color(0xFFFDE68A),
+              ),
+            ),
+            child: Text(
+              isDone ? '완료' : dday,
+              style: TextStyle(
+                color: isDone ? _LightPalette.teal : _LightPalette.amber,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: '삭제',
+            visualDensity: VisualDensity.compact,
+            onPressed: () => _deleteAssessment(item),
+            icon: const Icon(
+              Icons.delete_outline_rounded,
+              size: 18,
+              color: _LightPalette.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildClockBody() {
     final now = DateTime.now();
     final hh = now.hour.toString().padLeft(2, '0');
@@ -1018,7 +1530,7 @@ class _BodockIntegratedModuleViewState
               Text(
                 widget.module.description.isNotEmpty
                     ? widget.module.description
-                    : '$title 모듈이 fast.bodock 통합 런처 안에서 실행 중입니다.',
+                    : '$title 모듈이 실행 중입니다.',
                 style: const TextStyle(
                   color: _LightPalette.textSecondary,
                   fontSize: 14,

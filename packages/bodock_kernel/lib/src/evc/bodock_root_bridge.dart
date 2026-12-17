@@ -200,7 +200,9 @@ class BodockPermissionGuard {
 class BodockRootBridge {
   static const String _modePrefKey = 'bodock_operating_mode_v2';
   static const String defaultStoreRegistryUrl =
-      'https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/registry.json';
+      'https://bodock.753210.xyz/store/registry.json';
+  static const String fallbackStoreRegistryUrl =
+      'https://hijiwho.github.io/Bodock-store/registry.json';
 
   final http.Client _httpClient;
   final Map<String, BodockRootIpcHandler> _ipcHandlers = {};

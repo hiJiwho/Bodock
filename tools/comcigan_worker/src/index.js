@@ -13,7 +13,16 @@ const CORS = {
   'Content-Type': 'application/json; charset=utf-8',
 };
 
-const UPSTREAM_TIMEOUT_MS = 8000;
+const UPSTREAM_TIMEOUT_MS = 5500;
+const SESSION_CACHE_TTL_MS = 10 * 60 * 1000;
+
+let cachedSession = null;
+let cachedSessionAt = 0;
+
+export function clearComciSessionCache() {
+  cachedSession = null;
+  cachedSessionAt = 0;
+}
 const DAY_NAMES = ['월', '화', '수', '목', '금'];
 
 function jsonResp(data, status = 200) {
@@ -351,48 +360,67 @@ export function parseSchoolSearchRows(rows, { xorKey = '', schoolCodeDiv = 0, sc
   return schools;
 }
 
-async function searchComciganSchools(query) {
-  const ctx = await bootstrapComciSession();
-  const body = encodeURIComponent(btoa(`${ctx.searchPrefix}${encodeURIComponent(query)}_${ctx.tag}`));
-  const res = await fetchWithTimeout(`http://comci.net:4082/${ctx.route}`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'text/plain; charset=UTF-8',
-      'X-Hour-Token': ctx.token,
-      Referer: 'http://comci.net:4082/st',
-    },
-    body,
-  });
-  const raw = await res.text();
-  const decrypted = await decryptComciPayload(raw, ctx.aesHexKey);
-  const json = safeJsonParse(decrypted);
-  if (!json || typeof json !== 'object') {
-    throw new Error('Invalid JSON from Comcigan school search');
+async function getComciSession({ forceRefresh = false } = {}) {
+  const now = Date.now();
+  if (!forceRefresh && cachedSession && now - cachedSessionAt < SESSION_CACHE_TTL_MS) {
+    return { ctx: cachedSession, fromCache: true };
   }
+  const ctx = await bootstrapComciSession();
+  cachedSession = ctx;
+  cachedSessionAt = Date.now();
+  return { ctx, fromCache: false };
+}
+
+async function postComciJson(buildBody, invalidJsonMessage) {
+  let { ctx, fromCache } = await getComciSession();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const body = buildBody(ctx);
+      const res = await fetchWithTimeout(`http://comci.net:4082/${ctx.route}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'text/plain; charset=UTF-8',
+          'X-Hour-Token': ctx.token,
+          Referer: 'http://comci.net:4082/st',
+        },
+        body,
+      });
+      const raw = await res.text();
+      const decrypted = await decryptComciPayload(raw, ctx.aesHexKey);
+      const json = safeJsonParse(decrypted);
+      if (!json || typeof json !== 'object') {
+        throw new Error(invalidJsonMessage);
+      }
+      return { json, ctx };
+    } catch (err) {
+      clearComciSessionCache();
+      if (!fromCache || attempt > 0) {
+        throw err;
+      }
+      const refreshed = await getComciSession({ forceRefresh: true });
+      ctx = refreshed.ctx;
+      fromCache = false;
+    }
+  }
+  throw new Error(invalidJsonMessage);
+}
+
+async function searchComciganSchools(query) {
+  const { json, ctx } = await postComciJson(
+    (c) => encodeURIComponent(btoa(`${c.searchPrefix}${encodeURIComponent(query)}_${c.tag}`)),
+    'Invalid JSON from Comcigan school search'
+  );
   const rows = Array.isArray(json['학교검색']) ? json['학교검색'] : [];
   return parseSchoolSearchRows(rows, ctx);
 }
 
 async function fetchComciganRawTimetable(schoolCode, weekOffset = 0) {
-  const ctx = await bootstrapComciSession();
   const weekNum = Math.max(1, Number(weekOffset || 0) + 1);
-  const body = btoa(`${ctx.ttPrefix}${schoolCode}_0_${weekNum}_${ctx.tag}`);
-  const res = await fetchWithTimeout(`http://comci.net:4082/${ctx.route}`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'text/plain; charset=UTF-8',
-      'X-Hour-Token': ctx.token,
-      Referer: 'http://comci.net:4082/st',
-    },
-    body,
-  });
-  const raw = await res.text();
-  const decrypted = await decryptComciPayload(raw, ctx.aesHexKey);
-  const tt = safeJsonParse(decrypted);
-  if (!tt || typeof tt !== 'object') {
-    throw new Error('Invalid JSON from Comcigan timetable endpoint');
-  }
-  return { tt, ctx };
+  const { json, ctx } = await postComciJson(
+    (c) => btoa(`${c.ttPrefix}${schoolCode}_0_${weekNum}_${c.tag}`),
+    'Invalid JSON from Comcigan timetable endpoint'
+  );
+  return { tt: json, ctx };
 }
 
 function decodeCellIndices(n, sep) {

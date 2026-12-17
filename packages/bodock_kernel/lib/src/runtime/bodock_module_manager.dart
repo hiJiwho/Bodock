@@ -119,7 +119,8 @@ class BodockTeacherAuthResult {
 /// Bo-dock Layer 0 Hot-Swap Module Manager.
 /// Downloads, verifies (SHA-256), unpacks, and updates `.bodock` bundles
 /// from both the Layer 1A system module registry (`https://bdo.web.app/sysmod/registry.json`)
-/// and the public store registry (`https://hijiwho.github.io/Bodock-store/registry.json`)
+/// and the public store registry (`https://bodock.753210.xyz/store/registry.json`,
+/// with fallback to `https://hijiwho.github.io/Bodock-store/registry.json`)
 /// without reinstalling the launcher or tools binary.
 /// Lightweight immutable alert pushed from Firebase RTDB to a classroom Bo-dock client
 /// (e.g. meal call or teacher message).
@@ -203,11 +204,23 @@ class BodockModuleManager extends ChangeNotifier {
       return null;
     }
   }
+  static const String defaultStoreRegistryUrl =
+      'https://bodock.753210.xyz/store/registry.json';
+  static const String fallbackStoreRegistryUrl =
+      'https://hijiwho.github.io/Bodock-store/registry.json';
+  static const Duration registryFetchTimeout = Duration(seconds: 25);
+  static const Duration registryRetryDelay = Duration(milliseconds: 800);
+
   BodockModuleManager({
-    this.registryUrl = 'https://hijiwho.github.io/Bodock-store/registry.json',
+    this.registryUrl = defaultStoreRegistryUrl,
+    String? fallbackRegistryUrl,
     this.sysmodRegistryUrl = 'https://bdo.web.app/sysmod/registry.json',
     BodockSyscalls? syscalls,
-  }) : syscalls = syscalls ?? BodockSyscalls() {
+  })  : fallbackRegistryUrl = fallbackRegistryUrl ??
+            (registryUrl == defaultStoreRegistryUrl
+                ? fallbackStoreRegistryUrl
+                : null),
+        syscalls = syscalls ?? BodockSyscalls() {
     if (!kIsWeb && HttpOverrides.current == null) {
       installBodockHttpOverrides();
     }
@@ -626,6 +639,7 @@ class BodockModuleManager extends ChangeNotifier {
   ];
 
   final String registryUrl;
+  final String? fallbackRegistryUrl;
   final String sysmodRegistryUrl;
   final BodockSyscalls syscalls;
   final _DirectComciganClient _comciganClient = _DirectComciganClient();
@@ -1283,7 +1297,15 @@ class BodockModuleManager extends ChangeNotifier {
     Duration timeout = const Duration(minutes: 3),
   }) async {
     if (kIsWeb) {
-      final redirect = Uri.encodeComponent(Uri.base.toString());
+      final baseUri = Uri.base;
+      final cleanRedirectUri = Uri(
+        scheme: baseUri.scheme,
+        userInfo: baseUri.userInfo,
+        host: baseUri.host,
+        port: baseUri.hasPort ? baseUri.port : null,
+        path: baseUri.path,
+      );
+      final redirect = Uri.encodeComponent(cleanRedirectUri.toString());
       final webLoginUrl =
           '$_teacherOAuthBaseUrl/?role=teacher&target=web&redirect=$redirect';
       final payload = await bodockWebStartGoogleOAuth(
@@ -1987,19 +2009,28 @@ class BodockModuleManager extends ChangeNotifier {
       _cloudTeacherEmail = _teacherEmail;
     }
 
-    // Consume real Web Google OAuth redirect callback (?token=...&email=...) if returning from login.753210.xyz.
+    // Consume real Web Google OAuth redirect callback (?token=...&email=... or hash) if returning from login.753210.xyz.
     if (kIsWeb) {
       final oauthCb = bodockWebConsumeOAuthCallbackParams();
-      if (oauthCb != null &&
-          (oauthCb['email'] ?? '').isNotEmpty &&
-          (oauthCb['token'] ?? '').isNotEmpty) {
+      final cbToken = (oauthCb?['token'] ??
+              oauthCb?['accessToken'] ??
+              oauthCb?['access_token'] ??
+              '')
+          .trim();
+      final cbEmail = (oauthCb?['email'] ?? '').trim();
+      if (oauthCb != null && cbEmail.isNotEmpty && cbToken.isNotEmpty) {
         await _applyTeacherOAuthPayload(
-          token: oauthCb['token']!,
-          email: oauthCb['email']!,
+          token: cbToken,
+          email: cbEmail,
           teacherName: oauthCb['name'] ?? '',
           schoolId: (oauthCb['schoolId'] ?? '').toLowerCase(),
           schoolName: oauthCb['schoolName'] ?? '',
           teacherId: oauthCb['teacherId'] ?? '',
+          schoolCode: oauthCb['schoolCode'] ?? '',
+          grade: int.tryParse((oauthCb['grade'] ?? '').trim()),
+          classNum: int.tryParse((oauthCb['classNum'] ?? '').trim()),
+          cafeteriaNum: oauthCb['cafeteriaNum'] ?? '',
+          roomId: oauthCb['roomId'] ?? '',
         );
       }
     }
@@ -3900,39 +3931,65 @@ class BodockModuleManager extends ChangeNotifier {
   static String _formatYmd(DateTime dt) =>
       '${dt.year}${dt.month.toString().padLeft(2, '0')}${dt.day.toString().padLeft(2, '0')}';
 
-  /// Fetches the Layer 1A System Module registry (`https://bdo.web.app/sysmod/registry.json`).
-  Future<BodockRegistry> fetchSysmodRegistry({bool force = false}) async {
-    if (_sysmodRegistry != null && !force) return _sysmodRegistry!;
+  /// Fetches a registry JSON document with a 25s timeout and 1 automatic retry
+  /// (~800ms delay) on timeout or transient socket/TLS/client errors.
+  Future<Map<String, dynamic>> _fetchRegistryJsonWithRetry(
+    String url, {
+    required String label,
+  }) async {
+    final uri = Uri.parse(url);
     final resp = await bodockHttpGet(
-      Uri.parse(sysmodRegistryUrl),
-      timeout: const Duration(seconds: 12),
+      uri,
+      timeout: registryFetchTimeout,
+      retries: 1,
+      retryDelay: registryRetryDelay,
     );
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
       throw HttpException(
-        'Failed to load sysmod registry (${resp.statusCode})',
-        uri: Uri.parse(sysmodRegistryUrl),
+        'Failed to load $label (${resp.statusCode})',
+        uri: uri,
       );
     }
-    final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
+    return jsonDecode(resp.body) as Map<String, dynamic>;
+  }
+
+  /// Fetches the Layer 1A System Module registry (`https://bdo.web.app/sysmod/registry.json`).
+  Future<BodockRegistry> fetchSysmodRegistry({bool force = false}) async {
+    if (_sysmodRegistry != null && !force) return _sysmodRegistry!;
+    final decoded = await _fetchRegistryJsonWithRetry(
+      sysmodRegistryUrl,
+      label: 'sysmod registry',
+    );
     _sysmodRegistry = BodockRegistry.fromJson(decoded);
     notifyListeners();
     return _sysmodRegistry!;
   }
 
-  /// Fetches the public Bo-dock Store registry (`https://hijiwho.github.io/Bodock-store/registry.json`).
+  /// Fetches the public Bo-dock Store registry (`https://bodock.753210.xyz/store/registry.json`),
+  /// automatically falling back to [fallbackRegistryUrl] (`https://hijiwho.github.io/Bodock-store/registry.json`)
+  /// if the primary mirror fails after retry.
   Future<BodockRegistry> fetchRegistry({bool force = false}) async {
     if (_registry != null && !force) return _registry!;
-    final resp = await bodockHttpGet(
-      Uri.parse(registryUrl),
-      timeout: const Duration(seconds: 12),
-    );
-    if (resp.statusCode < 200 || resp.statusCode >= 300) {
-      throw HttpException(
-        'Failed to load registry (${resp.statusCode})',
-        uri: Uri.parse(registryUrl),
+    Map<String, dynamic> decoded;
+    try {
+      decoded = await _fetchRegistryJsonWithRetry(
+        registryUrl,
+        label: 'registry',
+      );
+    } catch (primaryErr) {
+      final fallback = fallbackRegistryUrl?.trim() ?? '';
+      if (fallback.isEmpty || fallback == registryUrl) {
+        rethrow;
+      }
+      debugPrint(
+        '[BodockModuleManager] Primary store registry ($registryUrl) failed ($primaryErr); '
+        'falling back to $fallback',
+      );
+      decoded = await _fetchRegistryJsonWithRetry(
+        fallback,
+        label: 'fallback registry',
       );
     }
-    final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
     _registry = BodockRegistry.fromJson(decoded);
     notifyListeners();
     return _registry!;

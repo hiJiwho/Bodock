@@ -1,11 +1,19 @@
 {
-  "database": { "rules": "database.rules.json" },
-  "firestore": { "rules": "firestore.rules" },
+  "database": {
+    "rules": "database.rules.json"
+  },
+  "firestore": {
+    "rules": "firestore.rules"
+  },
   "hosting": [
     {
       "target": "bodock",
       "public": "hosting/bodock",
-      "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+      "ignore": [
+        "firebase.json",
+        "**/.*",
+        "**/node_modules/**"
+      ],
       "redirects": [
         {
           "source": "/",
@@ -17,8 +25,40 @@
         {
           "source": "/registry.json",
           "headers": [
-            { "key": "Access-Control-Allow-Origin", "value": "*" },
-            { "key": "Cache-Control", "value": "public, max-age=60" }
+            {
+              "key": "Access-Control-Allow-Origin",
+              "value": "*"
+            },
+            {
+              "key": "Cache-Control",
+              "value": "public, max-age=60"
+            }
+          ]
+        },
+        {
+          "source": "/store/registry.json",
+          "headers": [
+            {
+              "key": "Access-Control-Allow-Origin",
+              "value": "*"
+            },
+            {
+              "key": "Cache-Control",
+              "value": "public, max-age=60"
+            }
+          ]
+        },
+        {
+          "source": "/store/**",
+          "headers": [
+            {
+              "key": "Access-Control-Allow-Origin",
+              "value": "*"
+            },
+            {
+              "key": "Cache-Control",
+              "value": "public, max-age=300"
+            }
           ]
         }
       ]
@@ -26,7 +66,11 @@
     {
       "target": "bdo",
       "public": "hosting/bdo",
-      "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+      "ignore": [
+        "firebase.json",
+        "**/.*",
+        "**/node_modules/**"
+      ],
       "redirects": [
         {
           "source": "/",
@@ -38,7 +82,10 @@
         {
           "source": "**",
           "headers": [
-            { "key": "Access-Control-Allow-Origin", "value": "*" }
+            {
+              "key": "Access-Control-Allow-Origin",
+              "value": "*"
+            }
           ]
         }
       ]
@@ -48,7 +95,12 @@
       "public": "hosting/clouddock",
       "cleanUrls": true,
       "trailingSlash": false,
-      "ignore": ["firebase.json", "**/.*", "!/.well-known/**", "**/node_modules/**"],
+      "ignore": [
+        "firebase.json",
+        "**/.*",
+        "!/.well-known/**",
+        "**/node_modules/**"
+      ],
       "rewrites": [
         {
           "source": "/connect{,/**}",
@@ -59,15 +111,27 @@
         {
           "source": "/.well-known/{webauthn,assetlinks.json}",
           "headers": [
-            { "key": "Content-Type", "value": "application/json" },
-            { "key": "Access-Control-Allow-Origin", "value": "*" },
-            { "key": "Cache-Control", "value": "public, max-age=300" }
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "key": "Access-Control-Allow-Origin",
+              "value": "*"
+            },
+            {
+              "key": "Cache-Control",
+              "value": "public, max-age=300"
+            }
           ]
         },
         {
           "source": "**",
           "headers": [
-            { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }
+            {
+              "key": "Cache-Control",
+              "value": "no-cache, no-store, must-revalidate"
+            }
           ]
         }
       ]
@@ -75,11 +139,53 @@
     {
       "target": "bodock-teacher",
       "public": "apps/bodock_teacher_web/build/web",
-      "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+      "ignore": [
+        "firebase.json",
+        "**/.*",
+        "**/node_modules/**"
+      ],
       "rewrites": [
         {
           "source": "**",
           "destination": "/index.html"
+        }
+      ],
+      "headers": [
+        {
+          "source": "/{index.html,flutter_bootstrap.js,flutter_service_worker.js,version.json}",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "no-cache, no-store, must-revalidate"
+            }
+          ]
+        },
+        {
+          "source": "/main.dart.js",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "public, max-age=86400, stale-while-revalidate=604800"
+            }
+          ]
+        },
+        {
+          "source": "/canvaskit/**",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "public, max-age=31536000, immutable"
+            }
+          ]
+        },
+        {
+          "source": "/assets/**",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "public, max-age=604800, stale-while-revalidate=2592000"
+            }
+          ]
         }
       ]
     },
@@ -87,7 +193,11 @@
       "target": "boteach",
       "public": "hosting/boteach",
       "cleanUrls": true,
-      "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+      "ignore": [
+        "firebase.json",
+        "**/.*",
+        "**/node_modules/**"
+      ],
       "rewrites": [
         {
           "source": "**",
@@ -99,12 +209,19 @@
       "target": "bdm",
       "public": "hosting/bdm",
       "cleanUrls": true,
-      "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+      "ignore": [
+        "firebase.json",
+        "**/.*",
+        "**/node_modules/**"
+      ],
       "headers": [
         {
           "source": "**",
           "headers": [
-            { "key": "Access-Control-Allow-Origin", "value": "*" }
+            {
+              "key": "Access-Control-Allow-Origin",
+              "value": "*"
+            }
           ]
         }
       ],
@@ -119,7 +236,11 @@
       "target": "bodock-login",
       "public": "hosting/bodock-login",
       "cleanUrls": true,
-      "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+      "ignore": [
+        "firebase.json",
+        "**/.*",
+        "**/node_modules/**"
+      ],
       "rewrites": [
         {
           "source": "**",
@@ -131,7 +252,11 @@
       "target": "bodock-admin",
       "public": "hosting/bodock-admin",
       "cleanUrls": true,
-      "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+      "ignore": [
+        "firebase.json",
+        "**/.*",
+        "**/node_modules/**"
+      ],
       "rewrites": [
         {
           "source": "**",
@@ -143,7 +268,11 @@
       "target": "bodock-shell",
       "public": "hosting/bodock-shell",
       "cleanUrls": true,
-      "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+      "ignore": [
+        "firebase.json",
+        "**/.*",
+        "**/node_modules/**"
+      ],
       "rewrites": [
         {
           "source": "**",
@@ -155,7 +284,11 @@
       "target": "codock",
       "public": "hosting/codock",
       "cleanUrls": true,
-      "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+      "ignore": [
+        "firebase.json",
+        "**/.*",
+        "**/node_modules/**"
+      ],
       "rewrites": [
         {
           "source": "**",
@@ -167,7 +300,11 @@
       "target": "codock-edit",
       "public": "../Codock/dist",
       "cleanUrls": true,
-      "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+      "ignore": [
+        "firebase.json",
+        "**/.*",
+        "**/node_modules/**"
+      ],
       "rewrites": [
         {
           "source": "**",
@@ -178,17 +315,33 @@
     {
       "target": "bdmsys",
       "public": "hosting/bdm",
-      "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+      "ignore": [
+        "firebase.json",
+        "**/.*",
+        "**/node_modules/**"
+      ],
       "redirects": [
-        { "source": "**", "destination": "https://bdm.753210.xyz", "type": 301 }
+        {
+          "source": "**",
+          "destination": "https://bdm.753210.xyz",
+          "type": 301
+        }
       ]
     },
     {
       "target": "bdmmod",
       "public": "hosting/bdm",
-      "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+      "ignore": [
+        "firebase.json",
+        "**/.*",
+        "**/node_modules/**"
+      ],
       "redirects": [
-        { "source": "**", "destination": "https://bdm.753210.xyz", "type": 301 }
+        {
+          "source": "**",
+          "destination": "https://bdm.753210.xyz",
+          "type": 301
+        }
       ]
     }
   ]
