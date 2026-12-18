@@ -56,8 +56,8 @@ jobs:
         run: |
           flutter pub get
           flutter build web --release --no-tree-shake-icons --no-wasm-dry-run
-          grep -q "login\.753210\.xyz" build/web/main.dart.js
-          ! grep -q "login\.bodock\.753210\.xyz" build/web/main.dart.js
+          grep -q "login\.bodock\.753210\.xyz" build/web/main.dart.js
+          ! grep -q "login\.753210\.xyz" build/web/main.dart.js
 
       - name: Build Codock Web (edit.codock)
         working-directory: Codock
