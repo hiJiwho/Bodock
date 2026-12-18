@@ -5,8 +5,19 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../models/bodock_module.dart';
+import 'bodock_local_html_host.dart';
 import 'package:webview_flutter/webview_flutter.dart' as wf;
 import 'package:webview_windows/webview_windows.dart' as ww;
+
+export 'bodock_local_html_host.dart';
+
+/// Low-level transport abstraction used by [BodockNativeWebViewController]
+/// so large-HTML routing and fallback order can be unit-tested without a
+/// platform WebView plugin.
+abstract class BodockNativeWebViewTransport {
+  Future<void> loadUrl(String url);
+  Future<void> loadHtmlString(String html, {String? baseUrl});
+}
 
 /// Low-level, domain-agnostic controller for [BodockNativeWebView].
 ///
@@ -14,10 +25,27 @@ import 'package:webview_windows/webview_windows.dart' as ww;
 /// `webview.sys.BDM` builds the sandboxed `window.BodockSDK` bridge on top of
 /// [evaluateJavascript] and [onJsMessage].
 class BodockNativeWebViewController extends ChangeNotifier {
+  BodockNativeWebViewController({
+    BodockLocalHtmlHost? localHtmlHost,
+    int largeHtmlThresholdBytes = kBodockLargeHtmlThresholdBytes,
+    BodockNativeWebViewTransport? customTransport,
+    bool? isWebOverride,
+  })  : _localHtmlHost = localHtmlHost ?? createDefaultBodockLocalHtmlHost(),
+        _largeHtmlThresholdBytes = largeHtmlThresholdBytes,
+        _customTransport = customTransport,
+        _isWebOverride = isWebOverride;
+
+  final BodockLocalHtmlHost _localHtmlHost;
+  final int _largeHtmlThresholdBytes;
+  final BodockNativeWebViewTransport? _customTransport;
+  final bool? _isWebOverride;
+
   wf.WebViewController? _flutterController;
   ww.WebviewController? _windowsController;
+  BodockHostedHtmlHandle? _hostedHtmlHandle;
   bool _windowsReady = false;
   bool _isReady = false;
+  bool _disposed = false;
   String _engineName = 'headless';
   String? _currentUrl;
   String? _currentHtml;
@@ -28,6 +56,9 @@ class BodockNativeWebViewController extends ChangeNotifier {
   /// Raw JS -> Dart message channel callback.
   void Function(String rawMessage)? onJsMessage;
 
+  /// Optional error callback invoked when loading fails.
+  void Function(String error)? onError;
+
   /// Optional custom evaluator hook (useful in headless / unit tests).
   Future<String?> Function(String script)? headlessJsEvaluator;
 
@@ -36,13 +67,36 @@ class BodockNativeWebViewController extends ChangeNotifier {
   String? get currentUrl => _currentUrl;
   String? get currentHtml => _currentHtml;
   String? get lastError => _lastError;
+  String? get hostedHtmlUrl => _hostedHtmlHandle?.url;
+  bool get isLoopbackHostedHtml => _hostedHtmlHandle?.isLoopbackHttp ?? false;
   List<String> get evaluatedScripts => List.unmodifiable(_evaluatedScripts);
+
+  bool get _hasTransport =>
+      _customTransport != null ||
+      _flutterController != null ||
+      (_windowsReady && _windowsController != null);
+
+  void _safeNotifyListeners() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
+  /// Shuts down any active local loopback HTTP server and deletes temporary
+  /// hosted HTML files.
+  Future<void> releaseHostedHtml() async {
+    final handle = _hostedHtmlHandle;
+    _hostedHtmlHandle = null;
+    if (handle != null) {
+      await handle.dispose();
+    }
+  }
 
   void _attachFlutter(wf.WebViewController controller) {
     _flutterController = controller;
     _engineName = 'webview_flutter';
     _isReady = true;
-    notifyListeners();
+    _safeNotifyListeners();
   }
 
   void _attachWindows(ww.WebviewController controller) {
@@ -50,7 +104,7 @@ class BodockNativeWebViewController extends ChangeNotifier {
     _windowsReady = true;
     _engineName = 'webview_windows';
     _isReady = true;
-    notifyListeners();
+    _safeNotifyListeners();
   }
 
   void _attachHeadless({String? error}) {
@@ -60,7 +114,7 @@ class BodockNativeWebViewController extends ChangeNotifier {
     _engineName = 'headless';
     _lastError = error;
     _isReady = true;
-    notifyListeners();
+    _safeNotifyListeners();
   }
 
   /// Dispatches a raw JS -> Dart message into [onJsMessage].
@@ -68,13 +122,17 @@ class BodockNativeWebViewController extends ChangeNotifier {
     onJsMessage?.call(rawMessage);
   }
 
-  Future<void> loadUrl(String url) async {
-    _currentUrl = url;
-    _currentHtml = null;
-    notifyListeners();
-
+  Future<void> _transportLoadUrl(String url) async {
+    if (_customTransport != null) {
+      await _customTransport.loadUrl(url);
+      return;
+    }
     if (_flutterController != null) {
-      await _flutterController!.loadRequest(Uri.parse(url));
+      if (url.startsWith('file://')) {
+        await _flutterController!.loadFile(Uri.parse(url).toFilePath());
+      } else {
+        await _flutterController!.loadRequest(Uri.parse(url));
+      }
       return;
     }
     if (_windowsReady && _windowsController != null) {
@@ -83,12 +141,11 @@ class BodockNativeWebViewController extends ChangeNotifier {
     }
   }
 
-  Future<void> loadHtmlString(String html, {String? baseUrl}) async {
-    _currentHtml = html;
-    _baseUrl = baseUrl;
-    _currentUrl = baseUrl;
-    notifyListeners();
-
+  Future<void> _transportLoadHtmlString(String html, {String? baseUrl}) async {
+    if (_customTransport != null) {
+      await _customTransport.loadHtmlString(html, baseUrl: baseUrl);
+      return;
+    }
     if (_flutterController != null) {
       await _flutterController!.loadHtmlString(html, baseUrl: baseUrl);
       return;
@@ -96,6 +153,96 @@ class BodockNativeWebViewController extends ChangeNotifier {
     if (_windowsReady && _windowsController != null) {
       await _windowsController!.loadStringContent(html);
       return;
+    }
+  }
+
+  Future<void> loadUrl(String url) async {
+    await releaseHostedHtml();
+    _currentUrl = url;
+    _currentHtml = null;
+    if (_hasTransport) {
+      _lastError = null;
+    }
+    _safeNotifyListeners();
+
+    if (!_hasTransport) return;
+    try {
+      await _transportLoadUrl(url);
+    } catch (e) {
+      _lastError = e.toString();
+      onError?.call(_lastError!);
+      _safeNotifyListeners();
+    }
+  }
+
+  Future<void> loadHtmlString(String html, {String? baseUrl}) async {
+    await releaseHostedHtml();
+    _currentHtml = html;
+    _baseUrl = baseUrl;
+    _currentUrl = baseUrl;
+    if (_hasTransport) {
+      _lastError = null;
+    }
+    _safeNotifyListeners();
+
+    if (!_hasTransport) return;
+
+    final bool isWeb = _isWebOverride ?? kIsWeb;
+    if (!isWeb &&
+        isBodockLargeHtml(html, thresholdBytes: _largeHtmlThresholdBytes)) {
+      Object? loopbackError;
+      try {
+        final handle = await _localHtmlHost.hostViaLoopbackHttp(html);
+        if (_disposed) {
+          await handle.dispose();
+          return;
+        }
+        _hostedHtmlHandle = handle;
+        _currentUrl = handle.url;
+        await _transportLoadUrl(handle.url);
+        _safeNotifyListeners();
+        return;
+      } catch (e) {
+        loopbackError = e;
+        await releaseHostedHtml();
+      }
+
+      Object? fileError;
+      try {
+        final handle = await _localHtmlHost.hostViaTempFile(html);
+        if (_disposed) {
+          await handle.dispose();
+          return;
+        }
+        _hostedHtmlHandle = handle;
+        _currentUrl = handle.url;
+        await _transportLoadUrl(handle.url);
+        _safeNotifyListeners();
+        return;
+      } catch (e) {
+        fileError = e;
+        await releaseHostedHtml();
+      }
+
+      try {
+        await _transportLoadHtmlString(html, baseUrl: baseUrl);
+        _safeNotifyListeners();
+        return;
+      } catch (e) {
+        _lastError =
+            'HTML 로드 실패 (loopback: $loopbackError, file: $fileError, inline: $e)';
+        onError?.call(_lastError!);
+        _safeNotifyListeners();
+        return;
+      }
+    }
+
+    try {
+      await _transportLoadHtmlString(html, baseUrl: baseUrl);
+    } catch (e) {
+      _lastError = e.toString();
+      onError?.call(_lastError!);
+      _safeNotifyListeners();
     }
   }
 
@@ -164,6 +311,8 @@ class BodockNativeWebViewController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
+    unawaited(releaseHostedHtml());
     if (_windowsController != null) {
       unawaited(_windowsController!.dispose());
       _windowsController = null;
@@ -223,6 +372,9 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
     if (widget.onJsMessage != null) {
       _controller.onJsMessage = widget.onJsMessage;
     }
+    if (widget.onError != null) {
+      _controller.onError = widget.onError;
+    }
     unawaited(_initPlatformWebView());
   }
 
@@ -232,6 +384,9 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
     if (widget.onJsMessage != oldWidget.onJsMessage &&
         widget.onJsMessage != null) {
       _controller.onJsMessage = widget.onJsMessage;
+    }
+    if (widget.onError != oldWidget.onError && widget.onError != null) {
+      _controller.onError = widget.onError;
     }
     if (widget.initialUrl != oldWidget.initialUrl &&
         widget.initialUrl != null &&
@@ -250,6 +405,8 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
     unawaited(_windowsMsgSub?.cancel());
     if (_ownsController) {
       _controller.dispose();
+    } else {
+      unawaited(_controller.releaseHostedHtml());
     }
     super.dispose();
   }
@@ -344,6 +501,23 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
     return AnimatedBuilder(
       animation: _controller,
       builder: (context, _) {
+        final error = _controller.lastError;
+        if (error != null && error.isNotEmpty) {
+          return Container(
+            key: const Key('bodock_native_webview_error'),
+            color: widget.backgroundColor,
+            alignment: Alignment.center,
+            padding: const EdgeInsets.all(16),
+            child: Text(
+              '페이지를 불러올 수 없습니다.\n$error',
+              textAlign: TextAlign.center,
+              maxLines: 4,
+              overflow: TextOverflow.ellipsis,
+              textDirection: TextDirection.ltr,
+              style: const TextStyle(fontSize: 13, color: Color(0xFF94A3B8)),
+            ),
+          );
+        }
         if (_controller._flutterController != null) {
           return wf.WebViewWidget(controller: _controller._flutterController!);
         }
