@@ -406,6 +406,41 @@ class BodockModuleManager extends ChangeNotifier {
     return Uint8List.fromList(utf8.encode(jsonEncode(payload)));
   }
 
+  bool _attemptedAutoInstallRequiredSysMods = false;
+  Future<void>? _autoInstallRequiredSysModsInFlight;
+
+  /// Non-Web helper: attempts [installRequiredSystemModules] at most once per
+  /// manager instance when the `webview` (`second-layer`) host sysmod is missing.
+  /// Errors are caught so callers can fall back safely to [BodockNativeWebView].
+  Future<bool> ensureWebViewHostSystemModuleOnce() async {
+    if (kIsWeb) return false;
+    if (_evcRuntime?.resolveInstalledModuleId('webview') != null) return true;
+    if (_autoInstallRequiredSysModsInFlight != null) {
+      await _autoInstallRequiredSysModsInFlight;
+      return _evcRuntime?.resolveInstalledModuleId('webview') != null;
+    }
+    if (_attemptedAutoInstallRequiredSysMods) {
+      return false;
+    }
+    _attemptedAutoInstallRequiredSysMods = true;
+    final future = () async {
+      try {
+        await installRequiredSystemModules();
+      } catch (e) {
+        debugPrint(
+          '[BodockModuleManager] Auto installRequiredSystemModules failed: $e',
+        );
+      }
+    }();
+    _autoInstallRequiredSysModsInFlight = future;
+    try {
+      await future;
+    } finally {
+      _autoInstallRequiredSysModsInFlight = null;
+    }
+    return _evcRuntime?.resolveInstalledModuleId('webview') != null;
+  }
+
   /// Ensures a `.BDM` package for [manifest] is staged in [evcRuntime]
   /// (checking Web cache first when on Web, then fetching from [packageUrl]).
   Future<bool> ensureBdmStagedForExecution(BodockModuleManifest manifest) async {
