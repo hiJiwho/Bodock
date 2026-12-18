@@ -369,7 +369,15 @@ class BodockModuleManager extends ChangeNotifier {
     );
     return rt.resolveInstalledModuleId(manifest.id) != null;
   }
+  /// Primary store registry served directly from `main` on GitHub Raw because
+  /// `bodock.753210.xyz` is hosted on manually deployed Firebase Hosting and can
+  /// lag behind `main` commits. Fallback chain:
+  /// 1) raw.githubusercontent.com/hiJiwho/Bodock/main/hosting/bodock/store/registry.json
+  /// 2) bodock.753210.xyz/store/registry.json
+  /// 3) hijiwho.github.io/Bodock-store/registry.json
   static const String defaultStoreRegistryUrl =
+      'https://raw.githubusercontent.com/hiJiwho/Bodock/main/hosting/bodock/store/registry.json';
+  static const String secondaryStoreRegistryUrl =
       'https://bodock.753210.xyz/store/registry.json';
   static const String fallbackStoreRegistryUrl =
       'https://hijiwho.github.io/Bodock-store/registry.json';
@@ -971,6 +979,10 @@ class BodockModuleManager extends ChangeNotifier {
   final List<BodockClassroomAlert> _classroomAlertHistory = [];
   Timer? _classroomAlertTimer;
   DateTime? _lastClassroomCheckInAt;
+  final Set<String> _rtdbUnauthorizedPaths = {};
+  bool _rtdbAuthErrorLogged = false;
+  bool _sysRtdbAuthBlocked = false;
+  bool get isRtdbAuthBlocked => _sysRtdbAuthBlocked;
   final Set<String> _seenClassroomAlertIds = {};
   final Set<String> _dismissedClassroomAlertIds = {};
   bool _disposed = false;
@@ -2698,19 +2710,29 @@ class BodockModuleManager extends ChangeNotifier {
         case 'get':
           final path = params['path']?.toString() ?? '';
           final cacheKey = 'rtdb_cache_$path';
-          try {
-            final resp = await syscalls.netFetch(rtdbUrl(path), method: 'GET');
-            final status = resp['status'] as int? ?? 500;
-            if (status >= 200 && status < 300) {
-              final body = resp['body'] as String? ?? '';
-              final data = body.isNotEmpty ? jsonDecode(body) : null;
-              await syscalls.kvSet('sys-rtdb', cacheKey, {
-                'ts': DateTime.now().millisecondsSinceEpoch,
-                'data': data,
-              });
-              return data;
-            }
-          } catch (_) {}
+          if (!_sysRtdbAuthBlocked) {
+            try {
+              final resp = await syscalls.netFetch(rtdbUrl(path), method: 'GET');
+              final status = resp['status'] as int? ?? 500;
+              if (status == 401 || status == 403) {
+                _sysRtdbAuthBlocked = true;
+                if (!_rtdbAuthErrorLogged) {
+                  _rtdbAuthErrorLogged = true;
+                  debugPrint(
+                    '[BodockModuleManager] RTDB GET $path returned $status; stopping unauthenticated RTDB polling.',
+                  );
+                }
+              } else if (status >= 200 && status < 300) {
+                final body = resp['body'] as String? ?? '';
+                final data = body.isNotEmpty ? jsonDecode(body) : null;
+                await syscalls.kvSet('sys-rtdb', cacheKey, {
+                  'ts': DateTime.now().millisecondsSinceEpoch,
+                  'data': data,
+                });
+                return data;
+              }
+            } catch (_) {}
+          }
           final cached = await syscalls.kvGet('sys-rtdb', cacheKey);
           return cached is Map ? cached['data'] : null;
         case 'set':
@@ -4420,30 +4442,43 @@ class BodockModuleManager extends ChangeNotifier {
     return _sysmodRegistry!;
   }
 
-  /// Fetches the public Bo-dock Store registry (`https://bodock.753210.xyz/store/registry.json`),
-  /// automatically falling back to [fallbackRegistryUrl] (`https://hijiwho.github.io/Bodock-store/registry.json`)
-  /// if the primary mirror fails after retry.
+  /// Fetches the public Bo-dock Store registry (primary: GitHub Raw `main`,
+  /// fallback: `bodock.753210.xyz` -> [fallbackRegistryUrl] `hijiwho.github.io/Bodock-store`).
   Future<BodockRegistry> fetchRegistry({bool force = false}) async {
     if (_registry != null && !force) return _registry!;
-    Map<String, dynamic> decoded;
-    try {
-      decoded = await _fetchRegistryJsonWithRetry(
-        registryUrl,
-        label: 'registry',
-      );
-    } catch (primaryErr) {
-      final fallback = fallbackRegistryUrl?.trim() ?? '';
-      if (fallback.isEmpty || fallback == registryUrl) {
-        rethrow;
+    final candidates = <String>[
+      registryUrl,
+      if (registryUrl == defaultStoreRegistryUrl) secondaryStoreRegistryUrl,
+      if (fallbackRegistryUrl != null && fallbackRegistryUrl!.trim().isNotEmpty)
+        fallbackRegistryUrl!.trim(),
+    ];
+    final uniqueCandidates = <String>[];
+    for (final c in candidates) {
+      if (!uniqueCandidates.contains(c)) uniqueCandidates.add(c);
+    }
+
+    Map<String, dynamic>? decoded;
+    Object? lastErr;
+    for (var i = 0; i < uniqueCandidates.length; i++) {
+      final url = uniqueCandidates[i];
+      try {
+        decoded = await _fetchRegistryJsonWithRetry(
+          url,
+          label: i == 0 ? 'registry' : 'fallback registry #$i',
+        );
+        break;
+      } catch (err) {
+        lastErr = err;
+        if (i + 1 < uniqueCandidates.length) {
+          debugPrint(
+            '[BodockModuleManager] Store registry ($url) failed ($err); '
+            'falling back to ${uniqueCandidates[i + 1]}',
+          );
+        }
       }
-      debugPrint(
-        '[BodockModuleManager] Primary store registry ($registryUrl) failed ($primaryErr); '
-        'falling back to $fallback',
-      );
-      decoded = await _fetchRegistryJsonWithRetry(
-        fallback,
-        label: 'fallback registry',
-      );
+    }
+    if (decoded == null) {
+      throw lastErr ?? StateError('Failed to load store registry');
     }
     _registry = BodockRegistry.fromJson(decoded);
     notifyListeners();
@@ -6389,6 +6424,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
   void startClassroomAlertPolling() {
     if (_userRole != 'class' || _schoolId.trim().isEmpty || _disposed) return;
     stopClassroomAlertPolling();
+    _rtdbUnauthorizedPaths.clear();
 
     unawaited(_pollClassroomAlerts());
     _classroomAlertTimer = Timer.periodic(
@@ -6489,13 +6525,15 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     const staleWindowMs = 2 * 60 * 60 * 1000;
 
     // Periodic classroom presence check-in (every 60s)
-    if (_lastClassroomCheckInAt == null ||
-        now.difference(_lastClassroomCheckInAt!).inSeconds >= 60) {
+    final checkInPath = 'eat_calls/$docId.json';
+    if (!_rtdbUnauthorizedPaths.contains(checkInPath) &&
+        (_lastClassroomCheckInAt == null ||
+            now.difference(_lastClassroomCheckInAt!).inSeconds >= 60)) {
       _lastClassroomCheckInAt = now;
       unawaited(
         http
             .patch(
-              Uri.parse('$_rtdbBaseUrl/eat_calls/$docId.json'),
+              Uri.parse('$_rtdbBaseUrl/$checkInPath'),
               headers: const {'Content-Type': 'application/json'},
               body: jsonEncode({
                 'schoolCode': cleanSchoolId,
@@ -6507,15 +6545,38 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
               }),
             )
             .timeout(const Duration(seconds: 5))
+            .then((resp) {
+              if (resp.statusCode == 401 || resp.statusCode == 403) {
+                _rtdbUnauthorizedPaths.add(checkInPath);
+                if (!_rtdbAuthErrorLogged) {
+                  _rtdbAuthErrorLogged = true;
+                  debugPrint(
+                    '[BodockModuleManager] RTDB PATCH $checkInPath returned ${resp.statusCode}; suppressing unauthorized polls.',
+                  );
+                }
+              }
+              return resp;
+            })
             .catchError((_) => http.Response('', 500)),
       );
     }
 
     Future<dynamic> fetchRtdbJson(String relPath) async {
+      if (_rtdbUnauthorizedPaths.contains(relPath)) return null;
       try {
         final resp = await http
             .get(Uri.parse('$_rtdbBaseUrl/$relPath'))
             .timeout(const Duration(seconds: 5));
+        if (resp.statusCode == 401 || resp.statusCode == 403) {
+          _rtdbUnauthorizedPaths.add(relPath);
+          if (!_rtdbAuthErrorLogged) {
+            _rtdbAuthErrorLogged = true;
+            debugPrint(
+              '[BodockModuleManager] RTDB GET $relPath returned ${resp.statusCode}; suppressing unauthorized polls.',
+            );
+          }
+          return null;
+        }
         if (resp.statusCode == 200 &&
             resp.body.isNotEmpty &&
             resp.body != 'null') {
@@ -6525,14 +6586,21 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
       return null;
     }
 
+    final pollPaths = [
+      checkInPath,
+      'meal_calls/$sid/latest.json',
+      'messages/$sid/$_grade-$_classNo/latest.json',
+      'messages/$sid/ALL/latest.json',
+    ];
     final results = await Future.wait([
-      fetchRtdbJson('eat_calls/$docId.json'),
-      fetchRtdbJson('meal_calls/$sid/latest.json'),
-      fetchRtdbJson('messages/$sid/$_grade-$_classNo/latest.json'),
-      fetchRtdbJson('messages/$sid/ALL/latest.json'),
+      for (final p in pollPaths) fetchRtdbJson(p),
     ]);
 
     if (_disposed) return;
+    if (pollPaths.every(_rtdbUnauthorizedPaths.contains)) {
+      stopClassroomAlertPolling();
+      return;
+    }
 
     // 1. Primary classroom node: /eat_calls/$docId.json
     final primary = results[0];
