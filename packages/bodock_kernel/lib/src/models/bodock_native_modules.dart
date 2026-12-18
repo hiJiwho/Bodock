@@ -23,6 +23,8 @@ const Set<String> bodockNativeIntegratedModuleIds = <String>{
   'eat-call',
   'eatcall',
   'mealcalldock',
+  'class-msg',
+  'msgdock',
   'teacher',
   'teacherdock',
   'teacher-hub',
