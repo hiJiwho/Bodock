@@ -22,7 +22,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : this), function (globalScope) {
   'use strict';
 
-  var SDK_VERSION = '2.0.0';
+  var SDK_VERSION = '0.9.0';
   var KV_PREFIX = 'bodock_sdk_kv_';
   var STORAGE_PREFIX = 'bodock_sdk_storage_';
   var memoryStore = Object.create(null);

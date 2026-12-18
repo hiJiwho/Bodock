@@ -1,6 +1,6 @@
 # Bo-dock 서드파티 모듈 개발자 SDK 가이드
 
-> **SDK 버전**: 0.8.0.0 (`sdk/bodock-sdk/bodock-sdk.js`, `bodock-sdk.d.ts`, `bodock-cli.mjs`)  
+> **SDK 버전**: 0.9.0 (`sdk/bodock-sdk/bodock-sdk.js`, `bodock-sdk.d.ts`, `bodock-cli.mjs`)  
 > **최종 수정일**: 2026-12-06  
 > **대상 독자**: Bo-dock 생태계용 HTML5 WebView(`second-layer`) 모듈 및 네이티브 RFW+JS 모듈을 개발하는 서드파티·커뮤니티 개발자
 
@@ -91,7 +91,7 @@ flowchart LR
 | --- | --- | --- | --- | --- |
 | `id` | `string` | **필수** | - | kebab-case 고유 식별자 (`/^[a-z0-9][a-z0-9-_]{1,63}$/`). **저장소 폴더명과 정확히 일치**해야 함 (예: `ext-study-timer`). |
 | `name` | `string` | **필수** | - | Bo-dock Store 및 런처에 표시되는 모듈 이름. |
-| `version` | `string` | **필수** | `"0.8.0.0"` | 3~4자리 SemVer 형식 버전 (예: `"0.8.0.0"`, `"1.0.0"`, `"1.2.0-beta"`, `"0.8.0.0+2"`). 자동 업데이트 비교 기준. |
+| `version` | `string` | **필수** | `"0.9.0"` | 3~4자리 SemVer 형식 버전 (예: `"0.9.0"`, `"1.0.0"`, `"1.2.0-beta"`, `"0.9.0+2"`). 자동 업데이트 비교 기준. |
 | `layer` | `string` | **필수** | `"secondmod"` | `"secondmod"` (서드파티 웹/HTML5), `"firstmod"` (RFW+JS), `"sysmod"` (시스템 전용). 외부 PR은 `"secondmod"`만 허용. |
 | `permissions` | `string[]` | **필수** | `[]` | 모듈이 요청하는 권한 배열 (`"school"`, `"neis"`, `"kv"`, `"net"`, `"toast"`, `"openModule"` 등). 미사용 시 `[]`. |
 | `developer` | `object \| string` | **필수** | - | 개발자 정보. 문자열 또는 `{ "name": "이름", "github": "@handle", "contact": "...", "url": "..." }`. |
@@ -127,7 +127,7 @@ ext-class-dashboard/
 {
   "id": "ext-class-dashboard",
   "name": "우리 반 대시보드",
-  "version": "0.8.0.0",
+  "version": "0.9.0",
   "layer": "secondmod",
   "category": "classroom",
   "description": "오늘의 급식·시간표와 학급 메모를 한 화면에 보여주는 서드파티 대시보드",
@@ -243,7 +243,7 @@ HTML 파일 없이 `manifest.json` 하나만으로 기존 `https://` 웹 서비�
 {
   "id": "ext-web-whiteboard",
   "name": "수업 웹 보드",
-  "version": "0.8.0.0",
+  "version": "0.9.0",
   "layer": "secondmod",
   "category": "web",
   "description": "외부 HTTPS 웹 도구를 Bo-dock 인앱 컨테이너로 실행",
@@ -278,7 +278,7 @@ ext-focus-timer/
 {
   "id": "ext-focus-timer",
   "name": "집중 타이머",
-  "version": "0.8.0.0",
+  "version": "0.9.0",
   "layer": "firstmod",
   "category": "tools",
   "description": "60fps 네이티브 RFW 수업 타이머",
@@ -371,7 +371,7 @@ export async function onEvent(name, args, state, sys) {
 `bodock-sdk.js`는 UMD(CommonJS/AMD/전역) 형식으로 배포되며 `window.BodockSDK`를 노출합니다.
 
 ### 메타 속성
-- `BodockSDK.version` (`readonly string`): 현재 SDK 버전 (`"0.8.0.0"`)
+- `BodockSDK.version` (`readonly string`): 현재 SDK 버전 (`"0.9.0"`)
 - `BodockSDK.isNative` (`readonly boolean`): Bo-dock 네이티브 런타임(`window.BodockBridge` 또는 `window.sys`) 내부 실행 여부. `false`이면 로컬 개발 Mock 모드로 동작.
 
 ### API 요약표
@@ -576,7 +576,7 @@ node sdk/bodock-sdk/bodock-cli.mjs validate ./ext-demo
 
 **자동 검증 항목**:
 1. `manifest.json` 존재 여부 및 JSON 파싱 유효성
-2. 필수 필드 검사: `id`(kebab-case), `name`, `version`(3~4자리 SemVer, 예: `0.8.0.0`), `layer`(`secondmod` / `firstmod` / `sysmod`), `permissions`(문자열 배열), `developer`(문자열 또는 `name` 포함 객체), `presentation`(`modal` 또는 `fullScreen`)
+2. 필수 필드 검사: `id`(kebab-case), `name`, `version`(3~4자리 SemVer, 예: `0.9.0`), `layer`(`secondmod` / `firstmod` / `sysmod`), `permissions`(문자열 배열), `developer`(문자열 또는 `name` 포함 객체), `presentation`(`modal` 또는 `fullScreen`)
 3. `entry` 또는 `url` 중 하나 이상 명시 여부 및 지정된 `entry`, `ui.app`, `ui.widget` 파일 실존 여부
 4. `logic.js`가 존재하는 경우 `node --check logic.js`를 통한 JavaScript 문법 검사
 5. 디렉터리명과 `manifest.id` 불일치 시 경고 출력 (`Bodock-store` PR 필수 규칙 안내)
@@ -586,7 +586,7 @@ node sdk/bodock-sdk/bodock-cli.mjs validate ./ext-demo
 ```bash
 node sdk/bodock-sdk/bodock-cli.mjs pack ./ext-demo
 # 또는 출력 경로 지정:
-node sdk/bodock-sdk/bodock-cli.mjs pack ./ext-demo --out=./dist/ext-demo-0.8.0.0.bodock
+node sdk/bodock-sdk/bodock-cli.mjs pack ./ext-demo --out=./dist/ext-demo-0.9.0.bodock
 ```
 
 - 패키징 직전 자동으로 `validate`를 실행하며, 오류가 있으면 번들을 생성하지 않습니다.
