@@ -94,17 +94,11 @@ void main() {
         expect(find.textContaining('오늘 시간표'), findsOneWidget);
         expect(find.textContaining('국어'), findsOneWidget);
 
-        // Close X button is present, clickable, and does not overlap back button
-        final closeFinder =
-            find.byKey(const Key('bodock_integrated_close_button'));
-        final backFinder =
-            find.byKey(const Key('bodock_integrated_back_button'));
+        // Unified BodockCustomTitleBar renders close button and no back button
+        expect(find.byKey(const Key('bodock_titlebar')), findsOneWidget);
+        expect(find.byKey(const Key('bodock_integrated_back_button')), findsNothing);
+        final closeFinder = find.byKey(const Key('bodock_titlebar_close'));
         expect(closeFinder, findsOneWidget);
-        expect(backFinder, findsOneWidget);
-
-        final closeRect = tester.getRect(closeFinder);
-        final backRect = tester.getRect(backFinder);
-        expect(closeRect.overlaps(backRect), isFalse);
 
         await tester.tap(closeFinder);
         await tester.pump();

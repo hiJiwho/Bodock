@@ -19,6 +19,7 @@ import '../runtime/bodock_kernel_update_service.dart';
 import '../runtime/bodock_module_manager.dart';
 import '../runtime/bodock_module_view.dart';
 import '../theme/bodock_design_system.dart';
+import 'bodock_custom_title_bar.dart';
 
 /// Descriptor for an active Boardest-style floating widget window.
 class BodockFloatingWindowEntry {
@@ -1183,82 +1184,16 @@ abstract final class BodockModuleLauncher {
                   child: Column(
                     children: [
                       if (!bodockWebIsChromeHidden())
-                      Container(
-                        height: 56,
-                        decoration: const BoxDecoration(
-                          color: BodockSurfaceTokens.surface,
-                          border: Border(
-                            bottom: BorderSide(
-                              color: BodockSurfaceTokens.outline,
-                            ),
+                        BodockCustomTitleBar(
+                          title: displayTitle,
+                          subtitle: subtitle,
+                          leading: BodockPluginLogo(
+                            moduleId: targetModule.id,
+                            size: 22,
                           ),
+                          showMaximize: false,
+                          onClose: closeRoute,
                         ),
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.only(left: 16, right: 72),
-                              child: Row(
-                                children: [
-                                  BodockPluginLogo(
-                                    moduleId: targetModule.id,
-                                    size: 32,
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      mainAxisAlignment: MainAxisAlignment.center,
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Text(
-                                          displayTitle,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            color: BodockSurfaceTokens.textPrimary,
-                                            fontSize: 15.5,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                        Text(
-                                          subtitle,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            color: BodockSurfaceTokens.textSecondary,
-                                            fontSize: 11.5,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Positioned(
-                              top: 0,
-                              bottom: 0,
-                              right: 8,
-                              child: SizedBox(
-                                width: 56,
-                                height: 56,
-                                child: IconButton(
-                                  key: const Key('bodock_integrated_close_button'),
-                                  tooltip: '닫기 (Esc)',
-                                  iconSize: 22,
-                                  padding: EdgeInsets.zero,
-                                  icon: const Icon(
-                                    Icons.close_rounded,
-                                    color: BodockSurfaceTokens.textPrimary,
-                                  ),
-                                  onPressed: closeRoute,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
                       Expanded(
                         child: BodockModuleView(
                           manager: manager,

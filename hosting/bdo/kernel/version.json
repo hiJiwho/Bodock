@@ -1,8 +1,8 @@
 {
-  "latestVersion": "0.9.0",
+  "latestVersion": "0.9.1",
   "buildNumber": 0,
   "channel": "beta",
-  "releaseNotes": "Bo-dock v0.9.0 — Android, Windows, macOS 직접 다운로드 및 온라인 인스톨러 릴리즈",
+  "releaseNotes": "Bo-dock v0.9.1 — 단일 커스텀 타이틀바 통일 (최대화/복원·닫기), Windows 보더리스 최대화 서브 창 및 Web 팝업 전체화면 지원",
   "downloads": {
     "launcher": {
       "windows": "https://github.com/hiJiwho/Bodock-releases/releases/latest/download/bodock-launcher-windows.zip",

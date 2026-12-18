@@ -655,8 +655,8 @@ class BodockModuleManager extends ChangeNotifier {
     _registerBuiltInBridgeServices();
   }
 
-  static const String kBodockAppVersion = '0.9.0';
-  static const String kernelVersion = '0.9.0';
+  static const String kBodockAppVersion = '0.9.1';
+  static const String kernelVersion = '0.9.1';
 
   static const String _installedPrefKey = 'bodock_installed_modules_v1';
   static const String _customIconsPrefKey = 'bodock_custom_icons_v1';

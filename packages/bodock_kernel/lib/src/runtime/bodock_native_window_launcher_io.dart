@@ -260,20 +260,56 @@ class BodockNativeWindowLauncher {
     }
   }
 
-  /// Closes the current native OS sub-window process cleanly.
-  static Future<void> closeCurrentNativeWindow() async {
+  /// Toggles maximize/restore state on the current Windows native window.
+  /// Returns the new maximized state (`true` if maximized).
+  static Future<bool> toggleNativeWindowMaximize() async {
+    if (!Platform.isWindows) return false;
+    try {
+      final result = await _windowChannel.invokeMethod<bool>('toggleMaximize');
+      return result ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Queries whether the current Windows native window is maximized.
+  static Future<bool> isNativeWindowMaximized() async {
+    if (!Platform.isWindows) return false;
+    try {
+      final result = await _windowChannel.invokeMethod<bool>('isMaximized');
+      return result ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Begins native OS drag move for a borderless Windows sub-window.
+  static Future<void> startNativeWindowDrag() async {
+    if (!Platform.isWindows) return;
+    try {
+      await _windowChannel.invokeMethod<bool>('startDrag');
+    } catch (_) {}
+  }
+
+  /// Closes the current native OS window via the `closeWindow` channel method.
+  static Future<bool> closeNativeWindow() async {
     if (Platform.isWindows) {
       try {
-        await _windowChannel.invokeMethod<void>('closeWindow');
-        return;
+        final result = await _windowChannel.invokeMethod<bool>('closeWindow');
+        return result ?? true;
       } catch (_) {}
     }
     final customExit = exitOverride;
     if (customExit != null) {
       customExit();
-      return;
+      return true;
     }
     exit(0);
+  }
+
+  /// Closes the current native OS sub-window process cleanly.
+  static Future<void> closeCurrentNativeWindow() async {
+    await closeNativeWindow();
   }
 
   /// Resets internal state and test hooks.

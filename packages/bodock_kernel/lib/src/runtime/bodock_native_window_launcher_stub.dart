@@ -61,6 +61,14 @@ class BodockNativeWindowLauncher {
 
   static Future<Size?> getNativeWindowSize() async => null;
 
+  static Future<bool> toggleNativeWindowMaximize() async => false;
+
+  static Future<bool> isNativeWindowMaximized() async => false;
+
+  static Future<void> startNativeWindowDrag() async {}
+
+  static Future<bool> closeNativeWindow() async => false;
+
   static Future<void> closeCurrentNativeWindow() async {}
 
   static void disposeForTest() {}

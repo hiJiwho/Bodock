@@ -75,6 +75,44 @@ void bodockWebCloseWindow() {
   } catch (_) {}
 }
 
+/// Returns `true` when the browser Fullscreen API is available.
+bool bodockWebSupportsFullscreen() {
+  try {
+    return html.document.fullscreenEnabled == true;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// Returns `true` when the document is currently in browser fullscreen mode.
+bool bodockWebIsFullscreen() {
+  try {
+    return html.document.fullscreenElement != null;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// Toggles browser fullscreen mode on `document.documentElement`.
+/// Returns the resulting fullscreen state (`false` if unsupported or failed).
+Future<bool> bodockWebToggleFullscreen() async {
+  try {
+    if (html.document.fullscreenElement != null) {
+      html.document.exitFullscreen();
+      return false;
+    }
+    if (html.document.fullscreenEnabled != true) {
+      return false;
+    }
+    final root = html.document.documentElement;
+    if (root == null) return false;
+    root.requestFullscreen();
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 /// Resolves the popup target URL for [moduleId] on web.
 String bodockWebModulePopupUrl(
   String moduleId, {
