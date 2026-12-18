@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 enum AospWallpaperPreset {
   pixelOcean(
     id: 'pixel_ocean',
-    name: 'Pixel Ocean',
+    name: '픽셀 오션',
     baseColor: Color(0xFF0E1624),
     blobA: Color(0xFF285399),
     blobB: Color(0xFF19788F),
@@ -13,7 +13,7 @@ enum AospWallpaperPreset {
   ),
   materialSage(
     id: 'material_sage',
-    name: 'Material Sage',
+    name: '머티리얼 세이지',
     baseColor: Color(0xFF0F1915),
     blobA: Color(0xFF21644B),
     blobB: Color(0xFF3E6F4E),
@@ -22,7 +22,7 @@ enum AospWallpaperPreset {
   ),
   duskLavender(
     id: 'dusk_lavender',
-    name: 'Dusk Lavender',
+    name: '더스크 라벤더',
     baseColor: Color(0xFF161221),
     blobA: Color(0xFF563B8C),
     blobB: Color(0xFF7A3F6E),
@@ -31,7 +31,7 @@ enum AospWallpaperPreset {
   ),
   warmTerracotta(
     id: 'warm_terracotta',
-    name: 'Warm Terracotta',
+    name: '웜 테라코타',
     baseColor: Color(0xFF1D1311),
     blobA: Color(0xFF8C412B),
     blobB: Color(0xFF6B3E52),

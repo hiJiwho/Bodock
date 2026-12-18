@@ -277,7 +277,7 @@ class BodockPluginBrand {
     ),
     'sys-tbp': BodockPluginBrand(
       id: 'sys-tbp',
-      displayName: 'TBP Textbook Plugin',
+      displayName: 'TBP 교과서 뷰어',
       tagline: 'TextBook Pro 스마트 교과서 엔진',
       gradientStart: Color(0xFF2563EB),
       gradientEnd: Color(0xFF3B82F6),
@@ -286,7 +286,7 @@ class BodockPluginBrand {
     ),
     'sys-ppt-overlay': BodockPluginBrand(
       id: 'sys-ppt-overlay',
-      displayName: 'PPT Overlay Plugin',
+      displayName: 'PPT 판서 오버레이',
       tagline: '슬라이드 · 프레젠테이션 판서 오버레이',
       gradientStart: Color(0xFFF97316),
       gradientEnd: Color(0xFFEA580C),
@@ -295,7 +295,7 @@ class BodockPluginBrand {
     ),
     'sys-hwp': BodockPluginBrand(
       id: 'sys-hwp',
-      displayName: 'HWP Viewer Plugin',
+      displayName: '한글(HWP) 문서 뷰어',
       tagline: '한글(HWP/HWPX) 문서 뷰어 엔진',
       gradientStart: Color(0xFF0EA5E9),
       gradientEnd: Color(0xFF0284C7),
@@ -304,7 +304,7 @@ class BodockPluginBrand {
     ),
     'second-layer': BodockPluginBrand(
       id: 'second-layer',
-      displayName: 'WebDock Container',
+      displayName: 'WebDock 웹 컨테이너',
       tagline: '인앱 임베디드 웹뷰 엔진',
       gradientStart: Color(0xFF6366F1),
       gradientEnd: Color(0xFF4F46E5),
@@ -322,7 +322,7 @@ class BodockPluginBrand {
     ),
     'sys-auth': BodockPluginBrand(
       id: 'sys-auth',
-      displayName: 'Auth Engine',
+      displayName: '인증 엔진',
       tagline: 'Stegano OTP & OAuth 인증',
       gradientStart: Color(0xFF4F46E5),
       gradientEnd: Color(0xFF6366F1),
@@ -331,7 +331,7 @@ class BodockPluginBrand {
     ),
     'sys-rtdb': BodockPluginBrand(
       id: 'sys-rtdb',
-      displayName: 'RTDB Sync',
+      displayName: '실시간 교실 동기화',
       tagline: '24h Zero-Waste 실시간 교실 동기화',
       gradientStart: Color(0xFF0EA5E9),
       gradientEnd: Color(0xFF2563EB),
@@ -340,7 +340,7 @@ class BodockPluginBrand {
     ),
     'sys-drive': BodockPluginBrand(
       id: 'sys-drive',
-      displayName: 'Drive Bridge',
+      displayName: 'Google 드라이브 브리지',
       tagline: 'Google Drive v3 클라우드 브리지',
       gradientStart: Color(0xFF2563EB),
       gradientEnd: Color(0xFF06B6D4),
@@ -349,7 +349,7 @@ class BodockPluginBrand {
     ),
     'sys-neis': BodockPluginBrand(
       id: 'sys-neis',
-      displayName: 'NEIS · Comcigan',
+      displayName: 'NEIS · 컴시간 연동',
       tagline: '급식 · 시간표 실시간 엔진',
       gradientStart: Color(0xFF3B82F6),
       gradientEnd: Color(0xFF818CF8),
@@ -358,7 +358,7 @@ class BodockPluginBrand {
     ),
     'sys-school': BodockPluginBrand(
       id: 'sys-school',
-      displayName: 'School Profile',
+      displayName: '학교 프로필 관리',
       tagline: '학교 설정 · 시정표 관리 엔진',
       gradientStart: Color(0xFF4F46E5),
       gradientEnd: Color(0xFF3B82F6),

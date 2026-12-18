@@ -89,7 +89,7 @@ class _BodockDrawerSheetState extends State<BodockDrawerSheet> {
     return AnimatedBuilder(
       animation: Listenable.merge([widget.manager, widget.customization]),
       builder: (context, _) {
-        final modules = widget.manager.installedFirstPartyApps.where((m) {
+        final modules = widget.manager.installedAppsForCurrentRole.where((m) {
           if (q.isEmpty) return true;
           return m.name.toLowerCase().contains(q) ||
               m.id.toLowerCase().contains(q);

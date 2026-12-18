@@ -2322,7 +2322,7 @@ class WebWidgetCard extends StatelessWidget {
                 if (!compact) ...[
                   SizedBox(height: 2 * s),
                   Text(
-                    'Local time',
+                    '현재 시각',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -2373,7 +2373,7 @@ class WebWidgetCard extends StatelessWidget {
                 ),
                 SizedBox(height: 2 * s),
                 Text(
-                  'Mostly sunny',
+                  '대체로 맑음',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -2415,7 +2415,7 @@ class WebWidgetCard extends StatelessWidget {
     }
 
     const hours = [
-      ('Now', Icons.wb_sunny_rounded, '21°'),
+      ('지금', Icons.wb_sunny_rounded, '21°'),
       ('14:00', Icons.wb_sunny_rounded, '23°'),
       ('17:00', Icons.wb_cloudy_rounded, '19°'),
       ('20:00', Icons.nights_stay_rounded, '16°'),
@@ -2452,7 +2452,7 @@ class WebWidgetCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text(
-                    'Mostly sunny',
+                    '대체로 맑음',
                     style: TextStyle(
                       color: settings.onSurface,
                       fontSize: 13,
@@ -2460,7 +2460,7 @@ class WebWidgetCard extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    'H:24°  L:14°',
+                    '최고 24° · 최저 14°',
                     style: TextStyle(
                       color: settings.onSurfaceVariant,
                       fontSize: 11,
@@ -2549,15 +2549,15 @@ class WebWidgetCard extends StatelessWidget {
           const SizedBox(height: 10),
           _agendaRow(
             color: settings.primaryColor,
-            title: 'Team sync',
-            timeLabel: '10:00 AM',
+            title: '학급 회의',
+            timeLabel: '오전 10:00',
           ),
           if (!compact) ...[
             const SizedBox(height: 8),
             _agendaRow(
               color: const Color(0xFF34A853),
-              title: 'Design review',
-              timeLabel: '2:30 PM',
+              title: '수업 준비 점검',
+              timeLabel: '오후 2:30',
             ),
           ],
         ],
@@ -2630,7 +2630,7 @@ class WebWidgetCard extends StatelessWidget {
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                'Search',
+                '검색',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(

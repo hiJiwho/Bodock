@@ -304,7 +304,7 @@
 
     const DEFAULT_PINNED = [
       'otp-passkey', 'meal-call', 'class-msg', 'class-monitor',
-      'assessment', 'pc-sync', 'drive-manager'
+      'assessment', 'pc-sync', 'cloud'
     ];
 
     const FALLBACK_CATALOG = [
@@ -314,7 +314,6 @@
       { id: 'class-msg', name: '교실 쪽지', tier: 'first', format: 'flutter.BDM', modes: ['teacher'], roles: ['teacher'], icon: 'campaign', color: '#6366F1', version: '1.0.0', description: '학급 전자칠판 긴급·일반 쪽지 및 공지 전송, 수신 확인 로그' },
       { id: 'class-monitor', name: '교실 현황', tier: 'first', format: 'flutter.BDM', modes: ['teacher'], roles: ['teacher'], icon: 'tv', color: '#34D399', version: '1.0.0', description: '24시간 Zero-Waste 온라인 교실 대시보드 및 학급별 원클릭 제어' },
       { id: 'pc-sync', name: 'PC 자동 동기화', tier: 'first', format: 'flutter.BDM', modes: ['teacher'], roles: ['teacher'], icon: 'sync', color: '#38BDF8', version: '1.0.0', description: 'PC 교안 폴더 ↔ Google Drive(bst-save/pen/textbookpro) 실시간 미러링' },
-      { id: 'drive-manager', name: 'Drive 교안 허브', tier: 'first', format: 'flutter.BDM', modes: ['teacher'], roles: ['teacher'], icon: 'folder_copy', color: '#818CF8', version: '1.0.0', description: '초대형 카드·리스트 Google Drive 교안 탐색기, 확장자 필터 및 TBP 관리' },
       { id: 'teacher-hub', name: '교사 통합 허브', tier: 'first', format: 'flutter.BDM', modes: ['teacher'], roles: ['teacher'], icon: 'co_present', color: '#6366F1', version: '1.0.0', description: 'OTP · 온라인 교실 · 급식 호출 · 교실 쪽지 통합 컨트롤 센터' },
       // Shared modules
       { id: 'assessment', name: '수행평가', tier: 'first', format: 'flutter.BDM', modes: ['classroom', 'teacher'], roles: ['teacher', 'class'], icon: 'assignment_turned_in', color: '#A855F7', version: '1.0.0', description: '과목별 수행평가 출제·수정·삭제 및 학급 D-Day 위젯 실시간 동기화' },
@@ -323,7 +322,6 @@
       { id: 'clock', name: '시계 · 타이머', tier: 'first', format: 'flutter.BDM', modes: ['classroom', 'teacher'], roles: ['teacher', 'class'], icon: 'schedule', color: '#3B82F6', version: '1.0.0', description: 'NTP 동기화 시계, 교시 진행률, 포모도로 타이머 & 스톱워치' },
       { id: 'pendock', name: '판서 화이트보드', tier: 'first', format: 'flutter.BDM', modes: ['classroom', 'teacher'], roles: ['teacher', 'class'], icon: 'draw', color: '#EC4899', version: '1.0.0', description: '1/2/4분할 전자칠판 판서 보드, 형광펜·지우개·저장' },
       { id: 'cloud', name: 'CloudDock', tier: 'first', format: 'flutter.BDM', modes: ['classroom', 'teacher'], roles: ['teacher', 'class'], icon: 'cloud_done', color: '#22D3EE', version: '1.0.0', description: 'Zero-Persistence QR/OTP 클라우드 페어링 및 교안 즉시 열기' },
-      { id: 'files', name: '로컬 · USB 파일', tier: 'first', format: 'flutter.BDM', modes: ['classroom', 'teacher'], roles: ['teacher', 'class'], icon: 'folder', color: '#10B981', version: '1.0.0', description: '로컬 및 USB 교안 탐색기, PDF/TBP/오피스 스마트 라우팅' },
       { id: 'calendar', name: '학사일정', tier: 'first', format: 'flutter.BDM', modes: ['classroom', 'teacher'], roles: ['teacher', 'class'], icon: 'event', color: '#14B8A6', version: '1.0.0', description: 'NEIS 월간 학사일정 캘린더 및 학교 공지 피드' },
       { id: 'dday', name: 'D-Day 카운터', tier: 'first', format: 'flutter.BDM', modes: ['classroom', 'teacher'], roles: ['teacher', 'class'], icon: 'flag', color: '#F43F5E', version: '1.0.0', description: '시험·행사 멀티 D-Day 카운터 및 위젯 고정' },
       { id: 'random', name: '발표자 · 모둠 추첨', tier: 'first', format: 'flutter.BDM', modes: ['classroom', 'teacher'], roles: ['teacher', 'class'], icon: 'casino', color: '#8B5CF6', version: '1.0.0', description: '비복원 발표자 추첨, 주사위, 자동 모둠 편성 도구' },

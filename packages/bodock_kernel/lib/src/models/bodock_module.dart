@@ -274,9 +274,53 @@ class BodockModuleManifest {
     return BodockPresentationMode.fullScreen;
   }
 
-  bool supportsRole(String role) => roles.isEmpty || roles.contains(role);
+  static String roleToMode(String role) {
+    switch (role.trim().toLowerCase()) {
+      case 'class':
+      case 'classroom':
+        return 'classroom';
+      case 'teacher':
+        return 'teacher';
+      case 'student':
+        return 'student';
+      default:
+        return role.trim().toLowerCase();
+    }
+  }
 
-  bool supportsMode(String mode) => modes.isEmpty || modes.contains(mode);
+  static String modeToRole(String mode) {
+    switch (mode.trim().toLowerCase()) {
+      case 'classroom':
+      case 'class':
+        return 'class';
+      case 'teacher':
+        return 'teacher';
+      case 'student':
+        return 'student';
+      default:
+        return mode.trim().toLowerCase();
+    }
+  }
+
+  bool supportsRole(String role) {
+    final normRole = modeToRole(role);
+    final normMode = roleToMode(role);
+    final roleAllowed =
+        roles.isEmpty || roles.any((r) => modeToRole(r) == normRole);
+    final modeAllowed =
+        modes.isEmpty || modes.any((m) => roleToMode(m) == normMode);
+    return roleAllowed && modeAllowed;
+  }
+
+  bool supportsMode(String mode) {
+    final normMode = roleToMode(mode);
+    final normRole = modeToRole(mode);
+    final modeAllowed =
+        modes.isEmpty || modes.any((m) => roleToMode(m) == normMode);
+    final roleAllowed =
+        roles.isEmpty || roles.any((r) => modeToRole(r) == normRole);
+    return modeAllowed && roleAllowed;
+  }
 
   /// True when this module is exclusively for Teacher app (`bodock_tools`).
   bool get isTeacherOnly =>
@@ -401,12 +445,22 @@ class BodockModuleManifest {
     Map<String, dynamic> json, {
     String? localPath,
   }) {
-    final parsedRoles = json['roles'] is List<dynamic>
+    final hasExplicitRoles = json['roles'] is List<dynamic>;
+    final hasExplicitModes = json['modes'] is List<dynamic>;
+    final rawRoles = hasExplicitRoles
         ? (json['roles'] as List<dynamic>).map((e) => e.toString()).toList()
-        : defaultRoles;
-    final parsedModes = json['modes'] is List<dynamic>
+        : null;
+    final rawModes = hasExplicitModes
         ? (json['modes'] as List<dynamic>).map((e) => e.toString()).toList()
-        : defaultModes;
+        : null;
+    final parsedRoles = rawRoles ??
+        (rawModes != null
+            ? rawModes.map(modeToRole).toSet().toList()
+            : defaultRoles);
+    final parsedModes = rawModes ??
+        (rawRoles != null
+            ? rawRoles.map(roleToMode).toSet().toList()
+            : defaultModes);
 
     final rawTier = json['tier']?.toString();
     final rawLayer = json['layer']?.toString();

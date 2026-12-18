@@ -122,7 +122,7 @@ class _FolderDialogState extends State<FolderDialog> {
                         height: 112 * s,
                         child: Center(
                           child: Text(
-                            'Folder',
+                            '폴더',
                             style: TextStyle(color: hint, fontSize: 14 * s),
                           ),
                         ),
@@ -221,7 +221,7 @@ class _FolderDialogState extends State<FolderDialog> {
                       ),
                       decoration: InputDecoration(
                         border: InputBorder.none,
-                        hintText: 'Edit Name',
+                        hintText: '폴더 이름 편집',
                         hintStyle: TextStyle(color: hint),
                         isDense: true,
                         contentPadding: EdgeInsets.symmetric(vertical: 8 * s),

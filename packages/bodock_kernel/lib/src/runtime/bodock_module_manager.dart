@@ -654,6 +654,8 @@ class BodockModuleManager extends ChangeNotifier {
     'drive-manager',
     'mod-drive-manager',
     'files',
+    'mod-files',
+    'filesdock',
     'mod-filesdock',
     // 미구현 플레이스홀더 및 구형 second-layer 테스트 모듈 (앱 서랍·OOBE 기본 노출 숨김, 라우팅·스토어 원천 엔트리 유지)
     'calculator',
@@ -867,7 +869,7 @@ class BodockModuleManager extends ChangeNotifier {
     ),
     BodockModuleManifest(
       id: 'sys-hwp',
-      name: 'HWP Viewer Plugin',
+      name: '한글(HWP) 문서 뷰어',
       version: '0.7.3.0',
       layer: BodockLayer.sysmod,
       entry: 'logic.js',
@@ -1087,27 +1089,62 @@ class BodockModuleManager extends ChangeNotifier {
   List<BodockModuleManifest> get installedModules =>
       _installed.values.toList()..sort((a, b) => a.id.compareTo(b.id));
 
-  List<BodockModuleManifest> get installedFirstPartyApps => _installed.values
-      .where(
-        (m) =>
-            m.layer == BodockLayer.firstmod &&
-            !hiddenStudentModuleIds.contains(m.id) &&
-            !hiddenLegacyModuleIds.contains(m.id),
-      )
-      .toList()
-    ..sort((a, b) => a.name.compareTo(b.name));
+  static bool _isHiddenModuleId(String id) {
+    final normalized = id.trim().toLowerCase();
+    final canonical = BodockModuleIds.canonicalize(normalized);
+    return hiddenStudentModuleIds.contains(id) ||
+        hiddenLegacyModuleIds.contains(id) ||
+        hiddenStudentModuleIds.contains(normalized) ||
+        hiddenLegacyModuleIds.contains(normalized) ||
+        hiddenStudentModuleIds.contains(canonical) ||
+        hiddenLegacyModuleIds.contains(canonical);
+  }
+
+  static List<BodockModuleManifest> _dedupeByCanonical(
+    Iterable<BodockModuleManifest> source, {
+    required bool Function(BodockModuleManifest) isInstalled,
+  }) {
+    final byCanonical = <String, BodockModuleManifest>{};
+    for (final m in source) {
+      if (_isHiddenModuleId(m.id)) continue;
+      final key = BodockModuleIds.canonicalize(m.id);
+      final existing = byCanonical[key];
+      if (existing == null ||
+          shouldPreferModuleCandidate(
+            m,
+            existing,
+            candidateInstalled: isInstalled(m),
+            existingInstalled: isInstalled(existing),
+          )) {
+        byCanonical[key] = m;
+      }
+    }
+    return byCanonical.values.toList();
+  }
+
+  bool _isExactInstalled(BodockModuleManifest m) {
+    final inst = _installed[m.id];
+    return inst != null && inst.layer == m.layer;
+  }
+
+  List<BodockModuleManifest> get installedFirstPartyApps => _dedupeByCanonical(
+        _installed.values.where(
+          (m) => m.layer == BodockLayer.firstmod && !_isHiddenModuleId(m.id),
+        ),
+        isInstalled: (_) => true,
+      )..sort((a, b) => a.name.compareTo(b.name));
 
   /// Installed non-service modules (First-Party & Second-Party) matching [userRole].
-  List<BodockModuleManifest> get installedAppsForCurrentRole => _installed.values
-      .where(
-        (m) =>
-            !m.isService &&
-            !hiddenStudentModuleIds.contains(m.id) &&
-            !hiddenLegacyModuleIds.contains(m.id) &&
-            m.supportsRole(_userRole),
-      )
-      .toList()
-    ..sort((a, b) => a.name.compareTo(b.name));
+  List<BodockModuleManifest> get installedAppsForCurrentRole =>
+      _dedupeByCanonical(
+        _installed.values.where(
+          (m) =>
+              !m.isService &&
+              !_isHiddenModuleId(m.id) &&
+              m.supportsRole(_userRole),
+        ),
+        isInstalled: (_) => true,
+      )..sort((a, b) => a.name.compareTo(b.name));
 
   List<BodockModuleManifest> get installedServices => _installed.values
       .where((m) => m.layer == BodockLayer.sysmod)
@@ -1152,16 +1189,23 @@ class BodockModuleManager extends ChangeNotifier {
     bool candidateInstalled = false,
     bool existingInstalled = false,
   }) {
-    if (candidateInstalled != existingInstalled) {
-      return candidateInstalled;
-    }
     final candidateRank = moduleLayerTrustRank(candidate.layer);
     final existingRank = moduleLayerTrustRank(existing.layer);
-    if (candidateRank != existingRank) {
+    if (candidateRank == existingRank) {
+      // Same layer (e.g. legacy `mod-clock 0.7.3.0` vs canonical `clock 2.0.0`):
+      // always prefer the newer version so installed legacy aliases never hide
+      // newer canonical catalog entries or cause duplicate version cards.
+      if (isNewerVersion(candidate.version, existing.version)) return true;
+      if (isNewerVersion(existing.version, candidate.version)) return false;
+      if (candidateInstalled != existingInstalled) {
+        return candidateInstalled;
+      }
+    } else {
+      if (candidateInstalled != existingInstalled) {
+        return candidateInstalled;
+      }
       return candidateRank > existingRank;
     }
-    if (isNewerVersion(candidate.version, existing.version)) return true;
-    if (isNewerVersion(existing.version, candidate.version)) return false;
     final candidateCanonical =
         candidate.id == BodockModuleIds.canonicalize(candidate.id);
     final existingCanonical =
@@ -1174,42 +1218,35 @@ class BodockModuleManager extends ChangeNotifier {
 
   List<BodockModuleManifest> get allCatalogModules {
     final map = <String, BodockModuleManifest>{};
+    void merge(BodockModuleManifest raw) {
+      if (_isHiddenModuleId(raw.id)) return;
+      final branded = _withBodockBrandName(raw);
+      final key = BodockModuleIds.canonicalize(branded.id);
+      final existing = map[key];
+      if (existing == null ||
+          shouldPreferModuleCandidate(
+            branded,
+            existing,
+            candidateInstalled: _isExactInstalled(branded),
+            existingInstalled: _isExactInstalled(existing),
+          )) {
+        map[key] = branded;
+      }
+    }
+
     for (final m in builtInCatalogModules) {
-      map[m.id] = m;
+      merge(m);
     }
     for (final m
         in _sysmodRegistry?.modules ?? const <BodockModuleManifest>[]) {
-      final branded = _withBodockBrandName(m);
-      final existing = map[branded.id];
-      if (existing == null ||
-          shouldPreferModuleCandidate(
-            branded,
-            existing,
-            candidateInstalled: _installed.containsKey(branded.id),
-            existingInstalled: _installed.containsKey(existing.id),
-          )) {
-        map[branded.id] = branded;
-      }
+      merge(m);
     }
     for (final m in _registry?.modules ?? const <BodockModuleManifest>[]) {
-      final branded = _withBodockBrandName(m);
-      final existing = map[branded.id];
-      if (existing == null ||
-          shouldPreferModuleCandidate(
-            branded,
-            existing,
-            candidateInstalled: _installed.containsKey(branded.id),
-            existingInstalled: _installed.containsKey(existing.id),
-          )) {
-        map[branded.id] = branded;
-      }
+      merge(m);
     }
     for (final m in _installed.values) {
-      map.putIfAbsent(m.id, () => _withBodockBrandName(m));
+      merge(m);
     }
-    map.removeWhere((id, _) =>
-        hiddenStudentModuleIds.contains(id) ||
-        hiddenLegacyModuleIds.contains(id));
     final list = map.values.toList()..sort((a, b) => a.id.compareTo(b.id));
     return list;
   }
@@ -4692,7 +4729,6 @@ class BodockModuleManager extends ChangeNotifier {
       'mod-assessment',
       'mod-pendock',
       'mod-randomdock',
-      'mod-filesdock',
       'mod-noisedock',
       if (_userRole == 'teacher') ...[
         'mod-teacher',
@@ -5109,7 +5145,7 @@ class BodockModuleManager extends ChangeNotifier {
     // Plain https:// web app URL -> register as a clean secondmod WebView module.
     final digest = sha256.convert(utf8.encode(trimmed)).toString();
     final shortHash = digest.substring(0, 10);
-    final hostLabel = uri.host.isNotEmpty ? uri.host : 'Web Module';
+    final hostLabel = uri.host.isNotEmpty ? uri.host : '웹 모듈';
     final manifest = BodockModuleManifest(
       id: 'ext_$shortHash',
       name: hostLabel,
@@ -5614,7 +5650,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
 
     final now = DateTime.now().millisecondsSinceEpoch;
     final resolvedSchoolName =
-        _schoolName.isNotEmpty ? _schoolName : 'Boardest Smart School';
+        _schoolName.isNotEmpty ? _schoolName : 'Boardest 스마트 스쿨';
     final resolvedSchoolId = _schoolId;
     final deviceLabel = '$_grade-$_classNo';
 

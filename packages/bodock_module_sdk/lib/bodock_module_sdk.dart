@@ -548,7 +548,7 @@ abstract class BodockOsApi {
     int port = 0,
     required BodockLoopbackCallback onCallback,
     String htmlResponse =
-        '<html><body><h3>Bo-dock authentication received. You may close this tab.</h3></body></html>',
+        '<html><head><meta charset="utf-8"></head><body><h3>Bo-dock 인증이 완료되었습니다. 이 탭을 닫아도 됩니다.</h3></body></html>',
   });
 
   Future<void> stopLoopback(int port);
@@ -1393,7 +1393,7 @@ class DefaultBodockOsApi extends BodockOsApi {
     int port = 0,
     required BodockLoopbackCallback onCallback,
     String htmlResponse =
-        '<html><body><h3>Bo-dock authentication received. You may close this tab.</h3></body></html>',
+        '<html><head><meta charset="utf-8"></head><body><h3>Bo-dock 인증이 완료되었습니다. 이 탭을 닫아도 됩니다.</h3></body></html>',
   }) async {
     if (kIsWeb) return 0;
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, port);

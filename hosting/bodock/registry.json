@@ -13,7 +13,7 @@
     {
       "id": "auth",
       "package": "auth",
-      "name": "Bo-dock Auth & Passkey Engine",
+      "name": "인증 서비스",
       "description": "교사 Google OAuth 로그인, QR·패스키 실시간 세션 인증 및 6자리 OTP 발급 엔진",
       "version": "2.0.0",
       "tier": "system",
@@ -46,7 +46,7 @@
     {
       "id": "class-messaging",
       "package": "class_messaging",
-      "name": "Bo-dock Class Messaging & Meal Call",
+      "name": "교실 메시징 서비스",
       "description": "급식 호출(eat_calls) 및 학급 쪽지 실시간 방송·구독과 배너 알림 생성 모듈",
       "version": "2.0.0",
       "tier": "system",
@@ -76,7 +76,7 @@
     {
       "id": "cloud-core",
       "package": "cloud_core",
-      "name": "Bo-dock Cloud Core (Drive v3 & RTDB Zero-Waste)",
+      "name": "클라우드 코어",
       "description": "Google Drive v3 파일 연동(토큰 자동 갱신) 및 RTDB 24시간 출결·수행평가 동기화 코어",
       "version": "2.0.0",
       "tier": "system",
@@ -107,7 +107,7 @@
     {
       "id": "files-core",
       "package": "files_core",
-      "name": "Bo-dock Files Core & Metadata Parser",
+      "name": "파일 코어",
       "description": "로컬·USB 파일 탐색, 확장자별 자동 라우팅 및 .bstTBP·.pen 메타데이터 파서",
       "version": "2.0.0",
       "tier": "system",
@@ -138,7 +138,7 @@
     {
       "id": "neis",
       "package": "neis",
-      "name": "NEIS Open API Meals & Academic Calendar",
+      "name": "NEIS 연동 서비스",
       "description": "NEIS 오픈 API 일별·월별 급식, 19종 알레르기 필터 및 학사일정 조회 모듈",
       "version": "2.0.0",
       "tier": "system",
@@ -168,7 +168,7 @@
     {
       "id": "office-overlay",
       "package": "office_overlay",
-      "name": "Bo-dock Office Overlay (Windows PPT & HWP)",
+      "name": "오피스 오버레이",
       "description": "PowerPoint·한글(HWP/HWPX) 실행 연동 및 투명 판서 오버레이 툴바(Windows 전용)",
       "version": "2.0.0",
       "tier": "system",
@@ -200,7 +200,7 @@
     {
       "id": "pdf-viewer",
       "package": "pdf_viewer",
-      "name": "Bo-dock PDF Viewer & .file.pen Annotator",
+      "name": "PDF 뷰어",
       "description": "로컬·드라이브 PDF 페이지 이동, 확대/축소, 필기 오버레이 및 .file.pen 저장 뷰어",
       "version": "2.0.0",
       "tier": "system",
@@ -231,7 +231,7 @@
     {
       "id": "pen-tools",
       "package": "pen_tools",
-      "name": "Bo-dock Shared Pen Tools & Annotation Toolbar",
+      "name": "판서 도구 코어",
       "description": "멀티페이지 판서 컨트롤러 및 펜·형광펜·지우개·실행 취소 공유 툴바",
       "version": "2.0.0",
       "tier": "system",
@@ -262,7 +262,7 @@
     {
       "id": "scheduler",
       "package": "scheduler",
-      "name": "Bo-dock Bell Schedule, NTP & Sleep Scheduler",
+      "name": "스케줄러 서비스",
       "description": "NTP 시각 동기화, 시정표 계산 및 방과 후 자동 절전 스케줄러",
       "version": "2.0.0",
       "tier": "system",
@@ -293,7 +293,7 @@
     {
       "id": "school",
       "package": "school",
-      "name": "Bo-dock School Profile & TimeSettings",
+      "name": "학교 정보 서비스",
       "description": "학교 프로필, 특별교실 설정 및 13개 항목 시정표 영구 저장·마이그레이션 모듈",
       "version": "2.0.0",
       "tier": "system",
@@ -323,7 +323,7 @@
     {
       "id": "store",
       "package": "store",
-      "name": "Bo-dock Store & A/B Updater",
+      "name": "Bo-dock 스토어",
       "description": "Bo-dock 스토어 카탈로그, 버전 비교, 백그라운드 A/B 업데이트 및 설치 관리 UI",
       "version": "2.0.0",
       "tier": "system",
@@ -356,7 +356,7 @@
     {
       "id": "tbp-viewer",
       "package": "tbp_viewer",
-      "name": "Bo-dock TBP & Canva Unified Digital Textbook Viewer",
+      "name": "TBP 교안 뷰어",
       "description": ".bstTBP·Canva·Google Slides·미리캔버스 통합 디지털 교과서 뷰어 및 판서 오버레이",
       "version": "2.0.0",
       "tier": "system",
@@ -418,7 +418,7 @@
     {
       "id": "webview",
       "package": "webview",
-      "name": "Bo-dock WebView & BodockSDK Bridge",
+      "name": "웹뷰 런타임",
       "description": "서드파티 웹 모듈 샌드박스, BodockSDK 브리지 및 권한 제어 엔진",
       "version": "2.0.0",
       "tier": "system",
@@ -667,69 +667,6 @@
       "sha256": "5a4f6239ef023baf86d5309d45af54d9ef3c7aa107578adb57f26981bca40573",
       "sizeBytes": 776362,
       "rawEvcBytes": 776309
-    },
-    {
-      "id": "drive-manager",
-      "package": "drive_manager",
-      "name": "DriveManager · 교사용 드라이브",
-      "description": "큰 카드·목록 전환을 지원하는 교사용 Google Drive 탐색기 및 자료 관리 모듈",
-      "version": "2.0.0",
-      "tier": "first",
-      "format": "flutter.BDM",
-      "encrypted": true,
-      "required": false,
-      "modes": [
-        "teacher"
-      ],
-      "entryLibrary": "package:drive_manager/main.dart",
-      "hasUi": true,
-      "hasBoot": false,
-      "hasWidget": false,
-      "permissions": [
-        "auth",
-        "cloud-core",
-        "pdf-viewer",
-        "tbp-viewer",
-        "files-core",
-        "kv",
-        "toast",
-        "theme"
-      ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/drive-manager.flutter.BDM",
-      "sha256": "35f357748a9443cbf2bd8c553f22e1f7f4b19ce252fdf5d7929d3d48d597872d",
-      "sizeBytes": 775779,
-      "rawEvcBytes": 775726
-    },
-    {
-      "id": "files",
-      "package": "files",
-      "name": "FilesDock · 파일 탐색기",
-      "description": "로컬·USB 수업 파일 탐색기 및 PDF·교과서·오피스 스마트 실행기",
-      "version": "2.0.0",
-      "tier": "first",
-      "format": "flutter.BDM",
-      "encrypted": true,
-      "required": false,
-      "modes": [
-        "classroom",
-        "teacher"
-      ],
-      "entryLibrary": "package:files/main.dart",
-      "hasUi": true,
-      "hasBoot": false,
-      "hasWidget": false,
-      "permissions": [
-        "files-core",
-        "pdf-viewer",
-        "tbp-viewer",
-        "kv",
-        "toast",
-        "theme"
-      ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/files.flutter.BDM",
-      "sha256": "15f5adeae5a5b9e5a1c66669fa2240fdfa3545a1fbfbb687e041b97b9fb69c51",
-      "sizeBytes": 775155,
-      "rawEvcBytes": 775102
     },
     {
       "id": "meal",
@@ -1125,7 +1062,7 @@
     {
       "id": "oobe",
       "package": "oobe",
-      "name": "Bo-dock OOBE Setup",
+      "name": "초기 설정 마법사",
       "description": "최초 실행 역할 선택·학교 검색·모듈 초기 설치 시스템 모듈",
       "version": "1.0.0",
       "tier": "system",
