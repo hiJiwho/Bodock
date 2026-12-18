@@ -1,8 +1,8 @@
 {
-  "latestVersion": "0.7.2.0",
+  "latestVersion": "0.9.0",
   "buildNumber": 0,
   "channel": "beta",
-  "releaseNotes": "Bo-dock v0.7.2.0 Beta — Android, Windows, macOS 직접 다운로드 및 온라인 인스톨러 릴리즈",
+  "releaseNotes": "Bo-dock v0.9.0 — Android, Windows, macOS 직접 다운로드 및 온라인 인스톨러 릴리즈",
   "downloads": {
     "launcher": {
       "windows": "https://github.com/hiJiwho/Bodock-releases/releases/latest/download/bodock-launcher-windows.zip",

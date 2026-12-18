@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-export const SDK_VERSION = '2.0.0';
+export const SDK_VERSION = '0.9.0';
 const ID_REGEX = /^[a-z0-9][a-z0-9-]{1,63}$/;
 const RESERVED_PREFIXES = ['sys-', 'mod-'];
 const SEMVER_REGEX = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*))?(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;

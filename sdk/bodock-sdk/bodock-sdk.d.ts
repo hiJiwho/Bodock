@@ -221,7 +221,7 @@ export interface BodockTheme {
 }
 
 export interface BodockSDK {
-  /** SDK semantic version ("2.0.0"). */
+  /** SDK semantic version ("0.9.0"). */
   readonly version: string;
   /** True when running inside Bo-dock webview.sys.BDM; false in Local Dev Mock Mode. */
   readonly isNative: boolean;

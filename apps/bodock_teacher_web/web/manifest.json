@@ -1,11 +1,11 @@
 {
-  "name": "Bodock-Teacher.web.app — Bo-dock 교사용 통합 웹 콘솔 (v0.8.0.0)",
+  "name": "Bodock-Teacher.web.app — Bo-dock 교사용 통합 웹 콘솔 (v0.9.0)",
   "short_name": "Bodock-Teacher",
   "start_url": ".",
   "display": "standalone",
   "background_color": "#0A0D14",
   "theme_color": "#0A0D14",
-  "description": "Bodock-Teacher.web.app — Bo-dock 교사용 통합 웹 콘솔 (v0.8.0.0)",
+  "description": "Bodock-Teacher.web.app — Bo-dock 교사용 통합 웹 콘솔 (v0.9.0)",
   "orientation": "any",
   "prefer_related_applications": false
 }

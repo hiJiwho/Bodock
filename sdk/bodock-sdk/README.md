@@ -1,4 +1,4 @@
-# Bo-dock Third-Party Module SDK (`bodock-sdk` v2.0.0)
+# Bo-dock Third-Party Module SDK (`bodock-sdk` v0.9.0)
 
 누구나 HTML5 웹 앱 또는 HTTPS URL 기반으로 Bo-dock **Tier 3 서드파티 모듈 (`.web.BDM`)** 을 제작·로컬 개발·검증·패키징할 수 있는 공식 NPM 패키지 및 제로 의존성 SDK입니다.
 
