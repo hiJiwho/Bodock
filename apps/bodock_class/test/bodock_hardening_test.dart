@@ -187,7 +187,7 @@ void main() {
     expect(modIcon.resolvedIcon, Icons.extension_rounded);
   });
 
-  testWidgets('AllAppsDrawer shows 3 category tabs and filters properly',
+  testWidgets('AllAppsDrawer shows category tabs and filters properly',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 780));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -236,17 +236,25 @@ void main() {
     expect(find.text('전체'), findsOneWidget);
     expect(find.text('Bo-dock 모듈'), findsOneWidget);
     expect(find.text('시스템 앱'), findsOneWidget);
+    expect(find.text('Windows 앱'), findsOneWidget);
 
     await tester.tap(find.text('Bo-dock 모듈'));
     await tester.pumpAndSettle();
-    expect(find.text('Bo-dock 스토어'), findsOneWidget);
     expect(find.text('Bo-dock 급식'), findsOneWidget);
+    expect(find.text('Bo-dock 스토어'), findsNothing);
     expect(find.text('Calculator'), findsNothing);
 
     await tester.tap(find.text('시스템 앱'));
     await tester.pumpAndSettle();
+    expect(find.text('Bo-dock 스토어'), findsOneWidget);
+    expect(find.text('Bo-dock 급식'), findsNothing);
+    expect(find.text('Calculator'), findsNothing);
+
+    await tester.tap(find.text('Windows 앱'));
+    await tester.pumpAndSettle();
     expect(find.text('Calculator'), findsOneWidget);
     expect(find.text('Bo-dock 스토어'), findsNothing);
+    expect(find.text('Bo-dock 급식'), findsNothing);
   });
 
   testWidgets('Tapping Bo-dock big clock widget routes to mod-clock',
