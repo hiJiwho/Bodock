@@ -34,7 +34,7 @@ class DropTargetBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final removeLabel = isNewDrag ? 'Cancel' : 'Remove';
+    final removeLabel = isNewDrag ? '취소' : '제거';
     final hasSecondary = showAppInfo && onAppInfoDrop != null;
     final s = settings.displayScale;
 
@@ -75,7 +75,7 @@ class DropTargetBar extends StatelessWidget {
                         key: appInfoTargetKey ??
                             const Key('drop_target_app_info'),
                         icon: Icons.info_outline_rounded,
-                        label: 'App info',
+                        label: '앱 정보',
                         isHovered: isHovered,
                         settings: settings,
                       );

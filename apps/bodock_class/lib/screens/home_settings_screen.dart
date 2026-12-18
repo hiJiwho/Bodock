@@ -77,7 +77,7 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
           borderRadius: BorderRadius.circular(AospThemeTokens.dialogCornerRadius),
         ),
         title: Text(
-          'Home screen grid',
+          '홈 화면 격자',
           style: TextStyle(color: _settings.onSurface),
         ),
         content: Column(
@@ -107,7 +107,7 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
                       Expanded(
                         child: Text(
                           option.isLandscapeProfile
-                              ? '${option.label} (Tablet)'
+                              ? '${option.label} (태블릿)'
                               : option.label,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -119,7 +119,7 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        '${option.hotseatCount} dock icons',
+                        '독 아이콘 ${option.hotseatCount}개',
                         style: TextStyle(
                           color: _settings.onSurfaceVariant,
                           fontSize: 12,
@@ -135,7 +135,7 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(),
             child: Text(
-              'Cancel',
+              '취소',
               style: TextStyle(color: _settings.primaryColor),
             ),
           ),
@@ -173,7 +173,7 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
                   BorderRadius.circular(AospThemeTokens.dialogCornerRadius),
             ),
             title: Text(
-              'Suggestions',
+              '추천 항목',
               style: TextStyle(color: _settings.onSurface),
             ),
             content: Column(
@@ -183,7 +183,7 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
                   key: const Key('pref_suggestions_home_switch'),
                   contentPadding: EdgeInsets.zero,
                   title: Text(
-                    'Suggestions on Home screen',
+                    '홈 화면에 추천 표시',
                     style: TextStyle(color: _settings.onSurface, fontSize: 15),
                   ),
                   value: onHome,
@@ -198,7 +198,7 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
                   key: const Key('pref_suggestions_all_apps_switch'),
                   contentPadding: EdgeInsets.zero,
                   title: Text(
-                    'Suggestions in all apps list',
+                    '전체 앱 목록에 추천 표시',
                     style: TextStyle(color: _settings.onSurface, fontSize: 15),
                   ),
                   value: inAllApps,
@@ -215,7 +215,7 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
               TextButton(
                 onPressed: () => Navigator.of(dialogContext).pop(),
                 child: Text(
-                  'Done',
+                  '완료',
                   style: TextStyle(color: _settings.primaryColor),
                 ),
               ),
@@ -238,7 +238,7 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
                 BorderRadius.circular(AospThemeTokens.dialogCornerRadius),
           ),
           title: Text(
-            'About Launcher3',
+            'Bo-dock 런처 정보',
             style: TextStyle(color: _settings.onSurface),
           ),
           content: Column(
@@ -246,7 +246,7 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'AOSP Launcher3 Commit: 2663cf0',
+                'AOSP Launcher3 기반 커밋: 2663cf0',
                 style: TextStyle(
                   color: _settings.onSurface,
                   fontSize: 14,
@@ -255,7 +255,7 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
               ),
               const SizedBox(height: 8),
               Text(
-                'Engine backend: ${widget.backend.label}',
+                '엔진 백엔드: ${widget.backend.label}',
                 style: TextStyle(
                   color: _settings.onSurfaceVariant,
                   fontSize: 13,
@@ -263,7 +263,7 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
               ),
               const SizedBox(height: 8),
               Text(
-                '13 verbatim AOSP Java/Kotlin engine sources verified via SHA-256.',
+                'SHA-256 검증된 13개 AOSP Java/Kotlin 엔진 소스를 사용합니다.',
                 style: TextStyle(
                   color: _settings.onSurfaceVariant,
                   fontSize: 13,
@@ -275,7 +275,7 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
               child: Text(
-                'OK',
+                '확인',
                 style: TextStyle(color: _settings.primaryColor),
               ),
             ),
@@ -287,15 +287,15 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
 
   String _suggestionsSummary() {
     if (_preferences.suggestionsOnHome && _preferences.suggestionsInAllApps) {
-      return 'Home screen & all apps list';
+      return '홈 화면 및 전체 앱 목록';
     }
     if (_preferences.suggestionsOnHome) {
-      return 'Home screen only';
+      return '홈 화면만';
     }
     if (_preferences.suggestionsInAllApps) {
-      return 'All apps list only';
+      return '전체 앱 목록만';
     }
-    return 'Off';
+    return '사용 안 함';
   }
 
   @override
@@ -318,7 +318,7 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
                     scrolledUnderElevation: 0,
                     leading: IconButton(
                       key: const Key('home_settings_back_button'),
-                      tooltip: 'Back',
+                      tooltip: '뒤로',
                       onPressed: () => Navigator.of(context).pop(),
                       icon: Icon(
                         Icons.arrow_back_rounded,
@@ -327,7 +327,7 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
                       ),
                     ),
                     title: Text(
-                      'Home settings',
+                      '홈 화면 설정',
                       style: TextStyle(
                         color: _settings.onSurface,
                         fontWeight: FontWeight.w400,
@@ -339,10 +339,10 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
                       // 1. pref_icon_badging (NotificationDotsPreference)
                       _buildSwitchPreference(
                         key: const Key('pref_icon_badging'),
-                        title: 'Notification dots',
+                        title: '알림 배지',
                         summary: _preferences.notificationDots
-                            ? 'On'
-                            : 'Off · Planned (NotificationListenerService)',
+                            ? '사용'
+                            : '사용 안 함 · 지원 예정 (NotificationListenerService)',
                         value: _preferences.notificationDots,
                         scale: s,
                         onChanged: (value) => _updatePreferences(
@@ -352,8 +352,8 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
                       // 2. pref_add_icon_to_home (SwitchPreference, default true)
                       _buildSwitchPreference(
                         key: const Key('pref_add_icon_to_home'),
-                        title: 'Add app icons to home screen',
-                        summary: 'For new apps',
+                        title: '홈 화면에 앱 아이콘 추가',
+                        summary: '새로 설치한 앱 자동 추가',
                         value: _preferences.addIconsToHome,
                         scale: s,
                         onChanged: (value) => _updatePreferences(
@@ -363,8 +363,8 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
                       // 3. Swipe to access Google / Web app feed
                       _buildSwitchPreference(
                         key: const Key('pref_swipe_to_feed'),
-                        title: 'Swipe to access Google app',
-                        summary: 'Show feed to the left of main Home screen',
+                        title: '스와이프하여 피드 열기',
+                        summary: '기본 홈 화면 왼쪽에 피드 표시',
                         value: _preferences.swipeToAccessFeed,
                         scale: s,
                         onChanged: (value) => _updatePreferences(
@@ -374,8 +374,8 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
                       // 4. pref_allowRotation (SwitchPreference, default false)
                       _buildSwitchPreference(
                         key: const Key('pref_allowRotation'),
-                        title: 'Allow home screen rotation',
-                        summary: 'When phone is rotated',
+                        title: '홈 화면 회전 허용',
+                        summary: '기기 회전 시 홈 화면 자동 회전',
                         value: _preferences.allowHomeRotation,
                         scale: s,
                         onChanged: (value) => _updatePreferences(
@@ -385,7 +385,7 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
                       // 5. Home screen grid (4×4, 4×5, 5×5, 6×5 -> LauncherEngine.initGrid)
                       _buildTapPreference(
                         key: const Key('pref_grid_option'),
-                        title: 'Home screen grid',
+                        title: '홈 화면 격자',
                         summary: _preferences.gridOption.label,
                         scale: s,
                         onTap: _showGridPickerDialog,
@@ -393,7 +393,7 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
                       // 6. Suggestions (Home screen / All apps)
                       _buildTapPreference(
                         key: const Key('pref_suggestions'),
-                        title: 'Suggestions',
+                        title: '추천 항목',
                         summary: _suggestionsSummary(),
                         scale: s,
                         onTap: _showSuggestionsDialog,
@@ -401,18 +401,18 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
                       // 7. Wallpaper & style
                       _buildTapPreference(
                         key: const Key('pref_wallpaper_style'),
-                        title: 'Wallpaper & style',
+                        title: '배경화면 및 스타일',
                         summary:
-                            '${_settings.wallpaper.name} · ${_settings.isDarkSurface ? "Dark" : "Light"}',
+                            '${_settings.wallpaper.name} · ${_settings.isDarkSurface ? "다크" : "라이트"}',
                         scale: s,
                         onTap: widget.onOpenWallpaperStyle,
                       ),
                       // 8. About Launcher3 (verbatim commit 2663cf0 + backend info)
                       _buildTapPreference(
                         key: const Key('pref_about_launcher3'),
-                        title: 'About Launcher3',
+                        title: 'Bo-dock 런처 정보',
                         summary:
-                            'AOSP commit 2663cf0 · ${widget.backend.label}',
+                            'AOSP 커밋 2663cf0 · ${widget.backend.label}',
                         summaryKey: const Key('engine_backend_badge'),
                         scale: s,
                         onTap: _showAboutDialog,

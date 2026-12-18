@@ -293,6 +293,22 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
       if (_drawerCategory == 2 && isBodock) continue;
       if (isBodock) {
         final canonical = BodockModuleIds.canonicalize(modId);
+        if (manager != null) {
+          BodockModuleManifest? matched =
+              manager.getInstalled(modId) ?? manager.getInstalled(canonical);
+          if (matched == null) {
+            for (final candidate in manager.allCatalogModules) {
+              if (candidate.id == modId ||
+                  BodockModuleIds.canonicalize(candidate.id) == canonical) {
+                matched = candidate;
+                break;
+              }
+            }
+          }
+          if (matched != null && !matched.supportsRole(manager.userRole)) {
+            continue;
+          }
+        }
         final existingIdx = seenBodockIds[canonical];
         if (existingIdx != null) {
           final existingRaw = seenBodockRawIds[canonical] ?? '';
@@ -705,7 +721,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
                                     ),
                                     child: Text(
                                       _query.trim().isNotEmpty
-                                          ? 'No apps found matching "$_query"'
+                                          ? '"$_query"에 해당하는 앱이 없습니다'
                                           : (_drawerCategory == 1
                                               ? '설치된 Bo-dock 모듈이 없습니다.'
                                               : (_drawerCategory == 2

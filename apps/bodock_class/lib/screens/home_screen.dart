@@ -648,7 +648,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'App info',
+              '앱 정보',
               style: TextStyle(
                 color: _settings.primaryColor,
                 fontSize: 13,
@@ -668,7 +668,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Close'),
+            child: const Text('닫기'),
           ),
         ],
       ),
@@ -758,7 +758,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       await showGeneralDialog<void>(
         context: context,
       barrierDismissible: true,
-      barrierLabel: 'Dismiss folder',
+      barrierLabel: '폴더 닫기',
       barrierColor: Colors.black54,
       transitionDuration: AospThemeTokens.folderExpandDuration,
       pageBuilder: (dialogContext, _, _) => FolderDialog(
@@ -1020,7 +1020,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     final next = await _engine.dropOnItem(
       targetItemId: targetItem.id,
       draggedItemId: draggedItem.id,
-      title: targetItem.isFolder ? targetItem.title : 'Folder',
+      title: targetItem.isFolder ? targetItem.title : '폴더',
     );
     if (!mounted) return;
     setState(() {
@@ -1209,7 +1209,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           final folderState = await _engine.dropOnItem(
             targetItemId: target.id,
             draggedItemId: created.id,
-            title: 'Folder',
+            title: '폴더',
           );
           if (mounted) {
             setState(() => _workspaceState = folderState);
@@ -1422,7 +1422,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   Future<void> _handlePickAndroidWidget(Map<String, dynamic> info) async {
     final provider = (info['provider'] ?? '').toString().trim();
     if (provider.isEmpty) return;
-    final label = (info['label'] ?? 'Android Widget').toString().trim();
+    final label = (info['label'] ?? 'Android 위젯').toString().trim();
     final packageName = info['packageName']?.toString();
     final minWidth = (info['minWidth'] as num?)?.toInt() ?? 180;
     final minHeight = (info['minHeight'] as num?)?.toInt() ?? 110;
@@ -2265,7 +2265,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                 SizedBox(width: 12 * s),
                 Expanded(
                   child: Text(
-                    'Search',
+                    '검색',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(

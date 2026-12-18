@@ -203,18 +203,24 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
         });
       }
       await widget.manager.fetchRegistry(force: true);
-      final firstMods = widget.manager.allCatalogModules
-          .where(
-            (m) {
-              final canonical = BodockModuleIds.canonicalize(m.id);
-              return m.layer == BodockLayer.firstmod &&
-                  !BodockModuleManager.hiddenStudentModuleIds.contains(m.id) &&
-                  !BodockModuleManager.hiddenLegacyModuleIds.contains(m.id) &&
-                  !BodockModuleManager.hiddenStudentModuleIds.contains(canonical) &&
-                  !BodockModuleManager.hiddenLegacyModuleIds.contains(canonical);
-            },
-          )
-          .toList();
+      final dedupedFirstMods = <String, BodockModuleManifest>{};
+      for (final m in widget.manager.allCatalogModules) {
+        final canonical = BodockModuleIds.canonicalize(m.id);
+        if (m.layer != BodockLayer.firstmod ||
+            BodockModuleManager.hiddenStudentModuleIds.contains(m.id) ||
+            BodockModuleManager.hiddenLegacyModuleIds.contains(m.id) ||
+            BodockModuleManager.hiddenStudentModuleIds.contains(canonical) ||
+            BodockModuleManager.hiddenLegacyModuleIds.contains(canonical)) {
+          continue;
+        }
+        final existing = dedupedFirstMods[canonical];
+        if (existing == null ||
+            BodockModuleManager.shouldPreferModuleCandidate(m, existing)) {
+          dedupedFirstMods[canonical] = m;
+        }
+      }
+      final firstMods = dedupedFirstMods.values.toList()
+        ..sort((a, b) => a.name.compareTo(b.name));
 
       if (!mounted) return;
       final returnedFromTeacherOAuth =
@@ -615,11 +621,24 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
     );
   }
 
+  static const List<_BootstrapStep> _wizardSteps = [
+    _BootstrapStep.roleSelection,
+    _BootstrapStep.schoolRegistration,
+    _BootstrapStep.modulePicker,
+  ];
+
+  int _stepNumberFor(_BootstrapStep step) {
+    final idx = _wizardSteps.indexOf(step);
+    return idx >= 0 ? idx + 1 : 1;
+  }
+
   Widget _buildStepHeader({
-    required int currentStep,
+    required _BootstrapStep step,
     required String heading,
     required String subtitle,
   }) {
+    final currentStep = _stepNumberFor(step);
+    final totalSteps = _wizardSteps.length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -635,7 +654,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
                 ),
               ),
               child: Text(
-                'Bo-dock 초기 설정 · STEP $currentStep / 3',
+                'Bo-dock 초기 설정 · STEP $currentStep / $totalSteps',
                 style: const TextStyle(
                   color: BodockColors.cyan,
                   fontSize: 11,
@@ -704,7 +723,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _buildStepHeader(
-          currentStep: 1,
+          step: _BootstrapStep.roleSelection,
           heading: '사용 역할을 선택해 주세요',
           subtitle:
               '핵심 시스템 모듈(${BodockModuleManager.requiredSystemModuleIds.length}개)이 준비되었습니다. 선택한 역할에 맞는 Boardest 환경과 스토어 모듈을 구성합니다.',
@@ -891,7 +910,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _buildStepHeader(
-          currentStep: 2,
+          step: _BootstrapStep.schoolRegistration,
           heading: '학교 등록 (NEIS 자동 연동)',
           subtitle: isTeacher
               ? '교사 모드(웹·앱 공통)는 Google 계정 로그인이 필수입니다. 로그인 후 소속 학교 정보와 Google 드라이브(appDataFolder)가 자동으로 연동됩니다.'
@@ -1676,7 +1695,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _buildStepHeader(
-          currentStep: 3,
+          step: _BootstrapStep.modulePicker,
           heading: '$roleAudience 공식 모듈 선택',
           subtitle:
               '학교 ID(${_schoolIdController.text.trim().isNotEmpty ? _schoolIdController.text.trim() : widget.manager.schoolId}) · $roleAudience 역할에 최적화된 공식 퍼스트파티 모듈만 표시됩니다. 원치 않는 항목은 해제할 수 있습니다.',
@@ -1700,7 +1719,9 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
                     ),
                   ),
                 )
-              : ListView.builder(
+              : Material(
+                  type: MaterialType.transparency,
+                  child: ListView.builder(
                   shrinkWrap: true,
                   itemCount: _roleMatchedCandidates.length,
                   itemBuilder: (context, index) {
@@ -1735,6 +1756,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
                       },
                     );
                   },
+                ),
                 ),
         ),
         const SizedBox(height: 16),
@@ -1773,7 +1795,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
                 ),
                 onPressed: _savingProfile ? null : _installChosenModules,
                 child: Text(
-                  '선택한 모듈 설치하고 시작 (${_selectedIds.length}/${_roleMatchedCandidates.length})',
+                  '선택한 모듈 ${_selectedIds.length}/${_roleMatchedCandidates.length}개 설치하고 시작',
                   style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
               ),

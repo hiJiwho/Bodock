@@ -156,6 +156,14 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         BodockModuleManager.hiddenStudentModuleIds.contains(m.id);
   }
 
+  static bool _isExactManifestInstalled(
+    BodockModuleManager? manager,
+    BodockModuleManifest mod,
+  ) {
+    final installed = manager?.getInstalled(mod.id);
+    return installed != null && installed.layer == mod.layer;
+  }
+
   static List<BodockModuleManifest> _dedupeCatalogWithManager(
     List<BodockModuleManifest> raw, {
     BodockModuleManager? manager,
@@ -169,8 +177,8 @@ class _BodockStoreViewState extends State<BodockStoreView> {
           BodockModuleManager.shouldPreferModuleCandidate(
             mod,
             existing,
-            candidateInstalled: manager?.getInstalled(mod.id) != null,
-            existingInstalled: manager?.getInstalled(existing.id) != null,
+            candidateInstalled: _isExactManifestInstalled(manager, mod),
+            existingInstalled: _isExactManifestInstalled(manager, existing),
           )) {
         byKey[key] = mod;
       }
@@ -903,7 +911,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                                                         BodockSurfaceTokens.accent,
                                                   ),
                                                   label: const Text(
-                                                    'Downloads 예시',
+                                                    '다운로드 폴더 예시',
                                                     style: TextStyle(
                                                       color: BodockSurfaceTokens.textPrimary,
                                                       fontSize: 11.5,
@@ -1784,7 +1792,14 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       for (final m in sysList) _normalizeStoreModuleId(m.id): m,
     };
     final filteredUpdates = updates.where(_matchesSearch).toList();
-    final systemModules = sysMap.values.where(_matchesSearch).toList()
+    final pendingUpdateKeys = {
+      for (final u in filteredUpdates) _normalizeStoreModuleId(u.id),
+    };
+    final systemModules = sysMap.values
+        .where((m) =>
+            _matchesSearch(m) &&
+            !pendingUpdateKeys.contains(_normalizeStoreModuleId(m.id)))
+        .toList()
       ..sort((a, b) => a.id.compareTo(b.id));
 
     return ListView(
@@ -1811,7 +1826,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
             ),
             const SizedBox(width: 6),
             Text(
-              '설치된 시스템 모듈 (${widget.manager.installedServices.length}개)',
+              '설치된 시스템 모듈 (${systemModules.length}개)',
               style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: BodockSurfaceTokens.textPrimary),
             ),
           ],
@@ -1850,12 +1865,15 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     final pendingUpdate = _findPendingUpdate(mod);
     final targetRemote = pendingUpdate ?? mod;
     final hasUpdate = isInstalled &&
-        (pendingUpdate != null ||
+        ((pendingUpdate != null &&
+                BodockModuleManager.isNewerVersion(
+                  pendingUpdate.version,
+                  installed.version,
+                )) ||
             BodockModuleManager.isNewerVersion(
               targetRemote.version,
               installed.version,
-            ) ||
-            targetRemote.version.trim() != installed.version.trim());
+            ));
     final busy = _busyIds.contains(mod.id) || _updatingAll;
 
     final versionLabel = isInstalled
@@ -1998,7 +2016,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
           foregroundColor: BodockSurfaceTokens.onAccent,
         ),
         onPressed: () => _installOrUpdate(mod, isUpdate: true),
-        child: Text('업데이트 (v${installed.version} → v${mod.version})'),
+        child: const Text('업데이트'),
       );
     }
 

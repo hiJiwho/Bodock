@@ -22,9 +22,9 @@ enum LauncherItemType {
 
 /// Identifies which runtime is executing the verbatim AOSP Java/Kotlin engine.
 enum EngineBackend {
-  androidJava('AOSP Engine · Android Java'),
-  jvmStdio('AOSP Engine · JVM'),
-  standaloneFallback('Standalone Preview');
+  androidJava('AOSP 엔진 · Android Java'),
+  jvmStdio('AOSP 엔진 · JVM'),
+  standaloneFallback('독립 미리보기');
 
   const EngineBackend(this.label);
   final String label;

@@ -1,11 +1,11 @@
 {
-    "name": "launcher3_app",
-    "short_name": "launcher3_app",
+    "name": "Bo-dock 교실 런처",
+    "short_name": "Bo-dock 교실",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "Bo-dock 교실 전자칠판 스마트 런처",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

@@ -2067,9 +2067,7 @@ class _BodockClassShellState extends State<BodockClassShell>
       if (isHiddenModule(mod)) continue;
       final key = BodockModuleIds.canonicalize(mod.id);
       if (byId.containsKey(key) && mod.id != key) continue;
-      if (mod.isThirdParty) {
-        putPreferCanonical(mod);
-      } else if (mod.supportsRole(_manager.userRole)) {
+      if (mod.supportsRole(_manager.userRole)) {
         putPreferCanonical(mod);
       }
     }

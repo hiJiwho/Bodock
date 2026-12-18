@@ -80,21 +80,21 @@ Future<HomeOptionAction?> showHomeOptionsPopup(
         key: const Key('home_option_wallpaper_style'),
         value: HomeOptionAction.wallpaperAndStyle,
         icon: Icons.palette_outlined,
-        label: 'Wallpaper & style',
+        label: '배경화면 및 스타일',
         settings: settings,
       ),
       _aospPopupItem(
         key: const Key('home_option_widgets'),
         value: HomeOptionAction.widgets,
         icon: Icons.widgets_outlined,
-        label: 'Widgets',
+        label: '위젯',
         settings: settings,
       ),
       _aospPopupItem(
         key: const Key('home_option_home_settings'),
         value: HomeOptionAction.homeSettings,
         icon: Icons.settings_outlined,
-        label: 'Home settings',
+        label: '홈 화면 설정',
         settings: settings,
       ),
     ],
@@ -127,7 +127,7 @@ Future<ItemOptionAction?> showItemContextPopup(
         key: const Key('item_option_app_info'),
         value: ItemOptionAction.appInfo,
         icon: Icons.info_outline_rounded,
-        label: 'App info',
+        label: '앱 정보',
         settings: settings,
       ),
     if (_isUninstallableSystemApp(item))
@@ -150,7 +150,7 @@ Future<ItemOptionAction?> showItemContextPopup(
       key: const Key('item_option_remove'),
       value: ItemOptionAction.remove,
       icon: Icons.close_rounded,
-      label: 'Remove',
+      label: '홈에서 제거',
       settings: settings,
     ),
   ];
@@ -202,7 +202,7 @@ Future<AllAppsItemAction?> showAllAppsItemPopup(
         key: const Key('all_apps_option_add_to_home'),
         value: AllAppsItemAction.addToHome,
         icon: Icons.add_to_home_screen_rounded,
-        label: 'Add to Home',
+        label: '홈 화면에 추가',
         settings: settings,
       ),
       _aospPopupItem(
@@ -216,7 +216,7 @@ Future<AllAppsItemAction?> showAllAppsItemPopup(
         key: const Key('all_apps_option_app_info'),
         value: AllAppsItemAction.appInfo,
         icon: Icons.info_outline_rounded,
-        label: 'App info',
+        label: '앱 정보',
         settings: settings,
       ),
       if (item != null && _isUninstallableSystemApp(item))
@@ -322,7 +322,7 @@ class WallpaperStyleSheet extends StatelessWidget {
                     ),
                     SizedBox(height: 14 * s),
                     Text(
-                      'Wallpaper & style',
+                      '배경화면 및 스타일',
                       style: TextStyle(
                         color: settings.onSurface,
                         fontSize: 22 * s,
@@ -362,7 +362,7 @@ class WallpaperStyleSheet extends StatelessWidget {
                       key: const Key('wallpaper_dark_theme_switch'),
                       contentPadding: EdgeInsets.zero,
                       title: Text(
-                        'Dark theme',
+                        '다크 테마',
                         style: TextStyle(
                           color: settings.onSurface,
                           fontSize: 16 * s,

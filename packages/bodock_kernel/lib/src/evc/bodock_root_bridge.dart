@@ -1083,7 +1083,7 @@ class BodockRootBridge {
     int port = 0,
     required void Function(Map<String, dynamic> request) onCallback,
     String htmlResponse =
-        '<html><body><h3>Bo-dock authentication received. You may close this tab.</h3></body></html>',
+        '<html><head><meta charset="utf-8"></head><body><h3>Bo-dock 인증이 완료되었습니다. 이 탭을 닫아도 됩니다.</h3></body></html>',
     BodockTier callerTier = BodockTier.system,
     String callerModuleId = 'root',
   }) async {
@@ -1421,7 +1421,7 @@ class BodockRootBridge {
           final port = await startLoopbackCallbackServer(
             port: (params['port'] as num?)?.toInt() ?? 0,
             htmlResponse: params['htmlResponse']?.toString() ??
-                '<html><body><h3>Bo-dock authentication received.</h3></body></html>',
+                '<html><head><meta charset="utf-8"></head><body><h3>Bo-dock 인증이 완료되었습니다.</h3></body></html>',
             onCallback: (req) => emitEvent(eventChannel, jsonEncode(req)),
             callerTier: callerTier,
             callerModuleId: callerModuleId,

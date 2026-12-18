@@ -343,104 +343,104 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
     ),
     _AospWidgetAppGroup(
       id: 'clock',
-      appTitle: 'Clock',
+      appTitle: '시계',
       icon: Icons.access_time_rounded,
       accentColor: Color(0xFF4285F4),
       widgets: [
         _AospWidgetTemplate(
           id: 'analog_clock',
-          title: 'Analog Clock',
+          title: '아날로그 시계',
           url: 'widget://analog_clock',
           spanX: 2,
           spanY: 2,
           colorValue: 0xFF4285F4,
-          description: 'Material You scalloped analog clock face',
+          description: 'Material You 스타일 아날로그 시계',
         ),
         _AospWidgetTemplate(
           id: 'digital_clock',
-          title: 'Digital Clock',
+          title: '디지털 시계',
           url: 'widget://digital_clock',
           spanX: 4,
           spanY: 1,
           colorValue: 0xFF4285F4,
-          description: 'Local time and date pill',
+          description: '현재 시각 및 날짜 표시',
         ),
       ],
     ),
     _AospWidgetAppGroup(
       id: 'weather',
-      appTitle: 'Weather',
+      appTitle: '날씨',
       icon: Icons.wb_sunny_rounded,
       accentColor: Color(0xFF3B82F6),
       widgets: [
         _AospWidgetTemplate(
           id: 'weather_compact',
-          title: 'At a Glance',
+          title: '한눈에 보기',
           url: 'widget://clock_weather',
           spanX: 4,
           spanY: 1,
           colorValue: 0xFF3B82F6,
-          description: 'Current date and weather conditions',
+          description: '오늘 날짜와 날씨 정보',
         ),
         _AospWidgetTemplate(
           id: 'weather_forecast',
-          title: 'Weather Forecast',
+          title: '날씨 예보',
           url: 'widget://weather_forecast',
           spanX: 4,
           spanY: 2,
           colorValue: 0xFF3B82F6,
-          description: 'Hourly temperature and conditions',
+          description: '시간별 기온 및 날씨 예보',
         ),
       ],
     ),
     _AospWidgetAppGroup(
       id: 'calendar',
-      appTitle: 'Calendar',
+      appTitle: '일정',
       icon: Icons.calendar_today_rounded,
       accentColor: Color(0xFF1A73E8),
       widgets: [
         _AospWidgetTemplate(
           id: 'calendar_agenda',
-          title: 'Agenda',
+          title: '다가오는 일정',
           url: 'widget://calendar_agenda',
           spanX: 4,
           spanY: 2,
           colorValue: 0xFF1A73E8,
-          description: 'Upcoming schedule events',
+          description: '예정된 학급·학교 일정',
         ),
       ],
     ),
     _AospWidgetAppGroup(
       id: 'search',
-      appTitle: 'Search',
+      appTitle: '검색',
       icon: Icons.search_rounded,
       accentColor: Color(0xFF4285F4),
       widgets: [
         _AospWidgetTemplate(
           id: 'search_bar',
-          title: 'Search Bar',
+          title: '검색창',
           url: 'widget://search_bar',
           spanX: 4,
           spanY: 1,
           colorValue: 0xFF4285F4,
-          description: 'Quick search bar with voice shortcut',
+          description: '음성 바로가기가 포함된 빠른 검색창',
         ),
       ],
     ),
     _AospWidgetAppGroup(
       id: 'notes',
-      appTitle: 'Notes',
+      appTitle: '메모',
       icon: Icons.note_alt_rounded,
       accentColor: Color(0xFFFBBC04),
       widgets: [
         _AospWidgetTemplate(
           id: 'quick_note',
-          title: 'Quick Note',
+          title: '빠른 메모',
           url: 'widget://quick_note',
           spanX: 2,
           spanY: 2,
           colorValue: 0xFFFBBC04,
-          description: 'Pinned note card placeholder',
+          description: '홈 화면 고정 메모 카드',
         ),
       ],
     ),
@@ -711,7 +711,7 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
                 child: _buildBackPill(scale: 1.0),
               ),
               Text(
-                'Widgets',
+                '위젯',
                 style: TextStyle(
                   color: widget.settings.widgetPickerTitle,
                   fontSize: 22,
@@ -731,7 +731,7 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
           child: !hasAny
               ? Center(
                   child: Text(
-                    'No widgets available',
+                    '사용 가능한 위젯이 없습니다',
                     style: TextStyle(
                       color: widget.settings.widgetPickerSubtitle,
                       fontSize: 16,
@@ -830,7 +830,7 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
                 child: _buildBackPill(scale: s),
               ),
               Text(
-                'Widgets',
+                '위젯',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: widget.settings.widgetPickerTitle,
@@ -860,7 +860,7 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
                       child: leftCount == 0
                           ? Center(
                               child: Text(
-                                'No widgets available',
+                                '사용 가능한 위젯이 없습니다',
                                 style: TextStyle(
                                   color: widget.settings.widgetPickerSubtitle,
                                   fontSize: 15 * s,
@@ -901,9 +901,7 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
                                 final group = groups[index];
                                 final isSelected = !isAndroidSelected &&
                                     activeGroup?.id == group.id;
-                                final countLabel = group.widgets.length == 1
-                                    ? '1 widget'
-                                    : '${group.widgets.length} widgets';
+                                final countLabel = '위젯 ${group.widgets.length}개';
                                 return _buildTwoPaneLeftItem(
                                   key: Key('widget_group_${group.id}'),
                                   title: group.appTitle,
@@ -949,7 +947,7 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
                         : (activeGroup == null
                             ? Center(
                                 child: Text(
-                                  'No widgets available',
+                                  '사용 가능한 위젯이 없습니다',
                                   style: TextStyle(
                                     color: widget.settings.widgetPickerSubtitle,
                                     fontSize: 16 * s,
@@ -1426,7 +1424,7 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
             fontSize: 16 * scale,
           ),
           decoration: InputDecoration(
-            hintText: 'Search',
+            hintText: '위젯 검색',
             hintStyle: TextStyle(
               color: widget.settings.widgetPickerSubtitle,
               fontSize: 16 * scale,
@@ -1473,9 +1471,7 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
       top: isFirst ? outerRadius : innerRadius,
       bottom: isLast ? outerRadius : innerRadius,
     );
-    final widgetCountLabel = group.widgets.length == 1
-        ? '1 widget'
-        : '${group.widgets.length} widgets';
+    final widgetCountLabel = '위젯 ${group.widgets.length}개';
 
     return Material(
       color: widget.settings.widgetPickerSecondarySurface,
@@ -1702,7 +1698,7 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
                     onPressed: () => _commitAddWidget(tpl),
                     icon: Icon(Icons.add_rounded, size: 18 * scale),
                     label: Text(
-                      'Add',
+                      '추가',
                       style: TextStyle(
                         fontSize: 14 * scale,
                         fontWeight: FontWeight.w600,
