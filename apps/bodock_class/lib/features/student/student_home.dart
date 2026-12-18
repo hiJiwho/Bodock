@@ -54,9 +54,18 @@ class _StudentHomeState extends State<StudentHome> {
 
   Future<void> _refresh() async {
     final m = widget.manager;
+    if (m.isRtdbAuthBlocked) {
+      _poll?.cancel();
+      _poll = null;
+      return;
+    }
     final s = RtdbPayloads.school(m);
     final msg = await _get('messages/$s/${m.grade}-${m.classNo}/latest');
     final eat = await _get('eat_calls/${s}_${m.grade}_${m.classNo}');
+    if (m.isRtdbAuthBlocked) {
+      _poll?.cancel();
+      _poll = null;
+    }
     if (!mounted) return;
     setState(() {
       _message = msg;
