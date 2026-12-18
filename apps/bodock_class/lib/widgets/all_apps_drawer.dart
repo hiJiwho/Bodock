@@ -278,13 +278,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
   }
 
   String _developerLabel(BodockModuleManifest? manifest) {
-    if (manifest == null) return '';
-    final dev = manifest.developer.trim();
-    if (dev.isNotEmpty) return dev;
-    final rawDev = (manifest.raw['developer'] ?? manifest.raw['author'] ?? '')
-        .toString()
-        .trim();
-    return rawDev;
+    return manifest?.resolvedDeveloperName ?? '';
   }
 
   bool _hasOsApps() {
