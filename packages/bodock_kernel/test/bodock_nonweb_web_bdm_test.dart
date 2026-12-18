@@ -27,6 +27,19 @@ class _MockZipHttpClient extends http.BaseClient {
   }
 }
 
+class _SpyModuleManager extends BodockModuleManager {
+  int autoInstallCalls = 0;
+
+  @override
+  Future<void> installRequiredSystemModules({
+    void Function(String status, double progress, int completed, int total)?
+        onProgress,
+  }) async {
+    autoInstallCalls++;
+    throw Exception('simulated offline sysmod registry failure');
+  }
+}
+
 Uint8List _buildPlainZipWebBdm() {
   final archive = Archive();
   final files = <String, String>{
@@ -63,7 +76,7 @@ void main() {
     late Directory tmpDir;
     late BodockAbSlotStore abStore;
     late BodockEvcRuntime evcRuntime;
-    late BodockModuleManager manager;
+    late _SpyModuleManager manager;
     late Uint8List zipBytes;
     late String zipSha256;
     late BodockModuleManifest codockManifest;
@@ -77,7 +90,7 @@ void main() {
         abStore: abStore,
         bridge: BodockRootBridge(),
       );
-      manager = BodockModuleManager()..attachEvcRuntime(evcRuntime);
+      manager = _SpyModuleManager()..attachEvcRuntime(evcRuntime);
 
       zipBytes = _buildPlainZipWebBdm();
       zipSha256 = BodockModuleCrypto.sha256Hex(zipBytes);
@@ -150,12 +163,13 @@ void main() {
     });
 
     testWidgets(
-      'BodockModuleView does not show missing .BDM error after non-Web plain-zip web.BDM install',
+      'BodockModuleView attempts required sysmod install once and falls back to BodockNativeWebView when webview host is missing',
       (tester) async {
         final client = _MockZipHttpClient(zipBytes);
         manager.configureModuleHttpClientForTest(client);
 
         await tester.runAsync(() => manager.installModule(codockManifest));
+        expect(evcRuntime.resolveInstalledModuleId('webview'), isNull);
 
         await tester.pumpWidget(
           MaterialApp(
@@ -168,13 +182,53 @@ void main() {
             ),
           ),
         );
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+        for (var i = 0; i < 10; i++) {
+          await tester.pump();
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 40)),
+          );
+          if (find.byType(BodockNativeWebView).evaluate().isNotEmpty) break;
+        }
         await tester.pump();
 
+        expect(manager.autoInstallCalls, 1);
         expect(
           find.textContaining('BDM 패키지가 설치되어 있지 않습니다'),
           findsNothing,
         );
+        expect(
+          find.textContaining('webview.sys.BDM 시스템 모듈이 설치되어 있지 않습니다'),
+          findsNothing,
+        );
+        final webViewFinder = find.byType(BodockNativeWebView);
+        expect(webViewFinder, findsOneWidget);
+        final webView = tester.widget<BodockNativeWebView>(webViewFinder);
+        expect(webView.initialHtml, contains('Codock Studio Ready'));
+
+        // Re-opening on the same manager must NOT call installRequiredSystemModules again.
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: BodockModuleView(
+                key: const ValueKey('second_open'),
+                manager: manager,
+                module: codockManifest,
+                hideHeader: true,
+              ),
+            ),
+          ),
+        );
+        for (var i = 0; i < 10; i++) {
+          await tester.pump();
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 40)),
+          );
+          if (find.byType(BodockNativeWebView).evaluate().isNotEmpty) break;
+        }
+        await tester.pump();
+
+        expect(manager.autoInstallCalls, 1);
+        expect(find.byType(BodockNativeWebView), findsOneWidget);
       },
     );
 
@@ -202,16 +256,21 @@ void main() {
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 40)),
           );
-          if (evcRuntime.resolveInstalledModuleId('codock') != null) break;
+          if (evcRuntime.resolveInstalledModuleId('codock') != null &&
+              find.byType(BodockNativeWebView).evaluate().isNotEmpty) {
+            break;
+          }
         }
         await tester.pump();
 
         expect(client.requestCount, 1);
         expect(evcRuntime.resolveInstalledModuleId('codock'), 'codock');
+        expect(manager.autoInstallCalls, 1);
         expect(
           find.textContaining('BDM 패키지가 설치되어 있지 않습니다'),
           findsNothing,
         );
+        expect(find.byType(BodockNativeWebView), findsOneWidget);
       },
     );
   });

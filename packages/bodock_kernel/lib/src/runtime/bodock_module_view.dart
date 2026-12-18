@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../evc/bodock_bdm_spec.dart';
+import '../evc/bodock_native_webview.dart';
 import '../evc/bodock_evc_runtime.dart'
     if (dart.library.js_interop) '../evc/bodock_evc_runtime_web.dart';
 import '../models/bodock_module.dart';
@@ -114,8 +115,16 @@ class _BodockModuleViewState extends State<BodockModuleView> {
     required int spanX,
     required int spanY,
     required String widgetEntry,
+    bool allowNativeWebViewFallback = false,
   }) async {
-    final webviewSysId = rt?.resolveInstalledModuleId('webview');
+    String? webviewSysId = rt?.resolveInstalledModuleId('webview');
+    if (!kIsWeb &&
+        allowNativeWebViewFallback &&
+        rt != null &&
+        webviewSysId == null) {
+      await widget.manager.ensureWebViewHostSystemModuleOnce();
+      webviewSysId = rt.resolveInstalledModuleId('webview');
+    }
     if (rt != null &&
         webviewSysId != null &&
         (widget.isWidgetMode || widget.onOpenWebView == null)) {
@@ -139,6 +148,16 @@ class _BodockModuleViewState extends State<BodockModuleView> {
     }
     if (widget.onOpenWebView != null) {
       return widget.onOpenWebView!(url, widget.module.id);
+    }
+    if (!kIsWeb &&
+        allowNativeWebViewFallback &&
+        (html.isNotEmpty || url.isNotEmpty)) {
+      return BodockNativeWebView(
+        key: ValueKey('bodock_native_webview_fallback_${widget.module.id}'),
+        initialHtml: html.isNotEmpty ? html : null,
+        initialUrl: html.isEmpty && url.isNotEmpty ? url : null,
+        baseUrl: html.isNotEmpty && url.isNotEmpty ? url : null,
+      );
     }
     return null;
   }
@@ -430,6 +449,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
           spanX: effectiveSpanX,
           spanY: effectiveSpanY,
           widgetEntry: widgetEntry,
+          allowNativeWebViewFallback: true,
         );
 
         if (!mounted) return;
