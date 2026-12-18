@@ -1,6 +1,9 @@
 import 'package:flutter/widgets.dart';
 
 import '../models/bodock_native_modules.dart';
+import 'bodock_picked_file.dart';
+
+export 'bodock_picked_file.dart';
 
 /// Non-web stub for browser redirect, Google OAuth, popups, and embedded views.
 void bodockWebNavigate(String url) {}
@@ -58,6 +61,16 @@ Future<Map<String, String>?> bodockWebStartGoogleOAuth(
 /// `localStorage`, and strips sensitive tokens from the address bar.
 /// Non-web platforms always return null.
 Map<String, String>? bodockWebConsumeOAuthCallbackParams() => null;
+
+/// Whether the browser native file picker (`<input type="file">`) is supported.
+bool get bodockWebSupportsFilePicker => false;
+
+/// Opens a browser file picker for `.BDM`/`.zip` module packages.
+/// Always returns `null` on non-web platforms.
+Future<BodockPickedFile?> bodockWebPickFile({
+  String accept = '.BDM,.bdm,.zip',
+}) async =>
+    null;
 
 final Map<String, String> _stubMemModPackages = <String, String>{};
 

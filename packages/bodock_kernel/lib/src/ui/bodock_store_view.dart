@@ -1,12 +1,15 @@
 import 'dart:async' show FutureOr;
 import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../evc/bodock_bdm_spec.dart' show BodockModKind;
 import '../models/bodock_module.dart';
 import '../runtime/bodock_module_manager.dart';
+import '../runtime/bodock_web_platform_stub.dart'
+    if (dart.library.html) '../runtime/bodock_web_platform_web.dart';
 import '../theme/bodock_design_system.dart';
 import 'bodock_module_launcher.dart';
 
@@ -20,11 +23,13 @@ class BodockStoreView extends StatefulWidget {
     required this.manager,
     this.onOpenModule,
     this.onModuleInstalled,
+    this.onPickLocalFile,
   });
 
   final BodockModuleManager manager;
   final FutureOr<void> Function(BodockModuleManifest module)? onOpenModule;
   final Future<void> Function(BodockModuleManifest module)? onModuleInstalled;
+  final Future<BodockPickedFile?> Function()? onPickLocalFile;
 
   /// Normalizes a module ID for Store deduplication and matching.
   @visibleForTesting
@@ -573,6 +578,9 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     var mode = 'url'; // 'url' | 'file'
     var submitting = false;
     String? dialogError;
+    BodockPickedFile? pickedFile;
+    final canUseFilePicker =
+        kIsWeb || bodockWebSupportsFilePicker || widget.onPickLocalFile != null;
 
     final installed = await showGeneralDialog<BodockModuleManifest>(
       context: context,
@@ -583,24 +591,62 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       pageBuilder: (dialogCtx, _, _) {
         return StatefulBuilder(
           builder: (ctx, setDialogState) {
+            Future<void> handlePickFile() async {
+              if (submitting) return;
+              try {
+                final picker = widget.onPickLocalFile ??
+                    () => bodockWebPickFile(accept: '.BDM,.bdm,.zip');
+                final picked = await picker();
+                if (!ctx.mounted || picked == null) return;
+                setDialogState(() {
+                  pickedFile = picked;
+                  inputController.text = picked.name;
+                  dialogError = null;
+                });
+              } catch (e) {
+                if (ctx.mounted) {
+                  setDialogState(() {
+                    dialogError = '파일 선택 실패: $e';
+                  });
+                }
+              }
+            }
+
             Future<void> handleInstall() async {
               final raw = inputController.text.trim();
-              if (raw.isEmpty) {
+              if (mode == 'url' && raw.isEmpty) {
                 setDialogState(() {
-                  dialogError = mode == 'url'
-                      ? 'manifest.json, .bodock 또는 https:// URL을 입력해 주세요.'
-                      : '로컬 .bodock 또는 .zip 파일 경로를 입력해 주세요.';
+                  dialogError =
+                      'manifest.json, .bodock 또는 https:// URL을 입력해 주세요.';
                 });
                 return;
+              }
+              if (mode == 'file') {
+                if (pickedFile == null && (canUseFilePicker || raw.isEmpty)) {
+                  setDialogState(() {
+                    dialogError = canUseFilePicker
+                        ? '설치할 .BDM 또는 .zip 파일을 선택해 주세요.'
+                        : '로컬 .bodock 또는 .zip 파일 경로를 입력해 주세요.';
+                  });
+                  return;
+                }
               }
               setDialogState(() {
                 submitting = true;
                 dialogError = null;
               });
               try {
-                final mod = mode == 'url'
-                    ? await widget.manager.installThirdPartyFromUrl(raw)
-                    : await widget.manager.installThirdPartyFromLocalFile(raw);
+                final BodockModuleManifest mod;
+                if (mode == 'url') {
+                  mod = await widget.manager.installThirdPartyFromUrl(raw);
+                } else if (pickedFile != null) {
+                  mod = await widget.manager.installThirdPartyFromBytes(
+                    pickedFile!.bytes,
+                    fileName: pickedFile!.name,
+                  );
+                } else {
+                  mod = await widget.manager.installThirdPartyFromLocalFile(raw);
+                }
                 if (widget.onModuleInstalled != null) {
                   await widget.onModuleInstalled!(mod);
                 }
@@ -750,7 +796,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                                             : BodockSurfaceTokens.textSecondary,
                                       ),
                                       label: Text(
-                                        '로컬 .bodock 파일',
+                                        '로컬 .BDM / .zip 파일',
                                         style: TextStyle(
                                           color: mode == 'file'
                                               ? BodockSurfaceTokens.accent
@@ -776,52 +822,124 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                                   ],
                                 ),
                                 const SizedBox(height: 14),
-                                TextField(
-                                  controller: inputController,
-                                  enabled: !submitting,
-                                  style: const TextStyle(
-                                    color: BodockSurfaceTokens.textPrimary,
-                                    fontSize: 13.5,
+                                if (mode == 'file' && canUseFilePicker)
+                                  Container(
+                                    padding: const EdgeInsets.all(14),
+                                    decoration: BoxDecoration(
+                                      color: BodockSurfaceTokens.surfaceAlt,
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(
+                                        color: pickedFile != null
+                                            ? BodockSurfaceTokens.accent
+                                            : BodockSurfaceTokens.outline,
+                                      ),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Icon(
+                                              pickedFile != null
+                                                  ? Icons.check_circle_rounded
+                                                  : Icons.upload_file_rounded,
+                                              size: 20,
+                                              color: pickedFile != null
+                                                  ? BodockSurfaceTokens.accent
+                                                  : BodockSurfaceTokens
+                                                      .textSecondary,
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Expanded(
+                                              child: Text(
+                                                pickedFile != null
+                                                    ? '${pickedFile!.name} (${(pickedFile!.bytes.length / 1024).toStringAsFixed(1)} KB)'
+                                                    : '선택된 파일 없음 (.BDM, .zip)',
+                                                style: TextStyle(
+                                                  color: pickedFile != null
+                                                      ? BodockSurfaceTokens
+                                                          .textPrimary
+                                                      : BodockSurfaceTokens
+                                                          .textSecondary,
+                                                  fontSize: 13,
+                                                  fontWeight: pickedFile != null
+                                                      ? FontWeight.w700
+                                                      : FontWeight.w500,
+                                                ),
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            OutlinedButton.icon(
+                                              key: const Key(
+                                                'bodock_thirdparty_pick_file_button',
+                                              ),
+                                              onPressed: submitting
+                                                  ? null
+                                                  : handlePickFile,
+                                              icon: const Icon(
+                                                Icons.folder_open_rounded,
+                                                size: 16,
+                                              ),
+                                              label: Text(
+                                                pickedFile != null
+                                                    ? '파일 변경'
+                                                    : '파일 선택',
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  )
+                                else
+                                  TextField(
+                                    controller: inputController,
+                                    enabled: !submitting,
+                                    style: const TextStyle(
+                                      color: BodockSurfaceTokens.textPrimary,
+                                      fontSize: 13.5,
+                                    ),
+                                    decoration: InputDecoration(
+                                      filled: true,
+                                      fillColor: BodockSurfaceTokens.surfaceAlt,
+                                      labelText: mode == 'url'
+                                          ? 'URL (manifest.json / .bodock / https://...)'
+                                          : '로컬 .bodock / .BDM 파일 경로',
+                                      labelStyle: const TextStyle(
+                                        color: BodockSurfaceTokens.textSecondary,
+                                      ),
+                                      hintText: mode == 'url'
+                                          ? 'https://example.com/manifest.json'
+                                          : '/path/to/my-module.web.BDM',
+                                      hintStyle: const TextStyle(
+                                        color: BodockSurfaceTokens.textSecondary,
+                                      ),
+                                      border: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(12),
+                                        borderSide: const BorderSide(
+                                          color: BodockSurfaceTokens.outline,
+                                        ),
+                                      ),
+                                      enabledBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(12),
+                                        borderSide: const BorderSide(
+                                          color: BodockSurfaceTokens.outline,
+                                        ),
+                                      ),
+                                      focusedBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(12),
+                                        borderSide: const BorderSide(
+                                          color: BodockSurfaceTokens.accent,
+                                          width: 1.5,
+                                        ),
+                                      ),
+                                    ),
+                                    onSubmitted: (_) {
+                                      if (!submitting) handleInstall();
+                                    },
                                   ),
-                                  decoration: InputDecoration(
-                                    filled: true,
-                                    fillColor: BodockSurfaceTokens.surfaceAlt,
-                                    labelText: mode == 'url'
-                                        ? 'URL (manifest.json / .bodock / https://...)'
-                                        : '로컬 .bodock 파일 경로',
-                                    labelStyle: const TextStyle(
-                                      color: BodockSurfaceTokens.textSecondary,
-                                    ),
-                                    hintText: mode == 'url'
-                                        ? 'https://example.com/manifest.json'
-                                        : '/path/to/my-module.bodock',
-                                    hintStyle: const TextStyle(
-                                      color: BodockSurfaceTokens.textSecondary,
-                                    ),
-                                    border: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(12),
-                                      borderSide: const BorderSide(
-                                        color: BodockSurfaceTokens.outline,
-                                      ),
-                                    ),
-                                    enabledBorder: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(12),
-                                      borderSide: const BorderSide(
-                                        color: BodockSurfaceTokens.outline,
-                                      ),
-                                    ),
-                                    focusedBorder: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(12),
-                                      borderSide: const BorderSide(
-                                        color: BodockSurfaceTokens.accent,
-                                        width: 1.5,
-                                      ),
-                                    ),
-                                  ),
-                                  onSubmitted: (_) {
-                                    if (!submitting) handleInstall();
-                                  },
-                                ),
                                 const SizedBox(height: 10),
                                 Container(
                                   padding: const EdgeInsets.symmetric(
@@ -841,7 +959,9 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                                     children: [
                                       Text(
                                         mode == 'file'
-                                            ? '로컬 사이드로딩 안내: bodock-cli.mjs pack 명령으로 생성한 .bodock(또는 .zip) 파일의 전체 경로를 입력하세요.'
+                                            ? (canUseFilePicker
+                                                ? '로컬 파일 설치 안내: "파일 선택" 버튼으로 .web.BDM, .BDM 또는 .zip 패키지를 선택한 뒤 설치를 누르세요.'
+                                                : '로컬 사이드로딩 안내: .web.BDM, .bodock(또는 .zip) 파일의 전체 경로를 입력하세요.')
                                             : 'URL 설치 안내: manifest.json, .bodock 패키지 URL 또는 로컬 개발 서버 주소를 입력하세요.',
                                         style: const TextStyle(
                                           color: BodockSurfaceTokens.textSecondary,
@@ -849,11 +969,12 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                                           height: 1.35,
                                         ),
                                       ),
-                                      const SizedBox(height: 8),
-                                      Wrap(
-                                        spacing: 6,
-                                        runSpacing: 6,
-                                        children: mode == 'file'
+                                      if (!(mode == 'file' && canUseFilePicker)) ...[
+                                        const SizedBox(height: 8),
+                                        Wrap(
+                                          spacing: 6,
+                                          runSpacing: 6,
+                                          children: mode == 'file'
                                             ? [
                                                 ActionChip(
                                                   backgroundColor:
@@ -984,7 +1105,8 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                                                         },
                                                 ),
                                               ],
-                                      ),
+                                        ),
+                                      ],
                                     ],
                                   ),
                                 ),
