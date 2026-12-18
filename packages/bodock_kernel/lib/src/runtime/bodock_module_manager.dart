@@ -3805,14 +3805,15 @@ class BodockModuleManager extends ChangeNotifier {
 
     final cached = await syscalls.kvGet('sys-neis', cacheKey);
     if (cached is Map<String, dynamic>) {
+      final cachedCopy = <String, dynamic>{...cached, 'fromCache': true};
       await _storeMealCache(
-        cached,
+        cachedCopy,
         requestedYmd,
         todayYmd,
         tomorrowYmd,
         offsetDays: offsetDays,
       );
-      return cached;
+      return cachedCopy;
     }
 
     final fallback = <String, dynamic>{

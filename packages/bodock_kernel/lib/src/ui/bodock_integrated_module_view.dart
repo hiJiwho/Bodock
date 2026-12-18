@@ -1840,6 +1840,25 @@ class _BodockIntegratedModuleViewState
     );
   }
 
+  String _formatMealUpdatedAt(dynamic raw) {
+    if (raw == null) return '';
+    DateTime? dt;
+    if (raw is int && raw > 0) {
+      dt = DateTime.fromMillisecondsSinceEpoch(raw).toLocal();
+    } else if (raw is String && raw.trim().isNotEmpty) {
+      final asInt = int.tryParse(raw.trim());
+      if (asInt != null && asInt > 0) {
+        dt = DateTime.fromMillisecondsSinceEpoch(asInt).toLocal();
+      } else {
+        dt = DateTime.tryParse(raw.trim())?.toLocal();
+      }
+    }
+    if (dt == null) return '';
+    final hh = dt.hour.toString().padLeft(2, '0');
+    final mm = dt.minute.toString().padLeft(2, '0');
+    return '$hh:$mm 조회';
+  }
+
   Widget _buildMealBody() {
     final Map<String, dynamic>? meal = switch (_mealDayOffset) {
       0 => widget.manager.cachedTodayMeal,
@@ -1889,6 +1908,21 @@ class _BodockIntegratedModuleViewState
     final schoolName = bodockSanitizeDisplayText(
       (meal?['schoolName'] ?? widget.manager.schoolName).toString(),
       fallback: '',
+    );
+    final mealOriginRaw = (meal?['origin'] ?? '').toString().trim().toLowerCase();
+    final mealFromCache = meal?['fromCache'] == true || mealOriginRaw == 'cache';
+    final mealOriginLabel = meal == null
+        ? ''
+        : (mealFromCache
+            ? '오프라인 캐시'
+            : switch (mealOriginRaw) {
+                'neis' => 'NEIS 연동',
+                'fallback' => '기본 식단',
+                '' => '',
+                _ => '오프라인 캐시',
+              });
+    final mealUpdatedLabel = _formatMealUpdatedAt(
+      meal?['updatedAt'] ?? meal?['fetchedAt'],
     );
     final showMealFallback =
         (mealErrorRaw != null && mealErrorRaw.trim().isNotEmpty) ||
@@ -2051,7 +2085,9 @@ class _BodockIntegratedModuleViewState
               const SizedBox(height: 12),
               if (schoolName.isNotEmpty ||
                   dateLabel.isNotEmpty ||
-                  calories.isNotEmpty) ...[
+                  calories.isNotEmpty ||
+                  mealOriginLabel.isNotEmpty ||
+                  mealUpdatedLabel.isNotEmpty) ...[
                 Wrap(
                   spacing: 8,
                   runSpacing: 6,
@@ -2095,6 +2131,42 @@ class _BodockIntegratedModuleViewState
                             fontSize: 12,
                             fontWeight: FontWeight.w800,
                           ),
+                        ),
+                      ),
+                    if (mealOriginLabel.isNotEmpty)
+                      Container(
+                        key: const Key('bodock_meal_origin_badge'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: mealFromCache
+                              ? BodockSurfaceTokens.surfaceAlt
+                              : BodockSurfaceTokens.accentSoft,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: BodockSurfaceTokens.outline,
+                          ),
+                        ),
+                        child: Text(
+                          mealOriginLabel,
+                          style: TextStyle(
+                            color: mealFromCache
+                                ? BodockSurfaceTokens.textSecondary
+                                : BodockSurfaceTokens.accent,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    if (mealUpdatedLabel.isNotEmpty)
+                      Text(
+                        mealUpdatedLabel,
+                        key: const Key('bodock_meal_updated_at'),
+                        style: const TextStyle(
+                          color: BodockSurfaceTokens.textSecondary,
+                          fontSize: 11.5,
                         ),
                       ),
                   ],
