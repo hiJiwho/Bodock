@@ -209,8 +209,9 @@ class BodockKernelUpdateInfo {
 
 /// Boardest-style L0 Kernel Self-Update Checker & Installer.
 /// Checks both `https://bdo.web.app/kernel/version.json` and
-/// `https://api.github.com/repos/hiJiwho/Bodock-releases/releases/tags/latest`,
-/// downloads the platform asset, and launches the OS-specific updater.
+/// `https://api.github.com/repos/hiJiwho/Bodock-releases/releases/latest`
+/// (with fallback to `/releases/tags/latest`), downloads the platform asset,
+/// and launches the OS-specific updater.
 /// Global Bo-dock pre-beta application & microkernel display version.
 const String kBodockAppVersion = '0.8.0.0';
 
@@ -222,6 +223,8 @@ class BodockKernelUpdateService {
   static const String defaultVersionUrl =
       'https://bdo.web.app/kernel/version.json';
   static const String githubLatestReleaseUrl =
+      'https://api.github.com/repos/hiJiwho/Bodock-releases/releases/latest';
+  static const String githubLatestTagReleaseUrl =
       'https://api.github.com/repos/hiJiwho/Bodock-releases/releases/tags/latest';
   static const String _lastPublishedAtPrefKey =
       'bodock_kernel_installed_published_at_v1';
@@ -229,33 +232,51 @@ class BodockKernelUpdateService {
   static Future<BodockKernelUpdateInfo?> checkForUpdate({
     required String edition, // 'launcher' or 'tools'
     String versionUrl = defaultVersionUrl,
+    http.Client? client,
+    String? currentVersionOverride,
   }) async {
+    final installedVersion = currentVersionOverride ?? currentVersion;
     final fromBdo = await _checkVersionJson(
       edition: edition,
       versionUrl: versionUrl,
+      client: client,
+      installedVersion: installedVersion,
     );
     if (fromBdo != null) return fromBdo;
 
-    return _checkGithubLatestRelease(edition: edition);
+    return _checkGithubLatestRelease(
+      edition: edition,
+      client: client,
+      installedVersion: installedVersion,
+    );
   }
 
   static Future<BodockKernelUpdateInfo?> _checkVersionJson({
     required String edition,
     required String versionUrl,
+    http.Client? client,
+    String installedVersion = currentVersion,
   }) async {
     try {
       final resp = await bodockHttpGet(
         Uri.parse(versionUrl),
         timeout: const Duration(seconds: 10),
+        client: client,
       );
       if (resp.statusCode < 200 || resp.statusCode >= 300) return null;
       final data = jsonDecode(resp.body) as Map<String, dynamic>;
       final latestVersion =
-          (data['latestVersion'] ?? currentVersion).toString();
+          (data['latestVersion'] ?? installedVersion).toString();
       final latestBuild =
           (data['buildNumber'] as num?)?.toInt() ?? currentBuildNumber;
 
-      if (!_isNewer(latestVersion, latestBuild)) return null;
+      if (!_isNewer(
+        latestVersion,
+        latestBuild,
+        installedVersion: installedVersion,
+      )) {
+        return null;
+      }
 
       final osKey = _currentOsKey();
       final downloads = data['downloads'] as Map<String, dynamic>? ?? const {};
@@ -277,17 +298,41 @@ class BodockKernelUpdateService {
     }
   }
 
-  static Future<BodockKernelUpdateInfo?> _checkGithubLatestRelease({
-    required String edition,
+  static Future<Map<String, dynamic>?> _fetchGithubReleaseJson(
+    String url, {
+    http.Client? client,
   }) async {
     try {
       final resp = await bodockHttpGet(
-        Uri.parse(githubLatestReleaseUrl),
+        Uri.parse(url),
         headers: const {'Accept': 'application/vnd.github+json'},
         timeout: const Duration(seconds: 12),
+        client: client,
       );
       if (resp.statusCode < 200 || resp.statusCode >= 300) return null;
-      final data = jsonDecode(resp.body) as Map<String, dynamic>;
+      final decoded = jsonDecode(resp.body);
+      if (decoded is Map<String, dynamic>) return decoded;
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<BodockKernelUpdateInfo?> _checkGithubLatestRelease({
+    required String edition,
+    http.Client? client,
+    String installedVersion = currentVersion,
+  }) async {
+    try {
+      final data = await _fetchGithubReleaseJson(
+            githubLatestReleaseUrl,
+            client: client,
+          ) ??
+          await _fetchGithubReleaseJson(
+            githubLatestTagReleaseUrl,
+            client: client,
+          );
+      if (data == null) return null;
 
       final tagName = (data['tag_name'] ?? '').toString();
       final releaseName = (data['name'] ?? tagName).toString();
@@ -299,7 +344,11 @@ class BodockKernelUpdateService {
       var isUpdateAvailable = false;
 
       if (extractedVersion != null) {
-        isUpdateAvailable = _isNewer(extractedVersion, currentBuildNumber);
+        isUpdateAvailable = _isNewer(
+          extractedVersion,
+          currentBuildNumber,
+          installedVersion: installedVersion,
+        );
       } else if (publishedAt.isNotEmpty) {
         final remoteDt = DateTime.tryParse(publishedAt);
         if (remoteDt != null) {
@@ -327,7 +376,8 @@ class BodockKernelUpdateService {
           .toList();
       final selectedAsset = _pickAssetForCurrentOs(assets, edition);
       final downloadUrl = selectedAsset?['browser_download_url']?.toString() ??
-          (data['html_url'] ?? 'https://github.com/hiJiwho/Bodock-releases/releases/tag/latest')
+          (data['html_url'] ??
+                  'https://github.com/hiJiwho/Bodock-releases/releases/latest')
               .toString();
       final assetName = selectedAsset?['name']?.toString();
 
@@ -575,9 +625,13 @@ Start-Process -FilePath '$safeExe'
     return m?.group(1);
   }
 
-  static bool _isNewer(String remoteVersion, int remoteBuild) {
+  static bool _isNewer(
+    String remoteVersion,
+    int remoteBuild, {
+    String installedVersion = currentVersion,
+  }) {
     final curParts =
-        currentVersion.split('.').map((e) => int.tryParse(e) ?? 0).toList();
+        installedVersion.split('.').map((e) => int.tryParse(e) ?? 0).toList();
     final remParts =
         remoteVersion.split('.').map((e) => int.tryParse(e) ?? 0).toList();
     final maxLen =
