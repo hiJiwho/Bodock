@@ -30,6 +30,7 @@ class WebWidgetCard extends StatelessWidget {
     this.manager,
     this.wallpaperStyle,
     this.onOpenModule,
+    this.onRefresh,
   });
 
   final LauncherItem item;
@@ -45,6 +46,7 @@ class WebWidgetCard extends StatelessWidget {
   final BodockModuleManager? manager;
   final WallpaperAdaptiveStyle? wallpaperStyle;
   final ValueChanged<String>? onOpenModule;
+  final VoidCallback? onRefresh;
 
   WallpaperAdaptiveStyle get _style =>
       wallpaperStyle ?? WallpaperAdaptiveStyle.darkDefault;
@@ -248,6 +250,69 @@ class WebWidgetCard extends StatelessWidget {
     }
   }
 
+  static const Set<String> _refreshableBodockWidgetKinds = {
+    'bodock_daily_timetable',
+    'bodock_timetable_today',
+    'bodock_current_class',
+    'bodock_meal_today',
+    'bodock_meal_daily',
+    'bodock_meal_tomorrow',
+    'bodock_cloud_storage',
+    'bodock_assessment_list',
+    'bodock_teacher_timetable',
+    'bodock_teacher_otp',
+  };
+
+  void _triggerBodockRefresh(String kind) {
+    if (isResizing) return;
+    if (onRefresh != null) {
+      onRefresh!();
+      return;
+    }
+    final m = manager;
+    if (m == null) return;
+    switch (kind) {
+      case 'bodock_daily_timetable':
+      case 'bodock_timetable_today':
+      case 'bodock_current_class':
+        unawaited(m.fetchTimetable().catchError((_) => <String, dynamic>{}));
+        break;
+      case 'bodock_meal_today':
+      case 'bodock_meal_daily':
+        unawaited(
+          m.fetchMeal(offsetDays: 0).catchError((_) => <String, dynamic>{}),
+        );
+        break;
+      case 'bodock_meal_tomorrow':
+        unawaited(
+          m.fetchMeal(offsetDays: 1).catchError((_) => <String, dynamic>{}),
+        );
+        break;
+      case 'bodock_cloud_storage':
+        if (m.cloudConnected) {
+          unawaited(
+            m
+                .refreshCloudDriveFiles(folder: m.cloudSelectedFolder)
+                .catchError((_) {}),
+          );
+        } else {
+          unawaited(m.refreshCloudQrSession().catchError((_) {}));
+        }
+        break;
+      case 'bodock_teacher_otp':
+        unawaited(m.refreshCloudQrSession().catchError((_) {}));
+        break;
+      case 'bodock_teacher_timetable':
+        unawaited(
+          m.fetchTeacherTimetable().catchError((_) => <String, dynamic>{}),
+        );
+        break;
+      case 'bodock_assessment_list':
+        unawaited(m.refreshSchoolWidgets().catchError((_) {}));
+        break;
+    }
+  }
+
   Widget _buildShape(
     _WidgetShapeKind kind,
     BoxConstraints constraints,
@@ -274,7 +339,7 @@ class WebWidgetCard extends StatelessWidget {
       case _WidgetShapeKind.calendar:
         return _buildCalendarAgenda(constraints, time);
       case _WidgetShapeKind.searchBar:
-        return _buildSearchWidget();
+        return _buildSearchWidget(constraints);
       case _WidgetShapeKind.quickNote:
         return _buildQuickNote(constraints);
       case _WidgetShapeKind.generic:
@@ -307,47 +372,52 @@ class WebWidgetCard extends StatelessWidget {
       child: BackdropFilter(
         filter: ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16),
         child: Container(
-          padding: const EdgeInsets.all(12),
+          padding: EdgeInsets.all(constraints.maxHeight < 76 ? 6 : 12),
           decoration: BoxDecoration(
             color: style.glassFill,
             borderRadius: BorderRadius.circular(radius),
             border: Border.all(color: style.glassBorder, width: 1.0),
           ),
           child: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.widgets_rounded,
-                  color: style.accentColor,
-                  size: 24,
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  item.title.isNotEmpty ? item.title : 'Android 위젯',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: style.primaryTextColor,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    shadows: style.textShadows,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.widgets_rounded,
+                    color: style.accentColor,
+                    size: 24,
                   ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  appWidgetId != null
-                      ? 'Android 시스템 위젯 #$appWidgetId'
-                      : 'Android 기기에서 실시간 표시',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: style.secondaryTextColor,
-                    fontSize: 10.5,
-                    shadows: style.textShadows,
+                  const SizedBox(height: 6),
+                  Text(
+                    item.title.isNotEmpty ? item.title : 'Android 위젯',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: style.primaryTextColor,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      shadows: style.textShadows,
+                    ),
                   ),
-                ),
-              ],
+                  if (constraints.maxHeight >= 72) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      appWidgetId != null
+                          ? 'Android 시스템 위젯 #$appWidgetId'
+                          : 'Android 기기에서 실시간 표시',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: style.secondaryTextColor,
+                        fontSize: 10.5,
+                        shadows: style.textShadows,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
         ),
@@ -873,48 +943,64 @@ class WebWidgetCard extends StatelessWidget {
         );
         break;
       case 'bodock_pendock_shortcut':
-        body = InkWell(
-          onTap: () => _openBodockOrDefault('mod-pendock'),
-          borderRadius: BorderRadius.circular(14),
-          child: Center(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.draw_rounded,
-                    size: veryCompact ? 24 : 30,
-                    color: accent,
+        body = LayoutBuilder(
+          builder: (context, c) {
+            final bh = c.maxHeight;
+            final bw = c.maxWidth;
+            final tight = veryCompact || bh < 64 || bw < 104;
+            final showSubtitle = !tight && bh >= 74 && bw >= 120;
+            return InkWell(
+              onTap: () => _openBodockOrDefault('mod-pendock'),
+              borderRadius: BorderRadius.circular(14),
+              child: Center(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: tight ? 4 : 8,
+                    vertical: tight ? 2 : 4,
                   ),
-                  const SizedBox(height: 6),
-                  Text(
-                    '판서 바로 열기',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: style.primaryTextColor,
-                      fontWeight: FontWeight.w800,
-                      fontSize: veryCompact ? 12 : 14,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.draw_rounded,
+                          size: tight ? 22 : 28,
+                          color: accent,
+                        ),
+                        SizedBox(height: tight ? 3 : 5),
+                        Text(
+                          '판서 바로 열기',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: style.primaryTextColor,
+                            fontWeight: FontWeight.w800,
+                            fontSize: tight ? 11.5 : 13.5,
+                            shadows: style.textShadows,
+                          ),
+                        ),
+                        if (showSubtitle) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            '멀티페이지 · 1·2·4분할',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: style.secondaryTextColor,
+                              fontSize: 10.5,
+                              shadows: style.textShadows,
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
-                  if (!veryCompact) ...[
-                    const SizedBox(height: 3),
-                    Text(
-                      '멀티페이지 · 1·2·4분할',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: style.secondaryTextColor,
-                        fontSize: 11,
-                      ),
-                    ),
-                  ],
-                ],
+                ),
               ),
-            ),
-          ),
+            );
+          },
         );
         break;
       case 'bodock_assessment_list':
@@ -1092,6 +1178,42 @@ class WebWidgetCard extends StatelessWidget {
                               ),
                             ),
                           ],
+                          if (_refreshableBodockWidgetKinds.contains(kind) &&
+                              !veryCompact &&
+                              maxW >= 120 &&
+                              !isResizing &&
+                              (onRefresh != null || manager != null)) ...[
+                            const SizedBox(width: 4),
+                            Tooltip(
+                              message: '새로고침',
+                              child: GestureDetector(
+                                key: Key('widget_refresh_$kind'),
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () => _triggerBodockRefresh(kind),
+                                child: Container(
+                                  padding: EdgeInsets.all(compact ? 3 : 4),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withValues(
+                                      alpha: style.isLightWallpaper
+                                          ? 0.34
+                                          : 0.24,
+                                    ),
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color:
+                                          Colors.white.withValues(alpha: 0.16),
+                                      width: 0.7,
+                                    ),
+                                  ),
+                                  child: Icon(
+                                    Icons.refresh_rounded,
+                                    size: compact ? 11.0 : 12.5,
+                                    color: style.secondaryTextColor,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                       SizedBox(height: veryCompact ? 3 : (compact ? 5 : 7)),
@@ -1174,8 +1296,8 @@ class WebWidgetCard extends StatelessWidget {
       builder: (context, c) {
         final bh = c.maxHeight;
         final bw = c.maxWidth;
-        final showRemainLabel = bh >= 58 && bw >= 96;
-        final showProgressBar = bh >= 40;
+        final showRemainLabel = bh >= 66 && bw >= 96;
+        final showProgressBar = bh >= 42;
         final barHeight = bh < 60
             ? 3.5
             : (compact ? 5.0 : (bh * 0.04).clamp(4.5, 8.0));
@@ -1185,7 +1307,6 @@ class WebWidgetCard extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Expanded(
-              flex: 5,
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: FittedBox(
@@ -1210,8 +1331,8 @@ class WebWidgetCard extends StatelessWidget {
               ),
             ),
             if (showRemainLabel || showProgressBar)
-              Flexible(
-                flex: 2,
+              Padding(
+                padding: EdgeInsets.only(top: compact ? 2 : 4),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1421,6 +1542,22 @@ class WebWidgetCard extends StatelessWidget {
     required double maxW,
   }) {
     final periods = schedule.periods;
+    if (periods.isEmpty) {
+      return Center(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            '등록된 시간표가 없습니다',
+            style: TextStyle(
+              color: style.secondaryTextColor,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              shadows: style.textShadows,
+            ),
+          ),
+        ),
+      );
+    }
     return LayoutBuilder(
       builder: (context, c) {
         final bh = c.maxHeight;
@@ -2174,10 +2311,13 @@ class WebWidgetCard extends StatelessWidget {
       alignment: Alignment.centerLeft,
       child: Padding(
         padding: EdgeInsets.symmetric(horizontal: 10 * s, vertical: 4 * s),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
             Text(
               dateStr,
               key: const Key('at_a_glance_date'),
@@ -2218,6 +2358,7 @@ class WebWidgetCard extends StatelessWidget {
               ),
             ),
           ],
+        ),
         ),
       ),
     );
@@ -2272,6 +2413,7 @@ class WebWidgetCard extends StatelessWidget {
   Widget _buildDigitalClock(BoxConstraints constraints, DateTime time) {
     final s = settings.displayScale;
     final compact = constraints.maxHeight < 90 * s;
+    final tightW = constraints.maxWidth < 130 * s;
     final hh = time.hour.toString().padLeft(2, '0');
     final mm = time.minute.toString().padLeft(2, '0');
     final dateStr = _formatShortDate(time);
@@ -2283,65 +2425,100 @@ class WebWidgetCard extends StatelessWidget {
             BorderRadius.circular(AospThemeTokens.widgetCornerRadius * s),
       ),
       padding: EdgeInsets.symmetric(
-        horizontal: 20 * s,
-        vertical: (compact ? 8 : 14) * s,
+        horizontal: (tightW ? 8 : 20) * s,
+        vertical: (compact ? 6 : 14) * s,
       ),
-      child: Row(
-        children: [
-          Flexible(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                '$hh:$mm',
-                style: TextStyle(
-                  color: settings.primaryColor,
-                  fontSize: (compact ? 30 : 38) * s,
-                  fontWeight: FontWeight.w500,
-                  letterSpacing: -1.0 * s,
-                  height: 1.0,
+      child: tightW
+          ? Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '$hh:$mm',
+                      style: TextStyle(
+                        color: settings.primaryColor,
+                        fontSize: 26 * s,
+                        fontWeight: FontWeight.w600,
+                        height: 1.0,
+                      ),
+                    ),
+                    SizedBox(height: 2 * s),
+                    Text(
+                      dateStr,
+                      maxLines: 1,
+                      style: TextStyle(
+                        color: settings.onSurface,
+                        fontSize: 11 * s,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ),
-          ),
-          SizedBox(width: 14 * s),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
+            )
+          : Row(
               children: [
-                Text(
-                  dateStr,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: settings.onSurface,
-                    fontSize: (compact ? 13 : 15) * s,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                if (!compact) ...[
-                  SizedBox(height: 2 * s),
-                  Text(
-                    '현재 시각',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: settings.onSurfaceVariant,
-                      fontSize: 12 * s,
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      '$hh:$mm',
+                      style: TextStyle(
+                        color: settings.primaryColor,
+                        fontSize: (compact ? 30 : 38) * s,
+                        fontWeight: FontWeight.w500,
+                        letterSpacing: -1.0 * s,
+                        height: 1.0,
+                      ),
                     ),
                   ),
-                ],
+                ),
+                SizedBox(width: 12 * s),
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          dateStr,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: settings.onSurface,
+                            fontSize: (compact ? 13 : 15) * s,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        if (!compact) ...[
+                          SizedBox(height: 2 * s),
+                          Text(
+                            '현재 시각',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: settings.onSurfaceVariant,
+                              fontSize: 12 * s,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
               ],
             ),
-          ),
-        ],
-      ),
     );
   }
 
   Widget _buildWeatherCompact(BoxConstraints constraints, DateTime time) {
     final s = settings.displayScale;
     final compact = constraints.maxHeight < 90 * s;
+    final tight = constraints.maxWidth < 140 * s || constraints.maxHeight < 68 * s;
     final dateStr = _formatShortDate(time);
 
     return Container(
@@ -2351,65 +2528,100 @@ class WebWidgetCard extends StatelessWidget {
             BorderRadius.circular(AospThemeTokens.widgetCornerRadius * s),
       ),
       padding: EdgeInsets.symmetric(
-        horizontal: 18 * s,
-        vertical: (compact ? 8 : 14) * s,
+        horizontal: (tight ? 8 : 18) * s,
+        vertical: (tight ? 6 : (compact ? 8 : 14)) * s,
       ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
+      child: tight
+          ? Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.wb_sunny_rounded,
+                      color: const Color(0xFFFBBF24),
+                      size: 20 * s,
+                    ),
+                    SizedBox(width: 6 * s),
+                    Text(
+                      '21°',
+                      style: TextStyle(
+                        color: settings.onSurface,
+                        fontSize: 22 * s,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : Row(
               children: [
-                Text(
-                  dateStr,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: settings.onSurface,
-                    fontSize: (compact ? 14 : 16) * s,
-                    fontWeight: FontWeight.w500,
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          dateStr,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: settings.onSurface,
+                            fontSize: (compact ? 14 : 16) * s,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        SizedBox(height: 2 * s),
+                        Text(
+                          '대체로 맑음',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: settings.onSurfaceVariant,
+                            fontSize: 12 * s,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                SizedBox(height: 2 * s),
-                Text(
-                  '대체로 맑음',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: settings.onSurfaceVariant,
-                    fontSize: 12 * s,
+                SizedBox(width: 6 * s),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.wb_sunny_rounded,
+                        color: const Color(0xFFFBBF24),
+                        size: 24 * s,
+                      ),
+                      SizedBox(width: 8 * s),
+                      Text(
+                        '21°',
+                        style: TextStyle(
+                          color: settings.onSurface,
+                          fontSize: (compact ? 24 : 28) * s,
+                          fontWeight: FontWeight.w400,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
             ),
-          ),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.wb_sunny_rounded,
-                color: const Color(0xFFFBBF24),
-                size: 24 * s,
-              ),
-              SizedBox(width: 8 * s),
-              Text(
-                '21°',
-                style: TextStyle(
-                  color: settings.onSurface,
-                  fontSize: (compact ? 24 : 28) * s,
-                  fontWeight: FontWeight.w400,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
     );
   }
 
   Widget _buildWeatherForecast(BoxConstraints constraints, DateTime time) {
-    final veryCompact = constraints.maxHeight < 120;
+    final veryCompact =
+        constraints.maxHeight < 130 || constraints.maxWidth < 180;
     if (veryCompact) {
       return _buildWeatherCompact(constraints, time);
     }
@@ -2512,7 +2724,8 @@ class WebWidgetCard extends StatelessWidget {
   }
 
   Widget _buildCalendarAgenda(BoxConstraints constraints, DateTime time) {
-    final compact = constraints.maxHeight < 120;
+    final tight = constraints.maxHeight < 96 || constraints.maxWidth < 130;
+    final compact = constraints.maxHeight < 140;
     const months = [
       'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
       'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
@@ -2524,40 +2737,53 @@ class WebWidgetCard extends StatelessWidget {
         color: _tonalSurface(const Color(0xFF1A73E8), 0.14),
         borderRadius: BorderRadius.circular(AospThemeTokens.widgetCornerRadius),
       ),
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.all(tight ? 8 : 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Row(
             children: [
-              Text(
-                '$monthName ${time.day}',
-                style: TextStyle(
-                  color: settings.primaryColor,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
+              Expanded(
+                child: Text(
+                  '$monthName ${time.day}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: settings.primaryColor,
+                    fontSize: tight ? 12 : 15,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
-              const Spacer(),
               Icon(
                 Icons.calendar_today_rounded,
-                size: 16,
+                size: tight ? 13 : 16,
                 color: settings.onSurfaceVariant,
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          _agendaRow(
-            color: settings.primaryColor,
-            title: '학급 회의',
-            timeLabel: '오전 10:00',
-          ),
-          if (!compact) ...[
-            const SizedBox(height: 8),
-            _agendaRow(
-              color: const Color(0xFF34A853),
-              title: '수업 준비 점검',
-              timeLabel: '오후 2:30',
+          if (constraints.maxHeight >= 66) ...[
+            SizedBox(height: tight ? 4 : 8),
+            Flexible(
+              child: _agendaRow(
+                color: settings.primaryColor,
+                title: '학급 회의',
+                timeLabel: constraints.maxWidth < 115
+                    ? ''
+                    : (tight ? '10:00' : '오전 10:00'),
+                compact: tight,
+              ),
+            ),
+          ],
+          if (!compact && !tight) ...[
+            const SizedBox(height: 6),
+            Flexible(
+              child: _agendaRow(
+                color: const Color(0xFF34A853),
+                title: '수업 준비 점검',
+                timeLabel: '오후 2:30',
+              ),
             ),
           ],
         ],
@@ -2569,24 +2795,28 @@ class WebWidgetCard extends StatelessWidget {
     required Color color,
     required String title,
     required String timeLabel,
+    bool compact = false,
   }) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 6 : 10,
+        vertical: compact ? 3 : 6,
+      ),
       decoration: BoxDecoration(
         color: settings.surfaceContainer.withValues(alpha: 0.72),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(compact ? 8 : 12),
       ),
       child: Row(
         children: [
           Container(
             width: 3,
-            height: 20,
+            height: compact ? 14 : 20,
             decoration: BoxDecoration(
               color: color,
               borderRadius: BorderRadius.circular(2),
             ),
           ),
-          const SizedBox(width: 8),
+          SizedBox(width: compact ? 5 : 8),
           Expanded(
             child: Text(
               title,
@@ -2594,56 +2824,61 @@ class WebWidgetCard extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: settings.onSurface,
-                fontSize: 12,
+                fontSize: compact ? 10.5 : 12,
                 fontWeight: FontWeight.w500,
               ),
             ),
           ),
-          Text(
-            timeLabel,
-            style: TextStyle(
-              color: settings.onSurfaceVariant,
-              fontSize: 11,
+          if (timeLabel.isNotEmpty)
+            Text(
+              timeLabel,
+              style: TextStyle(
+                color: settings.onSurfaceVariant,
+                fontSize: compact ? 10 : 11,
+              ),
             ),
-          ),
         ],
       ),
     );
   }
 
-  Widget _buildSearchWidget() {
+  Widget _buildSearchWidget(BoxConstraints constraints) {
+    final tight = constraints.maxWidth < 110 || constraints.maxHeight < 52;
     return Center(
       child: Container(
-        height: AospThemeTokens.qsbBarHeight,
+        height: math.min(AospThemeTokens.qsbBarHeight, constraints.maxHeight),
         decoration: BoxDecoration(
           color: settings.surfaceContainerHigh.withValues(alpha: 0.94),
           borderRadius: BorderRadius.circular(24),
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        padding: EdgeInsets.symmetric(horizontal: tight ? 10 : 16),
         child: Row(
           children: [
             Icon(
               Icons.search_rounded,
               color: settings.primaryColor,
-              size: 22,
+              size: tight ? 18 : 22,
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                '검색',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: settings.onSurfaceVariant,
-                  fontSize: 15,
+            if (constraints.maxWidth >= 72) ...[
+              SizedBox(width: tight ? 6 : 12),
+              Expanded(
+                child: Text(
+                  '검색',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: settings.onSurfaceVariant,
+                    fontSize: tight ? 13 : 15,
+                  ),
                 ),
               ),
-            ),
-            Icon(
-              Icons.mic_none_rounded,
-              color: settings.onSurfaceVariant,
-              size: 20,
-            ),
+            ],
+            if (!tight)
+              Icon(
+                Icons.mic_none_rounded,
+                color: settings.onSurfaceVariant,
+                size: 20,
+              ),
           ],
         ),
       ),
@@ -2651,6 +2886,7 @@ class WebWidgetCard extends StatelessWidget {
   }
 
   Widget _buildQuickNote(BoxConstraints constraints) {
+    final tight = constraints.maxHeight < 76 || constraints.maxWidth < 100;
     final compact = constraints.maxHeight < 120;
     final noteBg = settings.isDarkSurface
         ? const Color(0xFF332D1E)
@@ -2664,14 +2900,15 @@ class WebWidgetCard extends StatelessWidget {
         color: noteBg.withValues(alpha: 0.94),
         borderRadius: BorderRadius.circular(AospThemeTokens.widgetCornerRadius),
       ),
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.all(tight ? 8 : 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Row(
             children: [
-              Icon(Icons.edit_note_rounded, size: 18, color: accent),
-              const SizedBox(width: 6),
+              Icon(Icons.edit_note_rounded, size: tight ? 15 : 18, color: accent),
+              const SizedBox(width: 5),
               Expanded(
                 child: Text(
                   item.title,
@@ -2679,16 +2916,18 @@ class WebWidgetCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: settings.onSurface,
-                    fontSize: 14,
+                    fontSize: tight ? 12 : 14,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          _placeholderLine(0.88, accent),
-          if (!compact) ...[
+          if (!tight) ...[
+            const SizedBox(height: 10),
+            _placeholderLine(0.88, accent),
+          ],
+          if (!compact && !tight) ...[
             const SizedBox(height: 8),
             _placeholderLine(0.68, accent),
             const SizedBox(height: 8),
@@ -2713,6 +2952,7 @@ class WebWidgetCard extends StatelessWidget {
   }
 
   Widget _buildGenericMaterialWidget(BoxConstraints constraints) {
+    final tight = constraints.maxWidth < 100 || constraints.maxHeight < 72;
     final compact = constraints.maxHeight < 92;
     return Container(
       decoration: BoxDecoration(
@@ -2720,14 +2960,14 @@ class WebWidgetCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(AospThemeTokens.widgetCornerRadius),
       ),
       padding: EdgeInsets.symmetric(
-        horizontal: 18,
-        vertical: compact ? 8 : 14,
+        horizontal: tight ? 8 : 18,
+        vertical: tight ? 6 : (compact ? 8 : 14),
       ),
       child: Row(
         children: [
           Container(
-            width: compact ? 32 : 40,
-            height: compact ? 32 : 40,
+            width: tight ? 24 : (compact ? 32 : 40),
+            height: tight ? 24 : (compact ? 32 : 40),
             decoration: BoxDecoration(
               color: item.accentColor.withValues(alpha: 0.22),
               shape: BoxShape.circle,
@@ -2735,18 +2975,18 @@ class WebWidgetCard extends StatelessWidget {
             child: Icon(
               item.resolvedIcon,
               color: item.accentColor,
-              size: compact ? 18 : 22,
+              size: tight ? 14 : (compact ? 18 : 22),
             ),
           ),
-          const SizedBox(width: 12),
+          SizedBox(width: tight ? 6 : 12),
           Expanded(
             child: Text(
               item.title,
-              maxLines: 2,
+              maxLines: tight ? 1 : 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: settings.onSurface,
-                fontSize: 15,
+                fontSize: tight ? 12 : 15,
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -4638,6 +4878,7 @@ class _BodockAssessmentListBody extends StatefulWidget {
 
 class _BodockAssessmentListBodyState extends State<_BodockAssessmentListBody> {
   List<Map<String, dynamic>> _items = const [];
+  bool _loading = false;
 
   @override
   void initState() {
@@ -4645,22 +4886,52 @@ class _BodockAssessmentListBodyState extends State<_BodockAssessmentListBody> {
     _loadItems();
   }
 
+  @override
+  void didUpdateWidget(covariant _BodockAssessmentListBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.manager != widget.manager) {
+      _loadItems();
+    }
+  }
+
   Future<void> _loadItems() async {
     final m = widget.manager;
     if (m == null) return;
+    setState(() => _loading = true);
     try {
       final raw = await m.syscalls.kvGet('mod-assessment', 'items');
-      if (!mounted || raw is! List) return;
-      final parsed = raw
-          .whereType<Map>()
-          .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
-          .toList();
-      setState(() => _items = parsed);
-    } catch (_) {}
+      if (!mounted) return;
+      if (raw is List) {
+        final parsed = raw
+            .whereType<Map>()
+            .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
+            .toList();
+        setState(() {
+          _items = parsed;
+          _loading = false;
+        });
+      } else {
+        setState(() => _loading = false);
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_loading && _items.isEmpty) {
+      return Center(
+        child: SizedBox(
+          width: 18,
+          height: 18,
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: widget.accent,
+          ),
+        ),
+      );
+    }
     final effective = _items.isNotEmpty
         ? _items
         : const <Map<String, dynamic>>[
@@ -4672,6 +4943,8 @@ class _BodockAssessmentListBodyState extends State<_BodockAssessmentListBody> {
     return LayoutBuilder(
       builder: (context, c) {
         final bh = c.maxHeight;
+        final bw = c.maxWidth;
+        final ultraTight = bw < 92;
         final maxRows = (bh / 26.0).floor().clamp(1, 5);
         final visible = effective.take(maxRows).toList();
         return Column(
@@ -4681,7 +4954,10 @@ class _BodockAssessmentListBodyState extends State<_BodockAssessmentListBody> {
               if (i > 0) const SizedBox(height: 4),
               Expanded(
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: ultraTight ? 4 : 8,
+                    vertical: 2,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.black.withValues(alpha: 0.24),
                     borderRadius: BorderRadius.circular(9),
@@ -4694,44 +4970,70 @@ class _BodockAssessmentListBodyState extends State<_BodockAssessmentListBody> {
                   ),
                   child: Row(
                     children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 5,
-                          vertical: 1.5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: widget.accent.withValues(alpha: 0.24),
-                          borderRadius: BorderRadius.circular(5),
-                        ),
-                        child: Text(
-                          (visible[i]['dday'] ??
-                                  visible[i]['subject'] ??
-                                  '일정')
-                              .toString(),
-                          style: TextStyle(
-                            color: widget.accent,
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.w800,
+                      Flexible(
+                        flex: ultraTight ? 0 : 0,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Container(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: ultraTight ? 3 : 5,
+                              vertical: 1.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: widget.accent.withValues(alpha: 0.24),
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                            child: Text(
+                              (visible[i]['dday'] ??
+                                      visible[i]['subject'] ??
+                                      '일정')
+                                  .toString(),
+                              style: TextStyle(
+                                color: widget.accent,
+                                fontSize: ultraTight ? 8.0 : 9.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                      const SizedBox(width: 7),
-                      Expanded(
-                        child: Text(
-                          (visible[i]['title'] ??
-                                  visible[i]['name'] ??
-                                  '수행평가')
-                              .toString(),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: widget.style.primaryTextColor,
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            shadows: widget.style.textShadows,
+                      if (!ultraTight) ...[
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            (visible[i]['title'] ??
+                                    visible[i]['name'] ??
+                                    '수행평가')
+                                .toString(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: widget.style.primaryTextColor,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              shadows: widget.style.textShadows,
+                            ),
                           ),
                         ),
-                      ),
+                      ] else ...[
+                        const SizedBox(width: 3),
+                        Expanded(
+                          child: Text(
+                            (visible[i]['subject'] ??
+                                    visible[i]['title'] ??
+                                    '평가')
+                                .toString(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: widget.style.primaryTextColor,
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                              shadows: widget.style.textShadows,
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -5123,7 +5425,7 @@ class _BodockTeacherOtpBodyState extends State<_BodockTeacherOtpBody> {
       builder: (context, c) {
         final bh = c.maxHeight;
         final bw = c.maxWidth;
-        final showButtons = bh >= 52 && bw >= 115;
+        final showButtons = bh >= 62 && bw >= 115;
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -55,7 +55,7 @@ packages:
       path: "../../packages/bodock_kernel"
       relative: true
     source: path
-    version: "0.8.0"
+    version: "0.9.1"
   boolean_selector:
     dependency: transitive
     description:
@@ -153,12 +153,11 @@ packages:
     source: hosted
     version: "1.1.7"
   dart_eval:
-    dependency: transitive
+    dependency: "direct overridden"
     description:
-      name: dart_eval
-      sha256: b051a04077d90cfb108d92f86a1d0eb209954ae4d38f240d604868c5c31a7f33
-      url: "https://pub.dev"
-    source: hosted
+      path: "../../third_party/dart_eval"
+      relative: true
+    source: path
     version: "1.0.1"
   dart_style:
     dependency: transitive
@@ -214,12 +213,11 @@ packages:
     source: sdk
     version: "0.0.0"
   flutter_eval:
-    dependency: transitive
+    dependency: "direct overridden"
     description:
-      name: flutter_eval
-      sha256: bbe735f76a5e18b190ad1cfa8da685f4c5b2ba45182efa09e4694ff7142935ee
-      url: "https://pub.dev"
-    source: hosted
+      path: "../../third_party/flutter_eval"
+      relative: true
+    source: path
     version: "1.0.1"
   flutter_lints:
     dependency: "direct dev"

@@ -14,6 +14,7 @@ const String kBodockPenDockStorageKey = 'pendock_doc_v1';
 enum BodockPenBackground {
   white,
   grid,
+  lined,
   chalkboard,
 }
 
@@ -24,8 +25,8 @@ enum BodockPenTool {
   partialEraser,
 }
 
-/// Native Flutter PenDock canvas & toolbar built directly on
-/// [BodockNativePenEngine] and [BodockPenController].
+/// Native Flutter PenDock canvas & Boardest-parity grouped capsule toolbar
+/// built directly on [BodockNativePenEngine] and [BodockPenController].
 class BodockPenDockView extends StatefulWidget {
   const BodockPenDockView({
     super.key,
@@ -51,15 +52,27 @@ class BodockPenDockView extends StatefulWidget {
     Color(0xFF8B5CF6), // 보라
   ];
 
+  static const List<String> paletteNames = <String>[
+    '검정',
+    '흰색',
+    '빨강',
+    '주황',
+    '노랑',
+    '초록',
+    '파랑',
+    '보라',
+  ];
+
   static const List<double> strokeWidths = <double>[3.0, 6.0, 12.0];
+  static const List<String> strokeWidthLabels = <String>['얇게', '보통', '굵게'];
 
   @override
   State<BodockPenDockView> createState() => _BodockPenDockViewState();
 }
 
 class _BodockPenDockViewState extends State<BodockPenDockView> {
-  late final BodockPenController _controller;
-  late final bool _ownsController;
+  late BodockPenController _controller;
+  late bool _ownsController;
 
   BodockPenBackground _background = BodockPenBackground.chalkboard;
   BodockPenTool _tool = BodockPenTool.pen;
@@ -91,6 +104,24 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
   }
 
   @override
+  void didUpdateWidget(covariant BodockPenDockView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      _controller.removeListener(_onControllerChanged);
+      if (_ownsController) {
+        _controller.dispose();
+      }
+      _ownsController = widget.controller == null;
+      _controller = widget.controller ?? BodockPenController();
+      _controller.highlighterWidthMultiplier = 4.0;
+      _controller.highlighterAlpha = 0x66;
+      _lastStrokeCount = _controller.strokes.length;
+      _lastPageCount = _controller.pageCount;
+      _controller.addListener(_onControllerChanged);
+    }
+  }
+
+  @override
   void dispose() {
     _autoSaveTimer?.cancel();
     _controller.removeListener(_onControllerChanged);
@@ -106,8 +137,8 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
     final pageCount = _controller.pageCount;
 
     final strokeFinished = _hadActiveStroke && !isDrawing;
-    final structureChanged =
-        !isDrawing && (currentCount != _lastStrokeCount || pageCount != _lastPageCount);
+    final structureChanged = !isDrawing &&
+        (currentCount != _lastStrokeCount || pageCount != _lastPageCount);
 
     _hadActiveStroke = isDrawing;
     _lastStrokeCount = currentCount;
@@ -163,7 +194,8 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
     setState(() {
       _background = switch (_background) {
         BodockPenBackground.white => BodockPenBackground.grid,
-        BodockPenBackground.grid => BodockPenBackground.chalkboard,
+        BodockPenBackground.grid => BodockPenBackground.lined,
+        BodockPenBackground.lined => BodockPenBackground.chalkboard,
         BodockPenBackground.chalkboard => BodockPenBackground.white,
       };
       if (_background == BodockPenBackground.chalkboard &&
@@ -237,14 +269,37 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
   String _backgroundLabel(BodockPenBackground bg) => switch (bg) {
         BodockPenBackground.white => '흰색',
         BodockPenBackground.grid => '모눈',
+        BodockPenBackground.lined => '줄노트',
         BodockPenBackground.chalkboard => '칠판',
+      };
+
+  String _toolLabel(BodockPenTool tool) => switch (tool) {
+        BodockPenTool.pen => '펜',
+        BodockPenTool.highlighter => '형광펜',
+        BodockPenTool.partialEraser => '지우개',
       };
 
   Color _backgroundFillColor(BodockPenBackground bg) => switch (bg) {
         BodockPenBackground.white => const Color(0xFFFFFFFF),
         BodockPenBackground.grid => const Color(0xFFFAFAFC),
+        BodockPenBackground.lined => const Color(0xFFFFFDF7),
         BodockPenBackground.chalkboard => const Color(0xFF14352A),
       };
+
+  Widget _toolbarGroup(List<Widget> children) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+      decoration: BoxDecoration(
+        color: BodockSurfaceTokens.surfaceAlt,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: BodockSurfaceTokens.outline),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: children,
+      ),
+    );
+  }
 
   Widget _toolButton({
     required Key key,
@@ -256,32 +311,39 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
   }) {
     final enabled = onPressed != null;
     final bg = active
-        ? BodockSurfaceTokens.accentSoft
+        ? BodockSurfaceTokens.accent.withValues(alpha: 0.18)
         : Colors.transparent;
     final fg = active
         ? BodockSurfaceTokens.accent
         : (enabled
             ? BodockSurfaceTokens.textPrimary
-            : BodockSurfaceTokens.textSecondary);
+            : BodockSurfaceTokens.textSecondary.withValues(alpha: 0.55));
 
     return Tooltip(
       message: tooltip,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minWidth: 56, minHeight: 56),
+        constraints: const BoxConstraints(minWidth: 48, minHeight: 50),
         child: Material(
           color: bg,
-          borderRadius: BorderRadius.circular(12),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+            side: BorderSide(
+              color: active
+                  ? BodockSurfaceTokens.accent.withValues(alpha: 0.6)
+                  : Colors.transparent,
+            ),
+          ),
           child: InkWell(
             key: key,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(10),
             onTap: onPressed,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(icon, size: 22, color: fg),
+                  Icon(icon, size: 20, color: fg),
                   if (label != null) ...[
                     const SizedBox(height: 2),
                     Text(
@@ -289,7 +351,7 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
                       style: TextStyle(
                         color: fg,
                         fontSize: 10.5,
-                        fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                        fontWeight: active ? FontWeight.w800 : FontWeight.w600,
                       ),
                     ),
                   ],
@@ -308,7 +370,7 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: const BoxDecoration(
         color: BodockSurfaceTokens.surface,
         border: Border(
@@ -316,132 +378,149 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
         ),
       ),
       child: Wrap(
-        spacing: 4,
-        runSpacing: 4,
+        spacing: 8,
+        runSpacing: 6,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          _toolButton(
-            key: const Key('pendock_tool_pen'),
-            icon: Icons.edit_rounded,
-            tooltip: '펜',
-            label: '펜',
-            active: _tool == BodockPenTool.pen,
-            onPressed: () => _selectTool(BodockPenTool.pen),
-          ),
-          _toolButton(
-            key: const Key('pendock_tool_highlighter'),
-            icon: Icons.border_color_rounded,
-            tooltip: '형광펜',
-            label: '형광펜',
-            active: _tool == BodockPenTool.highlighter,
-            onPressed: () => _selectTool(BodockPenTool.highlighter),
-          ),
-          _toolButton(
-            key: const Key('pendock_tool_eraser'),
-            icon: Icons.auto_fix_normal_rounded,
-            tooltip: '부분지우개',
-            label: '지우개',
-            active: _tool == BodockPenTool.partialEraser,
-            onPressed: () => _selectTool(BodockPenTool.partialEraser),
-          ),
-          _toolButton(
-            key: const Key('pendock_tool_clear'),
-            icon: Icons.delete_sweep_rounded,
-            tooltip: '전체지우기',
-            label: '지우기',
-            onPressed: _controller.strokes.isEmpty ? null : _controller.clear,
-          ),
-          _toolButton(
-            key: const Key('pendock_tool_undo'),
-            icon: Icons.undo_rounded,
-            tooltip: '실행 취소',
-            label: '취소',
-            onPressed: _controller.canUndo ? _controller.undo : null,
-          ),
-          _toolButton(
-            key: const Key('pendock_tool_redo'),
-            icon: Icons.redo_rounded,
-            tooltip: '다시 실행',
-            label: '다시',
-            onPressed: _controller.canRedo ? _controller.redo : null,
-          ),
-          const SizedBox(width: 4),
-          // 8-color palette
-          for (var i = 0; i < BodockPenDockView.paletteColors.length; i++)
-            _buildColorSwatch(i, BodockPenDockView.paletteColors[i]),
-          const SizedBox(width: 4),
-          // 3 stroke widths
-          for (var i = 0; i < BodockPenDockView.strokeWidths.length; i++)
-            _buildWidthButton(i, BodockPenDockView.strokeWidths[i]),
-          const SizedBox(width: 4),
-          // Background toggle (white / grid / chalkboard)
-          _toolButton(
-            key: const Key('pendock_bg_toggle'),
-            icon: switch (_background) {
-              BodockPenBackground.white => Icons.crop_square_rounded,
-              BodockPenBackground.grid => Icons.grid_on_rounded,
-              BodockPenBackground.chalkboard => Icons.dashboard_rounded,
-            },
-            tooltip: '배경 전환 (흰색/모눈/칠판)',
-            label: _backgroundLabel(_background),
-            onPressed: _cycleBackground,
-          ),
-          // Page navigation
-          _toolButton(
-            key: const Key('pendock_page_prev'),
-            icon: Icons.chevron_left_rounded,
-            tooltip: '이전 페이지',
-            onPressed: _controller.currentPage > 0
-                ? () => _controller.setPage(_controller.currentPage - 1)
-                : null,
-          ),
-          Container(
-            key: const Key('pendock_page_indicator'),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            decoration: BoxDecoration(
-              color: BodockSurfaceTokens.surfaceAlt,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: BodockSurfaceTokens.outline),
+          // 1. Drawing tools group
+          _toolbarGroup([
+            _toolButton(
+              key: const Key('pendock_tool_pen'),
+              icon: Icons.edit_rounded,
+              tooltip: '펜',
+              label: '펜',
+              active: _tool == BodockPenTool.pen,
+              onPressed: () => _selectTool(BodockPenTool.pen),
             ),
-            child: Text(
-              '$currentPage/$pageCount',
-              style: const TextStyle(
-                color: BodockSurfaceTokens.textPrimary,
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
+            _toolButton(
+              key: const Key('pendock_tool_highlighter'),
+              icon: Icons.border_color_rounded,
+              tooltip: '형광펜',
+              label: '형광펜',
+              active: _tool == BodockPenTool.highlighter,
+              onPressed: () => _selectTool(BodockPenTool.highlighter),
+            ),
+            _toolButton(
+              key: const Key('pendock_tool_eraser'),
+              icon: Icons.auto_fix_normal_rounded,
+              tooltip: '부분지우개',
+              label: '지우개',
+              active: _tool == BodockPenTool.partialEraser,
+              onPressed: () => _selectTool(BodockPenTool.partialEraser),
+            ),
+          ]),
+
+          // 2. Undo / Redo / Clear group
+          _toolbarGroup([
+            _toolButton(
+              key: const Key('pendock_tool_undo'),
+              icon: Icons.undo_rounded,
+              tooltip: '실행 취소',
+              label: '취소',
+              onPressed: _controller.canUndo ? _controller.undo : null,
+            ),
+            _toolButton(
+              key: const Key('pendock_tool_redo'),
+              icon: Icons.redo_rounded,
+              tooltip: '다시 실행',
+              label: '다시',
+              onPressed: _controller.canRedo ? _controller.redo : null,
+            ),
+            _toolButton(
+              key: const Key('pendock_tool_clear'),
+              icon: Icons.delete_sweep_rounded,
+              tooltip: '현재 페이지 전체 지우기',
+              label: '지우기',
+              onPressed: _controller.strokes.isEmpty ? null : _controller.clear,
+            ),
+          ]),
+
+          // 3. 8-color palette group
+          _toolbarGroup([
+            for (var i = 0; i < BodockPenDockView.paletteColors.length; i++)
+              _buildColorSwatch(i, BodockPenDockView.paletteColors[i]),
+          ]),
+
+          // 4. 3 stroke widths group
+          _toolbarGroup([
+            for (var i = 0; i < BodockPenDockView.strokeWidths.length; i++)
+              _buildWidthButton(i, BodockPenDockView.strokeWidths[i]),
+          ]),
+
+          // 5. Background & Page navigation group
+          _toolbarGroup([
+            _toolButton(
+              key: const Key('pendock_bg_toggle'),
+              icon: switch (_background) {
+                BodockPenBackground.white => Icons.crop_square_rounded,
+                BodockPenBackground.grid => Icons.grid_on_rounded,
+                BodockPenBackground.lined => Icons.format_align_justify_rounded,
+                BodockPenBackground.chalkboard => Icons.dashboard_rounded,
+              },
+              tooltip: '배경 전환 (흰색/모눈/줄노트/칠판)',
+              label: _backgroundLabel(_background),
+              onPressed: _cycleBackground,
+            ),
+            _toolButton(
+              key: const Key('pendock_page_prev'),
+              icon: Icons.chevron_left_rounded,
+              tooltip: '이전 페이지',
+              onPressed: _controller.currentPage > 0
+                  ? () => _controller.setPage(_controller.currentPage - 1)
+                  : null,
+            ),
+            Container(
+              key: const Key('pendock_page_indicator'),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: BodockSurfaceTokens.surface,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: BodockSurfaceTokens.outline),
+              ),
+              child: Text(
+                '$currentPage/$pageCount',
+                style: const TextStyle(
+                  color: BodockSurfaceTokens.textPrimary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
             ),
-          ),
-          _toolButton(
-            key: const Key('pendock_page_next'),
-            icon: Icons.chevron_right_rounded,
-            tooltip: '다음 페이지',
-            onPressed: _controller.currentPage < pageCount - 1
-                ? () => _controller.setPage(_controller.currentPage + 1)
-                : null,
-          ),
-          _toolButton(
-            key: const Key('pendock_page_add'),
-            icon: Icons.note_add_rounded,
-            tooltip: '페이지 추가',
-            label: '추가',
-            onPressed: _controller.addPage,
-          ),
-          // Save / Load
-          _toolButton(
-            key: const Key('pendock_save'),
-            icon: Icons.save_rounded,
-            tooltip: '저장',
-            label: '저장',
-            onPressed: () => unawaited(_saveToPrefs(showToast: true)),
-          ),
-          _toolButton(
-            key: const Key('pendock_load'),
-            icon: Icons.folder_open_rounded,
-            tooltip: '불러오기',
-            label: '불러오기',
-            onPressed: () => unawaited(_loadFromPrefs(showNotFoundMessage: true)),
-          ),
+            _toolButton(
+              key: const Key('pendock_page_next'),
+              icon: Icons.chevron_right_rounded,
+              tooltip: '다음 페이지',
+              onPressed: _controller.currentPage < pageCount - 1
+                  ? () => _controller.setPage(_controller.currentPage + 1)
+                  : null,
+            ),
+            _toolButton(
+              key: const Key('pendock_page_add'),
+              icon: Icons.note_add_rounded,
+              tooltip: '페이지 추가',
+              label: '추가',
+              onPressed: _controller.addPage,
+            ),
+          ]),
+
+          // 6. Save / Load group
+          _toolbarGroup([
+            _toolButton(
+              key: const Key('pendock_save'),
+              icon: Icons.save_rounded,
+              tooltip: '판서 저장',
+              label: '저장',
+              onPressed: () => unawaited(_saveToPrefs(showToast: true)),
+            ),
+            _toolButton(
+              key: const Key('pendock_load'),
+              icon: Icons.folder_open_rounded,
+              tooltip: '저장된 판서 불러오기',
+              label: '불러오기',
+              onPressed: () =>
+                  unawaited(_loadFromPrefs(showNotFoundMessage: true)),
+            ),
+          ]),
         ],
       ),
     );
@@ -450,19 +529,23 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
   Widget _buildColorSwatch(int index, Color color) {
     final selected = _controller.colorValue == color.toARGB32() &&
         _tool != BodockPenTool.partialEraser;
+    final name = index < BodockPenDockView.paletteNames.length
+        ? BodockPenDockView.paletteNames[index]
+        : '색상 ${index + 1}';
     return Tooltip(
-      message: '색상 ${index + 1}',
+      message: name,
       child: SizedBox(
         width: 44,
-        height: 56,
+        height: 50,
         child: InkWell(
           key: Key('pendock_color_$index'),
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(10),
           onTap: () => _selectColor(color),
           child: Center(
-            child: Container(
-              width: selected ? 26 : 22,
-              height: selected ? 26 : 22,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 120),
+              width: selected ? 26 : 21,
+              height: selected ? 26 : 21,
               decoration: BoxDecoration(
                 color: color,
                 shape: BoxShape.circle,
@@ -470,8 +553,17 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
                   color: selected
                       ? BodockSurfaceTokens.accent
                       : BodockSurfaceTokens.outline,
-                  width: selected ? 2.5 : 1.2,
+                  width: selected ? 2.6 : 1.2,
                 ),
+                boxShadow: selected
+                    ? [
+                        BoxShadow(
+                          color:
+                              BodockSurfaceTokens.accent.withValues(alpha: 0.4),
+                          blurRadius: 6,
+                        ),
+                      ]
+                    : null,
               ),
             ),
           ),
@@ -483,29 +575,60 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
   Widget _buildWidthButton(int index, double width) {
     final selected = (_controller.strokeWidth - width).abs() < 0.01;
     final dotSize = 6.0 + index * 5.0;
+    final label = index < BodockPenDockView.strokeWidthLabels.length
+        ? BodockPenDockView.strokeWidthLabels[index]
+        : '${index + 1}단계';
     return Tooltip(
-      message: '굵기 ${index + 1}단계',
+      message: '굵기 $label (${width.toInt()}px)',
       child: SizedBox(
-        width: 48,
-        height: 56,
+        width: 46,
+        height: 50,
         child: Material(
-          color: selected ? BodockSurfaceTokens.accentSoft : Colors.transparent,
-          borderRadius: BorderRadius.circular(12),
+          color: selected
+              ? BodockSurfaceTokens.accent.withValues(alpha: 0.18)
+              : Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+            side: BorderSide(
+              color: selected
+                  ? BodockSurfaceTokens.accent.withValues(alpha: 0.6)
+                  : Colors.transparent,
+            ),
+          ),
           child: InkWell(
             key: Key('pendock_width_$index'),
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(10),
             onTap: () => _selectWidth(width),
-            child: Center(
-              child: Container(
-                width: dotSize,
-                height: dotSize,
-                decoration: BoxDecoration(
-                  color: selected
-                      ? BodockSurfaceTokens.accent
-                      : BodockSurfaceTokens.textPrimary,
-                  shape: BoxShape.circle,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                SizedBox(
+                  height: 20,
+                  child: Center(
+                    child: Container(
+                      width: dotSize,
+                      height: dotSize,
+                      decoration: BoxDecoration(
+                        color: selected
+                            ? BodockSurfaceTokens.accent
+                            : BodockSurfaceTokens.textPrimary,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
                 ),
-              ),
+                const SizedBox(height: 2),
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: selected
+                        ? BodockSurfaceTokens.accent
+                        : BodockSurfaceTokens.textSecondary,
+                    fontSize: 9.5,
+                    fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -531,6 +654,12 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
                       painter: _BodockPenGridPainter(),
                     ),
                   ),
+                if (_background == BodockPenBackground.lined)
+                  const IgnorePointer(
+                    child: CustomPaint(
+                      painter: _BodockPenLinedPainter(),
+                    ),
+                  ),
                 BodockNativePenEngine(
                   key: const Key('pendock_canvas'),
                   controller: _controller,
@@ -542,19 +671,22 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
                   child: IgnorePointer(
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
+                        horizontal: 12,
+                        vertical: 5,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.45),
+                        color: BodockSurfaceTokens.bg.withValues(alpha: 0.78),
                         borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: BodockSurfaceTokens.outline,
+                        ),
                       ),
                       child: Text(
-                        '${_backgroundLabel(_background)} · ${_controller.currentPage + 1}/${_controller.pageCount}',
+                        '${_toolLabel(_tool)} · ${_backgroundLabel(_background)} · ${_controller.currentPage + 1}/${_controller.pageCount}',
                         style: const TextStyle(
-                          color: Colors.white,
+                          color: BodockSurfaceTokens.textPrimary,
                           fontSize: 12,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                     ),
@@ -589,4 +721,29 @@ class _BodockPenGridPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _BodockPenGridPainter oldDelegate) => false;
+}
+
+class _BodockPenLinedPainter extends CustomPainter {
+  const _BodockPenLinedPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const step = 36.0;
+    final linePaint = Paint()
+      ..color = const Color(0xFF94A3B8).withValues(alpha: 0.42)
+      ..strokeWidth = 1.0;
+    final marginPaint = Paint()
+      ..color = const Color(0xFFEF4444).withValues(alpha: 0.35)
+      ..strokeWidth = 1.2;
+
+    for (double y = step; y <= size.height; y += step) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), linePaint);
+    }
+    if (size.width > 96) {
+      canvas.drawLine(const Offset(72, 0), Offset(72, size.height), marginPaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _BodockPenLinedPainter oldDelegate) => false;
 }
