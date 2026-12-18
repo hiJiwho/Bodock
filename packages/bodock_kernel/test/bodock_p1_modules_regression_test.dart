@@ -19,6 +19,7 @@ void main() {
       'renders weekly grid with Comcigan/NEIS data, toggles daily view, and has non-overlapping clickable X button',
       (tester) async {
         final manager = BodockModuleManager();
+        addTearDown(manager.dispose);
         manager.configureComciganForTest(
           cachedTodayTimetable: <String, dynamic>{
             'schoolName': '테스트고등학교',
@@ -110,6 +111,7 @@ void main() {
       'renders explicit empty state when school is unconfigured and loading state while refreshing',
       (tester) async {
         final manager = BodockModuleManager();
+        addTearDown(manager.dispose);
         final completer = Completer<Map<String, dynamic>>();
         manager.syscalls.registerService('sys-neis', (method, params) {
           if (method == 'getTimetable') return completer.future;
@@ -211,7 +213,8 @@ void main() {
             'dishes': ['카레라이스 (2.5.6)'],
           }),
         });
-        final manager = BodockModuleManager();
+        final manager = BodockModuleManager()..attachEvcRuntime(evcRuntime);
+        addTearDown(manager.dispose);
         await manager.initialize();
 
         const mealManifest = BodockModuleManifest(
@@ -238,7 +241,8 @@ void main() {
         expect(find.text('오늘의 급식 (NEIS)'), findsOneWidget);
         expect(find.text('810.5 Kcal'), findsOneWidget);
         expect(find.text('쇠고기미역국'), findsOneWidget);
-        expect(find.textContaining('난류'), findsOneWidget);
+        expect(find.text('난류(1)'), findsOneWidget);
+        expect(find.text('난류'), findsOneWidget);
         expect(find.textContaining('준비 중'), findsNothing);
         expect(find.textContaining('.BDM 패키지가 설치되어 있지 않습니다'), findsNothing);
         expect(find.textContaining('{"ok":'), findsNothing);
@@ -255,6 +259,7 @@ void main() {
       'MealCallDock routes natively with EVC runtime, sends call and records history without raw JSON',
       (tester) async {
         final manager = BodockModuleManager();
+        addTearDown(manager.dispose);
         var rtdbCalled = false;
         manager.syscalls.registerService('sys-rtdb', (method, params) {
           if (method == 'sendMealCall') {
@@ -294,7 +299,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(rtdbCalled, isTrue);
-        expect(find.textContaining('1학년 1반 급식 호출'), findsOneWidget);
+        expect(find.text('1학년 1반 급식 호출'), findsOneWidget);
       },
     );
 
@@ -302,6 +307,7 @@ void main() {
       'TeacherDock routes natively with EVC runtime, shows class hub and saves notices',
       (tester) async {
         final manager = BodockModuleManager();
+        addTearDown(manager.dispose);
         const teacherManifest = BodockModuleManifest(
           id: 'mod-teacher',
           name: 'TeacherDock',
@@ -329,11 +335,12 @@ void main() {
         expect(find.textContaining('.BDM 패키지가 설치되어 있지 않습니다'), findsNothing);
         expect(find.textContaining('{"ok":'), findsNothing);
 
-        await tester.enterText(
-          find.byKey(const Key('bodock_teacher_notice_input')),
-          '5교시 강당 집결',
-        );
-        await tester.tap(find.byKey(const Key('bodock_teacher_notice_submit')));
+        final noticeInput = find.byKey(const Key('bodock_teacher_notice_input'));
+        final noticeSubmit = find.byKey(const Key('bodock_teacher_notice_submit'));
+        await tester.ensureVisible(noticeInput);
+        await tester.enterText(noticeInput, '5교시 강당 집결');
+        await tester.ensureVisible(noticeSubmit);
+        await tester.tap(noticeSubmit);
         await tester.pumpAndSettle();
 
         expect(find.text('5교시 강당 집결'), findsOneWidget);
@@ -344,6 +351,7 @@ void main() {
       'Boardest / PenDock routes natively to BodockPenDockView canvas with EVC runtime',
       (tester) async {
         final manager = BodockModuleManager();
+        addTearDown(manager.dispose);
         const boardestManifest = BodockModuleManifest(
           id: 'boardest',
           name: 'Boardest',

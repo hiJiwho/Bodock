@@ -166,13 +166,15 @@ class BodockClassroomAlert {
 
 class BodockModuleManager extends ChangeNotifier {
   BodockEvcRuntime? _evcRuntime;
+  bool _ownsEvcRuntime = false;
 
   /// Optional live BoDockMod (`.sys.BDM` / `.flutter.BDM` / `.web.BDM`) EVC runtime.
   /// When attached, installed `.BDM` modules take priority over built-in fallbacks.
   BodockEvcRuntime? get evcRuntime => _evcRuntime;
 
-  void attachEvcRuntime(BodockEvcRuntime? runtime) {
+  void attachEvcRuntime(BodockEvcRuntime? runtime, {bool owned = false}) {
     _evcRuntime = runtime;
+    _ownsEvcRuntime = owned && runtime != null;
     syscalls.attachEvcRuntime(runtime);
     if (runtime != null) {
       runtime.bridge.onOpenModuleApp ??= (moduleId, params) async {
@@ -209,7 +211,7 @@ class BodockModuleManager extends ChangeNotifier {
       );
       await bridge.init();
       final runtime = BodockEvcRuntime(abStore: abStore, bridge: bridge);
-      attachEvcRuntime(runtime);
+      attachEvcRuntime(runtime, owned: true);
       return runtime;
     } catch (e) {
       debugPrint('[BodockModuleManager] Auto EVC runtime init skipped: $e');
@@ -655,8 +657,8 @@ class BodockModuleManager extends ChangeNotifier {
     _registerBuiltInBridgeServices();
   }
 
-  static const String kBodockAppVersion = '0.9.3';
-  static const String kernelVersion = '0.9.3';
+  static const String kBodockAppVersion = '0.9.6';
+  static const String kernelVersion = '0.9.6';
 
   static const String _installedPrefKey = 'bodock_installed_modules_v1';
   static const String _customIconsPrefKey = 'bodock_custom_icons_v1';
@@ -1323,6 +1325,13 @@ class BodockModuleManager extends ChangeNotifier {
       unawaited(_deleteCloudRtdbSession(activeSid));
     }
     stopClassroomAlertPolling();
+    if (_ownsEvcRuntime) {
+      final ownedBridge = _evcRuntime?.bridge;
+      _ownsEvcRuntime = false;
+      if (ownedBridge != null) {
+        unawaited(ownedBridge.dispose());
+      }
+    }
     super.dispose();
   }
 

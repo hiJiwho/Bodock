@@ -1,7 +1,7 @@
 name: bodock_class
 description: "Bo-dock Class — Smart School Launcher OS (AOSP Launcher3 Engine + Bo-dock Microkernel L0)"
 publish_to: 'none'
-version: 0.9.3+0
+version: 0.9.6+0
 
 environment:
   sdk: ^3.10.0

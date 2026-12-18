@@ -2976,40 +2976,28 @@ class _BodockClassShellState extends State<BodockClassShell>
               entry: 'logic.js',
             );
         final canFullscreen = bodockWebSupportsFullscreen();
-        return Scaffold(
-          backgroundColor: BodockSurfaceTokens.bg,
-          body: SafeArea(
-            child: Column(
-              children: [
-                if (!bodockWebIsChromeHidden())
-                  BodockCustomTitleBar(
-                    title: bodockDisplayName(mod.id, fallback: mod.name),
-                    leading: BodockPluginLogo(moduleId: mod.id, size: 20),
-                    isMaximized: _webPopupFullscreen || bodockWebIsFullscreen(),
-                    showMaximize: canFullscreen,
-                    onToggleMaximize: canFullscreen
-                        ? () {
-                            unawaited(
-                              bodockWebToggleFullscreen().then((isFs) {
-                                if (mounted) {
-                                  setState(() => _webPopupFullscreen = isFs);
-                                }
-                              }),
-                            );
-                          }
-                        : null,
-                    onClose: bodockWebCloseWindow,
-                  ),
-                Expanded(
-                  child: BodockModuleView(
-                    manager: _manager,
-                    module: mod,
-                    hideHeader: true,
-                    onClose: bodockWebCloseWindow,
-                  ),
-                ),
-              ],
-            ),
+        return buildBodockWebPopupScaffold(
+          module: mod,
+          chromeHidden: bodockWebIsChromeHidden(),
+          isMaximized: _webPopupFullscreen || bodockWebIsFullscreen(),
+          canFullscreen: canFullscreen,
+          onToggleMaximize: canFullscreen
+              ? () {
+                  unawaited(
+                    bodockWebToggleFullscreen().then((isFs) {
+                      if (mounted) {
+                        setState(() => _webPopupFullscreen = isFs);
+                      }
+                    }),
+                  );
+                }
+              : null,
+          onClose: bodockWebCloseWindow,
+          body: BodockModuleView(
+            manager: _manager,
+            module: mod,
+            hideHeader: true,
+            onClose: bodockWebCloseWindow,
           ),
         );
       }
@@ -3269,4 +3257,41 @@ class _QuickLauncherEntry {
   final bool isThirdParty;
   final IconData iconData;
   final int colorValue;
+}
+
+/// Builds the Web popup window scaffold for a module opened via
+/// `?module=<id>&popup=1&chrome=0`.
+///
+/// Popup mode ALWAYS renders [BodockCustomTitleBar] (40px height, maximize +
+/// close only, no minimize or back button) even when [chromeHidden] (`chrome=0`)
+/// is `true`, because `chrome=0` only suppresses regular shell/normal headers.
+@visibleForTesting
+Widget buildBodockWebPopupScaffold({
+  required BodockModuleManifest module,
+  required Widget body,
+  bool chromeHidden = true,
+  bool isMaximized = false,
+  bool canFullscreen = true,
+  VoidCallback? onToggleMaximize,
+  required VoidCallback onClose,
+}) {
+  // Intentionally ignore [chromeHidden] for the popup custom titlebar.
+  return Scaffold(
+    backgroundColor: BodockSurfaceTokens.bg,
+    body: SafeArea(
+      child: Column(
+        children: [
+          BodockCustomTitleBar(
+            title: bodockDisplayName(module.id, fallback: module.name),
+            leading: BodockPluginLogo(moduleId: module.id, size: 20),
+            isMaximized: isMaximized,
+            showMaximize: canFullscreen,
+            onToggleMaximize: canFullscreen ? onToggleMaximize : null,
+            onClose: onClose,
+          ),
+          Expanded(child: body),
+        ],
+      ),
+    ),
+  );
 }

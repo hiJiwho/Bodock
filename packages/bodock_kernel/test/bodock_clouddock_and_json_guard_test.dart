@@ -252,7 +252,7 @@ void main() {
             ],
           }),
         });
-        final manager = BodockModuleManager();
+        final manager = BodockModuleManager()..attachEvcRuntime(evcRuntime);
         addTearDown(manager.dispose);
         await manager.initialize();
 
