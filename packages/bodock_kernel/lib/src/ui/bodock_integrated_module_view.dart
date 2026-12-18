@@ -780,11 +780,19 @@ class _BodockIntegratedModuleViewState
         ? (tt!['periods'] as List)
         : (tt?['items'] is List ? (tt!['items'] as List) : const []);
 
-    final now = DateTime.now();
+    final now = DateTime.tryParse(
+          widget.initialParams['nowIso']?.toString() ?? '',
+        ) ??
+        DateTime.now();
     final livePeriod = BodockBellScheduleCalculator.evaluateNow(
       now,
       const BodockTimeSettings(),
       periodCount: rawPeriods.length > 7 ? rawPeriods.length.clamp(7, 10) : 7,
+    );
+    final nextClass = BodockBellScheduleCalculator.computeNextClass(
+      now: now,
+      todayPeriods: rawPeriods,
+      settings: const BodockTimeSettings(),
     );
     final periodSlots = _periodSlotMap(periodCount: 8);
 
@@ -908,6 +916,95 @@ class _BodockIntegratedModuleViewState
             ],
           ),
         ),
+        if (nextClass != null && !showTtFallback) ...[
+          const SizedBox(height: 12),
+          Container(
+            key: const Key('bodock_timetable_next_class_card'),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: BoxDecoration(
+              color: BodockSurfaceTokens.surface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: BodockSurfaceTokens.accent.withValues(alpha: 0.35),
+              ),
+            ),
+            child: Wrap(
+              spacing: 10,
+              runSpacing: 6,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: BodockSurfaceTokens.accentSoft,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: const Text(
+                        '다음 수업',
+                        style: TextStyle(
+                          color: BodockSurfaceTokens.accent,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '${nextClass.period}교시 ${nextClass.subject}'
+                      '${nextClass.teacher.isNotEmpty ? ' · ${nextClass.teacher}' : ''}',
+                      style: const TextStyle(
+                        color: BodockSurfaceTokens.textPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '${nextClass.startText}~${nextClass.endText}',
+                      style: const TextStyle(
+                        color: BodockSurfaceTokens.textSecondary,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      key: const Key('bodock_timetable_next_class_countdown'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: BodockSurfaceTokens.surfaceAlt,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: BodockSurfaceTokens.outline),
+                      ),
+                      child: Text(
+                        '${nextClass.minutesUntilStart}분 후',
+                        style: const TextStyle(
+                          color: BodockSurfaceTokens.accent,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: 16),
         if (isDedicated) ...[
           Container(

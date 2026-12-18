@@ -230,6 +230,25 @@ class BodockLivePeriodState {
   bool get isLunch => !isWeekend && period == BodockPeriodSlot.lunchPeriod;
 }
 
+/// Summary of the next upcoming class period for today's timetable.
+class BodockNextClassSummary {
+  const BodockNextClassSummary({
+    required this.period,
+    required this.subject,
+    required this.startText,
+    required this.endText,
+    required this.minutesUntilStart,
+    this.teacher = '',
+  });
+
+  final int period;
+  final String subject;
+  final String teacher;
+  final String startText;
+  final String endText;
+  final int minutesUntilStart;
+}
+
 /// Pure-Dart bell schedule range generator and live period evaluator.
 class BodockBellScheduleCalculator {
   const BodockBellScheduleCalculator._();
@@ -600,6 +619,80 @@ class BodockBellScheduleCalculator {
       return 'before_school';
     }
     return 'after_school';
+  }
+
+  /// Computes the next upcoming class period from [todayPeriods] relative to [now].
+  ///
+  /// Returns `null` when [todayPeriods] is empty, on weekends (unless
+  /// [includeWeekends] is `true`), or when all classes for the day have already
+  /// started or finished.
+  static BodockNextClassSummary? computeNextClass({
+    required DateTime now,
+    required List<dynamic> todayPeriods,
+    BodockTimeSettings settings = const BodockTimeSettings(),
+    bool includeWeekends = false,
+  }) {
+    if (todayPeriods.isEmpty) return null;
+    if (!includeWeekends && now.weekday >= DateTime.saturday) return null;
+
+    final periodCount = todayPeriods.length.clamp(1, 10);
+    final classSlots = generatePeriodRanges(
+      settings,
+      periodCount: periodCount,
+    ).where((s) => s.isClassPeriod);
+
+    final nowSeconds = now.hour * 3600 + now.minute * 60 + now.second;
+
+    for (final slot in classSlots) {
+      final startSeconds = slot.startMinutes * 60;
+      if (startSeconds <= nowSeconds) continue;
+
+      final idx = slot.period - 1;
+      if (idx < 0 || idx >= todayPeriods.length) continue;
+
+      final parsed = _extractSubjectAndTeacher(todayPeriods[idx]);
+      if (parsed == null) continue;
+
+      final diffSeconds = startSeconds - nowSeconds;
+      final minutesUntilStart = ((diffSeconds + 59) ~/ 60).clamp(1, 1440);
+      return BodockNextClassSummary(
+        period: slot.period,
+        subject: parsed.$1,
+        teacher: parsed.$2,
+        startText: slot.startText,
+        endText: slot.endText,
+        minutesUntilStart: minutesUntilStart,
+      );
+    }
+    return null;
+  }
+
+  static (String, String)? _extractSubjectAndTeacher(dynamic raw) {
+    if (raw == null) return null;
+    String subject = '';
+    String teacher = '';
+    if (raw is Map) {
+      subject = (raw['subject'] ??
+              raw['ITRT_CNTNT'] ??
+              raw['name'] ??
+              raw['title'] ??
+              '')
+          .toString()
+          .trim();
+      teacher = (raw['teacher'] ?? '').toString().trim();
+    } else {
+      subject = raw.toString().trim();
+    }
+    if (subject.isEmpty ||
+        subject == '-' ||
+        subject.startsWith('{') ||
+        subject.startsWith('[')) {
+      return null;
+    }
+    if (teacher == '-' || teacher.startsWith('{') || teacher.startsWith('[')) {
+      teacher = '';
+    }
+    return (subject, teacher);
   }
 }
 

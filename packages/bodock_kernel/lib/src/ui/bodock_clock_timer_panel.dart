@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../services/bell_schedule_calculator.dart';
 import '../theme/bodock_design_system.dart';
@@ -13,10 +14,14 @@ class BodockClockTimerPanel extends StatefulWidget {
     super.key,
     this.timeSettings = const BodockTimeSettings(),
     this.schoolName = '',
+    this.initialTimerSeconds = 5 * 60,
+    this.onTimerFinished,
   });
 
   final BodockTimeSettings timeSettings;
   final String schoolName;
+  final int initialTimerSeconds;
+  final VoidCallback? onTimerFinished;
 
   @override
   State<BodockClockTimerPanel> createState() => _BodockClockTimerPanelState();
@@ -34,10 +39,11 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
   _ClockToolMode _mode = _ClockToolMode.timer;
 
   // Countdown timer state
-  int _timerTotalSeconds = 5 * 60;
-  int _timerRemainingSeconds = 5 * 60;
+  late int _timerTotalSeconds;
+  late int _timerRemainingSeconds;
   bool _timerRunning = false;
   bool _timerFinished = false;
+  bool _finishAlertTriggered = false;
 
   // Stopwatch state
   int _stopwatchSeconds = 0;
@@ -47,9 +53,15 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
   @override
   void initState() {
     super.initState();
+    final initial = widget.initialTimerSeconds > 0
+        ? widget.initialTimerSeconds
+        : 5 * 60;
+    _timerTotalSeconds = initial;
+    _timerRemainingSeconds = initial;
     _now = DateTime.now();
     _clockTickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
+      var justFinished = false;
       setState(() {
         _now = DateTime.now();
         if (_timerRunning) {
@@ -59,12 +71,53 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
             _timerRemainingSeconds = 0;
             _timerRunning = false;
             _timerFinished = true;
+            justFinished = true;
           }
         }
         if (_stopwatchRunning) {
           _stopwatchSeconds++;
         }
       });
+      if (justFinished) {
+        _triggerTimerFinishedAlert();
+      }
+    });
+  }
+
+  void _triggerTimerFinishedAlert() {
+    if (_finishAlertTriggered) return;
+    _finishAlertTriggered = true;
+    try {
+      unawaited(SystemSound.play(SystemSoundType.alert).catchError((_) {}));
+    } catch (_) {}
+    try {
+      unawaited(HapticFeedback.heavyImpact().catchError((_) {}));
+    } catch (_) {}
+    widget.onTimerFinished?.call();
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger != null) {
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: const Text('타이머가 종료되었습니다!'),
+          duration: const Duration(seconds: 6),
+          behavior: SnackBarBehavior.floating,
+          action: SnackBarAction(
+            label: '확인',
+            onPressed: _dismissFinishedAlert,
+          ),
+        ),
+      );
+    }
+  }
+
+  void _dismissFinishedAlert() {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
+    setState(() {
+      _timerFinished = false;
+      _finishAlertTriggered = false;
     });
   }
 
@@ -93,16 +146,21 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
   }
 
   void _selectPresetMinutes(int minutes) {
+    ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
     setState(() {
       _mode = _ClockToolMode.timer;
       _timerTotalSeconds = minutes * 60;
       _timerRemainingSeconds = minutes * 60;
       _timerRunning = false;
       _timerFinished = false;
+      _finishAlertTriggered = false;
     });
   }
 
   void _toggleTimer() {
+    if (!_timerRunning) {
+      ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
+    }
     setState(() {
       if (_timerRunning) {
         _timerRunning = false;
@@ -111,24 +169,29 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
           _timerRemainingSeconds = _timerTotalSeconds;
         }
         _timerFinished = false;
+        _finishAlertTriggered = false;
         _timerRunning = true;
       }
     });
   }
 
   void _resetTimer() {
+    ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
     setState(() {
       _timerRunning = false;
       _timerFinished = false;
+      _finishAlertTriggered = false;
       _timerRemainingSeconds = _timerTotalSeconds;
     });
   }
 
   void _addOneMinute() {
+    ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
     setState(() {
       _timerTotalSeconds += 60;
       _timerRemainingSeconds += 60;
       _timerFinished = false;
+      _finishAlertTriggered = false;
     });
   }
 
@@ -485,32 +548,44 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
                 if (_timerFinished) ...[
                   const SizedBox(height: 12),
                   Container(
+                    key: const Key('bodock_clock_finished_banner'),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 14,
                       vertical: 10,
                     ),
                     decoration: BoxDecoration(
-                      color: BodockSurfaceTokens.danger.withValues(alpha: 0.14),
+                      color: BodockSurfaceTokens.danger.withValues(alpha: 0.16),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
-                        color: BodockSurfaceTokens.danger.withValues(alpha: 0.5),
+                        color: BodockSurfaceTokens.danger.withValues(alpha: 0.6),
+                        width: 1.4,
                       ),
                     ),
-                    child: const Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
+                    child: Row(
                       children: [
-                        Icon(
+                        const Icon(
                           Icons.notifications_active_rounded,
                           color: BodockSurfaceTokens.danger,
-                          size: 18,
+                          size: 20,
                         ),
-                        SizedBox(width: 8),
-                        Text(
-                          '타이머가 완료되었습니다!',
-                          style: TextStyle(
-                            color: BodockSurfaceTokens.textPrimary,
-                            fontWeight: FontWeight.w700,
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: Text(
+                            '타이머가 완료되었습니다!',
+                            style: TextStyle(
+                              color: BodockSurfaceTokens.textPrimary,
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
+                        ),
+                        TextButton(
+                          key: const Key('bodock_clock_dismiss_alert_button'),
+                          onPressed: _dismissFinishedAlert,
+                          style: TextButton.styleFrom(
+                            foregroundColor: BodockSurfaceTokens.danger,
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          child: const Text('확인'),
                         ),
                       ],
                     ),
