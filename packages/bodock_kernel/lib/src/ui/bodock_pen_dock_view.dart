@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -81,6 +82,7 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
   int _lastStrokeCount = 0;
   int _lastPageCount = 1;
   bool _isSaving = false;
+  final ValueNotifier<Size> _canvasSizeNotifier = ValueNotifier<Size>(Size.zero);
 
   @override
   void initState() {
@@ -125,6 +127,7 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
   void dispose() {
     _autoSaveTimer?.cancel();
     _controller.removeListener(_onControllerChanged);
+    _canvasSizeNotifier.dispose();
     if (_ownsController) {
       _controller.dispose();
     }
@@ -636,6 +639,169 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
     );
   }
 
+  Widget _buildPageThumbBar(Color bgColor) {
+    final pageCount = _controller.pageCount;
+    final currentPage = _controller.currentPage;
+    return Container(
+      key: const Key('pendock_page_thumb_bar'),
+      height: 86,
+      decoration: const BoxDecoration(
+        color: BodockSurfaceTokens.surface,
+        border: Border(
+          top: BorderSide(color: BodockSurfaceTokens.outline),
+        ),
+      ),
+      child: ValueListenableBuilder<Size>(
+        valueListenable: _canvasSizeNotifier,
+        builder: (context, canvasSize, _) {
+          return ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            itemCount: pageCount + 1,
+            separatorBuilder: (_, _) => const SizedBox(width: 8),
+            itemBuilder: (context, index) {
+              if (index == pageCount) {
+                return Tooltip(
+                  message: '페이지 추가',
+                  child: Material(
+                    color: BodockSurfaceTokens.surfaceAlt,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      side: const BorderSide(
+                        color: BodockSurfaceTokens.outline,
+                      ),
+                    ),
+                    child: InkWell(
+                      key: const Key('pendock_page_thumb_add'),
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: _controller.addPage,
+                      child: const SizedBox(
+                        width: 86,
+                        height: 68,
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.add_rounded,
+                              size: 20,
+                              color: BodockSurfaceTokens.accent,
+                            ),
+                            SizedBox(height: 2),
+                            Text(
+                              '페이지 추가',
+                              style: TextStyle(
+                                color: BodockSurfaceTokens.textSecondary,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }
+
+              final isActive = index == currentPage;
+              final pageStrokes = _controller.strokesOfPage(index);
+              return SizedBox(
+                width: 98,
+                height: 68,
+                child: Material(
+                  color: Colors.transparent,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    side: BorderSide(
+                      color: isActive
+                          ? BodockSurfaceTokens.accent
+                          : BodockSurfaceTokens.outline,
+                      width: isActive ? 2.2 : 1.0,
+                    ),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      InkWell(
+                        key: Key('pendock_page_thumb_$index'),
+                        onTap: () => _controller.setPage(index),
+                        child: CustomPaint(
+                          painter: _BodockPenThumbPainter(
+                            strokes: pageStrokes,
+                            backgroundColor: bgColor,
+                            canvasSize: canvasSize,
+                            highlighterAlpha: _controller.highlighterAlpha,
+                          ),
+                          size: Size.infinite,
+                        ),
+                      ),
+                      Positioned(
+                        left: 5,
+                        bottom: 4,
+                        child: IgnorePointer(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 1.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isActive
+                                  ? BodockSurfaceTokens.accent
+                                  : BodockSurfaceTokens.bg
+                                      .withValues(alpha: 0.78),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              '${index + 1}',
+                              style: TextStyle(
+                                color: isActive
+                                    ? BodockSurfaceTokens.onAccent
+                                    : BodockSurfaceTokens.textPrimary,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (isActive && pageCount > 1)
+                        Positioned(
+                          right: 3,
+                          top: 3,
+                          child: Tooltip(
+                            message: '현재 페이지 삭제',
+                            child: Material(
+                              color: BodockSurfaceTokens.bg
+                                  .withValues(alpha: 0.85),
+                              shape: const CircleBorder(),
+                              clipBehavior: Clip.antiAlias,
+                              child: InkWell(
+                                key: Key('pendock_page_delete_$index'),
+                                onTap: () => _controller.removePage(index),
+                                child: const Padding(
+                                  padding: EdgeInsets.all(3),
+                                  child: Icon(
+                                    Icons.close_rounded,
+                                    size: 13,
+                                    color: BodockSurfaceTokens.danger,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final bgColor = _backgroundFillColor(_background);
@@ -643,59 +809,75 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
       children: [
         _buildToolbar(),
         Expanded(
-          child: ClipRect(
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                ColoredBox(color: bgColor),
-                if (_background == BodockPenBackground.grid)
-                  const IgnorePointer(
-                    child: CustomPaint(
-                      painter: _BodockPenGridPainter(),
-                    ),
-                  ),
-                if (_background == BodockPenBackground.lined)
-                  const IgnorePointer(
-                    child: CustomPaint(
-                      painter: _BodockPenLinedPainter(),
-                    ),
-                  ),
-                BodockNativePenEngine(
-                  key: const Key('pendock_canvas'),
-                  controller: _controller,
-                  backgroundColor: Colors.transparent,
-                ),
-                Positioned(
-                  right: 16,
-                  bottom: 14,
-                  child: IgnorePointer(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: BodockSurfaceTokens.bg.withValues(alpha: 0.78),
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(
-                          color: BodockSurfaceTokens.outline,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final measured = constraints.biggest;
+              if (measured.width > 0 &&
+                  measured.height > 0 &&
+                  measured != _canvasSizeNotifier.value) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted && _canvasSizeNotifier.value != measured) {
+                    _canvasSizeNotifier.value = measured;
+                  }
+                });
+              }
+              return ClipRect(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ColoredBox(color: bgColor),
+                    if (_background == BodockPenBackground.grid)
+                      const IgnorePointer(
+                        child: CustomPaint(
+                          painter: _BodockPenGridPainter(),
                         ),
                       ),
-                      child: Text(
-                        '${_toolLabel(_tool)} · ${_backgroundLabel(_background)} · ${_controller.currentPage + 1}/${_controller.pageCount}',
-                        style: const TextStyle(
-                          color: BodockSurfaceTokens.textPrimary,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
+                    if (_background == BodockPenBackground.lined)
+                      const IgnorePointer(
+                        child: CustomPaint(
+                          painter: _BodockPenLinedPainter(),
+                        ),
+                      ),
+                    BodockNativePenEngine(
+                      key: const Key('pendock_canvas'),
+                      controller: _controller,
+                      backgroundColor: Colors.transparent,
+                    ),
+                    Positioned(
+                      right: 16,
+                      bottom: 14,
+                      child: IgnorePointer(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color:
+                                BodockSurfaceTokens.bg.withValues(alpha: 0.78),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: BodockSurfaceTokens.outline,
+                            ),
+                          ),
+                          child: Text(
+                            '${_toolLabel(_tool)} · ${_backgroundLabel(_background)} · ${_controller.currentPage + 1}/${_controller.pageCount}',
+                            style: const TextStyle(
+                              color: BodockSurfaceTokens.textPrimary,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                  ),
+                  ],
                 ),
-              ],
-            ),
+              );
+            },
           ),
         ),
+        _buildPageThumbBar(bgColor),
       ],
     );
   }
@@ -746,4 +928,106 @@ class _BodockPenLinedPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _BodockPenLinedPainter oldDelegate) => false;
+}
+
+class _BodockPenThumbPainter extends CustomPainter {
+  const _BodockPenThumbPainter({
+    required this.strokes,
+    required this.backgroundColor,
+    required this.canvasSize,
+    this.highlighterAlpha = 0x66,
+  });
+
+  final List<BodockPenStroke> strokes;
+  final Color backgroundColor;
+  final Size canvasSize;
+  final int highlighterAlpha;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()..color = backgroundColor,
+    );
+    if (strokes.isEmpty || size.width <= 0 || size.height <= 0) return;
+
+    double srcW = canvasSize.width;
+    double srcH = canvasSize.height;
+    if (srcW <= 1 || srcH <= 1) {
+      double maxX = 100;
+      double maxY = 100;
+      for (final s in strokes) {
+        for (final pt in s.points) {
+          if (pt.dx > maxX) maxX = pt.dx;
+          if (pt.dy > maxY) maxY = pt.dy;
+        }
+      }
+      srcW = maxX + 16;
+      srcH = maxY + 16;
+    }
+
+    const pad = 4.0;
+    final availW = math.max(1.0, size.width - pad * 2);
+    final availH = math.max(1.0, size.height - pad * 2);
+    final scale = math.min(availW / srcW, availH / srcH);
+    final offsetX = pad + (availW - srcW * scale) / 2;
+    final offsetY = pad + (availH - srcH * scale) / 2;
+
+    canvas.saveLayer(Offset.zero & size, Paint());
+    for (final stroke in strokes) {
+      final pts = stroke.points;
+      if (pts.isEmpty) continue;
+      final baseColor = Color(stroke.colorValue);
+      final effectiveColor = stroke.isEraser
+          ? Colors.transparent
+          : (stroke.isHighlighter
+              ? baseColor.withAlpha(highlighterAlpha)
+              : baseColor);
+      final scaledWidth = (stroke.strokeWidth * scale).clamp(0.8, 6.0);
+      final paint = Paint()
+        ..color = effectiveColor
+        ..blendMode = stroke.isEraser ? BlendMode.clear : BlendMode.srcOver
+        ..strokeWidth = scaledWidth
+        ..strokeCap = stroke.isHighlighter ? StrokeCap.square : StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..style = PaintingStyle.stroke;
+
+      if (pts.length == 1) {
+        final p = Offset(
+          offsetX + pts.first.dx * scale,
+          offsetY + pts.first.dy * scale,
+        );
+        canvas.drawCircle(
+          p,
+          math.max(0.8, scaledWidth / 2),
+          paint..style = PaintingStyle.fill,
+        );
+        continue;
+      }
+
+      final path = Path()
+        ..moveTo(offsetX + pts.first.dx * scale, offsetY + pts.first.dy * scale);
+      for (var i = 1; i < pts.length; i++) {
+        final prev = pts[i - 1];
+        final curr = pts[i];
+        final px = offsetX + prev.dx * scale;
+        final py = offsetY + prev.dy * scale;
+        final mx = offsetX + ((prev.dx + curr.dx) / 2) * scale;
+        final my = offsetY + ((prev.dy + curr.dy) / 2) * scale;
+        path.quadraticBezierTo(px, py, mx, my);
+      }
+      final last = pts.last;
+      path.lineTo(offsetX + last.dx * scale, offsetY + last.dy * scale);
+      canvas.drawPath(path, paint);
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _BodockPenThumbPainter oldDelegate) {
+    return oldDelegate.strokes != strokes ||
+        oldDelegate.backgroundColor != backgroundColor ||
+        oldDelegate.canvasSize != canvasSize ||
+        oldDelegate.highlighterAlpha != highlighterAlpha;
+  }
 }
