@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -12,6 +13,7 @@ import '../runtime/bodock_native_window_launcher_stub.dart'
     if (dart.library.io) '../runtime/bodock_native_window_launcher_io.dart';
 import '../runtime/bodock_sub_window_args.dart';
 import '../theme/bodock_design_system.dart';
+import 'bodock_custom_title_bar.dart';
 
 /// Lightweight standalone shell for rendering a single Bo-dock module in its
 /// own real OS window (launched via `launcher3_app.exe --module=<id> --bare=1`).
@@ -47,6 +49,7 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
   String _windowTitle = 'Bo-dock';
   bool _loading = true;
   bool _closing = false;
+  bool _isMaximized = true;
   Timer? _resizeDebounce;
 
   @override
@@ -113,12 +116,16 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
         bodockDisplayName(resolved.id, fallback: resolved.name);
 
     await BodockNativeWindowLauncher.setNativeWindowTitle(displayTitle);
-    await _restoreSavedWindowSize();
+    var maximized = _isMaximized;
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
+      maximized = await BodockNativeWindowLauncher.isNativeWindowMaximized();
+    }
 
     if (!mounted) return;
     setState(() {
       _module = resolved;
       _windowTitle = displayTitle;
+      _isMaximized = maximized;
       _loading = false;
     });
   }
@@ -152,32 +159,6 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
     if (_inferFallbackLayer(canonicalId) != BodockLayer.sysmod) return '';
     if (canonicalId == 'second-layer') return '';
     return appendBodockEmbedParam('https://$canonicalId.sys.mod.bodock.753210.xyz');
-  }
-
-  Future<void> _restoreSavedWindowSize() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(widget.args.geometryPrefKey);
-      if (raw == null || raw.isEmpty) return;
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map<String, dynamic>) return;
-      final w = (decoded['width'] as num?)?.toDouble();
-      final h = (decoded['height'] as num?)?.toDouble();
-      if (w == null || h == null || w <= 0 || h <= 0) return;
-
-      final view = WidgetsBinding.instance.platformDispatcher.implicitView;
-      final screenSize = view == null
-          ? const Size(1920, 1080)
-          : Size(
-              view.display.size.width / view.display.devicePixelRatio,
-              view.display.size.height / view.display.devicePixelRatio,
-            );
-      final clamped = clampBodockSubWindowSize(Size(w, h), screenSize);
-      await BodockNativeWindowLauncher.setNativeWindowSize(
-        width: clamped.width,
-        height: clamped.height,
-      );
-    } catch (_) {}
   }
 
   Future<void> _persistCurrentWindowSize() async {
@@ -216,6 +197,19 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
     } catch (_) {}
   }
 
+  Future<void> _handleToggleMaximize() async {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
+      final next = await BodockNativeWindowLauncher.toggleNativeWindowMaximize();
+      if (mounted) {
+        setState(() => _isMaximized = next);
+      }
+      return;
+    }
+    if (mounted) {
+      setState(() => _isMaximized = !_isMaximized);
+    }
+  }
+
   Future<void> _handleClose() async {
     if (_closing) return;
     _closing = true;
@@ -225,7 +219,7 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
       override();
       return;
     }
-    await BodockNativeWindowLauncher.closeCurrentNativeWindow();
+    await BodockNativeWindowLauncher.closeNativeWindow();
   }
 
   Map<String, dynamic> _buildInitialParams() {
@@ -273,73 +267,37 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
           child: Scaffold(
             backgroundColor: BodockSurfaceTokens.bg,
             body: SafeArea(
-              child: _loading || _module == null
-                  ? const Center(
-                      child: SizedBox(
-                        width: 28,
-                        height: 28,
-                        child: CircularProgressIndicator(strokeWidth: 2.5),
-                      ),
-                    )
-                  : Column(
-                      children: [
-                        Container(
-                          key: const Key('bodock_sub_window_header'),
-                          height: 52,
-                          padding: const EdgeInsets.only(left: 16, right: 8),
-                          decoration: const BoxDecoration(
-                            color: BodockSurfaceTokens.surface,
-                            border: Border(
-                              bottom: BorderSide(
-                                color: BodockSurfaceTokens.outline,
+              child: Column(
+                children: [
+                  BodockCustomTitleBar(
+                    title: _windowTitle,
+                    leading: BodockPluginLogo(
+                      moduleId: _module?.id ?? widget.args.canonicalModuleId,
+                      size: 20,
+                    ),
+                    isMaximized: _isMaximized,
+                    onToggleMaximize: () =>
+                        unawaited(_handleToggleMaximize()),
+                    onClose: () => unawaited(_handleClose()),
+                    onDragStart: _isMaximized
+                        ? null
+                        : () => unawaited(
+                              BodockNativeWindowLauncher
+                                  .startNativeWindowDrag(),
+                            ),
+                  ),
+                  Expanded(
+                    child: _loading || _module == null
+                        ? const Center(
+                            child: SizedBox(
+                              width: 28,
+                              height: 28,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.5,
                               ),
                             ),
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  _windowTitle,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: BodockSurfaceTokens.textPrimary,
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              SizedBox(
-                                width: 48,
-                                height: 40,
-                                child: Tooltip(
-                                  message: '닫기 (Esc)',
-                                  child: Material(
-                                    color: BodockColors.elevated,
-                                    borderRadius: BorderRadius.circular(10),
-                                    child: InkWell(
-                                      key: const Key(
-                                        'bodock_integrated_close_button',
-                                      ),
-                                      borderRadius: BorderRadius.circular(10),
-                                      onTap: () => unawaited(_handleClose()),
-                                      child: const Center(
-                                        child: Icon(
-                                          Icons.close_rounded,
-                                          size: 20,
-                                          color: BodockSurfaceTokens.textPrimary,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Expanded(
-                          child: KeyedSubtree(
+                          )
+                        : KeyedSubtree(
                             key: const Key('bodock_sub_window_content'),
                             child: BodockModuleView(
                               manager: _manager,
@@ -349,9 +307,9 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
                               onClose: () => unawaited(_handleClose()),
                             ),
                           ),
-                        ),
-                      ],
-                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

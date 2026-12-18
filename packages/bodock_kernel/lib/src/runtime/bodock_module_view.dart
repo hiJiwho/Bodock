@@ -15,6 +15,7 @@ import '../theme/bodock_design_system.dart';
 import 'bodock_web_platform_stub.dart'
     if (dart.library.html) 'bodock_web_platform_web.dart';
 import 'bodock_module_manager.dart';
+import '../ui/bodock_custom_title_bar.dart';
 import '../ui/bodock_integrated_module_view.dart';
 
 /// Legacy compatibility alias for callers referencing [BodockRfwView].
@@ -530,84 +531,27 @@ class _BodockModuleViewState extends State<BodockModuleView> {
             ? widget.module.description
             : 'Bo-dock 시스템 모듈');
 
-    return Container(
-      height: 56,
-      decoration: const BoxDecoration(
-        color: BodockSurfaceTokens.surface,
-        border: Border(
-          bottom: BorderSide(color: BodockSurfaceTokens.outline),
-        ),
-      ),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(left: 16, right: 72),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                BodockPluginLogo(moduleId: widget.module.id, size: 32),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        displayTitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: BodockSurfaceTokens.textPrimary,
-                          fontSize: 15.5,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 1),
-                      Text(
-                        subtitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: BodockSurfaceTokens.textSecondary,
-                          fontSize: 11.5,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Positioned(
-            top: 0,
-            bottom: 0,
-            right: 8,
-            child: SizedBox(
-              width: 56,
-              height: 56,
-              child: IconButton(
-                key: const Key('bodock_integrated_close_button'),
-                tooltip: '닫기 (Esc)',
-                iconSize: 22,
-                padding: EdgeInsets.zero,
-                icon: const Icon(
-                  Icons.close_rounded,
-                  color: BodockSurfaceTokens.textPrimary,
-                ),
-                onPressed: () {
-                  if (widget.onClose != null) {
-                    widget.onClose!();
-                    return;
-                  }
-                  Navigator.of(context, rootNavigator: true).maybePop();
-                },
-              ),
-            ),
-          ),
-        ],
-      ),
+    final canMaximize = kIsWeb && bodockWebSupportsFullscreen();
+    return BodockCustomTitleBar(
+      title: displayTitle,
+      subtitle: subtitle,
+      leading: BodockPluginLogo(moduleId: widget.module.id, size: 22),
+      isMaximized: kIsWeb && bodockWebIsFullscreen(),
+      showMaximize: canMaximize,
+      onToggleMaximize: canMaximize
+          ? () {
+              unawaited(bodockWebToggleFullscreen().then((_) {
+                if (mounted) setState(() {});
+              }));
+            }
+          : null,
+      onClose: () {
+        if (widget.onClose != null) {
+          widget.onClose!();
+          return;
+        }
+        Navigator.of(context, rootNavigator: true).maybePop();
+      },
     );
   }
 
@@ -741,106 +685,11 @@ class _BodockModuleViewState extends State<BodockModuleView> {
   }
 
   Widget _buildSysModuleIframeShell(String rawId) {
-    final canonical = BodockModuleIds.canonicalize(widget.module.id);
-    final isTimetable = canonical == 'timetable' || rawId == 'timetable';
-    final displayTitle = isTimetable
-        ? '컴시간 시간표'
-        : bodockDisplayName(
-            widget.module.id,
-            fallback: widget.module.name.contains('Direct Comcigan')
-                ? '컴시간 시간표'
-                : widget.module.name,
-          );
-    final subtitle = isTimetable
-        ? '컴시간·나이스 실시간 주간/오늘 시간표'
-        : (widget.module.description.trim().isNotEmpty
-            ? widget.module.description
-            : 'Bo-dock 시스템 모듈');
-
     return ColoredBox(
       color: BodockColors.background,
       child: Column(
         children: [
-          if (!widget.hideHeader)
-            Container(
-              height: 56,
-              decoration: const BoxDecoration(
-                color: BodockColors.surface,
-                border: Border(
-                  bottom: BorderSide(color: BodockColors.border),
-                ),
-              ),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(left: 16, right: 72),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        BodockPluginLogo(moduleId: widget.module.id, size: 32),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                displayTitle,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: BodockColors.textPrimary,
-                                  fontSize: 15.5,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              const SizedBox(height: 1),
-                              Text(
-                                subtitle,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: BodockColors.textSecondary,
-                                  fontSize: 11.5,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Positioned(
-                    top: 0,
-                    bottom: 0,
-                    right: 8,
-                    child: SizedBox(
-                      width: 56,
-                      height: 56,
-                      child: IconButton(
-                        key: const Key('bodock_integrated_close_button'),
-                        tooltip: '닫기 (Esc)',
-                        iconSize: 22,
-                        padding: EdgeInsets.zero,
-                        icon: const Icon(
-                          Icons.close_rounded,
-                          color: BodockColors.textPrimary,
-                        ),
-                        onPressed: () {
-                          if (widget.onClose != null) {
-                            widget.onClose!();
-                            return;
-                          }
-                          Navigator.of(context, rootNavigator: true).maybePop();
-                        },
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          if (!widget.hideHeader) _buildSysModuleHeader(rawId),
           Expanded(
             child: Stack(
               fit: StackFit.expand,
@@ -965,43 +814,24 @@ class _BodockModuleViewState extends State<BodockModuleView> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             if (!widget.isWidgetMode && !widget.hideHeader)
-              BodockModuleHeader(
-                moduleId: widget.module.id,
+              BodockCustomTitleBar(
                 title: bodockDisplayName(
                   widget.module.id,
                   fallback: widget.module.name,
                 ),
                 subtitle: widget.module.description,
-                onBack: () {
+                leading: BodockPluginLogo(
+                  moduleId: widget.module.id,
+                  size: 22,
+                ),
+                showMaximize: false,
+                onClose: () {
                   if (widget.onClose != null) {
                     widget.onClose!();
                     return;
                   }
                   Navigator.of(context, rootNavigator: true).maybePop();
                 },
-                trailing: [
-                  SizedBox(
-                    width: 56,
-                    height: 56,
-                    child: IconButton(
-                      key: const Key('bodock_integrated_close_button'),
-                      tooltip: '닫기 (Esc)',
-                      iconSize: 22,
-                      padding: EdgeInsets.zero,
-                      icon: const Icon(
-                        Icons.close_rounded,
-                        color: BodockColors.textPrimary,
-                      ),
-                      onPressed: () {
-                        if (widget.onClose != null) {
-                          widget.onClose!();
-                          return;
-                        }
-                        Navigator.of(context, rootNavigator: true).maybePop();
-                      },
-                    ),
-                  ),
-                ],
               ),
             Expanded(
               child: Center(

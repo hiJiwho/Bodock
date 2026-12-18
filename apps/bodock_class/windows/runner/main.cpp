@@ -68,7 +68,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   Win32Window::Point origin(10, 10);
   Win32Window::Size size =
       is_sub_window ? Win32Window::Size(1120, 740) : Win32Window::Size(1280, 720);
-  if (!window.Create(window_title, origin, size)) {
+  if (!window.Create(window_title, origin, size, is_sub_window)) {
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);

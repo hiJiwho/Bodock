@@ -99,7 +99,7 @@ void main() {
         final community = BodockModuleManifest.fromJson({
           'id': 'ext-alias-test',
           'name': 'Alias Test',
-          'version': '0.9.0',
+          'version': '0.9.1',
           'layer': 'third-party',
           'author': 'Indie Dev',
           'homepage': 'https://indie.example.com',
@@ -381,13 +381,13 @@ void main() {
   });
 
   group('Pre-beta 4-part version constants & isNewerVersion', () {
-    test('exposes 0.9.0 kernel and app version constants', () {
-      expect(kBodockAppVersion, '0.9.0');
-      expect(BodockKernelUpdateService.kBodockAppVersion, '0.9.0');
-      expect(BodockKernelUpdateService.kernelVersion, '0.9.0');
-      expect(BodockKernelUpdateService.currentVersion, '0.9.0');
-      expect(BodockModuleManager.kBodockAppVersion, '0.9.0');
-      expect(BodockModuleManager.kernelVersion, '0.9.0');
+    test('exposes 0.9.1 kernel and app version constants', () {
+      expect(kBodockAppVersion, '0.9.1');
+      expect(BodockKernelUpdateService.kBodockAppVersion, '0.9.1');
+      expect(BodockKernelUpdateService.kernelVersion, '0.9.1');
+      expect(BodockKernelUpdateService.currentVersion, '0.9.1');
+      expect(BodockModuleManager.kBodockAppVersion, '0.9.1');
+      expect(BodockModuleManager.kernelVersion, '0.9.1');
     });
 
     test('cleanly compares 4-part version strings', () {

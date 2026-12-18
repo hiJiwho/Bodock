@@ -24,6 +24,16 @@ String? bodockWebPopupModuleId() => null;
 /// Closes the current browser popup window. No-op off web.
 void bodockWebCloseWindow() {}
 
+/// Returns `true` when the browser Fullscreen API is supported. Always `false` off web.
+bool bodockWebSupportsFullscreen() => false;
+
+/// Returns `true` when the document is currently in browser fullscreen mode.
+bool bodockWebIsFullscreen() => false;
+
+/// Toggles browser fullscreen mode on `document.documentElement`.
+/// Returns the resulting fullscreen state (`false` off web or if unsupported).
+Future<bool> bodockWebToggleFullscreen() async => false;
+
 /// Resolves the popup URL for [moduleId] on web.
 String bodockWebModulePopupUrl(
   String moduleId, {

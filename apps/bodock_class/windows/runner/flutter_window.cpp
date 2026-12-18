@@ -184,16 +184,9 @@ bool FlutterWindow::OnCreate() {
                      SWP_FRAMECHANGED | SWP_SHOWWINDOW);
       }
     } else {
-      // Standard OS sub-window for a single Bo-dock module:
-      // Keep WS_OVERLAPPEDWINDOW chrome (taskbar, Alt+Tab, Snap, move/resize),
-      // clamp initial size within [960x640, 90% work area], and center.
-      RECT rect{};
-      GetWindowRect(hwnd, &rect);
-      UINT dpi = GetWindowDpiSafe(hwnd);
-      double scale = dpi / 96.0;
-      double logical_w = (rect.right - rect.left) / scale;
-      double logical_h = (rect.bottom - rect.top) / scale;
-      ClampAndCenterSubWindow(hwnd, logical_w, logical_h);
+      // Borderless OS sub-window for a single Bo-dock module:
+      // Uses custom Flutter BodockCustomTitleBar and opens maximized by default.
+      ShowWindow(hwnd, SW_MAXIMIZE);
     }
   }
 
@@ -287,11 +280,31 @@ bool FlutterWindow::OnCreate() {
             }
           }
           result->Success();
+        } else if (call.method_name() == "toggleMaximize") {
+          bool maximized = false;
+          if (hwnd != nullptr) {
+            if (IsZoomed(hwnd)) {
+              ShowWindow(hwnd, SW_RESTORE);
+            } else {
+              ShowWindow(hwnd, SW_MAXIMIZE);
+            }
+            maximized = (IsZoomed(hwnd) != FALSE);
+          }
+          result->Success(flutter::EncodableValue(maximized));
+        } else if (call.method_name() == "isMaximized") {
+          bool maximized = (hwnd != nullptr) && (IsZoomed(hwnd) != FALSE);
+          result->Success(flutter::EncodableValue(maximized));
+        } else if (call.method_name() == "startDrag") {
+          if (hwnd != nullptr && this->is_sub_window_) {
+            ReleaseCapture();
+            SendMessage(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+          }
+          result->Success(flutter::EncodableValue(true));
         } else if (call.method_name() == "closeWindow") {
           if (hwnd != nullptr) {
             PostMessage(hwnd, WM_CLOSE, 0, 0);
           }
-          result->Success();
+          result->Success(flutter::EncodableValue(true));
         } else if (call.method_name() == "isProcessAlive") {
           int pid = 0;
           if (call.arguments()) {
@@ -305,7 +318,14 @@ bool FlutterWindow::OnCreate() {
       });
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
+    if (this->is_sub_window_) {
+      HWND sub_hwnd = this->GetHandle();
+      if (sub_hwnd != nullptr) {
+        ShowWindow(sub_hwnd, SW_MAXIMIZE);
+      }
+    } else {
+      this->Show();
+    }
   });
 
   // Flutter can complete the first frame before the "show window" callback is
@@ -353,18 +373,20 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
           double scale = dpi / 96.0;
           int work_w = mi.rcWork.right - mi.rcWork.left;
           int work_h = mi.rcWork.bottom - mi.rcWork.top;
-          int max_w = static_cast<int>(std::floor(work_w * 0.90));
-          int max_h = static_cast<int>(std::floor(work_h * 0.90));
           int min_w = MinInt(
               static_cast<int>(std::lround(kSubWindowMinLogicalWidth * scale)),
-              max_w);
+              work_w);
           int min_h = MinInt(
               static_cast<int>(std::lround(kSubWindowMinLogicalHeight * scale)),
-              max_h);
+              work_h);
+          mmi->ptMaxPosition.x = mi.rcWork.left - mi.rcMonitor.left;
+          mmi->ptMaxPosition.y = mi.rcWork.top - mi.rcMonitor.top;
+          mmi->ptMaxSize.x = work_w;
+          mmi->ptMaxSize.y = work_h;
           mmi->ptMinTrackSize.x = min_w;
           mmi->ptMinTrackSize.y = min_h;
-          mmi->ptMaxTrackSize.x = max_w;
-          mmi->ptMaxTrackSize.y = max_h;
+          mmi->ptMaxTrackSize.x = work_w;
+          mmi->ptMaxTrackSize.y = work_h;
           return 0;
         }
       }

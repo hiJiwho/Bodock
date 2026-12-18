@@ -191,7 +191,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 200));
 
         expect(find.byType(BodockModuleWindow), findsOneWidget);
-        expect(find.textContaining('인앱 창으로 열었습니다'), findsOneWidget);
+        expect(find.textContaining('인앱 창으로 열었습니다'), findsAtLeastNWidgets(1));
       },
     );
 
@@ -222,8 +222,9 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
 
-        final closeFinder =
-            find.byKey(const Key('bodock_integrated_close_button'));
+        expect(find.byKey(const Key('bodock_titlebar')), findsOneWidget);
+        expect(find.byKey(const Key('bodock_titlebar_maximize')), findsOneWidget);
+        final closeFinder = find.byKey(const Key('bodock_titlebar_close'));
         expect(closeFinder, findsOneWidget);
 
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);

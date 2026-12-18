@@ -56,6 +56,7 @@ class _BodockClassShellState extends State<BodockClassShell>
   WallpaperAdaptiveStyle _wallpaperStyle = WallpaperAdaptiveStyle.darkDefault;
   String? _remoteDefaultWallpaperPath;
   bool _ready = false;
+  bool _webPopupFullscreen = false;
   bool _bootAutoStart = false;
   bool _teacherQuickBarCollapsed = false;
   BodockSpecialRoomType _specialRoomType =
@@ -697,43 +698,29 @@ class _BodockClassShellState extends State<BodockClassShell>
             autofocus: true,
             child: Scaffold(
               backgroundColor: BodockSurfaceTokens.bg,
-              appBar: AppBar(
-                backgroundColor: BodockSurfaceTokens.surface,
-                foregroundColor: BodockSurfaceTokens.textPrimary,
-                surfaceTintColor: Colors.transparent,
-                elevation: 0,
-                scrolledUnderElevation: 0,
-                bottom: PreferredSize(
-                  preferredSize: const Size.fromHeight(1),
-                  child: Container(height: 1, color: BodockSurfaceTokens.outline),
-                ),
-                leading: SizedBox(
-                  width: 56,
-                  height: 56,
-                  child: IconButton(
-                    key: const Key('bodock_store_back_button'),
-                    tooltip: '뒤로가기',
-                    icon: const Icon(
-                      Icons.arrow_back_rounded,
-                      color: BodockSurfaceTokens.textPrimary,
+              body: SafeArea(
+                child: Column(
+                  children: [
+                    BodockCustomTitleBar(
+                      title: 'Bo-dock 스토어',
+                      leading: const BodockPluginLogo(
+                        moduleId: 'sys-store',
+                        size: 20,
+                      ),
+                      showMaximize: false,
+                      onClose: () => Navigator.of(storeCtx).maybePop(),
                     ),
-                    onPressed: () => Navigator.of(storeCtx).maybePop(),
-                  ),
+                    Expanded(
+                      child: BodockStoreView(
+                        manager: _manager,
+                        onOpenModule: (mod) => _openModule(mod),
+                        onModuleInstalled: (_) async {
+                          if (mounted) setState(() {});
+                        },
+                      ),
+                    ),
+                  ],
                 ),
-                title: const Text(
-                  'Bo-dock 스토어',
-                  style: TextStyle(
-                    color: BodockSurfaceTokens.textPrimary,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              body: BodockStoreView(
-                manager: _manager,
-                onOpenModule: (mod) => _openModule(mod),
-                onModuleInstalled: (_) async {
-                  if (mounted) setState(() {});
-                },
               ),
             ),
           ),
@@ -2988,14 +2975,40 @@ class _BodockClassShellState extends State<BodockClassShell>
               layer: BodockLayer.firstmod,
               entry: 'logic.js',
             );
+        final canFullscreen = bodockWebSupportsFullscreen();
         return Scaffold(
           backgroundColor: BodockSurfaceTokens.bg,
           body: SafeArea(
-            child: BodockModuleView(
-              manager: _manager,
-              module: mod,
-              hideHeader: bodockWebIsChromeHidden(),
-              onClose: bodockWebCloseWindow,
+            child: Column(
+              children: [
+                if (!bodockWebIsChromeHidden())
+                  BodockCustomTitleBar(
+                    title: bodockDisplayName(mod.id, fallback: mod.name),
+                    leading: BodockPluginLogo(moduleId: mod.id, size: 20),
+                    isMaximized: _webPopupFullscreen || bodockWebIsFullscreen(),
+                    showMaximize: canFullscreen,
+                    onToggleMaximize: canFullscreen
+                        ? () {
+                            unawaited(
+                              bodockWebToggleFullscreen().then((isFs) {
+                                if (mounted) {
+                                  setState(() => _webPopupFullscreen = isFs);
+                                }
+                              }),
+                            );
+                          }
+                        : null,
+                    onClose: bodockWebCloseWindow,
+                  ),
+                Expanded(
+                  child: BodockModuleView(
+                    manager: _manager,
+                    module: mod,
+                    hideHeader: true,
+                    onClose: bodockWebCloseWindow,
+                  ),
+                ),
+              ],
             ),
           ),
         );

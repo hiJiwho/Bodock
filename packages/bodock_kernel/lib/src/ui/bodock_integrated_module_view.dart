@@ -8,7 +8,12 @@ import 'package:flutter/services.dart';
 import '../models/bodock_module.dart';
 import '../runtime/bodock_module_manager.dart';
 import '../services/meal_dish_parser.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+
+import '../runtime/bodock_web_platform_stub.dart'
+    if (dart.library.html) '../runtime/bodock_web_platform_web.dart';
 import '../theme/bodock_design_system.dart';
+import 'bodock_custom_title_bar.dart';
 import 'bodock_pen_dock_view.dart';
 import 'bodock_store_view.dart';
 
@@ -682,85 +687,29 @@ class _BodockIntegratedModuleViewState
     Navigator.of(context, rootNavigator: true).maybePop();
   }
 
-  Widget _buildHeader(String title) {
-    final isTimetable = _canonicalKey == 'timetable' || _canonicalKey == 'timetabledock';
-    const bg = BodockSurfaceTokens.surface;
-    const border = BodockSurfaceTokens.outline;
-    const primaryText = BodockSurfaceTokens.textPrimary;
+  bool _isFullscreen = false;
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        return Container(
-          width: constraints.maxWidth.isFinite ? constraints.maxWidth : null,
-          height: 56,
-          decoration: const BoxDecoration(
-            color: bg,
-            border: Border(bottom: BorderSide(color: border)),
-          ),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(left: 4, right: 64),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    SizedBox(
-                      width: 48,
-                      height: 56,
-                      child: IconButton(
-                        key: const Key('bodock_integrated_back_button'),
-                        tooltip: '뒤로',
-                        iconSize: 18,
-                        padding: EdgeInsets.zero,
-                        icon: const Icon(
-                          Icons.arrow_back_ios_new_rounded,
-                          color: primaryText,
-                        ),
-                        onPressed: _handleClose,
-                      ),
-                    ),
-                    BodockPluginLogo(moduleId: widget.module.id, size: 28),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        isTimetable ? '컴시간 시간표' : title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: primaryText,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Positioned(
-                top: 0,
-                bottom: 0,
-                right: 8,
-                child: SizedBox(
-                  width: 56,
-                  height: 56,
-                  child: IconButton(
-                    key: const Key('bodock_integrated_close_button'),
-                    tooltip: '닫기 (Esc)',
-                    iconSize: 22,
-                    padding: EdgeInsets.zero,
-                    icon: const Icon(
-                      Icons.close_rounded,
-                      color: primaryText,
-                    ),
-                    onPressed: _handleClose,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
+  Future<void> _handleToggleFullscreen() async {
+    if (!kIsWeb) return;
+    final next = await bodockWebToggleFullscreen();
+    if (mounted) {
+      setState(() => _isFullscreen = next);
+    }
+  }
+
+  Widget _buildHeader(String title) {
+    final isTimetable =
+        _canonicalKey == 'timetable' || _canonicalKey == 'timetabledock';
+    final canMaximize = kIsWeb && bodockWebSupportsFullscreen();
+
+    return BodockCustomTitleBar(
+      title: isTimetable ? '컴시간 시간표' : title,
+      leading: BodockPluginLogo(moduleId: widget.module.id, size: 22),
+      isMaximized: _isFullscreen || (kIsWeb && bodockWebIsFullscreen()),
+      showMaximize: canMaximize,
+      onToggleMaximize:
+          canMaximize ? () => unawaited(_handleToggleFullscreen()) : null,
+      onClose: _handleClose,
     );
   }
 
