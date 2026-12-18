@@ -1,7 +1,7 @@
 name: boteach
 description: "Bo-teach — Standalone All-in-One Smart School Teacher Workspace (Windows · macOS · Android · boteach.web.app)"
 publish_to: none
-version: 0.9.6+0
+version: 0.9.7+0
 
 environment:
   sdk: ^3.10.0
