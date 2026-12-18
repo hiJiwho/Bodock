@@ -1092,7 +1092,7 @@
       "id": "codock",
       "name": "Codock Studio",
       "description": "Bo-dock 공식 SDK · Craft.js + TS 비주얼/코드 스튜디오",
-      "version": "0.9.5",
+      "version": "0.9.6",
       "tier": "third",
       "format": "web.BDM",
       "kind": "web",
@@ -1111,10 +1111,10 @@
         "theme",
         "toast"
       ],
-      "minKernelVersion": "0.9.5",
+      "minKernelVersion": "0.9.6",
       "url": "https://raw.githubusercontent.com/hiJiwho/Bodock/main/hosting/bodock/store/third/codock.web.BDM",
-      "sha256": "3f259d0365776ea8d625df40fcbef831582af58afdae1d8f61325a59089728b2",
-      "sizeBytes": 1434808
+      "sha256": "6607a977ff7b004b4a1df6b5af2be99710e168122f44c739aa9b1d88c2a77dfb",
+      "sizeBytes": 1435287
     }
   ]
 }
