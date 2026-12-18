@@ -1718,7 +1718,7 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
     if (_submitting) return;
     try {
       final picker = widget.onPickLocalFile ??
-          () => bodockWebPickFile(accept: '.BDM,.bdm,.zip');
+          () => bodockWebPickFile(accept: '.web.BDM,.web.bdm,.BDM,.bdm');
       final picked = await picker();
       if (!mounted || picked == null) return;
       setState(() {
@@ -1747,8 +1747,8 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
       if (_pickedFile == null && (_canUseFilePicker || raw.isEmpty)) {
         setState(() {
           _dialogError = _canUseFilePicker
-              ? '설치할 .BDM 또는 .zip 파일을 선택해 주세요.'
-              : '로컬 .bodock 또는 .zip 파일 경로를 입력해 주세요.';
+              ? '설치할 .web.BDM 또는 .BDM 파일을 선택해 주세요.'
+              : '로컬 .web.BDM 또는 .BDM 파일 경로를 입력해 주세요.';
         });
         return;
       }
@@ -1932,7 +1932,7 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
                                       : BodockSurfaceTokens.textSecondary,
                                 ),
                                 label: Text(
-                                  '로컬 .BDM / .zip 파일',
+                                  '로컬 .web.BDM 파일',
                                   style: TextStyle(
                                     color: _mode == 'file'
                                         ? BodockSurfaceTokens.accent
@@ -1989,7 +1989,7 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
                                         child: Text(
                                           _pickedFile != null
                                               ? '${_pickedFile!.name} (${(_pickedFile!.bytes.length / 1024).toStringAsFixed(1)} KB)'
-                                              : '선택된 파일 없음 (.BDM, .zip)',
+                                              : '선택된 파일 없음 (.web.BDM, .BDM)',
                                           style: TextStyle(
                                             color: _pickedFile != null
                                                 ? BodockSurfaceTokens
@@ -2040,7 +2040,7 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
                                 fillColor: BodockSurfaceTokens.surfaceAlt,
                                 labelText: _mode == 'url'
                                     ? 'URL (manifest.json / .bodock / https://...)'
-                                    : '로컬 .bodock / .BDM 파일 경로',
+                                    : '로컬 .web.BDM / .BDM 파일 경로',
                                 labelStyle: const TextStyle(
                                   color: BodockSurfaceTokens.textSecondary,
                                 ),
@@ -2093,8 +2093,8 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
                                 Text(
                                   _mode == 'file'
                                       ? (_canUseFilePicker
-                                          ? '로컬 파일 설치 안내: "파일 선택" 버튼으로 .web.BDM, .BDM 또는 .zip 패키지를 선택한 뒤 설치를 누르세요.'
-                                          : '로컬 사이드로딩 안내: .web.BDM, .bodock(또는 .zip) 파일의 전체 경로를 입력하세요.')
+                                          ? '로컬 파일 설치 안내: "파일 선택" 버튼으로 .web.BDM 또는 .BDM 패키지를 선택한 뒤 설치를 누르세요.'
+                                          : '로컬 사이드로딩 안내: .web.BDM 또는 .BDM 파일의 전체 경로를 입력하세요.')
                                       : 'URL 설치 안내: manifest.json, .bodock 패키지 URL 또는 로컬 개발 서버 주소를 입력하세요.',
                                   style: const TextStyle(
                                     color: BodockSurfaceTokens.textSecondary,
@@ -2134,7 +2134,7 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
                                             onPressed: _submitting
                                                 ? null
                                                 : () => _fillSample(
-                                                      './ext-demo-0.8.0.0.bodock',
+                                                      './my-module.web.BDM',
                                                     ),
                                           ),
                                           ActionChip(
@@ -2162,7 +2162,7 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
                                             onPressed: _submitting
                                                 ? null
                                                 : () => _fillSample(
-                                                      '/tmp/ext-demo-0.8.0.0.bodock',
+                                                      '/tmp/my-module.web.BDM',
                                                     ),
                                           ),
                                         ]

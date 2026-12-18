@@ -726,10 +726,10 @@ Widget bodockWebEmbedHtml(String htmlContent, String viewId) {
 bool get bodockWebSupportsFilePicker => true;
 
 /// Opens a browser `<input type="file">` picker restricted to [accept]
-/// (defaults to `.BDM,.bdm,.zip`) and returns the selected file's name & bytes,
+/// (defaults to `.web.BDM,.web.bdm,.BDM,.bdm`) and returns the selected file's name & bytes,
 /// or `null` if cancelled.
 Future<BodockPickedFile?> bodockWebPickFile({
-  String accept = '.BDM,.bdm,.zip',
+  String accept = '.web.BDM,.web.bdm,.BDM,.bdm',
 }) {
   final completer = Completer<BodockPickedFile?>();
   final input = html.FileUploadInputElement()
