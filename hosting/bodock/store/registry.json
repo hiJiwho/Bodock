@@ -1,13 +1,13 @@
 {
   "schemaVersion": 3,
-  "generatedAt": "2026-12-18T00:50:43.813268Z",
+  "generatedAt": "2026-12-18T20:43:46.553857Z",
   "bootstrapModuleId": "store",
   "bootstrapUrl": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/store.sys.BDM",
   "counts": {
     "system": 15,
-    "first": 18,
+    "first": 16,
     "second": 2,
-    "third": 1
+    "third": 0
   },
   "modules": [
     {
@@ -1087,34 +1087,6 @@
       ],
       "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/oobe.sys.BDM",
       "webUrl": "https://oobe.sys.mod.bodock.753210.xyz"
-    },
-    {
-      "id": "codock",
-      "name": "Codock Studio",
-      "description": "Bo-dock 공식 SDK · Craft.js + TS 비주얼/코드 스튜디오",
-      "version": "0.9.6",
-      "tier": "third",
-      "format": "web.BDM",
-      "kind": "web",
-      "entry": "index.html",
-      "category": "developer",
-      "author": "hiJiwho",
-      "encrypted": false,
-      "required": false,
-      "modes": [
-        "classroom",
-        "teacher",
-        "student"
-      ],
-      "permissions": [
-        "storage",
-        "theme",
-        "toast"
-      ],
-      "minKernelVersion": "0.9.6",
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock/main/hosting/bodock/store/third/codock.web.BDM",
-      "sha256": "6607a977ff7b004b4a1df6b5af2be99710e168122f44c739aa9b1d88c2a77dfb",
-      "sizeBytes": 1435287
     }
   ]
 }

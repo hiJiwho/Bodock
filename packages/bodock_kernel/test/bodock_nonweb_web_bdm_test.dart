@@ -44,8 +44,8 @@ Uint8List _buildPlainZipWebBdm() {
   final archive = Archive();
   final files = <String, String>{
     'manifest.json': jsonEncode({
-      'id': 'codock',
-      'name': 'Codock Studio',
+      'id': 'sample-web-app',
+      'name': 'Sample Web App',
       'version': '0.5.1',
       'tier': 'third',
       'format': 'web.BDM',
@@ -57,12 +57,12 @@ Uint8List _buildPlainZipWebBdm() {
   <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
-  <div id="root">Codock Studio Ready</div>
+  <div id="root">Sample Web App Ready</div>
   <script type="module" src="assets/app.js"></script>
 </body>
 </html>''',
     'assets/style.css': 'body { color: #123456; }',
-    'assets/app.js': 'window.__codockReady = true;',
+    'assets/app.js': 'window.__sampleWebReady = true;',
   };
   for (final entry in files.entries) {
     final data = utf8.encode(entry.value);
@@ -79,7 +79,7 @@ void main() {
     late _SpyModuleManager manager;
     late Uint8List zipBytes;
     late String zipSha256;
-    late BodockModuleManifest codockManifest;
+    late BodockModuleManifest sampleWebManifest;
 
     setUp(() async {
       SharedPreferences.setMockInitialValues({});
@@ -94,13 +94,13 @@ void main() {
 
       zipBytes = _buildPlainZipWebBdm();
       zipSha256 = BodockModuleCrypto.sha256Hex(zipBytes);
-      codockManifest = BodockModuleManifest(
-        id: 'codock',
-        name: 'Codock Studio',
+      sampleWebManifest = BodockModuleManifest(
+        id: 'sample-web-app',
+        name: 'Sample Web App',
         version: '0.5.1',
         layer: BodockLayer.thirdmod,
         format: 'web.BDM',
-        url: 'https://raw.githubusercontent.com/hiJiwho/Bodock/main/hosting/bodock/store/third/codock.web.BDM',
+        url: 'https://example.com/third/sample-web-app.web.BDM',
         sha256: zipSha256,
         entry: 'index.html',
       );
@@ -116,50 +116,50 @@ void main() {
       final client = _MockZipHttpClient(zipBytes);
       manager.configureModuleHttpClientForTest(client);
 
-      await manager.installModule(codockManifest);
+      await manager.installModule(sampleWebManifest);
 
-      final resolvedId = evcRuntime.resolveInstalledModuleId('codock');
-      expect(resolvedId, 'codock');
+      final resolvedId = evcRuntime.resolveInstalledModuleId('sample-web-app');
+      expect(resolvedId, 'sample-web-app');
 
-      final rec = abStore.getRecord('codock');
+      final rec = abStore.getRecord('sample-web-app');
       expect(rec, isNotNull);
       expect(rec!.enabled, isTrue);
       expect(BodockModKind.fromTier(rec.tier), BodockModKind.web);
       expect(rec.activeVersion, '0.5.1');
 
       final raw = await abStore.readActiveBytecode(
-        'codock',
+        'sample-web-app',
         masterKey: evcRuntime.masterKey,
       );
       expect(raw, isNotNull);
       final decoded = jsonDecode(utf8.decode(raw!)) as Map<String, dynamic>;
-      expect(decoded['id'], 'codock');
+      expect(decoded['id'], 'sample-web-app');
       expect(decoded['version'], '0.5.1');
       final html = decoded['html'] as String?;
       expect(html, isNotNull);
-      expect(html, contains('Codock Studio Ready'));
+      expect(html, contains('Sample Web App Ready'));
       expect(html, contains('<style>\nbody { color: #123456; }\n</style>'));
-      expect(html, contains('<script type="module">\nwindow.__codockReady = true;\n</script>'));
+      expect(html, contains('<script type="module">\nwindow.__sampleWebReady = true;\n</script>'));
     });
 
     test('ensureBdmStagedForExecution stages plain-zip .web.BDM on non-Web when slot is empty', () async {
       final client = _MockZipHttpClient(zipBytes);
       manager.configureModuleHttpClientForTest(client);
 
-      expect(evcRuntime.resolveInstalledModuleId('codock'), isNull);
+      expect(evcRuntime.resolveInstalledModuleId('sample-web-app'), isNull);
 
-      final staged = await manager.ensureBdmStagedForExecution(codockManifest);
+      final staged = await manager.ensureBdmStagedForExecution(sampleWebManifest);
       expect(staged, isTrue);
       expect(client.requestCount, 1);
-      expect(evcRuntime.resolveInstalledModuleId('codock'), 'codock');
+      expect(evcRuntime.resolveInstalledModuleId('sample-web-app'), 'sample-web-app');
 
       final raw = await abStore.readActiveBytecode(
-        'codock',
+        'sample-web-app',
         masterKey: evcRuntime.masterKey,
       );
       expect(raw, isNotNull);
       final decoded = jsonDecode(utf8.decode(raw!)) as Map<String, dynamic>;
-      expect(decoded['html'], contains('Codock Studio Ready'));
+      expect(decoded['html'], contains('Sample Web App Ready'));
     });
 
     testWidgets(
@@ -168,7 +168,7 @@ void main() {
         final client = _MockZipHttpClient(zipBytes);
         manager.configureModuleHttpClientForTest(client);
 
-        await tester.runAsync(() => manager.installModule(codockManifest));
+        await tester.runAsync(() => manager.installModule(sampleWebManifest));
         expect(evcRuntime.resolveInstalledModuleId('webview'), isNull);
 
         await tester.pumpWidget(
@@ -176,7 +176,7 @@ void main() {
             home: Scaffold(
               body: BodockModuleView(
                 manager: manager,
-                module: codockManifest,
+                module: sampleWebManifest,
                 hideHeader: true,
               ),
             ),
@@ -203,7 +203,7 @@ void main() {
         final webViewFinder = find.byType(BodockNativeWebView);
         expect(webViewFinder, findsOneWidget);
         final webView = tester.widget<BodockNativeWebView>(webViewFinder);
-        expect(webView.initialHtml, contains('Codock Studio Ready'));
+        expect(webView.initialHtml, contains('Sample Web App Ready'));
 
         // Re-opening on the same manager must NOT call installRequiredSystemModules again.
         await tester.pumpWidget(
@@ -212,7 +212,7 @@ void main() {
               body: BodockModuleView(
                 key: const ValueKey('second_open'),
                 manager: manager,
-                module: codockManifest,
+                module: sampleWebManifest,
                 hideHeader: true,
               ),
             ),
@@ -238,14 +238,14 @@ void main() {
         final client = _MockZipHttpClient(zipBytes);
         manager.configureModuleHttpClientForTest(client);
 
-        expect(evcRuntime.resolveInstalledModuleId('codock'), isNull);
+        expect(evcRuntime.resolveInstalledModuleId('sample-web-app'), isNull);
 
         await tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
               body: BodockModuleView(
                 manager: manager,
-                module: codockManifest,
+                module: sampleWebManifest,
                 hideHeader: true,
               ),
             ),
@@ -256,7 +256,7 @@ void main() {
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 40)),
           );
-          if (evcRuntime.resolveInstalledModuleId('codock') != null &&
+          if (evcRuntime.resolveInstalledModuleId('sample-web-app') != null &&
               find.byType(BodockNativeWebView).evaluate().isNotEmpty) {
             break;
           }
@@ -264,7 +264,7 @@ void main() {
         await tester.pump();
 
         expect(client.requestCount, 1);
-        expect(evcRuntime.resolveInstalledModuleId('codock'), 'codock');
+        expect(evcRuntime.resolveInstalledModuleId('sample-web-app'), 'sample-web-app');
         expect(manager.autoInstallCalls, 1);
         expect(
           find.textContaining('BDM 패키지가 설치되어 있지 않습니다'),
