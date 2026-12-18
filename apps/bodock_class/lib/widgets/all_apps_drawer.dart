@@ -92,7 +92,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
   final ScrollController _scrollController = ScrollController();
 
   String _query = '';
-  int _drawerCategory = 0; // 0=전체, 1=Bo-dock 모듈, 2=시스템 앱
+  int _drawerCategory = 0; // 0=전체, 1=Bo-dock 모듈, 2=시스템 앱, 3=Windows 앱
   bool _isScrubbingFastScroll = false;
   bool _showFastScrollPopup = false;
   String? _scrubLetter;
@@ -104,6 +104,14 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
   void initState() {
     super.initState();
     _scrollController.addListener(_onScrollChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant AllAppsDrawer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_drawerCategory == 3 && !_hasOsApps()) {
+      _drawerCategory = 0;
+    }
   }
 
   @override
@@ -279,7 +287,41 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
     return rawDev;
   }
 
-  List<LauncherItem> _filterApps(BodockModuleManager? manager) {
+  bool _hasOsApps() {
+    for (final item in widget.apps) {
+      if (_isHiddenOrLegacyBodockItem(item)) continue;
+      final isOsSystem = _isOsSystemApp(item);
+      final modId = isOsSystem ? null : _extractBodockModuleId(item);
+      final isBodock = !isOsSystem && modId != null;
+      if (!isBodock) return true;
+    }
+    return false;
+  }
+
+  /// Returns `true` when [modId] / [manifest] refers to a Bo-dock system module
+  /// (e.g. Bo-dock 스토어, `resolvedTier == BodockTier.system`, or canonical ID in
+  /// [BodockModuleIds.systemModules]).
+  bool _isBodockSystemModule(
+    String modId,
+    BodockModuleManifest? manifest,
+  ) {
+    if (manifest != null && manifest.resolvedTier == BodockTier.system) {
+      return true;
+    }
+    final canonical = BodockModuleIds.canonicalize(modId);
+    if (BodockModuleIds.systemModules.contains(canonical)) {
+      return true;
+    }
+    if (modId.toLowerCase().startsWith('sys-')) {
+      return true;
+    }
+    return false;
+  }
+
+  List<LauncherItem> _filterApps(
+    BodockModuleManager? manager,
+    int activeCategory,
+  ) {
     final seenBodockIds = <String, int>{};
     final seenBodockRawIds = <String, String>{};
     final seenSystemKeys = <String>{};
@@ -289,12 +331,11 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
       final isOsSystem = _isOsSystemApp(item);
       final modId = isOsSystem ? null : _extractBodockModuleId(item);
       final isBodock = !isOsSystem && modId != null;
-      if (_drawerCategory == 1 && !isBodock) continue;
-      if (_drawerCategory == 2 && isBodock) continue;
       if (isBodock) {
         final canonical = BodockModuleIds.canonicalize(modId);
+        BodockModuleManifest? matched;
         if (manager != null) {
-          BodockModuleManifest? matched =
+          matched =
               manager.getInstalled(modId) ?? manager.getInstalled(canonical);
           if (matched == null) {
             for (final candidate in manager.allCatalogModules) {
@@ -309,6 +350,11 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
             continue;
           }
         }
+        final isBodockSystem = _isBodockSystemModule(modId, matched);
+        if (activeCategory == 1 && isBodockSystem) continue;
+        if (activeCategory == 2 && !isBodockSystem) continue;
+        if (activeCategory == 3) continue;
+
         final existingIdx = seenBodockIds[canonical];
         if (existingIdx != null) {
           final existingRaw = seenBodockRawIds[canonical] ?? '';
@@ -322,6 +368,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
         seenBodockIds[canonical] = base.length;
         seenBodockRawIds[canonical] = modId;
       } else {
+        if (activeCategory == 1 || activeCategory == 2) continue;
         final sysKey =
             (item.packageName?.trim().isNotEmpty == true)
                 ? item.packageName!.trim().toLowerCase()
@@ -468,10 +515,14 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
         widget.onOpenBodockModule ?? scope?.onOpenBodockModule;
     final openStore = widget.onOpenStore ?? scope?.onOpenStore;
 
-    final filtered = _filterApps(manager);
+    final hasOsApps = _hasOsApps();
+    final effectiveCategory =
+        (!hasOsApps && _drawerCategory == 3) ? 0 : _drawerCategory;
+
+    final filtered = _filterApps(manager, effectiveCategory);
     final officialBodockItems = <LauncherItem>[];
     final thirdPartyBodockItems = <LauncherItem>[];
-    if (_drawerCategory == 1) {
+    if (effectiveCategory == 1) {
       for (final item in filtered) {
         final modId = _extractBodockModuleId(item);
         final manifest = _resolveManifest(manager, modId);
@@ -483,7 +534,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
       }
     }
     final showCategorizedBodock =
-        _drawerCategory == 1 && thirdPartyBodockItems.isNotEmpty;
+        effectiveCategory == 1 && thirdPartyBodockItems.isNotEmpty;
 
     final columns = isTablet
         ? (screenSize.width / (148.0 * s)).floor().clamp(6, 10)
@@ -498,7 +549,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
     final searchHeight = AospThemeTokens.allAppsSearchBarHeight * s;
 
     final showPredicted =
-        _query.trim().isEmpty && widget.showSuggestions && _drawerCategory == 0;
+        _query.trim().isEmpty && widget.showSuggestions && effectiveCategory == 0;
     final predictedSource = widget.predictedApps ?? widget.apps;
     final predictedRow = showPredicted
         ? predictedSource.take(columns).toList()
@@ -665,8 +716,8 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
                     child: SegmentedButton<int>(
                       showSelectedIcon: false,
-                      segments: const [
-                        ButtonSegment(
+                      segments: [
+                        const ButtonSegment(
                           value: 0,
                           label: Text(
                             '전체',
@@ -675,7 +726,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        ButtonSegment(
+                        const ButtonSegment(
                           value: 1,
                           label: Text(
                             'Bo-dock 모듈',
@@ -684,7 +735,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        ButtonSegment(
+                        const ButtonSegment(
                           value: 2,
                           label: Text(
                             '시스템 앱',
@@ -693,12 +744,23 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
+                        if (hasOsApps)
+                          const ButtonSegment(
+                            value: 3,
+                            label: Text(
+                              'Windows 앱',
+                              maxLines: 1,
+                              softWrap: false,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
                       ],
-                      selected: {_drawerCategory},
-                      onSelectionChanged: (sel) => setState(() => _drawerCategory = sel.first),
+                      selected: {effectiveCategory},
+                      onSelectionChanged: (sel) =>
+                          setState(() => _drawerCategory = sel.first),
                     ),
                   ),
-                  if (_drawerCategory == 1)
+                  if (effectiveCategory == 1)
                     _buildBodockTabActionHeader(
                       horizontalPad: horizontalPad,
                       totalModules: filtered.length,
@@ -722,11 +784,12 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
                                     child: Text(
                                       _query.trim().isNotEmpty
                                           ? '"$_query"에 해당하는 앱이 없습니다'
-                                          : (_drawerCategory == 1
-                                              ? '설치된 Bo-dock 모듈이 없습니다.'
-                                              : (_drawerCategory == 2
-                                                  ? '표시할 시스템 앱이 없습니다.'
-                                                  : '표시할 앱이 없습니다.')),
+                                          : switch (effectiveCategory) {
+                                              1 => '설치된 Bo-dock 모듈이 없습니다.',
+                                              2 => '설치된 Bo-dock 시스템 앱이 없습니다.',
+                                              3 => '표시할 Windows 앱이 없습니다.',
+                                              _ => '표시할 앱이 없습니다.',
+                                            },
                                       textAlign: TextAlign.center,
                                       style: TextStyle(
                                         color: widget.settings.onSurfaceVariant,
