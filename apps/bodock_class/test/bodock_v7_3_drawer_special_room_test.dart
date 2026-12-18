@@ -178,8 +178,20 @@ void main() {
         expect(find.text('Android Settings'), findsNothing);
         expect(find.text('Sneaky Backslash URL'), findsNothing);
 
-        // Switch to "시스템 앱" tab — system apps appear there, Bo-dock module does not
+        // Switch to "시스템 앱" tab — Bo-dock system modules only; OS apps & regular modules must NOT appear
         await tester.tap(find.text('시스템 앱'));
+        await tester.pump();
+        expect(find.text('ClockDock'), findsNothing);
+        expect(find.text('Win Lower App'), findsNothing);
+        expect(find.text('Win Upper App'), findsNothing);
+        expect(find.text('Exe Path App'), findsNothing);
+        expect(find.text('Notepad Shortcut'), findsNothing);
+        expect(find.text('Mac System App'), findsNothing);
+        expect(find.text('Android Settings'), findsNothing);
+        expect(find.text('Sneaky Backslash URL'), findsNothing);
+
+        // Switch to "Windows 앱" tab — OS installed apps appear there, Bo-dock module does not
+        await tester.tap(find.text('Windows 앱'));
         await tester.pump();
         expect(find.text('ClockDock'), findsNothing);
         expect(find.text('Win Lower App'), findsOneWidget);
