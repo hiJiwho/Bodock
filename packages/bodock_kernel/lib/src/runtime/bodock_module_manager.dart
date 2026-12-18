@@ -5485,7 +5485,7 @@ class BodockModuleManager extends ChangeNotifier {
   ) async {
     if (kIsWeb) {
       throw UnsupportedError(
-        '웹 환경에서는 파일 경로 입력 대신 파일 선택 버튼을 사용해 .BDM 또는 .zip 파일을 설치해 주세요.',
+        '웹 환경에서는 파일 경로 입력 대신 파일 선택 버튼을 사용해 .web.BDM 또는 .BDM 파일을 설치해 주세요.',
       );
     }
     var cleanedPath = localFilePath.trim();

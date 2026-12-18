@@ -308,7 +308,7 @@ void main() {
       expect(find.text('서드파티 모듈 설치'), findsOneWidget);
 
       // Switch to local file mode
-      await tester.tap(find.text('로컬 .BDM / .zip 파일'));
+      await tester.tap(find.text('로컬 .web.BDM 파일'));
       await tester.pumpAndSettle();
 
       final pickButton = find.byKey(const Key('bodock_thirdparty_pick_file_button'));
@@ -318,7 +318,7 @@ void main() {
       // Validation error when submitting without picking a file
       await tester.tap(find.text('설치').last);
       await tester.pumpAndSettle();
-      expect(find.text('설치할 .BDM 또는 .zip 파일을 선택해 주세요.'), findsOneWidget);
+      expect(find.text('설치할 .web.BDM 또는 .BDM 파일을 선택해 주세요.'), findsOneWidget);
 
       // Pick local file
       await tester.tap(pickButton);

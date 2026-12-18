@@ -47,7 +47,7 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(find.text('서드파티 모듈 설치'), findsOneWidget);
         expect(find.text('URL 설치'), findsOneWidget);
-        expect(find.text('로컬 .BDM / .zip 파일'), findsOneWidget);
+        expect(find.text('로컬 .web.BDM 파일'), findsOneWidget);
         expect(find.text('로컬 개발 서버 예시'), findsOneWidget);
 
         // Verify the dialog TextField renders and accepts input without
@@ -64,7 +64,7 @@ void main() {
         expect(tester.takeException(), isNull);
 
         // Switch mode chip to local file and verify chips/labels update cleanly.
-        await tester.tap(find.text('로컬 .BDM / .zip 파일'));
+        await tester.tap(find.text('로컬 .web.BDM 파일'));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         expect(find.text('예시 경로 채우기'), findsOneWidget);
@@ -102,7 +102,7 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(find.text('서드파티 모듈 설치'), findsOneWidget);
         expect(find.text('URL 설치'), findsOneWidget);
-        expect(find.text('로컬 .BDM / .zip 파일'), findsOneWidget);
+        expect(find.text('로컬 .web.BDM 파일'), findsOneWidget);
         expect(find.text('로컬 개발 서버 예시'), findsOneWidget);
 
         // Tap sample URL chip and verify input is populated.

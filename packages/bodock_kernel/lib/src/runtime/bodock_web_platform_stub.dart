@@ -65,10 +65,10 @@ Map<String, String>? bodockWebConsumeOAuthCallbackParams() => null;
 /// Whether the browser native file picker (`<input type="file">`) is supported.
 bool get bodockWebSupportsFilePicker => false;
 
-/// Opens a browser file picker for `.BDM`/`.zip` module packages.
+/// Opens a browser file picker for `.web.BDM`/`.BDM` module packages.
 /// Always returns `null` on non-web platforms.
 Future<BodockPickedFile?> bodockWebPickFile({
-  String accept = '.BDM,.bdm,.zip',
+  String accept = '.web.BDM,.web.bdm,.BDM,.bdm',
 }) async =>
     null;
 
