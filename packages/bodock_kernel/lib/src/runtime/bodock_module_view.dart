@@ -295,7 +295,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
     }
 
     String? resolvedId = rt.resolveInstalledModuleId(widget.module.id);
-    if (resolvedId == null && kIsWeb && widget.module.isBdmPackage) {
+    if (resolvedId == null && widget.module.isBdmPackage) {
       try {
         final staged = await widget.manager.ensureBdmStagedForExecution(
           widget.module,
@@ -305,12 +305,14 @@ class _BodockModuleViewState extends State<BodockModuleView> {
         }
       } catch (e) {
         debugPrint(
-          '[BodockModuleView] Web .BDM staging failed for ${widget.module.id}: $e',
+          '[BodockModuleView] .BDM staging failed for ${widget.module.id}: $e',
         );
         if (mounted) {
           setState(() {
             _loadingBdm = false;
-            _error = bodockSanitizeDisplayText('웹 .BDM 모듈(${widget.module.id}) 준비 실패: $e');
+            _error = bodockSanitizeDisplayText(
+              '${kIsWeb ? '웹 ' : ''}.BDM 모듈(${widget.module.id}) 준비 실패: $e',
+            );
           });
         }
         return;
