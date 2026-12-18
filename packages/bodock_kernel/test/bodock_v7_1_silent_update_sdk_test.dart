@@ -381,13 +381,13 @@ void main() {
   });
 
   group('Pre-beta 4-part version constants & isNewerVersion', () {
-    test('exposes 0.9.1 kernel and app version constants', () {
-      expect(kBodockAppVersion, '0.9.1');
-      expect(BodockKernelUpdateService.kBodockAppVersion, '0.9.1');
-      expect(BodockKernelUpdateService.kernelVersion, '0.9.1');
-      expect(BodockKernelUpdateService.currentVersion, '0.9.1');
-      expect(BodockModuleManager.kBodockAppVersion, '0.9.1');
-      expect(BodockModuleManager.kernelVersion, '0.9.1');
+    test('exposes 0.9.3 kernel and app version constants', () {
+      expect(kBodockAppVersion, '0.9.3');
+      expect(BodockKernelUpdateService.kBodockAppVersion, '0.9.3');
+      expect(BodockKernelUpdateService.kernelVersion, '0.9.3');
+      expect(BodockKernelUpdateService.currentVersion, '0.9.3');
+      expect(BodockModuleManager.kBodockAppVersion, '0.9.3');
+      expect(BodockModuleManager.kernelVersion, '0.9.3');
     });
 
     test('cleanly compares 4-part version strings', () {

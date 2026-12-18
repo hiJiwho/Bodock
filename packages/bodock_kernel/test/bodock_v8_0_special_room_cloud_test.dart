@@ -2,12 +2,12 @@ import 'package:bodock_kernel/bodock_kernel.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  group('v0.9.1 Kernel Version', () {
-    test('kBodockAppVersion and BodockKernelUpdateService report 0.9.1', () {
-      expect(kBodockAppVersion, '0.9.1');
-      expect(BodockKernelUpdateService.kBodockAppVersion, '0.9.1');
-      expect(BodockKernelUpdateService.kernelVersion, '0.9.1');
-      expect(BodockKernelUpdateService.currentVersion, '0.9.1');
+  group('v0.9.3 Kernel Version', () {
+    test('kBodockAppVersion and BodockKernelUpdateService report 0.9.3', () {
+      expect(kBodockAppVersion, '0.9.3');
+      expect(BodockKernelUpdateService.kBodockAppVersion, '0.9.3');
+      expect(BodockKernelUpdateService.kernelVersion, '0.9.3');
+      expect(BodockKernelUpdateService.currentVersion, '0.9.3');
     });
   });
 

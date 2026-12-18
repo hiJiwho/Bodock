@@ -591,9 +591,18 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   bool _openWidgetTarget(String widgetKind) {
     final targetMod = switch (widgetKind) {
-      'bodock_big_clock' || 'bodock_remaining_time' => 'mod-clock',
-      'bodock_daily_timetable' || 'bodock_current_class' => 'mod-timetable',
-      'bodock_meal_today' || 'bodock_meal_tomorrow' => 'mod-meal',
+      'bodock_big_clock' ||
+      'bodock_clock_giant' ||
+      'bodock_remaining_time' =>
+        'mod-clock',
+      'bodock_daily_timetable' ||
+      'bodock_timetable_today' ||
+      'bodock_current_class' =>
+        'mod-timetable',
+      'bodock_meal_today' ||
+      'bodock_meal_daily' ||
+      'bodock_meal_tomorrow' =>
+        'mod-meal',
       'bodock_cloud_storage' || 'bodock_teacher_otp' => 'mod-cloud',
       'bodock_random_picker' => 'mod-randomdock',
       'bodock_pendock_shortcut' => 'mod-pendock',

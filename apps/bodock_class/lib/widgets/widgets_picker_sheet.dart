@@ -451,8 +451,10 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
     'bodock_timetable',
     'bodock_clock',
     'bodock_meal',
+    'bodock_pendock',
     'bodock_cloud',
     'bodock_random',
+    'bodock_task',
     'bodock_teacher',
     _androidGroupId,
   };
