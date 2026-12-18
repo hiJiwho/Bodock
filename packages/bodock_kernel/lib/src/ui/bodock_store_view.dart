@@ -313,14 +313,17 @@ class _BodockStoreViewState extends State<BodockStoreView> {
   Future<bool> _confirmThirdPartyPermissions(
     BodockModuleManifest module,
   ) async {
+    if (!mounted || !_hasNavigator(context)) return false;
     final displayName = bodockDisplayName(module.id, fallback: module.name);
     final developer = module.developer.trim();
     final confirmed = await showGeneralDialog<bool>(
       context: context,
       barrierDismissible: true,
-      barrierLabel: '닫기',
+      barrierLabel: _safeBarrierLabel(context),
       barrierColor: Colors.black38,
-      pageBuilder: (ctx, _, _) => AlertDialog(
+      pageBuilder: (ctx, _, _) => _wrapDialogHost(
+        ctx,
+        AlertDialog(
         semanticLabel: '권한 요청 확인',
         backgroundColor: BodockSurfaceTokens.surface,
         surfaceTintColor: Colors.transparent,
@@ -472,7 +475,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
             style: TextButton.styleFrom(
               foregroundColor: BodockSurfaceTokens.textSecondary,
             ),
-            onPressed: () => Navigator.of(ctx).pop(false),
+            onPressed: () => Navigator.maybeOf(ctx)?.pop(false),
             child: const Text('취소'),
           ),
           FilledButton(
@@ -480,13 +483,14 @@ class _BodockStoreViewState extends State<BodockStoreView> {
               backgroundColor: BodockSurfaceTokens.accent,
               foregroundColor: BodockSurfaceTokens.onAccent,
             ),
-            onPressed: () => Navigator.of(ctx).pop(true),
+            onPressed: () => Navigator.maybeOf(ctx)?.pop(true),
             child: const Text(
               '허용 후 설치',
               style: TextStyle(fontWeight: FontWeight.w800),
             ),
           ),
         ],
+      ),
       ),
     );
     return confirmed == true;
@@ -569,501 +573,24 @@ class _BodockStoreViewState extends State<BodockStoreView> {
   }
 
   Future<void> _showThirdPartyInstallDialog() async {
-    final inputController = TextEditingController();
-    var mode = 'url'; // 'url' | 'file'
-    var submitting = false;
-    String? dialogError;
+    if (!mounted || !_hasNavigator(context)) return;
 
     final installed = await showGeneralDialog<BodockModuleManifest>(
       context: context,
       barrierDismissible: true,
-      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      barrierLabel: _safeBarrierLabel(context),
       barrierColor: Colors.black.withValues(alpha: 0.35),
       transitionDuration: const Duration(milliseconds: 180),
       pageBuilder: (dialogCtx, _, _) {
-        return StatefulBuilder(
-          builder: (ctx, setDialogState) {
-            Future<void> handleInstall() async {
-              final raw = inputController.text.trim();
-              if (raw.isEmpty) {
-                setDialogState(() {
-                  dialogError = mode == 'url'
-                      ? 'manifest.json, .bodock 또는 https:// URL을 입력해 주세요.'
-                      : '로컬 .bodock 또는 .zip 파일 경로를 입력해 주세요.';
-                });
-                return;
-              }
-              setDialogState(() {
-                submitting = true;
-                dialogError = null;
-              });
-              try {
-                final mod = mode == 'url'
-                    ? await widget.manager.installThirdPartyFromUrl(raw)
-                    : await widget.manager.installThirdPartyFromLocalFile(raw);
-                if (widget.onModuleInstalled != null) {
-                  await widget.onModuleInstalled!(mod);
-                }
-                if (ctx.mounted) {
-                  Navigator.of(ctx).pop(mod);
-                }
-              } catch (e) {
-                if (ctx.mounted) {
-                  setDialogState(() {
-                    submitting = false;
-                    dialogError = '설치 실패: $e';
-                  });
-                }
-              }
-            }
-
-            return SafeArea(
-              child: Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 520),
-                    child: Material(
-                      type: MaterialType.transparency,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(22),
-                        child: BackdropFilter(
-                          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                          child: Container(
-                            padding: const EdgeInsets.all(22),
-                            decoration: BoxDecoration(
-                              color: BodockSurfaceTokens.surface,
-                              borderRadius: BorderRadius.circular(22),
-                              border: Border.all(
-                                color: BodockSurfaceTokens.outline,
-                                width: 1.2,
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.14),
-                                  blurRadius: 28,
-                                  offset: const Offset(0, 12),
-                                ),
-                              ],
-                            ),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Row(
-                                  children: [
-                                    Container(
-                                      width: 38,
-                                      height: 38,
-                                      decoration: BoxDecoration(
-                                        color: BodockSurfaceTokens.accentSoft,
-                                        borderRadius: BorderRadius.circular(10),
-                                        border: Border.all(
-                                          color: BodockSurfaceTokens.accent
-                                              .withValues(alpha: 0.25),
-                                        ),
-                                      ),
-                                      child: const Icon(
-                                        Icons.extension_rounded,
-                                        color: BodockSurfaceTokens.accent,
-                                        size: 20,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    const Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            '서드파티 모듈 설치',
-                                            style: TextStyle(
-                                              color: BodockSurfaceTokens.textPrimary,
-                                              fontSize: 17,
-                                              fontWeight: FontWeight.w800,
-                                            ),
-                                          ),
-                                          SizedBox(height: 2),
-                                          Text(
-                                            'manifest.json · .bodock 패키지 · 웹 앱 URL 또는 로컬 파일',
-                                            style: TextStyle(
-                                              color: BodockSurfaceTokens.textSecondary,
-                                              fontSize: 12,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    IconButton(
-                                      onPressed: submitting
-                                          ? null
-                                          : () => Navigator.of(ctx).pop(),
-                                      icon: const Icon(
-                                        Icons.close_rounded,
-                                        color: BodockSurfaceTokens.textSecondary,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 16),
-                                Row(
-                                  children: [
-                                    ChoiceChip(
-                                      avatar: Icon(
-                                        Icons.link_rounded,
-                                        size: 16,
-                                        color: mode == 'url'
-                                            ? BodockSurfaceTokens.accent
-                                            : BodockSurfaceTokens.textSecondary,
-                                      ),
-                                      label: Text(
-                                        'URL 설치',
-                                        style: TextStyle(
-                                          color: mode == 'url'
-                                              ? BodockSurfaceTokens.accent
-                                              : BodockSurfaceTokens.textPrimary,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                      backgroundColor: BodockSurfaceTokens.surfaceAlt,
-                                      selectedColor: BodockSurfaceTokens.accentSoft,
-                                      side: BorderSide(
-                                        color: mode == 'url'
-                                            ? BodockSurfaceTokens.accent
-                                            : BodockSurfaceTokens.outline,
-                                      ),
-                                      selected: mode == 'url',
-                                      onSelected: submitting
-                                          ? null
-                                          : (_) => setDialogState(() {
-                                                mode = 'url';
-                                                dialogError = null;
-                                              }),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    ChoiceChip(
-                                      avatar: Icon(
-                                        Icons.folder_open_rounded,
-                                        size: 16,
-                                        color: mode == 'file'
-                                            ? BodockSurfaceTokens.accent
-                                            : BodockSurfaceTokens.textSecondary,
-                                      ),
-                                      label: Text(
-                                        '로컬 .bodock 파일',
-                                        style: TextStyle(
-                                          color: mode == 'file'
-                                              ? BodockSurfaceTokens.accent
-                                              : BodockSurfaceTokens.textPrimary,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                      backgroundColor: BodockSurfaceTokens.surfaceAlt,
-                                      selectedColor: BodockSurfaceTokens.accentSoft,
-                                      side: BorderSide(
-                                        color: mode == 'file'
-                                            ? BodockSurfaceTokens.accent
-                                            : BodockSurfaceTokens.outline,
-                                      ),
-                                      selected: mode == 'file',
-                                      onSelected: submitting
-                                          ? null
-                                          : (_) => setDialogState(() {
-                                                mode = 'file';
-                                                dialogError = null;
-                                              }),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 14),
-                                TextField(
-                                  controller: inputController,
-                                  enabled: !submitting,
-                                  style: const TextStyle(
-                                    color: BodockSurfaceTokens.textPrimary,
-                                    fontSize: 13.5,
-                                  ),
-                                  decoration: InputDecoration(
-                                    filled: true,
-                                    fillColor: BodockSurfaceTokens.surfaceAlt,
-                                    labelText: mode == 'url'
-                                        ? 'URL (manifest.json / .bodock / https://...)'
-                                        : '로컬 .bodock 파일 경로',
-                                    labelStyle: const TextStyle(
-                                      color: BodockSurfaceTokens.textSecondary,
-                                    ),
-                                    hintText: mode == 'url'
-                                        ? 'https://example.com/manifest.json'
-                                        : '/path/to/my-module.bodock',
-                                    hintStyle: const TextStyle(
-                                      color: BodockSurfaceTokens.textSecondary,
-                                    ),
-                                    border: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(12),
-                                      borderSide: const BorderSide(
-                                        color: BodockSurfaceTokens.outline,
-                                      ),
-                                    ),
-                                    enabledBorder: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(12),
-                                      borderSide: const BorderSide(
-                                        color: BodockSurfaceTokens.outline,
-                                      ),
-                                    ),
-                                    focusedBorder: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(12),
-                                      borderSide: const BorderSide(
-                                        color: BodockSurfaceTokens.accent,
-                                        width: 1.5,
-                                      ),
-                                    ),
-                                  ),
-                                  onSubmitted: (_) {
-                                    if (!submitting) handleInstall();
-                                  },
-                                ),
-                                const SizedBox(height: 10),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 10,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: BodockSurfaceTokens.surfaceAlt,
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(
-                                      color: BodockSurfaceTokens.outline,
-                                    ),
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        mode == 'file'
-                                            ? '로컬 사이드로딩 안내: bodock-cli.mjs pack 명령으로 생성한 .bodock(또는 .zip) 파일의 전체 경로를 입력하세요.'
-                                            : 'URL 설치 안내: manifest.json, .bodock 패키지 URL 또는 로컬 개발 서버 주소를 입력하세요.',
-                                        style: const TextStyle(
-                                          color: BodockSurfaceTokens.textSecondary,
-                                          fontSize: 11.5,
-                                          height: 1.35,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 8),
-                                      Wrap(
-                                        spacing: 6,
-                                        runSpacing: 6,
-                                        children: mode == 'file'
-                                            ? [
-                                                ActionChip(
-                                                  backgroundColor:
-                                                      BodockSurfaceTokens.surface,
-                                                  side: const BorderSide(
-                                                    color:
-                                                        BodockSurfaceTokens.outline,
-                                                  ),
-                                                  avatar: const Icon(
-                                                    Icons.auto_fix_high_rounded,
-                                                    size: 14,
-                                                    color:
-                                                        BodockSurfaceTokens.accent,
-                                                  ),
-                                                  label: const Text(
-                                                    '예시 경로 채우기',
-                                                    style: TextStyle(
-                                                      color: BodockSurfaceTokens.textPrimary,
-                                                      fontSize: 11.5,
-                                                    ),
-                                                  ),
-                                                  visualDensity:
-                                                      VisualDensity.compact,
-                                                  onPressed: submitting
-                                                      ? null
-                                                      : () {
-                                                          const sample =
-                                                              './ext-demo-0.8.0.0.bodock';
-                                                          inputController.value =
-                                                              const TextEditingValue(
-                                                            text: sample,
-                                                            selection:
-                                                                TextSelection
-                                                                    .collapsed(
-                                                              offset:
-                                                                  sample.length,
-                                                            ),
-                                                          );
-                                                          setDialogState(() {
-                                                            dialogError = null;
-                                                          });
-                                                        },
-                                                ),
-                                                ActionChip(
-                                                  backgroundColor:
-                                                      BodockSurfaceTokens.surface,
-                                                  side: const BorderSide(
-                                                    color:
-                                                        BodockSurfaceTokens.outline,
-                                                  ),
-                                                  avatar: const Icon(
-                                                    Icons.folder_outlined,
-                                                    size: 14,
-                                                    color:
-                                                        BodockSurfaceTokens.accent,
-                                                  ),
-                                                  label: const Text(
-                                                    '다운로드 폴더 예시',
-                                                    style: TextStyle(
-                                                      color: BodockSurfaceTokens.textPrimary,
-                                                      fontSize: 11.5,
-                                                    ),
-                                                  ),
-                                                  visualDensity:
-                                                      VisualDensity.compact,
-                                                  onPressed: submitting
-                                                      ? null
-                                                      : () {
-                                                          const sample =
-                                                              '/tmp/ext-demo-0.8.0.0.bodock';
-                                                          inputController.value =
-                                                              const TextEditingValue(
-                                                            text: sample,
-                                                            selection:
-                                                                TextSelection
-                                                                    .collapsed(
-                                                              offset:
-                                                                  sample.length,
-                                                            ),
-                                                          );
-                                                          setDialogState(() {
-                                                            dialogError = null;
-                                                          });
-                                                        },
-                                                ),
-                                              ]
-                                            : [
-                                                ActionChip(
-                                                  backgroundColor:
-                                                      BodockSurfaceTokens.surface,
-                                                  side: const BorderSide(
-                                                    color:
-                                                        BodockSurfaceTokens.outline,
-                                                  ),
-                                                  avatar: const Icon(
-                                                    Icons.terminal_rounded,
-                                                    size: 14,
-                                                    color:
-                                                        BodockSurfaceTokens.accent,
-                                                  ),
-                                                  label: const Text(
-                                                    '로컬 개발 서버 예시',
-                                                    style: TextStyle(
-                                                      color: BodockSurfaceTokens.textPrimary,
-                                                      fontSize: 11.5,
-                                                    ),
-                                                  ),
-                                                  visualDensity:
-                                                      VisualDensity.compact,
-                                                  onPressed: submitting
-                                                      ? null
-                                                      : () {
-                                                          const sample =
-                                                              'http://127.0.0.1:8787/manifest.json';
-                                                          inputController.value =
-                                                              const TextEditingValue(
-                                                            text: sample,
-                                                            selection:
-                                                                TextSelection
-                                                                    .collapsed(
-                                                              offset:
-                                                                  sample.length,
-                                                            ),
-                                                          );
-                                                          setDialogState(() {
-                                                            dialogError = null;
-                                                          });
-                                                        },
-                                                ),
-                                              ],
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                if (dialogError != null) ...[
-                                  const SizedBox(height: 10),
-                                  Text(
-                                    dialogError!,
-                                    style: const TextStyle(
-                                      color: BodockSurfaceTokens.danger,
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ],
-                                const SizedBox(height: 18),
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.end,
-                                  children: [
-                                    TextButton(
-                                      style: TextButton.styleFrom(
-                                        foregroundColor:
-                                            BodockSurfaceTokens.textSecondary,
-                                      ),
-                                      onPressed: submitting
-                                          ? null
-                                          : () => Navigator.of(ctx).pop(),
-                                      child: const Text('취소'),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    FilledButton.icon(
-                                      style: FilledButton.styleFrom(
-                                        backgroundColor:
-                                            BodockSurfaceTokens.accent,
-                                        foregroundColor: BodockSurfaceTokens.onAccent,
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 18,
-                                          vertical: 12,
-                                        ),
-                                      ),
-                                      onPressed:
-                                          submitting ? null : handleInstall,
-                                      icon: submitting
-                                          ? const SizedBox(
-                                              width: 16,
-                                              height: 16,
-                                              child: CircularProgressIndicator(
-                                                strokeWidth: 2,
-                                                color: BodockSurfaceTokens.onAccent,
-                                              ),
-                                            )
-                                          : const Icon(
-                                              Icons.download_rounded,
-                                              size: 18,
-                                            ),
-                                      label: Text(
-                                        submitting ? '설치 중...' : '설치',
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w800,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            );
-          },
+        return _wrapDialogHost(
+          dialogCtx,
+          _ThirdPartyInstallDialog(
+            manager: widget.manager,
+            onModuleInstalled: widget.onModuleInstalled,
+          ),
         );
       },
     );
-
-    inputController.dispose();
 
     if (installed != null && mounted) {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
@@ -1184,13 +711,16 @@ class _BodockStoreViewState extends State<BodockStoreView> {
   }
 
   Future<void> _confirmAndUninstall(BodockModuleManifest mod) async {
+    if (!mounted || !_hasNavigator(context)) return;
     final displayName = bodockDisplayName(mod.id, fallback: mod.name);
     final confirmed = await showGeneralDialog<bool>(
       context: context,
       barrierDismissible: true,
-      barrierLabel: '닫기',
+      barrierLabel: _safeBarrierLabel(context),
       barrierColor: Colors.black38,
-      pageBuilder: (ctx, _, _) => AlertDialog(
+      pageBuilder: (ctx, _, _) => _wrapDialogHost(
+        ctx,
+        AlertDialog(
         semanticLabel: '모듈 제거',
         backgroundColor: BodockSurfaceTokens.surface,
         surfaceTintColor: Colors.transparent,
@@ -1214,7 +744,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
             style: TextButton.styleFrom(
               foregroundColor: BodockSurfaceTokens.textSecondary,
             ),
-            onPressed: () => Navigator.of(ctx).pop(false),
+            onPressed: () => Navigator.maybeOf(ctx)?.pop(false),
             child: const Text('취소'),
           ),
           FilledButton(
@@ -1222,10 +752,11 @@ class _BodockStoreViewState extends State<BodockStoreView> {
               backgroundColor: BodockSurfaceTokens.danger,
               foregroundColor: BodockSurfaceTokens.textPrimary,
             ),
-            onPressed: () => Navigator.of(ctx).pop(true),
+            onPressed: () => Navigator.maybeOf(ctx)?.pop(true),
             child: const Text('제거'),
           ),
         ],
+      ),
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -1256,9 +787,20 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     }
   }
 
-  Widget _wrapMaterialHost(BuildContext context, Widget child) {
+  bool _hasNavigator(BuildContext ctx) =>
+      (Navigator.maybeOf(ctx, rootNavigator: true) ?? Navigator.maybeOf(ctx)) !=
+      null;
+
+  String _safeBarrierLabel(BuildContext ctx) =>
+      Localizations.of<MaterialLocalizations>(
+        ctx,
+        MaterialLocalizations,
+      )?.modalBarrierDismissLabel ??
+      'Dismiss';
+
+  ThemeData _buildStoreTheme() {
     final baseTheme = bodockThemeData();
-    final darkTheme = baseTheme.copyWith(
+    return baseTheme.copyWith(
       brightness: Brightness.dark,
       scaffoldBackgroundColor: BodockSurfaceTokens.bg,
       appBarTheme: const AppBarTheme(
@@ -1331,26 +873,47 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         ),
       ),
     );
+  }
+
+  Widget _ensureMaterialLocalizations(BuildContext ctx, Widget child) {
+    Widget result = child;
+    if (Localizations.of<MaterialLocalizations>(ctx, MaterialLocalizations) ==
+        null) {
+      result = Localizations(
+        locale: Localizations.maybeLocaleOf(ctx) ?? const Locale('en', 'US'),
+        delegates: const <LocalizationsDelegate<dynamic>>[
+          DefaultMaterialLocalizations.delegate,
+          DefaultWidgetsLocalizations.delegate,
+        ],
+        child: result,
+      );
+    }
+    if (Directionality.maybeOf(ctx) == null) {
+      result = Directionality(
+        textDirection: TextDirection.ltr,
+        child: result,
+      );
+    }
+    return result;
+  }
+
+  Widget _wrapDialogHost(BuildContext dialogCtx, Widget child) {
     final themed = Theme(
-      data: darkTheme,
+      data: _buildStoreTheme(),
+      child: child,
+    );
+    return _ensureMaterialLocalizations(dialogCtx, themed);
+  }
+
+  Widget _wrapMaterialHost(BuildContext context, Widget child) {
+    final themed = Theme(
+      data: _buildStoreTheme(),
       child: Material(
         color: BodockSurfaceTokens.bg,
         child: child,
       ),
     );
-    if (Localizations.of<MaterialLocalizations>(
-            context, MaterialLocalizations) !=
-        null) {
-      return themed;
-    }
-    return Localizations(
-      locale: const Locale('en', 'US'),
-      delegates: const <LocalizationsDelegate<dynamic>>[
-        DefaultMaterialLocalizations.delegate,
-        DefaultWidgetsLocalizations.delegate,
-      ],
-      child: themed,
-    );
+    return _ensureMaterialLocalizations(context, themed);
   }
 
   @override
@@ -2108,6 +1671,481 @@ class _BodockStoreViewState extends State<BodockStoreView> {
           onPressed: () => _confirmAndUninstall(installed),
         ),
       ],
+    );
+  }
+}
+
+
+class _ThirdPartyInstallDialog extends StatefulWidget {
+  const _ThirdPartyInstallDialog({
+    required this.manager,
+    this.onModuleInstalled,
+  });
+
+  final BodockModuleManager manager;
+  final Future<void> Function(BodockModuleManifest module)? onModuleInstalled;
+
+  @override
+  State<_ThirdPartyInstallDialog> createState() =>
+      _ThirdPartyInstallDialogState();
+}
+
+class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
+  final TextEditingController _inputController = TextEditingController();
+  String _mode = 'url'; // 'url' | 'file'
+  bool _submitting = false;
+  String? _dialogError;
+
+  @override
+  void dispose() {
+    _inputController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleInstall() async {
+    final raw = _inputController.text.trim();
+    if (raw.isEmpty) {
+      setState(() {
+        _dialogError = _mode == 'url'
+            ? 'manifest.json, .bodock 또는 https:// URL을 입력해 주세요.'
+            : '로컬 .bodock 또는 .zip 파일 경로를 입력해 주세요.';
+      });
+      return;
+    }
+    setState(() {
+      _submitting = true;
+      _dialogError = null;
+    });
+    try {
+      final mod = _mode == 'url'
+          ? await widget.manager.installThirdPartyFromUrl(raw)
+          : await widget.manager.installThirdPartyFromLocalFile(raw);
+      final onInstalled = widget.onModuleInstalled;
+      if (onInstalled != null) {
+        await onInstalled(mod);
+      }
+      if (mounted) {
+        Navigator.maybeOf(context)?.pop(mod);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _submitting = false;
+          _dialogError = '설치 실패: $e';
+        });
+      }
+    }
+  }
+
+  void _fillSample(String sample) {
+    _inputController.value = TextEditingValue(
+      text: sample,
+      selection: TextSelection.collapsed(offset: sample.length),
+    );
+    setState(() {
+      _dialogError = null;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: Material(
+              type: MaterialType.transparency,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(22),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                  child: Container(
+                    padding: const EdgeInsets.all(22),
+                    decoration: BoxDecoration(
+                      color: BodockSurfaceTokens.surface,
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(
+                        color: BodockSurfaceTokens.outline,
+                        width: 1.2,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.14),
+                          blurRadius: 28,
+                          offset: const Offset(0, 12),
+                        ),
+                      ],
+                    ),
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                width: 38,
+                                height: 38,
+                                decoration: BoxDecoration(
+                                  color: BodockSurfaceTokens.accentSoft,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: BodockSurfaceTokens.accent
+                                        .withValues(alpha: 0.25),
+                                  ),
+                                ),
+                                child: const Icon(
+                                  Icons.extension_rounded,
+                                  color: BodockSurfaceTokens.accent,
+                                  size: 20,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              const Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '서드파티 모듈 설치',
+                                      style: TextStyle(
+                                        color: BodockSurfaceTokens.textPrimary,
+                                        fontSize: 17,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                    SizedBox(height: 2),
+                                    Text(
+                                      'manifest.json · .bodock 패키지 · 웹 앱 URL 또는 로컬 파일',
+                                      style: TextStyle(
+                                        color:
+                                            BodockSurfaceTokens.textSecondary,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              IconButton(
+                                onPressed: _submitting
+                                    ? null
+                                    : () => Navigator.maybeOf(context)?.pop(),
+                                icon: const Icon(
+                                  Icons.close_rounded,
+                                  color: BodockSurfaceTokens.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+                          Row(
+                            children: [
+                              ChoiceChip(
+                                avatar: Icon(
+                                  Icons.link_rounded,
+                                  size: 16,
+                                  color: _mode == 'url'
+                                      ? BodockSurfaceTokens.accent
+                                      : BodockSurfaceTokens.textSecondary,
+                                ),
+                                label: Text(
+                                  'URL 설치',
+                                  style: TextStyle(
+                                    color: _mode == 'url'
+                                        ? BodockSurfaceTokens.accent
+                                        : BodockSurfaceTokens.textPrimary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                backgroundColor: BodockSurfaceTokens.surfaceAlt,
+                                selectedColor: BodockSurfaceTokens.accentSoft,
+                                side: BorderSide(
+                                  color: _mode == 'url'
+                                      ? BodockSurfaceTokens.accent
+                                      : BodockSurfaceTokens.outline,
+                                ),
+                                selected: _mode == 'url',
+                                onSelected: _submitting
+                                    ? null
+                                    : (_) => setState(() {
+                                          _mode = 'url';
+                                          _dialogError = null;
+                                        }),
+                              ),
+                              const SizedBox(width: 8),
+                              ChoiceChip(
+                                avatar: Icon(
+                                  Icons.folder_open_rounded,
+                                  size: 16,
+                                  color: _mode == 'file'
+                                      ? BodockSurfaceTokens.accent
+                                      : BodockSurfaceTokens.textSecondary,
+                                ),
+                                label: Text(
+                                  '로컬 .bodock 파일',
+                                  style: TextStyle(
+                                    color: _mode == 'file'
+                                        ? BodockSurfaceTokens.accent
+                                        : BodockSurfaceTokens.textPrimary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                backgroundColor: BodockSurfaceTokens.surfaceAlt,
+                                selectedColor: BodockSurfaceTokens.accentSoft,
+                                side: BorderSide(
+                                  color: _mode == 'file'
+                                      ? BodockSurfaceTokens.accent
+                                      : BodockSurfaceTokens.outline,
+                                ),
+                                selected: _mode == 'file',
+                                onSelected: _submitting
+                                    ? null
+                                    : (_) => setState(() {
+                                          _mode = 'file';
+                                          _dialogError = null;
+                                        }),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 14),
+                          TextField(
+                            controller: _inputController,
+                            enabled: !_submitting,
+                            style: const TextStyle(
+                              color: BodockSurfaceTokens.textPrimary,
+                              fontSize: 13.5,
+                            ),
+                            decoration: InputDecoration(
+                              filled: true,
+                              fillColor: BodockSurfaceTokens.surfaceAlt,
+                              labelText: _mode == 'url'
+                                  ? 'URL (manifest.json / .bodock / https://...)'
+                                  : '로컬 .bodock 파일 경로',
+                              labelStyle: const TextStyle(
+                                color: BodockSurfaceTokens.textSecondary,
+                              ),
+                              hintText: _mode == 'url'
+                                  ? 'https://example.com/manifest.json'
+                                  : '/path/to/my-module.bodock',
+                              hintStyle: const TextStyle(
+                                color: BodockSurfaceTokens.textSecondary,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide: const BorderSide(
+                                  color: BodockSurfaceTokens.outline,
+                                ),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide: const BorderSide(
+                                  color: BodockSurfaceTokens.outline,
+                                ),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide: const BorderSide(
+                                  color: BodockSurfaceTokens.accent,
+                                  width: 1.5,
+                                ),
+                              ),
+                            ),
+                            onSubmitted: (_) {
+                              if (!_submitting) _handleInstall();
+                            },
+                          ),
+                          const SizedBox(height: 10),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: BodockSurfaceTokens.surfaceAlt,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: BodockSurfaceTokens.outline,
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _mode == 'file'
+                                      ? '로컬 사이드로딩 안내: bodock-cli.mjs pack 명령으로 생성한 .bodock(또는 .zip) 파일의 전체 경로를 입력하세요.'
+                                      : 'URL 설치 안내: manifest.json, .bodock 패키지 URL 또는 로컬 개발 서버 주소를 입력하세요.',
+                                  style: const TextStyle(
+                                    color: BodockSurfaceTokens.textSecondary,
+                                    fontSize: 11.5,
+                                    height: 1.35,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  children: _mode == 'file'
+                                      ? [
+                                          ActionChip(
+                                            backgroundColor:
+                                                BodockSurfaceTokens.surface,
+                                            side: const BorderSide(
+                                              color:
+                                                  BodockSurfaceTokens.outline,
+                                            ),
+                                            avatar: const Icon(
+                                              Icons.auto_fix_high_rounded,
+                                              size: 14,
+                                              color: BodockSurfaceTokens.accent,
+                                            ),
+                                            label: const Text(
+                                              '예시 경로 채우기',
+                                              style: TextStyle(
+                                                color: BodockSurfaceTokens
+                                                    .textPrimary,
+                                                fontSize: 11.5,
+                                              ),
+                                            ),
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            onPressed: _submitting
+                                                ? null
+                                                : () => _fillSample(
+                                                      './ext-demo-0.8.0.0.bodock',
+                                                    ),
+                                          ),
+                                          ActionChip(
+                                            backgroundColor:
+                                                BodockSurfaceTokens.surface,
+                                            side: const BorderSide(
+                                              color:
+                                                  BodockSurfaceTokens.outline,
+                                            ),
+                                            avatar: const Icon(
+                                              Icons.folder_outlined,
+                                              size: 14,
+                                              color: BodockSurfaceTokens.accent,
+                                            ),
+                                            label: const Text(
+                                              '다운로드 폴더 예시',
+                                              style: TextStyle(
+                                                color: BodockSurfaceTokens
+                                                    .textPrimary,
+                                                fontSize: 11.5,
+                                              ),
+                                            ),
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            onPressed: _submitting
+                                                ? null
+                                                : () => _fillSample(
+                                                      '/tmp/ext-demo-0.8.0.0.bodock',
+                                                    ),
+                                          ),
+                                        ]
+                                      : [
+                                          ActionChip(
+                                            backgroundColor:
+                                                BodockSurfaceTokens.surface,
+                                            side: const BorderSide(
+                                              color:
+                                                  BodockSurfaceTokens.outline,
+                                            ),
+                                            avatar: const Icon(
+                                              Icons.terminal_rounded,
+                                              size: 14,
+                                              color: BodockSurfaceTokens.accent,
+                                            ),
+                                            label: const Text(
+                                              '로컬 개발 서버 예시',
+                                              style: TextStyle(
+                                                color: BodockSurfaceTokens
+                                                    .textPrimary,
+                                                fontSize: 11.5,
+                                              ),
+                                            ),
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            onPressed: _submitting
+                                                ? null
+                                                : () => _fillSample(
+                                                      'http://127.0.0.1:8787/manifest.json',
+                                                    ),
+                                          ),
+                                        ],
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (_dialogError case final errorText?) ...[
+                            const SizedBox(height: 10),
+                            Text(
+                              errorText,
+                              style: const TextStyle(
+                                color: BodockSurfaceTokens.danger,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 18),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              TextButton(
+                                style: TextButton.styleFrom(
+                                  foregroundColor:
+                                      BodockSurfaceTokens.textSecondary,
+                                ),
+                                onPressed: _submitting
+                                    ? null
+                                    : () => Navigator.maybeOf(context)?.pop(),
+                                child: const Text('취소'),
+                              ),
+                              const SizedBox(width: 8),
+                              FilledButton.icon(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: BodockSurfaceTokens.accent,
+                                  foregroundColor: BodockSurfaceTokens.onAccent,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 18,
+                                    vertical: 12,
+                                  ),
+                                ),
+                                onPressed: _submitting ? null : _handleInstall,
+                                icon: _submitting
+                                    ? const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: BodockSurfaceTokens.onAccent,
+                                        ),
+                                      )
+                                    : const Icon(
+                                        Icons.download_rounded,
+                                        size: 18,
+                                      ),
+                                label: Text(
+                                  _submitting ? '설치 중...' : '설치',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
