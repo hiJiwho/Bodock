@@ -4793,13 +4793,16 @@ class BodockModuleManager extends ChangeNotifier {
     };
 
     // Order required system modules first, followed by any additional sysmod entries.
+    // Never install or queue modules marked `pending: true` (e.g. unbuilt `oobe`),
+    // matching bodock_bootstrap_host.dart's rule.
     final orderedTargets = <BodockModuleManifest>[];
     for (final reqId in requiredSystemModuleIds) {
       final mod = remoteById[reqId];
-      if (mod != null) orderedTargets.add(mod);
+      if (mod != null && !mod.isPending) orderedTargets.add(mod);
     }
     for (final mod in sysReg.modules) {
-      if (!requiredSystemModuleIds.contains(mod.id) &&
+      if (!mod.isPending &&
+          !requiredSystemModuleIds.contains(mod.id) &&
           mod.layer == BodockLayer.sysmod) {
         orderedTargets.add(mod);
       }
