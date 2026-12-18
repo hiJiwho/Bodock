@@ -4,11 +4,15 @@ import 'dart:convert';
 import 'dart:html' as html;
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
+import 'dart:typed_data';
 import 'dart:ui_web' as ui_web;
 import 'package:flutter/widgets.dart';
 
 import '../models/bodock_module.dart';
 import '../models/bodock_native_modules.dart';
+import 'bodock_picked_file.dart';
+
+export 'bodock_picked_file.dart';
 
 final Set<String> _registeredViews = <String>{};
 const String _kWebModStoragePrefix = 'bodock_web_bdm_pkg_v1:';
@@ -716,4 +720,83 @@ Widget bodockWebEmbedHtml(String htmlContent, String viewId) {
     });
   }
   return HtmlElementView(viewType: safeViewId);
+}
+
+/// Whether the browser native file picker (`<input type="file">`) is supported.
+bool get bodockWebSupportsFilePicker => true;
+
+/// Opens a browser `<input type="file">` picker restricted to [accept]
+/// (defaults to `.BDM,.bdm,.zip`) and returns the selected file's name & bytes,
+/// or `null` if cancelled.
+Future<BodockPickedFile?> bodockWebPickFile({
+  String accept = '.BDM,.bdm,.zip',
+}) {
+  final completer = Completer<BodockPickedFile?>();
+  final input = html.FileUploadInputElement()
+    ..accept = accept
+    ..multiple = false
+    ..style.display = 'none';
+
+  StreamSubscription<html.Event>? changeSub;
+  StreamSubscription<html.Event>? cancelSub;
+  StreamSubscription<html.Event>? focusSub;
+  Timer? focusCancelTimer;
+
+  void finish(BodockPickedFile? result) {
+    focusCancelTimer?.cancel();
+    changeSub?.cancel();
+    cancelSub?.cancel();
+    focusSub?.cancel();
+    input.remove();
+    if (!completer.isCompleted) {
+      completer.complete(result);
+    }
+  }
+
+  changeSub = input.onChange.listen((_) {
+    focusCancelTimer?.cancel();
+    final files = input.files;
+    if (files == null || files.isEmpty) {
+      finish(null);
+      return;
+    }
+    final file = files.first;
+    final reader = html.FileReader();
+    reader.onLoadEnd.first.then((_) {
+      final result = reader.result;
+      Uint8List? bytes;
+      if (result is Uint8List) {
+        bytes = result;
+      } else if (result is ByteBuffer) {
+        bytes = Uint8List.view(result);
+      } else if (result is List<int>) {
+        bytes = Uint8List.fromList(result);
+      }
+      if (bytes == null) {
+        finish(null);
+        return;
+      }
+      finish(BodockPickedFile(name: file.name, bytes: bytes));
+    }, onError: (_) {
+      finish(null);
+    });
+    reader.readAsArrayBuffer(file);
+  });
+
+  cancelSub = html.EventStreamProvider<html.Event>('cancel')
+      .forTarget(input)
+      .listen((_) => finish(null));
+
+  focusSub = html.window.onFocus.listen((_) {
+    focusCancelTimer?.cancel();
+    focusCancelTimer = Timer(const Duration(milliseconds: 600), () {
+      if (!completer.isCompleted && (input.files == null || input.files!.isEmpty)) {
+        finish(null);
+      }
+    });
+  });
+
+  html.document.body?.append(input);
+  input.click();
+  return completer.future;
 }

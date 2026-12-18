@@ -318,21 +318,74 @@ class BodockModuleManager extends ChangeNotifier {
             (manifest.format ?? '').toLowerCase().contains('web'));
   }
 
-  /// Extracts `index.html` from a `.web.BDM` ZIP archive and inlines linked
-  /// local CSS/JS assets into a self-contained HTML document (platform-common).
+  static String? _resolveZipTextAsset(
+    String rawRef,
+    String htmlDir,
+    Map<String, String> textAssets,
+  ) {
+    final trimmed = rawRef.trim();
+    if (trimmed.isEmpty) return null;
+    final lower = trimmed.toLowerCase();
+    if (lower.startsWith('http://') ||
+        lower.startsWith('https://') ||
+        lower.startsWith('//') ||
+        lower.startsWith('data:') ||
+        lower.startsWith('blob:') ||
+        lower.startsWith('javascript:')) {
+      return null;
+    }
+    final withoutFragment = trimmed.split('#').first;
+    final withoutQuery = withoutFragment.split('?').first.replaceAll('\\', '/');
+    final isRootRelative = withoutQuery.startsWith('/');
+    final stripped = withoutQuery.replaceFirst(RegExp(r'^(\./|/)+'), '');
+    if (stripped.isEmpty) return null;
+
+    final candidates = <String>[];
+    if (!isRootRelative && htmlDir.isNotEmpty) {
+      final joined = Uri(path: '$htmlDir$stripped')
+          .normalizePath()
+          .path
+          .replaceFirst(RegExp(r'^/+'), '');
+      if (joined.isNotEmpty) candidates.add(joined);
+      candidates.add('$htmlDir$stripped');
+    }
+    final normalizedRoot = Uri(path: stripped)
+        .normalizePath()
+        .path
+        .replaceFirst(RegExp(r'^/+'), '');
+    if (normalizedRoot.isNotEmpty) candidates.add(normalizedRoot);
+    candidates.add(stripped);
+
+    for (final key in candidates) {
+      final hit = textAssets[key];
+      if (hit != null) return hit;
+    }
+    return null;
+  }
+
+  /// Extracts `index.html` from a `.web.BDM` / `.zip` archive and inlines linked
+  /// local CSS/JS assets (`./styles.css`, `./app.js`, `./assets/*`, root-relative,
+  /// or subdirectory-relative paths) into a self-contained HTML document.
   static String? extractInlineHtmlFromWebBdmBytes(Uint8List bytes) {
     String? extractedHtml;
+    var htmlDir = '';
     try {
       final zip = ZipDecoder().decodeBytes(bytes);
       final textAssets = <String, String>{};
+      ArchiveFile? rootIndex;
+      ArchiveFile? nestedIndex;
+      String nestedIndexNorm = '';
       for (final f in zip) {
         if (!f.isFile) continue;
-        final normName =
-            f.name.replaceAll('\\', '/').replaceFirst(RegExp(r'^\./'), '');
+        final normName = f.name
+            .replaceAll('\\', '/')
+            .replaceFirst(RegExp(r'^(\./|/)+'), '');
         final lower = normName.toLowerCase();
-        if (lower.endsWith('index.html') && extractedHtml == null) {
-          extractedHtml =
-              utf8.decode(f.content as List<int>, allowMalformed: true);
+        if (lower == 'index.html') {
+          rootIndex = f;
+        } else if (nestedIndex == null && lower.endsWith('/index.html')) {
+          nestedIndex = f;
+          nestedIndexNorm = normName;
         } else if (lower.endsWith('.css') ||
             lower.endsWith('.js') ||
             lower.endsWith('.mjs')) {
@@ -340,16 +393,43 @@ class BodockModuleManager extends ChangeNotifier {
               utf8.decode(f.content as List<int>, allowMalformed: true);
         }
       }
+      final chosenIndex = rootIndex ?? nestedIndex;
+      if (chosenIndex != null) {
+        extractedHtml =
+            utf8.decode(chosenIndex.content as List<int>, allowMalformed: true);
+        if (rootIndex == null && nestedIndexNorm.contains('/')) {
+          htmlDir = nestedIndexNorm.substring(
+            0,
+            nestedIndexNorm.lastIndexOf('/') + 1,
+          );
+        }
+      }
       if (extractedHtml != null && textAssets.isNotEmpty) {
         extractedHtml = extractedHtml.replaceAllMapped(
-          RegExp(
-            r'<link\b[^>]*rel=["\x27]stylesheet["\x27][^>]*href=["\x27]([^"\x27]+)["\x27][^>]*>',
-            caseSensitive: false,
-          ),
+          RegExp(r'<link\b[^>]*>', caseSensitive: false),
           (m) {
-            final href = (m.group(1) ?? '').replaceFirst(RegExp(r'^\.?/'), '');
-            final css = textAssets[href];
-            return css != null ? '<style>\n$css\n</style>' : m.group(0)!;
+            final tag = m.group(0)!;
+            final isStylesheet = RegExp(
+              r'''\brel\s*=\s*["']stylesheet["']''',
+              caseSensitive: false,
+            ).hasMatch(tag);
+            if (!isStylesheet) return tag;
+            final hrefMatch = RegExp(
+              r'''\bhref\s*=\s*["']([^"']+)["']''',
+              caseSensitive: false,
+            ).firstMatch(tag);
+            if (hrefMatch == null) return tag;
+            final css = _resolveZipTextAsset(
+              hrefMatch.group(1) ?? '',
+              htmlDir,
+              textAssets,
+            );
+            if (css == null) return tag;
+            final safeCss = css.replaceAll(
+              RegExp(r'</style', caseSensitive: false),
+              '<\\/style',
+            );
+            return '<style>\n$safeCss\n</style>';
           },
         );
         extractedHtml = extractedHtml.replaceAllMapped(
@@ -359,14 +439,20 @@ class BodockModuleManager extends ChangeNotifier {
           ),
           (m) {
             final attrs = '${m.group(1) ?? ''} ${m.group(3) ?? ''}';
-            final src = (m.group(2) ?? '').replaceFirst(RegExp(r'^\.?/'), '');
-            final js = textAssets[src];
+            final js = _resolveZipTextAsset(
+              m.group(2) ?? '',
+              htmlDir,
+              textAssets,
+            );
             if (js == null) return m.group(0)!;
             final isModule = RegExp(
               r'type=["\x27]module["\x27]',
               caseSensitive: false,
             ).hasMatch(attrs);
-            final safeJs = js.replaceAll('</script', '<\\/script');
+            final safeJs = js.replaceAll(
+              RegExp(r'</script', caseSensitive: false),
+              '<\\/script',
+            );
             return isModule
                 ? '<script type="module">\n$safeJs\n</script>'
                 : '<script>\n$safeJs\n</script>';
@@ -5162,13 +5248,9 @@ class BodockModuleManager extends ChangeNotifier {
 
     final archive = ZipDecoder().decodeBytes(bytes);
     if (kIsWeb) {
-      String? extractedHtml;
-      for (final f in archive) {
-        if (f.isFile && f.name.toLowerCase().endsWith('index.html')) {
-          extractedHtml = utf8.decode(f.content as List<int>, allowMalformed: true);
-          break;
-        }
-      }
+      final extractedHtml = extractInlineHtmlFromWebBdmBytes(
+        Uint8List.fromList(bytes),
+      );
       await bodockWebSaveModulePackage(
         manifest.id,
         jsonEncode({
@@ -5340,7 +5422,7 @@ class BodockModuleManager extends ChangeNotifier {
       return installModule(manifest);
     }
 
-    if (lowerPath.endsWith('.bodock') || lowerPath.endsWith('.zip')) {
+    if (lowerPath.endsWith('.bodock') || lowerPath.endsWith('.bdm') || lowerPath.endsWith('.zip')) {
       final resp = await bodockHttpGet(
         uri,
         timeout: const Duration(seconds: 25),
@@ -5377,11 +5459,35 @@ class BodockModuleManager extends ChangeNotifier {
     return installModule(manifest);
   }
 
-  /// Sideloads a local `.bodock` or `.zip` archive from [localFilePath],
-  /// validating `manifest.json` and zip-slip path containment before extraction.
+  /// Sideloads a `.web.BDM`, `.bodock`, or `.zip` archive directly from raw
+  /// [bytes] (cross-platform: works on Flutter Web via browser file picker as
+  /// well as native/desktop platforms).
+  Future<BodockModuleManifest> installThirdPartyFromBytes(
+    List<int> bytes, {
+    String? fileName,
+    String? sourceUrl,
+  }) async {
+    if (bytes.isEmpty) {
+      throw const FormatException('비어 있는 패키지 파일입니다.');
+    }
+    return _extractAndInstallThirdPartyArchive(
+      bytes,
+      fileName: fileName,
+      sourceUrl: sourceUrl,
+    );
+  }
+
+  /// Sideloads a local `.bodock`, `.web.BDM`, or `.zip` archive from
+  /// [localFilePath], validating `manifest.json` and zip-slip path containment
+  /// before extraction.
   Future<BodockModuleManifest> installThirdPartyFromLocalFile(
     String localFilePath,
   ) async {
+    if (kIsWeb) {
+      throw UnsupportedError(
+        '웹 환경에서는 파일 경로 입력 대신 파일 선택 버튼을 사용해 .BDM 또는 .zip 파일을 설치해 주세요.',
+      );
+    }
     var cleanedPath = localFilePath.trim();
     if ((cleanedPath.startsWith('"') && cleanedPath.endsWith('"')) ||
         (cleanedPath.startsWith("'") && cleanedPath.endsWith("'"))) {
@@ -5398,24 +5504,30 @@ class BodockModuleManager extends ChangeNotifier {
     if (bytes.isEmpty) {
       throw const FormatException('비어 있는 패키지 파일입니다.');
     }
-    return _extractAndInstallThirdPartyArchive(bytes);
+    final fileName = cleanedPath.split(RegExp(r'[/\\]')).last;
+    return installThirdPartyFromBytes(bytes, fileName: fileName);
   }
 
   Future<BodockModuleManifest> _extractAndInstallThirdPartyArchive(
     List<int> bytes, {
+    String? fileName,
     String? sourceUrl,
   }) async {
-    final archive = ZipDecoder().decodeBytes(bytes);
+    final rawBytes = bytes is Uint8List ? bytes : Uint8List.fromList(bytes);
+    final archive = ZipDecoder().decodeBytes(rawBytes);
 
     ArchiveFile? manifestEntry;
+    var hasIndexHtml = false;
     for (final file in archive) {
       if (!file.isFile) continue;
       final normalized = file.name.replaceAll('\\', '/');
+      final lower = normalized.toLowerCase();
+      if (lower == 'index.html' || lower.endsWith('/index.html')) {
+        hasIndexHtml = true;
+      }
       if (normalized == 'manifest.json') {
         manifestEntry = file;
-        break;
-      }
-      if (manifestEntry == null &&
+      } else if (manifestEntry == null &&
           normalized.endsWith('/manifest.json') &&
           !normalized.contains('..')) {
         manifestEntry = file;
@@ -5433,8 +5545,12 @@ class BodockModuleManager extends ChangeNotifier {
     }
 
     final normalizedJson = Map<String, dynamic>.from(decoded);
-    // Force third-party archives to secondmod to prevent layer spoofing.
+    // Force third-party archives to external layer/tier to prevent spoofing.
     normalizedJson['layer'] = BodockLayer.secondmod.name;
+    final rawTier = normalizedJson['tier']?.toString().trim().toLowerCase();
+    if (rawTier == 'system' || rawTier == 'first') {
+      normalizedJson['tier'] = BodockTier.second.name;
+    }
     final manifestNorm = manifestEntry.name.replaceAll('\\', '/');
     final rootPrefix = manifestNorm.endsWith('/manifest.json')
         ? manifestNorm.substring(0, manifestNorm.length - 'manifest.json'.length)
@@ -5443,6 +5559,13 @@ class BodockModuleManager extends ChangeNotifier {
         (normalizedJson['downloadUrl'] == null ||
             normalizedJson['downloadUrl'].toString().isEmpty)) {
       normalizedJson['downloadUrl'] = sourceUrl;
+    }
+    final isWebBdmHint = hasIndexHtml ||
+        (fileName?.toLowerCase().endsWith('.web.bdm') ?? false);
+    if (isWebBdmHint &&
+        (normalizedJson['format'] == null ||
+            normalizedJson['format'].toString().trim().isEmpty)) {
+      normalizedJson['format'] = 'web.BDM';
     }
 
     final parsedManifest = BodockModuleManifest.fromJson(normalizedJson);
@@ -5453,6 +5576,72 @@ class BodockModuleManager extends ChangeNotifier {
         safeId.contains('\\') ||
         safeId.contains('..')) {
       throw FormatException('유효하지 않은 모듈 ID입니다: ${parsedManifest.id}');
+    }
+
+    // Validate all archive entry paths for zip-slip on every platform (Web + Native).
+    for (final file in archive) {
+      var rawEntryName = file.name.replaceAll('\\', '/');
+      if (rawEntryName.isEmpty ||
+          rawEntryName.startsWith('/') ||
+          RegExp(r'^[a-zA-Z]:').hasMatch(rawEntryName)) {
+        throw StateError(
+          'Invalid zip entry path in $safeId: ${file.name}',
+        );
+      }
+      if (rootPrefix.isNotEmpty && rawEntryName.startsWith(rootPrefix)) {
+        rawEntryName = rawEntryName.substring(rootPrefix.length);
+        if (rawEntryName.isEmpty) continue;
+      }
+      final segments = rawEntryName.split('/');
+      if (segments.contains('..')) {
+        throw StateError(
+          'Zip-slip path traversal detected in $safeId: ${file.name}',
+        );
+      }
+    }
+
+    final String? extractedHtml =
+        hasIndexHtml ? extractInlineHtmlFromWebBdmBytes(rawBytes) : null;
+
+    if (kIsWeb) {
+      await bodockWebSaveModulePackage(
+        safeId,
+        jsonEncode({
+          'id': safeId,
+          'version': parsedManifest.version,
+          'format': parsedManifest.format ?? (extractedHtml != null ? 'web.BDM' : 'zip'),
+          'savedAt': DateTime.now().millisecondsSinceEpoch,
+          'base64': base64Encode(rawBytes),
+          if (fileName != null && fileName.isNotEmpty) 'fileName': fileName,
+          if (extractedHtml != null) 'html': extractedHtml,
+        }),
+      );
+      if (extractedHtml != null) {
+        final rt = _evcRuntime ?? await _ensureEvcRuntimeAttached();
+        if (rt != null) {
+          final payloadBytes = buildWebBdmRuntimePayloadBytes(
+            parsedManifest,
+            rawBytes,
+            extractedHtml: extractedHtml,
+          );
+          final payloadSha = BodockModuleCrypto.sha256Hex(payloadBytes);
+          await rt.abStore.silentAbUpdate(
+            moduleId: safeId,
+            tier: BodockModKind.web.tier,
+            version: parsedManifest.version,
+            encryptedBytes: payloadBytes,
+            expectedSha256: payloadSha,
+            masterKey: rt.masterKey,
+            skipIfInUse: false,
+          );
+        }
+      }
+      final installed = _withBodockBrandName(parsedManifest);
+      _installed[installed.id] = installed;
+      _availableUpdates.remove(installed.id);
+      await _persistInstalled();
+      notifyListeners();
+      return installed;
     }
 
     final root = await _modulesRootDir();
@@ -5526,6 +5715,27 @@ class BodockModuleManager extends ChangeNotifier {
         } catch (_) {}
       }
       rethrow;
+    }
+
+    if (extractedHtml != null) {
+      final rt = _evcRuntime ?? await _ensureEvcRuntimeAttached();
+      if (rt != null) {
+        final payloadBytes = buildWebBdmRuntimePayloadBytes(
+          parsedManifest,
+          rawBytes,
+          extractedHtml: extractedHtml,
+        );
+        final payloadSha = BodockModuleCrypto.sha256Hex(payloadBytes);
+        await rt.abStore.silentAbUpdate(
+          moduleId: safeId,
+          tier: BodockModKind.web.tier,
+          version: parsedManifest.version,
+          encryptedBytes: payloadBytes,
+          expectedSha256: payloadSha,
+          masterKey: rt.masterKey,
+          skipIfInUse: false,
+        );
+      }
     }
 
     final installed =

@@ -17,6 +17,7 @@ export 'src/runtime/bodock_window_policy.dart';
 export 'src/runtime/bodock_sub_window_args.dart';
 export 'src/runtime/bodock_native_window_launcher_stub.dart'
     if (dart.library.io) 'src/runtime/bodock_native_window_launcher_io.dart';
+export 'src/runtime/bodock_picked_file.dart';
 export 'src/runtime/bodock_web_platform_stub.dart'
     if (dart.library.html) 'src/runtime/bodock_web_platform_web.dart'
     show
@@ -26,7 +27,9 @@ export 'src/runtime/bodock_web_platform_stub.dart'
         bodockWebPopupModuleId,
         bodockWebCloseWindow,
         bodockWebModulePopupUrl,
-        bodockWebOpenModulePopup;
+        bodockWebOpenModulePopup,
+        bodockWebSupportsFilePicker,
+        bodockWebPickFile;
 export 'src/services/bell_schedule_calculator.dart';
 export 'src/services/meal_dish_parser.dart';
 export 'src/services/cp949_decoder.dart';
