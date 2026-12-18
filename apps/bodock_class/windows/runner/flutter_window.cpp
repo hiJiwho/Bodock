@@ -51,6 +51,111 @@ UINT GetWindowDpiSafe(HWND hwnd) {
   return dpi > 0 ? dpi : 96;
 }
 
+bool ClampRectToWorkArea(RECT& rect, const RECT& work) {
+  const LONG work_w = work.right - work.left;
+  const LONG work_h = work.bottom - work.top;
+  if (work_w <= 0 || work_h <= 0) {
+    return false;
+  }
+
+  LONG width = rect.right - rect.left;
+  LONG height = rect.bottom - rect.top;
+  if (width <= 0 || height <= 0) {
+    return false;
+  }
+
+  if (width > work_w) {
+    width = work_w;
+  }
+  if (height > work_h) {
+    height = work_h;
+  }
+
+  LONG left = rect.left;
+  LONG top = rect.top;
+  if (left < work.left) {
+    left = work.left;
+  } else if (left + width > work.right) {
+    left = work.right - width;
+  }
+  if (top < work.top) {
+    top = work.top;
+  } else if (top + height > work.bottom) {
+    top = work.bottom - height;
+  }
+
+  if (left < work.left) {
+    left = work.left;
+  }
+  if (top < work.top) {
+    top = work.top;
+  }
+
+  const RECT clamped{left, top, left + width, top + height};
+  if (clamped.left == rect.left && clamped.top == rect.top &&
+      clamped.right == rect.right && clamped.bottom == rect.bottom) {
+    return false;
+  }
+  rect = clamped;
+  return true;
+}
+
+void ClampNormalPlacementToWorkArea(HWND hwnd) {
+  if (hwnd == nullptr) return;
+
+  HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+  MONITORINFO mi{};
+  mi.cbSize = sizeof(mi);
+  if (!GetMonitorInfoW(monitor, &mi)) return;
+
+  WINDOWPLACEMENT wp{};
+  wp.length = sizeof(wp);
+  if (!GetWindowPlacement(hwnd, &wp)) return;
+
+  // WINDOWPLACEMENT::rcNormalPosition is in workspace coordinates (shifted by
+  // the work-area origin relative to the monitor origin) for non-tool windows.
+  const bool is_tool_window =
+      (GetWindowLongPtr(hwnd, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) != 0;
+  const LONG offset_x =
+      is_tool_window ? 0 : (mi.rcWork.left - mi.rcMonitor.left);
+  const LONG offset_y =
+      is_tool_window ? 0 : (mi.rcWork.top - mi.rcMonitor.top);
+
+  RECT screen_rect{
+      wp.rcNormalPosition.left + offset_x,
+      wp.rcNormalPosition.top + offset_y,
+      wp.rcNormalPosition.right + offset_x,
+      wp.rcNormalPosition.bottom + offset_y,
+  };
+  if (ClampRectToWorkArea(screen_rect, mi.rcWork)) {
+    wp.rcNormalPosition.left = screen_rect.left - offset_x;
+    wp.rcNormalPosition.top = screen_rect.top - offset_y;
+    wp.rcNormalPosition.right = screen_rect.right - offset_x;
+    wp.rcNormalPosition.bottom = screen_rect.bottom - offset_y;
+    SetWindowPlacement(hwnd, &wp);
+  }
+}
+
+void ClampWindowToWorkArea(HWND hwnd) {
+  if (hwnd == nullptr || IsIconic(hwnd) || IsZoomed(hwnd)) return;
+
+  HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+  MONITORINFO mi{};
+  mi.cbSize = sizeof(mi);
+  if (!GetMonitorInfoW(monitor, &mi)) return;
+
+  RECT rect{};
+  if (!GetWindowRect(hwnd, &rect)) return;
+
+  if (ClampRectToWorkArea(rect, mi.rcWork)) {
+    SetWindowPos(hwnd, nullptr, static_cast<int>(rect.left),
+                 static_cast<int>(rect.top),
+                 static_cast<int>(rect.right - rect.left),
+                 static_cast<int>(rect.bottom - rect.top),
+                 SWP_NOZORDER | SWP_NOACTIVATE);
+  }
+}
+
 void ClampAndCenterSubWindow(HWND hwnd, double logical_width,
                              double logical_height) {
   HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
@@ -284,7 +389,15 @@ bool FlutterWindow::OnCreate() {
           bool maximized = false;
           if (hwnd != nullptr) {
             if (IsZoomed(hwnd)) {
+              if (this->is_sub_window_) {
+                ClampNormalPlacementToWorkArea(hwnd);
+              }
               ShowWindow(hwnd, SW_RESTORE);
+              if (this->is_sub_window_ && !this->is_clamping_work_area_) {
+                this->is_clamping_work_area_ = true;
+                ClampWindowToWorkArea(hwnd);
+                this->is_clamping_work_area_ = false;
+              }
             } else {
               ShowWindow(hwnd, SW_MAXIMIZE);
             }
@@ -362,6 +475,14 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   switch (message) {
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
+      break;
+    case WM_SIZE:
+      if (is_sub_window_ && wparam == SIZE_RESTORED &&
+          !is_clamping_work_area_ && !IsIconic(hwnd) && !IsZoomed(hwnd)) {
+        is_clamping_work_area_ = true;
+        ClampWindowToWorkArea(hwnd);
+        is_clamping_work_area_ = false;
+      }
       break;
     case WM_GETMINMAXINFO:
       if (is_sub_window_) {

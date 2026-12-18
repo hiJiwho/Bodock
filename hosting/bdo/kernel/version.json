@@ -1,8 +1,8 @@
 {
-  "latestVersion": "0.9.3",
+  "latestVersion": "0.9.6",
   "buildNumber": 0,
   "channel": "beta",
-  "releaseNotes": "Bo-dock v0.9.3 — Boardest 모듈 UI 패리티 및 홈 위젯 보드 전면 개편",
+  "releaseNotes": "Bo-dock v0.9.6 — 웹 팝업 chrome=0 커스텀 타이틀바 표시 수정, Windows 서브창 복원 작업영역 클램프 및 커널 테스트 안정화",
   "downloads": {
     "launcher": {
       "windows": "https://github.com/hiJiwho/Bodock-releases/releases/latest/download/bodock-launcher-windows.zip",

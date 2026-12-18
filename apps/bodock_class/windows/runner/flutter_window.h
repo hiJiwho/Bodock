@@ -32,6 +32,9 @@ class FlutterWindow : public Win32Window {
   // True when launched with `--module=<id>` as an independent module OS window.
   bool is_sub_window_ = false;
 
+  // Re-entrancy guard while clamping a restored sub-window to the work area.
+  bool is_clamping_work_area_ = false;
+
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
 };
