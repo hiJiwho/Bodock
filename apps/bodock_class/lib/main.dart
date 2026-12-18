@@ -1,5 +1,7 @@
 import 'package:bodock_kernel/bodock_kernel.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart' as flutter_material
+    show DefaultMaterialLocalizations;
 import 'package:material_ui/material_ui.dart';
 
 import 'screens/bodock_class_shell.dart';
@@ -45,6 +47,9 @@ class BodockClassApp extends StatelessWidget {
       title: 'Bo-dock',
       debugShowCheckedModeBanner: false,
       scrollBehavior: const _AospScrollBehavior(),
+      localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
+        flutter_material.DefaultMaterialLocalizations.delegate,
+      ],
       theme: BoardestTokens.dark,
       home: const BodockClassShell(),
     );
@@ -61,6 +66,9 @@ class Launcher3App extends StatelessWidget {
       title: 'Bo-dock',
       debugShowCheckedModeBanner: false,
       scrollBehavior: const _AospScrollBehavior(),
+      localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
+        flutter_material.DefaultMaterialLocalizations.delegate,
+      ],
       theme: ThemeData(
         useMaterial3: true,
         brightness: Brightness.dark,
