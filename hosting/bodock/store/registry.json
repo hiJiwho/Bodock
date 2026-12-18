@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "generatedAt": "2026-12-17T23:54:05.239810Z",
+  "generatedAt": "2026-12-18T00:50:43.813268Z",
   "bootstrapModuleId": "store",
   "bootstrapUrl": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/store.sys.BDM",
   "counts": {
@@ -1175,7 +1175,7 @@
         "toast"
       ],
       "minKernelVersion": "0.8.0.0",
-      "url": "https://github.com/hiJiwho/Codock/releases/download/v0.5.0/codock.web.BDM",
+      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock/main/hosting/bodock/store/third/codock.web.BDM",
       "sha256": "f591f0b8751ec4a0a186dd5a7c8ec20a7e5a4b8e8f4360979721ac9ce53e995f",
       "sizeBytes": 1413367
     }
