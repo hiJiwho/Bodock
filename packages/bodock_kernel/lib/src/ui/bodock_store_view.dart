@@ -313,6 +313,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       barrierLabel: '닫기',
       barrierColor: Colors.black38,
       pageBuilder: (ctx, _, _) => AlertDialog(
+        semanticLabel: '권한 요청 확인',
         backgroundColor: BodockSurfaceTokens.surface,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
@@ -1182,6 +1183,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       barrierLabel: '닫기',
       barrierColor: Colors.black38,
       pageBuilder: (ctx, _, _) => AlertDialog(
+        semanticLabel: '모듈 제거',
         backgroundColor: BodockSurfaceTokens.surface,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
@@ -1531,6 +1533,13 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                               selected: _filter == 'secondmod',
                               onSelected: (_) =>
                                   setState(() => _filter = 'secondmod'),
+                            ),
+                            const SizedBox(width: 8),
+                            ChoiceChip(
+                              label: const Text('서드파티'),
+                              selected: _filter == 'thirdmod',
+                              onSelected: (_) =>
+                                  setState(() => _filter = 'thirdmod'),
                             ),
                             const SizedBox(width: 8),
                             ChoiceChip(

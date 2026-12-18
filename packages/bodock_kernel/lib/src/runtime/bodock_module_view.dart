@@ -214,8 +214,8 @@ class _BodockModuleViewState extends State<BodockModuleView> {
         widget.module.layer == BodockLayer.sysmod &&
         !nativeDartSysModules.contains(rawSysId);
 
-    if (rt == null) {
-      // 1. Check if a downloaded .web.BDM / HTML module is persisted in browser IndexedDB/localStorage.
+    if (kIsWeb && (rt == null || widget.module.isThirdParty)) {
+      // Check if a downloaded .web.BDM / HTML module is persisted in browser IndexedDB/localStorage.
       final storedPayload = await bodockWebLoadModulePackage(widget.module.id);
       if (storedPayload != null && storedPayload.isNotEmpty) {
         try {
@@ -234,6 +234,9 @@ class _BodockModuleViewState extends State<BodockModuleView> {
           }
         } catch (_) {}
       }
+    }
+
+    if (rt == null) {
 
       // 2. System modules (*.sys.mod.bodock.753210.xyz) remain on sys domain;
       //    ALL first-party & store modules run natively inside fast.bodock (zero external basic.* link cards).

@@ -4791,12 +4791,22 @@ class BodockModuleManager extends ChangeNotifier {
         bytes = resp.bodyBytes;
       }
 
-      // Verify BDEC magic header (0x42, 0x44, 0x45, 0x43) before touching slots.
-      if (bytes.length < BodockModuleCrypto.magic.length ||
-          bytes[0] != BodockModuleCrypto.magic[0] ||
-          bytes[1] != BodockModuleCrypto.magic[1] ||
-          bytes[2] != BodockModuleCrypto.magic[2] ||
-          bytes[3] != BodockModuleCrypto.magic[3]) {
+      final isZipHeader = bytes.length >= 4 &&
+          bytes[0] == 0x50 &&
+          bytes[1] == 0x4B &&
+          bytes[2] == 0x03 &&
+          bytes[3] == 0x04;
+      final isPlainZipWebBdm = isZipHeader &&
+          (manifest.resolvedTier == BodockTier.third ||
+              (manifest.format ?? '').toLowerCase().contains('web'));
+
+      // Verify BDEC magic header (0x42, 0x44, 0x45, 0x43) for encrypted .BDM packages.
+      if (!isPlainZipWebBdm &&
+          (bytes.length < BodockModuleCrypto.magic.length ||
+              bytes[0] != BodockModuleCrypto.magic[0] ||
+              bytes[1] != BodockModuleCrypto.magic[1] ||
+              bytes[2] != BodockModuleCrypto.magic[2] ||
+              bytes[3] != BodockModuleCrypto.magic[3])) {
         throw FormatException(
           '유효한 .BDM 패키지 형식이 아닙니다 (BDEC 매직 헤더 불일치: ${manifest.id}). 기존 설치된 모듈은 유지됩니다.',
         );
@@ -4816,11 +4826,40 @@ class BodockModuleManager extends ChangeNotifier {
         String? extractedHtml;
         try {
           final zip = ZipDecoder().decodeBytes(bytes);
+          final textAssets = <String, String>{};
           for (final f in zip) {
-            if (f.isFile && f.name.toLowerCase().endsWith('index.html')) {
+            if (!f.isFile) continue;
+            final normName = f.name.replaceAll('\\', '/').replaceFirst(RegExp(r'^\./'), '');
+            final lower = normName.toLowerCase();
+            if (lower.endsWith('index.html') && extractedHtml == null) {
               extractedHtml = utf8.decode(f.content as List<int>, allowMalformed: true);
-              break;
+            } else if (lower.endsWith('.css') || lower.endsWith('.js') || lower.endsWith('.mjs')) {
+              textAssets[normName] = utf8.decode(f.content as List<int>, allowMalformed: true);
             }
+          }
+          if (extractedHtml != null && textAssets.isNotEmpty) {
+            extractedHtml = extractedHtml.replaceAllMapped(
+              RegExp(r'<link\b[^>]*rel=["\x27]stylesheet["\x27][^>]*href=["\x27]([^"\x27]+)["\x27][^>]*>', caseSensitive: false),
+              (m) {
+                final href = (m.group(1) ?? '').replaceFirst(RegExp(r'^\.?/'), '');
+                final css = textAssets[href];
+                return css != null ? '<style>\n$css\n</style>' : m.group(0)!;
+              },
+            );
+            extractedHtml = extractedHtml.replaceAllMapped(
+              RegExp(r'<script\b([^>]*)src=["\x27]([^"\x27]+)["\x27]([^>]*)>\s*</script>', caseSensitive: false),
+              (m) {
+                final attrs = '${m.group(1) ?? ''} ${m.group(3) ?? ''}';
+                final src = (m.group(2) ?? '').replaceFirst(RegExp(r'^\.?/'), '');
+                final js = textAssets[src];
+                if (js == null) return m.group(0)!;
+                final isModule = RegExp(r'type=["\x27]module["\x27]', caseSensitive: false).hasMatch(attrs);
+                final safeJs = js.replaceAll('</script', '<\\/script');
+                return isModule
+                    ? '<script type="module">\n$safeJs\n</script>'
+                    : '<script>\n$safeJs\n</script>';
+              },
+            );
           }
         } catch (_) {
           final asText = utf8.decode(bytes, allowMalformed: true);
@@ -4840,24 +4879,26 @@ class BodockModuleManager extends ChangeNotifier {
           }),
         );
       }
-      final rt = _evcRuntime ?? await _ensureEvcRuntimeAttached();
-      if (rt != null) {
-        await rt.abStore.silentAbUpdate(
-          moduleId: manifest.id,
-          tier: manifest.resolvedTier.name,
-          version: manifest.version,
-          encryptedBytes: bytes,
-          expectedSha256: manifest.sha256,
-          masterKey: rt.masterKey,
-          skipIfInUse: true,
-        );
-        if (manifest.hasBoot && manifest.resolvedTier == BodockTier.system) {
-          unawaited(
-            rt.bootModule(
-              manifest.id,
-              libraryUri: manifest.entryLibrary,
-            ),
+      if (!isPlainZipWebBdm) {
+        final rt = _evcRuntime ?? await _ensureEvcRuntimeAttached();
+        if (rt != null) {
+          await rt.abStore.silentAbUpdate(
+            moduleId: manifest.id,
+            tier: manifest.resolvedTier.name,
+            version: manifest.version,
+            encryptedBytes: bytes,
+            expectedSha256: manifest.sha256,
+            masterKey: rt.masterKey,
+            skipIfInUse: true,
           );
+          if (manifest.hasBoot && manifest.resolvedTier == BodockTier.system) {
+            unawaited(
+              rt.bootModule(
+                manifest.id,
+                libraryUri: manifest.entryLibrary,
+              ),
+            );
+          }
         }
       }
 
