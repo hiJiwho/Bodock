@@ -320,7 +320,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
   ) async {
     if (!mounted || !_hasNavigator(context)) return false;
     final displayName = bodockDisplayName(module.id, fallback: module.name);
-    final developer = module.developer.trim();
+    final developer = module.resolvedDeveloperName;
     final confirmed = await showGeneralDialog<bool>(
       context: context,
       barrierDismissible: true,
@@ -1452,9 +1452,9 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         : 'v${mod.version}';
 
     final displayName = bodockDisplayName(mod.id, fallback: mod.name);
-    final developerName = mod.developer.trim().isNotEmpty
-        ? mod.developer.trim()
-        : (installed?.developer.trim() ?? '');
+    final developerName = mod.resolvedDeveloperName.isNotEmpty
+        ? mod.resolvedDeveloperName
+        : (installed?.resolvedDeveloperName ?? '');
     final permissions = mod.permissions.isNotEmpty
         ? mod.permissions
         : (installed?.permissions ?? const <String>[]);

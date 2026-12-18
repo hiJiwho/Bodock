@@ -2099,9 +2099,7 @@ class _BodockClassShellState extends State<BodockClassShell>
     ];
     for (final mod in _collectDrawerModules()) {
       final brand = BodockPluginBrand.of(mod.id, fallbackName: mod.name);
-      final dev = mod.developer.trim().isNotEmpty
-          ? mod.developer.trim()
-          : (mod.raw['developer'] ?? mod.raw['author'] ?? '').toString().trim();
+      final dev = mod.resolvedDeveloperName;
       entries.add(
         _QuickLauncherEntry(
           moduleId: mod.id,

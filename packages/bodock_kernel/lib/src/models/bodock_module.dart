@@ -148,6 +148,11 @@ class BodockUiSpec {
 
 class BodockModuleManifest {
   static const List<String> defaultRoles = ['teacher', 'student', 'class'];
+
+  /// Extracts a clean displayable developer name from a raw manifest field
+  /// (`String` or `Map` with `'name'`, `'github'`, `'contact'`, `'url'`).
+  static String parseDeveloperName(dynamic raw) =>
+      parseBodockDeveloperName(raw);
   static const List<String> defaultModes = ['classroom', 'teacher'];
 
   const BodockModuleManifest({
@@ -220,6 +225,16 @@ class BodockModuleManifest {
 
   /// True when the registry marks this module entry as `pending: true`.
   bool get isPending => pending || raw['pending'] == true;
+
+  /// Resolved displayable developer name from [developer] or [raw] metadata,
+  /// never stringifying raw `Map` objects.
+  String get resolvedDeveloperName {
+    final direct = parseBodockDeveloperName(developer);
+    if (direct.isNotEmpty) return direct;
+    final rawDev = parseBodockDeveloperName(raw['developer']);
+    if (rawDev.isNotEmpty) return rawDev;
+    return parseBodockDeveloperName(raw['author']);
+  }
 
   /// Canonical prefix-free module ID (e.g. `'mod-clock'` -> `'clock'`).
   String get canonicalId => BodockModuleIds.canonicalize(id);
@@ -478,6 +493,10 @@ class BodockModuleManifest {
     final parsedSize = (json['sizeBytes'] as num?)?.toInt() ??
         (json['size'] as num?)?.toInt() ??
         0;
+    final parsedDeveloper = parseBodockDeveloperName(json['developer']);
+    final resolvedDeveloper = parsedDeveloper.isNotEmpty
+        ? parsedDeveloper
+        : parseBodockDeveloperName(json['author']);
 
     return BodockModuleManifest(
       id: json['id'] as String? ?? 'unknown',
@@ -509,7 +528,7 @@ class BodockModuleManifest {
               ?.map((e) => e.toString())
               .toList() ??
           const [],
-      developer: (json['developer'] ?? json['author'] ?? '').toString(),
+      developer: resolvedDeveloper,
       website: (json['website'] ?? json['homepage'] ?? '').toString(),
       minKernelVersion: (json['minKernelVersion'] ?? '').toString(),
       roles: parsedRoles,
@@ -646,4 +665,28 @@ String appendBodockEmbedParam(String url) {
   final nextParams = Map<String, String>.from(uri.queryParameters)
     ..['embed'] = '1';
   return uri.replace(queryParameters: nextParams).toString();
+}
+
+/// Parses a module manifest's `developer` or `author` field into a clean,
+/// displayable string without ever calling `.toString()` on a `Map`.
+///
+/// - If [raw] is a `Map`, checks `'name'`, `'github'`, `'contact'`, `'url'` in
+///   order and returns the first non-empty trimmed `String`.
+/// - If [raw] is a `String`, returns `raw.trim()`.
+/// - Otherwise returns `''`.
+String parseBodockDeveloperName(dynamic raw) {
+  if (raw == null) return '';
+  if (raw is String) return raw.trim();
+  if (raw is Map) {
+    const candidateKeys = ['name', 'github', 'contact', 'url'];
+    for (final key in candidateKeys) {
+      final value = raw[key];
+      if (value is String) {
+        final trimmed = value.trim();
+        if (trimmed.isNotEmpty) return trimmed;
+      }
+    }
+    return '';
+  }
+  return '';
 }
