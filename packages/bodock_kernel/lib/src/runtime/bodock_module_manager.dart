@@ -302,8 +302,112 @@ class BodockModuleManager extends ChangeNotifier {
     return null;
   }
 
-  /// Ensures a `.BDM` package for [manifest] is staged in [evcRuntime] on Web
-  /// (checking memory/IndexedDB cache first, then fetching from [packageUrl]).
+  /// Returns true when [bytes] is an unencrypted ZIP-packaged `.web.BDM`
+  /// (e.g. third-party Codock Studio modules).
+  static bool isPlainZipWebBdmBytes(
+    BodockModuleManifest manifest,
+    Uint8List bytes,
+  ) {
+    final isZipHeader = bytes.length >= 4 &&
+        bytes[0] == 0x50 &&
+        bytes[1] == 0x4B &&
+        bytes[2] == 0x03 &&
+        bytes[3] == 0x04;
+    return isZipHeader &&
+        (manifest.resolvedTier == BodockTier.third ||
+            (manifest.format ?? '').toLowerCase().contains('web'));
+  }
+
+  /// Extracts `index.html` from a `.web.BDM` ZIP archive and inlines linked
+  /// local CSS/JS assets into a self-contained HTML document (platform-common).
+  static String? extractInlineHtmlFromWebBdmBytes(Uint8List bytes) {
+    String? extractedHtml;
+    try {
+      final zip = ZipDecoder().decodeBytes(bytes);
+      final textAssets = <String, String>{};
+      for (final f in zip) {
+        if (!f.isFile) continue;
+        final normName =
+            f.name.replaceAll('\\', '/').replaceFirst(RegExp(r'^\./'), '');
+        final lower = normName.toLowerCase();
+        if (lower.endsWith('index.html') && extractedHtml == null) {
+          extractedHtml =
+              utf8.decode(f.content as List<int>, allowMalformed: true);
+        } else if (lower.endsWith('.css') ||
+            lower.endsWith('.js') ||
+            lower.endsWith('.mjs')) {
+          textAssets[normName] =
+              utf8.decode(f.content as List<int>, allowMalformed: true);
+        }
+      }
+      if (extractedHtml != null && textAssets.isNotEmpty) {
+        extractedHtml = extractedHtml.replaceAllMapped(
+          RegExp(
+            r'<link\b[^>]*rel=["\x27]stylesheet["\x27][^>]*href=["\x27]([^"\x27]+)["\x27][^>]*>',
+            caseSensitive: false,
+          ),
+          (m) {
+            final href = (m.group(1) ?? '').replaceFirst(RegExp(r'^\.?/'), '');
+            final css = textAssets[href];
+            return css != null ? '<style>\n$css\n</style>' : m.group(0)!;
+          },
+        );
+        extractedHtml = extractedHtml.replaceAllMapped(
+          RegExp(
+            r'<script\b([^>]*)src=["\x27]([^"\x27]+)["\x27]([^>]*)>\s*</script>',
+            caseSensitive: false,
+          ),
+          (m) {
+            final attrs = '${m.group(1) ?? ''} ${m.group(3) ?? ''}';
+            final src = (m.group(2) ?? '').replaceFirst(RegExp(r'^\.?/'), '');
+            final js = textAssets[src];
+            if (js == null) return m.group(0)!;
+            final isModule = RegExp(
+              r'type=["\x27]module["\x27]',
+              caseSensitive: false,
+            ).hasMatch(attrs);
+            final safeJs = js.replaceAll('</script', '<\\/script');
+            return isModule
+                ? '<script type="module">\n$safeJs\n</script>'
+                : '<script>\n$safeJs\n</script>';
+          },
+        );
+      }
+    } catch (_) {
+      final asText = utf8.decode(bytes, allowMalformed: true);
+      if (asText.contains('<html') || asText.contains('<!DOCTYPE')) {
+        extractedHtml = asText;
+      }
+    }
+    return extractedHtml;
+  }
+
+  /// Builds the UTF-8 JSON runtime payload stored in the `web` tier A/B slot
+  /// so [BodockModuleView] can execute plain-zip `.web.BDM` modules on all
+  /// platforms (Windows/Android/Web).
+  static Uint8List buildWebBdmRuntimePayloadBytes(
+    BodockModuleManifest manifest,
+    Uint8List bytes, {
+    String? extractedHtml,
+  }) {
+    final html = extractedHtml ?? extractInlineHtmlFromWebBdmBytes(bytes);
+    final payload = <String, Object?>{
+      'id': manifest.id,
+      'version': manifest.version,
+      'format': manifest.format ?? 'web.BDM',
+      'title': manifest.name,
+      if (manifest.url != null && manifest.url!.trim().isNotEmpty)
+        'url': manifest.url!.trim(),
+      if (manifest.widget?.entry != null &&
+          manifest.widget!.entry!.trim().isNotEmpty)
+        'widgetEntry': manifest.widget!.entry!.trim(),
+      if (html != null && html.isNotEmpty) 'html': html,
+    };
+    return Uint8List.fromList(utf8.encode(jsonEncode(payload)));
+  }
+
+  /// Ensures a `.BDM` package for [manifest] is staged in [evcRuntime]
+  /// (checking Web cache first when on Web, then fetching from [packageUrl]).
   Future<bool> ensureBdmStagedForExecution(BodockModuleManifest manifest) async {
     final rt = _evcRuntime ?? await _ensureEvcRuntimeAttached();
     if (rt == null) return false;
@@ -339,6 +443,10 @@ class BodockModuleManager extends ChangeNotifier {
         );
       }
       bytes = resp.bodyBytes;
+      final extractedHtml =
+          isPlainZipWebBdmBytes(manifest, bytes) || kIsWeb
+              ? extractInlineHtmlFromWebBdmBytes(bytes)
+              : null;
       if (kIsWeb) {
         await bodockWebSaveModulePackage(
           manifest.id,
@@ -348,9 +456,35 @@ class BodockModuleManager extends ChangeNotifier {
             'format': manifest.format,
             'savedAt': DateTime.now().millisecondsSinceEpoch,
             'base64': base64Encode(bytes),
+            if (extractedHtml != null) 'html': extractedHtml,
           }),
         );
       }
+    }
+
+    final expectedSha = manifest.sha256?.trim();
+    if (expectedSha != null && expectedSha.isNotEmpty) {
+      final actualSha = BodockModuleCrypto.sha256Hex(bytes);
+      if (actualSha.toLowerCase() != expectedSha.toLowerCase()) {
+        throw StateError(
+          '모듈(${manifest.id}) 무결성(SHA-256) 검증에 실패했습니다 (예상 $expectedSha, 실제 $actualSha).',
+        );
+      }
+    }
+
+    if (isPlainZipWebBdmBytes(manifest, bytes)) {
+      final payloadBytes = buildWebBdmRuntimePayloadBytes(manifest, bytes);
+      final payloadSha = BodockModuleCrypto.sha256Hex(payloadBytes);
+      await rt.abStore.silentAbUpdate(
+        moduleId: manifest.id,
+        tier: BodockModKind.web.tier,
+        version: manifest.version,
+        encryptedBytes: payloadBytes,
+        expectedSha256: payloadSha,
+        masterKey: rt.masterKey,
+        skipIfInUse: false,
+      );
+      return rt.resolveInstalledModuleId(manifest.id) != null;
     }
 
     if (bytes.length < BodockModuleCrypto.magic.length ||
@@ -4862,14 +4996,7 @@ class BodockModuleManager extends ChangeNotifier {
         bytes = resp.bodyBytes;
       }
 
-      final isZipHeader = bytes.length >= 4 &&
-          bytes[0] == 0x50 &&
-          bytes[1] == 0x4B &&
-          bytes[2] == 0x03 &&
-          bytes[3] == 0x04;
-      final isPlainZipWebBdm = isZipHeader &&
-          (manifest.resolvedTier == BodockTier.third ||
-              (manifest.format ?? '').toLowerCase().contains('web'));
+      final isPlainZipWebBdm = isPlainZipWebBdmBytes(manifest, bytes);
 
       // Verify BDEC magic header (0x42, 0x44, 0x45, 0x43) for encrypted .BDM packages.
       if (!isPlainZipWebBdm &&
@@ -4893,51 +5020,11 @@ class BodockModuleManager extends ChangeNotifier {
         }
       }
 
+      final String? extractedHtml = (isPlainZipWebBdm || kIsWeb)
+          ? extractInlineHtmlFromWebBdmBytes(bytes)
+          : null;
+
       if (kIsWeb) {
-        String? extractedHtml;
-        try {
-          final zip = ZipDecoder().decodeBytes(bytes);
-          final textAssets = <String, String>{};
-          for (final f in zip) {
-            if (!f.isFile) continue;
-            final normName = f.name.replaceAll('\\', '/').replaceFirst(RegExp(r'^\./'), '');
-            final lower = normName.toLowerCase();
-            if (lower.endsWith('index.html') && extractedHtml == null) {
-              extractedHtml = utf8.decode(f.content as List<int>, allowMalformed: true);
-            } else if (lower.endsWith('.css') || lower.endsWith('.js') || lower.endsWith('.mjs')) {
-              textAssets[normName] = utf8.decode(f.content as List<int>, allowMalformed: true);
-            }
-          }
-          if (extractedHtml != null && textAssets.isNotEmpty) {
-            extractedHtml = extractedHtml.replaceAllMapped(
-              RegExp(r'<link\b[^>]*rel=["\x27]stylesheet["\x27][^>]*href=["\x27]([^"\x27]+)["\x27][^>]*>', caseSensitive: false),
-              (m) {
-                final href = (m.group(1) ?? '').replaceFirst(RegExp(r'^\.?/'), '');
-                final css = textAssets[href];
-                return css != null ? '<style>\n$css\n</style>' : m.group(0)!;
-              },
-            );
-            extractedHtml = extractedHtml.replaceAllMapped(
-              RegExp(r'<script\b([^>]*)src=["\x27]([^"\x27]+)["\x27]([^>]*)>\s*</script>', caseSensitive: false),
-              (m) {
-                final attrs = '${m.group(1) ?? ''} ${m.group(3) ?? ''}';
-                final src = (m.group(2) ?? '').replaceFirst(RegExp(r'^\.?/'), '');
-                final js = textAssets[src];
-                if (js == null) return m.group(0)!;
-                final isModule = RegExp(r'type=["\x27]module["\x27]', caseSensitive: false).hasMatch(attrs);
-                final safeJs = js.replaceAll('</script', '<\\/script');
-                return isModule
-                    ? '<script type="module">\n$safeJs\n</script>'
-                    : '<script>\n$safeJs\n</script>';
-              },
-            );
-          }
-        } catch (_) {
-          final asText = utf8.decode(bytes, allowMalformed: true);
-          if (asText.contains('<html') || asText.contains('<!DOCTYPE')) {
-            extractedHtml = asText;
-          }
-        }
         await bodockWebSaveModulePackage(
           manifest.id,
           jsonEncode({
@@ -4950,9 +5037,26 @@ class BodockModuleManager extends ChangeNotifier {
           }),
         );
       }
-      if (!isPlainZipWebBdm) {
-        final rt = _evcRuntime ?? await _ensureEvcRuntimeAttached();
-        if (rt != null) {
+
+      final rt = _evcRuntime ?? await _ensureEvcRuntimeAttached();
+      if (rt != null) {
+        if (isPlainZipWebBdm) {
+          final payloadBytes = buildWebBdmRuntimePayloadBytes(
+            manifest,
+            bytes,
+            extractedHtml: extractedHtml,
+          );
+          final payloadSha = BodockModuleCrypto.sha256Hex(payloadBytes);
+          await rt.abStore.silentAbUpdate(
+            moduleId: manifest.id,
+            tier: BodockModKind.web.tier,
+            version: manifest.version,
+            encryptedBytes: payloadBytes,
+            expectedSha256: payloadSha,
+            masterKey: rt.masterKey,
+            skipIfInUse: false,
+          );
+        } else {
           await rt.abStore.silentAbUpdate(
             moduleId: manifest.id,
             tier: manifest.resolvedTier.name,
