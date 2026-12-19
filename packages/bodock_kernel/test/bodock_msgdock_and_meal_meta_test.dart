@@ -33,6 +33,9 @@ void main() {
       'mod-msgdock-teacher routes natively even with EVC runtime and never exposes raw JSON',
       (tester) async {
         final manager = BodockModuleManager()..attachEvcRuntime(evcRuntime);
+        manager.syscalls.registerService('sys-rtdb', (method, params) async {
+          return <String, dynamic>{'ok': true, 'status': 200};
+        });
         addTearDown(manager.dispose);
 
         const msgManifest = BodockModuleManifest(

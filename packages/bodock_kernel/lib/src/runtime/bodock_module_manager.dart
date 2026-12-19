@@ -3141,20 +3141,53 @@ class BodockModuleManager extends ChangeNotifier {
             'value': payload,
           });
         case 'sendClassMessage':
-          final school = params['schoolCode']?.toString() ??
-              (_schoolId.isNotEmpty ? _schoolId : 'demo');
-          final targetClass = params['targetClass']?.toString() ?? 'ALL';
+          final rawSchool =
+              (params['schoolCode'] ?? params['schoolId'] ?? _schoolId)
+                  .toString()
+                  .trim()
+                  .toLowerCase();
+          final school = rawSchool.isNotEmpty ? rawSchool : 'demo';
+          final rawTarget = params['targetClass']?.toString().trim() ?? '';
+          final targetClass = rawTarget.isNotEmpty ? rawTarget : 'ALL';
           final parts = targetClass.split(RegExp(r'[-_/]'));
-          final text = (params['message'] ?? params['text'] ?? '').toString();
-          final payload = {
+          final text =
+              (params['message'] ?? params['text'] ?? params['body'] ?? '')
+                  .toString()
+                  .trim();
+          final sender =
+              (params['sender'] ?? params['from'] ?? '교사').toString().trim();
+          final priority = (params['priority'] ?? '일반').toString().trim();
+          final urgent = params['urgent'] == true || priority == '긴급';
+          final pinned = params['pinned'] == true;
+          final nowMs = DateTime.now().millisecondsSinceEpoch;
+          final rawMsgId =
+              (params['messageId'] ?? params['id'])?.toString().trim() ?? '';
+          final msgId = rawMsgId.isNotEmpty ? rawMsgId : 'msg_$nowMs';
+          final rawTitle = params['title']?.toString().trim() ?? '';
+          final title = rawTitle.isNotEmpty
+              ? rawTitle
+              : (priority == '긴급'
+                  ? '[긴급] 선생님 메시지'
+                  : (priority == '중요' ? '[중요] 선생님 메시지' : '선생님 메시지'));
+          final payload = <String, dynamic>{
+            'id': msgId,
+            'messageId': msgId,
             'schoolCode': school,
             'classId': targetClass,
+            'title': title,
+            'body': text,
             'text': text,
             'message': text,
-            'sender': params['sender'] ?? '교사',
-            'grade': parts.length == 2 ? (int.tryParse(parts[0]) ?? parts[0]) : null,
-            'classNum': parts.length == 2 ? (int.tryParse(parts[1]) ?? parts[1]) : null,
-            'sentAt': DateTime.now().millisecondsSinceEpoch,
+            'from': sender.isNotEmpty ? sender : '교사',
+            'sender': sender.isNotEmpty ? sender : '교사',
+            'priority': priority.isNotEmpty ? priority : '일반',
+            'urgent': urgent,
+            'pinned': pinned,
+            'grade':
+                parts.length == 2 ? (int.tryParse(parts[0]) ?? parts[0]) : null,
+            'classNum':
+                parts.length == 2 ? (int.tryParse(parts[1]) ?? parts[1]) : null,
+            'sentAt': nowMs,
           };
           return await syscalls.ipcCall('sys-rtdb', 'set', {
             'path': 'messages/$school/$targetClass/latest',
@@ -3220,6 +3253,7 @@ class BodockModuleManager extends ChangeNotifier {
         case 'listFolder':
         case 'listFiles':
           final folder = params['folder']?.toString() ?? 'bst-save';
+          String? driveFallbackError;
           if (accessToken != null && accessToken.isNotEmpty) {
             try {
               final driveFiles =
@@ -3238,7 +3272,19 @@ class BodockModuleManager extends ChangeNotifier {
                 'origin': 'auth-expired',
                 'error': e.message,
               };
-            } catch (_) {}
+            } catch (e) {
+              final errStr = e.toString();
+              if (errStr.contains('403')) {
+                driveFallbackError =
+                    'Google Drive API 접근이 거부되었습니다 (HTTP 403 · API 비활성 또는 권한 부족).';
+              } else if (e is TimeoutException ||
+                  errStr.contains('SocketException') ||
+                  errStr.contains('ClientException')) {
+                driveFallbackError = 'Google Drive 네트워크 연결에 실패했습니다.';
+              } else {
+                driveFallbackError = 'Google Drive 조회에 실패했습니다 ($errStr).';
+              }
+            }
           }
           final fallbackFiles = folder == 'bst-textbookpro'
               ? [
@@ -3270,6 +3316,7 @@ class BodockModuleManager extends ChangeNotifier {
             'folder': folder,
             'files': fallbackFiles,
             'origin': 'local-fallback',
+            if (driveFallbackError != null) 'error': driveFallbackError,
           };
         case 'downloadFile':
           final fileId =
@@ -6864,6 +6911,73 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     _safeNotifyListeners();
   }
 
+  /// Parses a `/messages/{school}/{targetClass}/latest.json` RTDB payload into
+  /// a [BodockClassroomAlert] using the same rules as [startClassroomAlertPolling].
+  BodockClassroomAlert? parseClassroomLatestMessage(
+    Map<String, dynamic> legacyMsg, {
+    int? nowMs,
+    int slotIndex = 2,
+    String? docId,
+  }) {
+    const staleWindowMs = 2 * 60 * 60 * 1000;
+    final effectiveNowMs = nowMs ?? DateTime.now().millisecondsSinceEpoch;
+    final body =
+        (legacyMsg['body'] ?? legacyMsg['message'] ?? legacyMsg['text'])
+                ?.toString()
+                .trim() ??
+            '';
+    if (body.isEmpty) return null;
+    final sentAtMs =
+        _parseIntValue(legacyMsg['sentAt'] ?? legacyMsg['timestamp']);
+    if (sentAtMs <= 0 || effectiveNowMs - sentAtMs > staleWindowMs) {
+      return null;
+    }
+    final msgId =
+        legacyMsg['messageId']?.toString() ?? legacyMsg['id']?.toString();
+    final alertId = (msgId != null && msgId.isNotEmpty)
+        ? 'legacy_msg_$msgId'
+        : 'legacy_msg_${slotIndex}_$sentAtMs';
+    final effectiveDocId = docId ??
+        '${_schoolId.trim().toLowerCase()}_${_grade}_$_classNo';
+    final fromText = (legacyMsg['from'] ?? legacyMsg['sender'])
+            ?.toString()
+            .trim() ??
+        '';
+    return BodockClassroomAlert(
+      id: alertId,
+      type: 'message',
+      title: (legacyMsg['title']?.toString().trim().isNotEmpty ?? false)
+          ? legacyMsg['title'].toString().trim()
+          : '선생님 메시지',
+      body: body,
+      from: fromText.isNotEmpty ? fromText : '교무실',
+      sentAtMs: sentAtMs,
+      urgent: legacyMsg['urgent'] == true ||
+          legacyMsg['priority']?.toString() == '긴급',
+      docId: effectiveDocId,
+      messageId: msgId,
+    );
+  }
+
+  /// Ingests a `/messages/{school}/{targetClass}/latest` payload directly into
+  /// the active classroom alert queue (used for round-trip verification).
+  bool ingestClassroomLatestMessage(
+    Map<String, dynamic> payload, {
+    int? nowMs,
+    int slotIndex = 2,
+    String? docId,
+  }) {
+    final alert = parseClassroomLatestMessage(
+      payload,
+      nowMs: nowMs,
+      slotIndex: slotIndex,
+      docId: docId,
+    );
+    if (alert == null) return false;
+    _enqueueClassroomAlert(alert);
+    return true;
+  }
+
   Future<void> respondToClassroomAlert(
     BodockClassroomAlert alert, {
     required String response,
@@ -7107,30 +7221,14 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     for (var i = 2; i <= 3; i++) {
       final legacyMsg = results[i];
       if (legacyMsg is! Map<String, dynamic>) continue;
-      final body =
-          (legacyMsg['body'] ?? legacyMsg['message'] ?? legacyMsg['text'])?.toString().trim() ?? '';
-      if (body.isEmpty) continue;
-      final sentAtMs =
-          _parseIntValue(legacyMsg['sentAt'] ?? legacyMsg['timestamp']);
-      if (sentAtMs > 0 && nowMs - sentAtMs <= staleWindowMs) {
-        final msgId =
-            legacyMsg['messageId']?.toString() ?? legacyMsg['id']?.toString();
-        final alertId = (msgId != null && msgId.isNotEmpty)
-            ? 'legacy_msg_$msgId'
-            : 'legacy_msg_${i}_$sentAtMs';
-        _enqueueClassroomAlert(
-          BodockClassroomAlert(
-            id: alertId,
-            type: 'message',
-            title: legacyMsg['title']?.toString() ?? '선생님 메시지',
-            body: body,
-            from: legacyMsg['from']?.toString() ?? '교무실',
-            sentAtMs: sentAtMs,
-            urgent: legacyMsg['urgent'] == true,
-            docId: docId,
-            messageId: msgId,
-          ),
-        );
+      final alert = parseClassroomLatestMessage(
+        legacyMsg,
+        nowMs: nowMs,
+        slotIndex: i,
+        docId: docId,
+      );
+      if (alert != null) {
+        _enqueueClassroomAlert(alert);
       }
     }
   }
