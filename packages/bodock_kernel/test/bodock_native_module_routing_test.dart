@@ -25,8 +25,15 @@ void main() {
   });
 
   group('bodockIsNativeIntegratedModule', () {
-    test('returns true for TimetableDock and other native-integrated variants', () {
+    test('returns true for TimetableDock, ClockDock, and other native-integrated variants', () {
       const nativeCases = <String>[
+        'clock',
+        'mod-clock',
+        'sys-clock',
+        'first-clock',
+        'clockdock',
+        'mod-clockdock',
+        'timer',
         'timetable',
         'mod-timetable',
         'sys-timetable',
@@ -73,8 +80,6 @@ void main() {
 
     test('returns false for non-native system or third-party modules', () {
       const nonNativeCases = <String>[
-        'mod-clock',
-        'clock',
         'oobe',
         'sys-oobe',
         'store',
@@ -94,8 +99,12 @@ void main() {
   });
 
   group('bodockWebModulePopupUrl', () {
-    test('routes timetable and native-integrated variants to same-origin popup even when isSystemModule is true', () {
-      const timetableVariants = <String>[
+    test('routes timetable, clock, and native-integrated variants to same-origin popup even when isSystemModule is true', () {
+      const nativeVariants = <String>[
+        'clock',
+        'mod-clock',
+        'clockdock',
+        'timer',
         'mod-timetable',
         'sys-timetable',
         'first-timetable',
@@ -111,7 +120,7 @@ void main() {
         'pendock',
       ];
 
-      for (final id in timetableVariants) {
+      for (final id in nativeVariants) {
         final urlWhenSysTrue = bodockWebModulePopupUrl(
           id,
           isSystemModule: true,
@@ -140,8 +149,8 @@ void main() {
 
     test('routes non-native system modules to sys.mod host when isSystemModule is true', () {
       expect(
-        bodockWebModulePopupUrl('mod-clock', isSystemModule: true),
-        'https://mod-clock.sys.mod.bodock.753210.xyz?embed=1&chrome=0',
+        bodockWebModulePopupUrl('webview', isSystemModule: true),
+        'https://webview.sys.mod.bodock.753210.xyz?embed=1&chrome=0',
       );
       expect(
         bodockWebModulePopupUrl('oobe', isSystemModule: true),
@@ -151,8 +160,8 @@ void main() {
 
     test('routes non-native modules to same-origin popup when isSystemModule is false', () {
       expect(
-        bodockWebModulePopupUrl('mod-clock', isSystemModule: false),
-        '?module=mod-clock&popup=1&chrome=0',
+        bodockWebModulePopupUrl('webview', isSystemModule: false),
+        '?module=webview&popup=1&chrome=0',
       );
       expect(
         bodockWebModulePopupUrl('oobe', isSystemModule: false),
