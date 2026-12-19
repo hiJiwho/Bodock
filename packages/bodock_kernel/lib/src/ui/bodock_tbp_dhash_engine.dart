@@ -22,6 +22,7 @@ class BodockTbpDhashEngine {
     required this.onDhashChanged,
     this.onWebContextMenu,
     this.onNavigationRequested,
+    this.onDownloadRequested,
     this.jsChannelName = 'BodockNativeChannel',
     this.pollingInterval = const Duration(milliseconds: 300),
     this.isWebOverride,
@@ -30,6 +31,7 @@ class BodockTbpDhashEngine {
   final void Function(String dHash) onDhashChanged;
   final void Function(double rx, double ry)? onWebContextMenu;
   final void Function(bool isNext)? onNavigationRequested;
+  final void Function(String url, String filename)? onDownloadRequested;
   final String jsChannelName;
   final Duration pollingInterval;
   final bool? isWebOverride;
@@ -113,6 +115,29 @@ class BodockTbpDhashEngine {
       }
     }
     return null;
+  }
+
+  /// Builds a JS script that locates the element at viewport coordinates
+  /// `(x, y)` via `document.elementFromPoint` and dispatches a synthetic click
+  /// event (mirrors Boardest smart-mode long-press click injection).
+  static String buildDomClickScript(double x, double y) {
+    final ix = x.isFinite ? x.round() : 0;
+    final iy = y.isFinite ? y.round() : 0;
+    return '''
+    (function() {
+      var el = document.elementFromPoint($ix, $iy);
+      if (el) {
+        var evt = new MouseEvent('click', {
+          bubbles: true,
+          cancelable: true,
+          clientX: $ix,
+          clientY: $iy
+        });
+        el.dispatchEvent(evt);
+        if (typeof el.click === 'function') el.click();
+      }
+    })();
+    ''';
   }
 
   /// Builds the Boardest-ported JS injection script targeting [channelName]
@@ -258,6 +283,34 @@ class BodockTbpDhashEngine {
             ry: Math.max(0.02, Math.min(0.98, cy / vh))
           });
           return false;
+        }, true);
+
+        doc.addEventListener('click', function(e) {
+          try {
+            var target = e.target;
+            while (target && target.tagName && target.tagName.toLowerCase() !== 'a') {
+              target = target.parentElement;
+            }
+            if (!target || !target.href) return;
+            var href = target.href;
+            var hasDownloadAttr = target.hasAttribute && target.hasAttribute('download');
+            var cleanPath = href.split('?')[0].split('#')[0].toLowerCase();
+            var isSupportedDoc = /\\.(pdf|ppt|pptx|hwp|mp4|avi|png|jpg|jpeg)\$/.test(cleanPath);
+            if (hasDownloadAttr || isSupportedDoc) {
+              var fname = (target.getAttribute && target.getAttribute('download')) || '';
+              if (!fname) {
+                var parts = cleanPath.split('/');
+                fname = decodeURIComponent(parts[parts.length - 1] || 'resource');
+              }
+              e.preventDefault();
+              e.stopPropagation();
+              postToFlutter({
+                type: 'downloadRequest',
+                url: href,
+                filename: fname
+              });
+            }
+          } catch (de) {}
         }, true);
       }
 
@@ -478,7 +531,7 @@ class BodockTbpDhashEngine {
   void triggerBurstCapture() => unawaited(_requestHashFromJs());
 
   /// Handles raw JSON messages posted from JS (`dhashResult`,
-  /// `requestNavigation`, `hotspotContext`).
+  /// `requestNavigation`, `hotspotContext`, `downloadRequest`).
   void onDhashMessage(String rawMessage) {
     if (_disposed) return;
     try {
@@ -499,6 +552,18 @@ class BodockTbpDhashEngine {
         if (rx != null && ry != null) {
           onWebContextMenu!(rx.clamp(0.02, 0.98), ry.clamp(0.02, 0.98));
         }
+      } else if (type == 'downloadRequest' && onDownloadRequested != null) {
+        final rawUrl = (data['url'] ?? '').toString().trim();
+        if (rawUrl.isEmpty) return;
+        var filename = (data['filename'] ?? '').toString().trim();
+        if (filename.isEmpty) {
+          final uri = Uri.tryParse(rawUrl);
+          if (uri != null && uri.pathSegments.isNotEmpty) {
+            filename = uri.pathSegments.last.trim();
+          }
+          if (filename.isEmpty) filename = 'resource';
+        }
+        onDownloadRequested!(rawUrl, filename);
       }
     } catch (_) {}
   }

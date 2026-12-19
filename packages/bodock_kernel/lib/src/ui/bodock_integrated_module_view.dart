@@ -2634,6 +2634,9 @@ class _BodockIntegratedModuleViewState
         ? tbpUrl
         : 'https://s3.ap-northeast-2.amazonaws.com/tsol.jihak.co.kr/tsol/22_m/kor2-1/korm2_1.html';
 
+    final packagePath =
+        (file['localPath'] ?? file['filePath'] ?? '').toString().trim();
+
     final isWeb = kIsWeb || BodockTbpViewerDialog.debugForceWebTbpBlock == true;
     await showDialog<void>(
       context: context,
@@ -2649,6 +2652,7 @@ class _BodockIntegratedModuleViewState
           : BodockTbpViewerDialog(
               title: title,
               url: resolvedUrl,
+              packagePath: packagePath.isNotEmpty ? packagePath : null,
               onOpenExternal: () async {
                 if (!BodockTbpLink.isValidTbpUrl(resolvedUrl)) return;
                 await launchExternal(resolvedUrl);

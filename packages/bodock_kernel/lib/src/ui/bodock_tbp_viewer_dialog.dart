@@ -1,11 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../evc/bodock_native_pen_engine.dart';
@@ -14,6 +15,79 @@ import '../services/bodock_tbp_link_service.dart';
 import 'bodock_tbp_capture_stub.dart'
     if (dart.library.io) 'bodock_tbp_capture_io.dart';
 import 'bodock_tbp_dhash_engine.dart';
+import 'bodock_tbp_package_stub.dart'
+    if (dart.library.io) 'bodock_tbp_package_io.dart';
+
+export 'bodock_tbp_package_stub.dart'
+    show BodockTbpDownloadResult, BodockTbpDownloadStatus, BodockTbpPackageInfo;
+
+/// 3-mode TBP input system (mirrors Boardest `TbpInputMode`).
+enum BodockTbpInputMode { pen, touch, smart }
+
+/// Package loader & download interceptor for desktop `.tbp` / `.bsttbp`
+/// textbook packages (mirrors Boardest `TbpDownloadInterceptor` &
+/// `TbpStorageService` package resolution).
+class BodockTbpDownloadInterceptor {
+  static const Set<String> supportedExtensions = <String>{
+    '.pdf',
+    '.ppt',
+    '.pptx',
+    '.hwp',
+    '.mp4',
+    '.avi',
+    '.png',
+    '.jpg',
+    '.jpeg',
+  };
+
+  /// Optional custom embedded viewer hook (e.g. PDF/PPT/HWP viewer route).
+  static void Function(
+    BuildContext context,
+    String filePath,
+    String filename,
+  )? customViewerOpener;
+
+  static bool isSupportedExtension(String filename) {
+    final trimmed = filename.trim().toLowerCase();
+    final dot = trimmed.lastIndexOf('.');
+    if (dot < 0 || dot == trimmed.length - 1) return false;
+    return supportedExtensions.contains(trimmed.substring(dot));
+  }
+
+  static bool isPackagePath(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return false;
+    final lower = trimmed.toLowerCase();
+    if (lower.startsWith('http://') || lower.startsWith('https://')) {
+      return false;
+    }
+    return lower.endsWith('.tbp') ||
+        lower.endsWith('.bsttbp') ||
+        lower.endsWith('.json') ||
+        !trimmed.contains('://');
+  }
+
+  static Future<BodockTbpPackageInfo?> loadPackageInfo(String path) =>
+      resolveTbpPackageInfoImpl(path);
+
+  static Future<BodockTbpDownloadResult> interceptDownload({
+    required String tbpFolderPath,
+    required String currentDhash,
+    required String downloadUrl,
+    required String filename,
+    http.Client? client,
+  }) =>
+      handleTbpDownloadRequestImpl(
+        tbpFolderPath: tbpFolderPath,
+        currentDhash: currentDhash,
+        downloadUrl: downloadUrl,
+        filename: filename,
+        client: client,
+      );
+
+  static Future<List<int>?> readLocalFileBytes(String filePath) =>
+      readLocalTbpFileBytesImpl(filePath);
+}
 
 /// Pure-Dart 64-bit difference hash (dHash) utility for BoardBook BBplus-style
 /// textbook page recognition and hotspot matching.
@@ -259,32 +333,76 @@ class BodockTbpHotspot {
 /// Persisted annotation, bookmark, and hotspot state for a single TBP URL.
 ///
 /// Backward-compatible with v1 (`currentPage`, `pages`, `bookmarks`, `hotspots`)
-/// and extended with Boardest JS page-hash maps (`currentDhash`, `hashStrokes`).
+/// and v2 (`currentDhash`, `hashStrokes`), extended with Boardest per-class
+/// annotation caches (`selectedClass`, `availableClasses`, `classHashStrokes`).
 class BodockTbpViewerStateData {
+  static const String defaultClassId = '기본';
+  static const List<String> defaultClasses = <String>[
+    '기본',
+    '1반',
+    '2반',
+    '3반',
+  ];
+
   const BodockTbpViewerStateData({
     this.currentPage = 1,
     this.currentDhash = '',
+    this.selectedClass = defaultClassId,
+    this.availableClasses = defaultClasses,
     this.pageStrokesJson = const <int, String>{},
     this.hashStrokesJson = const <String, String>{},
+    this.classHashStrokesJson = const <String, String>{},
     this.bookmarks = const <BodockTbpBookmark>[],
     this.hotspots = const <BodockTbpHotspot>[],
   });
 
   final int currentPage;
   final String currentDhash;
+  final String selectedClass;
+  final List<String> availableClasses;
   final Map<int, String> pageStrokesJson;
   final Map<String, String> hashStrokesJson;
+  final Map<String, String> classHashStrokesJson;
   final List<BodockTbpBookmark> bookmarks;
   final List<BodockTbpHotspot> hotspots;
+
+  static String normalizeClassId(String? raw) {
+    final trimmed = (raw ?? '').trim();
+    if (trimmed.isEmpty || trimmed == '전체') return defaultClassId;
+    return trimmed;
+  }
+
+  static String classCacheKey(String? classId, String dHash) {
+    final safeClass = normalizeClassId(classId);
+    final safeHash = dHash.trim().isEmpty ? 'default' : dHash.trim();
+    return '$safeClass::$safeHash';
+  }
+
+  /// Mirrors Boardest `TbpStorageService.getPenFileName`.
+  static String penFileName(String? classId, String dHash) {
+    final rawClass = normalizeClassId(classId);
+    final safeHash = dHash.trim().isEmpty ? 'default' : dHash.trim();
+    if (rawClass == defaultClassId) {
+      return '기본_$safeHash.pen';
+    }
+    if (rawClass.startsWith('[') && rawClass.endsWith(']')) {
+      return '$rawClass$safeHash.pen';
+    }
+    return '[$rawClass]$safeHash.pen';
+  }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'currentPage': currentPage,
         if (currentDhash.isNotEmpty) 'currentDhash': currentDhash,
+        'selectedClass': normalizeClassId(selectedClass),
+        'availableClasses': availableClasses,
         'pages': <String, dynamic>{
           for (final entry in pageStrokesJson.entries)
             '${entry.key}': entry.value,
         },
         if (hashStrokesJson.isNotEmpty) 'hashStrokes': hashStrokesJson,
+        if (classHashStrokesJson.isNotEmpty)
+          'classHashStrokes': classHashStrokesJson,
         'bookmarks': bookmarks.map((b) => b.toJson()).toList(growable: false),
         'hotspots': hotspots.map((h) => h.toJson()).toList(growable: false),
       };
@@ -292,6 +410,17 @@ class BodockTbpViewerStateData {
   factory BodockTbpViewerStateData.fromJson(Map<String, dynamic> json) {
     final page = ((json['currentPage'] as num?)?.toInt() ?? 1).clamp(1, 9999);
     final currentDhash = (json['currentDhash'] ?? '').toString().trim();
+    final selectedClass = normalizeClassId(json['selectedClass']?.toString());
+
+    final classSet = <String>{...defaultClasses, selectedClass};
+    final rawClasses = json['availableClasses'];
+    if (rawClasses is List) {
+      for (final item in rawClasses) {
+        final name = item?.toString().trim() ?? '';
+        if (name.isNotEmpty) classSet.add(name);
+      }
+    }
+
     final pagesOut = <int, String>{};
     final rawPages = json['pages'];
     if (rawPages is Map) {
@@ -309,6 +438,16 @@ class BodockTbpViewerStateData {
         final k = entry.key.toString().trim();
         if (k.isNotEmpty && entry.value != null) {
           hashStrokesOut[k] = entry.value.toString();
+        }
+      }
+    }
+    final classHashStrokesOut = <String, String>{};
+    final rawClassHashStrokes = json['classHashStrokes'];
+    if (rawClassHashStrokes is Map) {
+      for (final entry in rawClassHashStrokes.entries) {
+        final k = entry.key.toString().trim();
+        if (k.isNotEmpty && entry.value != null) {
+          classHashStrokesOut[k] = entry.value.toString();
         }
       }
     }
@@ -340,8 +479,11 @@ class BodockTbpViewerStateData {
     return BodockTbpViewerStateData(
       currentPage: page,
       currentDhash: currentDhash,
+      selectedClass: selectedClass,
+      availableClasses: classSet.toList(),
       pageStrokesJson: pagesOut,
       hashStrokesJson: hashStrokesOut,
+      classHashStrokesJson: classHashStrokesOut,
       bookmarks: bookmarksOut,
       hotspots: hotspotsOut,
     );
@@ -460,12 +602,14 @@ class BodockTbpWebBlockedDialog extends StatelessWidget {
 }
 
 /// Desktop-only full-featured TBP smart textbook viewer dialog with:
-/// - Vertical BBSidebar-style annotation toolbar
-/// - Transparent pen overlay (`BodockNativePenEngine`)
+/// - Vertical BBSidebar-style annotation toolbar (Pen / Highlighter / Laser / Eraser)
+/// - 3-mode input system (`pen` / `touch` / `smart` 500ms long-press pass-through + DOM click injection)
+/// - Transparent pen overlay (`BodockNativePenEngine`) with `PenMode.laser` glowing spotlight
 /// - Boardest-ported JS page tracking engine (`BodockTbpDhashEngine`)
+/// - Per-class annotation cache (`classId::dHash`) and top class selector (`_buildClassSelector`)
+/// - Local `.tbp` / `.bsttbp` package (`info.json` `webUrl`) & `downloadRequest` interception
+/// - Left/Right 44×74 touch page-turn buttons, keyboard shortcuts (P/H/L/E/Ctrl+Z/Ctrl+S), and toast feedback
 /// - Relative-coordinate (rx, ry) hotspot pin overlay with right-click modal
-/// - Interaction <-> annotation mode toggle
-/// - Per-URL, per-page & per-hash annotation & bookmark persistence
 /// - Fullscreen toggle, PNG composite capture, and 1536px zoom lock
 class BodockTbpViewerDialog extends StatefulWidget {
   /// Optional test hook to simulate `kIsWeb == true` for TBP web-blocking tests.
@@ -477,6 +621,10 @@ class BodockTbpViewerDialog extends StatefulWidget {
     required this.url,
     required this.onOpenExternal,
     this.onOpenHotspotUrl,
+    this.onOpenDownloadedFile,
+    this.packagePath,
+    this.tbpFolderPath,
+    this.httpClient,
     this.penController,
     this.webViewController,
     this.dhashEngine,
@@ -486,6 +634,11 @@ class BodockTbpViewerDialog extends StatefulWidget {
   final String url;
   final Future<void> Function() onOpenExternal;
   final Future<void> Function(String url)? onOpenHotspotUrl;
+  final Future<void> Function(String filePath, String filename)?
+      onOpenDownloadedFile;
+  final String? packagePath;
+  final String? tbpFolderPath;
+  final http.Client? httpClient;
   final BodockPenController? penController;
   final BodockNativeWebViewController? webViewController;
   final BodockTbpDhashEngine? dhashEngine;
@@ -495,6 +648,9 @@ class BodockTbpViewerDialog extends StatefulWidget {
 }
 
 class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
+  static const Duration _smartLongPressDuration = Duration(milliseconds: 500);
+  static const Duration _toastDuration = Duration(milliseconds: 1400);
+
   static const List<(String label, int value)> _palette = [
     ('검정', 0xFF1E293B),
     ('빨강', 0xFFEF4444),
@@ -518,24 +674,70 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   late final BodockTbpDhashEngine _dhashEngine;
   late final bool _ownsDhashEngine;
   final GlobalKey _captureKey = GlobalKey();
+  final FocusNode _keyboardFocus = FocusNode();
+
+  late String _resolvedUrl;
+  late String _resolvedTitle;
+  String _tbpFolderPath = '';
+  bool _resolvingPackage = false;
+  String? _packageError;
 
   int _currentPage = 1;
   String _currentDhash = '';
+  String _selectedClass = BodockTbpViewerStateData.defaultClassId;
+  List<String> _availableClasses =
+      List<String>.from(BodockTbpViewerStateData.defaultClasses);
+  // 0ms instant in-memory cache keyed by '$classId::$dHash'
+  final Map<String, List<BodockPenStroke>> _pageStrokesMemory =
+      <String, List<BodockPenStroke>>{};
   Map<int, String> _pageStrokesJson = <int, String>{};
   Map<String, String> _hashStrokesJson = <String, String>{};
+  Map<String, String> _classHashStrokesJson = <String, String>{};
   List<BodockTbpBookmark> _bookmarks = <BodockTbpBookmark>[];
   List<BodockTbpHotspot> _hotspots = <BodockTbpHotspot>[];
   bool _isFullscreen = false;
+  bool _isSwitchingPage = false;
   int _lastStrokeCount = 0;
   double _lastAppliedZoom = -1.0;
+
+  // 3-mode input state (pen / touch / smart with 500ms long-press pass-through)
+  BodockTbpInputMode _inputMode = BodockTbpInputMode.touch;
+  bool _longPressActive = false;
+  Offset? _smartDownPosition;
+  Timer? _longPressTimer;
+
+  // Laser pointer fade-glow state
+  Offset? _laserPosition;
+  bool _laserVisible = false;
+  Timer? _laserFadeTimer;
+
+  // Toast feedback state
+  String _feedbackMessage = '';
+  Timer? _feedbackTimer;
+
+  String get _storageKeyUrl =>
+      _resolvedUrl.isNotEmpty ? _resolvedUrl : widget.url;
+
+  String get _effectiveHashKey => _currentDhash.trim().isNotEmpty
+      ? _currentDhash.trim()
+      : 'page_$_currentPage';
+
+  String get _currentClassCacheKey =>
+      BodockTbpViewerStateData.classCacheKey(_selectedClass, _effectiveHashKey);
 
   @override
   void initState() {
     super.initState();
+    _resolvedTitle = widget.title;
+    _resolvedUrl = widget.url.trim();
+    _tbpFolderPath = (widget.tbpFolderPath ?? '').trim();
+
     _ownsPenController = widget.penController == null;
     _penController = widget.penController ?? BodockPenController();
-    // Default mode is textbook interaction mode (passThrough = true).
+    // Default mode is textbook interaction mode (touch / passThrough = true).
+    _inputMode = BodockTbpInputMode.touch;
     _penController.passThrough = true;
+    _penController.laserMode = false;
     _penController.strokeWidth = _widths[1].$2;
     _penController.addListener(_onPenChanged);
 
@@ -555,17 +757,70 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
             if (!mounted) return;
             unawaited(_onNavButtonPressed(isNext));
           },
+          onDownloadRequested: (downloadUrl, filename) {
+            if (!mounted) return;
+            unawaited(_handleDownloadRequest(downloadUrl, filename));
+          },
         );
     _webViewController.onJsMessage = _dhashEngine.onDhashMessage;
     if (!kIsWeb) {
       _dhashEngine.attachController(_webViewController);
     }
 
-    unawaited(_restoreState());
+    final pkgCandidate = (widget.packagePath ?? '').trim().isNotEmpty
+        ? widget.packagePath!.trim()
+        : (BodockTbpDownloadInterceptor.isPackagePath(widget.url)
+            ? widget.url.trim()
+            : '');
+    if (pkgCandidate.isNotEmpty) {
+      _resolvingPackage = true;
+      unawaited(_resolvePackageAndRestore(pkgCandidate));
+    } else {
+      unawaited(_restoreState());
+    }
+  }
+
+  Future<void> _resolvePackageAndRestore(String pkgPath) async {
+    final info = await BodockTbpDownloadInterceptor.loadPackageInfo(pkgPath);
+    if (!mounted) return;
+    if (info != null && BodockTbpLink.isValidTbpUrl(info.webUrl)) {
+      setState(() {
+        _resolvedUrl = info.webUrl;
+        if (info.title != null &&
+            info.title!.isNotEmpty &&
+            widget.title.trim().isEmpty) {
+          _resolvedTitle = info.title!;
+        }
+        if (_tbpFolderPath.isEmpty) {
+          _tbpFolderPath = info.folderPath;
+        }
+        _resolvingPackage = false;
+        _packageError = null;
+      });
+      if (!kIsWeb) {
+        unawaited(_webViewController.loadUrl(_resolvedUrl));
+      }
+      _showFeedback('📦 TBP 패키지 로드 완료 (info.json webUrl)');
+      await _restoreState();
+    } else {
+      setState(() {
+        _resolvingPackage = false;
+        if (!BodockTbpLink.isValidTbpUrl(_resolvedUrl)) {
+          _packageError = 'TBP 패키지 내 info.json(webUrl) 설정을 찾을 수 없습니다.';
+        }
+      });
+      if (BodockTbpLink.isValidTbpUrl(_resolvedUrl)) {
+        await _restoreState();
+      }
+    }
   }
 
   @override
   void dispose() {
+    _longPressTimer?.cancel();
+    _laserFadeTimer?.cancel();
+    _feedbackTimer?.cancel();
+    _keyboardFocus.dispose();
     _penController.removeListener(_onPenChanged);
     unawaited(_saveCurrentState());
     if (_ownsDhashEngine) {
@@ -580,7 +835,127 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     super.dispose();
   }
 
+  void _showFeedback(String message) {
+    _feedbackTimer?.cancel();
+    if (!mounted) return;
+    setState(() => _feedbackMessage = message);
+    _feedbackTimer = Timer(_toastDuration, () {
+      if (mounted) {
+        setState(() => _feedbackMessage = '');
+      }
+    });
+  }
+
+  void _syncPenPassThrough() {
+    if (_penController.laserMode) {
+      _penController.passThrough = true;
+      return;
+    }
+    switch (_inputMode) {
+      case BodockTbpInputMode.pen:
+        _penController.passThrough = false;
+        break;
+      case BodockTbpInputMode.touch:
+        _penController.passThrough = true;
+        break;
+      case BodockTbpInputMode.smart:
+        _penController.passThrough = _longPressActive;
+        break;
+    }
+  }
+
+  void _setInputMode(BodockTbpInputMode mode, {bool announce = true}) {
+    _longPressTimer?.cancel();
+    setState(() {
+      _inputMode = mode;
+      _longPressActive = false;
+      if (mode != BodockTbpInputMode.pen && _penController.laserMode) {
+        _penController.laserMode = false;
+        _laserVisible = false;
+      }
+      _syncPenPassThrough();
+    });
+    if (!announce) return;
+    switch (mode) {
+      case BodockTbpInputMode.pen:
+        _showFeedback('✏️ 펜 모드 (판서 활성)');
+        break;
+      case BodockTbpInputMode.touch:
+        _showFeedback('👆 터치 모드 (교과서 조작 통과)');
+        break;
+      case BodockTbpInputMode.smart:
+        _showFeedback('✨ 스마트 모드 (500ms 길게누르기 시 통과)');
+        break;
+    }
+  }
+
+  void _onSmartPointerDown(PointerDownEvent event) {
+    if (_inputMode != BodockTbpInputMode.smart || _penController.laserMode) {
+      return;
+    }
+    _smartDownPosition = event.localPosition;
+    _longPressTimer?.cancel();
+    _longPressTimer = Timer(_smartLongPressDuration, () {
+      if (!mounted || _inputMode != BodockTbpInputMode.smart) return;
+      final clickPos = _smartDownPosition ?? event.localPosition;
+      setState(() {
+        _longPressActive = true;
+        _syncPenPassThrough();
+      });
+      _showFeedback('👆 길게누르기: 터치 통과 & DOM 클릭 주입');
+      unawaited(_injectDomClick(clickPos));
+    });
+  }
+
+  void _onSmartPointerMove(PointerMoveEvent event) {
+    if (_inputMode != BodockTbpInputMode.smart || _longPressActive) return;
+    final start = _smartDownPosition;
+    if (start != null && (event.localPosition - start).distance > 12.0) {
+      // User is actively drawing a stroke -> cancel long-press pass-through.
+      _longPressTimer?.cancel();
+    }
+  }
+
+  void _onSmartPointerUp() {
+    _longPressTimer?.cancel();
+    _smartDownPosition = null;
+    if (_longPressActive) {
+      if (mounted) {
+        setState(() {
+          _longPressActive = false;
+          _syncPenPassThrough();
+        });
+      } else {
+        _longPressActive = false;
+      }
+    }
+  }
+
+  Future<void> _injectDomClick(Offset localPos) async {
+    final script =
+        BodockTbpDhashEngine.buildDomClickScript(localPos.dx, localPos.dy);
+    await _webViewController.evaluateJavascript(script);
+  }
+
+  void _showLaserAt(
+    Offset localPos, {
+    Duration fadeAfter = const Duration(milliseconds: 600),
+  }) {
+    if (!_penController.laserMode) return;
+    setState(() {
+      _laserPosition = localPos;
+      _laserVisible = true;
+    });
+    _laserFadeTimer?.cancel();
+    _laserFadeTimer = Timer(fadeAfter, () {
+      if (mounted) {
+        setState(() => _laserVisible = false);
+      }
+    });
+  }
+
   void _onPenChanged() {
+    if (_isSwitchingPage) return;
     final count = _penController.strokes.length;
     if (count != _lastStrokeCount) {
       _lastStrokeCount = count;
@@ -590,86 +965,353 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   }
 
   Future<void> _restoreState() async {
-    final restored = await BodockTbpAnnotationStore.load(widget.url);
+    final restored = await BodockTbpAnnotationStore.load(_storageKeyUrl);
     if (!mounted) return;
-    _currentPage = restored.currentPage;
-    _currentDhash = restored.currentDhash;
-    _pageStrokesJson = Map<int, String>.from(restored.pageStrokesJson);
-    _hashStrokesJson = Map<String, String>.from(restored.hashStrokesJson);
-    _bookmarks = List<BodockTbpBookmark>.from(restored.bookmarks);
-    _hotspots = List<BodockTbpHotspot>.from(restored.hotspots);
-    _dhashEngine.registerKnownHashes(_hashStrokesJson.keys);
-    _dhashEngine.registerKnownHashes(
-      _hotspots.map((h) => h.dhash ?? h.pageHash ?? ''),
-    );
-    _loadStrokesForCurrentState();
+    _isSwitchingPage = true;
+    try {
+      _currentPage = restored.currentPage;
+      _currentDhash = restored.currentDhash;
+      _selectedClass =
+          BodockTbpViewerStateData.normalizeClassId(restored.selectedClass);
+      final mergedClasses = <String>{
+        ...BodockTbpViewerStateData.defaultClasses,
+        ...restored.availableClasses,
+        _selectedClass,
+      };
+      _availableClasses = mergedClasses.toList();
+      _pageStrokesJson = Map<int, String>.from(restored.pageStrokesJson);
+      _hashStrokesJson = Map<String, String>.from(restored.hashStrokesJson);
+      _classHashStrokesJson =
+          Map<String, String>.from(restored.classHashStrokesJson);
+      _bookmarks = List<BodockTbpBookmark>.from(restored.bookmarks);
+      _hotspots = List<BodockTbpHotspot>.from(restored.hotspots);
+      _dhashEngine.registerKnownHashes(_hashStrokesJson.keys);
+      _dhashEngine.registerKnownHashes(
+        _hotspots.map((h) => h.dhash ?? h.pageHash ?? ''),
+      );
+      _loadStrokesForCurrentState();
+    } finally {
+      _isSwitchingPage = false;
+    }
     setState(() {});
   }
 
   void _loadStrokesForCurrentState({bool allowPageFallback = true}) {
-    String? raw;
-    if (_currentDhash.isNotEmpty) {
-      raw = _hashStrokesJson[_currentDhash];
-    }
-    if ((raw == null || raw.trim().isEmpty) && allowPageFallback) {
-      raw = _pageStrokesJson[_currentPage];
-    }
-    if (raw != null && raw.trim().isNotEmpty) {
-      try {
-        _penController.importJson(raw);
+    final prevSwitching = _isSwitchingPage;
+    _isSwitchingPage = true;
+    try {
+      final memKey = _currentClassCacheKey;
+      final memStrokes = _pageStrokesMemory[memKey];
+      if (memStrokes != null) {
+        final encoded = jsonEncode(
+          memStrokes.map((s) => s.toJson()).toList(growable: false),
+        );
+        _penController.importJson(encoded);
         _lastStrokeCount = _penController.strokes.length;
         return;
-      } catch (_) {}
+      }
+
+      String? raw = _classHashStrokesJson[memKey];
+      final isDefaultClass =
+          _selectedClass == BodockTbpViewerStateData.defaultClassId;
+      if ((raw == null || raw.trim().isEmpty) && isDefaultClass) {
+        if (_currentDhash.isNotEmpty) {
+          raw = _hashStrokesJson[_currentDhash];
+        }
+        if ((raw == null || raw.trim().isEmpty) && allowPageFallback) {
+          raw = _pageStrokesJson[_currentPage];
+        }
+      }
+
+      if (raw != null && raw.trim().isNotEmpty) {
+        try {
+          _penController.importJson(raw);
+          _pageStrokesMemory[memKey] =
+              List<BodockPenStroke>.from(_penController.strokes);
+          _lastStrokeCount = _penController.strokes.length;
+          return;
+        } catch (_) {}
+      }
+      _penController.clear();
+      _pageStrokesMemory[memKey] = <BodockPenStroke>[];
+      _lastStrokeCount = 0;
+    } finally {
+      _isSwitchingPage = prevSwitching;
     }
-    _penController.clear();
-    _lastStrokeCount = 0;
   }
 
   void _snapshotCurrentStrokesIntoMaps() {
+    final memKey = _currentClassCacheKey;
+    final snapshot = List<BodockPenStroke>.from(_penController.strokes);
+    _pageStrokesMemory[memKey] = snapshot;
+
     final currentJson = _penController.exportJson();
-    if (_penController.strokes.isEmpty) {
-      _pageStrokesJson.remove(_currentPage);
-      if (_currentDhash.isNotEmpty) {
-        _hashStrokesJson.remove(_currentDhash);
+    final isDefaultClass =
+        _selectedClass == BodockTbpViewerStateData.defaultClassId;
+
+    if (snapshot.isEmpty) {
+      _classHashStrokesJson.remove(memKey);
+      if (isDefaultClass) {
+        _pageStrokesJson.remove(_currentPage);
+        if (_currentDhash.isNotEmpty) {
+          _hashStrokesJson.remove(_currentDhash);
+        }
       }
     } else {
-      _pageStrokesJson[_currentPage] = currentJson;
-      if (_currentDhash.isNotEmpty) {
-        _hashStrokesJson[_currentDhash] = currentJson;
+      _classHashStrokesJson[memKey] = currentJson;
+      if (isDefaultClass) {
+        _pageStrokesJson[_currentPage] = currentJson;
+        if (_currentDhash.isNotEmpty) {
+          _hashStrokesJson[_currentDhash] = currentJson;
+        }
       }
     }
   }
 
-  Future<void> _saveCurrentState() async {
+  Future<void> _saveCurrentState({bool showToast = false}) async {
     _snapshotCurrentStrokesIntoMaps();
     await BodockTbpAnnotationStore.save(
-      widget.url,
+      _storageKeyUrl,
       BodockTbpViewerStateData(
         currentPage: _currentPage,
         currentDhash: _currentDhash,
+        selectedClass: _selectedClass,
+        availableClasses: _availableClasses,
         pageStrokesJson: _pageStrokesJson,
         hashStrokesJson: _hashStrokesJson,
+        classHashStrokesJson: _classHashStrokesJson,
         bookmarks: _bookmarks,
         hotspots: _hotspots,
+      ),
+    );
+    if (showToast) {
+      _showFeedback('💾 판서가 저장되었습니다');
+    }
+  }
+
+  Future<void> _switchClass(String newClass) async {
+    final normalized = BodockTbpViewerStateData.normalizeClassId(newClass);
+    if (normalized == _selectedClass && _availableClasses.contains(normalized)) {
+      return;
+    }
+    _isSwitchingPage = true;
+    try {
+      // Save outgoing class strokes to memory + persistent maps.
+      _snapshotCurrentStrokesIntoMaps();
+      unawaited(_saveCurrentState());
+
+      setState(() {
+        _selectedClass = normalized;
+        if (!_availableClasses.contains(normalized)) {
+          _availableClasses.add(normalized);
+        }
+      });
+      _loadStrokesForCurrentState(allowPageFallback: true);
+    } finally {
+      _isSwitchingPage = false;
+    }
+    unawaited(_saveCurrentState());
+    _showFeedback('🏫 [$_selectedClass] 학급 판서로 전환 (핫스팟 유지)');
+  }
+
+  Future<void> _promptNewClass() async {
+    final created = await showDialog<String>(
+      context: context,
+      builder: (_) => const _NewClassDialog(),
+    );
+    if (created != null && created.isNotEmpty && mounted) {
+      await _switchClass(created);
+    }
+  }
+
+  Widget _buildClassSelector() {
+    final activeVal = _availableClasses.contains(_selectedClass)
+        ? _selectedClass
+        : (_availableClasses.isNotEmpty
+            ? _availableClasses.first
+            : BodockTbpViewerStateData.defaultClassId);
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      key: const Key('bodock_tbp_class_selector'),
+      height: 32,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest.withValues(alpha: 0.65),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: const Color(0xFF00F5D4).withValues(alpha: 0.6),
+        ),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String>(
+          value: activeVal,
+          isDense: true,
+          icon: const Icon(Icons.arrow_drop_down_rounded, size: 18),
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            color: scheme.onSurface,
+          ),
+          onChanged: (val) {
+            if (val == '__new__') {
+              unawaited(_promptNewClass());
+            } else if (val != null) {
+              unawaited(_switchClass(val));
+            }
+          },
+          items: [
+            for (final c in _availableClasses)
+              DropdownMenuItem<String>(
+                value: c,
+                child: Text('🏫 $c'),
+              ),
+            const DropdownMenuItem<String>(
+              value: '__new__',
+              child: Text('➕ 새 학급 추가...'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _handleDownloadRequest(
+    String downloadUrl,
+    String filename,
+  ) async {
+    _showFeedback('📥 자료 요청 가로채기: $filename');
+    final result = await BodockTbpDownloadInterceptor.interceptDownload(
+      tbpFolderPath: _tbpFolderPath,
+      currentDhash: _effectiveHashKey,
+      downloadUrl: downloadUrl,
+      filename: filename,
+      client: widget.httpClient,
+    );
+    if (!mounted) return;
+
+    if (result.opensInternally) {
+      final path = result.filePath!;
+      _showFeedback(
+        result.status == BodockTbpDownloadStatus.cached
+            ? '📂 캐시된 자료 열기 (판서 보존): ${result.filename}'
+            : '✅ 자료 저장 & 내장 뷰어 열기: ${result.filename}',
+      );
+      if (widget.onOpenDownloadedFile != null) {
+        await widget.onOpenDownloadedFile!(path, result.filename);
+      } else if (BodockTbpDownloadInterceptor.customViewerOpener != null) {
+        BodockTbpDownloadInterceptor.customViewerOpener!(
+          context,
+          path,
+          result.filename,
+        );
+      } else {
+        await _showEmbeddedFileDialog(path, result.filename);
+      }
+      return;
+    }
+
+    if (result.status == BodockTbpDownloadStatus.external) {
+      _showFeedback('🌐 외부 앱으로 열기: ${result.filename}');
+      if (widget.onOpenHotspotUrl != null) {
+        await widget.onOpenHotspotUrl!(result.url);
+      }
+      return;
+    }
+
+    _showFeedback('⚠️ 자료 다운로드 실패: ${result.filename}');
+  }
+
+  Future<void> _showEmbeddedFileDialog(String filePath, String filename) async {
+    final lower = filename.toLowerCase();
+    final isImage = lower.endsWith('.png') ||
+        lower.endsWith('.jpg') ||
+        lower.endsWith('.jpeg');
+    final imgBytes =
+        isImage ? await BodockTbpDownloadInterceptor.readLocalFileBytes(filePath) : null;
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const Key('bodock_tbp_embedded_file_dialog'),
+        title: Row(
+          children: [
+            const Icon(Icons.description_rounded, size: 20),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                filename,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 480,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '페이지 해시: $_effectiveHashKey',
+                style: const TextStyle(fontSize: 11, fontFamily: 'monospace'),
+              ),
+              const SizedBox(height: 6),
+              SelectableText(
+                filePath,
+                style: const TextStyle(fontSize: 11, fontFamily: 'monospace'),
+              ),
+              if (imgBytes != null && imgBytes.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 280),
+                  child: Image.memory(
+                    Uint8List.fromList(imgBytes),
+                    fit: BoxFit.contain,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          if (widget.onOpenHotspotUrl != null)
+            TextButton.icon(
+              onPressed: () async {
+                await widget.onOpenHotspotUrl!(Uri.file(filePath).toString());
+              },
+              icon: const Icon(Icons.open_in_new_rounded, size: 16),
+              label: const Text('외부 뷰어로 열기'),
+            ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('닫기'),
+          ),
+        ],
       ),
     );
   }
 
   void _onDhashDetected(String newHash) {
     if (!mounted || newHash.isEmpty || newHash == _currentDhash) return;
-    // Persist strokes for the previous page/hash before switching.
-    _snapshotCurrentStrokesIntoMaps();
-    final prevPage = _currentPage;
-    final parsedPage = BodockTbpDhashEngine.tryParsePageNumber(newHash);
-    final pageChanged = parsedPage != null && parsedPage != prevPage;
+    _isSwitchingPage = true;
+    try {
+      // Persist strokes for the previous page/hash/class before switching.
+      _snapshotCurrentStrokesIntoMaps();
+      final prevPage = _currentPage;
+      final parsedPage = BodockTbpDhashEngine.tryParsePageNumber(newHash);
+      final pageChanged = parsedPage != null && parsedPage != prevPage;
 
-    setState(() {
-      _currentDhash = newHash;
-      if (parsedPage != null) {
-        _currentPage = parsedPage;
-      }
-    });
-    _loadStrokesForCurrentState(allowPageFallback: pageChanged);
+      setState(() {
+        _currentDhash = newHash;
+        if (parsedPage != null) {
+          _currentPage = parsedPage;
+        }
+      });
+      _loadStrokesForCurrentState(allowPageFallback: pageChanged);
+    } finally {
+      _isSwitchingPage = false;
+    }
     unawaited(_saveCurrentState());
   }
 
@@ -683,6 +1325,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   }
 
   Future<void> _onNavButtonPressed(bool isNext) async {
+    _showFeedback(isNext ? '다음 슬라이드 ▶' : '◀ 이전 슬라이드');
     final beforeHash = _currentDhash;
     await _dhashEngine.navigatePage(isNext: isNext);
     if (!mounted) return;
@@ -699,18 +1342,23 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
 
   Future<void> _goToPage(int targetPage) async {
     if (targetPage < 1 || targetPage == _currentPage) return;
-    await _saveCurrentState();
-    if (!mounted) return;
-    setState(() {
-      _currentPage = targetPage;
-      if (_currentDhash.isNotEmpty) {
-        final parsed = BodockTbpDhashEngine.tryParsePageNumber(_currentDhash);
-        if (parsed != null && parsed != targetPage) {
-          _currentDhash = '';
+    _isSwitchingPage = true;
+    try {
+      await _saveCurrentState();
+      if (!mounted) return;
+      setState(() {
+        _currentPage = targetPage;
+        if (_currentDhash.isNotEmpty) {
+          final parsed = BodockTbpDhashEngine.tryParsePageNumber(_currentDhash);
+          if (parsed != null && parsed != targetPage) {
+            _currentDhash = '';
+          }
         }
-      }
-    });
-    _loadStrokesForCurrentState(allowPageFallback: true);
+      });
+      _loadStrokesForCurrentState(allowPageFallback: true);
+    } finally {
+      _isSwitchingPage = false;
+    }
     await _saveCurrentState();
   }
 
@@ -1128,31 +1776,221 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
 
   void _selectPenTool() {
     setState(() {
-      _penController.passThrough = false;
-      _penController.eraserMode = false;
-      _penController.setHighlighter(false);
-      _penController.setPartialEraser(false);
+      _inputMode = BodockTbpInputMode.pen;
+      _longPressActive = false;
+      _penController.setPenMode(PenMode.pen);
+      _laserVisible = false;
     });
+    _showFeedback('✏️ 일반 펜 (P)');
   }
 
   void _selectHighlighterTool() {
     setState(() {
-      _penController.passThrough = false;
-      _penController.setHighlighter(true);
+      _inputMode = BodockTbpInputMode.pen;
+      _longPressActive = false;
+      _penController.setPenMode(PenMode.highlighter);
+      _laserVisible = false;
     });
+    _showFeedback('🖍️ 형광펜 (H)');
+  }
+
+  void _selectLaserTool({bool toggle = true}) {
+    final enable = toggle ? !_penController.laserMode : true;
+    setState(() {
+      if (enable) {
+        _penController.setPenMode(PenMode.laser);
+      } else {
+        _inputMode = BodockTbpInputMode.pen;
+        _longPressActive = false;
+        _penController.setPenMode(PenMode.pen);
+        _laserVisible = false;
+      }
+    });
+    _showFeedback(enable ? '🔴 레이저 포인터 활성화 (L)' : '✏️ 일반 펜 복귀');
   }
 
   void _selectEraserTool() {
     setState(() {
-      _penController.passThrough = false;
-      _penController.setPartialEraser(true);
+      _inputMode = BodockTbpInputMode.pen;
+      _longPressActive = false;
+      _penController.setPenMode(PenMode.eraser);
+      _laserVisible = false;
     });
+    _showFeedback('🧹 지우개 (E)');
   }
 
   void _toggleMode() {
-    setState(() {
-      _penController.passThrough = !_penController.passThrough;
-    });
+    if (_penController.passThrough) {
+      _setInputMode(BodockTbpInputMode.pen);
+    } else {
+      _setInputMode(BodockTbpInputMode.touch);
+    }
+  }
+
+  KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+
+    // Do not hijack key presses while typing inside a text field.
+    final primaryFocusWidget =
+        FocusManager.instance.primaryFocus?.context?.widget;
+    if (primaryFocusWidget is EditableText) {
+      return KeyEventResult.ignored;
+    }
+
+    final kb = HardwareKeyboard.instance;
+    final isCtrlOrMeta = kb.isControlPressed || kb.isMetaPressed;
+    final key = event.logicalKey;
+
+    if (isCtrlOrMeta && key == LogicalKeyboardKey.keyZ) {
+      if (_penController.canUndo) {
+        _penController.undo();
+      }
+      _showFeedback('↩️ 실행 취소');
+      return KeyEventResult.handled;
+    }
+    if (isCtrlOrMeta && key == LogicalKeyboardKey.keyS) {
+      unawaited(_saveCurrentState(showToast: true));
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowRight ||
+        key == LogicalKeyboardKey.pageDown) {
+      unawaited(_onNavButtonPressed(true));
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowLeft ||
+        key == LogicalKeyboardKey.pageUp) {
+      unawaited(_onNavButtonPressed(false));
+      return KeyEventResult.handled;
+    }
+    if (!isCtrlOrMeta && key == LogicalKeyboardKey.keyP) {
+      _selectPenTool();
+      return KeyEventResult.handled;
+    }
+    if (!isCtrlOrMeta && key == LogicalKeyboardKey.keyH) {
+      _selectHighlighterTool();
+      return KeyEventResult.handled;
+    }
+    if (!isCtrlOrMeta && key == LogicalKeyboardKey.keyL) {
+      _selectLaserTool(toggle: true);
+      return KeyEventResult.handled;
+    }
+    if (!isCtrlOrMeta && key == LogicalKeyboardKey.keyE) {
+      _selectEraserTool();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  Widget _buildInputModeSelector() {
+    final scheme = Theme.of(context).colorScheme;
+    Widget chip({
+      required Key key,
+      required BodockTbpInputMode mode,
+      required String label,
+      required IconData icon,
+    }) {
+      final selected = _inputMode == mode && !_penController.laserMode;
+      return InkWell(
+        key: key,
+        borderRadius: BorderRadius.circular(7),
+        onTap: () => _setInputMode(mode),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+          decoration: BoxDecoration(
+            color: selected ? const Color(0xFF7F5AF0) : Colors.transparent,
+            borderRadius: BorderRadius.circular(7),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 13,
+                color: selected ? Colors.white : scheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 3),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: selected ? Colors.white : scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      key: const Key('bodock_tbp_input_mode_selector'),
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest.withValues(alpha: 0.6),
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: Colors.black.withValues(alpha: 0.08)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          chip(
+            key: const Key('bodock_tbp_input_mode_pen'),
+            mode: BodockTbpInputMode.pen,
+            label: '펜',
+            icon: Icons.edit_rounded,
+          ),
+          chip(
+            key: const Key('bodock_tbp_input_mode_touch'),
+            mode: BodockTbpInputMode.touch,
+            label: '터치',
+            icon: Icons.touch_app_rounded,
+          ),
+          chip(
+            key: const Key('bodock_tbp_input_mode_smart'),
+            mode: BodockTbpInputMode.smart,
+            label: '스마트',
+            icon: Icons.auto_awesome_rounded,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTouchNavButton({required bool isNext}) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        key: Key(
+          isNext ? 'bodock_tbp_touch_next_button' : 'bodock_tbp_touch_prev_button',
+        ),
+        borderRadius: BorderRadius.circular(16),
+        hoverColor: const Color(0xFF00F5D4).withValues(alpha: 0.2),
+        onTap: () => unawaited(_onNavButtonPressed(isNext)),
+        child: Container(
+          width: 44,
+          height: 74,
+          decoration: BoxDecoration(
+            color: const Color(0xFF16161A).withValues(alpha: 0.72),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: Colors.white24, width: 1.2),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.35),
+                blurRadius: 10,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Icon(
+            isNext ? Icons.chevron_right_rounded : Icons.chevron_left_rounded,
+            color: Colors.white,
+            size: 34,
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -1162,8 +2000,10 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
         _isFullscreen ? mq.width : (mq.width * 0.95).clamp(320.0, 1600.0);
     final dialogHeight =
         _isFullscreen ? mq.height : (mq.height * 0.92).clamp(280.0, 1100.0);
-    final validUrl = BodockTbpLink.isValidTbpUrl(widget.url);
-    final isDrawMode = !_penController.passThrough;
+    final activeUrl = _resolvedUrl;
+    final validUrl = BodockTbpLink.isValidTbpUrl(activeUrl);
+    final isLaserActive = _penController.laserMode;
+    final isDrawMode = !_penController.passThrough && !isLaserActive;
     final isPenActive = isDrawMode &&
         !_penController.highlighterMode &&
         !_penController.partialEraserMode &&
@@ -1172,59 +2012,67 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     final isEraserActive = isDrawMode && _penController.partialEraserMode;
     final pageHotspots = _activeHotspots;
 
-    return Dialog(
-      key: const Key('bodock_tbp_viewer_dialog'),
-      insetPadding: _isFullscreen ? EdgeInsets.zero : const EdgeInsets.all(12),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(_isFullscreen ? 0 : 14),
-      ),
-      child: SizedBox(
-        width: dialogWidth,
-        height: dialogHeight,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Compact Header row
-              Row(
-                children: [
-                  const Icon(Icons.menu_book_rounded, size: 20),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          widget.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
+    return Focus(
+      focusNode: _keyboardFocus,
+      autofocus: true,
+      onKeyEvent: _onKeyEvent,
+      child: Dialog(
+        key: const Key('bodock_tbp_viewer_dialog'),
+        insetPadding: _isFullscreen ? EdgeInsets.zero : const EdgeInsets.all(12),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(_isFullscreen ? 0 : 14),
+        ),
+        child: SizedBox(
+          width: dialogWidth,
+          height: dialogHeight,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Compact Header row
+                Row(
+                  children: [
+                    const Icon(Icons.menu_book_rounded, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _resolvedTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
-                        ),
-                        SelectableText(
-                          widget.url,
-                          key: const Key('bodock_tbp_viewer_url'),
-                          maxLines: 1,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontFamily: 'monospace',
+                          SelectableText(
+                            activeUrl,
+                            key: const Key('bodock_tbp_viewer_url'),
+                            maxLines: 1,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontFamily: 'monospace',
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  if (validUrl)
-                    FilledButton.tonalIcon(
-                      key: const Key('bodock_tbp_open_external_button'),
-                      onPressed: widget.onOpenExternal,
-                      icon: const Icon(Icons.open_in_new_rounded, size: 15),
-                      label: const Text('브라우저에서 열기'),
-                    ),
+                    const SizedBox(width: 8),
+                    _buildClassSelector(),
+                    const SizedBox(width: 8),
+                    _buildInputModeSelector(),
+                    const SizedBox(width: 8),
+                    if (validUrl)
+                      FilledButton.tonalIcon(
+                        key: const Key('bodock_tbp_open_external_button'),
+                        onPressed: widget.onOpenExternal,
+                        icon: const Icon(Icons.open_in_new_rounded, size: 15),
+                        label: const Text('브라우저에서 열기'),
+                      ),
                   const SizedBox(width: 6),
                   IconButton(
                     key: const Key('bodock_tbp_fullscreen_button'),
@@ -1301,6 +2149,14 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                             ),
                             const SizedBox(height: 4),
                             _SidebarActionButton(
+                              key: const Key('bodock_tbp_tool_laser'),
+                              icon: Icons.flare_rounded,
+                              label: '레이저',
+                              selected: isLaserActive,
+                              onTap: () => _selectLaserTool(toggle: true),
+                            ),
+                            const SizedBox(height: 4),
+                            _SidebarActionButton(
                               key: const Key('bodock_tbp_tool_eraser'),
                               icon: Icons.auto_fix_normal_rounded,
                               label: '지우개',
@@ -1372,9 +2228,12 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                             const Divider(height: 12),
                             IconButton(
                               key: const Key('bodock_tbp_undo_button'),
-                              tooltip: '실행 취소',
+                              tooltip: '실행 취소 (Ctrl+Z)',
                               onPressed: _penController.canUndo
-                                  ? _penController.undo
+                                  ? () {
+                                      _penController.undo();
+                                      _showFeedback('↩️ 실행 취소');
+                                    }
                                   : null,
                               icon: const Icon(Icons.undo_rounded, size: 18),
                             ),
@@ -1382,7 +2241,10 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                               key: const Key('bodock_tbp_redo_button'),
                               tooltip: '다시 실행',
                               onPressed: _penController.canRedo
-                                  ? _penController.redo
+                                  ? () {
+                                      _penController.redo();
+                                      _showFeedback('↪️ 다시 실행');
+                                    }
                                   : null,
                               icon: const Icon(Icons.redo_rounded, size: 18),
                             ),
@@ -1393,12 +2255,20 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                                   ? () {
                                       _penController.clear();
                                       unawaited(_saveCurrentState());
+                                      _showFeedback('🗑️ 판서 초기화');
                                     }
                                   : null,
                               icon: const Icon(
                                 Icons.delete_sweep_rounded,
                                 size: 18,
                               ),
+                            ),
+                            IconButton(
+                              key: const Key('bodock_tbp_save_button'),
+                              tooltip: '판서 저장 (Ctrl+S)',
+                              onPressed: () =>
+                                  unawaited(_saveCurrentState(showToast: true)),
+                              icon: const Icon(Icons.save_rounded, size: 18),
                             ),
                             const Divider(height: 12),
                             IconButton(
@@ -1455,104 +2325,330 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Expanded(
-                            child: validUrl
-                                ? RepaintBoundary(
-                                    key: _captureKey,
-                                    child: LayoutBuilder(
-                                      key: const Key(
-                                        'bodock_tbp_viewer_surface',
-                                      ),
-                                      builder: (context, constraints) {
-                                        final surfW = constraints.maxWidth;
-                                        final surfH = constraints.maxHeight;
-                                        _applyZoomFactorForWidth(surfW);
-                                        return GestureDetector(
-                                          behavior: HitTestBehavior.translucent,
-                                          onSecondaryTapUp: (details) {
-                                            if (surfW <= 0 || surfH <= 0) {
-                                              return;
-                                            }
-                                            final rx = (details.localPosition.dx /
-                                                    surfW)
-                                                .clamp(0.02, 0.98);
-                                            final ry = (details.localPosition.dy /
-                                                    surfH)
-                                                .clamp(0.02, 0.98);
-                                            unawaited(
-                                              _showAddHotspotPinModal(
-                                                rx: rx,
-                                                ry: ry,
+                            child: _resolvingPackage
+                                ? const Center(
+                                    child: CircularProgressIndicator(),
+                                  )
+                                : validUrl
+                                    ? RepaintBoundary(
+                                        key: _captureKey,
+                                        child: LayoutBuilder(
+                                          key: const Key(
+                                            'bodock_tbp_viewer_surface',
+                                          ),
+                                          builder: (context, constraints) {
+                                            final surfW = constraints.maxWidth;
+                                            final surfH = constraints.maxHeight;
+                                            _applyZoomFactorForWidth(surfW);
+                                            return Listener(
+                                              behavior:
+                                                  HitTestBehavior.translucent,
+                                              onPointerDown: (event) {
+                                                _showLaserAt(
+                                                  event.localPosition,
+                                                );
+                                                _onSmartPointerDown(event);
+                                              },
+                                              onPointerMove: (event) {
+                                                _showLaserAt(
+                                                  event.localPosition,
+                                                );
+                                                _onSmartPointerMove(event);
+                                              },
+                                              onPointerHover: (event) {
+                                                if (isLaserActive) {
+                                                  _showLaserAt(
+                                                    event.localPosition,
+                                                  );
+                                                }
+                                              },
+                                              onPointerUp: (_) {
+                                                if (isLaserActive) {
+                                                  _laserFadeTimer?.cancel();
+                                                  _laserFadeTimer = Timer(
+                                                    const Duration(
+                                                      milliseconds: 300,
+                                                    ),
+                                                    () {
+                                                      if (mounted) {
+                                                        setState(
+                                                          () => _laserVisible =
+                                                              false,
+                                                        );
+                                                      }
+                                                    },
+                                                  );
+                                                }
+                                                _onSmartPointerUp();
+                                              },
+                                              onPointerCancel: (_) =>
+                                                  _onSmartPointerUp(),
+                                              child: GestureDetector(
+                                                behavior:
+                                                    HitTestBehavior.translucent,
+                                                onSecondaryTapUp: (details) {
+                                                  if (surfW <= 0 ||
+                                                      surfH <= 0) {
+                                                    return;
+                                                  }
+                                                  final rx = (details
+                                                              .localPosition
+                                                              .dx /
+                                                          surfW)
+                                                      .clamp(0.02, 0.98);
+                                                  final ry = (details
+                                                              .localPosition
+                                                              .dy /
+                                                          surfH)
+                                                      .clamp(0.02, 0.98);
+                                                  unawaited(
+                                                    _showAddHotspotPinModal(
+                                                      rx: rx,
+                                                      ry: ry,
+                                                    ),
+                                                  );
+                                                },
+                                                child: ClipRRect(
+                                                  borderRadius:
+                                                      BorderRadius.circular(10),
+                                                  child: DecoratedBox(
+                                                    decoration: BoxDecoration(
+                                                      border: Border.all(
+                                                        color: Colors.black
+                                                            .withValues(
+                                                          alpha: 0.12,
+                                                        ),
+                                                      ),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                        10,
+                                                      ),
+                                                    ),
+                                                    child: Stack(
+                                                      fit: StackFit.expand,
+                                                      children: [
+                                                        if (!kIsWeb)
+                                                          BodockNativeWebView(
+                                                            key: ValueKey(
+                                                              'bodock_tbp_webview_${activeUrl.hashCode}',
+                                                            ),
+                                                            controller:
+                                                                _webViewController,
+                                                            initialUrl:
+                                                                activeUrl,
+                                                            onJsMessage:
+                                                                _dhashEngine
+                                                                    .onDhashMessage,
+                                                            onPageFinished:
+                                                                (_) {
+                                                              _dhashEngine
+                                                                  .requestHashNow();
+                                                              _applyZoomFactorForWidth(
+                                                                surfW,
+                                                              );
+                                                            },
+                                                            backgroundColor:
+                                                                Colors.white,
+                                                          ),
+                                                        Positioned.fill(
+                                                          child:
+                                                              BodockNativePenEngine(
+                                                            key: const Key(
+                                                              'bodock_tbp_pen_overlay',
+                                                            ),
+                                                            controller:
+                                                                _penController,
+                                                          ),
+                                                        ),
+                                                        // Relative-coordinate hotspot pin overlay (Boardest style)
+                                                        for (final hs
+                                                            in pageHotspots)
+                                                          if (hs.hasPinPosition &&
+                                                              surfW > 0 &&
+                                                              surfH > 0)
+                                                            _buildHotspotPin(
+                                                              hs: hs,
+                                                              surfaceWidth:
+                                                                  surfW,
+                                                              surfaceHeight:
+                                                                  surfH,
+                                                              interactable:
+                                                                  !isDrawMode,
+                                                            ),
+                                                        // Laser pointer fade-glow spotlight overlay
+                                                        if (isLaserActive &&
+                                                            _laserPosition !=
+                                                                null)
+                                                          Positioned(
+                                                            left: _laserPosition!
+                                                                    .dx -
+                                                                12,
+                                                            top: _laserPosition!
+                                                                    .dy -
+                                                                12,
+                                                            child:
+                                                                IgnorePointer(
+                                                              child:
+                                                                  AnimatedOpacity(
+                                                                key: const Key(
+                                                                  'bodock_tbp_laser_pointer',
+                                                                ),
+                                                                opacity:
+                                                                    _laserVisible
+                                                                        ? 1.0
+                                                                        : 0.0,
+                                                                duration:
+                                                                    const Duration(
+                                                                  milliseconds:
+                                                                      220,
+                                                                ),
+                                                                child:
+                                                                    Container(
+                                                                  width: 24,
+                                                                  height: 24,
+                                                                  decoration:
+                                                                      BoxDecoration(
+                                                                    shape: BoxShape
+                                                                        .circle,
+                                                                    color: const Color(
+                                                                      0xFFFF2A6D,
+                                                                    ),
+                                                                    boxShadow: [
+                                                                      BoxShadow(
+                                                                        color: const Color(
+                                                                          0xFFFF2A6D,
+                                                                        ).withValues(
+                                                                          alpha:
+                                                                              0.85,
+                                                                        ),
+                                                                        blurRadius:
+                                                                            18,
+                                                                        spreadRadius:
+                                                                            6,
+                                                                      ),
+                                                                      const BoxShadow(
+                                                                        color: Colors
+                                                                            .white,
+                                                                        blurRadius:
+                                                                            6,
+                                                                      ),
+                                                                    ],
+                                                                  ),
+                                                                ),
+                                                              ),
+                                                            ),
+                                                          ),
+                                                        // Left/Right 44×74 touch page-turn buttons (Boardest style)
+                                                        Positioned(
+                                                          left: 8,
+                                                          top: 0,
+                                                          bottom: 0,
+                                                          child: Center(
+                                                            child:
+                                                                _buildTouchNavButton(
+                                                              isNext: false,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                        Positioned(
+                                                          right: 8,
+                                                          top: 0,
+                                                          bottom: 0,
+                                                          child: Center(
+                                                            child:
+                                                                _buildTouchNavButton(
+                                                              isNext: true,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                        // Toast feedback pill
+                                                        if (_feedbackMessage
+                                                            .isNotEmpty)
+                                                          Positioned(
+                                                            bottom: 18,
+                                                            left: 0,
+                                                            right: 0,
+                                                            child: Center(
+                                                              child:
+                                                                  IgnorePointer(
+                                                                child:
+                                                                    Container(
+                                                                  key:
+                                                                      const Key(
+                                                                    'bodock_tbp_toast_feedback',
+                                                                  ),
+                                                                  padding:
+                                                                      const EdgeInsets
+                                                                          .symmetric(
+                                                                    horizontal:
+                                                                        18,
+                                                                    vertical: 9,
+                                                                  ),
+                                                                  decoration:
+                                                                      BoxDecoration(
+                                                                    color: const Color(
+                                                                      0xFF16161A,
+                                                                    ).withValues(
+                                                                      alpha:
+                                                                          0.92,
+                                                                    ),
+                                                                    borderRadius:
+                                                                        BorderRadius.circular(
+                                                                      20,
+                                                                    ),
+                                                                    border: Border
+                                                                        .all(
+                                                                      color: const Color(
+                                                                        0xFF00F5D4,
+                                                                      ),
+                                                                      width:
+                                                                          1.2,
+                                                                    ),
+                                                                    boxShadow: [
+                                                                      BoxShadow(
+                                                                        color: const Color(
+                                                                          0xFF00F5D4,
+                                                                        ).withValues(
+                                                                          alpha:
+                                                                              0.2,
+                                                                        ),
+                                                                        blurRadius:
+                                                                            12,
+                                                                      ),
+                                                                    ],
+                                                                  ),
+                                                                  child: Text(
+                                                                    _feedbackMessage,
+                                                                    style:
+                                                                        const TextStyle(
+                                                                      color: Colors
+                                                                          .white,
+                                                                      fontWeight:
+                                                                          FontWeight
+                                                                              .bold,
+                                                                      fontSize:
+                                                                          13,
+                                                                    ),
+                                                                  ),
+                                                                ),
+                                                              ),
+                                                            ),
+                                                          ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                ),
                                               ),
                                             );
                                           },
-                                          child: ClipRRect(
-                                            borderRadius:
-                                                BorderRadius.circular(10),
-                                            child: DecoratedBox(
-                                              decoration: BoxDecoration(
-                                                border: Border.all(
-                                                  color: Colors.black
-                                                      .withValues(alpha: 0.12),
-                                                ),
-                                                borderRadius:
-                                                    BorderRadius.circular(10),
-                                              ),
-                                              child: Stack(
-                                                fit: StackFit.expand,
-                                                children: [
-                                                  if (!kIsWeb)
-                                                    BodockNativeWebView(
-                                                      key: ValueKey(
-                                                        'bodock_tbp_webview_${widget.url.hashCode}',
-                                                      ),
-                                                      controller:
-                                                          _webViewController,
-                                                      initialUrl: widget.url,
-                                                      onJsMessage: _dhashEngine
-                                                          .onDhashMessage,
-                                                      onPageFinished: (_) {
-                                                        _dhashEngine
-                                                            .requestHashNow();
-                                                        _applyZoomFactorForWidth(
-                                                          surfW,
-                                                        );
-                                                      },
-                                                      backgroundColor:
-                                                          Colors.white,
-                                                    ),
-                                                  Positioned.fill(
-                                                    child:
-                                                        BodockNativePenEngine(
-                                                      key: const Key(
-                                                        'bodock_tbp_pen_overlay',
-                                                      ),
-                                                      controller:
-                                                          _penController,
-                                                    ),
-                                                  ),
-                                                  // Relative-coordinate hotspot pin overlay (Boardest style)
-                                                  for (final hs in pageHotspots)
-                                                    if (hs.hasPinPosition &&
-                                                        surfW > 0 &&
-                                                        surfH > 0)
-                                                      _buildHotspotPin(
-                                                        hs: hs,
-                                                        surfaceWidth: surfW,
-                                                        surfaceHeight: surfH,
-                                                        interactable:
-                                                            !isDrawMode,
-                                                      ),
-                                                ],
-                                              ),
-                                            ),
-                                          ),
-                                        );
-                                      },
-                                    ),
-                                  )
-                                : const Center(
-                                    child: Text('유효한 TBP URL이 아닙니다.'),
-                                  ),
+                                        ),
+                                      )
+                                    : Center(
+                                        child: Text(
+                                          _packageError ??
+                                              '유효한 TBP URL이 아닙니다.',
+                                        ),
+                                      ),
                           ),
                           if (pageHotspots.isNotEmpty) ...[
                             const SizedBox(height: 6),
@@ -1640,6 +2736,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
           ),
         ),
       ),
+    ),
     );
   }
 
@@ -1783,6 +2880,57 @@ class _SidebarActionButton extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _NewClassDialog extends StatefulWidget {
+  const _NewClassDialog();
+
+  @override
+  State<_NewClassDialog> createState() => _NewClassDialogState();
+}
+
+class _NewClassDialogState extends State<_NewClassDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      key: const Key('bodock_tbp_new_class_dialog'),
+      title: const Text('새 학급 추가'),
+      content: TextField(
+        key: const Key('bodock_tbp_new_class_input'),
+        controller: _controller,
+        autofocus: true,
+        decoration: const InputDecoration(
+          hintText: '예: 4반, 특별반',
+        ),
+        onSubmitted: (val) => Navigator.of(context).pop(val.trim()),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('취소'),
+        ),
+        FilledButton(
+          key: const Key('bodock_tbp_new_class_confirm'),
+          onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
+          child: const Text('추가'),
+        ),
+      ],
     );
   }
 }
