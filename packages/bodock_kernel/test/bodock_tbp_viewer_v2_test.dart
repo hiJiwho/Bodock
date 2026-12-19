@@ -363,7 +363,13 @@ void main() {
         await tester.tap(find.text('닫기').last);
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('bodock_tbp_hotspot_bar')), findsOneWidget);
-        expect(find.text('1쪽 참고 영상'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('bodock_tbp_hotspot_bar')),
+            matching: find.text('1쪽 참고 영상'),
+          ),
+          findsOneWidget,
+        );
 
         // Bookmark page 1
         final bmToggle =
