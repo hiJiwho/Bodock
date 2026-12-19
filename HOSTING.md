@@ -1,54 +1,46 @@
-# Bo-dock 호스팅 지도 (0원 우선)
+# Bo-dock · Codock 전체 도메인 & 호스팅 지도 (v0.9.7 정리본)
 
-원칙: 정적/Flutter Web → **Cloudflare Pages**, 프록시/API → **Workers Free**, 스토어·CDN·바이너리 → **GitHub Pages/Releases (+jsDelivr)**, **Firebase Spark는 Auth/RTDB 전용**(Hosting 사용 중단, 대역폭 10GB/월·저장 10GB 한도 회피).
+원칙: 정적/Flutter Web → **Cloudflare Pages / Workers Assets**, 프록시/API → **Workers Free**, 스토어·CDN·바이너리 → **GitHub Pages/Releases**, **Firebase Spark는 Auth/RTDB 전용**(Codock 호스팅 타깃은 `codock-by-jiwho` / `codock-edit-753210` 별도 운영).
 
-## 사이트 매핑
+## 1. 공식 도메인 매핑
 
-| 사이트 | 소스 | 플랫폼 | 도메인(목표) | 무료 한도 / 비고 |
-|---|---|---|---|---|
-| 랜딩 | `hosting/bodock` | CF Workers Assets(`tools/cf_sites/bodock_landing`) → Pages 이전 가능 | bodock.753210.xyz | 정적 요청 무제한, 파일 20k개·25MiB/파일 |
-| 웹 런처 | `hosting/bdo` | CF (`tools/cf_sites/bodock_fast`) | bdo.753210.xyz | 〃. `pdf-pen/`는 PDF.js(CDN) 사용 |
-| 로그인 | `hosting/bodock-login` | CF (`bodock_login`) | login.bodock.753210.xyz | 〃 (타 작업자 소유) |
-| 웹모듈(기존 JS) | `hosting/bdm` | CF (`bodock_mod`) | bdm.753210.xyz | 〃 (타 작업자 소유) |
-| **모듈별 Flutter Web** (모듈당 1사이트) | `tools/web_modules` → `out/<tier>-<id>/` | **CF Pages** 프로젝트 `bodock-mod-<tier>-<id>` | `<id>.mod.753210.xyz` (또는 `*.pages.dev`) | Pages 무료: 500 빌드/월(직접 업로드는 무관), 프로젝트 100개, 사이트당 20k파일, 대역폭 무제한. 초기 로딩 느림(CanvasKit ~2MB) 허용 |
-| CloudDock 연결 | `hosting/clouddock` | CF Pages | connect.753210.xyz | 정적. `assetlinks.json` 플레이스홀더 교체 필요 |
-| Boteach(Mock) | `hosting/boteach` | **폐기 예정** → `teach.753210.xyz`(bodock_teacher_web, CF Pages) | teach.753210.xyz | Mock이므로 신규 배포 금지 |
-| 관리자 | `hosting/bodock-admin` | CF Pages + 인증 필수 | admin.753210.xyz | 타 작업자 소유 |
-| 스토어/CDN | `Bodock-store` | **GitHub Pages** + jsDelivr | store.753210.xyz | Pages 1GB/사이트, 대역폭 100GB/월(소프트) |
-| 릴리즈/설치파일 | `Bodock-releases` | **GitHub Releases** (공개 저장소 `hiJiwho/Bodock-releases`) | github.com/hiJiwho/Bodock-releases/releases/latest | 파일당 2GiB, 대역폭 무제한(공정사용) |
-| 프록시/API | `tools/comcigan_worker` 등 | **Workers Free** | api.753210.xyz, comcigan.753210.xyz | 10만 요청/일, CPU 10ms/요청, KV 쓰기 1k/일 → 무상태 설계 |
-| 인증·실시간 DB | Firebase (`jiwhosboardest`) | **Firebase Spark** (Auth/RTDB만) | — | RTDB 동시접속 100, 저장 1GB, 다운로드 10GB/월. Firestore/Hosting/Functions 사용 금지 |
-
-## 배포 방법
-- 모듈 사이트: `tools/web_modules/build_web_module.sh <first|sys> <id>` → `npx wrangler pages deploy out/<tier>-<id> --project-name bodock-mod-<tier>-<id>`
-- 구 도메인 `*.web.app`(Firebase Hosting)은 점진 폐기, `Bodock/firebase.json`의 hosting 타깃은 301 리다이렉트만 유지.
-- 정리 이력: `hosting/bdo/_deprecated/`에 sys-hwp·sys-tbp·sys-ppt-overlay 번들, 구 레지스트리, 구 pdf-pen 보관.
-
-## 시스템 모듈 전용 도메인 (`*.sys.mod.bodock.753210.xyz`)
-
-레지스트리(`hosting/bodock/registry.json`, `hosting/bodock/store/registry.json`, `hosting/bdo/sysmod/registry.json`)의 각 시스템 모듈 엔트리에는 `webUrl` 필드로 전용 도메인이 명시되어 있으며, `BodockModuleManifest.resolveWebModuleUrl()` 및 시스템 iframe 뷰가 이를 우선 사용합니다.
-
-기존 13개 시스템 모듈은 `tools/deploy_0400.sh`의 병렬 `wrangler deploy`(`tools/web_modules/out/sys-<id>/wrangler.toml`)로 개별 Worker에 배포되며, 통합 와일드카드 호스트 설정 템플릿은 `tools/cf_sites/sysmod_host/wrangler.toml`(`bodock-sysmod-host`)에 보관되어 있습니다.
-
-| 모듈 ID | 전용 도메인 (`webUrl`) | 서빙 대상 (Worker / 빌드 산출물) | 상태 |
+| 도메인 | 역할 | 소스 / 타깃 | 비고 |
 |---|---|---|---|
-| `auth` | `https://auth.sys.mod.bodock.753210.xyz` | `sys-auth` Worker (`tools/web_modules/out/sys-auth`) | 정상 (`main.dart.js` 200) |
-| `class-messaging` | `https://class-messaging.sys.mod.bodock.753210.xyz` | `sys-class-messaging` Worker (`tools/web_modules/out/sys-class-messaging`) | 정상 (`main.dart.js` 200) |
-| `cloud-core` | `https://cloud-core.sys.mod.bodock.753210.xyz` | `sys-cloud-core` Worker (`tools/web_modules/out/sys-cloud-core`) | 정상 (`main.dart.js` 200) |
-| `files-core` | `https://files-core.sys.mod.bodock.753210.xyz` | `sys-files-core` Worker (`tools/web_modules/out/sys-files-core`) | 정상 (`main.dart.js` 200) |
-| `neis` | `https://neis.sys.mod.bodock.753210.xyz` | `sys-neis` Worker (`tools/web_modules/out/sys-neis`) | 정상 (`main.dart.js` 200) |
-| `oobe` | `https://oobe.sys.mod.bodock.753210.xyz` | `sys-oobe` Worker (신규 예정, 미배포 시 커널 폴백) | **배포 예정** (폴백 내장) |
-| `office-overlay` | `https://office-overlay.sys.mod.bodock.753210.xyz` | `sys-office-overlay` Worker (`tools/web_modules/out/sys-office-overlay`) | 정상 (`main.dart.js` 200) |
-| `pdf-viewer` | `https://pdf-viewer.sys.mod.bodock.753210.xyz` | `sys-pdf-viewer` Worker (`tools/web_modules/out/sys-pdf-viewer`) | 정상 (`main.dart.js` 200) |
-| `pen-tools` | `https://pen-tools.sys.mod.bodock.753210.xyz` | `sys-pen-tools` Worker (`tools/web_modules/out/sys-pen-tools`) | 정상 (`main.dart.js` 200) |
-| `scheduler` | `https://scheduler.sys.mod.bodock.753210.xyz` | `sys-scheduler` Worker (`tools/web_modules/out/sys-scheduler`) | 정상 (`main.dart.js` 200) |
-| `school` | `https://school.sys.mod.bodock.753210.xyz` | `sys-school` Worker (`tools/web_modules/out/sys-school`) | 정상 (`main.dart.js` 200) |
-| `store` | `https://store.sys.mod.bodock.753210.xyz` | `sys-store` Worker (`store.753210.xyz` 별도 배포 중) | **DNS 레코드 필요** (NXDOMAIN) |
-| `tbp-viewer` | `https://tbp-viewer.sys.mod.bodock.753210.xyz` | `sys-tbp-viewer` Worker (`tools/web_modules/out/sys-tbp-viewer`) | 정상 (`main.dart.js` 200) |
-| `timetable` | `https://timetable.sys.mod.bodock.753210.xyz` | `sys-timetable` Worker (`tools/web_modules/out/sys-timetable`) | 정상 (`main.dart.js` 200) |
-| `webview` | `https://webview.sys.mod.bodock.753210.xyz` | `sys-webview` Worker (`tools/web_modules/out/sys-webview`) | 정상 (`main.dart.js` 200) |
+| `https://bodock.753210.xyz` | Bo-dock 공식 랜딩 + 독립 HTML 모듈(`/web-modules/meal/`, `/web-modules/msgdock/`) | `hosting/bodock` | 리다이렉트 없음 (`firebase.json` 자가 301 제거 완료) |
+| `https://login.bodock.753210.xyz` | 통합 Google OAuth 로그인 포털 | `hosting/bodock-login` | `app=codock` / `scope=drive.appdata` 시 `drive.appdata` 전용 스코프 |
+| `https://codock.753210.xyz` | Codock 웹 스튜디오 대표 도메인 | `Codock` (`codock-by-jiwho` / `codock-by-jiwho.web.app`) | 웹 로그인 필수 (`appDataFolder` 전용) |
+| `https://edit.codock.753210.xyz` | Codock 에디터 별칭 도메인 | `Codock` (`codock-edit-753210`) | `codock.753210.xyz`와 동일 `dist` 서빙 |
+| `https://fast.bodock.753210.xyz` | Bo-dock Flutter 웹 런처 (기본) | Firebase `bodock-class-753210` (`apps/bodock_class` Flutter 웹 빌드) | `hosting/bdo`는 구 간이 런처(`→ fast.bodock.753210.xyz` 301) |
+| `https://teacher.fast.bodock.753210.xyz` | 교사용 빠른 웹 런처 | Firebase `bodock-by-jiwho` (`?role=teacher`) | Flutter 기반 |
+| `https://class.fast.bodock.753210.xyz` | 교실용 빠른 웹 런처 | Firebase `bodock-by-jiwho` (`?role=class`) | Flutter 전용 |
+| `https://*.mod.bodock.753210.xyz` | 모듈 직링크 라우터 | Worker `bodock-mod-router` (`tools/cf_sites/mod_router/worker.js`) | 직링크 22호스트(급식/쪽지 HTML 302, 일반은 `fast.bodock.753210.xyz/?module=<id>` 302), `*.sys.mod` 21 + `neis.basic.all` = HTTP 410 톰스톤(`SYSTEM_MODULE_API_ONLY` / `DEPRECATED_SYSTEM_HOST`) |
+| `https://store.753210.xyz` | 모듈 스토어 CDN | Worker `bodock-mod-sys-store` (현재 유지) | `hiJiwho/Bodock-store` GitHub Pages 커스텀 도메인 전환 예정 |
+| `https://teach.753210.xyz` | 교사 웹 콘솔 / 교사 역할 호스트 | Firebase `bodock-class-753210` | 앱 코드(`bodock_module.dart`)가 `teach` 호스트로 교사 역할을 판별하므로 `fast` 통합 보류 |
+| `https://comcigan.753210.xyz` 등 comcigan 2호스트 | 컴시간 JSON API 프록시 Worker | Worker `bodock-comcigan-api` (`tools/comcigan_worker`) | Workers Free (유지) |
+| `https://timetable.753210.xyz` | 시간표 JSON API Worker | Worker `bodock-mod-first-timetable` | Workers Free (유지) |
 
-### 운영 절차 (`bodock-sysmod-host`)
-1. 개별 모듈 빌드: `tools/web_modules/build_web_module.sh sys <id>`
-2. 배포: `tools/deploy_0400.sh --execute` (13종 병렬 배포 + `sys-store` 별도 배포)
-3. 통합 와일드카드 Worker(`bodock-sysmod-host`)로 전환 시 `tools/cf_sites/sysmod_host/src/index.js` 라우터 및 에셋을 추가하면 `deploy-web.yml`(`CLOUDFLARE_API_TOKEN` 설정 시)이 자동 배포합니다.
+## 2. 폐기 도메인 정책 (2026-12-19 확정)
+
+- **`oobe.sys.mod.bodock.753210.xyz` 폐기**: OOBE는 Flutter 네이티브(`BodockOobeFallback`) 단일 경로로만 실행합니다.
+- **`*.sys.mod.bodock.753210.xyz` 전체 폐기 (21호스트) + `neis.basic.all.mod.bodock.753210.xyz` 폐기**: 시스템 모듈은 Pure Dart / 내부 API(IPC) 전용이며 외부 웹 페이지나 iframe을 띄우지 않습니다. 직링크 접근 시 `bodock-mod-router` Worker가 `HTTP 410 Gone` (`SYSTEM_MODULE_API_ONLY` / `DEPRECATED_SYSTEM_HOST`) 톰스톤을 반환합니다.
+
+## 3. Cloudflare 배포 상태 (2026-12-19 KST)
+
+- **43개 Workers Custom Domain 바인딩 완료**: `bodock-mod-router`에 22개 기본 직링크 호스트(`neis.basic.all` 포함) + 21개 `*.sys.mod` 톰스톤 호스트를 개별 Workers Custom Domain으로 연결했습니다.
+- **와일드카드 라우트 미사용**: Cloudflare 무료 Universal SSL이 다단계 서브도메인(`*.mod.bodock.753210.xyz` 등)을 지원하지 않아 와일드카드 대신 개별 Custom Domain을 사용하며, 추후 ACM(Advanced Certificate Manager) 도입 시 재검토합니다.
+- **sys 톰스톤 정리 계획**: `*.sys.mod` 21호스트와 `neis.basic.all` 410 톰스톤은 30~60일 경과 후 DNS/Custom Domain에서 일괄 정리합니다.
+- **유지 중인 Worker 4종**:
+  1. `bodock-mod-router` (모듈 직링크 302 및 폐기 호스트 410 톰스톤)
+  2. `bodock-comcigan-api` (comcigan 2호스트 JSON API)
+  3. `bodock-mod-first-timetable` (`timetable.753210.xyz` JSON API)
+  4. `bodock-mod-sys-store` (`store.753210.xyz`, GitHub Pages 전환 전까지 유지)
+
+## 4. 남은 수동 작업
+
+1. **`store.753210.xyz` 전환**: `hiJiwho/Bodock-store` GitHub Pages 커스텀 도메인(CNAME / Redirect Rule)으로 전환 후 `bodock-mod-sys-store` Worker 정리.
+2. **`lg-gram-17-2019.753210.xyz` 정리**: DNS 레코드는 2026-12-19 삭제 완료되었으며, Cloudflare Tunnel 자체는 Zero Trust 대시보드에서 별도 삭제 필요.
+3. **Firebase 사이클 정리 항목**:
+   - Firebase 커스텀 도메인 4개(`all.mod`, `class.mod`, `student.mod`, `teacher.mod`) 정리.
+   - 죽은 도메인 `bst.ho.is-a.dev`, `boardest.jiwho.is-a.dev` 제거 및 `bdm` 301 리다이렉트 정리.
+4. **보류 항목 (사전 검증 후 진행)**:
+   - `teach.753210.xyz → fast.bodock.753210.xyz` 및 `login.753210.xyz → login.bodock.753210.xyz` 301 전환은 Google OAuth 승인 리디렉션 URI · Firebase Auth 승인 도메인 확인과 앱 코드(`bodock_module.dart`의 `teach` 호스트 판별) 수정 완료 후로 보류.

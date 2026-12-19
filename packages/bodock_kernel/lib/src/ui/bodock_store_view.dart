@@ -159,7 +159,8 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     final canonical = _normalizeStoreModuleId(id);
     return BodockModuleManager.hiddenLegacyModuleIds.contains(id) ||
         BodockModuleManager.hiddenLegacyModuleIds.contains(canonical) ||
-        BodockModuleManager.hiddenStudentModuleIds.contains(m.id);
+        BodockModuleManager.hiddenStudentModuleIds.contains(m.id) ||
+        m.isPending;
   }
 
   static bool _isExactManifestInstalled(

@@ -116,24 +116,17 @@ Future<bool> bodockWebToggleFullscreen() async {
 /// Resolves the popup target URL for [moduleId] on web.
 String bodockWebModulePopupUrl(
   String moduleId, {
-  required bool isSystemModule,
+  bool isSystemModule = false,
 }) {
-  if (isSystemModule && !bodockIsNativeIntegratedModule(moduleId)) {
-    return 'https://$moduleId.sys.mod.bodock.753210.xyz?embed=1&chrome=0';
+  final trimmed = moduleId.trim();
+  if (trimmed.isEmpty) return '';
+  if (bodockIsNativeIntegratedModule(trimmed)) {
+    return '?module=${Uri.encodeComponent(trimmed)}&popup=1&chrome=0';
   }
-  final current = Uri.parse(html.window.location.href);
-  final nextParams = Map<String, String>.from(current.queryParameters)
-    ..['module'] = moduleId
-    ..['popup'] = '1'
-    ..['chrome'] = '0';
-  return Uri(
-    scheme: current.scheme,
-    userInfo: current.userInfo,
-    host: current.host,
-    port: current.hasPort ? current.port : null,
-    path: current.path,
-    queryParameters: nextParams,
-  ).toString();
+  if (bodockIsSystemApiOnlyModule(trimmed) || isSystemModule) {
+    return '';
+  }
+  return '?module=${Uri.encodeComponent(trimmed)}&popup=1&chrome=0';
 }
 
 String _escapeHtml(String value) => value
@@ -722,8 +715,12 @@ Future<List<String>> bodockWebListStoredModuleIds() async {
 }
 
 /// Embeds a live module directly inside the Flutter Web Launcher3 window via HtmlElementView.
-Widget bodockWebEmbedIframe(String url, String viewId) {
-  final embedUrl = appendBodockEmbedParam(url);
+Widget bodockWebEmbedIframe(
+  String url,
+  String viewId, {
+  bool appendEmbed = true,
+}) {
+  final embedUrl = appendEmbed ? appendBodockEmbedParam(url) : url;
   final safeViewId = 'bodock-mod-frame-$viewId-${embedUrl.hashCode}';
   if (!_registeredViews.contains(safeViewId)) {
     _registeredViews.add(safeViewId);
@@ -739,6 +736,20 @@ Widget bodockWebEmbedIframe(String url, String viewId) {
     });
   }
   return HtmlElementView(viewType: safeViewId);
+}
+
+/// Opens an external http/https URL in a new browser tab on Flutter Web.
+bool bodockWebOpenExternalUrl(String url) {
+  try {
+    final uri = Uri.tryParse(url.trim());
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+      return false;
+    }
+    html.window.open(uri.toString(), '_blank', 'noopener,noreferrer');
+    return true;
+  } catch (_) {
+    return false;
+  }
 }
 
 /// Embeds raw HTML (e.g. a downloaded web .BDM module stored in browser storage)

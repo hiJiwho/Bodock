@@ -6,11 +6,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../models/bodock_module.dart';
+import '../evc/bodock_native_webview.dart';
 import '../runtime/bodock_module_manager.dart';
+import '../services/bodock_tbp_link_service.dart';
 import '../runtime/bodock_web_platform_stub.dart'
     if (dart.library.html) '../runtime/bodock_web_platform_web.dart';
 import '../services/bell_schedule_calculator.dart';
 import '../services/meal_dish_parser.dart';
+import '../services/task_quick_parser.dart';
 import '../theme/bodock_design_system.dart';
 import 'bodock_clock_timer_panel.dart';
 import 'bodock_custom_title_bar.dart';
@@ -109,6 +112,7 @@ class _BodockIntegratedModuleViewState
   final FocusNode _taskTitleFocusNode = FocusNode();
   final TextEditingController _taskDdayController = TextEditingController();
   final TextEditingController _cloudSearchController = TextEditingController();
+  final TextEditingController _cloudOtpController = TextEditingController();
   final List<Map<String, dynamic>> _localMessages = [];
   final List<Map<String, String>> _roomNotices = [];
   final List<Map<String, dynamic>> _assessments = [];
@@ -116,9 +120,19 @@ class _BodockIntegratedModuleViewState
   String _taskPriority = '보통';
   String _msgPriority = '일반';
   String _msgFilter = '전체';
+  bool _msgTargetAll = false;
+  bool _msgPinned = false;
+  bool _sendingClassMessage = false;
+  String? _msgStatusMessage;
+  bool _msgStatusIsError = false;
   String _cloudSearchQuery = '';
   String _cloudCategory = 'all';
   bool _cloudSortByType = false;
+  bool _driveIsFallback = false;
+  String? _driveErrorMessage;
+  bool _submittingCloudOtp = false;
+  String? _cloudOtpStatusMessage;
+  bool _cloudOtpStatusIsError = false;
   int _selectedCallGrade = 1;
   int _selectedCallClass = 1;
   bool _timetableWeeklyView = true;
@@ -162,6 +176,7 @@ class _BodockIntegratedModuleViewState
     _taskTitleFocusNode.dispose();
     _taskDdayController.dispose();
     _cloudSearchController.dispose();
+    _cloudOtpController.dispose();
     super.dispose();
   }
 
@@ -289,8 +304,11 @@ class _BodockIntegratedModuleViewState
         'sendMealCall',
         {
           'grade': grade,
+          'classNum': classNo,
           'classNo': classNo,
+          'schoolCode': widget.manager.schoolId,
           'schoolId': widget.manager.schoolId,
+          'sender': entry['sender'],
           'at': entry['at'],
         },
       );
@@ -371,26 +389,42 @@ class _BodockIntegratedModuleViewState
   }
 
   Future<void> _addAssessment() async {
-    final title = _taskTitleController.text.trim();
-    if (title.isEmpty) return;
-    final subject = _taskSubjectController.text.trim().isNotEmpty
-        ? _taskSubjectController.text.trim()
-        : '공통';
-    final dday = _taskDdayController.text.trim().isNotEmpty
-        ? _taskDdayController.text.trim()
-        : 'D-7';
+    final rawTitle = _taskTitleController.text.trim();
+    if (rawTitle.isEmpty) return;
+    final parsed = BodockTaskQuickParser.parse(rawTitle);
+    final manualSubject = _taskSubjectController.text.trim();
+    final manualDday = _taskDdayController.text.trim();
+    final subject = manualSubject.isNotEmpty
+        ? manualSubject
+        : (parsed.subject ?? '공통');
+    final dday = manualDday.isNotEmpty
+        ? manualDday
+        : (parsed.dday ?? 'D-7');
+    final priority =
+        (_taskPriority == '보통' && parsed.priority != null)
+            ? parsed.priority!
+            : _taskPriority;
+    final title = parsed.title;
     final item = <String, dynamic>{
       'id': 'task-${DateTime.now().millisecondsSinceEpoch}',
       'subject': subject,
       'title': title,
       'dday': dday,
-      'priority': _taskPriority,
+      'priority': priority,
       'done': false,
     };
     setState(() {
       _assessments.insert(0, item);
       _taskTitleController.clear();
       _taskDdayController.clear();
+    });
+    await _persistAssessments();
+  }
+
+  Future<void> _clearCompletedAssessments() async {
+    if (!_assessments.any((e) => e['done'] == true)) return;
+    setState(() {
+      _assessments.removeWhere((e) => e['done'] == true);
     });
     await _persistAssessments();
   }
@@ -461,12 +495,18 @@ class _BodockIntegratedModuleViewState
     final email = widget.manager.teacherEmail.isNotEmpty
         ? widget.manager.teacherEmail
         : (widget.manager.cloudTeacherEmail ?? '');
-    if (email.isEmpty && widget.manager.teacherDriveToken.isEmpty) {
+    final hasDriveSession = email.isNotEmpty ||
+        widget.manager.teacherDriveToken.isNotEmpty ||
+        widget.manager.cloudConnected ||
+        (widget.manager.cloudDriveToken?.isNotEmpty ?? false);
+    if (!hasDriveSession) {
       return;
     }
     if (mounted) {
       setState(() {
         _loading = true;
+        _driveIsFallback = false;
+        _driveErrorMessage = null;
         _statusRequiresRetry = false;
         _statusMessage = 'Google Drive (appDataFolder) 동기화 중...';
       });
@@ -479,11 +519,18 @@ class _BodockIntegratedModuleViewState
       );
       if (res is Map && res['ok'] == false) {
         final rawErr = res['error']?.toString();
+        final msg = bodockSanitizeDisplayText(
+          rawErr,
+          fallback: 'Google Drive 파일을 불러오지 못했습니다. 다시 시도해 주세요.',
+        );
         if (mounted) {
           setState(() {
+            _driveFiles = const [];
+            _driveIsFallback = false;
+            _driveErrorMessage = msg;
             _loading = false;
             _statusRequiresRetry = true;
-            _statusMessage = bodockSanitizeDisplayText(rawErr);
+            _statusMessage = msg;
           });
         }
         return;
@@ -491,6 +538,9 @@ class _BodockIntegratedModuleViewState
       if (res is String && bodockLooksLikeRawJson(res)) {
         if (mounted) {
           setState(() {
+            _driveFiles = const [];
+            _driveIsFallback = false;
+            _driveErrorMessage = kBodockDefaultSanitizedFallback;
             _loading = false;
             _statusRequiresRetry = true;
             _statusMessage = kBodockDefaultSanitizedFallback;
@@ -498,15 +548,37 @@ class _BodockIntegratedModuleViewState
         }
         return;
       }
+      final origin = (res is Map ? res['origin']?.toString() : null) ?? '';
+      final rawErr = res is Map ? res['error']?.toString() : null;
+      final isFallback =
+          origin == 'local-fallback' || origin == 'fallback';
       final files = (res is Map && res['files'] is List)
           ? (res['files'] as List)
               .whereType<Map>()
               .map((m) => Map<String, dynamic>.from(m))
               .toList()
           : <Map<String, dynamic>>[];
+      if (isFallback) {
+        final fallbackMsg = (rawErr != null && rawErr.trim().isNotEmpty)
+            ? bodockSanitizeDisplayText(rawErr)
+            : 'Google Drive 실시간 조회에 실패해 오프라인 샘플을 표시하고 있습니다.';
+        if (mounted) {
+          setState(() {
+            _driveFiles = files;
+            _driveIsFallback = true;
+            _driveErrorMessage = fallbackMsg;
+            _loading = false;
+            _statusRequiresRetry = true;
+            _statusMessage = fallbackMsg;
+          });
+        }
+        return;
+      }
       if (mounted) {
         setState(() {
           _driveFiles = files;
+          _driveIsFallback = false;
+          _driveErrorMessage = null;
           _loading = false;
           _statusRequiresRetry = false;
           _statusMessage = files.isEmpty
@@ -518,14 +590,60 @@ class _BodockIntegratedModuleViewState
       if (mounted) {
         final rawErr = e.toString();
         final looksRaw = bodockLooksLikeRawJson(rawErr);
+        final msg = looksRaw
+            ? kBodockDefaultSanitizedFallback
+            : bodockSanitizeDisplayText(
+                'Google Drive 조회 중 오류가 발생했습니다: $rawErr',
+              );
         setState(() {
+          _driveFiles = const [];
+          _driveIsFallback = false;
+          _driveErrorMessage = msg;
           _loading = false;
-          _statusRequiresRetry = looksRaw;
-          _statusMessage = looksRaw
-              ? kBodockDefaultSanitizedFallback
-              : bodockSanitizeDisplayText(
-                  'Drive 동기화 대기 중 (실제 Google 로그인 필요): $rawErr',
-                );
+          _statusRequiresRetry = true;
+          _statusMessage = msg;
+        });
+      }
+    }
+  }
+
+  Future<void> _submitCloudOtp() async {
+    if (_submittingCloudOtp) return;
+    final code = _cloudOtpController.text.trim();
+    if (mounted) {
+      setState(() {
+        _submittingCloudOtp = true;
+        _cloudOtpStatusIsError = false;
+        _cloudOtpStatusMessage = '교사 코드(OTP) 인증 중...';
+      });
+    }
+    try {
+      final ok = await widget.manager.authenticateCloudOtp(code);
+      final statusMsg = bodockSanitizeDisplayText(
+        widget.manager.cloudQrStatusText,
+        fallback: ok ? '교사 코드 연결이 완료되었습니다.' : '교사 코드 인증에 실패했습니다.',
+      );
+      if (mounted) {
+        setState(() {
+          _submittingCloudOtp = false;
+          _cloudOtpStatusIsError = !ok;
+          _cloudOtpStatusMessage = statusMsg;
+          if (ok) {
+            _cloudOtpController.clear();
+          }
+        });
+      }
+      if (ok) {
+        await _refreshDriveFiles();
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _submittingCloudOtp = false;
+          _cloudOtpStatusIsError = true;
+          _cloudOtpStatusMessage = bodockSanitizeDisplayText(
+            '교사 코드 인증 중 오류가 발생했습니다: $e',
+          );
         });
       }
     }
@@ -780,11 +898,19 @@ class _BodockIntegratedModuleViewState
         ? (tt!['periods'] as List)
         : (tt?['items'] is List ? (tt!['items'] as List) : const []);
 
-    final now = DateTime.now();
+    final now = DateTime.tryParse(
+          widget.initialParams['nowIso']?.toString() ?? '',
+        ) ??
+        DateTime.now();
     final livePeriod = BodockBellScheduleCalculator.evaluateNow(
       now,
       const BodockTimeSettings(),
       periodCount: rawPeriods.length > 7 ? rawPeriods.length.clamp(7, 10) : 7,
+    );
+    final nextClass = BodockBellScheduleCalculator.computeNextClass(
+      now: now,
+      todayPeriods: rawPeriods,
+      settings: const BodockTimeSettings(),
     );
     final periodSlots = _periodSlotMap(periodCount: 8);
 
@@ -908,6 +1034,95 @@ class _BodockIntegratedModuleViewState
             ],
           ),
         ),
+        if (nextClass != null && !showTtFallback) ...[
+          const SizedBox(height: 12),
+          Container(
+            key: const Key('bodock_timetable_next_class_card'),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: BoxDecoration(
+              color: BodockSurfaceTokens.surface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: BodockSurfaceTokens.accent.withValues(alpha: 0.35),
+              ),
+            ),
+            child: Wrap(
+              spacing: 10,
+              runSpacing: 6,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: BodockSurfaceTokens.accentSoft,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: const Text(
+                        '다음 수업',
+                        style: TextStyle(
+                          color: BodockSurfaceTokens.accent,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '${nextClass.period}교시 ${nextClass.subject}'
+                      '${nextClass.teacher.isNotEmpty ? ' · ${nextClass.teacher}' : ''}',
+                      style: const TextStyle(
+                        color: BodockSurfaceTokens.textPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '${nextClass.startText}~${nextClass.endText}',
+                      style: const TextStyle(
+                        color: BodockSurfaceTokens.textSecondary,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      key: const Key('bodock_timetable_next_class_countdown'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: BodockSurfaceTokens.surfaceAlt,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: BodockSurfaceTokens.outline),
+                      ),
+                      child: Text(
+                        '${nextClass.minutesUntilStart}분 후',
+                        style: const TextStyle(
+                          color: BodockSurfaceTokens.accent,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: 16),
         if (isDedicated) ...[
           Container(
@@ -1384,7 +1599,9 @@ class _BodockIntegratedModuleViewState
         ? widget.manager.teacherEmail
         : (widget.manager.cloudTeacherEmail ?? '');
     final isConnected =
-        email.isNotEmpty && widget.manager.teacherDriveToken.isNotEmpty;
+        (email.isNotEmpty && widget.manager.teacherDriveToken.isNotEmpty) ||
+            widget.manager.cloudConnected ||
+            (widget.manager.cloudDriveToken?.isNotEmpty ?? false);
 
     const categories = <(String, String)>[
       ('all', '전체'),
@@ -1467,8 +1684,12 @@ class _BodockIntegratedModuleViewState
                   Expanded(
                     child: Text(
                       isConnected
-                          ? '연결된 실제 계정: $email (appDataFolder 활성)'
-                          : 'Google 계정으로 로그인하면 실제 Google Drive appDataFolder와 연동됩니다.',
+                          ? (email.isNotEmpty
+                              ? (_driveIsFallback
+                                  ? '연결된 계정: $email (Drive 조회 오류 · 오프라인 폴백)'
+                                  : '연결된 실제 계정: $email (appDataFolder 활성)')
+                              : '교사 코드(OTP)로 클라우드가 연결되었습니다.')
+                          : 'Google 계정 로그인 또는 교사 코드(OTP)로 Google Drive와 연동할 수 있습니다.',
                       style: const TextStyle(
                         color: BodockSurfaceTokens.textPrimary,
                         fontWeight: FontWeight.w600,
@@ -1493,6 +1714,81 @@ class _BodockIntegratedModuleViewState
                       fontSize: 12,
                     ),
                   ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        _buildLightCard(
+          title: '교사 코드(OTP) 연동',
+          child: Column(
+            key: const Key('bodock_cloud_otp_card'),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                '승인된 6자리 교사 OTP 코드를 입력하면 Google Drive 교안 폴더를 바로 연결합니다.',
+                style: TextStyle(
+                  color: BodockSurfaceTokens.textSecondary,
+                  fontSize: 12.5,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      key: const Key('bodock_cloud_otp_input'),
+                      controller: _cloudOtpController,
+                      keyboardType: TextInputType.number,
+                      maxLength: 6,
+                      onSubmitted: (_) => _submitCloudOtp(),
+                      style: const TextStyle(
+                        color: BodockSurfaceTokens.textPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 2,
+                      ),
+                      decoration: const InputDecoration(
+                        isDense: true,
+                        counterText: '',
+                        hintText: '6자리 숫자 코드 (예: 123456)',
+                        prefixIcon: Icon(
+                          Icons.pin_outlined,
+                          size: 18,
+                          color: BodockSurfaceTokens.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  SizedBox(
+                    height: 44,
+                    child: FilledButton.icon(
+                      key: const Key('bodock_cloud_otp_connect_button'),
+                      onPressed: _submittingCloudOtp ? null : _submitCloudOtp,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: BodockSurfaceTokens.accent,
+                        foregroundColor: BodockSurfaceTokens.onAccent,
+                      ),
+                      icon: const Icon(Icons.link_rounded, size: 16),
+                      label: Text(_submittingCloudOtp ? '연결 중...' : '연결'),
+                    ),
+                  ),
+                ],
+              ),
+              if (_cloudOtpStatusMessage != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _cloudOtpStatusMessage!,
+                  key: const Key('bodock_cloud_otp_status'),
+                  style: TextStyle(
+                    color: _cloudOtpStatusIsError
+                        ? BodockSurfaceTokens.danger
+                        : BodockSurfaceTokens.success,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ],
             ],
           ),
@@ -1561,6 +1857,19 @@ class _BodockIntegratedModuleViewState
                 ],
               ),
               const SizedBox(height: 12),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Row(
+                  children: [
+                    FilledButton.tonalIcon(
+                      key: const Key('bodock_cloud_add_tbp_button'),
+                      onPressed: _showAddTbpLinkDialog,
+                      icon: const Icon(Icons.add_link_rounded, size: 17),
+                      label: const Text('TBP 링크 추가'),
+                    ),
+                  ],
+                ),
+              ),
               if (_loading)
                 const Center(
                   child: Padding(
@@ -1652,7 +1961,101 @@ class _BodockIntegratedModuleViewState
                 )
               else
                 Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (_driveIsFallback)
+                      Container(
+                        key: const Key('bodock_cloud_fallback_banner'),
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: BodockSurfaceTokens.warning
+                              .withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: BodockSurfaceTokens.warning
+                                .withValues(alpha: 0.45),
+                          ),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(
+                              Icons.cloud_off_rounded,
+                              size: 18,
+                              color: BodockSurfaceTokens.warning,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Container(
+                                        key: const Key(
+                                          'bodock_cloud_offline_sample_badge',
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 7,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: BodockSurfaceTokens.warning
+                                              .withValues(alpha: 0.2),
+                                          borderRadius:
+                                              BorderRadius.circular(999),
+                                        ),
+                                        child: const Text(
+                                          '샘플(오프라인)',
+                                          style: TextStyle(
+                                            color: BodockSurfaceTokens.warning,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      const Flexible(
+                                        child: Text(
+                                          '실제 Google Drive 목록을 불러오지 못했습니다',
+                                          style: TextStyle(
+                                            color:
+                                                BodockSurfaceTokens.textPrimary,
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  if (_driveErrorMessage != null) ...[
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      _driveErrorMessage!,
+                                      style: const TextStyle(
+                                        color:
+                                            BodockSurfaceTokens.textSecondary,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            OutlinedButton.icon(
+                              key: const Key('bodock_cloud_retry_button'),
+                              onPressed: _loading ? null : _refreshDriveFiles,
+                              style: OutlinedButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                              ),
+                              icon: const Icon(Icons.refresh_rounded, size: 15),
+                              label: const Text('다시 시도'),
+                            ),
+                          ],
+                        ),
+                      ),
                     for (final f in filteredFiles)
                       Builder(
                         builder: (_) {
@@ -1666,7 +2069,17 @@ class _BodockIntegratedModuleViewState
                             f['mimeType']?.toString(),
                             fallback: 'appDataFolder',
                           );
-                          return Container(
+                          final fileId = (f['id']?.toString() ?? fileName);
+                          final tbpUrl = (f['tbpUrl'] ?? f['url'] ?? '').toString().trim();
+                          return InkWell(
+                            key: Key('bodock_cloud_file_row_$fileId'),
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () => _openCloudFileRow(
+                              title: fileName,
+                              category: cat,
+                              tbpUrl: tbpUrl,
+                            ),
+                            child: Container(
                             margin: const EdgeInsets.only(bottom: 8),
                             padding: const EdgeInsets.symmetric(
                               horizontal: 12,
@@ -1745,6 +2158,7 @@ class _BodockIntegratedModuleViewState
                                 ),
                               ],
                             ),
+                          ),
                           );
                         },
                       ),
@@ -1754,6 +2168,188 @@ class _BodockIntegratedModuleViewState
           ),
         ),
       ],
+    );
+  }
+
+  Future<void> _showAddTbpLinkDialog() async {
+    final titleCtrl = TextEditingController();
+    final urlCtrl = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const Key('bodock_add_tbp_dialog'),
+        title: const Text('TBP 스마트 교과서 링크 추가'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              key: const Key('bodock_tbp_title_input'),
+              controller: titleCtrl,
+              decoration: const InputDecoration(
+                labelText: '교과서 이름',
+                hintText: '예: 중2 국어 2-1 (지학사)',
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const Key('bodock_tbp_url_input'),
+              controller: urlCtrl,
+              decoration: const InputDecoration(
+                labelText: 'TBP 웹 URL',
+                hintText: 'https://s3.ap-northeast-2.amazonaws.com/...',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('취소'),
+          ),
+          FilledButton(
+            key: const Key('bodock_tbp_save_button'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('저장'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final res = await widget.manager.syscalls.ipcCall(
+      'sys-cloud',
+      'saveTbpLink',
+      <String, dynamic>{
+        'title': titleCtrl.text.trim(),
+        'url': urlCtrl.text.trim(),
+      },
+    );
+    if (!mounted) return;
+    if (res is Map && res['ok'] == true && res['file'] is Map) {
+      final entry = Map<String, dynamic>.from(res['file'] as Map);
+      setState(() {
+        _driveFiles = <Map<String, dynamic>>[entry, ..._driveFiles];
+      });
+    } else if (res is Map && res['error'] != null) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text(res['error'].toString())),
+      );
+    }
+  }
+
+  Future<void> _openCloudFileRow({
+    required String title,
+    required String category,
+    required String tbpUrl,
+  }) async {
+    if (category != 'tbp' && tbpUrl.isEmpty) return;
+    final resolvedUrl = tbpUrl.isNotEmpty
+        ? tbpUrl
+        : 'https://s3.ap-northeast-2.amazonaws.com/tsol.jihak.co.kr/tsol/22_m/kor2-1/korm2_1.html';
+    final validUrl = BodockTbpLink.isValidTbpUrl(resolvedUrl);
+
+    Future<void> openInExternalBrowser() async {
+      if (!validUrl) return;
+      var opened = false;
+      if (kIsWeb) {
+        opened = bodockWebOpenExternalUrl(resolvedUrl);
+      } else {
+        opened = await widget.manager.openExternalUrl(resolvedUrl);
+      }
+      if (!opened && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('외부 브라우저를 열 수 없습니다. 주소를 복사해 직접 열어 주세요.'),
+          ),
+        );
+      }
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        final mq = MediaQuery.of(ctx).size;
+        final viewerWidth = (mq.width * 0.82).clamp(320.0, 960.0);
+        final viewerHeight = (mq.height * 0.62).clamp(240.0, 580.0);
+        return AlertDialog(
+          key: const Key('bodock_tbp_viewer_dialog'),
+          title: Row(
+            children: [
+              const Icon(Icons.menu_book_rounded, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: viewerWidth,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '스마트 교과서 TBP 뷰어 · 화면이 차단되면 [브라우저에서 열기]를 눌러 주세요',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 6),
+                SelectableText(
+                  resolvedUrl,
+                  key: const Key('bodock_tbp_viewer_url'),
+                  style: const TextStyle(fontSize: 11.5, fontFamily: 'monospace'),
+                ),
+                const SizedBox(height: 10),
+                if (validUrl)
+                  SizedBox(
+                    key: const Key('bodock_tbp_viewer_surface'),
+                    width: viewerWidth,
+                    height: viewerHeight,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          border: Border.all(
+                            color: Colors.black.withValues(alpha: 0.12),
+                          ),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: kIsWeb
+                            ? bodockWebEmbedIframe(
+                                resolvedUrl,
+                                'tbp_${resolvedUrl.hashCode}',
+                                appendEmbed: false,
+                              )
+                            : BodockNativeWebView(
+                                key: ValueKey(
+                                  'bodock_tbp_webview_${resolvedUrl.hashCode}',
+                                ),
+                                initialUrl: resolvedUrl,
+                                backgroundColor: Colors.white,
+                              ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            if (validUrl)
+              FilledButton.icon(
+                key: const Key('bodock_tbp_open_external_button'),
+                onPressed: openInExternalBrowser,
+                icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                label: const Text('브라우저에서 열기'),
+              ),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('닫기'),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -1840,6 +2436,25 @@ class _BodockIntegratedModuleViewState
     );
   }
 
+  String _formatMealUpdatedAt(dynamic raw) {
+    if (raw == null) return '';
+    DateTime? dt;
+    if (raw is int && raw > 0) {
+      dt = DateTime.fromMillisecondsSinceEpoch(raw).toLocal();
+    } else if (raw is String && raw.trim().isNotEmpty) {
+      final asInt = int.tryParse(raw.trim());
+      if (asInt != null && asInt > 0) {
+        dt = DateTime.fromMillisecondsSinceEpoch(asInt).toLocal();
+      } else {
+        dt = DateTime.tryParse(raw.trim())?.toLocal();
+      }
+    }
+    if (dt == null) return '';
+    final hh = dt.hour.toString().padLeft(2, '0');
+    final mm = dt.minute.toString().padLeft(2, '0');
+    return '$hh:$mm 조회';
+  }
+
   Widget _buildMealBody() {
     final Map<String, dynamic>? meal = switch (_mealDayOffset) {
       0 => widget.manager.cachedTodayMeal,
@@ -1889,6 +2504,21 @@ class _BodockIntegratedModuleViewState
     final schoolName = bodockSanitizeDisplayText(
       (meal?['schoolName'] ?? widget.manager.schoolName).toString(),
       fallback: '',
+    );
+    final mealOriginRaw = (meal?['origin'] ?? '').toString().trim().toLowerCase();
+    final mealFromCache = meal?['fromCache'] == true || mealOriginRaw == 'cache';
+    final mealOriginLabel = meal == null
+        ? ''
+        : (mealFromCache
+            ? '오프라인 캐시'
+            : switch (mealOriginRaw) {
+                'neis' => 'NEIS 연동',
+                'fallback' => '기본 식단',
+                '' => '',
+                _ => '오프라인 캐시',
+              });
+    final mealUpdatedLabel = _formatMealUpdatedAt(
+      meal?['updatedAt'] ?? meal?['fetchedAt'],
     );
     final showMealFallback =
         (mealErrorRaw != null && mealErrorRaw.trim().isNotEmpty) ||
@@ -2051,7 +2681,9 @@ class _BodockIntegratedModuleViewState
               const SizedBox(height: 12),
               if (schoolName.isNotEmpty ||
                   dateLabel.isNotEmpty ||
-                  calories.isNotEmpty) ...[
+                  calories.isNotEmpty ||
+                  mealOriginLabel.isNotEmpty ||
+                  mealUpdatedLabel.isNotEmpty) ...[
                 Wrap(
                   spacing: 8,
                   runSpacing: 6,
@@ -2095,6 +2727,42 @@ class _BodockIntegratedModuleViewState
                             fontSize: 12,
                             fontWeight: FontWeight.w800,
                           ),
+                        ),
+                      ),
+                    if (mealOriginLabel.isNotEmpty)
+                      Container(
+                        key: const Key('bodock_meal_origin_badge'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: mealFromCache
+                              ? BodockSurfaceTokens.surfaceAlt
+                              : BodockSurfaceTokens.accentSoft,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: BodockSurfaceTokens.outline,
+                          ),
+                        ),
+                        child: Text(
+                          mealOriginLabel,
+                          style: TextStyle(
+                            color: mealFromCache
+                                ? BodockSurfaceTokens.textSecondary
+                                : BodockSurfaceTokens.accent,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    if (mealUpdatedLabel.isNotEmpty)
+                      Text(
+                        mealUpdatedLabel,
+                        key: const Key('bodock_meal_updated_at'),
+                        style: const TextStyle(
+                          color: BodockSurfaceTokens.textSecondary,
+                          fontSize: 11.5,
                         ),
                       ),
                   ],
@@ -2642,27 +3310,110 @@ class _BodockIntegratedModuleViewState
     );
   }
 
-  void _sendLocalClassMessage([String? presetText]) {
+  Future<void> _sendLocalClassMessage([String? presetText]) async {
+    if (_sendingClassMessage) return;
     final text = (presetText ?? _msgController.text).trim();
     if (text.isEmpty) return;
+
     final now = DateTime.now();
     final sender = widget.manager.teacherName.isNotEmpty
         ? widget.manager.teacherName
         : '교사';
-    setState(() {
-      _localMessages.insert(0, <String, dynamic>{
-        'id': 'msg-${now.millisecondsSinceEpoch}',
-        'text': text,
-        'sender': sender,
-        'priority': _msgPriority,
-        'pinned': false,
-        'time':
-            '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}',
+    final hasValidClass =
+        widget.manager.grade > 0 && widget.manager.classNo > 0;
+    final targetClass = (_msgTargetAll || !hasValidClass)
+        ? 'ALL'
+        : '${widget.manager.grade}-${widget.manager.classNo}';
+    final targetLabel = targetClass == 'ALL'
+        ? '전체 학급'
+        : '${widget.manager.grade}학년 ${widget.manager.classNo}반';
+    final msgId = 'msg-${now.millisecondsSinceEpoch}';
+    final priority = _msgPriority;
+    final pinned = _msgPinned;
+    final urgent = priority == '긴급';
+
+    if (mounted) {
+      setState(() {
+        _sendingClassMessage = true;
+        _msgStatusIsError = false;
+        _msgStatusMessage = null;
       });
-      if (presetText == null) {
-        _msgController.clear();
+    }
+
+    try {
+      final res = await widget.manager.syscalls.ipcCall(
+        'sys-rtdb',
+        'sendClassMessage',
+        <String, dynamic>{
+          'id': msgId,
+          'messageId': msgId,
+          'schoolCode': widget.manager.schoolId,
+          'targetClass': targetClass,
+          'text': text,
+          'message': text,
+          'body': text,
+          'sender': sender,
+          'from': sender,
+          'priority': priority,
+          'urgent': urgent,
+          'pinned': pinned,
+        },
+      );
+
+      final isOk = res is Map && res['ok'] == true;
+      if (!isOk) {
+        final rawErr = res is Map
+            ? (res['error']?.toString() ??
+                (res['status'] != null ? 'HTTP ${res['status']}' : null))
+            : null;
+        final errText = bodockSanitizeDisplayText(
+          rawErr != null ? '쪽지 전송에 실패했습니다 ($rawErr).' : null,
+          fallback: '쪽지 전송에 실패했습니다. 네트워크 연결을 확인 후 다시 시도해 주세요.',
+        );
+        if (mounted) {
+          setState(() {
+            _sendingClassMessage = false;
+            _msgStatusIsError = true;
+            _msgStatusMessage = errText;
+          });
+        }
+        return;
       }
-    });
+
+      final offlineCached = res['offlineCached'] == true;
+      if (mounted) {
+        setState(() {
+          _sendingClassMessage = false;
+          _msgStatusIsError = false;
+          _msgStatusMessage = offlineCached
+              ? '$targetLabel 쪽지를 오프라인 대기열에 저장했습니다.'
+              : '$targetLabel로 쪽지를 실시간 전송했습니다.';
+          _localMessages.insert(0, <String, dynamic>{
+            'id': msgId,
+            'text': text,
+            'sender': sender,
+            'targetClass': targetClass,
+            'priority': priority,
+            'pinned': pinned,
+            'time':
+                '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}',
+          });
+          if (presetText == null) {
+            _msgController.clear();
+          }
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _sendingClassMessage = false;
+          _msgStatusIsError = true;
+          _msgStatusMessage = bodockSanitizeDisplayText(
+            '쪽지 전송 중 오류가 발생했습니다.',
+          );
+        });
+      }
+    }
   }
 
   Widget _buildClassMsgBody() {
@@ -2704,12 +3455,45 @@ class _BodockIntegratedModuleViewState
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Priority selector
+              // Target class & priority & pin selector
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
+                  const Text(
+                    '대상',
+                    style: TextStyle(
+                      color: BodockSurfaceTokens.textSecondary,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  if (widget.manager.grade > 0 && widget.manager.classNo > 0)
+                    SizedBox(
+                      height: 44,
+                      child: ChoiceChip(
+                        key: const Key('bodock_msg_target_class'),
+                        label: Text(
+                          '${widget.manager.grade}학년 ${widget.manager.classNo}반',
+                        ),
+                        selected: !_msgTargetAll,
+                        onSelected: (_) =>
+                            setState(() => _msgTargetAll = false),
+                      ),
+                    ),
+                  SizedBox(
+                    height: 44,
+                    child: ChoiceChip(
+                      key: const Key('bodock_msg_target_all'),
+                      label: const Text('전체 학급 (ALL)'),
+                      selected: _msgTargetAll ||
+                          widget.manager.grade <= 0 ||
+                          widget.manager.classNo <= 0,
+                      onSelected: (_) => setState(() => _msgTargetAll = true),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
                   const Text(
                     '중요도',
                     style: TextStyle(
@@ -2728,6 +3512,15 @@ class _BodockIntegratedModuleViewState
                         onSelected: (_) => setState(() => _msgPriority = p),
                       ),
                     ),
+                  SizedBox(
+                    height: 44,
+                    child: FilterChip(
+                      key: const Key('bodock_msg_pin_toggle'),
+                      label: const Text('상단 고정'),
+                      selected: _msgPinned,
+                      onSelected: (v) => setState(() => _msgPinned = v),
+                    ),
+                  ),
                 ],
               ),
               const SizedBox(height: 12),
@@ -2752,7 +3545,8 @@ class _BodockIntegratedModuleViewState
                     height: 48,
                     child: FilledButton.icon(
                       key: const Key('bodock_msg_send_button'),
-                      onPressed: _sendLocalClassMessage,
+                      onPressed:
+                          _sendingClassMessage ? null : _sendLocalClassMessage,
                       style: FilledButton.styleFrom(
                         backgroundColor: BodockSurfaceTokens.accent,
                         foregroundColor: BodockSurfaceTokens.onAccent,
@@ -2774,10 +3568,45 @@ class _BodockIntegratedModuleViewState
                         tpl,
                         style: const TextStyle(fontSize: 12),
                       ),
-                      onPressed: () => _sendLocalClassMessage(tpl),
+                      onPressed: _sendingClassMessage
+                          ? null
+                          : () => _sendLocalClassMessage(tpl),
                     ),
                 ],
               ),
+              if (_msgStatusMessage != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  key: const Key('bodock_msg_status_banner'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: (_msgStatusIsError
+                            ? BodockSurfaceTokens.danger
+                            : BodockSurfaceTokens.success)
+                        .withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: (_msgStatusIsError
+                              ? BodockSurfaceTokens.danger
+                              : BodockSurfaceTokens.success)
+                          .withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Text(
+                    bodockSanitizeDisplayText(_msgStatusMessage),
+                    style: TextStyle(
+                      color: _msgStatusIsError
+                          ? BodockSurfaceTokens.danger
+                          : BodockSurfaceTokens.success,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -3104,7 +3933,7 @@ class _BodockIntegratedModuleViewState
                     decoration: InputDecoration(
                       isDense: true,
                       labelText: '수행평가 · 과제 내용',
-                      hintText: '예: 함수 단원 수행평가 제출',
+                      hintText: '예: 내일 수학 시험 준비 · 금요일 3교시 영어 발표',
                       filled: true,
                       fillColor: BodockSurfaceTokens.surfaceAlt,
                       border: OutlineInputBorder(
@@ -3182,6 +4011,56 @@ class _BodockIntegratedModuleViewState
                   );
                 },
               ),
+              ListenableBuilder(
+                listenable: Listenable.merge(<Listenable>[
+                  _taskTitleController,
+                  _taskSubjectController,
+                  _taskDdayController,
+                ]),
+                builder: (context, _) {
+                  final raw = _taskTitleController.text.trim();
+                  if (raw.isEmpty) return const SizedBox.shrink();
+                  final parsed = BodockTaskQuickParser.parse(raw);
+                  final hints = <String>[];
+                  if (_taskSubjectController.text.trim().isEmpty &&
+                      parsed.subject != null) {
+                    hints.add('과목 ${parsed.subject}');
+                  }
+                  if (_taskDdayController.text.trim().isEmpty &&
+                      parsed.dday != null) {
+                    hints.add('기한 ${parsed.dday}');
+                  }
+                  if (_taskPriority == '보통' && parsed.priority != null) {
+                    hints.add('우선순위 ${parsed.priority}');
+                  }
+                  if (hints.isEmpty) return const SizedBox.shrink();
+                  return Padding(
+                    key: const Key('bodock_assessment_quick_parse_preview'),
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.auto_awesome_rounded,
+                          size: 14,
+                          color: BodockSurfaceTokens.accent,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            '자동 인식: ${hints.join(' · ')}',
+                            style: const TextStyle(
+                              color: BodockSurfaceTokens.accent,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
             ],
           ),
         ),
@@ -3218,6 +4097,28 @@ class _BodockIntegratedModuleViewState
         const SizedBox(height: 14),
         _buildLightCard(
           title: '수행평가 · 과제 목록 (${filtered.length})',
+          trailing: doneCount > 0
+              ? TextButton.icon(
+                  key: const Key('bodock_assessment_clear_done_button'),
+                  onPressed: _clearCompletedAssessments,
+                  style: TextButton.styleFrom(
+                    foregroundColor: BodockSurfaceTokens.textSecondary,
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                  ),
+                  icon: const Icon(Icons.cleaning_services_outlined, size: 15),
+                  label: Text(
+                    '완료 삭제 ($doneCount)',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                )
+              : null,
           child: filtered.isEmpty
               ? Padding(
                   key: const Key('bodock_assessment_empty_state'),
@@ -3343,115 +4244,167 @@ class _BodockIntegratedModuleViewState
       _ => BodockSurfaceTokens.accent,
     };
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: isDone ? BodockSurfaceTokens.surfaceAlt : BodockSurfaceTokens.bg,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isDone
-              ? BodockSurfaceTokens.outline
-              : BodockSurfaceTokens.accent.withValues(alpha: 0.35),
+    return Dismissible(
+      key: ObjectKey(item),
+      direction: DismissDirection.startToEnd,
+      background: Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        decoration: BoxDecoration(
+          color: (isDone
+                  ? BodockSurfaceTokens.warning
+                  : BodockSurfaceTokens.success)
+              .withValues(alpha: 0.16),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        alignment: Alignment.centerLeft,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              isDone ? Icons.undo_rounded : Icons.check_circle_outline_rounded,
+              size: 18,
+              color: isDone
+                  ? BodockSurfaceTokens.warning
+                  : BodockSurfaceTokens.success,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              isDone ? '미완료로 되돌리기' : '완료 처리',
+              style: TextStyle(
+                color: isDone
+                    ? BodockSurfaceTokens.warning
+                    : BodockSurfaceTokens.success,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
         ),
       ),
-      child: Row(
-        children: [
-          Checkbox(
-            value: isDone,
-            activeColor: BodockSurfaceTokens.success,
-            onChanged: (_) => _toggleAssessmentDone(item),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            decoration: BoxDecoration(
+      confirmDismiss: (_) async {
+        await _toggleAssessmentDone(item);
+        return false;
+      },
+      child: Opacity(
+        opacity: isDone ? 0.62 : 1.0,
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color:
+                isDone ? BodockSurfaceTokens.surfaceAlt : BodockSurfaceTokens.bg,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
               color: isDone
-                  ? BodockSurfaceTokens.surfaceAlt
-                  : BodockSurfaceTokens.accentSoft,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: isDone
-                    ? BodockSurfaceTokens.outline
-                    : BodockSurfaceTokens.outline,
-              ),
-            ),
-            child: Text(
-              subject,
-              style: TextStyle(
-                color: isDone
-                    ? BodockSurfaceTokens.textSecondary
-                    : BodockSurfaceTokens.accent,
-                fontSize: 11.5,
-                fontWeight: FontWeight.w700,
-              ),
+                  ? BodockSurfaceTokens.outline
+                  : BodockSurfaceTokens.accent.withValues(alpha: 0.35),
             ),
           ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              title,
-              style: TextStyle(
-                color: isDone
-                    ? BodockSurfaceTokens.textSecondary
-                    : BodockSurfaceTokens.textPrimary,
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                decoration: isDone ? TextDecoration.lineThrough : null,
+          child: Row(
+            children: [
+              Checkbox(
+                value: isDone,
+                activeColor: BodockSurfaceTokens.success,
+                onChanged: (_) => _toggleAssessmentDone(item),
               ),
-            ),
-          ),
-          const SizedBox(width: 6),
-          if (!isDone && priority == '높음')
-            Container(
-              margin: const EdgeInsets.only(right: 6),
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-              decoration: BoxDecoration(
-                color: priorityColor.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: priorityColor.withValues(alpha: 0.45)),
-              ),
-              child: Text(
-                priority,
-                style: TextStyle(
-                  color: priorityColor,
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w800,
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: isDone
+                      ? BodockSurfaceTokens.surfaceAlt
+                      : BodockSurfaceTokens.accentSoft,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: BodockSurfaceTokens.outline,
+                  ),
+                ),
+                child: Text(
+                  subject,
+                  style: TextStyle(
+                    color: isDone
+                        ? BodockSurfaceTokens.textSecondary
+                        : BodockSurfaceTokens.accent,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
-            ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            decoration: BoxDecoration(
-              color: isDone
-                  ? BodockSurfaceTokens.surfaceAlt
-                  : BodockSurfaceTokens.warning.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(
-                color: isDone
-                    ? BodockSurfaceTokens.success.withValues(alpha: 0.45)
-                    : BodockSurfaceTokens.warning.withValues(alpha: 0.4),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    color: isDone
+                        ? BodockSurfaceTokens.textSecondary
+                        : BodockSurfaceTokens.textPrimary,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    decoration: isDone ? TextDecoration.lineThrough : null,
+                  ),
+                ),
               ),
-            ),
-            child: Text(
-              isDone ? '완료' : dday,
-              style: TextStyle(
-                color: isDone ? BodockSurfaceTokens.success : BodockSurfaceTokens.warning,
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
+              const SizedBox(width: 6),
+              if (!isDone && priority == '높음')
+                Container(
+                  margin: const EdgeInsets.only(right: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: priorityColor.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: priorityColor.withValues(alpha: 0.45),
+                    ),
+                  ),
+                  child: Text(
+                    priority,
+                    style: TextStyle(
+                      color: priorityColor,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: isDone
+                      ? BodockSurfaceTokens.surfaceAlt
+                      : BodockSurfaceTokens.warning.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: isDone
+                        ? BodockSurfaceTokens.success.withValues(alpha: 0.45)
+                        : BodockSurfaceTokens.warning.withValues(alpha: 0.4),
+                  ),
+                ),
+                child: Text(
+                  isDone ? '완료' : dday,
+                  style: TextStyle(
+                    color: isDone
+                        ? BodockSurfaceTokens.success
+                        : BodockSurfaceTokens.warning,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
               ),
-            ),
+              IconButton(
+                tooltip: '삭제',
+                visualDensity: VisualDensity.compact,
+                onPressed: () => _deleteAssessment(item),
+                icon: const Icon(
+                  Icons.delete_outline_rounded,
+                  size: 18,
+                  color: BodockSurfaceTokens.textSecondary,
+                ),
+              ),
+            ],
           ),
-          IconButton(
-            tooltip: '삭제',
-            visualDensity: VisualDensity.compact,
-            onPressed: () => _deleteAssessment(item),
-            icon: const Icon(
-              Icons.delete_outline_rounded,
-              size: 18,
-              color: BodockSurfaceTokens.textSecondary,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../evc/bodock_bdm_spec.dart' show BodockModuleIds;
@@ -171,13 +172,20 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
         widget.onReady();
         return;
       }
-      setState(() {
-        _error =
-            '필수 시스템 모듈(Layer 1A)을 다운로드하지 못했습니다.\n네트워크 연결을 확인한 뒤 다시 시도해 주세요.\n($e)';
-        _status = '시스템 모듈 다운로드 오류';
-        _subStatus = null;
-      });
-      return;
+      if (kIsWeb && !widget.manager.oobeCompleted) {
+        // On Web fresh origins, native Flutter OOBE does not require .sys.BDM EVC binaries.
+        debugPrint(
+          '[BodockOobeFallback] Web sysmod download skipped on fresh origin: $e',
+        );
+      } else {
+        setState(() {
+          _error =
+              '필수 시스템 모듈(Layer 1A)을 다운로드하지 못했습니다.\n네트워크 연결을 확인한 뒤 다시 시도해 주세요.\n($e)';
+          _status = '시스템 모듈 다운로드 오류';
+          _subStatus = null;
+        });
+        return;
+      }
     }
 
     // If OOBE was already completed (system modules were just repaired), boot now.

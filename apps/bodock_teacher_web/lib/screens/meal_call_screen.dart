@@ -126,8 +126,14 @@ class _MealCallScreenState extends State<MealCallScreen> {
     if (widget.session.enableRemoteSync) {
       final client = widget.httpClient ?? http.Client();
       try {
+        final parts = targetKey.split(RegExp(r'[_-]'));
+        final parsedGrade = parts.isNotEmpty ? (int.tryParse(parts[0]) ?? 0) : 0;
+        final parsedClass = parts.length >= 2 ? (int.tryParse(parts[1]) ?? 0) : 0;
         final payload = {
+          'schoolCode': widget.session.schoolCode,
           'schoolId': widget.session.schoolCode,
+          'grade': parsedGrade,
+          'classNum': parsedClass,
           'target': targetKey,
           'targetLabel': targetLabel,
           'cafeteria': cafeteria,

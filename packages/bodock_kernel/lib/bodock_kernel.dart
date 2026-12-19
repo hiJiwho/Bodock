@@ -35,6 +35,7 @@ export 'src/runtime/bodock_web_platform_stub.dart'
         bodockWebPickFile;
 export 'src/services/bell_schedule_calculator.dart';
 export 'src/services/meal_dish_parser.dart';
+export 'src/services/task_quick_parser.dart';
 export 'src/services/cp949_decoder.dart';
 export 'src/services/drive_write_service.dart';
 export 'src/services/document_tools_service.dart';
@@ -48,6 +49,7 @@ export 'src/ui/bodock_integrated_module_view.dart'
         bodockLooksLikeRawJson,
         bodockSanitizeDisplayText,
         kBodockDefaultSanitizedFallback;
+export 'src/ui/bodock_clock_timer_panel.dart';
 export 'src/ui/bodock_pen_dock_view.dart';
 export 'src/oobe/bodock_brand_identity.dart';
 export 'src/oobe/bodock_oobe_bridge.dart';
@@ -65,3 +67,7 @@ export 'src/evc/bodock_evc_runtime.dart'
     if (dart.library.js_interop) 'src/evc/bodock_evc_runtime_web.dart';
 export 'src/evc/bodock_native_pen_engine.dart';
 export 'src/evc/bodock_native_webview.dart';
+export 'src/services/bodock_classroom_identity_service.dart';
+export 'src/runtime/bodock_root_module_manifest.dart';
+export 'src/runtime/bodock_rtdb_config.dart';
+export 'src/services/bodock_tbp_link_service.dart';

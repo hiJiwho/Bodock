@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../evc/bodock_bdm_spec.dart';
+import 'bodock_native_modules.dart';
 
 enum BodockLayer {
   sysmod,
@@ -98,7 +99,7 @@ class BodockWidgetSpec {
       minSpanX: (json['minSpanX'] as num?)?.toInt() ?? 1,
       minSpanY: (json['minSpanY'] as num?)?.toInt() ?? 1,
       maxSpanX: (json['maxSpanX'] as num?)?.toInt() ?? 6,
-      maxSpanY: (json['maxSpanY'] as num?)?.toInt() ?? 4,
+      maxSpanY: (json['maxSpanY'] as num?)?.toInt() ?? 6,
       refreshSec: (json['refreshSec'] as num?)?.toInt() ?? 0,
     );
   }
@@ -224,7 +225,27 @@ class BodockModuleManifest {
   final Map<String, dynamic> raw;
 
   /// True when the registry marks this module entry as `pending: true`.
-  bool get isPending => pending || raw['pending'] == true;
+  bool get isPending =>
+      pending ||
+      raw['pending'] == true ||
+      raw['pending']?.toString().trim().toLowerCase() == 'true';
+
+  /// True when the registry manifest explicitly marks `required: false`.
+  bool get isExplicitlyOptional =>
+      raw['required'] == false ||
+      raw['required']?.toString().trim().toLowerCase() == 'false';
+
+  /// True for OOBE module IDs, which are always rendered natively in Flutter
+  /// (`BodockOobeFallback`) rather than downloaded as `.sys.BDM` binaries.
+  bool get isNativeOobeModule {
+    final norm = id.trim().toLowerCase();
+    return norm == 'oobe' || norm == 'sys-oobe' || norm == 'mod-oobe';
+  }
+
+  /// True when a system module should be skipped during mandatory bootstrap
+  /// download (`pending: true`, `required: false`, or native `oobe`).
+  bool get shouldSkipBootstrapDownload =>
+      isPending || isExplicitlyOptional || isNativeOobeModule;
 
   /// Resolved displayable developer name from [developer] or [raw] metadata,
   /// never stringifying raw `Map` objects.
@@ -370,17 +391,25 @@ class BodockModuleManifest {
   /// - System: `<mod>.sys.mod.bodock.753210.xyz` (only sys domains are kept)
   /// - First-party & Store modules: executed internally inside `fast.bodock.753210.xyz`
   String resolveWebModuleUrl({String role = 'class', bool embed = true}) {
+    final cleanId = id.trim().toLowerCase();
+    // System modules & OOBE are pure Dart / API-only (never external *.sys.mod web/iframe).
+    if (layer == BodockLayer.sysmod ||
+        isService ||
+        bodockIsSystemApiOnlyModule(cleanId)) {
+      return '';
+    }
     final explicitWebUrl = (webUrl ?? raw['webUrl']?.toString() ?? '').trim();
     String resolved;
-    if (explicitWebUrl.isNotEmpty) {
+    if (explicitWebUrl.isNotEmpty &&
+        !explicitWebUrl.contains('.sys.mod.bodock.753210.xyz')) {
       resolved = explicitWebUrl;
     } else {
-      final cleanId = id.trim().toLowerCase();
-      if (layer == BodockLayer.sysmod || isService) {
-        final modName = cleanId.replaceFirst(RegExp(r'^sys-'), '');
-        resolved = 'https://$modName.sys.mod.bodock.753210.xyz';
+      final htmlUrl = bodockStandaloneHtmlModuleUrl(cleanId);
+      if (htmlUrl != null && !embed) {
+        resolved = htmlUrl;
       } else {
-        final host = role == 'teacher' ? 'teach.753210.xyz' : 'fast.bodock.753210.xyz';
+        final host =
+            role == 'teacher' ? 'teach.753210.xyz' : 'fast.bodock.753210.xyz';
         resolved = 'https://$host/?module=${Uri.encodeComponent(cleanId)}';
       }
     }

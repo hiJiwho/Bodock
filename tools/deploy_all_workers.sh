@@ -25,16 +25,11 @@ echo "=== 1/4) Flutter Web 빌드 (apps/bodock_class -> teach & fast.bodock) ===
 )
 
 echo "=== 검증: main.dart.js에 새 login.bodock.753210.xyz OAuth 반영 확인 ==="
-grep -o "login\.bodock\.753210\.xyz" "$ROOT/apps/bodock_class/build/web/main.dart.js" | head -n 1 || true
-if grep -q "login\.753210\.xyz" "$ROOT/apps/bodock_class/build/web/main.dart.js" 2>/dev/null; then
-  echo "[FAIL] main.dart.js에 구 login.753210.xyz 잔존"
+if grep -q "https://login\.753210\.xyz" "$ROOT/apps/bodock_class/build/web/main.dart.js"; then
+  echo "ERROR: 옛 로그인 도메인 문자열이 main.dart.js에 남아 있습니다!" >&2
   exit 1
 fi
-if grep -q "login\.bodock\.753210\.xyz" "$ROOT/apps/bodock_class/build/web/main.dart.js"; then
-  echo "ERROR: 옛 login.bodock.753210.xyz 문자열이 main.dart.js에 남아 있습니다!" >&2
-  exit 1
-fi
-grep -q "login\.753210\.xyz" "$ROOT/apps/bodock_class/build/web/main.dart.js"
+grep -q "login\.bodock\.753210\.xyz" "$ROOT/apps/bodock_class/build/web/main.dart.js"
 grep -q "drive\.appdata" "$ROOT/hosting/bodock-login/index.html"
 echo "✓ bodock_class main.dart.js 및 bodock-login 검증 통과"
 

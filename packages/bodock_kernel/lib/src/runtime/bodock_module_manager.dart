@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import '../services/bodock_tbp_link_service.dart';
 import 'dart:io';
 import 'dart:math';
 
@@ -19,6 +20,9 @@ import '../evc/bodock_evc_runtime.dart'
     if (dart.library.js_interop) '../evc/bodock_evc_runtime_web.dart';
 import '../evc/bodock_root_bridge.dart';
 import '../models/bodock_module.dart';
+import '../services/bodock_classroom_identity_service.dart';
+import 'bodock_root_module_manifest.dart';
+import 'bodock_rtdb_config.dart';
 import '../theme/bodock_design_system.dart';
 import '../syscalls/bodock_syscalls.dart';
 import 'bodock_kernel_update_service.dart';
@@ -165,6 +169,7 @@ class BodockClassroomAlert {
 }
 
 class BodockModuleManager extends ChangeNotifier {
+  final List<BodockTbpLink> _savedTbpLinks = <BodockTbpLink>[];
   BodockEvcRuntime? _evcRuntime;
   bool _ownsEvcRuntime = false;
 
@@ -368,9 +373,18 @@ class BodockModuleManager extends ChangeNotifier {
   /// Extracts `index.html` from a `.web.BDM` / `.zip` archive and inlines linked
   /// local CSS/JS assets (`./styles.css`, `./app.js`, `./assets/*`, root-relative,
   /// or subdirectory-relative paths) into a self-contained HTML document.
-  static String? extractInlineHtmlFromWebBdmBytes(Uint8List bytes) {
+  static String? extractInlineHtmlFromWebBdmBytes(
+    Uint8List bytes, {
+    String targetEntry = 'index.html',
+  }) {
     String? extractedHtml;
     var htmlDir = '';
+    final targetNorm = targetEntry
+        .trim()
+        .replaceAll('\\', '/')
+        .replaceFirst(RegExp(r'^(\./|/)+'), '')
+        .toLowerCase();
+    final effectiveTarget = targetNorm.isNotEmpty ? targetNorm : 'index.html';
     try {
       final zip = ZipDecoder().decodeBytes(bytes);
       final textAssets = <String, String>{};
@@ -383,9 +397,9 @@ class BodockModuleManager extends ChangeNotifier {
             .replaceAll('\\', '/')
             .replaceFirst(RegExp(r'^(\./|/)+'), '');
         final lower = normName.toLowerCase();
-        if (lower == 'index.html') {
+        if (lower == effectiveTarget) {
           rootIndex = f;
-        } else if (nestedIndex == null && lower.endsWith('/index.html')) {
+        } else if (nestedIndex == null && lower.endsWith('/$effectiveTarget')) {
           nestedIndex = f;
           nestedIndexNorm = normName;
         } else if (lower.endsWith('.css') ||
@@ -473,12 +487,36 @@ class BodockModuleManager extends ChangeNotifier {
   /// Builds the UTF-8 JSON runtime payload stored in the `web` tier A/B slot
   /// so [BodockModuleView] can execute plain-zip `.web.BDM` modules on all
   /// platforms (Windows/Android/Web).
+  /// Extracts dedicated widget HTML (`widget.html` or custom `manifest.widget.entry`)
+  /// from a `.web.BDM` archive when `manifest.hasWidget` is true and the entry
+  /// is not `index.html`.
+  static String? extractWidgetHtmlFromWebBdmBytes(
+    BodockModuleManifest manifest,
+    Uint8List bytes,
+  ) {
+    if (!manifest.hasWidget) return null;
+    final rawWidgetEntry = manifest.widget?.entry?.trim() ?? '';
+    final widgetTarget =
+        rawWidgetEntry.isNotEmpty && rawWidgetEntry.endsWith('.html')
+            ? rawWidgetEntry
+            : 'widget.html';
+    if (widgetTarget.toLowerCase() == 'index.html') return null;
+    return extractInlineHtmlFromWebBdmBytes(
+      bytes,
+      targetEntry: widgetTarget,
+    );
+  }
+
   static Uint8List buildWebBdmRuntimePayloadBytes(
     BodockModuleManifest manifest,
     Uint8List bytes, {
     String? extractedHtml,
+    String? extractedWidgetHtml,
   }) {
     final html = extractedHtml ?? extractInlineHtmlFromWebBdmBytes(bytes);
+    final rawWidgetEntry = manifest.widget?.entry?.trim() ?? '';
+    final widgetHtml =
+        extractedWidgetHtml ?? extractWidgetHtmlFromWebBdmBytes(manifest, bytes);
     final payload = <String, Object?>{
       'id': manifest.id,
       'version': manifest.version,
@@ -486,10 +524,9 @@ class BodockModuleManager extends ChangeNotifier {
       'title': manifest.name,
       if (manifest.url != null && manifest.url!.trim().isNotEmpty)
         'url': manifest.url!.trim(),
-      if (manifest.widget?.entry != null &&
-          manifest.widget!.entry!.trim().isNotEmpty)
-        'widgetEntry': manifest.widget!.entry!.trim(),
+      if (rawWidgetEntry.isNotEmpty) 'widgetEntry': rawWidgetEntry,
       if (html != null && html.isNotEmpty) 'html': html,
+      if (widgetHtml != null && widgetHtml.isNotEmpty) 'widgetHtml': widgetHtml,
     };
     return Uint8List.fromList(utf8.encode(jsonEncode(payload)));
   }
@@ -571,6 +608,9 @@ class BodockModuleManager extends ChangeNotifier {
               ? extractInlineHtmlFromWebBdmBytes(bytes)
               : null;
       if (kIsWeb) {
+        final extractedWidgetHtml =
+            extractWidgetHtmlFromWebBdmBytes(manifest, bytes);
+        final widgetEntry = manifest.widget?.entry?.trim() ?? '';
         await bodockWebSaveModulePackage(
           manifest.id,
           jsonEncode({
@@ -579,7 +619,10 @@ class BodockModuleManager extends ChangeNotifier {
             'format': manifest.format,
             'savedAt': DateTime.now().millisecondsSinceEpoch,
             'base64': base64Encode(bytes),
+            if (widgetEntry.isNotEmpty) 'widgetEntry': widgetEntry,
             if (extractedHtml != null) 'html': extractedHtml,
+            if (extractedWidgetHtml != null && extractedWidgetHtml.isNotEmpty)
+              'widgetHtml': extractedWidgetHtml,
           }),
         );
       }
@@ -690,8 +733,7 @@ class BodockModuleManager extends ChangeNotifier {
 
   static const String _firestoreControlConfigsBaseUrl =
       'https://firestore.googleapis.com/v1/projects/jiwhosboardest/databases/(default)/documents/control_configs';
-  static const String _rtdbBaseUrl =
-      'https://jiwhosboardest-default-rtdb.firebaseio.com';
+  static const String _rtdbBaseUrl = kBodockDefaultRtdbBaseUrl;
   static const String _neisBaseUrl = 'https://open.neis.go.kr/hub';
   static const String _neisApiKey = '821179541cf54b6288d51741f30e1c90';
   static const String _comciganBaseUrl = 'https://comcigan.753210.xyz';
@@ -1237,7 +1279,27 @@ class BodockModuleManager extends ChangeNotifier {
   BodockClassroomAlert? _activeClassroomAlert;
   final List<BodockClassroomAlert> _classroomAlertHistory = [];
   Timer? _classroomAlertTimer;
+  http.Client? _classroomAlertHttpClientOverride;
+  http.Client? _ownedClassroomSseClient;
+  StreamSubscription<BodockRtdbSseEvent>? _classroomSseSubscription;
+  Timer? _classroomSseReconnectTimer;
+  int _classroomSseGeneration = 0;
+  String? _classroomAuthIdToken;
+  bool _rootBootstrapExecuted = false;
   DateTime? _lastClassroomCheckInAt;
+
+  String? get classroomAuthIdToken => _classroomAuthIdToken;
+  bool get rootBootstrapExecuted => _rootBootstrapExecuted;
+
+  void setClassroomAuthIdToken(String? idToken) {
+    final cleaned = idToken?.trim();
+    _classroomAuthIdToken = (cleaned == null || cleaned.isEmpty) ? null : cleaned;
+  }
+
+  @visibleForTesting
+  void configureClassroomAlertHttpClientForTest(http.Client? client) {
+    _classroomAlertHttpClientOverride = client;
+  }
   final Set<String> _rtdbUnauthorizedPaths = {};
   bool _rtdbAuthErrorLogged = false;
   bool _sysRtdbAuthBlocked = false;
@@ -3060,6 +3122,10 @@ class BodockModuleManager extends ChangeNotifier {
         case 'patch':
           final path = params['path']?.toString() ?? '';
           final value = params['value'];
+          await syscalls.kvSet('sys-rtdb', 'rtdb_cache_$path', {
+            'ts': DateTime.now().millisecondsSinceEpoch,
+            'data': value,
+          });
           try {
             final resp = await syscalls.netFetch(
               rtdbUrl(path),
@@ -3122,39 +3188,98 @@ class BodockModuleManager extends ChangeNotifier {
           }
           return {'schoolCode': school, 'online': online};
         case 'sendMealCall':
-          final school = params['schoolCode']?.toString() ??
-              (_schoolId.isNotEmpty ? _schoolId : 'demo');
-          final g = params['grade']?.toString() ?? '';
-          final c = params['classNum']?.toString() ?? '';
+          final rawSchool =
+              (params['schoolCode'] ?? params['schoolId'])?.toString().trim() ??
+                  '';
+          final school = rawSchool.isNotEmpty
+              ? rawSchool
+              : (_schoolId.isNotEmpty ? _schoolId : 'demo');
+          var g = params['grade']?.toString().trim() ?? '';
+          var c =
+              (params['classNum'] ?? params['classNo'])?.toString().trim() ??
+                  '';
+          final targetClass = params['targetClass']?.toString().trim() ?? '';
+          if ((g.isEmpty || c.isEmpty) && targetClass.contains('-')) {
+            final parts = targetClass.split('-');
+            if (parts.length == 2) {
+              if (g.isEmpty) g = parts[0].trim();
+              if (c.isEmpty) c = parts[1].trim();
+            }
+          }
+          final rawSender = params['sender']?.toString().trim() ?? '';
+          final sender = rawSender.isNotEmpty ? rawSender : '교사';
+          final rawMsg =
+              (params['mealMessage'] ?? params['message'])?.toString().trim() ??
+                  '';
           final nowMs = DateTime.now().millisecondsSinceEpoch;
-          final payload = {
+          final payload = <String, dynamic>{
             'schoolCode': school,
             'grade': int.tryParse(g) ?? g,
             'classNum': int.tryParse(c) ?? c,
+            'classNo': int.tryParse(c) ?? c,
             'called': true,
-            'mealMessage': params['message'] ?? '급식실로 이동해 주세요!',
+            'mealMessage': rawMsg.isNotEmpty ? rawMsg : '급식실로 이동해 주세요!',
             'lastCalledAt': nowMs,
-            'calledBy': params['sender'] ?? '교사',
+            'calledAt': nowMs,
+            'calledBy': sender,
           };
+          final rtdbPath = (g.isNotEmpty && c.isNotEmpty)
+              ? 'eat_calls/${school}_${g}_$c'
+              : (targetClass.toUpperCase() == 'ALL'
+                  ? 'meal_calls/$school/latest'
+                  : 'eat_calls/${school}_${g}_$c');
           return await syscalls.ipcCall('sys-rtdb', 'patch', {
-            'path': 'eat_calls/${school}_${g}_$c',
+            'path': rtdbPath,
             'value': payload,
           });
         case 'sendClassMessage':
-          final school = params['schoolCode']?.toString() ??
-              (_schoolId.isNotEmpty ? _schoolId : 'demo');
-          final targetClass = params['targetClass']?.toString() ?? 'ALL';
+          final rawSchool =
+              (params['schoolCode'] ?? params['schoolId'] ?? _schoolId)
+                  .toString()
+                  .trim()
+                  .toLowerCase();
+          final school = rawSchool.isNotEmpty ? rawSchool : 'demo';
+          final rawTarget = params['targetClass']?.toString().trim() ?? '';
+          final targetClass = rawTarget.isNotEmpty ? rawTarget : 'ALL';
           final parts = targetClass.split(RegExp(r'[-_/]'));
-          final text = (params['message'] ?? params['text'] ?? '').toString();
-          final payload = {
+          final text =
+              (params['message'] ?? params['text'] ?? params['body'] ?? '')
+                  .toString()
+                  .trim();
+          final sender =
+              (params['sender'] ?? params['from'] ?? '교사').toString().trim();
+          final priority = (params['priority'] ?? '일반').toString().trim();
+          final urgent = params['urgent'] == true || priority == '긴급';
+          final pinned = params['pinned'] == true;
+          final nowMs = DateTime.now().millisecondsSinceEpoch;
+          final rawMsgId =
+              (params['messageId'] ?? params['id'])?.toString().trim() ?? '';
+          final msgId = rawMsgId.isNotEmpty ? rawMsgId : 'msg_$nowMs';
+          final rawTitle = params['title']?.toString().trim() ?? '';
+          final title = rawTitle.isNotEmpty
+              ? rawTitle
+              : (priority == '긴급'
+                  ? '[긴급] 선생님 메시지'
+                  : (priority == '중요' ? '[중요] 선생님 메시지' : '선생님 메시지'));
+          final payload = <String, dynamic>{
+            'id': msgId,
+            'messageId': msgId,
             'schoolCode': school,
             'classId': targetClass,
+            'title': title,
+            'body': text,
             'text': text,
             'message': text,
-            'sender': params['sender'] ?? '교사',
-            'grade': parts.length == 2 ? (int.tryParse(parts[0]) ?? parts[0]) : null,
-            'classNum': parts.length == 2 ? (int.tryParse(parts[1]) ?? parts[1]) : null,
-            'sentAt': DateTime.now().millisecondsSinceEpoch,
+            'from': sender.isNotEmpty ? sender : '교사',
+            'sender': sender.isNotEmpty ? sender : '교사',
+            'priority': priority.isNotEmpty ? priority : '일반',
+            'urgent': urgent,
+            'pinned': pinned,
+            'grade':
+                parts.length == 2 ? (int.tryParse(parts[0]) ?? parts[0]) : null,
+            'classNum':
+                parts.length == 2 ? (int.tryParse(parts[1]) ?? parts[1]) : null,
+            'sentAt': nowMs,
           };
           return await syscalls.ipcCall('sys-rtdb', 'set', {
             'path': 'messages/$school/$targetClass/latest',
@@ -3217,9 +3342,50 @@ class BodockModuleManager extends ChangeNotifier {
                 .toList(),
             'origin': 'local-fallback',
           };
+        case 'saveTbpLink':
+          final rawUrl = (params['url'] ?? '').toString().trim();
+          final rawTitle = (params['title'] ?? '').toString().trim();
+          if (!BodockTbpLink.isValidTbpUrl(rawUrl)) {
+            return {
+              'ok': false,
+              'error': '유효한 http(s) TBP 링크를 입력해 주세요.',
+            };
+          }
+          final link = BodockTbpLink(
+            id: 'tbp_${DateTime.now().millisecondsSinceEpoch}',
+            title: rawTitle.isEmpty ? '스마트 교과서' : rawTitle,
+            url: rawUrl,
+            createdAtMs: DateTime.now().millisecondsSinceEpoch,
+          );
+          _savedTbpLinks.insert(0, link);
+          String uploadedDriveId = '';
+          String storageOrigin = 'local-cache';
+          if (accessToken != null && accessToken.isNotEmpty) {
+            try {
+              final writeSvc = BodockDriveWriteService();
+              final up = await writeSvc.uploadFile(
+                accessToken: accessToken,
+                fileName: link.fileName,
+                bytes: utf8.encode(link.toTbpJsonString()),
+                mimeType: 'application/vnd.bodock.tbp',
+                parentFolderId: 'appDataFolder',
+              );
+              uploadedDriveId = up.fileId ?? '';
+              storageOrigin = 'drive-appdata';
+            } catch (_) {
+              storageOrigin = 'local-cache';
+            }
+          }
+          return {
+            'ok': true,
+            'origin': storageOrigin,
+            'driveFileId': uploadedDriveId,
+            'file': link.toFileEntry(),
+          };
         case 'listFolder':
         case 'listFiles':
           final folder = params['folder']?.toString() ?? 'bst-save';
+          String? driveFallbackError;
           if (accessToken != null && accessToken.isNotEmpty) {
             try {
               final driveFiles =
@@ -3238,7 +3404,19 @@ class BodockModuleManager extends ChangeNotifier {
                 'origin': 'auth-expired',
                 'error': e.message,
               };
-            } catch (_) {}
+            } catch (e) {
+              final errStr = e.toString();
+              if (errStr.contains('403')) {
+                driveFallbackError =
+                    'Google Drive API 접근이 거부되었습니다 (HTTP 403 · API 비활성 또는 권한 부족).';
+              } else if (e is TimeoutException ||
+                  errStr.contains('SocketException') ||
+                  errStr.contains('ClientException')) {
+                driveFallbackError = 'Google Drive 네트워크 연결에 실패했습니다.';
+              } else {
+                driveFallbackError = 'Google Drive 조회에 실패했습니다 ($errStr).';
+              }
+            }
           }
           final fallbackFiles = folder == 'bst-textbookpro'
               ? [
@@ -3265,11 +3443,16 @@ class BodockModuleManager extends ChangeNotifier {
                     'mimeType': 'application/json',
                   },
                 ];
+          final mergedFallback = <Map<String, dynamic>>[
+            ..._savedTbpLinks.map((e) => e.toFileEntry()),
+            ...fallbackFiles,
+          ];
           return {
             'ok': true,
             'folder': folder,
-            'files': fallbackFiles,
+            'files': mergedFallback,
             'origin': 'local-fallback',
+            if (driveFallbackError != null) 'error': driveFallbackError,
           };
         case 'downloadFile':
           final fileId =
@@ -3805,14 +3988,15 @@ class BodockModuleManager extends ChangeNotifier {
 
     final cached = await syscalls.kvGet('sys-neis', cacheKey);
     if (cached is Map<String, dynamic>) {
+      final cachedCopy = <String, dynamic>{...cached, 'fromCache': true};
       await _storeMealCache(
-        cached,
+        cachedCopy,
         requestedYmd,
         todayYmd,
         tomorrowYmd,
         offsetDays: offsetDays,
       );
-      return cached;
+      return cachedCopy;
     }
 
     final fallback = <String, dynamic>{
@@ -4791,6 +4975,91 @@ class BodockModuleManager extends ChangeNotifier {
   /// Downloads and installs all missing required Layer 1A system modules
   /// from [sysmodRegistryUrl] (`https://bdo.web.app/sysmod/registry.json`).
   /// Reports per-module progress via [onProgress] and throws on network failure.
+  /// Executes a Frozen-Kernel Root Module bootstrap plan dynamically without
+  /// requiring a host binary reinstall. Native Flutter OOBE (`oobe`) is
+  /// skipped because OOBE is always rendered natively in the host shell.
+  /// Executes [plan] (or [BodockRootBootstrapPlan.defaultPlan]) at most once
+  /// per manager session. Intended to be invoked from host shell boot (`onReady`).
+  Future<Map<String, List<String>>> runDefaultRootBootstrapOnce({
+    BodockRootBootstrapPlan? plan,
+    Future<bool> Function(String moduleId)? installer,
+  }) async {
+    if (_disposed || _rootBootstrapExecuted) {
+      return const <String, List<String>>{
+        'installed': <String>[],
+        'skipped': <String>[],
+        'failed': <String>[],
+      };
+    }
+    _rootBootstrapExecuted = true;
+    return executeRootBootstrapPlan(
+      plan ?? BodockRootBootstrapPlan.defaultPlan(),
+      installer: installer,
+    );
+  }
+
+  Future<Map<String, List<String>>> executeRootBootstrapPlan(
+    BodockRootBootstrapPlan plan, {
+    Future<bool> Function(String moduleId)? installer,
+  }) async {
+    if (installer == null && _registry == null) {
+      try {
+        await fetchRegistry();
+      } catch (_) {
+        // Offline or unreachable registry: continue gracefully with cached state.
+      }
+    }
+    final installed = <String>[];
+    final skipped = <String>[];
+    final failed = <String>[];
+    final ordered = <String>{
+      ...plan.bootstrapModules,
+      ...plan.defaultWidgets,
+    };
+
+    for (final rawId in ordered) {
+      final modId = rawId.trim();
+      if (modId.isEmpty) continue;
+      if (modId.toLowerCase() == 'oobe' ||
+          modId.toLowerCase() == plan.oobeModuleId.toLowerCase() &&
+              plan.oobeModuleId.toLowerCase() == 'oobe') {
+        skipped.add(modId);
+        continue;
+      }
+      if (findModuleById(modId) != null) {
+        skipped.add(modId);
+        continue;
+      }
+      try {
+        final ok = installer != null
+            ? await installer(modId)
+            : await _installRootBootstrapModuleById(modId);
+        if (ok) {
+          installed.add(modId);
+        } else {
+          failed.add(modId);
+        }
+      } catch (_) {
+        failed.add(modId);
+      }
+    }
+    return <String, List<String>>{
+      'installed': installed,
+      'skipped': skipped,
+      'failed': failed,
+    };
+  }
+
+  Future<bool> _installRootBootstrapModuleById(String moduleId) async {
+    final candidate = (_registry?.modules ?? const <BodockModuleManifest>[]).cast<BodockModuleManifest?>().firstWhere(
+          (m) => m != null && m.id.toLowerCase() == moduleId.toLowerCase(),
+          orElse: () => null,
+        );
+    if (candidate == null) return false;
+    await installModule(candidate);
+    return true;
+  }
+
   Future<void> installRequiredSystemModules({
     void Function(String status, double progress, int completed, int total)?
         onProgress,
@@ -4809,10 +5078,12 @@ class BodockModuleManager extends ChangeNotifier {
     final orderedTargets = <BodockModuleManifest>[];
     for (final reqId in requiredSystemModuleIds) {
       final mod = remoteById[reqId];
-      if (mod != null && !mod.isPending) orderedTargets.add(mod);
+      if (mod != null && !mod.shouldSkipBootstrapDownload) {
+        orderedTargets.add(mod);
+      }
     }
     for (final mod in sysReg.modules) {
-      if (!mod.isPending &&
+      if (!mod.shouldSkipBootstrapDownload &&
           !requiredSystemModuleIds.contains(mod.id) &&
           mod.layer == BodockLayer.sysmod) {
         orderedTargets.add(mod);
@@ -4910,7 +5181,6 @@ class BodockModuleManager extends ChangeNotifier {
     for (final entry in _installed.entries) {
       final remote = combinedRemote[entry.key];
       if (remote != null &&
-          !remote.isPending &&
           isNewerVersion(remote.version, entry.value.version)) {
         _availableUpdates[entry.key] = remote;
       }
@@ -4990,7 +5260,7 @@ class BodockModuleManager extends ChangeNotifier {
     // 1. Check ALL required sysmod modules (install missing + force-update differing versions).
     for (final reqId in requiredSystemModuleIds) {
       final remote = combinedRemote[reqId];
-      if (remote == null || remote.isPending) continue;
+      if (remote == null || remote.shouldSkipBootstrapDownload) continue;
       final local = _installed[reqId];
       if (local == null ||
           isNewerVersion(remote.version, local.version) ||
@@ -4999,7 +5269,8 @@ class BodockModuleManager extends ChangeNotifier {
       }
     }
     for (final remote in sysReg?.modules ?? const <BodockModuleManifest>[]) {
-      if (remote.layer != BodockLayer.sysmod || remote.isPending) continue;
+      if (remote.layer != BodockLayer.sysmod) continue;
+      if (remote.shouldSkipBootstrapDownload) continue;
       final local = _installed[remote.id];
       if (local == null ||
           isNewerVersion(remote.version, local.version) ||
@@ -5163,6 +5434,9 @@ class BodockModuleManager extends ChangeNotifier {
           : null;
 
       if (kIsWeb) {
+        final extractedWidgetHtml =
+            extractWidgetHtmlFromWebBdmBytes(manifest, bytes);
+        final widgetEntry = manifest.widget?.entry?.trim() ?? '';
         await bodockWebSaveModulePackage(
           manifest.id,
           jsonEncode({
@@ -5171,7 +5445,10 @@ class BodockModuleManager extends ChangeNotifier {
             'format': manifest.format,
             'savedAt': DateTime.now().millisecondsSinceEpoch,
             'base64': base64Encode(bytes),
+            if (widgetEntry.isNotEmpty) 'widgetEntry': widgetEntry,
             if (extractedHtml != null) 'html': extractedHtml,
+            if (extractedWidgetHtml != null && extractedWidgetHtml.isNotEmpty)
+              'widgetHtml': extractedWidgetHtml,
           }),
         );
       }
@@ -5265,9 +5542,11 @@ class BodockModuleManager extends ChangeNotifier {
 
     final archive = ZipDecoder().decodeBytes(bytes);
     if (kIsWeb) {
-      final extractedHtml = extractInlineHtmlFromWebBdmBytes(
-        Uint8List.fromList(bytes),
-      );
+      final rawU8 = Uint8List.fromList(bytes);
+      final extractedHtml = extractInlineHtmlFromWebBdmBytes(rawU8);
+      final extractedWidgetHtml =
+          extractWidgetHtmlFromWebBdmBytes(manifest, rawU8);
+      final widgetEntry = manifest.widget?.entry?.trim() ?? '';
       await bodockWebSaveModulePackage(
         manifest.id,
         jsonEncode({
@@ -5276,7 +5555,10 @@ class BodockModuleManager extends ChangeNotifier {
           'format': manifest.format,
           'savedAt': DateTime.now().millisecondsSinceEpoch,
           'base64': base64Encode(bytes),
+          if (widgetEntry.isNotEmpty) 'widgetEntry': widgetEntry,
           if (extractedHtml != null) 'html': extractedHtml,
+          if (extractedWidgetHtml != null && extractedWidgetHtml.isNotEmpty)
+            'widgetHtml': extractedWidgetHtml,
         }),
       );
       final branded = _withBodockBrandName(manifest);
@@ -5621,6 +5903,9 @@ class BodockModuleManager extends ChangeNotifier {
         hasIndexHtml ? extractInlineHtmlFromWebBdmBytes(rawBytes) : null;
 
     if (kIsWeb) {
+      final extractedWidgetHtml =
+          extractWidgetHtmlFromWebBdmBytes(parsedManifest, rawBytes);
+      final widgetEntry = parsedManifest.widget?.entry?.trim() ?? '';
       await bodockWebSaveModulePackage(
         safeId,
         jsonEncode({
@@ -5630,7 +5915,10 @@ class BodockModuleManager extends ChangeNotifier {
           'savedAt': DateTime.now().millisecondsSinceEpoch,
           'base64': base64Encode(rawBytes),
           if (fileName != null && fileName.isNotEmpty) 'fileName': fileName,
+          if (widgetEntry.isNotEmpty) 'widgetEntry': widgetEntry,
           if (extractedHtml != null) 'html': extractedHtml,
+          if (extractedWidgetHtml != null && extractedWidgetHtml.isNotEmpty)
+            'widgetHtml': extractedWidgetHtml,
         }),
       );
       if (extractedHtml != null) {
@@ -6828,6 +7116,8 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     stopClassroomAlertPolling();
     _rtdbUnauthorizedPaths.clear();
 
+    // Start real-time RTDB SSE stream alongside 6-second polling fallback.
+    unawaited(startClassroomAlertSse());
     unawaited(_pollClassroomAlerts());
     _classroomAlertTimer = Timer.periodic(
       const Duration(seconds: 6),
@@ -6838,6 +7128,181 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
   void stopClassroomAlertPolling() {
     _classroomAlertTimer?.cancel();
     _classroomAlertTimer = null;
+    stopClassroomAlertSse();
+  }
+
+  /// Opens a Firebase RTDB Server-Sent Events (`Accept: text/event-stream`)
+  /// connection on `eat_calls/{school}_{grade}_{classNo}.json` for instant
+  /// classroom MealCall delivery (coexisting with the 6-second polling fallback).
+  Future<void> startClassroomAlertSse() async {
+    if (_userRole != 'class' || _schoolId.trim().isEmpty || _disposed) return;
+    stopClassroomAlertSse();
+    final gen = ++_classroomSseGeneration;
+
+    final cleanSchoolId = _schoolId.trim().toLowerCase();
+    final identity = BodockClassroomIdentity(
+      schoolId: cleanSchoolId,
+      grade: _grade,
+      classNum: _classNo,
+    );
+    final ssePath = identity.mealCallRtdbPath;
+    if (_rtdbUnauthorizedPaths.contains(ssePath)) return;
+
+    final docId = '${cleanSchoolId}_${_grade}_$_classNo';
+    final baseUri = Uri.parse('$_rtdbBaseUrl/$ssePath');
+    final authToken = _classroomAuthIdToken;
+    final uri = (authToken != null && authToken.isNotEmpty)
+        ? baseUri.replace(
+            queryParameters: <String, String>{
+              ...baseUri.queryParameters,
+              'auth': authToken,
+            },
+          )
+        : baseUri;
+    final client = _classroomAlertHttpClientOverride ??
+        (_ownedClassroomSseClient = http.Client());
+
+    try {
+      final req = http.Request('GET', uri);
+      req.headers['Accept'] = 'text/event-stream';
+      req.headers['Cache-Control'] = 'no-cache';
+
+      final resp = await client.send(req).timeout(const Duration(seconds: 10));
+      if (_disposed || gen != _classroomSseGeneration) {
+        return;
+      }
+      if (resp.statusCode == 401 || resp.statusCode == 403) {
+        _rtdbUnauthorizedPaths.add(ssePath);
+        stopClassroomAlertSse();
+        return;
+      }
+      if (resp.statusCode != 200) {
+        _scheduleClassroomSseReconnect();
+        return;
+      }
+
+      final lines = resp.stream
+          .transform(utf8.decoder)
+          .transform(const LineSplitter());
+      _classroomSseSubscription =
+          BodockClassroomIdentityService.parseRtdbSseStream(lines).listen(
+        (evt) {
+          if (_disposed || gen != _classroomSseGeneration) return;
+          if ((evt.event == 'put' || evt.event == 'patch') &&
+              evt.path == '/' &&
+              evt.data is Map) {
+            ingestClassroomEatCall(
+              Map<String, dynamic>.from(evt.data as Map),
+              docId: docId,
+            );
+          } else if (evt.event == 'put' &&
+              evt.path == '/called' &&
+              evt.data == true) {
+            unawaited(_pollClassroomAlerts());
+          }
+        },
+        onError: (_) {
+          if (!_disposed &&
+              gen == _classroomSseGeneration &&
+              _classroomAlertTimer != null) {
+            _scheduleClassroomSseReconnect();
+          }
+        },
+        onDone: () {
+          if (!_disposed &&
+              gen == _classroomSseGeneration &&
+              _classroomAlertTimer != null) {
+            _scheduleClassroomSseReconnect();
+          }
+        },
+        cancelOnError: true,
+      );
+    } catch (_) {
+      if (!_disposed &&
+          gen == _classroomSseGeneration &&
+          _classroomAlertTimer != null) {
+        _scheduleClassroomSseReconnect();
+      }
+    }
+  }
+
+  void _scheduleClassroomSseReconnect() {
+    _classroomSseReconnectTimer?.cancel();
+    if (_disposed || _classroomAlertTimer == null) return;
+    _classroomSseReconnectTimer = Timer(const Duration(seconds: 5), () {
+      if (!_disposed && _classroomAlertTimer != null) {
+        unawaited(startClassroomAlertSse());
+      }
+    });
+  }
+
+  void stopClassroomAlertSse() {
+    _classroomSseGeneration++;
+    _classroomSseReconnectTimer?.cancel();
+    _classroomSseReconnectTimer = null;
+    final sub = _classroomSseSubscription;
+    _classroomSseSubscription = null;
+    if (sub != null) {
+      unawaited(sub.cancel());
+    }
+    _ownedClassroomSseClient?.close();
+    _ownedClassroomSseClient = null;
+  }
+
+  /// Registers a classroom device FCM token under
+  /// `fcm_tokens/{schoolId}/{grade}-{classNo}` when a non-empty [fcmToken] is
+  /// available and the device is in classroom mode. Safely no-ops (`false`)
+  /// when no token or auth session is available.
+  Future<bool> registerClassroomFcmTokenIfAvailable({
+    String? fcmToken,
+    String? platform,
+    BodockClassroomIdentityService? identityService,
+    String? firebaseApiKey,
+  }) async {
+    final cleanToken = fcmToken?.trim() ?? '';
+    final cleanSchoolId = _schoolId.trim().toLowerCase();
+    if (_disposed ||
+        _userRole != 'class' ||
+        cleanSchoolId.isEmpty ||
+        cleanToken.isEmpty) {
+      return false;
+    }
+
+    final identity = BodockClassroomIdentity(
+      schoolId: cleanSchoolId,
+      grade: _grade,
+      classNum: _classNo,
+    );
+    final svc = identityService ??
+        BodockClassroomIdentityService(client: _classroomAlertHttpClientOverride);
+    final ownsSvc = identityService == null;
+    try {
+      String? idToken = _classroomAuthIdToken;
+      final apiKey = firebaseApiKey?.trim() ?? '';
+      if ((idToken == null || idToken.isEmpty) && apiKey.isNotEmpty) {
+        final session = await svc.signInOrSignUp(
+          identity,
+          firebaseApiKey: apiKey,
+        );
+        if (session != null && session.idToken.isNotEmpty) {
+          setClassroomAuthIdToken(session.idToken);
+          idToken = session.idToken;
+        }
+      }
+      if (idToken == null || idToken.isEmpty) return false;
+      final cleanPlatform = (platform ?? '').trim();
+      return await svc.registerFcmToken(
+        identity,
+        rtdbBaseUrl: _rtdbBaseUrl,
+        fcmToken: cleanToken,
+        platform: cleanPlatform.isNotEmpty ? cleanPlatform : 'unknown',
+        idToken: idToken,
+      );
+    } catch (_) {
+      return false;
+    } finally {
+      if (ownsSvc) svc.dispose();
+    }
   }
 
   void dismissClassroomAlert() {
@@ -6863,6 +7328,131 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     _safeNotifyListeners();
   }
 
+  /// Parses a `/messages/{school}/{targetClass}/latest.json` RTDB payload into
+  /// a [BodockClassroomAlert] using the same rules as [startClassroomAlertPolling].
+  BodockClassroomAlert? parseClassroomLatestMessage(
+    Map<String, dynamic> legacyMsg, {
+    int? nowMs,
+    int slotIndex = 2,
+    String? docId,
+  }) {
+    const staleWindowMs = 2 * 60 * 60 * 1000;
+    final effectiveNowMs = nowMs ?? DateTime.now().millisecondsSinceEpoch;
+    final body =
+        (legacyMsg['body'] ?? legacyMsg['message'] ?? legacyMsg['text'])
+                ?.toString()
+                .trim() ??
+            '';
+    if (body.isEmpty) return null;
+    final sentAtMs =
+        _parseIntValue(legacyMsg['sentAt'] ?? legacyMsg['timestamp']);
+    if (sentAtMs <= 0 || effectiveNowMs - sentAtMs > staleWindowMs) {
+      return null;
+    }
+    final msgId =
+        legacyMsg['messageId']?.toString() ?? legacyMsg['id']?.toString();
+    final alertId = (msgId != null && msgId.isNotEmpty)
+        ? 'legacy_msg_$msgId'
+        : 'legacy_msg_${slotIndex}_$sentAtMs';
+    final effectiveDocId = docId ??
+        '${_schoolId.trim().toLowerCase()}_${_grade}_$_classNo';
+    final fromText = (legacyMsg['from'] ?? legacyMsg['sender'])
+            ?.toString()
+            .trim() ??
+        '';
+    return BodockClassroomAlert(
+      id: alertId,
+      type: 'message',
+      title: (legacyMsg['title']?.toString().trim().isNotEmpty ?? false)
+          ? legacyMsg['title'].toString().trim()
+          : '선생님 메시지',
+      body: body,
+      from: fromText.isNotEmpty ? fromText : '교무실',
+      sentAtMs: sentAtMs,
+      urgent: legacyMsg['urgent'] == true ||
+          legacyMsg['priority']?.toString() == '긴급',
+      docId: effectiveDocId,
+      messageId: msgId,
+    );
+  }
+
+  /// Ingests a `/messages/{school}/{targetClass}/latest` payload directly into
+  /// the active classroom alert queue (used for round-trip verification).
+  bool ingestClassroomLatestMessage(
+    Map<String, dynamic> payload, {
+    int? nowMs,
+    int slotIndex = 2,
+    String? docId,
+  }) {
+    final alert = parseClassroomLatestMessage(
+      payload,
+      nowMs: nowMs,
+      slotIndex: slotIndex,
+      docId: docId,
+    );
+    if (alert == null) return false;
+    _enqueueClassroomAlert(alert);
+    return true;
+  }
+
+  /// Parses an `/eat_calls/{school}_{grade}_{classNo}.json` RTDB payload into
+  /// a [BodockClassroomAlert] using the same rules as [startClassroomAlertPolling].
+  BodockClassroomAlert? parseClassroomEatCall(
+    Map<String, dynamic> primary, {
+    int? nowMs,
+    String? docId,
+  }) {
+    const staleWindowMs = 2 * 60 * 60 * 1000;
+    if (primary['called'] != true) return null;
+    final effectiveNowMs = nowMs ?? DateTime.now().millisecondsSinceEpoch;
+    final rawSent = _parseIntValue(
+      primary['lastCalledAt'] ??
+          primary['calledAt'] ??
+          primary['updatedAt'] ??
+          primary['timestamp'],
+    );
+    final sentAtMs = rawSent > 0 ? rawSent : effectiveNowMs;
+    if (effectiveNowMs - sentAtMs > staleWindowMs) {
+      return null;
+    }
+    final effectiveDocId = docId ??
+        '${_schoolId.trim().toLowerCase()}_${_grade}_$_classNo';
+    final rawTitle = primary['title']?.toString().trim() ?? '';
+    final rawBody =
+        (primary['mealMessage'] ?? primary['message'])?.toString().trim() ?? '';
+    final rawFrom =
+        (primary['calledBy'] ?? primary['sender'])?.toString().trim() ?? '';
+    return BodockClassroomAlert(
+      id: 'meal_${effectiveDocId}_$sentAtMs',
+      type: 'meal_call',
+      title: rawTitle.isNotEmpty ? rawTitle : '급식 호출',
+      body: rawBody.isNotEmpty
+          ? rawBody
+          : '$_grade학년 $_classNo반 급식실로 이동해 주세요.',
+      from: rawFrom.isNotEmpty ? rawFrom : '급식실',
+      sentAtMs: sentAtMs,
+      urgent: true,
+      docId: effectiveDocId,
+    );
+  }
+
+  /// Ingests an `/eat_calls/{school}_{grade}_{classNo}` payload directly into
+  /// the active classroom alert queue (used by polling and round-trip tests).
+  bool ingestClassroomEatCall(
+    Map<String, dynamic> payload, {
+    int? nowMs,
+    String? docId,
+  }) {
+    final alert = parseClassroomEatCall(
+      payload,
+      nowMs: nowMs,
+      docId: docId,
+    );
+    if (alert == null) return false;
+    _enqueueClassroomAlert(alert);
+    return true;
+  }
+
   Future<void> respondToClassroomAlert(
     BodockClassroomAlert alert, {
     required String response,
@@ -6873,40 +7463,50 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
         : '${_schoolId.trim().toLowerCase()}_${_grade}_$_classNo';
     final nowMs = DateTime.now().millisecondsSinceEpoch;
 
+    final client = _classroomAlertHttpClientOverride;
+    Future<http.Response> patchJson(Uri uri, Map<String, Object?> payload) {
+      final body = jsonEncode(payload);
+      const headers = {'Content-Type': 'application/json'};
+      return (client != null
+              ? client.patch(uri, headers: headers, body: body)
+              : http.patch(uri, headers: headers, body: body))
+          .timeout(const Duration(seconds: 6));
+    }
+
+    Future<http.Response> putJson(Uri uri, Map<String, Object?> payload) {
+      final body = jsonEncode(payload);
+      const headers = {'Content-Type': 'application/json'};
+      return (client != null
+              ? client.put(uri, headers: headers, body: body)
+              : http.put(uri, headers: headers, body: body))
+          .timeout(const Duration(seconds: 6));
+    }
+
     try {
       if (alert.type == 'meal_call') {
-        await http
-            .patch(
-              Uri.parse('$_rtdbBaseUrl/eat_calls/$targetDocId.json'),
-              headers: const {'Content-Type': 'application/json'},
-              body: jsonEncode({
-                'called': false,
-                'response': response,
-                'acknowledged': true,
-              }),
-            )
-            .timeout(const Duration(seconds: 6));
+        await patchJson(
+          Uri.parse('$_rtdbBaseUrl/eat_calls/$targetDocId.json'),
+          {
+            'called': false,
+            'response': response,
+            'acknowledged': true,
+          },
+        );
       } else {
-        await http
-            .patch(
-              Uri.parse('$_rtdbBaseUrl/eat_calls/$targetDocId.json'),
-              headers: const {'Content-Type': 'application/json'},
-              body: jsonEncode({'acknowledged': true}),
-            )
-            .timeout(const Duration(seconds: 6));
+        await patchJson(
+          Uri.parse('$_rtdbBaseUrl/eat_calls/$targetDocId.json'),
+          {'acknowledged': true},
+        );
         final respKey = Uri.encodeComponent(alert.messageId ?? alert.id);
-        await http
-            .put(
-              Uri.parse('$_rtdbBaseUrl/message_responses/$respKey.json'),
-              headers: const {'Content-Type': 'application/json'},
-              body: jsonEncode({
-                'response': response,
-                'responseText': responseText ?? '',
-                'respondedAt': nowMs,
-                'classLabel': '$_grade-$_classNo',
-              }),
-            )
-            .timeout(const Duration(seconds: 6));
+        await putJson(
+          Uri.parse('$_rtdbBaseUrl/message_responses/$respKey.json'),
+          {
+            'response': response,
+            'responseText': responseText ?? '',
+            'respondedAt': nowMs,
+            'classLabel': '$_grade-$_classNo',
+          },
+        );
       }
     } catch (_) {}
 
@@ -7007,33 +7607,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     // 1. Primary classroom node: /eat_calls/$docId.json
     final primary = results[0];
     if (primary is Map<String, dynamic>) {
-      if (primary['called'] == true) {
-        final rawSent = _parseIntValue(
-          primary['lastCalledAt'] ??
-              primary['calledAt'] ??
-              primary['timestamp'],
-        );
-        final sentAtMs = rawSent > 0 ? rawSent : nowMs;
-        if (nowMs - sentAtMs <= staleWindowMs) {
-          _enqueueClassroomAlert(
-            BodockClassroomAlert(
-              id: 'meal_${docId}_$sentAtMs',
-              type: 'meal_call',
-              title: (primary['title']?.toString().trim().isNotEmpty ?? false)
-                  ? primary['title'].toString().trim()
-                  : '급식 호출',
-              body: (primary['mealMessage']?.toString().trim().isNotEmpty ??
-                      false)
-                  ? primary['mealMessage'].toString().trim()
-                  : '$_grade학년 $_classNo반 급식실로 이동해 주세요.',
-              from: primary['calledBy']?.toString() ?? '급식실',
-              sentAtMs: sentAtMs,
-              urgent: true,
-              docId: docId,
-            ),
-          );
-        }
-      }
+      ingestClassroomEatCall(primary, nowMs: nowMs, docId: docId);
 
       final msgBody = primary['message']?.toString().trim() ?? '';
       if (msgBody.isNotEmpty && primary['acknowledged'] != true) {
@@ -7106,30 +7680,14 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     for (var i = 2; i <= 3; i++) {
       final legacyMsg = results[i];
       if (legacyMsg is! Map<String, dynamic>) continue;
-      final body =
-          (legacyMsg['body'] ?? legacyMsg['message'] ?? legacyMsg['text'])?.toString().trim() ?? '';
-      if (body.isEmpty) continue;
-      final sentAtMs =
-          _parseIntValue(legacyMsg['sentAt'] ?? legacyMsg['timestamp']);
-      if (sentAtMs > 0 && nowMs - sentAtMs <= staleWindowMs) {
-        final msgId =
-            legacyMsg['messageId']?.toString() ?? legacyMsg['id']?.toString();
-        final alertId = (msgId != null && msgId.isNotEmpty)
-            ? 'legacy_msg_$msgId'
-            : 'legacy_msg_${i}_$sentAtMs';
-        _enqueueClassroomAlert(
-          BodockClassroomAlert(
-            id: alertId,
-            type: 'message',
-            title: legacyMsg['title']?.toString() ?? '선생님 메시지',
-            body: body,
-            from: legacyMsg['from']?.toString() ?? '교무실',
-            sentAtMs: sentAtMs,
-            urgent: legacyMsg['urgent'] == true,
-            docId: docId,
-            messageId: msgId,
-          ),
-        );
+      final alert = parseClassroomLatestMessage(
+        legacyMsg,
+        nowMs: nowMs,
+        slotIndex: i,
+        docId: docId,
+      );
+      if (alert != null) {
+        _enqueueClassroomAlert(alert);
       }
     }
   }

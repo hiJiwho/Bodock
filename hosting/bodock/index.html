@@ -95,7 +95,7 @@
       <div class="pill">Smart School Microkernel OS · Open Source</div>
       <h1>런처는 동결, 모든 기능은 <span>무음 핫스왑</span></h1>
       <p>
-        전자칠판·교사·학생 통합 Flutter 앱(Bo-dock Class), 모듈별 웹 런처(bdo.753210.xyz), 그리고 공식 통합 IDE(Codock Studio)까지 —
+        전자칠판·교사·학생 통합 Flutter 앱(Bo-dock Class), 모듈별 웹 런처(fast.bodock.753210.xyz), 그리고 공식 통합 IDE(Codock Studio)까지 —
         모듈(`.BDM`)만 교체하면 앱 재설치 없이 모든 교실과 교사 기기가 최신 상태로 유지됩니다.
       </p>
       <div class="actions">
@@ -120,7 +120,7 @@
       </div>
       <div class="card">
         <h2>🔌 가이드 ① 보독 API로 외부 앱 개발</h2>
-        <p>외부 웹/Electron/Flutter 앱에서도 <code>codock.sysApi.call('neis'|'timetable'|'class-messaging'|'cloud-core', ...)</code>로 <code>*.sys.mod.bodock.753210.xyz</code> 공식 API를 바로 호출할 수 있습니다.</p>
+        <p>외부 웹/Electron/Flutter 앱 연동 계약은 <code>docs/EXTERNAL_API.md</code>에 정리되어 있습니다. 모듈 내부 JS는 <code>BodockSDK</code>(<code>school</code>·<code>neis</code>·<code>timetable</code>·<code>kv</code> 등)로 보독 API를 호출하고, 시스템 모듈은 Flutter/Dart 네이티브 API 전용이라 외부 웹 주소를 제공하지 않습니다.</p>
       </div>
       <div class="card">
         <h2>📦 가이드 ② 보독 안에서 BDM 모듈 만들기</h2>

@@ -28,6 +28,21 @@ typedef BodockRfwView = BodockModuleView;
 /// `webview.sys.BDM` system module — the kernel holds ZERO feature UI and
 /// ZERO WebView chrome.
 class BodockModuleView extends StatefulWidget {
+  /// Selects `widgetHtml` when rendering a `.web.BDM` home widget on Web,
+  /// falling back to `html` (`index.html`) when no dedicated widget HTML exists.
+  static String? resolveWebStoredHtml(
+    Map<dynamic, dynamic> parsed, {
+    required bool isWidgetMode,
+  }) {
+    if (isWidgetMode) {
+      final w = parsed['widgetHtml'];
+      if (w is String && w.trim().isNotEmpty) return w;
+    }
+    final h = parsed['html'];
+    if (h is String && h.trim().isNotEmpty) return h;
+    return null;
+  }
+
   const BodockModuleView({
     super.key,
     required this.manager,
@@ -240,28 +255,39 @@ class _BodockModuleViewState extends State<BodockModuleView> {
       if (storedPayload != null && storedPayload.isNotEmpty) {
         try {
           final parsed = jsonDecode(storedPayload);
-          if (parsed is Map && parsed['html'] is String && (parsed['html'] as String).trim().isNotEmpty) {
-            if (mounted) {
-              setState(() {
-                _loadingBdm = false;
-                _error = null;
-                _bdmWidget = SizedBox.expand(
-                  child: bodockWebEmbedHtml(parsed['html'] as String, rawSysId),
-                );
-              });
+          if (parsed is Map) {
+            final resolvedHtml = BodockModuleView.resolveWebStoredHtml(
+              parsed,
+              isWidgetMode: widget.isWidgetMode,
+            );
+            if (resolvedHtml != null) {
+              if (mounted) {
+                setState(() {
+                  _loadingBdm = false;
+                  _error = null;
+                  _bdmWidget = SizedBox.expand(
+                    child: bodockWebEmbedHtml(
+                      resolvedHtml,
+                      widget.isWidgetMode ? '${rawSysId}_widget' : rawSysId,
+                    ),
+                  );
+                });
+              }
+              return;
             }
-            return;
           }
         } catch (_) {}
       }
     }
 
     if (rt == null) {
-
-      // 2. System modules (*.sys.mod.bodock.753210.xyz) remain on sys domain;
-      //    ALL first-party & store modules run natively inside fast.bodock (zero external basic.* link cards).
+      // System modules are pure Dart / API-only (no external *.sys.mod web/iframe).
+      // First-party & store modules run natively inside Bo-dock.
+      final sysWebUrl = isSysModule ? widget.module.resolveWebModuleUrl() : '';
       final Widget resolvedWebWidget = isSysModule
-          ? _buildSysModuleIframeShell(rawSysId)
+          ? (sysWebUrl.isEmpty
+              ? _buildSysModuleApiOnlyShell(rawSysId)
+              : _buildSysModuleIframeShell(rawSysId))
           : BodockIntegratedModuleView(
               manager: widget.manager,
               module: widget.module,
@@ -281,6 +307,15 @@ class _BodockModuleViewState extends State<BodockModuleView> {
 
     if (isSysModule) {
       final webUrl = widget.module.resolveWebModuleUrl();
+      if (webUrl.isEmpty) {
+        if (!mounted) return;
+        setState(() {
+          _loadingBdm = false;
+          _error = null;
+          _bdmWidget = _buildSysModuleApiOnlyShell(rawSysId);
+        });
+        return;
+      }
       final displayTitle = (BodockModuleIds.canonicalize(widget.module.id) ==
                   'timetable' ||
               rawSysId == 'timetable')
@@ -425,6 +460,11 @@ class _BodockModuleViewState extends State<BodockModuleView> {
                 decoded['html'].toString().trim().isNotEmpty) {
               html = decoded['html'].toString();
             }
+            if (widget.isWidgetMode &&
+                decoded['widgetHtml'] != null &&
+                decoded['widgetHtml'].toString().trim().isNotEmpty) {
+              html = decoded['widgetHtml'].toString();
+            }
             if (decoded['title'] != null &&
                 decoded['title'].toString().trim().isNotEmpty) {
               title = decoded['title'].toString().trim();
@@ -564,6 +604,79 @@ class _BodockModuleViewState extends State<BodockModuleView> {
           if (!widget.hideHeader) _buildSysModuleHeader(rawId),
           body,
         ],
+      ),
+    );
+  }
+
+  Widget _buildSysModuleApiOnlyShell(String rawId) {
+    final displayTitle = bodockDisplayName(
+      widget.module.id,
+      fallback: widget.module.name.isNotEmpty ? widget.module.name : rawId,
+    );
+    return _buildSysModuleNativeHostShell(
+      rawId,
+      Expanded(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: Container(
+              key: const Key('bodock_sysmod_api_only_card'),
+              margin: const EdgeInsets.all(24),
+              padding: const EdgeInsets.all(28),
+              decoration: BoxDecoration(
+                color: BodockSurfaceTokens.surface,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: BodockSurfaceTokens.outline),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  BodockPluginLogo(moduleId: widget.module.id, size: 52),
+                  const SizedBox(height: 16),
+                  Text(
+                    displayTitle,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: BodockSurfaceTokens.textPrimary,
+                      fontSize: 19,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    '이 시스템 모듈은 보독 커널 내부 Dart API 전용 서비스로 동작합니다.\n별도 외부 웹 페이지나 iframe 없이 다른 모듈에서 IPC로 호출됩니다.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: BodockSurfaceTokens.textSecondary,
+                      fontSize: 13.5,
+                      height: 1.5,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: BodockSurfaceTokens.surfaceAlt,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: BodockSurfaceTokens.outline),
+                    ),
+                    child: Text(
+                      'API 모듈 ID: ${widget.module.id}',
+                      style: const TextStyle(
+                        color: BodockSurfaceTokens.accent,
+                        fontSize: 12.5,
+                        fontFamily: 'monospace',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

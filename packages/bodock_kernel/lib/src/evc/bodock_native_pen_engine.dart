@@ -89,6 +89,27 @@ class BodockPenController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Returns an unmodifiable snapshot of strokes for page [index],
+  /// or an empty list when [index] is out of range.
+  List<BodockPenStroke> strokesOfPage(int index) {
+    if (index < 0 || index >= _pages.length) return const <BodockPenStroke>[];
+    return List<BodockPenStroke>.unmodifiable(_pages[index]);
+  }
+
+  /// Removes the page at [index] while always preserving at least 1 page.
+  void removePage(int index) {
+    if (_pages.length <= 1 || index < 0 || index >= _pages.length) return;
+    _pages.removeAt(index);
+    _redoPages.removeAt(index);
+    if (_currentPage >= _pages.length) {
+      _currentPage = _pages.length - 1;
+    } else if (index < _currentPage) {
+      _currentPage--;
+    }
+    _activePoints = null;
+    notifyListeners();
+  }
+
   void setHighlighter(bool enabled) {
     highlighterMode = enabled;
     if (enabled) {

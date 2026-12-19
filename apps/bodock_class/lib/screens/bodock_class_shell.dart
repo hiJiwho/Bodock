@@ -143,9 +143,23 @@ class _BodockClassShellState extends State<BodockClassShell>
     return {'ok': true, 'mode': mode, ...config};
   }
 
-  void _syncClassroomAlertPolling() {
+  void _syncClassroomAlertPolling({String? fcmToken, String? firebaseApiKey}) {
     if (_ready && _manager.userRole == 'class') {
       _manager.startClassroomAlertPolling();
+      final isWindows =
+          !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+      if (BodockClassroomIdentity.supportsNativeFcm(
+        isWeb: kIsWeb,
+        isWindows: isWindows,
+      )) {
+        unawaited(
+          _manager.registerClassroomFcmTokenIfAvailable(
+            fcmToken: fcmToken,
+            platform: kIsWeb ? 'web' : defaultTargetPlatform.name,
+            firebaseApiKey: firebaseApiKey,
+          ),
+        );
+      }
     } else {
       _manager.stopClassroomAlertPolling();
     }
@@ -2711,6 +2725,7 @@ class _BodockClassShellState extends State<BodockClassShell>
                             ),
                             const SizedBox(width: 12),
                             FilledButton(
+                              key: const Key('classroom_alert_confirm_button'),
                               style: FilledButton.styleFrom(
                                 backgroundColor: accent,
                                 foregroundColor: const Color(0xFF06101C),
@@ -2722,7 +2737,10 @@ class _BodockClassShellState extends State<BodockClassShell>
                                   borderRadius: BorderRadius.circular(12),
                                 ),
                               ),
-                              onPressed: _manager.dismissClassroomAlert,
+                              onPressed: () => confirmClassroomAlertBanner(
+                                _manager,
+                                alert,
+                              ),
                               child: const Text(
                                 '확인',
                                 style: TextStyle(fontWeight: FontWeight.w800),
@@ -2960,11 +2978,13 @@ class _BodockClassShellState extends State<BodockClassShell>
         onReady: () {
           setState(() => _ready = true);
           _syncClassroomAlertPolling();
+          unawaited(_manager.runDefaultRootBootstrapOnce());
         },
       );
     }
 
-    if (kIsWeb && bodockWebIsPopupMode()) {
+    if (kIsWeb) {
+      // Allow both `?popup=1&module=<id>` and direct `fast.bodock.753210.xyz/?module=<id>` links.
       final popupModId = bodockWebPopupModuleId();
       if (popupModId != null && popupModId.isNotEmpty) {
         final canonical = BodockModuleLauncher.normalizeModuleId(popupModId);
@@ -3263,10 +3283,9 @@ class _QuickLauncherEntry {
 /// Builds the Web popup window scaffold for a module opened via
 /// `?module=<id>&popup=1&chrome=0`.
 ///
-/// Web popup mode intentionally omits [BodockCustomTitleBar] and renders only
-/// `SafeArea(child: body)`. Parameters ([chromeHidden], [isMaximized],
-/// [canFullscreen], [onToggleMaximize], [onClose]) are preserved for API
-/// compatibility.
+/// Web pages do not render [BodockCustomTitleBar] (custom titlebars are
+/// desktop-only). Only [SafeArea] wrapping [body] is rendered while preserving
+/// the existing function signature for callers and tests.
 @visibleForTesting
 Widget buildBodockWebPopupScaffold({
   required BodockModuleManifest module,
@@ -3279,6 +3298,17 @@ Widget buildBodockWebPopupScaffold({
 }) {
   return Scaffold(
     backgroundColor: BodockSurfaceTokens.bg,
-    body: SafeArea(child: body),
+    body: SafeArea(
+      child: body,
+    ),
   );
+}
+
+/// Confirms the active classroom alert banner by recording the acknowledgement
+/// to Firebase RTDB (`eat_calls` / `message_responses`) and dismissing the banner.
+Future<void> confirmClassroomAlertBanner(
+  BodockModuleManager manager,
+  BodockClassroomAlert alert,
+) {
+  return manager.respondToClassroomAlert(alert, response: 'confirmed');
 }

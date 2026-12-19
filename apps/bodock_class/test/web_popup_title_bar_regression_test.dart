@@ -12,75 +12,57 @@ void main() {
     entry: 'logic.js',
   );
 
-  group('Web popup custom titlebar removal regression', () {
-    testWidgets(
-      'does NOT render BodockCustomTitleBar, maximize, close, minimize, or back button when chromeHidden is true',
-      (tester) async {
-        await tester.pumpWidget(
-          MaterialApp(
-            home: buildBodockWebPopupScaffold(
-              module: testModule,
-              chromeHidden: true,
-              isMaximized: false,
-              canFullscreen: true,
-              onToggleMaximize: () {},
-              onClose: () {},
-              body: const Center(
-                key: Key('popup_module_body'),
-                child: Text('Popup Body'),
+  group('Web popup scaffold removes custom titlebar (desktop-only policy)', () {
+    for (final chromeHidden in [true, false]) {
+      for (final canFullscreen in [true, false]) {
+        testWidgets(
+          'renders only body without bodock_titlebar/maximize/close/minimize/back (chromeHidden=$chromeHidden, canFullscreen=$canFullscreen)',
+          (tester) async {
+            await tester.pumpWidget(
+              MaterialApp(
+                home: buildBodockWebPopupScaffold(
+                  module: testModule,
+                  chromeHidden: chromeHidden,
+                  isMaximized: false,
+                  canFullscreen: canFullscreen,
+                  onToggleMaximize: canFullscreen ? () {} : null,
+                  onClose: () {},
+                  body: const Center(
+                    key: Key('popup_module_body'),
+                    child: Text('Popup Body'),
+                  ),
+                ),
               ),
-            ),
-          ),
+            );
+
+            // Body is visible
+            expect(find.byKey(const Key('popup_module_body')), findsOneWidget);
+            expect(find.text('Popup Body'), findsOneWidget);
+
+            // Custom titlebar & maximize/close buttons must NOT be rendered on web popup
+            expect(find.byKey(const Key('bodock_titlebar')), findsNothing);
+            expect(find.byKey(const Key('bodock_titlebar_maximize')), findsNothing);
+            expect(find.byKey(const Key('bodock_titlebar_close')), findsNothing);
+            expect(find.byTooltip('최대화'), findsNothing);
+            expect(find.byTooltip('복원'), findsNothing);
+            expect(find.byTooltip('닫기 (Esc)'), findsNothing);
+
+            // Strictly NO minimize button
+            expect(find.byTooltip('최소화'), findsNothing);
+            expect(find.byIcon(Icons.minimize), findsNothing);
+            expect(find.byIcon(Icons.minimize_rounded), findsNothing);
+
+            // Strictly NO back button
+            expect(find.byType(BackButton), findsNothing);
+            expect(find.byIcon(Icons.arrow_back), findsNothing);
+            expect(find.byIcon(Icons.arrow_back_ios), findsNothing);
+            expect(find.byIcon(Icons.arrow_back_ios_new), findsNothing);
+            expect(find.byIcon(Icons.arrow_back_rounded), findsNothing);
+            expect(find.byTooltip('Back'), findsNothing);
+            expect(find.byTooltip('뒤로'), findsNothing);
+          },
         );
-
-        expect(find.byKey(const Key('bodock_titlebar')), findsNothing);
-        expect(find.byKey(const Key('bodock_titlebar_maximize')), findsNothing);
-        expect(find.byKey(const Key('bodock_titlebar_close')), findsNothing);
-        expect(find.byKey(const Key('popup_module_body')), findsOneWidget);
-
-        // Strictly NO minimize or back button
-        expect(find.byTooltip('최소화'), findsNothing);
-        expect(find.byIcon(Icons.minimize), findsNothing);
-        expect(find.byIcon(Icons.minimize_rounded), findsNothing);
-        expect(find.byType(BackButton), findsNothing);
-        expect(find.byIcon(Icons.arrow_back), findsNothing);
-        expect(find.byIcon(Icons.arrow_back_ios), findsNothing);
-        expect(find.byIcon(Icons.arrow_back_ios_new), findsNothing);
-        expect(find.byIcon(Icons.arrow_back_rounded), findsNothing);
-        expect(find.byTooltip('Back'), findsNothing);
-        expect(find.byTooltip('뒤로'), findsNothing);
-      },
-    );
-
-    testWidgets(
-      'does NOT render BodockCustomTitleBar regardless of chromeHidden or canFullscreen false',
-      (tester) async {
-        await tester.pumpWidget(
-          MaterialApp(
-            home: buildBodockWebPopupScaffold(
-              module: testModule,
-              chromeHidden: false,
-              isMaximized: true,
-              canFullscreen: false,
-              onToggleMaximize: null,
-              onClose: () {},
-              body: const Center(
-                key: Key('popup_module_body_2'),
-                child: Text('Popup Body 2'),
-              ),
-            ),
-          ),
-        );
-
-        expect(find.byKey(const Key('bodock_titlebar')), findsNothing);
-        expect(find.byKey(const Key('bodock_titlebar_maximize')), findsNothing);
-        expect(find.byKey(const Key('bodock_titlebar_close')), findsNothing);
-        expect(find.byKey(const Key('popup_module_body_2')), findsOneWidget);
-
-        expect(find.byTooltip('최소화'), findsNothing);
-        expect(find.byType(BackButton), findsNothing);
-        expect(find.byTooltip('뒤로'), findsNothing);
-      },
-    );
+      }
+    }
   });
 }
