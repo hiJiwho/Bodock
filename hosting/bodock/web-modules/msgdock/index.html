@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Bo-dock 학급 쪽지 (MsgDock Web)</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-alt: #0b1220;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Pretendard", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 20px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 18px; }
+    .badge {
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.16);
+      color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.4);
+    }
+    .nav-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    a.btn, button.btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 9px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      font-weight: 700;
+      font-size: 13px;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    button.btn-primary {
+      background: var(--accent);
+      color: #082f49;
+      border-color: transparent;
+    }
+    main { max-width: 920px; margin: 24px auto; padding: 0 16px 48px; display: grid; gap: 16px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+    }
+    .card h2 { margin: 0 0 12px; font-size: 16px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+    input, select, textarea {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      font-size: 14px;
+      font-family: inherit;
+    }
+    textarea { min-height: 84px; resize: vertical; }
+    .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+    .chip {
+      padding: 6px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .status {
+      margin-top: 12px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 13px;
+      display: none;
+    }
+    .status.show { display: block; }
+    .status.ok { background: rgba(34, 197, 94, 0.14); border: 1px solid rgba(34, 197, 94, 0.4); color: #86efac; }
+    .status.err { background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.4); color: #fca5a5; }
+    .status.info { background: rgba(56, 189, 248, 0.14); border: 1px solid rgba(56, 189, 248, 0.4); color: #bae6fd; }
+    .history { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 8px; }
+    .history li {
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      font-size: 13.5px;
+    }
+    .history .meta { font-size: 11.5px; color: var(--muted); margin-bottom: 4px; }
+    footer { text-align: center; color: var(--muted); font-size: 12px; padding: 12px; }
+    footer a { color: var(--accent); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>💬 학급 쪽지 (MsgDock)</span>
+      <span class="badge">HTML 직링크 웹 버전</span>
+    </div>
+    <div class="nav-actions">
+      <a class="btn" href="https://bodock.753210.xyz/web-modules/meal/">🍽️ 급식 호출</a>
+      <a class="btn" href="https://fast.bodock.753210.xyz/?module=class-msg">🚀 Bo-dock Fast로 열기</a>
+      <button id="loginBtn" class="btn btn-primary" type="button">Google 로그인</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>1. 대상 학급 · 발신 설정</h2>
+      <div class="grid">
+        <div>
+          <label for="schoolId">학교 코드 (schoolCode)</label>
+          <input id="schoolId" placeholder="예: yangdong_ms" />
+        </div>
+        <div>
+          <label for="targetClass">대상 학급 (예: 1-1 또는 ALL)</label>
+          <input id="targetClass" value="ALL" placeholder="예: 2-3 또는 ALL" />
+        </div>
+        <div>
+          <label for="priority">중요도</label>
+          <select id="priority">
+            <option value="일반">일반</option>
+            <option value="중요">중요</option>
+            <option value="긴급">긴급</option>
+          </select>
+        </div>
+        <div>
+          <label for="senderName">발신자 이름</label>
+          <input id="senderName" value="교사" />
+        </div>
+      </div>
+      <div style="margin-top:10px;">
+        <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
+          <input id="pinned" type="checkbox" style="width:auto;" />
+          <span>상단 고정으로 전송</span>
+        </label>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>2. 학급 쪽지 작성 · 실시간 전송</h2>
+      <label for="msgBody">쪽지 내용</label>
+      <textarea id="msgBody" placeholder="학급 전자칠판(Bo-dock 교실)으로 보낼 공지나 안내 문구를 입력하세요"></textarea>
+      <div class="chips" id="quickChips">
+        <button class="chip" type="button">조용히 자습해 주세요</button>
+        <button class="chip" type="button">다음 시간 교과서를 준비하세요</button>
+        <button class="chip" type="button">복도에서 뛰지 말고 이동하세요</button>
+        <button class="chip" type="button">교실 정리 및 청소 시간입니다</button>
+      </div>
+      <div style="margin-top:12px;">
+        <button id="sendBtn" class="btn btn-primary" type="button">📨 쪽지 실시간 전송</button>
+      </div>
+      <div id="sendStatus" class="status" role="status"></div>
+    </section>
+
+    <section class="card">
+      <h2>3. 최근 전송 기록</h2>
+      <ul id="historyList" class="history"></ul>
+    </section>
+  </main>
+
+  <footer>
+    Bo-dock 독립 HTML 웹 모듈 · 교실용 화면은 <a href="https://fast.bodock.753210.xyz/">Bo-dock Flutter</a>에서 실행됩니다 ·
+    <a href="https://bodock.753210.xyz/">Bo-dock 홈</a>
+  </footer>
+
+  <script>
+    (function () {
+      const RTDB_BASE = 'https://bodock-4e0af-default-rtdb.firebaseio.com';
+      const LOGIN_PORTAL = 'https://login.bodock.753210.xyz';
+      const STORAGE_KEY = 'bodock_web_msg_prefs_v1';
+
+      const $ = (id) => document.getElementById(id);
+      const params = new URLSearchParams(location.search);
+
+      function loadPrefs() {
+        try {
+          const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+          $('schoolId').value = params.get('school') || params.get('schoolId') || saved.schoolId || '';
+          $('targetClass').value = params.get('target') || params.get('class') || saved.targetClass || 'ALL';
+          $('senderName').value = params.get('teacherName') || params.get('sender') || saved.senderName || '교사';
+          if (params.get('teacherName') || params.get('email')) {
+            $('loginBtn').textContent = params.get('teacherName') || params.get('email');
+          }
+        } catch (_) {}
+      }
+
+      function savePrefs() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            schoolId: $('schoolId').value.trim(),
+            targetClass: $('targetClass').value.trim(),
+            senderName: $('senderName').value.trim(),
+          }));
+        } catch (_) {}
+      }
+
+      function showStatus(kind, msg) {
+        const el = $('sendStatus');
+        el.className = 'status show ' + kind;
+        el.textContent = msg;
+      }
+
+      function appendHistory(item) {
+        const li = document.createElement('li');
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+        meta.textContent = '[' + item.priority + '] ' + item.classId + ' · ' + item.from + ' · ' +
+          new Date(item.sentAt).toLocaleTimeString('ko-KR');
+        const body = document.createElement('div');
+        body.textContent = item.body;
+        li.appendChild(meta);
+        li.appendChild(body);
+        $('historyList').prepend(li);
+      }
+
+      $('loginBtn').addEventListener('click', () => {
+        const redirect = location.origin + location.pathname;
+        location.href = LOGIN_PORTAL + '?role=teacher&target=web&redirect=' + encodeURIComponent(redirect);
+      });
+
+      document.querySelectorAll('#quickChips .chip').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          $('msgBody').value = btn.textContent.trim();
+        });
+      });
+
+      $('sendBtn').addEventListener('click', async () => {
+        savePrefs();
+        const school = $('schoolId').value.trim().toLowerCase();
+        const targetClass = $('targetClass').value.trim() || 'ALL';
+        const text = $('msgBody').value.trim();
+        if (!school) {
+          showStatus('err', '학교 코드(schoolCode)를 입력해 주세요.');
+          return;
+        }
+        if (!text) {
+          showStatus('err', '전송할 쪽지 내용을 입력해 주세요.');
+          return;
+        }
+        const priority = $('priority').value;
+        const sender = $('senderName').value.trim() || '교사';
+        const pinned = $('pinned').checked;
+        const nowMs = Date.now();
+        const msgId = 'msg_' + nowMs;
+        const parts = targetClass.split(/[-_/]/);
+        const title = priority === '긴급'
+          ? '[긴급] 선생님 메시지'
+          : (priority === '중요' ? '[중요] 선생님 메시지' : '선생님 메시지');
+
+        const payload = {
+          id: msgId,
+          messageId: msgId,
+          schoolCode: school,
+          classId: targetClass,
+          title: title,
+          body: text,
+          text: text,
+          message: text,
+          from: sender,
+          sender: sender,
+          priority: priority,
+          urgent: priority === '긴급',
+          pinned: pinned,
+          grade: parts.length === 2 ? (parseInt(parts[0], 10) || parts[0]) : null,
+          classNum: parts.length === 2 ? (parseInt(parts[1], 10) || parts[1]) : null,
+          sentAt: nowMs,
+        };
+
+        showStatus('info', targetClass + ' 대상으로 쪽지를 전송하는 중...');
+        try {
+          const url = RTDB_BASE + '/messages/' + encodeURIComponent(school) + '/' +
+            encodeURIComponent(targetClass) + '/latest.json';
+          const resp = await fetch(url, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          if (!resp.ok) {
+            showStatus('err', '전송 실패 (HTTP ' + resp.status + '). 학교 코드 또는 권한을 확인해 주세요.');
+            return;
+          }
+          $('msgBody').value = '';
+          appendHistory(payload);
+          showStatus('ok', targetClass + ' 대상으로 쪽지를 실시간 전송했습니다.');
+        } catch (err) {
+          showStatus('err', '네트워크 오류로 쪽지를 전송하지 못했습니다: ' + err.message);
+        }
+      });
+
+      loadPrefs();
+    })();
+  </script>
+</body>
+</html>

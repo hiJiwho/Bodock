@@ -1,0 +1,8 @@
+name = "bodock-comcigan-api"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+routes = [
+  { pattern = "comcigan.753210.xyz", custom_domain = true },
+  { pattern = "comcigan.bodock.753210.xyz", custom_domain = true }
+]

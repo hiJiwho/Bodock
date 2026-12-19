@@ -1,0 +1,765 @@
+/**
+ * Bo-dock REAL Comcigan (comci.net:4082) + NEIS Fallback Timetable API Worker
+ * Custom Domain: https://comcigan.753210.xyz
+ *
+ * Supports Comcigan hour-obfuscated-v2 + hour-ajax-obfuscated-v1 + AES-256-CBC (OK6D) + XOR/EUC-KR (nA0p).
+ * Hardened with (length - 1) anonymous teacher name matching and zero-crash HTTP 200 fallback.
+ */
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type',
+  'Content-Type': 'application/json; charset=utf-8',
+};
+
+const UPSTREAM_TIMEOUT_MS = 5500;
+const SESSION_CACHE_TTL_MS = 10 * 60 * 1000;
+
+let cachedSession = null;
+let cachedSessionAt = 0;
+
+export function clearComciSessionCache() {
+  cachedSession = null;
+  cachedSessionAt = 0;
+}
+const DAY_NAMES = ['월', '화', '수', '목', '금'];
+
+function jsonResp(data, status = 200) {
+  return new Response(JSON.stringify(data), { status, headers: CORS });
+}
+
+export function buildFallbackPayload(warning, extra = {}) {
+  return {
+    ok: true,
+    fallback: true,
+    degraded: true,
+    source: 'comcigan-fallback',
+    periods: [],
+    timetable: [],
+    warning: String(warning || 'Comcigan upstream unavailable; returning empty fallback.'),
+    ...extra,
+  };
+}
+
+export function buildFallbackResponse(warning, extra = {}) {
+  return jsonResp(buildFallbackPayload(warning, extra), 200);
+}
+
+/**
+ * Strips honorifics ("선생님") and whitespace while optionally preserving "*" wildcards.
+ */
+export function normalizeTeacherName(raw, { preserveWildcard = false } = {}) {
+  if (raw == null) return '';
+  let s = String(raw)
+    .replace(/\u0000/g, '')
+    .replace(/선생님/g, '')
+    .replace(/\s+/g, '')
+    .trim();
+  if (!preserveWildcard) {
+    s = s.replace(/\*/g, '');
+  }
+  return s;
+}
+
+/**
+ * Converts a teacher name into its Comcigan (length - 1) anonymous matching key.
+ * - "김철수" (3자) -> "김철" (2자)
+ * - "홍길동" (3자) -> "홍길" (2자)
+ * - "남궁민수" (4자) -> "남궁민" (3자)
+ * - "이산" (2자) -> "이" (1자)
+ * - "김*" -> "김", "김철*" -> "김철" (already wildcarded)
+ */
+export function toAnonymousTeacherKey(raw) {
+  const withWildcard = normalizeTeacherName(raw, { preserveWildcard: true });
+  if (!withWildcard) return '';
+  if (withWildcard.includes('*')) {
+    return withWildcard.replace(/\*+/g, '').trim();
+  }
+  const chars = Array.from(withWildcard);
+  if (chars.length <= 1) return withWildcard;
+  return chars.slice(0, chars.length - 1).join('');
+}
+
+/**
+ * Hardened (length - 1) anonymous teacher name matcher.
+ * Supports full names, (length - 1) anonymized names, and "*" wildcard forms ("김*", "김철*").
+ * Avoids false positives between distinct full names of the same length (e.g. "김철수" vs "김철호").
+ */
+export function matchesTeacherName(candidateRaw, queryRaw) {
+  const candRaw = normalizeTeacherName(candidateRaw, { preserveWildcard: true });
+  const queryNorm = normalizeTeacherName(queryRaw, { preserveWildcard: true });
+  if (!candRaw || !queryNorm) return false;
+
+  const candHasWildcard = candRaw.includes('*');
+  const queryHasWildcard = queryNorm.includes('*');
+  const candClean = candRaw.replace(/\*/g, '');
+  const queryClean = queryNorm.replace(/\*/g, '');
+  if (!candClean || !queryClean) return false;
+
+  // 1. Exact cleaned match ("김철수"=="김철수", "김철*"=="김철")
+  if (candClean === queryClean) return true;
+
+  const candChars = Array.from(candClean);
+  const queryChars = Array.from(queryClean);
+
+  // 2. Wildcard prefix matching ("김*" / "김철*")
+  if (queryHasWildcard && candClean.startsWith(queryClean)) return true;
+  if (candHasWildcard && queryClean.startsWith(candClean)) return true;
+
+  // 3. Two distinct full names (no wildcards, same length >= 2) must not falsely match
+  if (!candHasWildcard && !queryHasWildcard && candChars.length === queryChars.length) {
+    return false;
+  }
+
+  // 4. Exact (length - 1) anonymous key matching in either direction
+  const candKey = toAnonymousTeacherKey(candRaw);
+  const queryKey = toAnonymousTeacherKey(queryNorm);
+  if (candClean === queryKey) return true;
+  if (queryClean === candKey) return true;
+
+  return false;
+}
+
+export function deobfAll(src) {
+  if (!src || typeof src !== 'string') return '';
+  let cur = src;
+  for (let pass = 0; pass < 4; pass++) {
+    const re = /\(function\(a,k\)\{[\s\S]*?\(0,eval\)\(s\);\}\)\((\[\[[\s\S]*?\]\]),\s*(\d+)\);/g;
+    let changed = false;
+    cur = cur.replace(re, (_, arrStr, kStr) => {
+      try {
+        changed = true;
+        const arr = JSON.parse(arrStr);
+        const k = Number(kStr);
+        let s = '';
+        for (let i = 0; i < arr.length; i++) {
+          if (arr[i][0]) {
+            s += arr[i][1];
+            continue;
+          }
+          const b = String(arr[i][1] || '');
+          for (let j = 0; j < b.length; j += 4) {
+            s += String.fromCharCode(parseInt(b.substr(j, 4), 16) ^ ((k + (j / 4) * 13) & 255));
+          }
+        }
+        return s;
+      } catch {
+        return '';
+      }
+    });
+    if (!changed) break;
+  }
+  return cur;
+}
+
+function hexToBytes(hex) {
+  if (!hex || typeof hex !== 'string') return new Uint8Array(0);
+  const clean = hex.trim();
+  const len = Math.floor(clean.length / 2);
+  const out = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    out[i] = parseInt(clean.substr(i * 2, 2), 16) || 0;
+  }
+  return out;
+}
+
+function b64ToBytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function safeDecodeEucKr(buf) {
+  try {
+    return new TextDecoder('euc-kr').decode(buf);
+  } catch {
+    try {
+      return new TextDecoder('utf-8').decode(buf);
+    } catch {
+      return '';
+    }
+  }
+}
+
+function safeJsonParse(text) {
+  if (!text || typeof text !== 'string') return null;
+  const cleaned = text.replace(/\0+$/, '').trim();
+  if (!cleaned) return null;
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const first = cleaned.indexOf('{');
+    const last = cleaned.lastIndexOf('}');
+    if (first !== -1 && last > first) {
+      try {
+        return JSON.parse(cleaned.slice(first, last + 1));
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+
+export function decodeXorEucKr(b64, xorKey) {
+  if (!b64 || typeof b64 !== 'string') return '';
+  if (!xorKey || /[^\x20-\x7E]/.test(b64)) return b64;
+  try {
+    const bytes = b64ToBytes(b64);
+    const out = new Uint8Array(bytes.length);
+    for (let i = 0; i < bytes.length; i++) {
+      out[i] = bytes[i] ^ xorKey.charCodeAt(i % xorKey.length);
+    }
+    return safeDecodeEucKr(out);
+  } catch {
+    return b64;
+  }
+}
+
+export async function decryptComciPayload(rawText, aesHexKey) {
+  if (!rawText || typeof rawText !== 'string') return '';
+  const cleaned = rawText.replace(/\0+$/, '').trim();
+  const parts = cleaned.split(':');
+  if (parts.length !== 4) return cleaned;
+  try {
+    const useBase64 = parts[0] !== 'enc1';
+    const iv = useBase64 ? b64ToBytes(parts[1]) : hexToBytes(parts[1]);
+    const ct = useBase64 ? b64ToBytes(parts[2]) : hexToBytes(parts[2]);
+    const keyBytes = hexToBytes(aesHexKey);
+    if (!keyBytes.length || !iv.length || !ct.length) return cleaned;
+    const cryptoKey = await crypto.subtle.importKey('raw', keyBytes, { name: 'AES-CBC' }, false, ['decrypt']);
+    const plainBuf = await crypto.subtle.decrypt({ name: 'AES-CBC', iv }, cryptoKey, ct);
+    return new TextDecoder('utf-8').decode(plainBuf);
+  } catch {
+    return '';
+  }
+}
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = UPSTREAM_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { ...options, signal: controller.signal });
+    if (!res || !res.ok) {
+      throw new Error(`Upstream HTTP ${res ? res.status : 'NO_RESPONSE'} from ${url}`);
+    }
+    return res;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function bootstrapComciSession() {
+  const res = await fetchWithTimeout('http://comci.net:4082/st', {
+    headers: { 'User-Agent': 'Mozilla/5.0' },
+  });
+  const html = safeDecodeEucKr(await res.arrayBuffer());
+  if (!html) {
+    throw new Error('Empty Comcigan bootstrap HTML');
+  }
+  const token = html.match(/window\.__HourRequestToken=['"]([^'"]+)['"]/)?.[1] || '';
+  const deobf = deobfAll(html);
+
+  const route = deobf.match(/url:'\.\/(\d+)'/)?.[1] || '359227';
+  const searchPrefix = deobf.match(/var\s+s7='(\d+l)'\+encodeURIComponent/)?.[1] || '21019l';
+  const tag = deobf.match(/btoa\(s7\+'_(\d+)'\)/)?.[1] || '7949';
+  const ttPrefix = deobf.match(/(\d+_)['"]\s*,\s*storage\.sc/)?.[1] || '85875_';
+
+  const xorMatch = deobf.match(/String\.fromCharCode\(([0-9,\s]+)\)/);
+  const xorKey = xorMatch
+    ? String.fromCharCode(...xorMatch[1].split(',').map((n) => Number(n.trim())))
+    : String.fromCharCode(48, 108, 41, 62, 40, 117, 86, 78, 121, 63, 67, 60);
+
+  const aesMatch = deobf.match(
+    /\(function\(a\)\{return\s+a\[(\d+)\]\+a\[(\d+)\]\+a\[(\d+)\]\+a\[(\d+)\];\}\)\(\[([^\]]+)\]\)/
+  );
+  let aesHexKey = '';
+  if (aesMatch) {
+    const idx = [Number(aesMatch[1]), Number(aesMatch[2]), Number(aesMatch[3]), Number(aesMatch[4])];
+    const matches = aesMatch[5].match(/['"]([0-9a-fA-F]+)['"]/g) || [];
+    const arr = matches.map((s) => s.slice(1, -1));
+    aesHexKey = idx.map((i) => arr[i] || '').join('');
+  }
+
+  const { schoolCodeDiv, schoolCodeOffset } = extractSchoolCodeDecoder(deobf);
+
+  return { token, route, searchPrefix, tag, ttPrefix, xorKey, aesHexKey, schoolCodeDiv, schoolCodeOffset };
+}
+
+export function extractSchoolCodeDecoder(deobf) {
+  if (!deobf || typeof deobf !== 'string') {
+    return { schoolCodeDiv: 0, schoolCodeOffset: 2 };
+  }
+  const varDivMatch = deobf.match(
+    /(?:var|let|const)\s+(\w+)\s*=\s*(\d+)\s*;\s*(?:var|let|const)\s+\w+\s*=\s*Math\.floor\(\s*\w+\[\w+\]\[0\]\s*\/\s*\1\s*\)\s*\+\s*(\d+)/
+  );
+  if (varDivMatch) {
+    return {
+      schoolCodeDiv: Number(varDivMatch[2]) || 0,
+      schoolCodeOffset: Number(varDivMatch[3]) || 2,
+    };
+  }
+  const inlineDivMatch = deobf.match(
+    /Math\.floor\(\s*\w+\[\w+\]\[0\]\s*\/\s*(\d+)\s*\)\s*\+\s*(\d+)/
+  );
+  if (inlineDivMatch) {
+    return {
+      schoolCodeDiv: Number(inlineDivMatch[1]) || 0,
+      schoolCodeOffset: Number(inlineDivMatch[2]) || 2,
+    };
+  }
+  return { schoolCodeDiv: 0, schoolCodeOffset: 2 };
+}
+
+export function parseSchoolSearchRows(rows, { xorKey = '', schoolCodeDiv = 0, schoolCodeOffset = 2 } = {}) {
+  if (!Array.isArray(rows)) return [];
+  const schools = [];
+  for (const r of rows) {
+    if (!Array.isArray(r) || r.length < 4) continue;
+    const tagVal = Number(r[0]);
+    if (!Number.isFinite(tagVal)) continue;
+
+    let rawCode;
+    if (schoolCodeDiv > 0) {
+      // Current Comcigan obfuscated row format:
+      // r[0] === 0 is a non-selectable notice/header row; valid rows encode the
+      // school-code column index via Math.floor(r[0] / k) + offset, and the
+      // cell value itself is XOR+EUC-KR+Base64 encoded.
+      if (tagVal === 0) continue;
+      const codeIdx = Math.floor(tagVal / schoolCodeDiv) + schoolCodeOffset;
+      if (codeIdx < 3 || codeIdx >= r.length) continue;
+      rawCode = r[codeIdx];
+    } else {
+      // Legacy Comcigan row format: [0, region, name, code]
+      if (tagVal !== 0) continue;
+      rawCode = r[3];
+    }
+
+    let code = NaN;
+    if (typeof rawCode === 'number') {
+      code = rawCode;
+    } else if (typeof rawCode === 'string') {
+      const decoded = decodeXorEucKr(rawCode, xorKey);
+      const parsedDecoded = Number(String(decoded).trim());
+      if (Number.isFinite(parsedDecoded) && parsedDecoded > 0) {
+        code = parsedDecoded;
+      } else if (/^\d+$/.test(rawCode.trim())) {
+        code = Number(rawCode.trim());
+      }
+    }
+    if (!Number.isFinite(code) || code <= 0) continue;
+
+    schools.push({
+      region: decodeXorEucKr(r[1], xorKey),
+      name: decodeXorEucKr(r[2], xorKey),
+      code,
+    });
+  }
+  return schools;
+}
+
+async function getComciSession({ forceRefresh = false } = {}) {
+  const now = Date.now();
+  if (!forceRefresh && cachedSession && now - cachedSessionAt < SESSION_CACHE_TTL_MS) {
+    return { ctx: cachedSession, fromCache: true };
+  }
+  const ctx = await bootstrapComciSession();
+  cachedSession = ctx;
+  cachedSessionAt = Date.now();
+  return { ctx, fromCache: false };
+}
+
+async function postComciJson(buildBody, invalidJsonMessage) {
+  let { ctx, fromCache } = await getComciSession();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const body = buildBody(ctx);
+      const res = await fetchWithTimeout(`http://comci.net:4082/${ctx.route}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'text/plain; charset=UTF-8',
+          'X-Hour-Token': ctx.token,
+          Referer: 'http://comci.net:4082/st',
+        },
+        body,
+      });
+      const raw = await res.text();
+      const decrypted = await decryptComciPayload(raw, ctx.aesHexKey);
+      const json = safeJsonParse(decrypted);
+      if (!json || typeof json !== 'object') {
+        throw new Error(invalidJsonMessage);
+      }
+      return { json, ctx };
+    } catch (err) {
+      clearComciSessionCache();
+      if (!fromCache || attempt > 0) {
+        throw err;
+      }
+      const refreshed = await getComciSession({ forceRefresh: true });
+      ctx = refreshed.ctx;
+      fromCache = false;
+    }
+  }
+  throw new Error(invalidJsonMessage);
+}
+
+async function searchComciganSchools(query) {
+  const { json, ctx } = await postComciJson(
+    (c) => encodeURIComponent(btoa(`${c.searchPrefix}${encodeURIComponent(query)}_${c.tag}`)),
+    'Invalid JSON from Comcigan school search'
+  );
+  const rows = Array.isArray(json['학교검색']) ? json['학교검색'] : [];
+  return parseSchoolSearchRows(rows, ctx);
+}
+
+async function fetchComciganRawTimetable(schoolCode, weekOffset = 0) {
+  const weekNum = Math.max(1, Number(weekOffset || 0) + 1);
+  const { json, ctx } = await postComciJson(
+    (c) => btoa(`${c.ttPrefix}${schoolCode}_0_${weekNum}_${c.tag}`),
+    'Invalid JSON from Comcigan timetable endpoint'
+  );
+  return { tt: json, ctx };
+}
+
+function decodeCellIndices(n, sep) {
+  if (sep === 100) {
+    if (n >= 10000) {
+      return { subjIdx: Math.floor(n / 1000), teacherIdx: n % 100 };
+    }
+    return { teacherIdx: Math.floor(n / 100), subjIdx: n % 100 };
+  }
+  return { subjIdx: n % sep, teacherIdx: Math.floor(n / sep) };
+}
+
+export function parseTimetableGrid(tt, grade, classNo, xorKey = '') {
+  if (!tt || typeof tt !== 'object') return null;
+  const sep = Number(tt['분리'] || 1000);
+  const subjectsRaw = tt['자료492'] || tt['긴과목명'] || tt['자료133'] || [];
+  const teachersRaw = tt['자료446'] || tt['자료131'] || [];
+  const subjects = Array.isArray(subjectsRaw)
+    ? subjectsRaw.map((s) => (typeof s === 'string' ? decodeXorEucKr(s, xorKey) : ''))
+    : [];
+  const teachers = Array.isArray(teachersRaw)
+    ? teachersRaw.map((t) => (typeof t === 'string' ? decodeXorEucKr(t, xorKey) : ''))
+    : [];
+
+  const dataKey = Object.keys(tt).find(
+    (k) => Array.isArray(tt[k]) && Array.isArray(tt[k][grade]) && Array.isArray(tt[k][grade][classNo])
+  );
+  if (!dataKey) return null;
+
+  const cls = tt[dataKey][grade][classNo];
+  const timetable = {};
+  for (let d = 1; d <= 5; d++) {
+    const periods = (cls[d] || []).slice(1).map((val, idx) => {
+      const n = Number(val || 0);
+      if (!n) return { period: idx + 1, subject: '', teacher: '', teacherKey: '' };
+      const { subjIdx, teacherIdx } = decodeCellIndices(n, sep);
+      const teacher = teachers[teacherIdx] || '';
+      return {
+        period: idx + 1,
+        subject: subjects[subjIdx] || String(subjIdx),
+        teacher,
+        teacherKey: toAnonymousTeacherKey(teacher),
+      };
+    });
+    timetable[DAY_NAMES[d - 1]] = periods;
+  }
+
+  return { timetable, updatedAt: tt['자료244'] || '' };
+}
+
+export function extractTeacherPeriodsFromRaw(tt, teacherQuery, xorKey = '') {
+  const anonymousMatchKey = toAnonymousTeacherKey(teacherQuery);
+  const emptyTimetable = { 월: [], 화: [], 수: [], 목: [], 금: [] };
+  if (!tt || typeof tt !== 'object' || !anonymousMatchKey) {
+    return { anonymousMatchKey, periods: [], timetable: emptyTimetable };
+  }
+
+  const sep = Number(tt['분리'] || 1000);
+  const subjectsRaw = tt['자료492'] || tt['긴과목명'] || tt['자료133'] || [];
+  const teachersRaw = tt['자료446'] || tt['자료131'] || [];
+  const subjects = Array.isArray(subjectsRaw)
+    ? subjectsRaw.map((s) => (typeof s === 'string' ? decodeXorEucKr(s, xorKey) : ''))
+    : [];
+  const teachers = Array.isArray(teachersRaw)
+    ? teachersRaw.map((t) => (typeof t === 'string' ? decodeXorEucKr(t, xorKey) : ''))
+    : [];
+
+  const preferredGrid = tt['자료147'] || tt['자료481'];
+  const grid = Array.isArray(preferredGrid)
+    ? preferredGrid
+    : tt[
+        Object.keys(tt).find(
+          (k) =>
+            Array.isArray(tt[k]) &&
+            Array.isArray(tt[k][1]) &&
+            Array.isArray(tt[k][1][1]) &&
+            Array.isArray(tt[k][1][1][1])
+        )
+      ];
+
+  if (!Array.isArray(grid)) {
+    return { anonymousMatchKey, periods: [], timetable: emptyTimetable };
+  }
+
+  const periods = [];
+  const timetable = { 월: [], 화: [], 수: [], 목: [], 금: [] };
+
+  for (let g = 1; g < grid.length; g++) {
+    const gradeArr = grid[g];
+    if (!Array.isArray(gradeArr)) continue;
+    for (let c = 1; c < gradeArr.length; c++) {
+      const classArr = gradeArr[c];
+      if (!Array.isArray(classArr)) continue;
+      for (let d = 1; d <= 5; d++) {
+        const dayArr = classArr[d];
+        if (!Array.isArray(dayArr)) continue;
+        const dayName = DAY_NAMES[d - 1];
+        for (let p = 1; p < dayArr.length; p++) {
+          const n = Number(dayArr[p] || 0);
+          if (!n) continue;
+          const { subjIdx, teacherIdx } = decodeCellIndices(n, sep);
+          const teacherName = teachers[teacherIdx] || '';
+          if (!teacherName || !matchesTeacherName(teacherName, teacherQuery)) continue;
+          const entry = {
+            day: dayName,
+            weekday: d,
+            period: p,
+            grade: g,
+            classNo: c,
+            classLabel: `${g}-${c}`,
+            subject: subjects[subjIdx] || String(subjIdx),
+            teacher: teacherName,
+            anonymousMatchKey: toAnonymousTeacherKey(teacherName),
+          };
+          periods.push(entry);
+          timetable[dayName].push(entry);
+        }
+      }
+    }
+  }
+
+  for (const dayName of DAY_NAMES) {
+    timetable[dayName].sort((a, b) => a.period - b.period);
+  }
+  periods.sort((a, b) => a.weekday - b.weekday || a.period - b.period);
+
+  return { anonymousMatchKey, periods, timetable };
+}
+
+async function fetchComciganTimetable(schoolCode, grade, classNo, weekOffset = 0) {
+  const { tt, ctx } = await fetchComciganRawTimetable(schoolCode, weekOffset);
+  const parsed = parseTimetableGrid(tt, grade, classNo, ctx.xorKey);
+  if (!parsed) {
+    return buildFallbackPayload('해당 학년/반 시간표 데이터를 찾을 수 없습니다.', {
+      schoolCode: Number(schoolCode),
+      grade: Number(grade),
+      classNo: Number(classNo),
+    });
+  }
+
+  return {
+    ok: true,
+    fallback: false,
+    degraded: false,
+    source: 'comcigan-v2',
+    schoolCode: Number(schoolCode),
+    grade: Number(grade),
+    classNo: Number(classNo),
+    updatedAt: parsed.updatedAt,
+    timetable: parsed.timetable,
+  };
+}
+
+export default {
+  async fetch(request) {
+    try {
+      if (request.method === 'OPTIONS') {
+        return new Response(null, { status: 204, headers: CORS });
+      }
+      const url = new URL(request.url);
+      const path = url.pathname.replace(/\/+$/, '') || '/';
+
+      if (path === '/health') {
+        return jsonResp({ ok: true, service: 'comcigan', ts: Date.now() });
+      }
+
+      if (path === '/') {
+        return jsonResp({
+          ok: true,
+          service: 'Bo-dock REAL Comcigan v2 API',
+          domain: 'comcigan.753210.xyz',
+          endpoints: [
+            '/api/comcigan/search?school=양동중학교',
+            '/api/comcigan/timetable?code=<컴시간학교코드>&grade=2&class=1',
+            '/api/comcigan/by-school?region=서울&school=양동중학교&grade=2&class=1',
+            '/api/comcigan/by-teacher?region=서울&school=양동중학교&teacher=김철수',
+            '/api/comcigan/by-neis?office=B10&neisCode=7081508&grade=2&class=1',
+          ],
+        });
+      }
+
+      if (path === '/api/comcigan/search') {
+        const school = (url.searchParams.get('school') || '').trim();
+        if (!school) {
+          return buildFallbackResponse('school 파라미터가 필요합니다.', { count: 0, schools: [] });
+        }
+        try {
+          const schools = await searchComciganSchools(school);
+          return jsonResp({ ok: true, fallback: false, degraded: false, source: 'comcigan-v2', count: schools.length, schools });
+        } catch (err) {
+          return buildFallbackResponse(err?.message || String(err), { count: 0, schools: [] });
+        }
+      }
+
+      if (path === '/api/comcigan/timetable' || path === '/api/comcigan/lookup') {
+        const code = Number(url.searchParams.get('code') || 0);
+        const grade = Number(url.searchParams.get('grade') || 1);
+        const classNo = Number(url.searchParams.get('class') || 1);
+        const offset = Number(url.searchParams.get('offset') || 0);
+        if (!code) {
+          return buildFallbackResponse('code(컴시간 학교코드) 파라미터가 필요합니다.');
+        }
+        try {
+          const result = await fetchComciganTimetable(code, grade, classNo, offset);
+          return jsonResp(result, 200);
+        } catch (err) {
+          return buildFallbackResponse(err?.message || String(err), { schoolCode: code, grade, classNo });
+        }
+      }
+
+      if (path === '/api/comcigan/by-teacher') {
+        const region = (url.searchParams.get('region') || '').trim();
+        const school = (url.searchParams.get('school') || '').trim();
+        const teacher = (url.searchParams.get('teacher') || '').trim();
+        const directCode = Number(url.searchParams.get('code') || 0);
+        const anonymousMatchKey = toAnonymousTeacherKey(teacher);
+        if ((!school && !directCode) || !teacher) {
+          return buildFallbackResponse('school(또는 code), teacher 파라미터가 필요합니다.', {
+            teacherQuery: teacher,
+            anonymousMatchKey,
+          });
+        }
+        try {
+          let matched = directCode > 0 ? { code: directCode, name: school, region } : null;
+          if (!matched) {
+            const schools = await searchComciganSchools(school);
+            matched = schools.find((s) => !region || String(s.region || '').includes(region)) || schools[0] || null;
+          }
+          if (!matched || !matched.code) {
+            return buildFallbackResponse('컴시간 학교 미등록(NEIS 폴백 권장)', {
+              teacherQuery: teacher,
+              anonymousMatchKey,
+            });
+          }
+          const { tt, ctx } = await fetchComciganRawTimetable(matched.code);
+          const extracted = extractTeacherPeriodsFromRaw(tt, teacher, ctx.xorKey);
+          return jsonResp(
+            {
+              ok: true,
+              fallback: false,
+              degraded: false,
+              source: 'comcigan-v2-teacher',
+              school: matched,
+              teacherQuery: teacher,
+              anonymousMatchKey: extracted.anonymousMatchKey,
+              periods: extracted.periods,
+              timetable: extracted.timetable,
+            },
+            200
+          );
+        } catch (err) {
+          return buildFallbackResponse(err?.message || String(err), {
+            teacherQuery: teacher,
+            anonymousMatchKey,
+          });
+        }
+      }
+
+      if (path === '/api/comcigan/by-school') {
+        const region = (url.searchParams.get('region') || '').trim();
+        const school = (url.searchParams.get('school') || '').trim();
+        const grade = Number(url.searchParams.get('grade') || 1);
+        const classNo = Number(url.searchParams.get('class') || 1);
+        if (!school) {
+          return buildFallbackResponse('school 파라미터가 필요합니다.');
+        }
+        try {
+          const shortName = school.replace(/학교$/, '');
+          let candidates = await searchComciganSchools(school);
+          if (candidates.length === 0 && shortName !== school) {
+            candidates = await searchComciganSchools(shortName);
+          }
+          const regionShort = region.replace(/(특별시|광역시|특별자치시|특별자치도|도|교육청)/g, '').trim();
+          const filtered = regionShort
+            ? candidates.filter((c) => c.region.includes(regionShort) || region.includes(c.region))
+            : candidates;
+          const matched = filtered.length > 0 ? filtered : candidates;
+          if (matched.length === 1) {
+            const tt = await fetchComciganTimetable(matched[0].code, grade, classNo);
+            return jsonResp({ ...tt, matchedSchool: matched[0] }, 200);
+          }
+          return buildFallbackResponse(
+            matched.length === 0
+              ? '일치하는 컴시간 학교를 찾지 못했습니다.'
+              : '여러 학교가 검색되어 지역을 더 구체적으로 지정해 주세요.',
+            {
+              ambiguous: matched.length > 1,
+              count: matched.length,
+              candidates: matched,
+            }
+          );
+        } catch (err) {
+          return buildFallbackResponse(err?.message || String(err), { school, region, grade, classNo });
+        }
+      }
+
+      if (path === '/api/comcigan/by-neis') {
+        const office = (url.searchParams.get('office') || '').trim();
+        const neisCode = (url.searchParams.get('neisCode') || url.searchParams.get('code') || '').trim();
+        const grade = Number(url.searchParams.get('grade') || 1);
+        const classNo = Number(url.searchParams.get('class') || 1);
+        if (!office || !neisCode) {
+          return buildFallbackResponse('office 및 neisCode 파라미터가 필요합니다.');
+        }
+        try {
+          const nRes = await fetchWithTimeout(
+            `https://open.neis.go.kr/hub/schoolInfo?Type=json&ATPT_OFCDC_SC_CODE=${encodeURIComponent(office)}&SD_SCHUL_CODE=${encodeURIComponent(neisCode)}`
+          );
+          const nJson = safeJsonParse(await nRes.text());
+          const row = nJson?.schoolInfo?.[1]?.row?.[0];
+          if (!row) {
+            return buildFallbackResponse('NEIS에서 해당 학교를 찾을 수 없습니다.', {
+              neis: { office, neisCode },
+            });
+          }
+          const region = row.ATPT_OFCDC_SC_NM || '';
+          const school = row.SCHUL_NM || '';
+          const regionShort = region.replace(/(특별시|광역시|특별자치시|특별자치도|도|교육청)/g, '').trim();
+          let candidates = await searchComciganSchools(school);
+          if (candidates.length === 0) candidates = await searchComciganSchools(school.replace(/학교$/, ''));
+          const matched = candidates.filter((c) => c.region.includes(regionShort));
+          if (matched.length === 1) {
+            const tt = await fetchComciganTimetable(matched[0].code, grade, classNo);
+            return jsonResp({ ...tt, neis: { office, neisCode, region, school }, matchedSchool: matched[0] }, 200);
+          }
+          return buildFallbackResponse('NEIS 학교 정보로 컴시간 단일 매칭에 실패했습니다.', {
+            neis: { office, neisCode, region, school },
+            candidates: matched.length ? matched : candidates,
+          });
+        } catch (err) {
+          return buildFallbackResponse(err?.message || String(err), {
+            neis: { office, neisCode },
+          });
+        }
+      }
+
+      return jsonResp({ ok: false, error: 'Not Found' }, 404);
+    } catch (err) {
+      return buildFallbackResponse(err?.message || String(err));
+    }
+  },
+};

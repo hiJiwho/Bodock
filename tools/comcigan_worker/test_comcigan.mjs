@@ -1,0 +1,413 @@
+import assert from 'node:assert/strict';
+import worker, {
+  toAnonymousTeacherKey,
+  matchesTeacherName,
+  parseTimetableGrid,
+  extractTeacherPeriodsFromRaw,
+  extractSchoolCodeDecoder,
+  parseSchoolSearchRows,
+  buildFallbackPayload,
+  clearComciSessionCache,
+} from './src/index.js';
+
+let passed = 0;
+async function runTest(name, fn) {
+  await fn();
+  passed++;
+  console.log(`  [PASS] ${name}`);
+}
+
+console.log('Running Comcigan Worker unit tests...');
+
+// 1. (글자수-1)자 anonymous teacher key tests
+await runTest('toAnonymousTeacherKey handles 3-char, 4-char, 2-char, and wildcard names', () => {
+  assert.equal(toAnonymousTeacherKey('김철수'), '김철');
+  assert.equal(toAnonymousTeacherKey('홍길동'), '홍길');
+  assert.equal(toAnonymousTeacherKey('남궁민수'), '남궁민');
+  assert.equal(toAnonymousTeacherKey('이산'), '이');
+  assert.equal(toAnonymousTeacherKey('김*'), '김');
+  assert.equal(toAnonymousTeacherKey('김철*'), '김철');
+  assert.equal(toAnonymousTeacherKey('남궁민*'), '남궁민');
+  assert.equal(toAnonymousTeacherKey('김철수 선생님'), '김철');
+  assert.equal(toAnonymousTeacherKey(''), '');
+});
+
+await runTest('matchesTeacherName enforces (length - 1) anonymous matching and wildcards cleanly', () => {
+  // Exact (length - 1) matches
+  assert.equal(matchesTeacherName('김철', '김철수'), true);
+  assert.equal(matchesTeacherName('김철*', '김철수'), true);
+  assert.equal(matchesTeacherName('홍길', '홍길동'), true);
+  assert.equal(matchesTeacherName('홍길*', '홍길동'), true);
+  assert.equal(matchesTeacherName('남궁민', '남궁민수'), true);
+  assert.equal(matchesTeacherName('남궁민*', '남궁민수'), true);
+  assert.equal(matchesTeacherName('이', '이산'), true);
+  assert.equal(matchesTeacherName('이*', '이산'), true);
+
+  // Wildcard forms in query or candidate
+  assert.equal(matchesTeacherName('김철수', '김*'), true);
+  assert.equal(matchesTeacherName('김철*', '김*'), true);
+  assert.equal(matchesTeacherName('김철수', '김철*'), true);
+  assert.equal(matchesTeacherName('김*', '김철수'), true);
+
+  // Negative cases: no false positives
+  assert.equal(matchesTeacherName('김철호', '김철수'), false);
+  assert.equal(matchesTeacherName('남궁영수', '남궁민수'), false);
+  assert.equal(matchesTeacherName('김영*', '김철수'), false);
+  assert.equal(matchesTeacherName('이', '이철수'), false);
+  assert.equal(matchesTeacherName('박영희', '김철수'), false);
+});
+
+// 2. Timetable parsing & teacher extraction tests
+const sampleRawTimetable = {
+  분리: 1000,
+  자료492: ['', '국어', '수학', '영어', '과학'],
+  자료446: ['', '김철*', '남궁민*', '이*', '박영*'],
+  자료244: '2026-12-16 09:00',
+  // [grade][class][day][period] -> val = teacherIdx * 1000 + subjIdx
+  자료147: [
+    null,
+    [
+      null,
+      [
+        null,
+        // Mon: 1교시 김철*(1) 국어(1)=1001, 2교시 남궁민*(2) 수학(2)=2002
+        [0, 1001, 2002],
+        // Tue: 1교시 이*(3) 영어(3)=3003
+        [0, 3003],
+        [0],
+        [0],
+        [0],
+      ],
+      [
+        null,
+        // Mon: 3교시 김철*(1) 국어(1)=1001
+        [0, 0, 0, 1001],
+        [0],
+        [0],
+        [0],
+        [0],
+      ],
+    ],
+  ],
+};
+
+await runTest('parseTimetableGrid preserves teacherKey as (length - 1) key', () => {
+  const parsed = parseTimetableGrid(sampleRawTimetable, 1, 1);
+  assert.ok(parsed);
+  assert.equal(parsed.timetable['월'][0].subject, '국어');
+  assert.equal(parsed.timetable['월'][0].teacher, '김철*');
+  assert.equal(parsed.timetable['월'][0].teacherKey, '김철');
+  assert.equal(parsed.timetable['월'][1].teacherKey, '남궁민');
+  assert.equal(parsed.timetable['화'][0].teacherKey, '이');
+});
+
+await runTest('extractTeacherPeriodsFromRaw matches 3-char, 4-char, 2-char, and wildcard queries', () => {
+  const res3 = extractTeacherPeriodsFromRaw(sampleRawTimetable, '김철수');
+  assert.equal(res3.anonymousMatchKey, '김철');
+  assert.equal(res3.periods.length, 2);
+  assert.equal(res3.periods[0].classLabel, '1-1');
+  assert.equal(res3.periods[1].classLabel, '1-2');
+
+  const res4 = extractTeacherPeriodsFromRaw(sampleRawTimetable, '남궁민수');
+  assert.equal(res4.anonymousMatchKey, '남궁민');
+  assert.equal(res4.periods.length, 1);
+  assert.equal(res4.periods[0].subject, '수학');
+
+  const res2 = extractTeacherPeriodsFromRaw(sampleRawTimetable, '이산');
+  assert.equal(res2.anonymousMatchKey, '이');
+  assert.equal(res2.periods.length, 1);
+  assert.equal(res2.periods[0].subject, '영어');
+
+  const resWild = extractTeacherPeriodsFromRaw(sampleRawTimetable, '김*');
+  assert.equal(resWild.anonymousMatchKey, '김');
+  assert.equal(resWild.periods.length, 2);
+});
+
+// 3. End-to-end /api/comcigan/by-teacher with mocked upstream
+const originalFetch = globalThis.fetch;
+
+await runTest('/api/comcigan/by-teacher returns matched periods with (length - 1) key', async () => {
+  let callIndex = 0;
+  globalThis.fetch = async (url) => {
+    callIndex++;
+    if (String(url).endsWith('/st')) {
+      return new Response("<html><script>window.__HourRequestToken='tok';</script></html>", { status: 200 });
+    }
+    return new Response(JSON.stringify(sampleRawTimetable), { status: 200 });
+  };
+  try {
+    const req = new Request('https://comcigan.753210.xyz/api/comcigan/by-teacher?code=36179&school=양동중학교&teacher=남궁민수');
+    const resp = await worker.fetch(req);
+    assert.equal(resp.status, 200);
+    const body = await resp.json();
+    assert.equal(body.ok, true);
+    assert.equal(body.fallback, false);
+    assert.equal(body.anonymousMatchKey, '남궁민');
+    assert.equal(body.periods.length, 1);
+    assert.equal(body.periods[0].subject, '수학');
+    assert.ok(callIndex >= 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+// 4. Zero-crash fallback tests across upstream failure modes & all routes
+function assertFallbackContract(resp, body, label) {
+  assert.equal(resp.status, 200, `${label}: expected HTTP 200`);
+  assert.equal(body.ok, true, `${label}: expected ok=true`);
+  assert.equal(body.fallback, true, `${label}: expected fallback=true`);
+  assert.equal(body.degraded, true, `${label}: expected degraded=true`);
+  assert.equal(body.source, 'comcigan-fallback', `${label}: expected source=comcigan-fallback`);
+  assert.ok(Array.isArray(body.periods) && body.periods.length === 0, `${label}: expected periods=[]`);
+  assert.ok(Array.isArray(body.timetable) && body.timetable.length === 0, `${label}: expected timetable=[]`);
+  assert.equal(typeof body.warning, 'string', `${label}: expected warning string`);
+  assert.ok(body.warning.length > 0, `${label}: expected non-empty warning`);
+}
+
+const routes = [
+  '/api/comcigan/timetable?code=36179&grade=2&class=1',
+  '/api/comcigan/lookup?code=36179&offset=0',
+  '/api/comcigan/by-teacher?region=서울&school=양동중학교&teacher=김철수',
+  '/api/comcigan/by-school?region=서울&school=양동중학교&grade=2&class=1',
+  '/api/comcigan/by-neis?office=B10&neisCode=7081508&grade=2&class=1',
+  '/api/comcigan/search?school=양동중학교',
+];
+
+await runTest('Zero-crash fallback when upstream throws network error (ECONNREFUSED)', async () => {
+  globalThis.fetch = async () => {
+    throw new Error('connect ECONNREFUSED comci.net:4082');
+  };
+  try {
+    for (const path of routes) {
+      const resp = await worker.fetch(new Request(`https://comcigan.753210.xyz${path}`));
+      const body = await resp.json();
+      assertFallbackContract(resp, body, `network-error ${path}`);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+await runTest('Zero-crash fallback when upstream returns HTTP 500 HTML error page', async () => {
+  globalThis.fetch = async () => new Response('<html><body>500 Internal Server Error</body></html>', { status: 500 });
+  try {
+    for (const path of routes) {
+      const resp = await worker.fetch(new Request(`https://comcigan.753210.xyz${path}`));
+      const body = await resp.json();
+      assertFallbackContract(resp, body, `http-500 ${path}`);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+await runTest('Zero-crash fallback when upstream returns corrupt non-JSON / garbage payload', async () => {
+  globalThis.fetch = async (url) => {
+    if (String(url).endsWith('/st')) {
+      return new Response("<html><script>window.__HourRequestToken='tok';</script></html>", { status: 200 });
+    }
+    return new Response('<<<CORRUPT_HTML_NOT_JSON>>>\u0000\u0000', { status: 200 });
+  };
+  try {
+    for (const path of routes) {
+      const resp = await worker.fetch(new Request(`https://comcigan.753210.xyz${path}`));
+      const body = await resp.json();
+      assertFallbackContract(resp, body, `corrupt-json ${path}`);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+await runTest('Zero-crash fallback when upstream times out (AbortError)', async () => {
+  globalThis.fetch = async () => {
+    const err = new Error('The operation was aborted');
+    err.name = 'AbortError';
+    throw err;
+  };
+  try {
+    const resp = await worker.fetch(new Request('https://comcigan.753210.xyz/api/comcigan/timetable?code=36179&grade=1&class=1'));
+    const body = await resp.json();
+    assertFallbackContract(resp, body, 'timeout');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+await runTest('buildFallbackPayload returns exact contract shape', () => {
+  const payload = buildFallbackPayload('upstream down');
+  assert.deepEqual(payload, {
+    ok: true,
+    fallback: true,
+    degraded: true,
+    source: 'comcigan-fallback',
+    periods: [],
+    timetable: [],
+    warning: 'upstream down',
+  });
+});
+
+// 5. School search obfuscated row decoding tests
+await runTest('extractSchoolCodeDecoder parses var-based, inline, and absent divisors', () => {
+  const snippetVar =
+    "function 학교명단_출력하기(data){if(data[i][0]===0){continue;}var k=7908;var r=Math.floor(data[i][0]/k)+2;var data3=Number(Db82(data[i][r]));}";
+  assert.deepEqual(extractSchoolCodeDecoder(snippetVar), { schoolCodeDiv: 7908, schoolCodeOffset: 2 });
+
+  const snippetInline = 'var r=Math.floor(data[i][0]/5123)+3;';
+  assert.deepEqual(extractSchoolCodeDecoder(snippetInline), { schoolCodeDiv: 5123, schoolCodeOffset: 3 });
+
+  assert.deepEqual(extractSchoolCodeDecoder('<html>no decoder</html>'), { schoolCodeDiv: 0, schoolCodeOffset: 2 });
+});
+
+await runTest('parseSchoolSearchRows decodes obfuscated Comcigan rows with XOR/EUC-KR codes and filters notice rows', () => {
+  const xorKey = String.fromCharCode(62, 105, 43, 71, 112, 96, 101, 108, 93, 105, 57, 118);
+  const rows = [
+    // Non-selectable notice row (r[0] === 0) must be skipped in obfuscated mode
+    [0, 'jo+apQ==', 'gI6e+LG/orzs2g==', 'Cl4Yfkc='],
+    // 경기 양동중학교 -> Math.floor(23724 / 7908) + 2 = 5 -> "ClwSf0U=" -> 45985
+    [23724, 'jo+apQ==', 'gI6e+LG/orzs2g==', 'Cl4Yfkc=', 'CVESdkU=', 'ClwSf0U='],
+    // 서울 양동중학교 -> Math.floor(15816 / 7908) + 2 = 4 -> "Cl0adEQ=" -> 44134
+    [15816, 'gsSUqA==', 'gI6e+LG/orzs2g==', 'BlgfdEY=', 'Cl0adEQ=', 'ClkedUQ='],
+  ];
+  const parsed = parseSchoolSearchRows(rows, { xorKey, schoolCodeDiv: 7908, schoolCodeOffset: 2 });
+  assert.deepEqual(parsed, [
+    { region: '경기', name: '양동중학교', code: 45985 },
+    { region: '서울', name: '양동중학교', code: 44134 },
+  ]);
+
+  // Legacy format fallback when schoolCodeDiv === 0
+  const legacyRows = [[0, '서울', '양동중학교', 44134]];
+  assert.deepEqual(parseSchoolSearchRows(legacyRows, { xorKey: '', schoolCodeDiv: 0, schoolCodeOffset: 2 }), [
+    { region: '서울', name: '양동중학교', code: 44134 },
+  ]);
+});
+
+await runTest('/api/comcigan/search returns decoded schools from obfuscated Comcigan search response', async () => {
+  const bootstrapHtml = [
+    "<html><script>window.__HourRequestToken='tok123';",
+    "url:'./121855';var s7='19767l'+encodeURIComponent(sc);btoa(s7+'_2514');",
+    "String.fromCharCode(62,105,43,71,112,96,101,108,93,105,57,118);",
+    "var k=7908;var r=Math.floor(data[i][0]/k)+2;var data3=Number(Db82(data[i][r]));",
+    '</script></html>',
+  ].join('');
+  const searchPayload = {
+    학교검색: [
+      [23724, 'jo+apQ==', 'gI6e+LG/orzs2g==', 'Cl4Yfkc=', 'CVESdkU=', 'ClwSf0U='],
+      [15816, 'gsSUqA==', 'gI6e+LG/orzs2g==', 'BlgfdEY=', 'Cl0adEQ=', 'ClkedUQ='],
+    ],
+  };
+  globalThis.fetch = async (url) => {
+    if (String(url).endsWith('/st')) {
+      return new Response(bootstrapHtml, { status: 200 });
+    }
+    return new Response(JSON.stringify(searchPayload), { status: 200 });
+  };
+  try {
+    const resp = await worker.fetch(new Request('https://comcigan.753210.xyz/api/comcigan/search?school=양동중학교'));
+    assert.equal(resp.status, 200);
+    const body = await resp.json();
+    assert.equal(body.ok, true);
+    assert.equal(body.fallback, false);
+    assert.equal(body.source, 'comcigan-v2');
+    assert.equal(body.count, 2);
+    assert.deepEqual(body.schools, [
+      { region: '경기', name: '양동중학교', code: 45985 },
+      { region: '서울', name: '양동중학교', code: 44134 },
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+// 6. In-memory session cache & auto-invalidation retry tests
+await runTest('searchComciganSchools reuses cached bootstrap session on warm calls (1 upstream POST)', async () => {
+  clearComciSessionCache();
+  let bootstrapCalls = 0;
+  let postCalls = 0;
+  const bootstrapHtml = [
+    "<html><script>window.__HourRequestToken='tok_warm';",
+    "url:'./121855';var s7='19767l'+encodeURIComponent(sc);btoa(s7+'_2514');",
+    "String.fromCharCode(62,105,43,71,112,96,101,108,93,105,57,118);",
+    "var k=7908;var r=Math.floor(data[i][0]/k)+2;var data3=Number(Db82(data[i][r]));",
+    '</script></html>',
+  ].join('');
+  const searchPayload = {
+    학교검색: [
+      [15816, 'gsSUqA==', 'gI6e+LG/orzs2g==', 'BlgfdEY=', 'Cl0adEQ=', 'ClkedUQ='],
+    ],
+  };
+  globalThis.fetch = async (url) => {
+    if (String(url).endsWith('/st')) {
+      bootstrapCalls++;
+      return new Response(bootstrapHtml, { status: 200 });
+    }
+    postCalls++;
+    return new Response(JSON.stringify(searchPayload), { status: 200 });
+  };
+  try {
+    const r1 = await worker.fetch(new Request('https://comcigan.753210.xyz/api/comcigan/search?school=양동중학교'));
+    const b1 = await r1.json();
+    assert.equal(b1.ok, true);
+    assert.equal(b1.fallback, false);
+    assert.equal(b1.count, 1);
+
+    const r2 = await worker.fetch(new Request('https://comcigan.753210.xyz/api/comcigan/search?school=양동중학교'));
+    const b2 = await r2.json();
+    assert.equal(b2.ok, true);
+    assert.equal(b2.fallback, false);
+    assert.equal(b2.count, 1);
+
+    assert.equal(bootstrapCalls, 1, 'Expected only 1 bootstrap call across 2 searches');
+    assert.equal(postCalls, 2, 'Expected 2 search POST calls');
+  } finally {
+    globalThis.fetch = originalFetch;
+    clearComciSessionCache();
+  }
+});
+
+await runTest('stale cached session auto-invalidates and retries once on corrupt/invalid JSON', async () => {
+  clearComciSessionCache();
+  let bootstrapCalls = 0;
+  let postCalls = 0;
+  const bootstrapHtml = [
+    "<html><script>window.__HourRequestToken='tok_retry';",
+    "url:'./121855';var s7='19767l'+encodeURIComponent(sc);btoa(s7+'_2514');",
+    "String.fromCharCode(62,105,43,71,112,96,101,108,93,105,57,118);",
+    "var k=7908;var r=Math.floor(data[i][0]/k)+2;var data3=Number(Db82(data[i][r]));",
+    '</script></html>',
+  ].join('');
+  const searchPayload = {
+    학교검색: [
+      [15816, 'gsSUqA==', 'gI6e+LG/orzs2g==', 'BlgfdEY=', 'Cl0adEQ=', 'ClkedUQ='],
+    ],
+  };
+  globalThis.fetch = async (url) => {
+    if (String(url).endsWith('/st')) {
+      bootstrapCalls++;
+      return new Response(bootstrapHtml, { status: 200 });
+    }
+    postCalls++;
+    // 1st POST warms the cache; 2nd POST simulates stale token corrupt response; 3rd POST succeeds after retry
+    if (postCalls === 2) {
+      return new Response('<<<STALE_SESSION_GARBAGE>>>', { status: 200 });
+    }
+    return new Response(JSON.stringify(searchPayload), { status: 200 });
+  };
+  try {
+    const r1 = await worker.fetch(new Request('https://comcigan.753210.xyz/api/comcigan/search?school=양동중학교'));
+    assert.equal((await r1.json()).fallback, false);
+
+    const r2 = await worker.fetch(new Request('https://comcigan.753210.xyz/api/comcigan/search?school=양동중학교'));
+    const b2 = await r2.json();
+    assert.equal(b2.ok, true);
+    assert.equal(b2.fallback, false);
+    assert.equal(b2.count, 1);
+    assert.equal(bootstrapCalls, 2, 'Expected cache invalidation + 1 fresh bootstrap');
+    assert.equal(postCalls, 3, 'Expected 1 retry POST after stale session failure');
+  } finally {
+    globalThis.fetch = originalFetch;
+    clearComciSessionCache();
+  }
+});
+
+console.log(`\nAll ${passed} Comcigan Worker tests passed!`);

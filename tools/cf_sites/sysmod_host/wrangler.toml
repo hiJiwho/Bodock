@@ -1,0 +1,12 @@
+name = "bodock-sysmod-host"
+compatibility_date = "2026-01-01"
+workers_dev = false
+routes = [
+  { pattern = "*.sys.mod.bodock.753210.xyz/*", zone_name = "753210.xyz" }
+]
+
+# NOTE: Individual sys-* module Flutter Web bundles are built outside this
+# repository via `tools/web_modules/build_web_module.sh` and deployed directly
+# to their per-module Workers via `tools/deploy_0400.sh`.
+# Attach `[assets]` or `main = "src/index.js"` here when consolidating into a
+# single wildcard router Worker.

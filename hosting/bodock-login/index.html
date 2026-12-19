@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bo-dock Login — 교사 로그인 & 회원가입</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;600;800;900&family=Outfit:wght@600;800;900&display=swap" rel="stylesheet" />
+  <style>
+    @font-face {
+      font-family: 'SiwonhanSeolreim';
+      src: url('https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2312-1@1.1/seolleimcool-SemiBold.woff2') format('woff2');
+      font-weight: normal;
+      font-display: swap;
+    }
+    :root {
+      --bg: #070B14;
+      --card-bg: rgba(15, 23, 42, 0.9);
+      --card-border: rgba(255, 255, 255, 0.11);
+      --teal: #00F5D4;
+      --purple: #7F5AF0;
+      --orange: #FF8906;
+      --text: #FFFFFF;
+      --text-sub: #94A3B8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'SiwonhanSeolreim', 'Noto Sans KR', sans-serif; }
+    body {
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(at 0% 0%, rgba(127, 90, 240, 0.24) 0px, transparent 50%),
+        radial-gradient(at 100% 100%, rgba(0, 245, 212, 0.2) 0px, transparent 50%);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex; align-items: center; justify-content: center;
+      padding: 20px;
+    }
+    .card {
+      width: 100%; max-width: 480px; background: var(--card-bg);
+      border: 1.5px solid var(--card-border); border-radius: 26px;
+      padding: 30px 26px; backdrop-filter: blur(22px);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    }
+    .header { text-align: center; margin-bottom: 18px; }
+    .pill {
+      display: inline-block; font-size: 11.5px; font-weight: 800; color: var(--teal);
+      background: rgba(0, 245, 212, 0.12); border: 1px solid rgba(0, 245, 212, 0.3);
+      padding: 4px 12px; border-radius: 999px; margin-bottom: 8px;
+    }
+    h1 { font-family: 'Outfit', 'SiwonhanSeolreim', sans-serif; font-size: 24px; font-weight: 900; }
+    .tabs {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+      background: rgba(255, 255, 255, 0.04); padding: 5px; border-radius: 14px;
+      border: 1px solid var(--card-border); margin-bottom: 18px;
+    }
+    .tab-btn {
+      padding: 10px; border-radius: 10px; border: none; background: transparent;
+      color: var(--text-sub); font-size: 14px; font-weight: 800; cursor: pointer;
+    }
+    .tab-btn.active { background: var(--purple); color: #FFF; }
+    label { display: block; font-size: 12px; font-weight: 700; color: var(--text-sub); margin-bottom: 5px; }
+    input[type="text"], input:not([type]) {
+      width: 100%; padding: 11px 13px; border-radius: 12px;
+      border: 1px solid var(--card-border); background: rgba(255, 255, 255, 0.06);
+      color: #FFF; font-size: 13.5px; margin-bottom: 11px; outline: none;
+    }
+    input:focus { border-color: var(--teal); }
+    .row { display: flex; gap: 8px; align-items: center; }
+    .school-results {
+      max-height: 150px; overflow-y: auto; margin-bottom: 12px;
+      border: 1px solid var(--card-border); border-radius: 12px; background: rgba(7, 11, 20, 0.85);
+    }
+    .school-item {
+      width: 100%; text-align: left; padding: 9px 12px; background: transparent; border: none;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06); color: #FFF; cursor: pointer; font-size: 13px;
+    }
+    .school-item:hover { background: rgba(0, 245, 212, 0.14); }
+    .selected-school {
+      padding: 9px 12px; border-radius: 11px; margin-bottom: 12px;
+      background: rgba(0, 245, 212, 0.12); border: 1px solid rgba(0, 245, 212, 0.35);
+      font-size: 12.5px; color: var(--teal); font-weight: 700;
+    }
+    .check-row {
+      display: flex; align-items: center; gap: 8px; margin: 6px 0 12px;
+      font-size: 13.5px; color: #FFF; cursor: pointer; user-select: none;
+    }
+    .check-row input { width: 16px; height: 16px; accent-color: var(--teal); margin: 0; }
+    .btn {
+      width: 100%; padding: 13px 16px; border-radius: 14px; font-size: 14.5px; font-weight: 800;
+      border: none; cursor: pointer; display: flex; align-items: center; justify-content: center;
+      gap: 8px; transition: transform 0.16s ease;
+    }
+    .btn-sm { width: auto; padding: 11px 14px; margin-bottom: 11px; font-size: 13px; white-space: nowrap; }
+    .btn:hover { transform: translateY(-1px); }
+    .btn-teal { background: var(--teal); color: #051014; box-shadow: 0 10px 24px rgba(0, 245, 212, 0.24); margin-bottom: 10px; }
+    .btn-purple { background: var(--purple); color: #FFF; box-shadow: 0 10px 24px rgba(127, 90, 240, 0.28); margin-bottom: 10px; }
+    .btn-ghost { background: rgba(255, 255, 255, 0.06); color: var(--text-sub); border: 1px solid var(--card-border); }
+    .status-msg { margin-top: 14px; font-size: 13px; color: var(--teal); font-weight: 700; text-align: center; min-height: 20px; line-height: 1.5; }
+    .fallback-box {
+      margin-top: 16px; padding: 16px; border-radius: 16px;
+      background: rgba(255, 137, 6, 0.1); border: 1px solid rgba(255, 137, 6, 0.35);
+    }
+    .fallback-box h3 { font-size: 14px; color: var(--orange); margin-bottom: 6px; }
+    .fallback-box p { font-size: 12px; color: var(--text-sub); margin-bottom: 10px; line-height: 1.5; }
+    .hidden { display: none !important; }
+  </style>
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+  <style>
+    html.embed-mode .header { display: none !important; }
+  </style>
+  <script>
+    (function(){var q=new URLSearchParams(location.search);if(q.get('embed')==='1'||q.get('chrome')==='0')document.documentElement.classList.add('embed-mode');})();
+  </script>
+</head>
+<body>
+  <main class="card">
+    <div class="header">
+      <div id="portalPill" class="pill">Bo-dock Official OAuth</div>
+      <h1 id="pageTitle">교사 로그인</h1>
+    </div>
+
+    <div id="authTabs" class="tabs">
+      <button id="tabLogin" class="tab-btn active" type="button">로그인</button>
+      <button id="tabSignup" class="tab-btn" type="button">회원가입</button>
+    </div>
+
+    <!-- Login Panel -->
+    <section id="loginPanel">
+      <p id="loginDesc" style="font-size:13px; color:var(--text-sub); line-height:1.6; margin-bottom:18px; text-align:center;">
+        이미 가입된 Google 교사 계정으로 로그인합니다.<br />
+        Drive · 시간표 · 급식 호출 · 학급 쪽지가 자동 연동됩니다.
+      </p>
+      <button id="btnGoogleLogin" class="btn btn-teal" type="button">G Google 계정으로 로그인</button>
+    </section>
+
+    <!-- Signup Panel (Boardest-style: 학교 검색 + 교사 ID + 교사 명 + 담임교사 선택) -->
+    <section id="signupPanel" class="hidden">
+      <label for="schoolQuery">1. 학교 검색 (NEIS)</label>
+      <div class="row">
+        <input id="schoolQuery" placeholder="학교 이름 입력 (예: 서울중학교)" />
+        <button id="btnSearchSchool" class="btn btn-teal btn-sm" type="button">검색</button>
+      </div>
+      <div id="schoolResults" class="school-results hidden"></div>
+      <div id="selectedSchoolBox" class="selected-school hidden"></div>
+
+      <label for="suTeacherId">2. 교사 ID (필수 · 영문/숫자)</label>
+      <input id="suTeacherId" placeholder="예: teacher_kim01" />
+
+      <label for="suTeacherName">3. 교사 명 (필수)</label>
+      <input id="suTeacherName" placeholder="예: 김보독" />
+
+      <label class="check-row">
+        <input id="suIsHomeroom" type="checkbox" />
+        <span>담임 교사입니다 (선택 — 체크 시 담당 학년/반 입력)</span>
+      </label>
+
+      <div id="homeroomFields" class="row hidden">
+        <div style="flex:1;"><label for="suGrade">담당 학년</label><input id="suGrade" placeholder="예: 3" /></div>
+        <div style="flex:1;"><label for="suClassNo">담당 반</label><input id="suClassNo" placeholder="예: 2" /></div>
+      </div>
+
+      <button id="btnGoogleSignup" class="btn btn-purple" type="button">G Google 계정으로 교사 회원가입</button>
+    </section>
+
+    <button id="btnBack" class="btn btn-ghost" type="button">← 이전 페이지로 돌아가기</button>
+    <div id="status" class="status-msg"></div>
+
+    <!-- Popup Fallback Panel (shown if Chrome storage partitioning drops redirect result) -->
+    <div id="popupFallbackBox" class="fallback-box hidden">
+      <h3>브라우저 쿠키 차단으로 리다이렉트 인증이 중단되었나요?</h3>
+      <p>Chrome 제3자 쿠키 제한 환경에서는 아래 팝업 방식으로 즉시 로그인을 완료할 수 있습니다.</p>
+      <button id="btnPopupFallback" class="btn btn-teal" type="button">G 팝업 창으로 Google 로그인</button>
+    </div>
+
+    <!-- App Fallback Panel -->
+    <div id="fallbackBox" class="fallback-box hidden">
+      <h3>앱으로 자동 복귀되지 않았나요? (앱 폴백)</h3>
+      <p>아래 버튼으로 Bo-dock 앱을 직접 열거나, 인증 토큰을 복사해 앱에 붙여넣으세요.</p>
+      <button id="btnDeepLink" class="btn btn-teal" type="button">Bo-dock 앱 직접 열기 (bodock://)</button>
+      <button id="btnCopyToken" class="btn btn-ghost" type="button">인증 토큰 복사</button>
+    </div>
+  </main>
+
+  <script>
+    const firebaseConfig = {
+      apiKey: "AIzaSyDT4dWnjT28XtorYFsGBslKtlMBtwfpllA",
+      authDomain: "bodock-4e0af.firebaseapp.com",
+      projectId: "bodock",
+      storageBucket: "bodock.firebasestorage.app",
+      messagingSenderId: "502474443872",
+      appId: "1:502474443872:web:4c400aea1557e15519c705",
+      databaseURL: "https://bodock-default-rtdb.asia-southeast1.firebasedatabase.app"
+    };
+    const RTDB_BASE = "https://bodock-default-rtdb.asia-southeast1.firebasedatabase.app";
+    const PENDING_OAUTH_KEY = "bodock_pending_oauth_v1";
+    const PENDING_TTL_MS = 10 * 60 * 1000;
+    firebase.initializeApp(firebaseConfig);
+
+    const params = new URLSearchParams(location.search);
+    const statusEl = document.getElementById('status');
+    const popupFallbackBox = document.getElementById('popupFallbackBox');
+    let lastAuthPayload = null;
+    let selectedSchool = null;
+    let pendingMetaCache = null;
+
+    function loadPendingState() {
+      for (const store of [sessionStorage, localStorage]) {
+        try {
+          const raw = store.getItem(PENDING_OAUTH_KEY);
+          if (!raw) continue;
+          const parsed = JSON.parse(raw);
+          if (parsed && (!parsed.ts || Date.now() - parsed.ts < PENDING_TTL_MS)) {
+            return parsed;
+          }
+        } catch {}
+      }
+      return null;
+    }
+
+    function savePendingState(meta) {
+      const payload = JSON.stringify({ ...meta, ts: Date.now() });
+      try { sessionStorage.setItem(PENDING_OAUTH_KEY, payload); } catch {}
+      try { localStorage.setItem(PENDING_OAUTH_KEY, payload); } catch {}
+    }
+
+    function clearPendingState() {
+      try { sessionStorage.removeItem(PENDING_OAUTH_KEY); } catch {}
+      try { localStorage.removeItem(PENDING_OAUTH_KEY); } catch {}
+    }
+
+    const restoredPending = loadPendingState();
+    let target = params.get('target') || (restoredPending && restoredPending.target) || 'web';
+    let port = params.get('port') || (restoredPending && restoredPending.port) || '1217';
+    let redirect = params.get('redirect') || (restoredPending && restoredPending.redirect) || 'https://fast.bodock.753210.xyz';
+
+    // Tabs
+    const tabLogin = document.getElementById('tabLogin');
+    const tabSignup = document.getElementById('tabSignup');
+    const authTabs = document.getElementById('authTabs');
+    const portalPill = document.getElementById('portalPill');
+    const loginDesc = document.getElementById('loginDesc');
+    const loginPanel = document.getElementById('loginPanel');
+    const signupPanel = document.getElementById('signupPanel');
+    const pageTitle = document.getElementById('pageTitle');
+    const isCodockApp = (params.get('app') || '').trim().toLowerCase() === 'codock';
+
+    function applyCodockBranding() {
+      if (!isCodockApp) return;
+      document.title = 'Codock 시작하기 — Google 로그인';
+      if (portalPill) portalPill.textContent = 'Codock Studio OAuth';
+      if (pageTitle) pageTitle.textContent = 'Codock 시작하기';
+      if (authTabs) authTabs.classList.add('hidden');
+      if (signupPanel) signupPanel.classList.add('hidden');
+      if (loginPanel) loginPanel.classList.remove('hidden');
+      if (loginDesc) {
+        loginDesc.innerHTML =
+          'Google 계정으로 로그인하여 Codock 프로젝트를 안전하게 동기화합니다.<br />모든 파일은 앱 전용 공간(<code>appDataFolder</code>)에만 보관됩니다.';
+      }
+    }
+
+    function setTab(mode) {
+      if (isCodockApp) {
+        applyCodockBranding();
+        statusEl.textContent = '';
+        return;
+      }
+      const isSignup = mode === 'signup';
+      tabLogin.classList.toggle('active', !isSignup);
+      tabSignup.classList.toggle('active', isSignup);
+      loginPanel.classList.toggle('hidden', isSignup);
+      signupPanel.classList.toggle('hidden', !isSignup);
+      pageTitle.textContent = isSignup ? '교사 회원가입' : '교사 로그인';
+      statusEl.textContent = '';
+    }
+    tabLogin.onclick = () => setTab('login');
+    tabSignup.onclick = () => setTab('signup');
+    if (isCodockApp) {
+      applyCodockBranding();
+    } else if (params.get('mode') === 'signup') {
+      setTab('signup');
+    }
+
+    // Homeroom toggle
+    document.getElementById('suIsHomeroom').addEventListener('change', (e) => {
+      document.getElementById('homeroomFields').classList.toggle('hidden', !e.target.checked);
+    });
+
+    // NEIS School Search
+    async function searchSchool() {
+      const q = document.getElementById('schoolQuery').value.trim();
+      const listEl = document.getElementById('schoolResults');
+      if (q.length < 2) {
+        statusEl.style.color = '#FF8906';
+        statusEl.textContent = '학교 이름을 2글자 이상 입력해 주세요.';
+        return;
+      }
+      statusEl.style.color = '#00F5D4';
+      statusEl.textContent = 'NEIS에서 학교를 검색하는 중...';
+      try {
+        const res = await fetch(`https://open.neis.go.kr/hub/schoolInfo?Type=json&SCHUL_NM=${encodeURIComponent(q)}`);
+        const data = await res.json();
+        const rows = data?.schoolInfo?.[1]?.row || [];
+        if (rows.length === 0) {
+          listEl.classList.add('hidden');
+          statusEl.style.color = '#FF8906';
+          statusEl.textContent = '검색된 학교가 없습니다.';
+          return;
+        }
+        statusEl.textContent = `${rows.length}개 학교가 검색되었습니다. 아래에서 선택하세요.`;
+        listEl.innerHTML = '';
+        rows.slice(0, 15).forEach((r) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'school-item';
+          btn.textContent = `${r.SCHUL_NM} (${r.ATPT_OFCDC_SC_NM} · ${r.ATPT_OFCDC_SC_CODE}_${r.SD_SCHUL_CODE})`;
+          btn.onclick = () => {
+            selectedSchool = {
+              schoolId: `${r.ATPT_OFCDC_SC_CODE}_${r.SD_SCHUL_CODE}`,
+              schoolName: r.SCHUL_NM,
+              officeCode: r.ATPT_OFCDC_SC_CODE,
+              schoolCode: r.SD_SCHUL_CODE,
+            };
+            const box = document.getElementById('selectedSchoolBox');
+            box.textContent = `✓ 선택된 학교: ${selectedSchool.schoolName} (${selectedSchool.schoolId})`;
+            box.classList.remove('hidden');
+            listEl.classList.add('hidden');
+            statusEl.textContent = '';
+          };
+          listEl.appendChild(btn);
+        });
+        listEl.classList.remove('hidden');
+      } catch (err) {
+        statusEl.style.color = '#FF8906';
+        statusEl.textContent = '학교 검색 오류: ' + String(err);
+      }
+    }
+    document.getElementById('btnSearchSchool').onclick = () => void searchSchool();
+    document.getElementById('schoolQuery').addEventListener('keydown', (e) => { if (e.key === 'Enter') void searchSchool(); });
+
+    function showAppFallback(payload) {
+      lastAuthPayload = payload;
+      document.getElementById('fallbackBox').classList.remove('hidden');
+    }
+
+    function isAppDataOnlyRequest() {
+      const appParam = (params.get('app') || '').trim().toLowerCase();
+      const scopeParam = (params.get('scope') || '').trim().toLowerCase();
+      if (appParam === 'codock' || scopeParam === 'drive.appdata' || scopeParam === 'appdata') {
+        return true;
+      }
+      try {
+        const host = new URL(redirect).hostname.toLowerCase();
+        if (host === 'codock.753210.xyz' || host === 'edit.codock.753210.xyz' || host === 'codock-by-jiwho.web.app' || host.endsWith('.codock.753210.xyz')) {
+          return true;
+        }
+      } catch {}
+      return false;
+    }
+
+    function createGoogleProvider() {
+      const provider = new firebase.auth.GoogleAuthProvider();
+      if (isAppDataOnlyRequest()) {
+        // Codock uses appDataFolder ONLY so project files never appear in regular Google Drive.
+        provider.addScope('https://www.googleapis.com/auth/drive.appdata');
+      } else {
+        provider.addScope('https://www.googleapis.com/auth/drive.file');
+        provider.addScope('https://www.googleapis.com/auth/drive.appdata');
+      }
+      provider.setCustomParameters({ prompt: 'select_account' });
+      return provider;
+    }
+
+    async function completeRedirect(payload, destOverride) {
+      statusEl.style.color = '#00F5D4';
+      statusEl.textContent = `${payload.name}님 인증 완료! 이동 중...`;
+      const activeTarget = payload.target || target;
+      const activePort = payload.port || port;
+      const activeRedirect = destOverride || payload.redirect || redirect;
+
+      if (activeTarget === 'win' || activeTarget === 'desktop' || activeTarget === 'app') {
+        const cb = new URL(`http://127.0.0.1:${encodeURIComponent(activePort)}/oauth-callback`);
+        cb.searchParams.set('auth', 'success');
+        cb.searchParams.set('token', payload.token);
+        cb.searchParams.set('accessToken', payload.token);
+        cb.searchParams.set('name', payload.name);
+        cb.searchParams.set('email', payload.email);
+        cb.searchParams.set('role', 'teacher');
+        if (payload.idToken) cb.searchParams.set('idToken', payload.idToken);
+        if (payload.teacherId) cb.searchParams.set('teacherId', payload.teacherId);
+        if (payload.schoolId) cb.searchParams.set('schoolId', payload.schoolId);
+        if (payload.schoolName) cb.searchParams.set('schoolName', payload.schoolName);
+        showAppFallback(payload);
+        try {
+          await fetch(cb.toString(), { mode: 'no-cors' });
+          statusEl.textContent = 'Bo-dock 앱으로 인증 정보를 전송했습니다! 앱 창으로 돌아가세요.';
+        } catch {
+          statusEl.textContent = '로컬 앱 연결에 실패했습니다. 아래 앱 폴백 버튼을 사용해 주세요.';
+        }
+        return;
+      }
+
+      // If opened as a popup from teach.753210.xyz, fast.bodock.753210.xyz, or edit.codock.753210.xyz,
+      // deliver the real Google OAuth payload directly via postMessage and close the popup.
+      if (window.opener && !window.opener.closed) {
+        try {
+          window.opener.postMessage({
+            type: 'bodock-oauth-result',
+            auth: 'success',
+            token: payload.token,
+            accessToken: payload.token,
+            access_token: payload.token,
+            idToken: payload.idToken || '',
+            role: 'teacher',
+            name: payload.name,
+            email: payload.email,
+            teacherId: payload.teacherId || '',
+            schoolId: payload.schoolId || '',
+            schoolName: payload.schoolName || '',
+          }, '*');
+          statusEl.textContent = `${payload.name} (${payload.email}) 로그인 완료! 창을 닫습니다...`;
+          setTimeout(() => { try { window.close(); } catch {} }, 400);
+          return;
+        } catch {}
+      }
+
+      // Same-window redirect back to teach.753210.xyz / fast.bodock.753210.xyz / redirect URL.
+      const dest = new URL(activeRedirect);
+      dest.searchParams.set('auth', 'success');
+      dest.searchParams.set('token', payload.token);
+      dest.searchParams.set('accessToken', payload.token);
+      dest.searchParams.set('role', 'teacher');
+      dest.searchParams.set('name', payload.name);
+      dest.searchParams.set('email', payload.email);
+      if (payload.idToken) dest.searchParams.set('idToken', payload.idToken);
+      if (payload.teacherId) dest.searchParams.set('teacherId', payload.teacherId);
+      if (payload.schoolId) dest.searchParams.set('schoolId', payload.schoolId);
+      if (payload.schoolName) dest.searchParams.set('schoolName', payload.schoolName);
+      location.replace(dest.toString());
+    }
+
+    async function finalizeAuthResult(result, meta) {
+      const credential = result && result.credential;
+      // Drive/OAuth access token ONLY. A Firebase ID token is a different credential
+      // and must never be substituted for it.
+      const accessToken = credential && credential.accessToken;
+      if (!accessToken) {
+        throw new Error('Google OAuth access token을 받지 못했습니다. 다시 로그인해 주세요.');
+      }
+      const idToken = (credential && credential.idToken) || '';
+      const uid = result.user.uid;
+      const isSignup = Boolean(meta && meta.isSignup);
+      let schoolId = (meta && meta.schoolId) || '';
+      let schoolName = (meta && meta.schoolName) || '';
+      let teacherId = (meta && meta.teacherId) || '';
+      const teacherName = (meta && meta.teacherName) || '';
+      const isHomeroom = Boolean(meta && meta.isHomeroom);
+      const grade = (meta && meta.grade) || '';
+      const classNo = (meta && meta.classNo) || '';
+      const name = teacherName || result.user.displayName || '교사';
+      const email = result.user.email || '';
+
+      if (isSignup) {
+        await fetch(`${RTDB_BASE}/bodock_teachers/${encodeURIComponent(uid)}.json`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ uid, teacherId, name, email, schoolId, schoolName, isHomeroom, grade, classNo, createdAt: Date.now() }),
+        }).catch(() => {});
+      } else {
+        try {
+          const prof = await fetch(`${RTDB_BASE}/bodock_teachers/${encodeURIComponent(uid)}.json`).then(r => r.json());
+          if (prof) {
+            if (prof.schoolId) schoolId = prof.schoolId;
+            if (prof.schoolName) schoolName = prof.schoolName;
+            if (prof.teacherId) teacherId = prof.teacherId;
+          }
+        } catch {}
+      }
+
+      clearPendingState();
+      await completeRedirect({
+        token: accessToken,
+        idToken,
+        name,
+        email,
+        teacherId,
+        schoolId,
+        schoolName,
+        target: (meta && meta.target) || target,
+        port: (meta && meta.port) || port,
+        redirect: (meta && meta.redirect) || redirect,
+      });
+    }
+
+    function collectOAuthMeta(isSignup) {
+      const meta = {
+        isSignup,
+        schoolId: '',
+        schoolName: '',
+        teacherId: '',
+        teacherName: '',
+        isHomeroom: false,
+        grade: '',
+        classNo: '',
+        target,
+        port,
+        redirect,
+      };
+      if (isSignup) {
+        if (!selectedSchool) {
+          statusEl.style.color = '#FF8906';
+          statusEl.textContent = '먼저 학교 검색에서 소속 학교를 선택해 주세요.';
+          return null;
+        }
+        meta.schoolId = selectedSchool.schoolId;
+        meta.schoolName = selectedSchool.schoolName;
+        meta.teacherId = document.getElementById('suTeacherId').value.trim();
+        meta.teacherName = document.getElementById('suTeacherName').value.trim();
+        meta.isHomeroom = document.getElementById('suIsHomeroom').checked;
+        meta.grade = meta.isHomeroom ? document.getElementById('suGrade').value.trim() : '';
+        meta.classNo = meta.isHomeroom ? document.getElementById('suClassNo').value.trim() : '';
+        if (!meta.teacherId || !meta.teacherName) {
+          statusEl.style.color = '#FF8906';
+          statusEl.textContent = '교사 ID와 교사 명을 모두 입력해 주세요.';
+          return null;
+        }
+      }
+      return meta;
+    }
+
+    function renderAuthError(err) {
+      statusEl.style.color = '#FF8906';
+      if (err && err.code === 'auth/unauthorized-domain') {
+        statusEl.innerHTML = 'Firebase 콘솔(Authentication → Settings → Authorized domains)에 <code>' + location.hostname + '</code> 도메인이 추가되어 있어야 합니다.';
+      } else {
+        statusEl.textContent = '인증 오류: ' + (err && err.message ? err.message : String(err));
+      }
+    }
+
+    async function runGoogleOAuthPopup(meta) {
+      popupFallbackBox.classList.add('hidden');
+      statusEl.style.color = '#00F5D4';
+      statusEl.textContent = 'Google 인증 창을 여는 중...';
+      try {
+        const provider = createGoogleProvider();
+        const result = await firebase.auth().signInWithPopup(provider);
+        await finalizeAuthResult(result, meta);
+      } catch (err) {
+        renderAuthError(err);
+      }
+    }
+
+    async function runGoogleOAuth(isSignup, forcePopup = false) {
+      const meta = collectOAuthMeta(isSignup);
+      if (!meta) return;
+      pendingMetaCache = meta;
+
+      const isOpenedAsPopup = Boolean(window.opener && !window.opener.closed);
+      // Use popup only if explicitly requested or if login page itself was opened as a popup.
+      if (forcePopup || isOpenedAsPopup) {
+        await runGoogleOAuthPopup(meta);
+        return;
+      }
+
+      // Default same-window redirect flow via Firebase signInWithRedirect + getRedirectResult.
+      statusEl.style.color = '#00F5D4';
+      statusEl.textContent = 'Google 계정 인증 페이지로 이동 중...';
+      savePendingState(meta);
+      try {
+        const provider = createGoogleProvider();
+        await firebase.auth().signInWithRedirect(provider);
+      } catch (err) {
+        clearPendingState();
+        // Fallback to popup on same-origin top-level window if redirect cannot start.
+        if (err && err.code !== 'auth/unauthorized-domain') {
+          await runGoogleOAuthPopup(meta);
+        } else {
+          renderAuthError(err);
+        }
+      }
+    }
+
+    // Complete pending Firebase signInWithRedirect on page load (handles Chrome storage partitioning).
+    async function handleRedirectReturn() {
+      const pending = loadPendingState();
+      if (pending) {
+        statusEl.style.color = '#00F5D4';
+        statusEl.textContent = 'Google 인증 결과를 확인하는 중...';
+      }
+      try {
+        const result = await firebase.auth().getRedirectResult();
+        if (result && result.user) {
+          await finalizeAuthResult(result, pending || { isSignup: false, target, port, redirect });
+          return;
+        }
+        // Chrome third-party cookie / storage partitioning can cause getRedirectResult()
+        // to return null after returning from firebaseapp.com. Surface a 1-click popup fallback
+        // while keeping the saved target/redirect context intact.
+        if (pending) {
+          pendingMetaCache = pending;
+          clearPendingState();
+          statusEl.style.color = '#FF8906';
+          statusEl.textContent = '브라우저 스토리지 분할로 리다이렉트 세션을 읽지 못했습니다. 아래 팝업 로그인을 눌러 완료해 주세요.';
+          popupFallbackBox.classList.remove('hidden');
+        }
+      } catch (err) {
+        clearPendingState();
+        renderAuthError(err);
+        if (pending) {
+          pendingMetaCache = pending;
+          popupFallbackBox.classList.remove('hidden');
+        }
+      }
+    }
+
+    document.getElementById('btnGoogleLogin').onclick = () => void runGoogleOAuth(false, false);
+    document.getElementById('btnGoogleSignup').onclick = () => void runGoogleOAuth(true, false);
+    document.getElementById('btnPopupFallback').onclick = () => {
+      const meta = pendingMetaCache || collectOAuthMeta(!signupPanel.classList.contains('hidden'));
+      if (meta) void runGoogleOAuthPopup(meta);
+    };
+    document.getElementById('btnBack').onclick = () => { location.href = redirect; };
+
+    document.getElementById('btnDeepLink').onclick = () => {
+      if (!lastAuthPayload) return;
+      location.href = `bodock://auth?token=${encodeURIComponent(lastAuthPayload.token)}&name=${encodeURIComponent(lastAuthPayload.name)}&email=${encodeURIComponent(lastAuthPayload.email || '')}&teacherId=${encodeURIComponent(lastAuthPayload.teacherId || '')}&schoolId=${encodeURIComponent(lastAuthPayload.schoolId || '')}`;
+    };
+    document.getElementById('btnCopyToken').onclick = async () => {
+      if (!lastAuthPayload) return;
+      await navigator.clipboard.writeText(lastAuthPayload.token);
+      statusEl.textContent = '인증 토큰이 클립보드에 복사되었습니다!';
+    };
+
+    void handleRedirectReturn();
+  </script>
+</body>
+</html>

@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bo-dock — 차세대 스마트 스쿨 마이크로커널 OS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;600;800;900&family=Outfit:wght@700;800;900&display=swap" rel="stylesheet" />
+  <style>
+    @font-face {
+      font-family: 'SiwonhanSeolreim';
+      src: url('https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2312-1@1.1/seolleimcool-SemiBold.woff2') format('woff2');
+      font-weight: normal;
+      font-display: swap;
+    }
+    :root {
+      --bg: #070B14;
+      --card-bg: rgba(15, 23, 42, 0.86);
+      --card-border: rgba(255, 255, 255, 0.1);
+      --teal: #00F5D4;
+      --purple: #7F5AF0;
+      --orange: #FF8906;
+      --text: #FFFFFF;
+      --text-sub: #94A3B8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'SiwonhanSeolreim', 'Noto Sans KR', sans-serif; }
+    body {
+      min-height: 100vh;
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(at 0% 0%, rgba(127, 90, 240, 0.25) 0px, transparent 50%),
+        radial-gradient(at 100% 100%, rgba(0, 245, 212, 0.2) 0px, transparent 50%);
+      color: var(--text);
+      padding: 24px 20px 64px;
+    }
+    .wrap { max-width: 1100px; margin: 0 auto; }
+    .nav {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 14px 20px; background: var(--card-bg); border: 1.5px solid var(--card-border);
+      border-radius: 20px; backdrop-filter: blur(20px); margin-bottom: 56px;
+    }
+    .brand { font-family: 'Outfit', sans-serif; font-size: 21px; font-weight: 900; }
+    .brand span { color: var(--teal); }
+    .nav-links { display: flex; gap: 10px; flex-wrap: wrap; }
+    .hero { text-align: center; margin-bottom: 56px; }
+    .pill {
+      display: inline-block; font-size: 12px; font-weight: 800; color: var(--teal);
+      background: rgba(0, 245, 212, 0.12); border: 1px solid rgba(0, 245, 212, 0.3);
+      padding: 5px 14px; border-radius: 999px; margin-bottom: 18px;
+    }
+    h1 { font-family: 'Outfit', 'SiwonhanSeolreim', sans-serif; font-size: clamp(34px, 6vw, 56px); font-weight: 900; line-height: 1.15; margin-bottom: 18px; }
+    h1 span { color: var(--teal); }
+    .hero p { font-size: 17px; color: var(--text-sub); max-width: 680px; margin: 0 auto 30px; line-height: 1.7; }
+    .actions { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; }
+    .btn {
+      padding: 14px 22px; border-radius: 15px; font-size: 15px; font-weight: 800;
+      text-decoration: none; display: inline-flex; align-items: center; gap: 8px;
+      transition: transform 0.16s ease;
+    }
+    .btn:hover { transform: translateY(-2px); }
+    .btn-teal { background: var(--teal); color: #051014; box-shadow: 0 10px 26px rgba(0, 245, 212, 0.28); }
+    .btn-purple { background: var(--purple); color: #FFF; box-shadow: 0 10px 26px rgba(127, 90, 240, 0.28); }
+    .btn-ghost { background: rgba(255,255,255,0.06); color: #FFF; border: 1px solid var(--card-border); padding: 9px 14px; font-size: 13px; border-radius: 11px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; }
+    .card {
+      background: var(--card-bg); border: 1.5px solid var(--card-border);
+      border-radius: 24px; padding: 26px 24px; backdrop-filter: blur(20px);
+    }
+    .card h2 { font-size: 19px; font-weight: 900; margin-bottom: 8px; }
+    .card p { font-size: 13.5px; color: var(--text-sub); line-height: 1.65; }
+    footer { text-align: center; margin-top: 56px; font-size: 12.5px; color: #64748B; }
+  </style>
+  <style>
+    html.embed-mode .nav { display: none !important; }
+  </style>
+  <script>
+    (function(){var q=new URLSearchParams(location.search);if(q.get('embed')==='1'||q.get('chrome')==='0')document.documentElement.classList.add('embed-mode');})();
+  </script>
+</head>
+<body>
+  <div class="wrap">
+    <nav class="nav">
+      <div class="brand">Bo-<span>dock</span></div>
+      <div class="nav-links">
+        <a class="btn btn-ghost" href="https://fast.bodock.753210.xyz/">웹 런처</a>
+        <a class="btn btn-ghost" href="https://hijiwho.github.io/Bodock-store/" target="_blank">모듈 스토어</a>
+        <a class="btn btn-ghost" href="https://teach.753210.xyz">교사 웹 콘솔</a>
+        <a class="btn btn-ghost" href="https://github.com/hiJiwho/Bodock-releases/releases/latest" target="_blank">다운로드</a>
+        <a class="btn btn-ghost" href="https://github.com/hiJiwho/Codock" target="_blank">Codock SDK</a>
+      </div>
+    </nav>
+
+    <section class="hero">
+      <div class="pill">Smart School Microkernel OS · Open Source</div>
+      <h1>런처는 동결, 모든 기능은 <span>무음 핫스왑</span></h1>
+      <p>
+        전자칠판·교사·학생 통합 Flutter 앱(Bo-dock Class), 모듈별 웹 런처(fast.bodock.753210.xyz), 그리고 공식 통합 IDE(Codock Studio)까지 —
+        모듈(`.BDM`)만 교체하면 앱 재설치 없이 모든 교실과 교사 기기가 최신 상태로 유지됩니다.
+      </p>
+      <div class="actions">
+        <a class="btn btn-teal" href="https://fast.bodock.753210.xyz/">🚀 웹 런처 바로 시작</a>
+        <a class="btn btn-purple" href="https://login.bodock.753210.xyz">👩‍🏫 교사 로그인 · 회원가입</a>
+        <a class="btn btn-ghost" style="padding:14px 20px; font-size:15px;" href="https://github.com/hiJiwho/Bodock-releases/releases/latest" target="_blank">⬇️ 앱 다운로드 (Windows/Android)</a>
+      </div>
+    </section>
+
+    <section class="grid">
+      <div class="card">
+        <h2>🧩 4-티어 마이크로커널 (.BDM)</h2>
+        <p>시스템(`sys`), 퍼스트(`basic`), 세컨드(Flutter `dart_eval`), 서드(Web) 4계층 구조로 안전하게 샌드박싱 실행되며 A/B 슬롯 무음 핫스왑을 지원합니다.</p>
+      </div>
+      <div class="card">
+        <h2>🖥️ Launcher3 홈 & 실시간 위젯</h2>
+        <p>교실 전자칠판과 웹 런처(`bdo.web.app`) 모두에서 급식·시간표·시계·학급 쪽지 위젯을 한 화면에 배치하고 실시간으로 연동합니다.</p>
+      </div>
+      <div class="card">
+        <h2>🛠️ Codock Studio 공식 SDK</h2>
+        <p>Figma/PPT 하이브리드 UI 빌더, Blockly, Monaco 에디터, MCP AI 연동으로 누구나 <code>.web.BDM</code> · <code>.flutter.BDM</code> · Electron 앱을 제작할 수 있습니다.</p>
+      </div>
+      <div class="card">
+        <h2>🔌 가이드 ① 보독 API로 외부 앱 개발</h2>
+        <p>외부 웹/Electron/Flutter 앱 연동 계약은 <code>docs/EXTERNAL_API.md</code>에 정리되어 있습니다. 모듈 내부 JS는 <code>BodockSDK</code>(<code>school</code>·<code>neis</code>·<code>timetable</code>·<code>kv</code> 등)로 보독 API를 호출하고, 시스템 모듈은 Flutter/Dart 네이티브 API 전용이라 외부 웹 주소를 제공하지 않습니다.</p>
+      </div>
+      <div class="card">
+        <h2>📦 가이드 ② 보독 안에서 BDM 모듈 만들기</h2>
+        <p><a href="https://edit.codock.753210.xyz" style="color:#00F5D4;">edit.codock.753210.xyz</a>에서 <strong>웹/Flutter → 보독 모듈(.BDM)</strong>을 선택해 UI·블록 코딩 후 5종 Export로 패키징하여 Bo-dock 스토어에 바로 등록하세요.</p>
+      </div>
+    </section>
+
+    <footer>bodock.web.app · bdo.web.app · bdm.web.app · Open Source by hiJiwho</footer>
+  </div>
+</body>
+</html>
