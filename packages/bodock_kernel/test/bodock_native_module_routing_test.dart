@@ -147,25 +147,29 @@ void main() {
       }
     });
 
-    test('routes non-native system modules to sys.mod host when isSystemModule is true', () {
+    test('returns empty URL for pure-Dart API-only system modules when isSystemModule is true', () {
       expect(
         bodockWebModulePopupUrl('webview', isSystemModule: true),
-        'https://webview.sys.mod.bodock.753210.xyz?embed=1&chrome=0',
+        isEmpty,
       );
       expect(
         bodockWebModulePopupUrl('oobe', isSystemModule: true),
-        'https://oobe.sys.mod.bodock.753210.xyz?embed=1&chrome=0',
+        isEmpty,
       );
     });
 
-    test('routes non-native modules to same-origin popup when isSystemModule is false', () {
+    test('routes non-native third-party modules to same-origin popup and keeps API-only system modules empty', () {
+      expect(
+        bodockWebModulePopupUrl('custom-community-mod', isSystemModule: false),
+        '?module=custom-community-mod&popup=1&chrome=0',
+      );
       expect(
         bodockWebModulePopupUrl('webview', isSystemModule: false),
-        '?module=webview&popup=1&chrome=0',
+        isEmpty,
       );
       expect(
         bodockWebModulePopupUrl('oobe', isSystemModule: false),
-        '?module=oobe&popup=1&chrome=0',
+        isEmpty,
       );
     });
   });

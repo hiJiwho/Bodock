@@ -116,24 +116,17 @@ Future<bool> bodockWebToggleFullscreen() async {
 /// Resolves the popup target URL for [moduleId] on web.
 String bodockWebModulePopupUrl(
   String moduleId, {
-  required bool isSystemModule,
+  bool isSystemModule = false,
 }) {
-  if (isSystemModule && !bodockIsNativeIntegratedModule(moduleId)) {
-    return 'https://$moduleId.sys.mod.bodock.753210.xyz?embed=1&chrome=0';
+  final trimmed = moduleId.trim();
+  if (trimmed.isEmpty) return '';
+  if (bodockIsNativeIntegratedModule(trimmed)) {
+    return '?module=${Uri.encodeComponent(trimmed)}&popup=1&chrome=0';
   }
-  final current = Uri.parse(html.window.location.href);
-  final nextParams = Map<String, String>.from(current.queryParameters)
-    ..['module'] = moduleId
-    ..['popup'] = '1'
-    ..['chrome'] = '0';
-  return Uri(
-    scheme: current.scheme,
-    userInfo: current.userInfo,
-    host: current.host,
-    port: current.hasPort ? current.port : null,
-    path: current.path,
-    queryParameters: nextParams,
-  ).toString();
+  if (bodockIsSystemApiOnlyModule(trimmed) || isSystemModule) {
+    return '';
+  }
+  return '?module=${Uri.encodeComponent(trimmed)}&popup=1&chrome=0';
 }
 
 String _escapeHtml(String value) => value

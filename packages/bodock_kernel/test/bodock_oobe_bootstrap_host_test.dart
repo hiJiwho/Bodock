@@ -9,7 +9,7 @@ void main() {
   });
 
   testWidgets(
-      'pending:true OOBE skips iframe/probe on web and renders built-in fallback',
+      'pending:true OOBE skips iframe/probe on web and renders built-in Flutter OOBE',
       (tester) async {
     var probeCalled = false;
     final manager = BodockModuleManager();
@@ -54,7 +54,8 @@ void main() {
     expect(find.byType(BodockOobeFallback), findsOneWidget);
   });
 
-  testWidgets('unreachable/HTTP 500 OOBE enters fallback without mounting view',
+  testWidgets(
+      'live OOBE always uses Flutter native BodockOobeFallback without probing oobe.sys.mod',
       (tester) async {
     var probeCalled = false;
     final manager = BodockModuleManager();
@@ -83,7 +84,7 @@ void main() {
             brandIdentityOverride: BodockBrandIdentity.defaultIdentity,
             oobeUrlProber: (_) async {
               probeCalled = true;
-              return false; // Simulate HTTP 500 / unreachable
+              return true;
             },
           ),
         ),
@@ -92,57 +93,15 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
 
-    expect(probeCalled, isTrue);
+    expect(probeCalled, isFalse);
     expect(find.byType(BodockModuleView), findsNothing);
+    expect(find.byType(HtmlElementView), findsNothing);
     expect(find.byType(BodockOobeFallback), findsOneWidget);
   });
 
   testWidgets(
-      'mounted OOBE separates fallback button above module view without overlap',
+      'default brand identity has empty oobeWebUrl (Flutter-native OOBE only)',
       (tester) async {
-    final manager = BodockModuleManager();
-    addTearDown(manager.dispose);
-
-    const liveOobe = BodockModuleManifest(
-      id: 'oobe',
-      name: 'Bo-dock OOBE Setup',
-      version: '1.0.0',
-      layer: BodockLayer.sysmod,
-      entry: 'logic.js',
-      pending: false,
-      webUrl: 'https://oobe.sys.mod.bodock.753210.xyz',
-    );
-
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: BodockBootstrapHost(
-            manager: manager,
-            presetId: 'class',
-            title: 'Bo-dock',
-            onReady: () {},
-            isWebOverride: true,
-            oobeModuleOverride: liveOobe,
-            brandIdentityOverride: BodockBrandIdentity.defaultIdentity,
-            oobeUrlProber: (_) async => true,
-          ),
-        ),
-      ),
-    );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
-
-    final fallbackBtn = find.byKey(const Key('bodock_oobe_fallback_button'));
-    final moduleView = find.byKey(const Key('bodock_oobe_module_view'));
-    expect(fallbackBtn, findsOneWidget);
-    expect(moduleView, findsOneWidget);
-
-    final btnRect = tester.getRect(fallbackBtn);
-    final viewRect = tester.getRect(moduleView);
-    expect(btnRect.bottom, lessThanOrEqualTo(viewRect.top));
-
-    await tester.tap(fallbackBtn);
-    await tester.pump();
-    expect(find.byType(BodockOobeFallback), findsOneWidget);
+    expect(BodockBrandIdentity.defaultIdentity.oobeWebUrl, isEmpty);
   });
 }

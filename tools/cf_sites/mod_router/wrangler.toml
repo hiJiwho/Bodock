@@ -1,0 +1,7 @@
+name = "bodock-mod-router"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+# Deploy route (configure via Cloudflare Dashboard / wrangler):
+# *.mod.bodock.753210.xyz/*
+# *.first.mod.bodock.753210.xyz/*

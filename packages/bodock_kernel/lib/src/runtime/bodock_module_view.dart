@@ -257,11 +257,13 @@ class _BodockModuleViewState extends State<BodockModuleView> {
     }
 
     if (rt == null) {
-
-      // 2. System modules (*.sys.mod.bodock.753210.xyz) remain on sys domain;
-      //    ALL first-party & store modules run natively inside fast.bodock (zero external basic.* link cards).
+      // System modules are pure Dart / API-only (no external *.sys.mod web/iframe).
+      // First-party & store modules run natively inside Bo-dock.
+      final sysWebUrl = isSysModule ? widget.module.resolveWebModuleUrl() : '';
       final Widget resolvedWebWidget = isSysModule
-          ? _buildSysModuleIframeShell(rawSysId)
+          ? (sysWebUrl.isEmpty
+              ? _buildSysModuleApiOnlyShell(rawSysId)
+              : _buildSysModuleIframeShell(rawSysId))
           : BodockIntegratedModuleView(
               manager: widget.manager,
               module: widget.module,
@@ -281,6 +283,15 @@ class _BodockModuleViewState extends State<BodockModuleView> {
 
     if (isSysModule) {
       final webUrl = widget.module.resolveWebModuleUrl();
+      if (webUrl.isEmpty) {
+        if (!mounted) return;
+        setState(() {
+          _loadingBdm = false;
+          _error = null;
+          _bdmWidget = _buildSysModuleApiOnlyShell(rawSysId);
+        });
+        return;
+      }
       final displayTitle = (BodockModuleIds.canonicalize(widget.module.id) ==
                   'timetable' ||
               rawSysId == 'timetable')
@@ -564,6 +575,79 @@ class _BodockModuleViewState extends State<BodockModuleView> {
           if (!widget.hideHeader) _buildSysModuleHeader(rawId),
           body,
         ],
+      ),
+    );
+  }
+
+  Widget _buildSysModuleApiOnlyShell(String rawId) {
+    final displayTitle = bodockDisplayName(
+      widget.module.id,
+      fallback: widget.module.name.isNotEmpty ? widget.module.name : rawId,
+    );
+    return _buildSysModuleNativeHostShell(
+      rawId,
+      Expanded(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: Container(
+              key: const Key('bodock_sysmod_api_only_card'),
+              margin: const EdgeInsets.all(24),
+              padding: const EdgeInsets.all(28),
+              decoration: BoxDecoration(
+                color: BodockSurfaceTokens.surface,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: BodockSurfaceTokens.outline),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  BodockPluginLogo(moduleId: widget.module.id, size: 52),
+                  const SizedBox(height: 16),
+                  Text(
+                    displayTitle,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: BodockSurfaceTokens.textPrimary,
+                      fontSize: 19,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    '이 시스템 모듈은 보독 커널 내부 Dart API 전용 서비스로 동작합니다.\n별도 외부 웹 페이지나 iframe 없이 다른 모듈에서 IPC로 호출됩니다.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: BodockSurfaceTokens.textSecondary,
+                      fontSize: 13.5,
+                      height: 1.5,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: BodockSurfaceTokens.surfaceAlt,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: BodockSurfaceTokens.outline),
+                    ),
+                    child: Text(
+                      'API 모듈 ID: ${widget.module.id}',
+                      style: const TextStyle(
+                        color: BodockSurfaceTokens.accent,
+                        fontSize: 12.5,
+                        fontFamily: 'monospace',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
