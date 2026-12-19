@@ -1,3 +1,4 @@
+import 'package:bodock_kernel/bodock_kernel.dart';
 import 'package:flutter/material.dart';
 
 /// Shared endpoints and constants for Bo-dock Teacher Web Console.
@@ -7,8 +8,7 @@ abstract final class TeacherConsoleConstants {
   static const String appVersion = 'v0.9.7';
   static const String teacherOAuthUrl = 'https://login.bodock.753210.xyz';
   static const String cloudConnectUrl = 'https://clouddock.web.app/connect/';
-  static const String rtdbBaseUrl =
-      'https://jiwhosboardest-default-rtdb.firebaseio.com';
+  static const String rtdbBaseUrl = kBodockDefaultRtdbBaseUrl;
   static const double desktopBreakpoint = 800;
 
   static const List<String> weekdayLabels = ['월', '화', '수', '목', '금'];

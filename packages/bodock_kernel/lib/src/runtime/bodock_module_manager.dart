@@ -22,6 +22,7 @@ import '../evc/bodock_root_bridge.dart';
 import '../models/bodock_module.dart';
 import '../services/bodock_classroom_identity_service.dart';
 import 'bodock_root_module_manifest.dart';
+import 'bodock_rtdb_config.dart';
 import '../theme/bodock_design_system.dart';
 import '../syscalls/bodock_syscalls.dart';
 import 'bodock_kernel_update_service.dart';
@@ -717,8 +718,7 @@ class BodockModuleManager extends ChangeNotifier {
 
   static const String _firestoreControlConfigsBaseUrl =
       'https://firestore.googleapis.com/v1/projects/jiwhosboardest/databases/(default)/documents/control_configs';
-  static const String _rtdbBaseUrl =
-      'https://jiwhosboardest-default-rtdb.firebaseio.com';
+  static const String _rtdbBaseUrl = kBodockDefaultRtdbBaseUrl;
   static const String _neisBaseUrl = 'https://open.neis.go.kr/hub';
   static const String _neisApiKey = '821179541cf54b6288d51741f30e1c90';
   static const String _comciganBaseUrl = 'https://comcigan.753210.xyz';
