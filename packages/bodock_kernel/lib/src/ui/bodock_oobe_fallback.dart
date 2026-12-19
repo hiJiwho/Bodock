@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:flutter/material.dart';
 
 import '../evc/bodock_bdm_spec.dart' show BodockModuleIds;
@@ -38,6 +38,7 @@ class BodockOobeFallback extends StatefulWidget {
     required this.title,
     required this.onReady,
     this.brandIdentity = BodockBrandIdentity.defaultIdentity,
+    @visibleForTesting this.skipRemoteBootstrap = false,
   });
 
   final BodockModuleManager manager;
@@ -45,6 +46,8 @@ class BodockOobeFallback extends StatefulWidget {
   final String title;
   final VoidCallback onReady;
   final BodockBrandIdentity brandIdentity;
+  @visibleForTesting
+  final bool skipRemoteBootstrap;
 
   @override
   State<BodockOobeFallback> createState() => _BodockOobeFallbackState();
@@ -64,6 +67,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
   int _classNo = 1;
   bool _dedicatedRoom = false;
   final TextEditingController _roomIdController = TextEditingController();
+  final ScrollController _pageScrollController = ScrollController();
   final ScrollController _moduleListScrollController = ScrollController();
   String? _roomIdError;
   int _cafeteriaNum = 1;
@@ -93,6 +97,12 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
     } else {
       _selectedRole = 'class';
     }
+    if (widget.skipRemoteBootstrap) {
+      _step = _BootstrapStep.roleSelection;
+      _progress = 0.90;
+      _subStatus = null;
+      return;
+    }
     _initSystemAndCatalog();
   }
 
@@ -101,6 +111,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
     _schoolIdController.dispose();
     _schoolNameController.dispose();
     _roomIdController.dispose();
+    _pageScrollController.dispose();
     _moduleListScrollController.dispose();
     super.dispose();
   }
@@ -117,6 +128,15 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
     }
 
     await widget.manager.loadLocalState();
+    if (widget.skipRemoteBootstrap) {
+      if (!mounted) return;
+      setState(() {
+        _step = _BootstrapStep.roleSelection;
+        _progress = 0.90;
+        _subStatus = null;
+      });
+      return;
+    }
     if (widget.manager.teacherEmail.trim().isNotEmpty) {
       final tName = widget.manager.teacherName.trim();
       final tEmail = widget.manager.teacherEmail.trim();
@@ -376,10 +396,24 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
   Future<void> _submitSchoolRegistration() async {
     if (_selectedRole == 'teacher' &&
         widget.manager.teacherEmail.trim().isEmpty) {
+      const msg =
+          '교사 모드(웹·앱 공통)는 Google 계정 로그인이 필수입니다. 먼저 Google 계정으로 교사 로그인을 완료해 주세요.';
       setState(() {
-        _teacherAuthError =
-            '교사 모드(웹·앱 공통)는 Google 계정 로그인이 필수입니다. 먼저 Google 계정으로 교사 로그인을 완료해 주세요.';
+        _teacherAuthError = msg;
       });
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      messenger?.hideCurrentSnackBar();
+      messenger?.showSnackBar(
+        SnackBar(
+          content: const Text(msg),
+          backgroundColor: const Color(0xFF991B1B),
+          action: SnackBarAction(
+            label: 'Google 로그인',
+            textColor: Colors.white,
+            onPressed: _loggingInTeacher ? () {} : _startTeacherGoogleLogin,
+          ),
+        ),
+      );
       return;
     }
     final schoolId = _schoolIdController.text.trim();
@@ -610,6 +644,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
         backgroundColor: BodockColors.background,
         body: Center(
           child: SingleChildScrollView(
+            controller: _pageScrollController,
             padding: const EdgeInsets.all(28),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 540),
@@ -1455,30 +1490,86 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
             ],
           ),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 16),
+        if (isTeacher &&
+            _teacherAuthError != null &&
+            widget.manager.teacherEmail.trim().isEmpty) ...[
+          Container(
+            key: const Key('oobe-step2-teacher-auth-banner'),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFF450A0A),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: const Color(0xFFF87171).withValues(alpha: 0.7),
+              ),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                const Icon(
+                  Icons.warning_amber_rounded,
+                  color: Color(0xFFFCA5A5),
+                  size: 20,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    _teacherAuthError!,
+                    style: const TextStyle(
+                      color: Color(0xFFFECACA),
+                      fontSize: 12.5,
+                      height: 1.35,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                TextButton(
+                  key: const Key('oobe-step2-banner-login-btn'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    backgroundColor: const Color(0xFFDC2626),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                  ),
+                  onPressed: _loggingInTeacher ? null : _startTeacherGoogleLogin,
+                  child: const Text(
+                    'Google 로그인',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         Row(
           children: [
             OutlinedButton(
+              key: const Key('oobe-step2-prev-btn'),
               style: OutlinedButton.styleFrom(
                 foregroundColor: const Color(0xFFCBD5E1),
                 side: const BorderSide(color: Color(0xFF334155)),
                 padding:
                     const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
               ),
-              onPressed: (_savingProfile || _loggingInTeacher)
-                  ? null
-                  : () => setState(() {
-                        _teacherAuthError = null;
-                        _schoolIdError = null;
-                        _roomIdError = null;
-                        _loggingInTeacher = false;
-                        _step = _BootstrapStep.roleSelection;
-                      }),
+              onPressed: () => setState(() {
+                _teacherAuthError = null;
+                _schoolIdError = null;
+                _roomIdError = null;
+                _loggingInTeacher = false;
+                _savingProfile = false;
+                _step = _BootstrapStep.roleSelection;
+              }),
               child: const Text('이전'),
             ),
             const SizedBox(width: 12),
             Expanded(
               child: FilledButton(
+                key: const Key('oobe-step2-next-btn'),
                 style: FilledButton.styleFrom(
                   backgroundColor: BodockColors.primary,
                   foregroundColor: Colors.white,

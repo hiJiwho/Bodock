@@ -137,14 +137,24 @@ class _BodockIntegratedModuleViewState
   int _selectedCallClass = 1;
   bool _timetableWeeklyView = true;
   bool _schoolDataLoading = false;
+  static const int _minMealDayOffset = -7;
+  static const int _maxMealDayOffset = 7;
+
   int _mealDayOffset = 0;
+  int _mealFetchSeq = 0;
   final Map<int, Map<String, dynamic>> _extraMealsByOffset = {};
   bool _loadingOffsetMeal = false;
   bool _mealDinnerTab = false;
   bool _showMealAllergens = true;
+  bool _showMealNutrition = false;
   int? _highlightedAllergyCode;
+  static const String _defaultMealCallMessage = '급식실로 이동해 주세요!';
+
   int _teacherHubTab = 0;
   bool _sendingMealCall = false;
+  bool _cancellingMealCall = false;
+  final TextEditingController _mealCallMessageController =
+      TextEditingController(text: _defaultMealCallMessage);
   final List<Map<String, dynamic>> _mealCallHistory = [];
 
   BodockTimeSettings get _effectiveTimeSettings =>
@@ -182,14 +192,23 @@ class _BodockIntegratedModuleViewState
     return DateTime(y, m, d);
   }
 
-  Future<void> _selectMealDayOffset(int nextOffset) async {
+  Future<void> _selectMealDayOffset(int nextOffset, {bool forceRefresh = false}) async {
+    if (nextOffset < _minMealDayOffset || nextOffset > _maxMealDayOffset) {
+      return;
+    }
+    final fetchSeq = ++_mealFetchSeq;
     setState(() {
       _mealDayOffset = nextOffset;
       _highlightedAllergyCode = null;
+      if (forceRefresh) {
+        _extraMealsByOffset.remove(nextOffset);
+      }
     });
-    if (nextOffset == 0 && widget.manager.cachedTodayMeal != null) return;
-    if (nextOffset == 1 && widget.manager.cachedTomorrowMeal != null) return;
-    if (_extraMealsByOffset.containsKey(nextOffset)) return;
+    if (!forceRefresh) {
+      if (nextOffset == 0 && widget.manager.cachedTodayMeal != null) return;
+      if (nextOffset == 1 && widget.manager.cachedTomorrowMeal != null) return;
+      if (_extraMealsByOffset.containsKey(nextOffset)) return;
+    }
     setState(() => _loadingOffsetMeal = true);
     try {
       final res = await widget.manager.syscalls.ipcCall(
@@ -197,7 +216,7 @@ class _BodockIntegratedModuleViewState
         'getMeal',
         <String, dynamic>{'offsetDays': nextOffset},
       );
-      if (mounted && res is Map) {
+      if (mounted && fetchSeq == _mealFetchSeq && res is Map) {
         setState(() {
           _extraMealsByOffset[nextOffset] = Map<String, dynamic>.from(res);
         });
@@ -205,10 +224,56 @@ class _BodockIntegratedModuleViewState
     } catch (_) {
       // Ignore transient fetch errors; UI falls back to empty state.
     } finally {
-      if (mounted) {
+      if (mounted && fetchSeq == _mealFetchSeq) {
         setState(() => _loadingOffsetMeal = false);
       }
     }
+  }
+
+  List<Map<String, String>> _extractNutritionItems(
+    Map<String, dynamic>? meal,
+    String calories,
+  ) {
+    final items = <Map<String, String>>[];
+    if (calories.isNotEmpty) {
+      items.add({'label': '열량', 'value': calories});
+    }
+    final rawList = meal?['nutritionItems'];
+    if (rawList is List) {
+      for (final entry in rawList) {
+        if (entry is Map) {
+          final label = (entry['label'] ?? '').toString().trim();
+          final value = (entry['value'] ?? '').toString().trim();
+          if (label.isNotEmpty) {
+            items.add({'label': label, 'value': value});
+          }
+        }
+      }
+      if (items.length > (calories.isNotEmpty ? 1 : 0)) {
+        return items;
+      }
+    }
+    final rawStr = (meal?['ntrInfo'] ?? meal?['nutrition'] ?? '').toString().trim();
+    if (rawStr.isNotEmpty) {
+      final normalized = rawStr
+          .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
+          .replaceAll('·', '\n');
+      for (final line in normalized.split('\n')) {
+        final trimmed = line.trim();
+        if (trimmed.isEmpty) continue;
+        final idx = trimmed.indexOf(':');
+        if (idx > 0) {
+          final label = trimmed.substring(0, idx).trim();
+          final value = trimmed.substring(idx + 1).trim();
+          if (label.isNotEmpty) {
+            items.add({'label': label, 'value': value});
+          }
+        } else {
+          items.add({'label': trimmed, 'value': ''});
+        }
+      }
+    }
+    return items;
   }
 
   bool get _hasSchoolConfig =>
@@ -233,6 +298,18 @@ class _BodockIntegratedModuleViewState
   }
 
   @override
+  void didUpdateWidget(covariant BodockIntegratedModuleView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.manager != widget.manager) {
+      oldWidget.manager.removeListener(_onManagerUpdated);
+      widget.manager.addListener(_onManagerUpdated);
+    }
+    if (oldWidget.module.id != widget.module.id) {
+      unawaited(_bootstrapModuleData());
+    }
+  }
+
+  @override
   void dispose() {
     widget.manager.removeListener(_onManagerUpdated);
     _msgController.dispose();
@@ -243,6 +320,7 @@ class _BodockIntegratedModuleViewState
     _taskDdayController.dispose();
     _cloudSearchController.dispose();
     _cloudOtpController.dispose();
+    _mealCallMessageController.dispose();
     super.dispose();
   }
 
@@ -277,9 +355,10 @@ class _BodockIntegratedModuleViewState
         await _loadMealCallHistory();
       }
       await _loadRoomNotices();
-    } else if (key == 'class-msg' ||
-        key == 'msgdock' ||
-        key == 'teacher' ||
+    } else if (key == 'class-msg' || key == 'msgdock') {
+      await _loadRoomNotices();
+      await _loadLocalMessages();
+    } else if (key == 'teacher' ||
         key == 'teacherdock' ||
         key == 'teacher-hub') {
       if (_hasSchoolConfig &&
@@ -287,21 +366,49 @@ class _BodockIntegratedModuleViewState
               widget.manager.cachedTodayMeal == null)) {
         unawaited(_refreshSchoolData());
       }
-      await _loadRoomNotices();
-      await _loadLocalMessages();
-      await _loadMealCallHistory();
+      await _refreshTeacherHubStats(includeRemote: false);
     } else if (key == 'assessment' || key == 'taskdock') {
       await _loadAssessments();
+    }
+  }
+
+  Future<void> _refreshTeacherHubStats({bool includeRemote = false}) async {
+    await Future.wait<void>([
+      _loadRoomNotices(),
+      _loadLocalMessages(),
+      _loadMealCallHistory(),
+      _loadAssessments(),
+    ]);
+    if (includeRemote) {
+      await Future.wait<void>([
+        _refreshSchoolData(),
+        if (widget.manager.isTeacherSignedIn) _refreshDriveFiles(),
+      ]);
+      // Re-read KV-backed stats after remote sync in case sync updated local stores.
+      await Future.wait<void>([
+        _loadRoomNotices(),
+        _loadLocalMessages(),
+        _loadMealCallHistory(),
+        _loadAssessments(),
+      ]);
+    } else if (widget.manager.isTeacherSignedIn && _driveFiles.isEmpty) {
+      unawaited(_refreshDriveFiles());
     }
   }
 
   Future<void> _refreshSchoolData() async {
     if (_schoolDataLoading) return;
     if (mounted) {
-      setState(() => _schoolDataLoading = true);
+      setState(() {
+        _schoolDataLoading = true;
+        _extraMealsByOffset.clear();
+      });
     }
     try {
       await widget.manager.refreshSchoolWidgets();
+      if (_mealDayOffset != 0 && _mealDayOffset != 1) {
+        await _selectMealDayOffset(_mealDayOffset, forceRefresh: true);
+      }
     } catch (_) {
       // Fallbacks are handled inside BodockModuleManager; never crash UI.
     } finally {
@@ -313,6 +420,13 @@ class _BodockIntegratedModuleViewState
 
   Future<void> _loadMealCallHistory() async {
     try {
+      final savedMsg = await widget.manager.syscalls.kvGet(
+        'sys-school',
+        'meal_call_message',
+      );
+      if (savedMsg is String && savedMsg.trim().isNotEmpty && mounted) {
+        _mealCallMessageController.text = savedMsg.trim();
+      }
       final raw = await widget.manager.syscalls.kvGet(
         'sys-school',
         'meal_call_history',
@@ -343,10 +457,28 @@ class _BodockIntegratedModuleViewState
     } catch (_) {}
   }
 
+  Future<void> _saveMealCallMessage() async {
+    final msg = _mealCallMessageController.text.trim().isNotEmpty
+        ? _mealCallMessageController.text.trim()
+        : _defaultMealCallMessage;
+    _mealCallMessageController.text = msg;
+    try {
+      await widget.manager.syscalls.kvSet('sys-school', 'meal_call_message', msg);
+    } catch (_) {}
+    if (mounted) {
+      setState(() {
+        _statusRequiresRetry = false;
+        _statusMessage = '호출 문구를 저장했습니다: "$msg"';
+      });
+    }
+  }
+
   Future<void> _sendMealCall() async {
     if (_sendingMealCall) return;
     final grade = _selectedCallGrade;
     final classNo = _selectedCallClass;
+    final rawMsg = _mealCallMessageController.text.trim();
+    final mealMessage = rawMsg.isNotEmpty ? rawMsg : _defaultMealCallMessage;
     final now = DateTime.now();
     final timeLabel =
         '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
@@ -355,6 +487,8 @@ class _BodockIntegratedModuleViewState
       'classNo': classNo,
       'at': now.toIso8601String(),
       'time': timeLabel,
+      'message': mealMessage,
+      'cancelled': false,
       'sender': widget.manager.teacherName.isNotEmpty
           ? widget.manager.teacherName
           : '교사',
@@ -366,6 +500,13 @@ class _BodockIntegratedModuleViewState
 
     var syncedRtdb = false;
     try {
+      await widget.manager.syscalls.kvSet(
+        'sys-school',
+        'meal_call_message',
+        mealMessage,
+      );
+    } catch (_) {}
+    try {
       final res = await widget.manager.syscalls.ipcCall(
         'sys-rtdb',
         'sendMealCall',
@@ -375,6 +516,8 @@ class _BodockIntegratedModuleViewState
           'classNo': classNo,
           'schoolCode': widget.manager.schoolId,
           'schoolId': widget.manager.schoolId,
+          'mealMessage': mealMessage,
+          'message': mealMessage,
           'sender': entry['sender'],
           'at': entry['at'],
         },
@@ -415,6 +558,84 @@ class _BodockIntegratedModuleViewState
         _statusMessage = syncedRtdb
             ? '$grade학년 $classNo반 급식실 이동 호출을 실시간 전송했습니다.'
             : '$grade학년 $classNo반 급식실 이동 호출을 전송했습니다.';
+      });
+    }
+  }
+
+  Future<void> _cancelMealCall({
+    required int grade,
+    required int classNo,
+    int? historyIndex,
+  }) async {
+    if (_cancellingMealCall) return;
+    if (mounted) {
+      setState(() => _cancellingMealCall = true);
+    }
+    final sender = widget.manager.teacherName.isNotEmpty
+        ? widget.manager.teacherName
+        : '교사';
+    final now = DateTime.now();
+    try {
+      await widget.manager.syscalls.ipcCall(
+        'sys-rtdb',
+        'cancelMealCall',
+        {
+          'grade': grade,
+          'classNum': classNo,
+          'classNo': classNo,
+          'schoolCode': widget.manager.schoolId,
+          'schoolId': widget.manager.schoolId,
+          'sender': sender,
+          'at': now.toIso8601String(),
+        },
+      );
+    } catch (_) {
+      // Offline or RTDB unconfigured: update local history cleanly.
+    }
+
+    final updatedHistory = _mealCallHistory
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    if (historyIndex != null &&
+        historyIndex >= 0 &&
+        historyIndex < updatedHistory.length) {
+      updatedHistory[historyIndex]['cancelled'] = true;
+      updatedHistory[historyIndex]['cancelledAt'] = now.toIso8601String();
+    } else {
+      for (final item in updatedHistory) {
+        final g = (item['grade'] as num?)?.toInt();
+        final c = (item['classNo'] as num?)?.toInt();
+        if (g == grade && c == classNo && item['cancelled'] != true) {
+          item['cancelled'] = true;
+          item['cancelledAt'] = now.toIso8601String();
+          break;
+        }
+      }
+    }
+
+    try {
+      await widget.manager.syscalls.kvSet(
+        'sys-school',
+        'meal_call_history',
+        updatedHistory,
+      );
+      if (updatedHistory.isNotEmpty) {
+        await widget.manager.syscalls.kvSet(
+          'sys-school',
+          'last_meal_call',
+          updatedHistory.first,
+        );
+      }
+    } catch (_) {}
+
+    if (mounted) {
+      setState(() {
+        _mealCallHistory
+          ..clear()
+          ..addAll(updatedHistory);
+        _cancellingMealCall = false;
+        _statusRequiresRetry = false;
+        _statusMessage = '$grade학년 $classNo반 급식 호출을 취소(회수)했습니다.';
       });
     }
   }
@@ -2874,14 +3095,31 @@ class _BodockIntegratedModuleViewState
     }
     final sortedAllergyCodes = presentAllergyCodes.toList()..sort();
 
+    final nutritionItems = _extractNutritionItems(meal, calories);
+    final prevOffset = _stepSchoolDayOffset(now, _mealDayOffset, -1);
+    final nextOffset = _stepSchoolDayOffset(now, _mealDayOffset, 1);
+    final canGoPrev = prevOffset >= _minMealDayOffset;
+    final canGoNext = nextOffset <= _maxMealDayOffset;
+
     final cardTitle = isSubstitutedSchoolDay
         ? '다음 등원일 급식 · $fallbackDateLabel (NEIS)'
         : switch (_mealDayOffset) {
             0 => '오늘의 급식 (NEIS)',
             1 => '내일의 급식 (NEIS)',
+            2 => '모레의 급식 (NEIS)',
             -1 => '어제의 급식 (NEIS)',
+            -2 => '그제의 급식 (NEIS)',
             _ => '$fallbackDateLabel 급식 (NEIS)',
           };
+
+    final relativeOffsetLabel = switch (_mealDayOffset) {
+      -2 => '그제',
+      -1 => '어제',
+      0 => null,
+      1 => null,
+      2 => '모레',
+      _ => _mealDayOffset > 0 ? '+$_mealDayOffset일' : '$_mealDayOffset일',
+    };
 
     return ListView(
       padding: const EdgeInsets.only(top: 24, bottom: 24),
@@ -2898,15 +3136,17 @@ class _BodockIntegratedModuleViewState
                 height: 44,
                 child: IconButton(
                   key: const Key('bodock_meal_prev_day'),
-                  tooltip: '이전 등원일',
-                  onPressed: () => unawaited(
-                    _selectMealDayOffset(
-                      _stepSchoolDayOffset(now, _mealDayOffset, -1),
-                    ),
-                  ),
-                  icon: const Icon(
+                  tooltip: canGoPrev
+                      ? '이전 등원일'
+                      : '조회 가능 범위(최근 7일) 밖입니다',
+                  onPressed: canGoPrev
+                      ? () => unawaited(_selectMealDayOffset(prevOffset))
+                      : null,
+                  icon: Icon(
                     Icons.chevron_left_rounded,
-                    color: BodockSurfaceTokens.textPrimary,
+                    color: canGoPrev
+                        ? BodockSurfaceTokens.textPrimary
+                        : BodockSurfaceTokens.textSecondary.withValues(alpha: 0.35),
                   ),
                 ),
               ),
@@ -2932,20 +3172,42 @@ class _BodockIntegratedModuleViewState
                   onSelected: (_) => unawaited(_selectMealDayOffset(1)),
                 ),
               ),
+              if (relativeOffsetLabel != null)
+                Container(
+                  key: const Key('bodock_meal_offset_label'),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: BodockSurfaceTokens.accentSoft,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: BodockSurfaceTokens.accent.withValues(alpha: 0.45),
+                    ),
+                  ),
+                  child: Text(
+                    relativeOffsetLabel,
+                    style: const TextStyle(
+                      color: BodockSurfaceTokens.accent,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
               SizedBox(
                 width: 44,
                 height: 44,
                 child: IconButton(
                   key: const Key('bodock_meal_next_day'),
-                  tooltip: '다음 등원일',
-                  onPressed: () => unawaited(
-                    _selectMealDayOffset(
-                      _stepSchoolDayOffset(now, _mealDayOffset, 1),
-                    ),
-                  ),
-                  icon: const Icon(
+                  tooltip: canGoNext
+                      ? '다음 등원일'
+                      : '조회 가능 범위(앞으로 7일) 밖입니다',
+                  onPressed: canGoNext
+                      ? () => unawaited(_selectMealDayOffset(nextOffset))
+                      : null,
+                  icon: Icon(
                     Icons.chevron_right_rounded,
-                    color: BodockSurfaceTokens.textPrimary,
+                    color: canGoNext
+                        ? BodockSurfaceTokens.textPrimary
+                        : BodockSurfaceTokens.textSecondary.withValues(alpha: 0.35),
                   ),
                 ),
               ),
@@ -3009,17 +3271,35 @@ class _BodockIntegratedModuleViewState
                       ),
                     ],
                   ),
-                  SizedBox(
-                    height: 44,
-                    child: FilterChip(
-                      key: const Key('bodock_meal_allergen_toggle'),
-                      label: const Text('알레르기 표시'),
-                      selected: _showMealAllergens,
-                      onSelected: (v) => setState(() {
-                        _showMealAllergens = v;
-                        if (!v) _highlightedAllergyCode = null;
-                      }),
-                    ),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      SizedBox(
+                        height: 44,
+                        child: FilterChip(
+                          key: const Key('bodock_meal_nutrition_toggle'),
+                          avatar: const Icon(Icons.monitor_heart_outlined, size: 15),
+                          label: const Text('영양 정보'),
+                          selected: _showMealNutrition,
+                          onSelected: (v) => setState(() {
+                            _showMealNutrition = v;
+                          }),
+                        ),
+                      ),
+                      SizedBox(
+                        height: 44,
+                        child: FilterChip(
+                          key: const Key('bodock_meal_allergen_toggle'),
+                          label: const Text('알레르기 표시'),
+                          selected: _showMealAllergens,
+                          onSelected: (v) => setState(() {
+                            _showMealAllergens = v;
+                            if (!v) _highlightedAllergyCode = null;
+                          }),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -3112,7 +3392,94 @@ class _BodockIntegratedModuleViewState
                       ),
                   ],
                 ),
-                if (nutrition.isNotEmpty) ...[
+                if (!canGoPrev || !canGoNext) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    !canGoNext
+                        ? 'NEIS 조회 가능 범위(앞으로 7일)의 마지막 날입니다.'
+                        : 'NEIS 조회 가능 범위(최근 7일)의 첫째 날입니다.',
+                    key: const Key('bodock_meal_range_notice'),
+                    style: const TextStyle(
+                      color: BodockSurfaceTokens.textSecondary,
+                      fontSize: 11.5,
+                    ),
+                  ),
+                ],
+                if (_showMealNutrition) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    key: const Key('bodock_meal_nutrition_section'),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: BodockSurfaceTokens.surfaceAlt,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: BodockSurfaceTokens.outline),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Row(
+                          children: [
+                            Icon(
+                              Icons.monitor_heart_outlined,
+                              size: 15,
+                              color: BodockSurfaceTokens.accent,
+                            ),
+                            SizedBox(width: 6),
+                            Text(
+                              '영양 정보 (NEIS)',
+                              style: TextStyle(
+                                color: BodockSurfaceTokens.textPrimary,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        if (nutritionItems.isEmpty)
+                          const Text(
+                            '등록된 영양 정보가 없습니다.',
+                            style: TextStyle(
+                              color: BodockSurfaceTokens.textSecondary,
+                              fontSize: 12,
+                            ),
+                          )
+                        else
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              for (final item in nutritionItems)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                    vertical: 5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: BodockSurfaceTokens.surface,
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: BodockSurfaceTokens.outline,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    item['value']!.isNotEmpty
+                                        ? '${item['label']}: ${item['value']}'
+                                        : item['label']!,
+                                    style: const TextStyle(
+                                      color: BodockSurfaceTokens.textPrimary,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ),
+                ] else if (nutrition.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Text(
                     '영양 정보: $nutrition',
@@ -3328,6 +3695,8 @@ class _BodockIntegratedModuleViewState
         .toList();
     final latestCall =
         _mealCallHistory.isNotEmpty ? _mealCallHistory.first : null;
+    final latestCancelled = latestCall?['cancelled'] == true;
+    final latestMessage = (latestCall?['message'] ?? '').toString().trim();
 
     return ListView(
       padding: const EdgeInsets.only(top: 24, bottom: 24),
@@ -3337,12 +3706,12 @@ class _BodockIntegratedModuleViewState
           key: const Key('bodock_mealcall_status_banner'),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
           decoration: BoxDecoration(
-            color: latestCall != null
+            color: (latestCall != null && !latestCancelled)
                 ? BodockSurfaceTokens.accent.withValues(alpha: 0.14)
                 : BodockSurfaceTokens.surface,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
-              color: latestCall != null
+              color: (latestCall != null && !latestCancelled)
                   ? BodockSurfaceTokens.accent.withValues(alpha: 0.55)
                   : BodockSurfaceTokens.outline,
               width: 1.4,
@@ -3354,12 +3723,18 @@ class _BodockIntegratedModuleViewState
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  color: BodockSurfaceTokens.accent.withValues(alpha: 0.18),
+                  color: latestCancelled
+                      ? BodockSurfaceTokens.surfaceAlt
+                      : BodockSurfaceTokens.accent.withValues(alpha: 0.18),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: const Icon(
-                  Icons.campaign_rounded,
-                  color: BodockSurfaceTokens.accent,
+                child: Icon(
+                  latestCancelled
+                      ? Icons.cancel_schedule_send_rounded
+                      : Icons.campaign_rounded,
+                  color: latestCancelled
+                      ? BodockSurfaceTokens.textSecondary
+                      : BodockSurfaceTokens.accent,
                   size: 24,
                 ),
               ),
@@ -3370,7 +3745,9 @@ class _BodockIntegratedModuleViewState
                   children: [
                     Text(
                       latestCall != null
-                          ? '최근 호출: ${latestCall['grade']}학년 ${latestCall['classNo']}반'
+                          ? (latestCancelled
+                              ? '호출 취소됨: ${latestCall['grade']}학년 ${latestCall['classNo']}반'
+                              : '최근 호출: ${latestCall['grade']}학년 ${latestCall['classNo']}반')
                           : '급식 호출 대기 중',
                       style: const TextStyle(
                         color: BodockSurfaceTokens.textPrimary,
@@ -3381,7 +3758,7 @@ class _BodockIntegratedModuleViewState
                     const SizedBox(height: 2),
                     Text(
                       latestCall != null
-                          ? '${latestCall['time'] ?? ''} · ${latestCall['sender'] ?? '교사'} 전송'
+                          ? '${latestCall['time'] ?? ''} · ${latestCall['sender'] ?? '교사'} ${latestCancelled ? '취소' : '전송'}${latestMessage.isNotEmpty ? ' · "$latestMessage"' : ''}'
                           : '아래에서 학년과 반을 선택한 뒤 호출 버튼을 눌러 주세요.',
                       style: const TextStyle(
                         color: BodockSurfaceTokens.textSecondary,
@@ -3391,6 +3768,37 @@ class _BodockIntegratedModuleViewState
                   ],
                 ),
               ),
+              if (latestCall != null && !latestCancelled) ...[
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  key: const Key('bodock_mealcall_cancel_latest_button'),
+                  onPressed: _cancellingMealCall
+                      ? null
+                      : () {
+                          final g = (latestCall['grade'] as num?)?.toInt();
+                          final c = (latestCall['classNo'] as num?)?.toInt();
+                          if (g != null && c != null) {
+                            unawaited(
+                              _cancelMealCall(
+                                grade: g,
+                                classNo: c,
+                                historyIndex: 0,
+                              ),
+                            );
+                          }
+                        },
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 40),
+                    foregroundColor: BodockSurfaceTokens.danger,
+                    side: BorderSide(
+                      color: BodockSurfaceTokens.danger.withValues(alpha: 0.55),
+                    ),
+                  ),
+                  icon: const Icon(Icons.undo_rounded, size: 16),
+                  label: const Text('호출 취소'),
+                ),
+                const SizedBox(width: 8),
+              ],
               if (latestCall != null)
                 Container(
                   padding: const EdgeInsets.symmetric(
@@ -3398,22 +3806,30 @@ class _BodockIntegratedModuleViewState
                     vertical: 5,
                   ),
                   decoration: BoxDecoration(
-                    color: latestCall['synced'] == true
-                        ? BodockSurfaceTokens.success.withValues(alpha: 0.16)
-                        : BodockSurfaceTokens.surfaceAlt,
+                    color: latestCancelled
+                        ? BodockSurfaceTokens.surfaceAlt
+                        : (latestCall['synced'] == true
+                            ? BodockSurfaceTokens.success.withValues(alpha: 0.16)
+                            : BodockSurfaceTokens.surfaceAlt),
                     borderRadius: BorderRadius.circular(999),
                     border: Border.all(
-                      color: latestCall['synced'] == true
-                          ? BodockSurfaceTokens.success.withValues(alpha: 0.5)
-                          : BodockSurfaceTokens.outline,
+                      color: latestCancelled
+                          ? BodockSurfaceTokens.outline
+                          : (latestCall['synced'] == true
+                              ? BodockSurfaceTokens.success.withValues(alpha: 0.5)
+                              : BodockSurfaceTokens.outline),
                     ),
                   ),
                   child: Text(
-                    latestCall['synced'] == true ? '실시간 전송' : '로컬 기록',
+                    latestCancelled
+                        ? '취소됨'
+                        : (latestCall['synced'] == true ? '실시간 전송' : '로컬 기록'),
                     style: TextStyle(
-                      color: latestCall['synced'] == true
-                          ? BodockSurfaceTokens.success
-                          : BodockSurfaceTokens.textSecondary,
+                      color: latestCancelled
+                          ? BodockSurfaceTokens.textSecondary
+                          : (latestCall['synced'] == true
+                              ? BodockSurfaceTokens.success
+                              : BodockSurfaceTokens.textSecondary),
                       fontSize: 11.5,
                       fontWeight: FontWeight.w700,
                     ),
@@ -3586,74 +4002,176 @@ class _BodockIntegratedModuleViewState
                 )
               : Column(
                   children: [
-                    for (final item in _mealCallHistory.take(8))
-                      Container(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
-                        ),
-                        decoration: BoxDecoration(
-                          color: BodockSurfaceTokens.surfaceAlt,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: BodockSurfaceTokens.outline,
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.campaign_rounded,
-                              size: 18,
-                              color: BodockSurfaceTokens.accent,
+                    for (var idx = 0;
+                        idx < _mealCallHistory.take(8).length;
+                        idx++)
+                      Builder(
+                        builder: (_) {
+                          final item = _mealCallHistory[idx];
+                          final isCancelled = item['cancelled'] == true;
+                          final itemMsg =
+                              (item['message'] ?? '').toString().trim();
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
                             ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    '${item['grade']}학년 ${item['classNo']}반 급식 호출',
-                                    style: const TextStyle(
-                                      color: BodockSurfaceTokens.textPrimary,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  Text(
-                                    '${item['sender'] ?? '교사'} · ${item['time'] ?? ''}',
-                                    style: const TextStyle(
-                                      color: BodockSurfaceTokens.textSecondary,
-                                      fontSize: 11.5,
-                                    ),
-                                  ),
-                                ],
+                            decoration: BoxDecoration(
+                              color: BodockSurfaceTokens.surfaceAlt,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: BodockSurfaceTokens.outline,
                               ),
                             ),
-                            OutlinedButton(
-                              onPressed: () {
-                                final g = (item['grade'] as num?)?.toInt();
-                                final c = (item['classNo'] as num?)?.toInt();
-                                if (g != null && c != null) {
-                                  setState(() {
-                                    _selectedCallGrade = g;
-                                    _selectedCallClass = c;
-                                  });
-                                }
-                              },
-                              style: OutlinedButton.styleFrom(
-                                minimumSize: const Size(0, 44),
-                                foregroundColor: BodockSurfaceTokens.accent,
-                                side: const BorderSide(
-                                  color: BodockSurfaceTokens.outline,
+                            child: Row(
+                              children: [
+                                Icon(
+                                  isCancelled
+                                      ? Icons.cancel_schedule_send_rounded
+                                      : Icons.campaign_rounded,
+                                  size: 18,
+                                  color: isCancelled
+                                      ? BodockSurfaceTokens.textSecondary
+                                      : BodockSurfaceTokens.accent,
                                 ),
-                              ),
-                              child: const Text('선택'),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '${item['grade']}학년 ${item['classNo']}반 급식 호출${isCancelled ? ' (취소됨)' : ''}',
+                                        style: TextStyle(
+                                          color: isCancelled
+                                              ? BodockSurfaceTokens
+                                                  .textSecondary
+                                              : BodockSurfaceTokens.textPrimary,
+                                          fontWeight: FontWeight.w700,
+                                          decoration: isCancelled
+                                              ? TextDecoration.lineThrough
+                                              : null,
+                                        ),
+                                      ),
+                                      Text(
+                                        '${item['sender'] ?? '교사'} · ${item['time'] ?? ''}${itemMsg.isNotEmpty ? ' · "$itemMsg"' : ''}',
+                                        style: const TextStyle(
+                                          color:
+                                              BodockSurfaceTokens.textSecondary,
+                                          fontSize: 11.5,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (!isCancelled) ...[
+                                  OutlinedButton(
+                                    key: Key('bodock_mealcall_cancel_item_$idx'),
+                                    onPressed: _cancellingMealCall
+                                        ? null
+                                        : () {
+                                            final g = (item['grade'] as num?)
+                                                ?.toInt();
+                                            final c = (item['classNo'] as num?)
+                                                ?.toInt();
+                                            if (g != null && c != null) {
+                                              unawaited(
+                                                _cancelMealCall(
+                                                  grade: g,
+                                                  classNo: c,
+                                                  historyIndex: idx,
+                                                ),
+                                              );
+                                            }
+                                          },
+                                    style: OutlinedButton.styleFrom(
+                                      minimumSize: const Size(0, 44),
+                                      foregroundColor:
+                                          BodockSurfaceTokens.danger,
+                                      side: BorderSide(
+                                        color: BodockSurfaceTokens.danger
+                                            .withValues(alpha: 0.45),
+                                      ),
+                                    ),
+                                    child: const Text('취소'),
+                                  ),
+                                  const SizedBox(width: 6),
+                                ],
+                                OutlinedButton(
+                                  onPressed: () {
+                                    final g = (item['grade'] as num?)?.toInt();
+                                    final c =
+                                        (item['classNo'] as num?)?.toInt();
+                                    if (g != null && c != null) {
+                                      setState(() {
+                                        _selectedCallGrade = g;
+                                        _selectedCallClass = c;
+                                      });
+                                    }
+                                  },
+                                  style: OutlinedButton.styleFrom(
+                                    minimumSize: const Size(0, 44),
+                                    foregroundColor: BodockSurfaceTokens.accent,
+                                    side: const BorderSide(
+                                      color: BodockSurfaceTokens.outline,
+                                    ),
+                                  ),
+                                  child: const Text('선택'),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
+                          );
+                        },
                       ),
                   ],
                 ),
+        ),
+        const SizedBox(height: 16),
+        _buildLightCard(
+          title: '호출 문구 설정',
+          trailing: TextButton(
+            key: const Key('bodock_mealcall_reset_message_btn'),
+            onPressed: () {
+              setState(() {
+                _mealCallMessageController.text = _defaultMealCallMessage;
+              });
+              unawaited(_saveMealCallMessage());
+            },
+            style: TextButton.styleFrom(minimumSize: const Size(0, 40)),
+            child: const Text('기본값'),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const Key('bodock_mealcall_message_input'),
+                  controller: _mealCallMessageController,
+                  decoration: InputDecoration(
+                    hintText: _defaultMealCallMessage,
+                    isDense: true,
+                    filled: true,
+                    fillColor: BodockSurfaceTokens.surfaceAlt,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(
+                        color: BodockSurfaceTokens.outline,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton(
+                key: const Key('bodock_mealcall_save_message_btn'),
+                onPressed: _saveMealCallMessage,
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 44),
+                ),
+                child: const Text('문구 저장'),
+              ),
+            ],
+          ),
         ),
       ],
     );
@@ -5183,7 +5701,10 @@ class _BodockIntegratedModuleViewState
         _buildLightCard(
           title: '교사 허브 · 학급 현황',
           trailing: TextButton.icon(
-            onPressed: _schoolDataLoading ? null : _refreshSchoolData,
+            key: const Key('bodock_teacher_hub_refresh_button'),
+            onPressed: _schoolDataLoading
+                ? null
+                : () => unawaited(_refreshTeacherHubStats(includeRemote: true)),
             style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
             icon: const Icon(Icons.refresh_rounded, size: 16),
             label: const Text('동기화'),
@@ -5234,7 +5755,10 @@ class _BodockIntegratedModuleViewState
                       key: const Key('bodock_teacher_tab_class'),
                       label: const Text('수업 도구'),
                       selected: _teacherHubTab == 0,
-                      onSelected: (_) => setState(() => _teacherHubTab = 0),
+                      onSelected: (_) {
+                        setState(() => _teacherHubTab = 0);
+                        unawaited(_refreshTeacherHubStats(includeRemote: false));
+                      },
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -5244,7 +5768,10 @@ class _BodockIntegratedModuleViewState
                       key: const Key('bodock_teacher_tab_manage'),
                       label: const Text('학급 관리'),
                       selected: _teacherHubTab == 1,
-                      onSelected: (_) => setState(() => _teacherHubTab = 1),
+                      onSelected: (_) {
+                        setState(() => _teacherHubTab = 1);
+                        unawaited(_refreshTeacherHubStats(includeRemote: false));
+                      },
                     ),
                   ),
                 ],
@@ -5314,6 +5841,9 @@ class _BodockIntegratedModuleViewState
                                           ),
                                           child: Text(
                                             tool.badge,
+                                            key: Key(
+                                              'bodock_teacher_badge_${tool.id}',
+                                            ),
                                             style: TextStyle(
                                               color: tool.color,
                                               fontSize: 11,
