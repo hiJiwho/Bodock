@@ -46,7 +46,7 @@ class _StubSysmodRegistryManager extends BodockModuleManager {
 
   @override
   Future<BodockRegistry> fetchRegistry({bool force = false}) async {
-    return BodockRegistry(modules: const []);
+    return BodockRegistry.fromJson(const {'modules': []});
   }
 }
 
