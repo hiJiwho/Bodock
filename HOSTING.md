@@ -8,7 +8,7 @@
 |---|---|---|---|---|
 | 랜딩 | `hosting/bodock` | CF Workers Assets(`tools/cf_sites/bodock_landing`) → Pages 이전 가능 | bodock.753210.xyz | 정적 요청 무제한, 파일 20k개·25MiB/파일 |
 | 웹 런처 | `hosting/bdo` | CF (`tools/cf_sites/bodock_fast`) | bdo.753210.xyz | 〃. `pdf-pen/`는 PDF.js(CDN) 사용 |
-| 로그인 | `hosting/bodock-login` | CF (`bodock_login`) | login.753210.xyz | 〃 (타 작업자 소유) |
+| 로그인 | `hosting/bodock-login` | CF (`bodock_login`) | login.bodock.753210.xyz | 〃 (타 작업자 소유) |
 | 웹모듈(기존 JS) | `hosting/bdm` | CF (`bodock_mod`) | bdm.753210.xyz | 〃 (타 작업자 소유) |
 | **모듈별 Flutter Web** (모듈당 1사이트) | `tools/web_modules` → `out/<tier>-<id>/` | **CF Pages** 프로젝트 `bodock-mod-<tier>-<id>` | `<id>.mod.753210.xyz` (또는 `*.pages.dev`) | Pages 무료: 500 빌드/월(직접 업로드는 무관), 프로젝트 100개, 사이트당 20k파일, 대역폭 무제한. 초기 로딩 느림(CanvasKit ~2MB) 허용 |
 | CloudDock 연결 | `hosting/clouddock` | CF Pages | connect.753210.xyz | 정적. `assetlinks.json` 플레이스홀더 교체 필요 |

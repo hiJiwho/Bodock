@@ -566,7 +566,7 @@ class _BodockIntegratedModuleViewState
             color: BodockSurfaceTokens.bg,
             child: Column(
               children: [
-                if (!widget.hideHeader) _buildHeader(displayName),
+                if (!kIsWeb && !widget.hideHeader) _buildHeader(displayName),
                 Expanded(
                   child: (key == 'pendock' ||
                           key == 'pen-dock' ||

@@ -144,9 +144,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN || secrets.STORE_MIRROR_TOKEN }}
           RELEASE_REPO: hiJiwho/Bodock-releases
-          RELEASE_TAG: v0.9.6
-          RELEASE_TITLE: "Bo-dock v0.9.6 Beta (Android · Windows · macOS)"
-          RELEASE_NOTES: "Direct download builds & Online Installers for Bo-dock Launcher and Bo-dock Tools v0.9.6 (Android APK, Windows ZIP & Online Installer .exe, macOS ZIP & Online Installer .app.zip)."
+          RELEASE_TAG: v0.9.7
+          RELEASE_TITLE: "Bo-dock v0.9.7 Beta (Android · Windows · macOS)"
+          RELEASE_NOTES: "Direct download builds & Online Installers for Bo-dock Launcher and Bo-dock Tools v0.9.7 (Android APK, Windows ZIP & Online Installer .exe, macOS ZIP & Online Installer .app.zip)."
         run: |
           set -euo pipefail
           if [ "${GITHUB_REF:-}" = "refs/heads/main" ]; then
@@ -185,8 +185,8 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN || secrets.STORE_MIRROR_TOKEN }}
           RELEASE_REPO: hiJiwho/Bodock-releases
           RELEASE_TAG: latest
-          RELEASE_TITLE: "Bo-dock Latest (v0.9.6 Beta · Android · Windows · macOS)"
-          RELEASE_NOTES: "Rolling latest direct download builds & Online Installers for Bo-dock Launcher and Bo-dock Tools v0.9.6 (Android APK, Windows ZIP & Online Installer .exe, macOS ZIP & Online Installer .app.zip)."
+          RELEASE_TITLE: "Bo-dock Latest (v0.9.7 Beta · Android · Windows · macOS)"
+          RELEASE_NOTES: "Rolling latest direct download builds & Online Installers for Bo-dock Launcher and Bo-dock Tools v0.9.7 (Android APK, Windows ZIP & Online Installer .exe, macOS ZIP & Online Installer .app.zip)."
         run: |
           set -euo pipefail
           if [ "${GITHUB_REF:-}" = "refs/heads/main" ]; then
@@ -210,7 +210,7 @@ jobs:
               --title "$RELEASE_TITLE" \
               --notes "$RELEASE_NOTES"
           else
-            echo "Creating release $RELEASE_TAG in $RELEASE_REPO (keeping v0.9.6 as Latest)."
+            echo "Creating release $RELEASE_TAG in $RELEASE_REPO (keeping v0.9.7 as Latest)."
             gh release create "$RELEASE_TAG" all-assets/* \
               --repo "$RELEASE_REPO" \
               --target main \
@@ -223,8 +223,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_REPO: hiJiwho/Bodock
           RELEASE_TAG: latest
-          RELEASE_TITLE: "Bo-dock Latest (v0.9.6 Beta · Android · Windows · macOS)"
-          RELEASE_NOTES: "Rolling latest direct download builds & Online Installers for Bo-dock Launcher and Bo-dock Tools v0.9.6 (Android APK, Windows ZIP & Online Installer .exe, macOS ZIP & Online Installer .app.zip)."
+          RELEASE_TITLE: "Bo-dock Latest (v0.9.7 Beta · Android · Windows · macOS)"
+          RELEASE_NOTES: "Rolling latest direct download builds & Online Installers for Bo-dock Launcher and Bo-dock Tools v0.9.7 (Android APK, Windows ZIP & Online Installer .exe, macOS ZIP & Online Installer .app.zip)."
         run: |
           set -euo pipefail
           if [ "${GITHUB_REF:-}" = "refs/heads/main" ]; then

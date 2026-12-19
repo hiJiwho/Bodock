@@ -515,6 +515,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
   }
 
   Widget _buildSysModuleHeader(String rawId) {
+    if (kIsWeb) return const SizedBox.shrink();
     final canonical = BodockModuleIds.canonicalize(widget.module.id);
     final isTimetable = canonical == 'timetable' || rawId == 'timetable';
     final displayTitle = isTimetable
@@ -813,7 +814,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            if (!widget.isWidgetMode && !widget.hideHeader)
+            if (!kIsWeb && !widget.isWidgetMode && !widget.hideHeader)
               BodockCustomTitleBar(
                 title: bodockDisplayName(
                   widget.module.id,

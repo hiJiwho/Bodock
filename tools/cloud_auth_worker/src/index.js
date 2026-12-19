@@ -11,7 +11,7 @@
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 
 function corsHeaders(origin, env) {
-  const allowed = (env.ALLOWED_ORIGINS || 'https://bodock-login.web.app,https://login.753210.xyz,https://teach.753210.xyz,http://localhost')
+  const allowed = (env.ALLOWED_ORIGINS || 'https://bodock-login.web.app,https://login.bodock.753210.xyz,https://teach.753210.xyz,http://localhost')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);

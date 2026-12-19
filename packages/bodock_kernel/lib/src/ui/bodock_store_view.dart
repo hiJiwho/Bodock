@@ -154,6 +154,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
   }
 
   static bool _isHiddenModule(BodockModuleManifest m) {
+    if (m.isPending) return true;
     final id = m.id.trim().toLowerCase();
     final canonical = _normalizeStoreModuleId(id);
     return BodockModuleManager.hiddenLegacyModuleIds.contains(id) ||
@@ -1366,6 +1367,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     };
     final systemModules = sysMap.values
         .where((m) =>
+            !m.isPending &&
             _matchesSearch(m) &&
             !pendingUpdateKeys.contains(_normalizeStoreModuleId(m.id)))
         .toList()

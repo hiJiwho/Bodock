@@ -5,7 +5,7 @@ abstract final class TeacherConsoleConstants {
   static const String appTitle =
       'Bodock-Teacher.web.app — Bo-dock 교사용 통합 웹 콘솔 (v0.9.6)';
   static const String appVersion = 'v0.9.6';
-  static const String teacherOAuthUrl = 'https://login.753210.xyz';
+  static const String teacherOAuthUrl = 'https://login.bodock.753210.xyz';
   static const String cloudConnectUrl = 'https://clouddock.web.app/connect/';
   static const String rtdbBaseUrl =
       'https://jiwhosboardest-default-rtdb.firebaseio.com';

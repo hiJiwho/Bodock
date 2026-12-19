@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1183,7 +1184,7 @@ abstract final class BodockModuleLauncher {
                 body: SafeArea(
                   child: Column(
                     children: [
-                      if (!bodockWebIsChromeHidden())
+                      if (!kIsWeb)
                         BodockCustomTitleBar(
                           title: displayTitle,
                           subtitle: subtitle,

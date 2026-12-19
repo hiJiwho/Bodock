@@ -43,6 +43,11 @@ class _StubSysmodRegistryManager extends BodockModuleManager {
   Future<BodockRegistry> fetchSysmodRegistry({bool force = false}) async {
     return _registryFixture;
   }
+
+  @override
+  Future<BodockRegistry> fetchRegistry({bool force = false}) async {
+    return BodockRegistry(modules: const []);
+  }
 }
 
 void main() {
@@ -123,6 +128,62 @@ void main() {
         expect(manager.installedModules.any((m) => m.id == 'icon-pack'), isTrue);
         expect(manager.installedModules.any((m) => m.id == 'oobe'), isFalse);
         expect(manager.availableUpdates.any((m) => m.id == 'oobe'), isFalse);
+      },
+    );
+
+    test(
+      'silentSyncAndForceUpdateAll skips pending:true sysmod (oobe) while syncing ready sysmods',
+      () async {
+        const readyUrl =
+            'https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/icon-pack.sys.BDM';
+        const pendingOobeUrl =
+            'https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/oobe.sys.BDM';
+
+        final iconBytes = BodockModuleCrypto.encrypt(
+          plaintext: Uint8List.fromList([10, 20, 30, 40]),
+          moduleId: 'icon-pack',
+        );
+        final iconSha = BodockModuleCrypto.sha256Hex(iconBytes);
+
+        final sysReg = BodockRegistry.fromJson({
+          'schemaVersion': 3,
+          'modules': [
+            {
+              'id': 'icon-pack',
+              'name': 'Icon Pack',
+              'version': '0.9.7',
+              'layer': 'sysmod',
+              'format': 'sys.BDM',
+              'url': readyUrl,
+              'sha256': iconSha,
+              'entry': 'main.evc',
+            },
+            {
+              'id': 'oobe',
+              'name': 'OOBE',
+              'version': '0.9.7',
+              'layer': 'sysmod',
+              'format': 'sys.BDM',
+              'url': pendingOobeUrl,
+              'sha256': '',
+              'entry': 'main.evc',
+              'pending': true,
+            },
+          ],
+        });
+
+        final httpClient = _RecordingSysmodHttpClient({
+          readyUrl: iconBytes,
+        });
+        final manager = _StubSysmodRegistryManager(sysReg)
+          ..attachEvcRuntime(evcRuntime)
+          ..configureModuleHttpClientForTest(httpClient);
+
+        await manager.silentSyncAndForceUpdateAll();
+
+        expect(httpClient.requestedUrls, contains(readyUrl));
+        expect(httpClient.requestedUrls, isNot(contains(pendingOobeUrl)));
+        expect(manager.getInstalled('oobe'), isNull);
       },
     );
   });

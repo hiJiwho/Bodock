@@ -657,8 +657,8 @@ class BodockModuleManager extends ChangeNotifier {
     _registerBuiltInBridgeServices();
   }
 
-  static const String kBodockAppVersion = '0.9.6';
-  static const String kernelVersion = '0.9.6';
+  static const String kBodockAppVersion = '0.9.7';
+  static const String kernelVersion = '0.9.7';
 
   static const String _installedPrefKey = 'bodock_installed_modules_v1';
   static const String _customIconsPrefKey = 'bodock_custom_icons_v1';
@@ -901,7 +901,7 @@ class BodockModuleManager extends ChangeNotifier {
     }
   }
   static const String _teacherOAuthBaseUrl =
-      'https://login.753210.xyz';
+      'https://login.bodock.753210.xyz';
   static const String _driveApiBase = 'https://www.googleapis.com/drive/v3';
 
   static const List<String> validRoles = ['teacher', 'class'];
@@ -1515,6 +1515,7 @@ class BodockModuleManager extends ChangeNotifier {
     }
     for (final m
         in _sysmodRegistry?.modules ?? const <BodockModuleManifest>[]) {
+      if (m.isPending) continue;
       merge(m);
     }
     for (final m in _registry?.modules ?? const <BodockModuleManifest>[]) {
@@ -1999,6 +2000,7 @@ class BodockModuleManager extends ChangeNotifier {
       final payload = await bodockWebStartGoogleOAuth(
         webLoginUrl,
         timeout: timeout,
+        usePopup: true,
       );
       if (payload == null) {
         return const BodockTeacherAuthResult(
@@ -2777,7 +2779,7 @@ class BodockModuleManager extends ChangeNotifier {
       _cloudTeacherEmail = _teacherEmail;
     }
 
-    // Consume real Web Google OAuth redirect callback (?token=...&email=... or hash) if returning from login.753210.xyz.
+    // Consume real Web Google OAuth redirect callback (?token=...&email=... or hash) if returning from login.bodock.753210.xyz.
     if (kIsWeb) {
       final oauthCb = bodockWebConsumeOAuthCallbackParams();
       final cbToken = (oauthCb?['token'] ??
@@ -4893,9 +4895,11 @@ class BodockModuleManager extends ChangeNotifier {
 
     final combinedRemote = <String, BodockModuleManifest>{};
     for (final m in sysReg?.modules ?? const <BodockModuleManifest>[]) {
+      if (m.isPending) continue;
       combinedRemote[m.id] = m;
     }
     for (final m in storeReg?.modules ?? const <BodockModuleManifest>[]) {
+      if (m.isPending) continue;
       final prev = combinedRemote[m.id];
       if (prev == null || isNewerVersion(m.version, prev.version)) {
         combinedRemote[m.id] = m;
@@ -4906,6 +4910,7 @@ class BodockModuleManager extends ChangeNotifier {
     for (final entry in _installed.entries) {
       final remote = combinedRemote[entry.key];
       if (remote != null &&
+          !remote.isPending &&
           isNewerVersion(remote.version, entry.value.version)) {
         _availableUpdates[entry.key] = remote;
       }
@@ -4985,7 +4990,7 @@ class BodockModuleManager extends ChangeNotifier {
     // 1. Check ALL required sysmod modules (install missing + force-update differing versions).
     for (final reqId in requiredSystemModuleIds) {
       final remote = combinedRemote[reqId];
-      if (remote == null) continue;
+      if (remote == null || remote.isPending) continue;
       final local = _installed[reqId];
       if (local == null ||
           isNewerVersion(remote.version, local.version) ||
@@ -4994,7 +4999,7 @@ class BodockModuleManager extends ChangeNotifier {
       }
     }
     for (final remote in sysReg?.modules ?? const <BodockModuleManifest>[]) {
-      if (remote.layer != BodockLayer.sysmod) continue;
+      if (remote.layer != BodockLayer.sysmod || remote.isPending) continue;
       final local = _installed[remote.id];
       if (local == null ||
           isNewerVersion(remote.version, local.version) ||

@@ -701,15 +701,16 @@ class _BodockClassShellState extends State<BodockClassShell>
               body: SafeArea(
                 child: Column(
                   children: [
-                    BodockCustomTitleBar(
-                      title: 'Bo-dock 스토어',
-                      leading: const BodockPluginLogo(
-                        moduleId: 'sys-store',
-                        size: 20,
+                    if (!kIsWeb)
+                      BodockCustomTitleBar(
+                        title: 'Bo-dock 스토어',
+                        leading: const BodockPluginLogo(
+                          moduleId: 'sys-store',
+                          size: 20,
+                        ),
+                        showMaximize: false,
+                        onClose: () => Navigator.of(storeCtx).maybePop(),
                       ),
-                      showMaximize: false,
-                      onClose: () => Navigator.of(storeCtx).maybePop(),
-                    ),
                     Expanded(
                       child: BodockStoreView(
                         manager: _manager,
@@ -3262,9 +3263,10 @@ class _QuickLauncherEntry {
 /// Builds the Web popup window scaffold for a module opened via
 /// `?module=<id>&popup=1&chrome=0`.
 ///
-/// Popup mode ALWAYS renders [BodockCustomTitleBar] (40px height, maximize +
-/// close only, no minimize or back button) even when [chromeHidden] (`chrome=0`)
-/// is `true`, because `chrome=0` only suppresses regular shell/normal headers.
+/// Web popup mode intentionally omits [BodockCustomTitleBar] and renders only
+/// `SafeArea(child: body)`. Parameters ([chromeHidden], [isMaximized],
+/// [canFullscreen], [onToggleMaximize], [onClose]) are preserved for API
+/// compatibility.
 @visibleForTesting
 Widget buildBodockWebPopupScaffold({
   required BodockModuleManifest module,
@@ -3275,23 +3277,8 @@ Widget buildBodockWebPopupScaffold({
   VoidCallback? onToggleMaximize,
   required VoidCallback onClose,
 }) {
-  // Intentionally ignore [chromeHidden] for the popup custom titlebar.
   return Scaffold(
     backgroundColor: BodockSurfaceTokens.bg,
-    body: SafeArea(
-      child: Column(
-        children: [
-          BodockCustomTitleBar(
-            title: bodockDisplayName(module.id, fallback: module.name),
-            leading: BodockPluginLogo(moduleId: module.id, size: 20),
-            isMaximized: isMaximized,
-            showMaximize: canFullscreen,
-            onToggleMaximize: canFullscreen ? onToggleMaximize : null,
-            onClose: onClose,
-          ),
-          Expanded(child: body),
-        ],
-      ),
-    ),
+    body: SafeArea(child: body),
   );
 }
