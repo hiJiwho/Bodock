@@ -1852,6 +1852,19 @@ class _BodockIntegratedModuleViewState
                 ],
               ),
               const SizedBox(height: 12),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Row(
+                  children: [
+                    FilledButton.tonalIcon(
+                      key: const Key('bodock_cloud_add_tbp_button'),
+                      onPressed: _showAddTbpLinkDialog,
+                      icon: const Icon(Icons.add_link_rounded, size: 17),
+                      label: const Text('TBP 링크 추가'),
+                    ),
+                  ],
+                ),
+              ),
               if (_loading)
                 const Center(
                   child: Padding(
@@ -2038,19 +2051,6 @@ class _BodockIntegratedModuleViewState
                           ],
                         ),
                       ),
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: Row(
-                        children: [
-                          FilledButton.tonalIcon(
-                            key: const Key('bodock_cloud_add_tbp_button'),
-                            onPressed: _showAddTbpLinkDialog,
-                            icon: const Icon(Icons.add_link_rounded, size: 17),
-                            label: const Text('TBP 링크 추가'),
-                          ),
-                        ],
-                      ),
-                    ),
                     for (final f in filteredFiles)
                       Builder(
                         builder: (_) {
