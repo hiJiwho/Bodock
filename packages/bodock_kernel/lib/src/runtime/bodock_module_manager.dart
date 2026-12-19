@@ -7463,40 +7463,50 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
         : '${_schoolId.trim().toLowerCase()}_${_grade}_$_classNo';
     final nowMs = DateTime.now().millisecondsSinceEpoch;
 
+    final client = _classroomAlertHttpClientOverride;
+    Future<http.Response> patchJson(Uri uri, Map<String, Object?> payload) {
+      final body = jsonEncode(payload);
+      const headers = {'Content-Type': 'application/json'};
+      return (client != null
+              ? client.patch(uri, headers: headers, body: body)
+              : http.patch(uri, headers: headers, body: body))
+          .timeout(const Duration(seconds: 6));
+    }
+
+    Future<http.Response> putJson(Uri uri, Map<String, Object?> payload) {
+      final body = jsonEncode(payload);
+      const headers = {'Content-Type': 'application/json'};
+      return (client != null
+              ? client.put(uri, headers: headers, body: body)
+              : http.put(uri, headers: headers, body: body))
+          .timeout(const Duration(seconds: 6));
+    }
+
     try {
       if (alert.type == 'meal_call') {
-        await http
-            .patch(
-              Uri.parse('$_rtdbBaseUrl/eat_calls/$targetDocId.json'),
-              headers: const {'Content-Type': 'application/json'},
-              body: jsonEncode({
-                'called': false,
-                'response': response,
-                'acknowledged': true,
-              }),
-            )
-            .timeout(const Duration(seconds: 6));
+        await patchJson(
+          Uri.parse('$_rtdbBaseUrl/eat_calls/$targetDocId.json'),
+          {
+            'called': false,
+            'response': response,
+            'acknowledged': true,
+          },
+        );
       } else {
-        await http
-            .patch(
-              Uri.parse('$_rtdbBaseUrl/eat_calls/$targetDocId.json'),
-              headers: const {'Content-Type': 'application/json'},
-              body: jsonEncode({'acknowledged': true}),
-            )
-            .timeout(const Duration(seconds: 6));
+        await patchJson(
+          Uri.parse('$_rtdbBaseUrl/eat_calls/$targetDocId.json'),
+          {'acknowledged': true},
+        );
         final respKey = Uri.encodeComponent(alert.messageId ?? alert.id);
-        await http
-            .put(
-              Uri.parse('$_rtdbBaseUrl/message_responses/$respKey.json'),
-              headers: const {'Content-Type': 'application/json'},
-              body: jsonEncode({
-                'response': response,
-                'responseText': responseText ?? '',
-                'respondedAt': nowMs,
-                'classLabel': '$_grade-$_classNo',
-              }),
-            )
-            .timeout(const Duration(seconds: 6));
+        await putJson(
+          Uri.parse('$_rtdbBaseUrl/message_responses/$respKey.json'),
+          {
+            'response': response,
+            'responseText': responseText ?? '',
+            'respondedAt': nowMs,
+            'classLabel': '$_grade-$_classNo',
+          },
+        );
       }
     } catch (_) {}
 
