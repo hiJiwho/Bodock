@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert' show jsonEncode;
 import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -281,6 +282,15 @@ class BodockNativeWebViewController extends ChangeNotifier {
     }
   }
 
+  /// Adjusts the native WebView zoom factor when supported (Windows WebView2).
+  Future<void> setZoomFactor(double zoomFactor) async {
+    if (_windowsReady && _windowsController != null) {
+      try {
+        await _windowsController!.setZoomFactor(zoomFactor);
+      } catch (_) {}
+    }
+  }
+
   /// Evaluates raw JavaScript inside the mounted WebView and returns the string
   /// result if available.
   Future<String?> evaluateJavascript(String script) async {
@@ -459,7 +469,10 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
         await wc.initialize();
         await wc.setBackgroundColor(widget.backgroundColor);
         _windowsMsgSub = wc.webMessage.listen((msg) {
-          _controller.dispatchJsMessage(msg.toString());
+          final raw = msg is Map || msg is List
+              ? jsonEncode(msg)
+              : msg.toString();
+          _controller.dispatchJsMessage(raw);
         });
         _controller._attachWindows(wc);
         if (widget.initialHtml != null) {
