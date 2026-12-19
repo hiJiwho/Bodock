@@ -2,6 +2,9 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+/// Active drawing/pointer mode for [BodockNativePenEngine] (mirrors Boardest).
+enum PenMode { none, pen, highlighter, eraser, laser }
+
 /// A single freehand stroke rendered by [BodockNativePenEngine].
 class BodockPenStroke {
   final List<Offset> points;
@@ -61,8 +64,17 @@ class BodockPenController extends ChangeNotifier {
   double highlighterWidthMultiplier = 4.0;
   int highlighterAlpha = 0x66;
   bool partialEraserMode = false;
+  bool laserMode = false;
   double eraserRadius = 18.0;
   bool passThrough = false;
+
+  PenMode get penMode {
+    if (laserMode) return PenMode.laser;
+    if (passThrough) return PenMode.none;
+    if (eraserMode || partialEraserMode) return PenMode.eraser;
+    if (highlighterMode) return PenMode.highlighter;
+    return PenMode.pen;
+  }
 
   List<BodockPenStroke> get _strokes => _pages[_currentPage];
   List<BodockPenStroke> get _redoStack => _redoPages[_currentPage];
@@ -115,6 +127,7 @@ class BodockPenController extends ChangeNotifier {
     if (enabled) {
       eraserMode = false;
       partialEraserMode = false;
+      laserMode = false;
     }
     notifyListeners();
   }
@@ -124,6 +137,55 @@ class BodockPenController extends ChangeNotifier {
     if (enabled) {
       eraserMode = false;
       highlighterMode = false;
+      laserMode = false;
+    }
+    notifyListeners();
+  }
+
+  void setLaser(bool enabled) {
+    laserMode = enabled;
+    if (enabled) {
+      eraserMode = false;
+      partialEraserMode = false;
+      highlighterMode = false;
+    }
+    notifyListeners();
+  }
+
+  void setPenMode(PenMode mode) {
+    switch (mode) {
+      case PenMode.none:
+        passThrough = true;
+        laserMode = false;
+        break;
+      case PenMode.pen:
+        passThrough = false;
+        eraserMode = false;
+        partialEraserMode = false;
+        highlighterMode = false;
+        laserMode = false;
+        break;
+      case PenMode.highlighter:
+        passThrough = false;
+        eraserMode = false;
+        partialEraserMode = false;
+        highlighterMode = true;
+        laserMode = false;
+        break;
+      case PenMode.eraser:
+        passThrough = false;
+        eraserMode = false;
+        partialEraserMode = true;
+        highlighterMode = false;
+        laserMode = false;
+        break;
+      case PenMode.laser:
+        passThrough = true;
+        eraserMode = false;
+        partialEraserMode = false;
+        highlighterMode = false;
+        laserMode = true;
+        break;
     }
     notifyListeners();
   }
@@ -147,7 +209,7 @@ class BodockPenController extends ChangeNotifier {
   }
 
   void beginStroke(Offset point) {
-    if (passThrough) return;
+    if (passThrough || laserMode) return;
     if (partialEraserMode) {
       eraseAt(point);
       return;
@@ -157,7 +219,7 @@ class BodockPenController extends ChangeNotifier {
   }
 
   void appendPoint(Offset point) {
-    if (passThrough) return;
+    if (passThrough || laserMode) return;
     if (partialEraserMode) {
       eraseAt(point);
       return;
@@ -289,7 +351,7 @@ class BodockNativePenEngine extends StatelessWidget {
           ),
         );
 
-        if (controller.passThrough) {
+        if (controller.passThrough || controller.laserMode) {
           return IgnorePointer(ignoring: true, child: canvas);
         }
 
