@@ -316,10 +316,30 @@
       document.getElementById('fallbackBox').classList.remove('hidden');
     }
 
+    function isAppDataOnlyRequest() {
+      const appParam = (params.get('app') || '').trim().toLowerCase();
+      const scopeParam = (params.get('scope') || '').trim().toLowerCase();
+      if (appParam === 'codock' || scopeParam === 'drive.appdata' || scopeParam === 'appdata') {
+        return true;
+      }
+      try {
+        const host = new URL(redirect).hostname.toLowerCase();
+        if (host === 'codock.753210.xyz' || host === 'edit.codock.753210.xyz' || host === 'codock-by-jiwho.web.app' || host.endsWith('.codock.753210.xyz')) {
+          return true;
+        }
+      } catch {}
+      return false;
+    }
+
     function createGoogleProvider() {
       const provider = new firebase.auth.GoogleAuthProvider();
-      provider.addScope('https://www.googleapis.com/auth/drive.file');
-      provider.addScope('https://www.googleapis.com/auth/drive.appdata');
+      if (isAppDataOnlyRequest()) {
+        // Codock uses appDataFolder ONLY so project files never appear in regular Google Drive.
+        provider.addScope('https://www.googleapis.com/auth/drive.appdata');
+      } else {
+        provider.addScope('https://www.googleapis.com/auth/drive.file');
+        provider.addScope('https://www.googleapis.com/auth/drive.appdata');
+      }
       provider.setCustomParameters({ prompt: 'select_account' });
       return provider;
     }
