@@ -3062,6 +3062,10 @@ class BodockModuleManager extends ChangeNotifier {
         case 'patch':
           final path = params['path']?.toString() ?? '';
           final value = params['value'];
+          await syscalls.kvSet('sys-rtdb', 'rtdb_cache_$path', {
+            'ts': DateTime.now().millisecondsSinceEpoch,
+            'data': value,
+          });
           try {
             final resp = await syscalls.netFetch(
               rtdbUrl(path),
@@ -3124,22 +3128,48 @@ class BodockModuleManager extends ChangeNotifier {
           }
           return {'schoolCode': school, 'online': online};
         case 'sendMealCall':
-          final school = params['schoolCode']?.toString() ??
-              (_schoolId.isNotEmpty ? _schoolId : 'demo');
-          final g = params['grade']?.toString() ?? '';
-          final c = params['classNum']?.toString() ?? '';
+          final rawSchool =
+              (params['schoolCode'] ?? params['schoolId'])?.toString().trim() ??
+                  '';
+          final school = rawSchool.isNotEmpty
+              ? rawSchool
+              : (_schoolId.isNotEmpty ? _schoolId : 'demo');
+          var g = params['grade']?.toString().trim() ?? '';
+          var c =
+              (params['classNum'] ?? params['classNo'])?.toString().trim() ??
+                  '';
+          final targetClass = params['targetClass']?.toString().trim() ?? '';
+          if ((g.isEmpty || c.isEmpty) && targetClass.contains('-')) {
+            final parts = targetClass.split('-');
+            if (parts.length == 2) {
+              if (g.isEmpty) g = parts[0].trim();
+              if (c.isEmpty) c = parts[1].trim();
+            }
+          }
+          final rawSender = params['sender']?.toString().trim() ?? '';
+          final sender = rawSender.isNotEmpty ? rawSender : '교사';
+          final rawMsg =
+              (params['mealMessage'] ?? params['message'])?.toString().trim() ??
+                  '';
           final nowMs = DateTime.now().millisecondsSinceEpoch;
-          final payload = {
+          final payload = <String, dynamic>{
             'schoolCode': school,
             'grade': int.tryParse(g) ?? g,
             'classNum': int.tryParse(c) ?? c,
+            'classNo': int.tryParse(c) ?? c,
             'called': true,
-            'mealMessage': params['message'] ?? '급식실로 이동해 주세요!',
+            'mealMessage': rawMsg.isNotEmpty ? rawMsg : '급식실로 이동해 주세요!',
             'lastCalledAt': nowMs,
-            'calledBy': params['sender'] ?? '교사',
+            'calledAt': nowMs,
+            'calledBy': sender,
           };
+          final rtdbPath = (g.isNotEmpty && c.isNotEmpty)
+              ? 'eat_calls/${school}_${g}_$c'
+              : (targetClass.toUpperCase() == 'ALL'
+                  ? 'meal_calls/$school/latest'
+                  : 'eat_calls/${school}_${g}_$c');
           return await syscalls.ipcCall('sys-rtdb', 'patch', {
-            'path': 'eat_calls/${school}_${g}_$c',
+            'path': rtdbPath,
             'value': payload,
           });
         case 'sendClassMessage':
@@ -7024,6 +7054,64 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     return true;
   }
 
+  /// Parses an `/eat_calls/{school}_{grade}_{classNo}.json` RTDB payload into
+  /// a [BodockClassroomAlert] using the same rules as [startClassroomAlertPolling].
+  BodockClassroomAlert? parseClassroomEatCall(
+    Map<String, dynamic> primary, {
+    int? nowMs,
+    String? docId,
+  }) {
+    const staleWindowMs = 2 * 60 * 60 * 1000;
+    if (primary['called'] != true) return null;
+    final effectiveNowMs = nowMs ?? DateTime.now().millisecondsSinceEpoch;
+    final rawSent = _parseIntValue(
+      primary['lastCalledAt'] ??
+          primary['calledAt'] ??
+          primary['updatedAt'] ??
+          primary['timestamp'],
+    );
+    final sentAtMs = rawSent > 0 ? rawSent : effectiveNowMs;
+    if (effectiveNowMs - sentAtMs > staleWindowMs) {
+      return null;
+    }
+    final effectiveDocId = docId ??
+        '${_schoolId.trim().toLowerCase()}_${_grade}_$_classNo';
+    final rawTitle = primary['title']?.toString().trim() ?? '';
+    final rawBody =
+        (primary['mealMessage'] ?? primary['message'])?.toString().trim() ?? '';
+    final rawFrom =
+        (primary['calledBy'] ?? primary['sender'])?.toString().trim() ?? '';
+    return BodockClassroomAlert(
+      id: 'meal_${effectiveDocId}_$sentAtMs',
+      type: 'meal_call',
+      title: rawTitle.isNotEmpty ? rawTitle : '급식 호출',
+      body: rawBody.isNotEmpty
+          ? rawBody
+          : '$_grade학년 $_classNo반 급식실로 이동해 주세요.',
+      from: rawFrom.isNotEmpty ? rawFrom : '급식실',
+      sentAtMs: sentAtMs,
+      urgent: true,
+      docId: effectiveDocId,
+    );
+  }
+
+  /// Ingests an `/eat_calls/{school}_{grade}_{classNo}` payload directly into
+  /// the active classroom alert queue (used by polling and round-trip tests).
+  bool ingestClassroomEatCall(
+    Map<String, dynamic> payload, {
+    int? nowMs,
+    String? docId,
+  }) {
+    final alert = parseClassroomEatCall(
+      payload,
+      nowMs: nowMs,
+      docId: docId,
+    );
+    if (alert == null) return false;
+    _enqueueClassroomAlert(alert);
+    return true;
+  }
+
   Future<void> respondToClassroomAlert(
     BodockClassroomAlert alert, {
     required String response,
@@ -7168,33 +7256,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     // 1. Primary classroom node: /eat_calls/$docId.json
     final primary = results[0];
     if (primary is Map<String, dynamic>) {
-      if (primary['called'] == true) {
-        final rawSent = _parseIntValue(
-          primary['lastCalledAt'] ??
-              primary['calledAt'] ??
-              primary['timestamp'],
-        );
-        final sentAtMs = rawSent > 0 ? rawSent : nowMs;
-        if (nowMs - sentAtMs <= staleWindowMs) {
-          _enqueueClassroomAlert(
-            BodockClassroomAlert(
-              id: 'meal_${docId}_$sentAtMs',
-              type: 'meal_call',
-              title: (primary['title']?.toString().trim().isNotEmpty ?? false)
-                  ? primary['title'].toString().trim()
-                  : '급식 호출',
-              body: (primary['mealMessage']?.toString().trim().isNotEmpty ??
-                      false)
-                  ? primary['mealMessage'].toString().trim()
-                  : '$_grade학년 $_classNo반 급식실로 이동해 주세요.',
-              from: primary['calledBy']?.toString() ?? '급식실',
-              sentAtMs: sentAtMs,
-              urgent: true,
-              docId: docId,
-            ),
-          );
-        }
-      }
+      ingestClassroomEatCall(primary, nowMs: nowMs, docId: docId);
 
       final msgBody = primary['message']?.toString().trim() ?? '';
       if (msgBody.isNotEmpty && primary['acknowledged'] != true) {

@@ -302,8 +302,11 @@ class _BodockIntegratedModuleViewState
         'sendMealCall',
         {
           'grade': grade,
+          'classNum': classNo,
           'classNo': classNo,
+          'schoolCode': widget.manager.schoolId,
           'schoolId': widget.manager.schoolId,
+          'sender': entry['sender'],
           'at': entry['at'],
         },
       );
