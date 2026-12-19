@@ -2964,7 +2964,8 @@ class _BodockClassShellState extends State<BodockClassShell>
       );
     }
 
-    if (kIsWeb && bodockWebIsPopupMode()) {
+    if (kIsWeb) {
+      // Allow both `?popup=1&module=<id>` and direct `fast.bodock.753210.xyz/?module=<id>` links.
       final popupModId = bodockWebPopupModuleId();
       if (popupModId != null && popupModId.isNotEmpty) {
         final canonical = BodockModuleLauncher.normalizeModuleId(popupModId);
