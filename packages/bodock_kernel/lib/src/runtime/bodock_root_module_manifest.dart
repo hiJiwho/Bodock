@@ -23,6 +23,26 @@ class BodockRootBootstrapPlan {
 
   bool get requiresHostReinstall => false;
 
+  /// Default Frozen-Kernel bootstrap plan used when no remote `root.sys.BDM`
+  /// override plan is present in the A/B slot.
+  factory BodockRootBootstrapPlan.defaultPlan() {
+    return const BodockRootBootstrapPlan(
+      rootModuleId: kBodockRootModuleId,
+      rootVersion: '0.9.7',
+      oobeModuleId: 'oobe',
+      bootstrapModules: <String>[
+        'mod-meal',
+        'mod-timetable',
+        'mod-board',
+        'mod-cloud',
+      ],
+      defaultWidgets: <String>[
+        'mod-meal',
+        'mod-timetable',
+      ],
+    );
+  }
+
   factory BodockRootBootstrapPlan.fromJson(Map<String, dynamic> json) {
     List<String> strList(Object? raw) {
       if (raw is! List) return const <String>[];

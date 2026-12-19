@@ -276,5 +276,116 @@ void main() {
 
       classroom.stopClassroomAlertPolling();
     });
+
+    test('runDefaultRootBootstrapOnce runs default plan once per session and is idempotent', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final tmpDir = await Directory.systemTemp.createTemp('bodock_root_once_');
+      final evc = BodockEvcRuntime(
+        abStore: BodockAbSlotStore(tmpDir),
+        bridge: BodockRootBridge(),
+      );
+      addTearDown(() async {
+        await evc.bridge.dispose();
+        if (await tmpDir.exists()) await tmpDir.delete(recursive: true);
+      });
+
+      final manager = BodockModuleManager()..attachEvcRuntime(evc);
+      await manager.initialize();
+      addTearDown(manager.dispose);
+
+      expect(manager.rootBootstrapExecuted, isFalse);
+      final calls = <String>[];
+      final first = await manager.runDefaultRootBootstrapOnce(
+        installer: (id) async {
+          calls.add(id);
+          return true;
+        },
+      );
+      expect(manager.rootBootstrapExecuted, isTrue);
+      expect(first['installed']!.length + first['skipped']!.length,
+          greaterThan(0));
+
+      final callCountAfterFirst = calls.length;
+      final second = await manager.runDefaultRootBootstrapOnce(
+        installer: (id) async {
+          calls.add(id);
+          return true;
+        },
+      );
+      expect(calls.length, callCountAfterFirst);
+      expect(second['installed'], isEmpty);
+      expect(second['skipped'], isEmpty);
+      expect(second['failed'], isEmpty);
+    });
+
+    test('startClassroomAlertSse attaches auth query param and drops stale in-flight generation after stop', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final tmpDir = await Directory.systemTemp.createTemp('bodock_sse_gen_');
+      final evc = BodockEvcRuntime(
+        abStore: BodockAbSlotStore(tmpDir),
+        bridge: BodockRootBridge(),
+      );
+      addTearDown(() async {
+        await evc.bridge.dispose();
+        if (await tmpDir.exists()) await tmpDir.delete(recursive: true);
+      });
+
+      final sendGate = Completer<void>();
+      final staleController = StreamController<List<int>>.broadcast();
+      String? seenAuthParam;
+
+      final streamingClient = MockClient.streaming((request, bodyStream) async {
+        seenAuthParam = request.url.queryParameters['auth'];
+        await sendGate.future;
+        return http.StreamedResponse(
+          staleController.stream,
+          200,
+          headers: const {'content-type': 'text/event-stream'},
+        );
+      });
+
+      final classroom = BodockModuleManager()
+        ..attachEvcRuntime(evc)
+        ..configureClassroomAlertHttpClientForTest(streamingClient)
+        ..setClassroomAuthIdToken('tok_classroom_hidden_123');
+      await classroom.initialize();
+      await classroom.saveOobeProfile(
+        role: 'class',
+        schoolName: '양동중학교',
+        schoolId: '7081508',
+        grade: 1,
+        classNo: 1,
+      );
+      addTearDown(() async {
+        classroom.stopClassroomAlertPolling();
+        await staleController.close();
+        classroom.dispose();
+      });
+
+      final startFuture = classroom.startClassroomAlertSse();
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      // Stop before the in-flight HTTP stream resolves to simulate overlap/cancel.
+      classroom.stopClassroomAlertSse();
+      sendGate.complete();
+      await startFuture;
+
+      expect(seenAuthParam, 'tok_classroom_hidden_123');
+
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      staleController.add(utf8.encode(
+        'event: put\n'
+        'data: ${jsonEncode({
+          'path': '/',
+          'data': {
+            'called': true,
+            'calledBy': '김지후',
+            'lastCalledAt': nowMs,
+            'mealMessage': 'stale frame should be ignored',
+          },
+        })}\n\n',
+      ));
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      expect(classroom.activeClassroomAlert, isNull);
+    });
   });
 }
