@@ -49,6 +49,8 @@ class _BodockClassShellState extends State<BodockClassShell>
 
   final BodockFloatingWindowController _floatingController =
       BodockFloatingWindowController();
+  final FocusNode _shellFocusNode = FocusNode(debugLabel: 'bodock_shell_focus');
+  int _lastOpenSubWindowCount = 0;
   final BodockSleepScheduler _sleepScheduler = BodockSleepScheduler();
   final BodockCustomizationService _customization =
       BodockCustomizationService();
@@ -76,6 +78,7 @@ class _BodockClassShellState extends State<BodockClassShell>
       syscalls: BodockSyscalls(onOpenModule: _openModuleById),
     );
     _manager.addListener(_onManagerChanged);
+    BodockNativeWindowLauncher.openModuleIds.addListener(_onSubWindowsChanged);
     _bindWindowOverlayChannel();
     _loadCustomizationAndWallpaperStyle();
     _initPlatformPreferences();
@@ -87,12 +90,36 @@ class _BodockClassShellState extends State<BodockClassShell>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    BodockNativeWindowLauncher.openModuleIds
+        .removeListener(_onSubWindowsChanged);
     _manager.removeListener(_onManagerChanged);
     _manager.stopClassroomAlertPolling();
     _floatingController.dispose();
+    _shellFocusNode.dispose();
     _sleepScheduler.dispose();
     _customization.dispose();
     super.dispose();
+  }
+
+  void _onSubWindowsChanged() {
+    final nextCount = BodockNativeWindowLauncher.openModuleIds.value.length;
+    final closedAny = nextCount < _lastOpenSubWindowCount;
+    _lastOpenSubWindowCount = nextCount;
+    if (closedAny && nextCount == 0) {
+      _restoreShellFocus();
+    }
+  }
+
+  void _restoreShellFocus() {
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final route = ModalRoute.of(context);
+      if (route != null && !route.isCurrent) return;
+      if (!_shellFocusNode.hasFocus) {
+        _shellFocusNode.requestFocus();
+      }
+    });
   }
 
   @override
@@ -105,6 +132,14 @@ class _BodockClassShellState extends State<BodockClassShell>
       if (mounted) {
         Navigator.of(context, rootNavigator: true).popUntil((r) => r.isFirst);
       }
+      return;
+    }
+    if (!kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.windows ||
+            defaultTargetPlatform == TargetPlatform.macOS ||
+            defaultTargetPlatform == TargetPlatform.linux) &&
+        state == AppLifecycleState.resumed) {
+      _restoreShellFocus();
     }
   }
 
@@ -666,6 +701,9 @@ class _BodockClassShellState extends State<BodockClassShell>
       params: params,
       onOpenStore: _openStore,
     );
+    if (mounted && BodockNativeWindowLauncher.openModuleIds.value.isEmpty) {
+      _restoreShellFocus();
+    }
   }
 
   Future<void> _openModule(
@@ -3063,6 +3101,7 @@ class _BodockClassShellState extends State<BodockClassShell>
         },
       },
       child: Focus(
+        focusNode: _shellFocusNode,
         autofocus: true,
         child: AnimatedBuilder(
           animation: Listenable.merge([_manager, _customization]),
@@ -3096,6 +3135,7 @@ class _BodockClassShellState extends State<BodockClassShell>
                     onOpenBodockStore: _openStore,
                     onOpenBodockModule: (moduleId) =>
                         _openModuleById(moduleId, const {}),
+                    onAllAppsClosed: _restoreShellFocus,
                   ),
                 ),
                 if (photos.isNotEmpty)

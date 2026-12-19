@@ -74,6 +74,9 @@ class Win32Window {
   // Called when Destroy is called.
   virtual void OnDestroy();
 
+  // Returns the hosted child content HWND (e.g., Flutter view), or nullptr.
+  HWND GetChildContent() const { return child_content_; }
+
  private:
   friend class WindowClassRegistrar;
 

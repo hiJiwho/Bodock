@@ -59,6 +59,10 @@ class BodockNativeWindowLauncher {
   @visibleForTesting
   static VoidCallback? exitOverride;
 
+  /// Optional test hook overriding native home-window focus restoration.
+  @visibleForTesting
+  static Future<void> Function()? restoreHomeFocusOverride;
+
   /// Launches a standalone OS sub-window process for [moduleId].
   static Future<BodockNativeWindowLaunchResult> launch({
     required String moduleId,
@@ -158,6 +162,7 @@ class BodockNativeWindowLauncher {
     if (_pidsByModule.isEmpty) {
       _pollTimer?.cancel();
       _pollTimer = null;
+      unawaited(restoreHomeFocus());
     }
   }
 
@@ -168,7 +173,7 @@ class BodockNativeWindowLauncher {
   static void _ensurePollTimer() {
     if (_pollTimer != null) return;
     _pollTimer = Timer.periodic(
-      const Duration(seconds: 2),
+      const Duration(milliseconds: 500),
       (_) => unawaited(pollActiveProcesses()),
     );
   }
@@ -312,6 +317,20 @@ class BodockNativeWindowLauncher {
     await closeNativeWindow();
   }
 
+  /// Restores Win32 focus, activation, and pointer input on the home window
+  /// after a native OS module sub-window closes.
+  static Future<void> restoreHomeFocus() async {
+    final override = restoreHomeFocusOverride;
+    if (override != null) {
+      await override();
+      return;
+    }
+    if (!Platform.isWindows) return;
+    try {
+      await _windowChannel.invokeMethod<void>('restoreHomeFocus');
+    } catch (_) {}
+  }
+
   /// Resets internal state and test hooks.
   @visibleForTesting
   static void disposeForTest() {
@@ -323,5 +342,6 @@ class BodockNativeWindowLauncher {
     isProcessAliveOverride = null;
     executablePathOverride = null;
     exitOverride = null;
+    restoreHomeFocusOverride = null;
   }
 }
