@@ -436,6 +436,11 @@ class _BodockModuleViewState extends State<BodockModuleView> {
                 decoded['html'].toString().trim().isNotEmpty) {
               html = decoded['html'].toString();
             }
+            if (widget.isWidgetMode &&
+                decoded['widgetHtml'] != null &&
+                decoded['widgetHtml'].toString().trim().isNotEmpty) {
+              html = decoded['widgetHtml'].toString();
+            }
             if (decoded['title'] != null &&
                 decoded['title'].toString().trim().isNotEmpty) {
               title = decoded['title'].toString().trim();
