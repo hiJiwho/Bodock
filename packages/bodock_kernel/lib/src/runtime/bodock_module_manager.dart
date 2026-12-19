@@ -3328,6 +3328,40 @@ class BodockModuleManager extends ChangeNotifier {
             'path': 'messages/$school/$targetClass/latest',
             'value': payload,
           });
+        case 'updateClassMessagePin':
+          final rawSchool =
+              (params['schoolCode'] ?? params['schoolId'] ?? _schoolId)
+                  .toString()
+                  .trim()
+                  .toLowerCase();
+          final school = rawSchool.isNotEmpty ? rawSchool : 'demo';
+          final rawTarget = params['targetClass']?.toString().trim() ?? '';
+          final targetClass = rawTarget.isNotEmpty ? rawTarget : 'ALL';
+          final pinned = params['pinned'] == true;
+          final msgId =
+              (params['messageId'] ?? params['id'])?.toString().trim() ?? '';
+          final patchPayload = <String, dynamic>{
+            'pinned': pinned,
+            'updatedAt': DateTime.now().millisecondsSinceEpoch,
+            if (msgId.isNotEmpty) 'id': msgId,
+            if (msgId.isNotEmpty) 'messageId': msgId,
+          };
+          return await syscalls.ipcCall('sys-rtdb', 'patch', {
+            'path': 'messages/$school/$targetClass/latest',
+            'value': patchPayload,
+          });
+        case 'deleteClassMessage':
+          final rawSchool =
+              (params['schoolCode'] ?? params['schoolId'] ?? _schoolId)
+                  .toString()
+                  .trim()
+                  .toLowerCase();
+          final school = rawSchool.isNotEmpty ? rawSchool : 'demo';
+          final rawTarget = params['targetClass']?.toString().trim() ?? '';
+          final targetClass = rawTarget.isNotEmpty ? rawTarget : 'ALL';
+          return await syscalls.ipcCall('sys-rtdb', 'remove', {
+            'path': 'messages/$school/$targetClass/latest',
+          });
         default:
           return {'ok': true, 'service': 'sys-rtdb', 'method': method};
       }
@@ -3528,7 +3562,9 @@ class BodockModuleManager extends ChangeNotifier {
               return {
                 'ok': false,
                 'folder': folder,
-                'files': const <Map<String, dynamic>>[],
+                'files': _savedTbpLinks
+                    .map((link) => link.toFileEntry())
+                    .toList(growable: false),
                 'origin': 'auth-expired',
                 'error': e.message,
               };

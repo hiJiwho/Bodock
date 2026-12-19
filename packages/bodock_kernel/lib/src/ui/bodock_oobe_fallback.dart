@@ -734,7 +734,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
           step: _BootstrapStep.roleSelection,
           heading: '사용 역할을 선택해 주세요',
           subtitle:
-              '핵심 시스템 모듈(${BodockModuleManager.requiredSystemModuleIds.length}개)이 준비되었습니다. 선택한 역할에 맞는 Boardest 환경과 스토어 모듈을 구성합니다.',
+              '핵심 시스템 모듈(${BodockModuleManager.requiredSystemModuleIds.length}개)이 준비되었습니다. 선택한 역할에 맞는 Bo-dock 환경과 스토어 모듈을 구성합니다.',
         ),
         const SizedBox(height: 20),
         for (final role in roles) ...[
@@ -897,18 +897,18 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
     final showGradeClass =
         _selectedRole == 'student' || _selectedRole == 'class';
     final roleBadge = BodockModuleManager.roleAudienceLabel(_selectedRole);
+    final hasSchool = _sdSchulCode.isNotEmpty ||
+        _schoolIdController.text.trim().isNotEmpty;
     final previewSchoolId = _sdSchulCode.isNotEmpty
         ? _sdSchulCode.toLowerCase()
-        : (_schoolIdController.text.trim().isNotEmpty
-            ? _schoolIdController.text.trim().toLowerCase()
-            : 'school-id');
+        : _schoolIdController.text.trim().toLowerCase();
     final classCode = '$_grade${_classNo.toString().padLeft(2, '0')}';
-    final previewRoomId = _roomIdController.text.trim().isNotEmpty
-        ? _roomIdController.text.trim().toLowerCase()
-        : 'room-id';
-    final classroomIdentifier = _dedicatedRoom
-        ? '$previewRoomId@$previewSchoolId.bodock.753210.xyz'
-        : '$classCode@$previewSchoolId.bodock.753210.xyz';
+    final rawRoomId = _roomIdController.text.trim().toLowerCase();
+    final classroomIdentifier = !hasSchool
+        ? '학교를 선택하면 연동 주소가 생성됩니다 (https://bodock-class-753210.web.app)'
+        : (_dedicatedRoom
+            ? 'https://bodock-class-753210.web.app/$previewSchoolId/${rawRoomId.isNotEmpty ? rawRoomId : '전용실-미입력'}'
+            : 'https://bodock-class-753210.web.app/$previewSchoolId/$classCode');
     final hasResolvedMetadata = _lookupResult?.found == true ||
         _atptCode.isNotEmpty ||
         _comciganCode > 0;
