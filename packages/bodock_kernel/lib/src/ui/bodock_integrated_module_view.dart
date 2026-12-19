@@ -6,7 +6,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../models/bodock_module.dart';
+import '../evc/bodock_native_webview.dart';
 import '../runtime/bodock_module_manager.dart';
+import '../services/bodock_tbp_link_service.dart';
 import '../runtime/bodock_web_platform_stub.dart'
     if (dart.library.html) '../runtime/bodock_web_platform_web.dart';
 import '../services/bell_schedule_calculator.dart';
@@ -2243,49 +2245,111 @@ class _BodockIntegratedModuleViewState
     final resolvedUrl = tbpUrl.isNotEmpty
         ? tbpUrl
         : 'https://s3.ap-northeast-2.amazonaws.com/tsol.jihak.co.kr/tsol/22_m/kor2-1/korm2_1.html';
+    final validUrl = BodockTbpLink.isValidTbpUrl(resolvedUrl);
+
+    Future<void> openInExternalBrowser() async {
+      if (!validUrl) return;
+      var opened = false;
+      if (kIsWeb) {
+        opened = bodockWebOpenExternalUrl(resolvedUrl);
+      } else {
+        opened = await widget.manager.openExternalUrl(resolvedUrl);
+      }
+      if (!opened && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('외부 브라우저를 열 수 없습니다. 주소를 복사해 직접 열어 주세요.'),
+          ),
+        );
+      }
+    }
+
     await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        key: const Key('bodock_tbp_viewer_dialog'),
-        title: Row(
-          children: [
-            const Icon(Icons.menu_book_rounded, size: 20),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-        ),
-        content: SizedBox(
-          width: 520,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+      builder: (ctx) {
+        final mq = MediaQuery.of(ctx).size;
+        final viewerWidth = (mq.width * 0.82).clamp(320.0, 960.0);
+        final viewerHeight = (mq.height * 0.62).clamp(240.0, 580.0);
+        return AlertDialog(
+          key: const Key('bodock_tbp_viewer_dialog'),
+          title: Row(
             children: [
-              const Text(
-                'TBP 뷰어 연결 준비 완료 (Google Drive appDataFolder 연동)',
-                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 8),
-              SelectableText(
-                resolvedUrl,
-                key: const Key('bodock_tbp_viewer_url'),
-                style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
+              const Icon(Icons.menu_book_rounded, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             ],
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('닫기'),
+          content: SizedBox(
+            width: viewerWidth,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '스마트 교과서 TBP 뷰어 · 화면이 차단되면 [브라우저에서 열기]를 눌러 주세요',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 6),
+                SelectableText(
+                  resolvedUrl,
+                  key: const Key('bodock_tbp_viewer_url'),
+                  style: const TextStyle(fontSize: 11.5, fontFamily: 'monospace'),
+                ),
+                const SizedBox(height: 10),
+                if (validUrl)
+                  SizedBox(
+                    key: const Key('bodock_tbp_viewer_surface'),
+                    width: viewerWidth,
+                    height: viewerHeight,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          border: Border.all(
+                            color: Colors.black.withValues(alpha: 0.12),
+                          ),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: kIsWeb
+                            ? bodockWebEmbedIframe(
+                                resolvedUrl,
+                                'tbp_${resolvedUrl.hashCode}',
+                                appendEmbed: false,
+                              )
+                            : BodockNativeWebView(
+                                key: ValueKey(
+                                  'bodock_tbp_webview_${resolvedUrl.hashCode}',
+                                ),
+                                initialUrl: resolvedUrl,
+                                backgroundColor: Colors.white,
+                              ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
-        ],
-      ),
+          actions: [
+            if (validUrl)
+              FilledButton.icon(
+                key: const Key('bodock_tbp_open_external_button'),
+                onPressed: openInExternalBrowser,
+                icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                label: const Text('브라우저에서 열기'),
+              ),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('닫기'),
+            ),
+          ],
+        );
+      },
     );
   }
 
