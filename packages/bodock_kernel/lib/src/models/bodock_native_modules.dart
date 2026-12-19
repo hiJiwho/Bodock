@@ -11,6 +11,9 @@ library;
 /// `BodockIntegratedModuleView` rather than external `.sys.mod` hosts or
 /// incomplete `.BDM` scaffolds.
 const Set<String> bodockNativeIntegratedModuleIds = <String>{
+  'clock',
+  'clockdock',
+  'timer',
   'timetable',
   'timetabledock',
   'assessment',

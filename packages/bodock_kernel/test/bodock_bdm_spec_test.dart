@@ -154,13 +154,13 @@ void main() {
 
         final abStore = BodockAbSlotStore(tmp);
         final v1Bdm = _compileFlutterBdm(
-          moduleId: 'mod-clock',
-          label: 'BDM_CLOCK_V1',
+          moduleId: 'mod-sample-bdm',
+          label: 'BDM_SAMPLE_V1',
         );
         await tester.runAsync(() async {
           await abStore.init();
           await abStore.silentAbUpdate(
-            moduleId: 'mod-clock',
+            moduleId: 'mod-sample-bdm',
             tier: 'first',
             version: '1.0.0',
             encryptedBytes: v1Bdm,
@@ -171,12 +171,12 @@ void main() {
         final manager = BodockModuleManager()..attachEvcRuntime(evcRuntime);
         addTearDown(manager.dispose);
 
-        const modClock = BodockModuleManifest(
-          id: 'mod-clock',
-          name: 'ClockDock',
+        const modSample = BodockModuleManifest(
+          id: 'mod-sample-bdm',
+          name: 'SampleBdm',
           version: '1.0.0',
           layer: BodockLayer.firstmod,
-          description: 'ClockDock .flutter.BDM test',
+          description: 'Sample .flutter.BDM hot-swap test',
           entry: 'main.dart',
         );
 
@@ -185,7 +185,7 @@ void main() {
             home: Scaffold(
               body: BodockRfwView(
                 manager: manager,
-                module: modClock,
+                module: modSample,
                 evcRuntime: evcRuntime,
               ),
             ),
@@ -194,18 +194,17 @@ void main() {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
         await tester.pump();
 
-        // Priority 1: .flutter.BDM v1 overrides built-in native BoardestClockView!
-        expect(find.text('BDM_CLOCK_V1'), findsOneWidget);
+        expect(find.text('BDM_SAMPLE_V1'), findsOneWidget);
 
-        // Now hot-swap mod-clock to v2 (.flutter.BDM) in slot B
-        evcRuntime.unload('mod-clock');
+        // Now hot-swap mod-sample-bdm to v2 (.flutter.BDM) in slot B
+        evcRuntime.unload('mod-sample-bdm');
         final v2Bdm = _compileFlutterBdm(
-          moduleId: 'mod-clock',
-          label: 'BDM_CLOCK_V2_HOTSWAPPED',
+          moduleId: 'mod-sample-bdm',
+          label: 'BDM_SAMPLE_V2_HOTSWAPPED',
         );
         await tester.runAsync(
           () => abStore.silentAbUpdate(
-            moduleId: 'mod-clock',
+            moduleId: 'mod-sample-bdm',
             tier: 'first',
             version: '2.0.0',
             encryptedBytes: v2Bdm,
@@ -215,8 +214,8 @@ void main() {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
         await tester.pump();
 
-        expect(find.text('BDM_CLOCK_V2_HOTSWAPPED'), findsOneWidget);
-        expect(find.text('BDM_CLOCK_V1'), findsNothing);
+        expect(find.text('BDM_SAMPLE_V2_HOTSWAPPED'), findsOneWidget);
+        expect(find.text('BDM_SAMPLE_V1'), findsNothing);
       },
     );
 

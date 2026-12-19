@@ -11,6 +11,7 @@ import '../runtime/bodock_web_platform_stub.dart'
     if (dart.library.html) '../runtime/bodock_web_platform_web.dart';
 import '../services/bell_schedule_calculator.dart';
 import '../services/meal_dish_parser.dart';
+import '../services/task_quick_parser.dart';
 import '../theme/bodock_design_system.dart';
 import 'bodock_clock_timer_panel.dart';
 import 'bodock_custom_title_bar.dart';
@@ -371,26 +372,42 @@ class _BodockIntegratedModuleViewState
   }
 
   Future<void> _addAssessment() async {
-    final title = _taskTitleController.text.trim();
-    if (title.isEmpty) return;
-    final subject = _taskSubjectController.text.trim().isNotEmpty
-        ? _taskSubjectController.text.trim()
-        : '공통';
-    final dday = _taskDdayController.text.trim().isNotEmpty
-        ? _taskDdayController.text.trim()
-        : 'D-7';
+    final rawTitle = _taskTitleController.text.trim();
+    if (rawTitle.isEmpty) return;
+    final parsed = BodockTaskQuickParser.parse(rawTitle);
+    final manualSubject = _taskSubjectController.text.trim();
+    final manualDday = _taskDdayController.text.trim();
+    final subject = manualSubject.isNotEmpty
+        ? manualSubject
+        : (parsed.subject ?? '공통');
+    final dday = manualDday.isNotEmpty
+        ? manualDday
+        : (parsed.dday ?? 'D-7');
+    final priority =
+        (_taskPriority == '보통' && parsed.priority != null)
+            ? parsed.priority!
+            : _taskPriority;
+    final title = parsed.title;
     final item = <String, dynamic>{
       'id': 'task-${DateTime.now().millisecondsSinceEpoch}',
       'subject': subject,
       'title': title,
       'dday': dday,
-      'priority': _taskPriority,
+      'priority': priority,
       'done': false,
     };
     setState(() {
       _assessments.insert(0, item);
       _taskTitleController.clear();
       _taskDdayController.clear();
+    });
+    await _persistAssessments();
+  }
+
+  Future<void> _clearCompletedAssessments() async {
+    if (!_assessments.any((e) => e['done'] == true)) return;
+    setState(() {
+      _assessments.removeWhere((e) => e['done'] == true);
     });
     await _persistAssessments();
   }
@@ -3273,7 +3290,7 @@ class _BodockIntegratedModuleViewState
                     decoration: InputDecoration(
                       isDense: true,
                       labelText: '수행평가 · 과제 내용',
-                      hintText: '예: 함수 단원 수행평가 제출',
+                      hintText: '예: 내일 수학 시험 준비 · 금요일 3교시 영어 발표',
                       filled: true,
                       fillColor: BodockSurfaceTokens.surfaceAlt,
                       border: OutlineInputBorder(
@@ -3351,6 +3368,56 @@ class _BodockIntegratedModuleViewState
                   );
                 },
               ),
+              ListenableBuilder(
+                listenable: Listenable.merge(<Listenable>[
+                  _taskTitleController,
+                  _taskSubjectController,
+                  _taskDdayController,
+                ]),
+                builder: (context, _) {
+                  final raw = _taskTitleController.text.trim();
+                  if (raw.isEmpty) return const SizedBox.shrink();
+                  final parsed = BodockTaskQuickParser.parse(raw);
+                  final hints = <String>[];
+                  if (_taskSubjectController.text.trim().isEmpty &&
+                      parsed.subject != null) {
+                    hints.add('과목 ${parsed.subject}');
+                  }
+                  if (_taskDdayController.text.trim().isEmpty &&
+                      parsed.dday != null) {
+                    hints.add('기한 ${parsed.dday}');
+                  }
+                  if (_taskPriority == '보통' && parsed.priority != null) {
+                    hints.add('우선순위 ${parsed.priority}');
+                  }
+                  if (hints.isEmpty) return const SizedBox.shrink();
+                  return Padding(
+                    key: const Key('bodock_assessment_quick_parse_preview'),
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.auto_awesome_rounded,
+                          size: 14,
+                          color: BodockSurfaceTokens.accent,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            '자동 인식: ${hints.join(' · ')}',
+                            style: const TextStyle(
+                              color: BodockSurfaceTokens.accent,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
             ],
           ),
         ),
@@ -3387,6 +3454,28 @@ class _BodockIntegratedModuleViewState
         const SizedBox(height: 14),
         _buildLightCard(
           title: '수행평가 · 과제 목록 (${filtered.length})',
+          trailing: doneCount > 0
+              ? TextButton.icon(
+                  key: const Key('bodock_assessment_clear_done_button'),
+                  onPressed: _clearCompletedAssessments,
+                  style: TextButton.styleFrom(
+                    foregroundColor: BodockSurfaceTokens.textSecondary,
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                  ),
+                  icon: const Icon(Icons.cleaning_services_outlined, size: 15),
+                  label: Text(
+                    '완료 삭제 ($doneCount)',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                )
+              : null,
           child: filtered.isEmpty
               ? Padding(
                   key: const Key('bodock_assessment_empty_state'),
