@@ -143,9 +143,23 @@ class _BodockClassShellState extends State<BodockClassShell>
     return {'ok': true, 'mode': mode, ...config};
   }
 
-  void _syncClassroomAlertPolling() {
+  void _syncClassroomAlertPolling({String? fcmToken, String? firebaseApiKey}) {
     if (_ready && _manager.userRole == 'class') {
       _manager.startClassroomAlertPolling();
+      final isWindows =
+          !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+      if (BodockClassroomIdentity.supportsNativeFcm(
+        isWeb: kIsWeb,
+        isWindows: isWindows,
+      )) {
+        unawaited(
+          _manager.registerClassroomFcmTokenIfAvailable(
+            fcmToken: fcmToken,
+            platform: kIsWeb ? 'web' : defaultTargetPlatform.name,
+            firebaseApiKey: firebaseApiKey,
+          ),
+        );
+      }
     } else {
       _manager.stopClassroomAlertPolling();
     }
