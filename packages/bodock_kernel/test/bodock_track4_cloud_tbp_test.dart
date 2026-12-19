@@ -47,6 +47,9 @@ void main() {
           entry: 'cloud.flutter.BDM',
         );
 
+        tester.view.physicalSize = const Size(1280, 1800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
         await tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
@@ -61,6 +64,7 @@ void main() {
 
         final addBtn = find.byKey(const Key('bodock_cloud_add_tbp_button'));
         expect(addBtn, findsOneWidget);
+        await tester.ensureVisible(addBtn);
         await tester.tap(addBtn);
         await tester.pumpAndSettle();
 
