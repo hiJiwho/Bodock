@@ -128,6 +128,54 @@
         ".write": true,
         ".validate": "!newData.exists() || (newData.hasChildren(['respondedAt']) && newData.child('respondedAt').isNumber())"
       }
+    },
+    "teacher_inbox": {
+      "$school": {
+        "$target_key": {
+          ".read": true,
+          ".write": true,
+          "$msg_key": {
+            ".validate": "!newData.exists() || (newData.hasChildren(['schoolId', 'sentAt']) && newData.child('schoolId').isString() && newData.child('sentAt').isNumber())"
+          }
+        }
+      }
+    },
+    "timetable_adjustments": {
+      "$school": {
+        "$class_key": {
+          ".read": true,
+          ".write": true,
+          "$slot_key": {
+            ".validate": "!newData.exists() || (newData.hasChildren(['grade', 'classNo', 'weekdayIndex', 'period']) && newData.child('grade').isNumber() && newData.child('classNo').isNumber() && newData.child('weekdayIndex').isNumber() && newData.child('period').isNumber())"
+          }
+        }
+      }
+    },
+    "special_rooms": {
+      "$school": {
+        "$room_id": {
+          "reservations": {
+            ".read": true,
+            ".write": true,
+            "$reservation_id": {
+              ".validate": "!newData.exists() || newData.hasChildren(['id'])"
+            }
+          }
+        }
+      }
+    },
+    "qr_sessions": {
+      "$session_id": {
+        ".read": true,
+        ".write": "!data.exists() || !newData.exists()",
+        ".validate": "!newData.exists() || (newData.hasChildren(['school', 'expiresAt']) && newData.child('expiresAt').isNumber())"
+      }
+    },
+    "cloud_notes": {
+      "$room_key": {
+        ".read": true,
+        ".write": "auth != null"
+      }
     }
   }
 }

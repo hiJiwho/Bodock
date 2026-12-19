@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'document_tools_service.dart';
+import '../runtime/bodock_rtdb_config.dart';
 
 /// Represents a teacher-authored timetable adjustment (보강 / 교체 / 자습 / 단축)
 /// for a specific weekday/period (or date) in `TimetableDock` and `Bodock Teacher`.
@@ -75,8 +76,7 @@ class BodockTimetableAdjustmentService {
   BodockTimetableAdjustmentService._();
 
   static const String _prefKey = 'bodock_timetable_adjustments_v1';
-  static const String defaultRtdbBase =
-      'https://jiwhosboardest-default-rtdb.firebaseio.com';
+  static const String defaultRtdbBase = kBodockDefaultRtdbBaseUrl;
 
   static Future<List<BodockTimetableAdjustment>> loadLocal() async {
     try {
@@ -308,8 +308,7 @@ class BodockSpecialRoomService {
   static const String _prefRoomName = 'bodock_special_room_name_v1';
   static const String _prefTeacherAbbr = 'bodock_special_teacher_abbr_v1';
   static const String _prefReservations = 'bodock_special_room_reservations_v1';
-  static const String defaultRtdbBase =
-      'https://jiwhosboardest-default-rtdb.firebaseio.com';
+  static const String defaultRtdbBase = kBodockDefaultRtdbBaseUrl;
 
   static Future<({BodockSpecialRoomType type, String roomName, String teacherAbbr})>
       loadSettings() async {
@@ -823,8 +822,7 @@ class BodockMealVoteService {
   BodockMealVoteService._();
 
   static const String _prefKey = 'bodock_meal_votes_v1';
-  static const String defaultRtdbBase =
-      'https://jiwhosboardest-default-rtdb.firebaseio.com';
+  static const String defaultRtdbBase = kBodockDefaultRtdbBaseUrl;
 
   static Future<Map<String, int>> loadVotesForDate(String dateKey) async {
     try {
