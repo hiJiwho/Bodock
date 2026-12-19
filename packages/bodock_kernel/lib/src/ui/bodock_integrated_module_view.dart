@@ -3601,115 +3601,167 @@ class _BodockIntegratedModuleViewState
       _ => BodockSurfaceTokens.accent,
     };
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: isDone ? BodockSurfaceTokens.surfaceAlt : BodockSurfaceTokens.bg,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isDone
-              ? BodockSurfaceTokens.outline
-              : BodockSurfaceTokens.accent.withValues(alpha: 0.35),
+    return Dismissible(
+      key: ObjectKey(item),
+      direction: DismissDirection.startToEnd,
+      background: Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        decoration: BoxDecoration(
+          color: (isDone
+                  ? BodockSurfaceTokens.warning
+                  : BodockSurfaceTokens.success)
+              .withValues(alpha: 0.16),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        alignment: Alignment.centerLeft,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              isDone ? Icons.undo_rounded : Icons.check_circle_outline_rounded,
+              size: 18,
+              color: isDone
+                  ? BodockSurfaceTokens.warning
+                  : BodockSurfaceTokens.success,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              isDone ? '미완료로 되돌리기' : '완료 처리',
+              style: TextStyle(
+                color: isDone
+                    ? BodockSurfaceTokens.warning
+                    : BodockSurfaceTokens.success,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
         ),
       ),
-      child: Row(
-        children: [
-          Checkbox(
-            value: isDone,
-            activeColor: BodockSurfaceTokens.success,
-            onChanged: (_) => _toggleAssessmentDone(item),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            decoration: BoxDecoration(
+      confirmDismiss: (_) async {
+        await _toggleAssessmentDone(item);
+        return false;
+      },
+      child: Opacity(
+        opacity: isDone ? 0.62 : 1.0,
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color:
+                isDone ? BodockSurfaceTokens.surfaceAlt : BodockSurfaceTokens.bg,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
               color: isDone
-                  ? BodockSurfaceTokens.surfaceAlt
-                  : BodockSurfaceTokens.accentSoft,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: isDone
-                    ? BodockSurfaceTokens.outline
-                    : BodockSurfaceTokens.outline,
-              ),
-            ),
-            child: Text(
-              subject,
-              style: TextStyle(
-                color: isDone
-                    ? BodockSurfaceTokens.textSecondary
-                    : BodockSurfaceTokens.accent,
-                fontSize: 11.5,
-                fontWeight: FontWeight.w700,
-              ),
+                  ? BodockSurfaceTokens.outline
+                  : BodockSurfaceTokens.accent.withValues(alpha: 0.35),
             ),
           ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              title,
-              style: TextStyle(
-                color: isDone
-                    ? BodockSurfaceTokens.textSecondary
-                    : BodockSurfaceTokens.textPrimary,
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                decoration: isDone ? TextDecoration.lineThrough : null,
+          child: Row(
+            children: [
+              Checkbox(
+                value: isDone,
+                activeColor: BodockSurfaceTokens.success,
+                onChanged: (_) => _toggleAssessmentDone(item),
               ),
-            ),
-          ),
-          const SizedBox(width: 6),
-          if (!isDone && priority == '높음')
-            Container(
-              margin: const EdgeInsets.only(right: 6),
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-              decoration: BoxDecoration(
-                color: priorityColor.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: priorityColor.withValues(alpha: 0.45)),
-              ),
-              child: Text(
-                priority,
-                style: TextStyle(
-                  color: priorityColor,
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w800,
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: isDone
+                      ? BodockSurfaceTokens.surfaceAlt
+                      : BodockSurfaceTokens.accentSoft,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: BodockSurfaceTokens.outline,
+                  ),
+                ),
+                child: Text(
+                  subject,
+                  style: TextStyle(
+                    color: isDone
+                        ? BodockSurfaceTokens.textSecondary
+                        : BodockSurfaceTokens.accent,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
-            ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            decoration: BoxDecoration(
-              color: isDone
-                  ? BodockSurfaceTokens.surfaceAlt
-                  : BodockSurfaceTokens.warning.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(
-                color: isDone
-                    ? BodockSurfaceTokens.success.withValues(alpha: 0.45)
-                    : BodockSurfaceTokens.warning.withValues(alpha: 0.4),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    color: isDone
+                        ? BodockSurfaceTokens.textSecondary
+                        : BodockSurfaceTokens.textPrimary,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    decoration: isDone ? TextDecoration.lineThrough : null,
+                  ),
+                ),
               ),
-            ),
-            child: Text(
-              isDone ? '완료' : dday,
-              style: TextStyle(
-                color: isDone ? BodockSurfaceTokens.success : BodockSurfaceTokens.warning,
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
+              const SizedBox(width: 6),
+              if (!isDone && priority == '높음')
+                Container(
+                  margin: const EdgeInsets.only(right: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: priorityColor.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: priorityColor.withValues(alpha: 0.45),
+                    ),
+                  ),
+                  child: Text(
+                    priority,
+                    style: TextStyle(
+                      color: priorityColor,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: isDone
+                      ? BodockSurfaceTokens.surfaceAlt
+                      : BodockSurfaceTokens.warning.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: isDone
+                        ? BodockSurfaceTokens.success.withValues(alpha: 0.45)
+                        : BodockSurfaceTokens.warning.withValues(alpha: 0.4),
+                  ),
+                ),
+                child: Text(
+                  isDone ? '완료' : dday,
+                  style: TextStyle(
+                    color: isDone
+                        ? BodockSurfaceTokens.success
+                        : BodockSurfaceTokens.warning,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
               ),
-            ),
+              IconButton(
+                tooltip: '삭제',
+                visualDensity: VisualDensity.compact,
+                onPressed: () => _deleteAssessment(item),
+                icon: const Icon(
+                  Icons.delete_outline_rounded,
+                  size: 18,
+                  color: BodockSurfaceTokens.textSecondary,
+                ),
+              ),
+            ],
           ),
-          IconButton(
-            tooltip: '삭제',
-            visualDensity: VisualDensity.compact,
-            onPressed: () => _deleteAssessment(item),
-            icon: const Icon(
-              Icons.delete_outline_rounded,
-              size: 18,
-              color: BodockSurfaceTokens.textSecondary,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

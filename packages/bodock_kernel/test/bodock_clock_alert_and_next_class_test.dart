@@ -337,5 +337,58 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'BodockModuleView routes clock natively to BodockClockTimerPanel and shows finish banner after 1m preset',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 1200);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        SharedPreferences.setMockInitialValues(<String, Object>{});
+        final manager = BodockModuleManager()..attachEvcRuntime(evcRuntime);
+        addTearDown(manager.dispose);
+        await manager.initialize();
+
+        const clockManifest = BodockModuleManifest(
+          id: 'clock',
+          name: 'ClockDock',
+          version: '2.0.0',
+          layer: BodockLayer.firstmod,
+          entry: 'clock.flutter.BDM',
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: BodockModuleView(
+                manager: manager,
+                module: clockManifest,
+                evcRuntime: evcRuntime,
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.byType(BodockClockTimerPanel), findsOneWidget);
+        expect(find.byKey(const Key('bodock_clock_root')), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('bodock_clock_preset_1')));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('bodock_clock_toggle_button')));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 60));
+        await tester.pump();
+
+        expect(
+          find.byKey(const Key('bodock_clock_finished_banner')),
+          findsOneWidget,
+        );
+        expect(find.text('타이머가 종료되었습니다!'), findsOneWidget);
+      },
+    );
   });
 }
