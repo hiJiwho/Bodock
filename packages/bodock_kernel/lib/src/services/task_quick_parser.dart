@@ -13,16 +13,34 @@ class BodockParsedTaskInput {
     required this.title,
     this.subject,
     this.dday,
+    this.dueDate,
     this.priority,
   });
 
   final String title;
   final String? subject;
   final String? dday;
+  final DateTime? dueDate;
   final String? priority;
 
   bool get hasDetectedFields =>
       subject != null || dday != null || priority != null;
+}
+
+class BodockTaskDdayInfo {
+  const BodockTaskDdayInfo({
+    required this.label,
+    this.dueDate,
+    this.daysDiff,
+  });
+
+  final String label;
+  final DateTime? dueDate;
+  final int? daysDiff;
+
+  bool get isOverdue => daysDiff != null && daysDiff! < 0;
+  bool get isToday => daysDiff != null && daysDiff == 0;
+  bool get hasDday => label.isNotEmpty;
 }
 
 class BodockTaskQuickParser {
@@ -90,8 +108,29 @@ class BodockTaskQuickParser {
   };
 
   static final RegExp _ddayExplicitRe = RegExp(
-    r'(?:^|\s)(D-(?:day|\d+))(?=\s|$)',
+    r'(?:^|\s)(D-(?:day|\d+)|D\+\d+)(?=\s|$)',
     caseSensitive: false,
+  );
+
+  static final RegExp _isoDateTokenRe = RegExp(
+    r'(?:^|\s)(\d{4})[-./](\d{1,2})[-./](\d{1,2})(?=\s|$)',
+  );
+
+  static final RegExp _exactIsoDateRe = RegExp(
+    r'^(\d{4})[-./](\d{1,2})[-./](\d{1,2})(?:[T\s].*)?$',
+  );
+
+  static final RegExp _exactDdayRe = RegExp(
+    r'^D([+-])(day|\d+)$',
+    caseSensitive: false,
+  );
+
+  static final RegExp _exactMonthDayRe = RegExp(
+    r'^(\d{1,2})\s*월\s*(\d{1,2})\s*일$',
+  );
+
+  static final RegExp _exactSlashDateRe = RegExp(
+    r'^(\d{1,2})/(\d{1,2})$',
   );
 
   static final RegExp _relativeDayRe = RegExp(
@@ -125,6 +164,7 @@ class BodockTaskQuickParser {
 
     var working = trimmed;
     String? detectedDday;
+    DateTime? detectedDueDate;
     String? detectedSubject;
     String? detectedPriority;
 
@@ -135,25 +175,49 @@ class BodockTaskQuickParser {
       working = _removeSpan(working, urgentMatch.start, urgentMatch.end);
     }
 
-    // 2. Date / D-Day extraction (explicit D-N > relative > weekday > M월 D일 > M/D)
+    // 2. Date / D-Day extraction (explicit D-N/D+N > YYYY-MM-DD > relative > weekday > M월 D일 > M/D)
     final ddayMatch = _ddayExplicitRe.firstMatch(working);
     if (ddayMatch != null) {
       final token = ddayMatch.group(1)!;
-      detectedDday = token.toLowerCase() == 'd-day'
-          ? 'D-Day'
-          : token.toUpperCase();
+      final resolved = parseDueDate(token, now: today);
+      if (resolved != null) {
+        detectedDueDate = resolved;
+        detectedDday = formatDdayLabel(resolved.difference(today).inDays);
+      } else {
+        detectedDday = token.toLowerCase() == 'd-day'
+            ? 'D-Day'
+            : token.toUpperCase();
+      }
       working = _removeSpan(working, ddayMatch.start, ddayMatch.end);
     } else {
+      final isoMatch = _isoDateTokenRe.firstMatch(working);
+      if (isoMatch != null) {
+        final year = int.tryParse(isoMatch.group(1)!);
+        final month = int.tryParse(isoMatch.group(2)!);
+        final day = int.tryParse(isoMatch.group(3)!);
+        final candidate = _validDate(year, month, day);
+        if (candidate != null) {
+          detectedDueDate = candidate;
+          detectedDday = formatDdayLabel(candidate.difference(today).inDays);
+          working = _removeSpan(working, isoMatch.start, isoMatch.end);
+        }
+      }
+    }
+    if (detectedDday == null) {
       final relMatch = _relativeDayRe.firstMatch(working);
       if (relMatch != null) {
         final word = relMatch.group(1)!;
-        detectedDday = switch (word) {
-          '오늘' => 'D-Day',
-          '내일' => 'D-1',
-          '모레' => 'D-2',
-          '글피' => 'D-3',
+        final offset = switch (word) {
+          '오늘' => 0,
+          '내일' => 1,
+          '모레' => 2,
+          '글피' => 3,
           _ => null,
         };
+        if (offset != null) {
+          detectedDueDate = today.add(Duration(days: offset));
+          detectedDday = formatDdayLabel(offset);
+        }
         working = _removeSpan(working, relMatch.start, relMatch.end);
       } else {
         final wdMatch = _weekdayRe.firstMatch(working);
@@ -166,16 +230,18 @@ class BodockTaskQuickParser {
             targetWeekday,
             nextWeek: weekPrefix == '다음주',
           );
-          detectedDday = diff == 0 ? 'D-Day' : 'D-$diff';
+          detectedDueDate = today.add(Duration(days: diff));
+          detectedDday = formatDdayLabel(diff);
           working = _removeSpan(working, wdMatch.start, wdMatch.end);
         } else {
           final mdMatch = _monthDayRe.firstMatch(working);
           if (mdMatch != null) {
             final month = int.tryParse(mdMatch.group(1)!);
             final day = int.tryParse(mdMatch.group(2)!);
-            final dday = _ddayForMonthDay(today, month, day);
-            if (dday != null) {
-              detectedDday = dday;
+            final due = _dateForMonthDay(today, month, day);
+            if (due != null) {
+              detectedDueDate = due;
+              detectedDday = formatDdayLabel(due.difference(today).inDays);
               working = _removeSpan(working, mdMatch.start, mdMatch.end);
             }
           } else {
@@ -183,9 +249,10 @@ class BodockTaskQuickParser {
             if (slashMatch != null) {
               final month = int.tryParse(slashMatch.group(1)!);
               final day = int.tryParse(slashMatch.group(2)!);
-              final dday = _ddayForMonthDay(today, month, day);
-              if (dday != null) {
-                detectedDday = dday;
+              final due = _dateForMonthDay(today, month, day);
+              if (due != null) {
+                detectedDueDate = due;
+                detectedDday = formatDdayLabel(due.difference(today).inDays);
                 working = _removeSpan(working, slashMatch.start, slashMatch.end);
               }
             }
@@ -212,6 +279,7 @@ class BodockTaskQuickParser {
       title: cleanedTitle.isNotEmpty ? cleanedTitle : trimmed,
       subject: detectedSubject,
       dday: detectedDday,
+      dueDate: detectedDueDate,
       priority: detectedPriority,
     );
   }
@@ -236,17 +304,246 @@ class BodockTaskQuickParser {
     return diff;
   }
 
-  static String? _ddayForMonthDay(DateTime today, int? month, int? day) {
-    if (month == null || day == null) return null;
-    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-    var candidate = DateTime(today.year, month, day);
-    // Reject invalid calendar dates like 2월 30일 that overflowed.
-    if (candidate.month != month || candidate.day != day) return null;
-    if (candidate.isBefore(today)) {
-      candidate = DateTime(today.year + 1, month, day);
-      if (candidate.month != month || candidate.day != day) return null;
+  /// Formats a day difference (`dueDate - today`) into `D-N`, `D-Day`, or `D+N`.
+  static String formatDdayLabel(int daysDiff) {
+    if (daysDiff == 0) return 'D-Day';
+    if (daysDiff > 0) return 'D-$daysDiff';
+    return 'D+${-daysDiff}';
+  }
+
+  /// Formats a [DateTime] into `YYYY-MM-DD`.
+  static String formatDueDateIso(DateTime date) {
+    final y = date.year.toString().padLeft(4, '0');
+    final m = date.month.toString().padLeft(2, '0');
+    final d = date.day.toString().padLeft(2, '0');
+    return '$y-$m-$d';
+  }
+
+  /// Parses an explicit date or D-Day string (`YYYY-MM-DD`, `YYYY.MM.DD`,
+  /// `M월 D일`, `M/D`, `D-3`, `D-Day`, `D+2`, `오늘`/`내일`/`모레`/`글피`)
+  /// into a local calendar [DateTime] relative to [now].
+  static DateTime? parseDueDate(
+    String? raw, {
+    DateTime? now,
+    bool rollPastMonthDayToNextYear = true,
+  }) {
+    final trimmed = raw?.trim() ?? '';
+    if (trimmed.isEmpty) return null;
+    final anchor = now ?? DateTime.now();
+    final today = DateTime(anchor.year, anchor.month, anchor.day);
+
+    final isoMatch = _exactIsoDateRe.firstMatch(trimmed);
+    if (isoMatch != null) {
+      return _validDate(
+        int.tryParse(isoMatch.group(1)!),
+        int.tryParse(isoMatch.group(2)!),
+        int.tryParse(isoMatch.group(3)!),
+      );
     }
-    final diff = candidate.difference(today).inDays;
-    return diff == 0 ? 'D-Day' : 'D-$diff';
+
+    final ddayMatch = _exactDdayRe.firstMatch(trimmed);
+    if (ddayMatch != null) {
+      final sign = ddayMatch.group(1)!;
+      final token = ddayMatch.group(2)!.toLowerCase();
+      if (token == 'day') {
+        return sign == '-' ? today : null;
+      }
+      final n = int.tryParse(token);
+      if (n == null) return null;
+      return sign == '-'
+          ? today.add(Duration(days: n))
+          : today.subtract(Duration(days: n));
+    }
+
+    switch (trimmed) {
+      case '오늘':
+        return today;
+      case '내일':
+        return today.add(const Duration(days: 1));
+      case '모레':
+        return today.add(const Duration(days: 2));
+      case '글피':
+        return today.add(const Duration(days: 3));
+    }
+
+    final mdMatch = _exactMonthDayRe.firstMatch(trimmed);
+    if (mdMatch != null) {
+      return _dateForMonthDay(
+        today,
+        int.tryParse(mdMatch.group(1)!),
+        int.tryParse(mdMatch.group(2)!),
+        rollPastToNextYear: rollPastMonthDayToNextYear,
+      );
+    }
+
+    final slashMatch = _exactSlashDateRe.firstMatch(trimmed);
+    if (slashMatch != null) {
+      return _dateForMonthDay(
+        today,
+        int.tryParse(slashMatch.group(1)!),
+        int.tryParse(slashMatch.group(2)!),
+        rollPastToNextYear: rollPastMonthDayToNextYear,
+      );
+    }
+
+    return null;
+  }
+
+  /// Resolves the live D-Day display label and day delta for a stored task item
+  /// against [now].
+  ///
+  /// Priority:
+  /// 1. Explicit stored `dueDate` / `due_date` / `date` (`YYYY-MM-DD` / ISO).
+  /// 2. Explicit date string stored in `dday` (`YYYY-MM-DD`, `M월 D일`, `M/D`).
+  /// 3. Legacy `D-N` / `D-Day` / `D+N` string stored in `dday` (anchored to
+  ///    `createdAt`/`savedAt` if present, otherwise relative to [now]).
+  /// 4. Arbitrary non-date text stored in `dday` (returned as-is, `daysDiff: null`).
+  /// 5. Empty / missing -> empty label, `daysDiff: null`.
+  static BodockTaskDdayInfo computeDdayForItem(
+    Map<String, dynamic> item, {
+    DateTime? now,
+  }) {
+    final anchor = now ?? DateTime.now();
+    final today = DateTime(anchor.year, anchor.month, anchor.day);
+
+    final rawDue =
+        (item['dueDate'] ?? item['due_date'] ?? item['date'])?.toString().trim() ??
+            '';
+    if (rawDue.isNotEmpty) {
+      final parsedDue = parseDueDate(
+        rawDue,
+        now: today,
+        rollPastMonthDayToNextYear: false,
+      );
+      if (parsedDue != null) {
+        final diff = parsedDue.difference(today).inDays;
+        return BodockTaskDdayInfo(
+          label: formatDdayLabel(diff),
+          dueDate: parsedDue,
+          daysDiff: diff,
+        );
+      }
+    }
+
+    final rawDday = (item['dday'] ?? '').toString().trim();
+    if (rawDday.isEmpty) {
+      return const BodockTaskDdayInfo(label: '');
+    }
+
+    // Explicit calendar date stored in dday field (e.g., '2026-12-15', '12/15')
+    if (_exactIsoDateRe.hasMatch(rawDday) ||
+        _exactMonthDayRe.hasMatch(rawDday) ||
+        _exactSlashDateRe.hasMatch(rawDday)) {
+      final parsedDue = parseDueDate(
+        rawDday,
+        now: today,
+        rollPastMonthDayToNextYear: false,
+      );
+      if (parsedDue != null) {
+        final diff = parsedDue.difference(today).inDays;
+        return BodockTaskDdayInfo(
+          label: formatDdayLabel(diff),
+          dueDate: parsedDue,
+          daysDiff: diff,
+        );
+      }
+    }
+
+    // Legacy D-N / D-Day / D+N string
+    final ddayMatch = _exactDdayRe.firstMatch(rawDday);
+    if (ddayMatch != null) {
+      final createdAnchor = _parseAnchorDate(
+        item['createdAt'] ?? item['savedAt'],
+      );
+      final baseDay = createdAnchor ?? today;
+      final due = parseDueDate(rawDday, now: baseDay);
+      if (due != null) {
+        final diff = due.difference(today).inDays;
+        return BodockTaskDdayInfo(
+          label: formatDdayLabel(diff),
+          dueDate: due,
+          daysDiff: diff,
+        );
+      }
+    }
+
+    // Fallback: arbitrary custom text (e.g., '상시')
+    return BodockTaskDdayInfo(label: rawDday);
+  }
+
+  /// Compares two tasks for imminence sorting:
+  /// 1. Active (`done != true`) before completed (`done == true`).
+  /// 2. Tasks with a calculable D-Day before tasks without a date.
+  /// 3. Ascending by `daysDiff` (`D+n` overdue -> `D-Day` -> `D-1` -> `D-N`).
+  static int compareByImminence(
+    Map<String, dynamic> a,
+    Map<String, dynamic> b, {
+    DateTime? now,
+  }) {
+    final aDone = a['done'] == true;
+    final bDone = b['done'] == true;
+    if (aDone != bDone) return aDone ? 1 : -1;
+
+    final aInfo = computeDdayForItem(a, now: now);
+    final bInfo = computeDdayForItem(b, now: now);
+    final aDiff = aInfo.daysDiff;
+    final bDiff = bInfo.daysDiff;
+
+    if (aDiff != null && bDiff != null) {
+      return aDiff.compareTo(bDiff);
+    }
+    if (aDiff != null) return -1;
+    if (bDiff != null) return 1;
+    return 0;
+  }
+
+  static DateTime? _parseAnchorDate(dynamic raw) {
+    if (raw == null) return null;
+    if (raw is int) {
+      final dt = DateTime.fromMillisecondsSinceEpoch(raw);
+      return DateTime(dt.year, dt.month, dt.day);
+    }
+    final s = raw.toString().trim();
+    if (s.isEmpty) return null;
+    final asInt = int.tryParse(s);
+    if (asInt != null && asInt > 100000000000) {
+      final dt = DateTime.fromMillisecondsSinceEpoch(asInt);
+      return DateTime(dt.year, dt.month, dt.day);
+    }
+    final isoMatch = _exactIsoDateRe.firstMatch(s);
+    if (isoMatch != null) {
+      return _validDate(
+        int.tryParse(isoMatch.group(1)!),
+        int.tryParse(isoMatch.group(2)!),
+        int.tryParse(isoMatch.group(3)!),
+      );
+    }
+    return null;
+  }
+
+  static DateTime? _validDate(int? year, int? month, int? day) {
+    if (year == null || month == null || day == null) return null;
+    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+    final candidate = DateTime(year, month, day);
+    if (candidate.year != year ||
+        candidate.month != month ||
+        candidate.day != day) {
+      return null;
+    }
+    return candidate;
+  }
+
+  static DateTime? _dateForMonthDay(
+    DateTime today,
+    int? month,
+    int? day, {
+    bool rollPastToNextYear = true,
+  }) {
+    var candidate = _validDate(today.year, month, day);
+    if (candidate == null) return null;
+    if (rollPastToNextYear && candidate.isBefore(today)) {
+      candidate = _validDate(today.year + 1, month, day);
+    }
+    return candidate;
   }
 }
