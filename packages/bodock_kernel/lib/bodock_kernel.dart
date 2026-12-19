@@ -69,3 +69,4 @@ export 'src/evc/bodock_native_pen_engine.dart';
 export 'src/evc/bodock_native_webview.dart';
 export 'src/services/bodock_classroom_identity_service.dart';
 export 'src/runtime/bodock_root_module_manifest.dart';
+export 'src/services/bodock_tbp_link_service.dart';

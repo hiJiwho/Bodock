@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import '../services/bodock_tbp_link_service.dart';
 import 'dart:io';
 import 'dart:math';
 
@@ -165,6 +166,7 @@ class BodockClassroomAlert {
 }
 
 class BodockModuleManager extends ChangeNotifier {
+  final List<BodockTbpLink> _savedTbpLinks = <BodockTbpLink>[];
   BodockEvcRuntime? _evcRuntime;
   bool _ownsEvcRuntime = false;
 
@@ -3250,6 +3252,46 @@ class BodockModuleManager extends ChangeNotifier {
                 .toList(),
             'origin': 'local-fallback',
           };
+        case 'saveTbpLink':
+          final rawUrl = (params['url'] ?? '').toString().trim();
+          final rawTitle = (params['title'] ?? '').toString().trim();
+          if (!BodockTbpLink.isValidTbpUrl(rawUrl)) {
+            return {
+              'ok': false,
+              'error': '유효한 http(s) TBP 링크를 입력해 주세요.',
+            };
+          }
+          final link = BodockTbpLink(
+            id: 'tbp_${DateTime.now().millisecondsSinceEpoch}',
+            title: rawTitle.isEmpty ? '스마트 교과서' : rawTitle,
+            url: rawUrl,
+            createdAtMs: DateTime.now().millisecondsSinceEpoch,
+          );
+          _savedTbpLinks.insert(0, link);
+          String uploadedDriveId = '';
+          String storageOrigin = 'local-cache';
+          if (accessToken != null && accessToken.isNotEmpty) {
+            try {
+              final writeSvc = BodockDriveWriteService();
+              final up = await writeSvc.uploadFile(
+                accessToken: accessToken,
+                fileName: link.fileName,
+                bytes: utf8.encode(link.toTbpJsonString()),
+                mimeType: 'application/vnd.bodock.tbp',
+                parentFolderId: 'appDataFolder',
+              );
+              uploadedDriveId = up.fileId ?? '';
+              storageOrigin = 'drive-appdata';
+            } catch (_) {
+              storageOrigin = 'local-cache';
+            }
+          }
+          return {
+            'ok': true,
+            'origin': storageOrigin,
+            'driveFileId': uploadedDriveId,
+            'file': link.toFileEntry(),
+          };
         case 'listFolder':
         case 'listFiles':
           final folder = params['folder']?.toString() ?? 'bst-save';
@@ -3311,10 +3353,14 @@ class BodockModuleManager extends ChangeNotifier {
                     'mimeType': 'application/json',
                   },
                 ];
+          final mergedFallback = <Map<String, dynamic>>[
+            ..._savedTbpLinks.map((e) => e.toFileEntry()),
+            ...fallbackFiles,
+          ];
           return {
             'ok': true,
             'folder': folder,
-            'files': fallbackFiles,
+            'files': mergedFallback,
             'origin': 'local-fallback',
             if (driveFallbackError != null) 'error': driveFallbackError,
           };

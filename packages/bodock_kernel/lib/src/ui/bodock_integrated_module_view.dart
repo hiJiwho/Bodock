@@ -2038,6 +2038,19 @@ class _BodockIntegratedModuleViewState
                           ],
                         ),
                       ),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Row(
+                        children: [
+                          FilledButton.tonalIcon(
+                            key: const Key('bodock_cloud_add_tbp_button'),
+                            onPressed: _showAddTbpLinkDialog,
+                            icon: const Icon(Icons.add_link_rounded, size: 17),
+                            label: const Text('TBP 링크 추가'),
+                          ),
+                        ],
+                      ),
+                    ),
                     for (final f in filteredFiles)
                       Builder(
                         builder: (_) {
@@ -2051,7 +2064,17 @@ class _BodockIntegratedModuleViewState
                             f['mimeType']?.toString(),
                             fallback: 'appDataFolder',
                           );
-                          return Container(
+                          final fileId = (f['id']?.toString() ?? fileName);
+                          final tbpUrl = (f['tbpUrl'] ?? f['url'] ?? '').toString().trim();
+                          return InkWell(
+                            key: Key('bodock_cloud_file_row_$fileId'),
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () => _openCloudFileRow(
+                              title: fileName,
+                              category: cat,
+                              tbpUrl: tbpUrl,
+                            ),
+                            child: Container(
                             margin: const EdgeInsets.only(bottom: 8),
                             padding: const EdgeInsets.symmetric(
                               horizontal: 12,
@@ -2130,6 +2153,7 @@ class _BodockIntegratedModuleViewState
                                 ),
                               ],
                             ),
+                          ),
                           );
                         },
                       ),
@@ -2139,6 +2163,126 @@ class _BodockIntegratedModuleViewState
           ),
         ),
       ],
+    );
+  }
+
+  Future<void> _showAddTbpLinkDialog() async {
+    final titleCtrl = TextEditingController();
+    final urlCtrl = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const Key('bodock_add_tbp_dialog'),
+        title: const Text('TBP 스마트 교과서 링크 추가'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              key: const Key('bodock_tbp_title_input'),
+              controller: titleCtrl,
+              decoration: const InputDecoration(
+                labelText: '교과서 이름',
+                hintText: '예: 중2 국어 2-1 (지학사)',
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const Key('bodock_tbp_url_input'),
+              controller: urlCtrl,
+              decoration: const InputDecoration(
+                labelText: 'TBP 웹 URL',
+                hintText: 'https://s3.ap-northeast-2.amazonaws.com/...',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('취소'),
+          ),
+          FilledButton(
+            key: const Key('bodock_tbp_save_button'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('저장'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final res = await widget.manager.syscalls.ipcCall(
+      'sys-cloud',
+      'saveTbpLink',
+      <String, dynamic>{
+        'title': titleCtrl.text.trim(),
+        'url': urlCtrl.text.trim(),
+      },
+    );
+    if (!mounted) return;
+    if (res is Map && res['ok'] == true && res['file'] is Map) {
+      final entry = Map<String, dynamic>.from(res['file'] as Map);
+      setState(() {
+        _driveFiles = <Map<String, dynamic>>[entry, ..._driveFiles];
+      });
+    } else if (res is Map && res['error'] != null) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text(res['error'].toString())),
+      );
+    }
+  }
+
+  Future<void> _openCloudFileRow({
+    required String title,
+    required String category,
+    required String tbpUrl,
+  }) async {
+    if (category != 'tbp' && tbpUrl.isEmpty) return;
+    final resolvedUrl = tbpUrl.isNotEmpty
+        ? tbpUrl
+        : 'https://s3.ap-northeast-2.amazonaws.com/tsol.jihak.co.kr/tsol/22_m/kor2-1/korm2_1.html';
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const Key('bodock_tbp_viewer_dialog'),
+        title: Row(
+          children: [
+            const Icon(Icons.menu_book_rounded, size: 20),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 520,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'TBP 뷰어 연결 준비 완료 (Google Drive appDataFolder 연동)',
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 8),
+              SelectableText(
+                resolvedUrl,
+                key: const Key('bodock_tbp_viewer_url'),
+                style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('닫기'),
+          ),
+        ],
+      ),
     );
   }
 
