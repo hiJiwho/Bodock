@@ -730,11 +730,13 @@ class BodockModuleManager extends ChangeNotifier {
     String? fallbackRegistryUrl,
     this.sysmodRegistryUrl = 'https://bdo.web.app/sysmod/registry.json',
     BodockSyscalls? syscalls,
+    BodockDriveWriteService? driveWriteService,
   })  : fallbackRegistryUrl = fallbackRegistryUrl ??
             (registryUrl == defaultStoreRegistryUrl
                 ? fallbackStoreRegistryUrl
                 : null),
-        syscalls = syscalls ?? BodockSyscalls() {
+        syscalls = syscalls ?? BodockSyscalls(),
+        _driveWriteService = driveWriteService ?? BodockDriveWriteService() {
     if (!kIsWeb && HttpOverrides.current == null) {
       installBodockHttpOverrides();
     }
@@ -1221,7 +1223,7 @@ class BodockModuleManager extends ChangeNotifier {
   final String sysmodRegistryUrl;
   final BodockSyscalls syscalls;
   final _DirectComciganClient _comciganClient = _DirectComciganClient();
-  final BodockDriveWriteService _driveWriteService = BodockDriveWriteService();
+  final BodockDriveWriteService _driveWriteService;
   Map<String, String> _textbookCovers = {};
 
   Map<String, String> get textbookCovers => Map.unmodifiable(_textbookCovers);
@@ -3664,14 +3666,15 @@ class BodockModuleManager extends ChangeNotifier {
           if (fileId.isEmpty) {
             return {'ok': false, 'error': 'fileId is required'};
           }
-          final downloadedPath = await downloadDriveFile(
-            fileId: fileId,
-            fileName: fileName,
-          );
+          final dl = await downloadDriveFileToTemp(fileId, fileName);
+          final downloadedPath = dl['localPath']?.toString();
           return {
-            'ok': downloadedPath != null,
+            'ok': dl['ok'] == true &&
+                downloadedPath != null &&
+                downloadedPath.isNotEmpty,
             'localPath': ?downloadedPath,
             'path': ?downloadedPath,
+            if (dl['error'] != null) 'error': dl['error'],
           };
         case 'refreshToken':
           final rt = params['refreshToken']?.toString().trim() ??
@@ -3759,6 +3762,31 @@ class BodockModuleManager extends ChangeNotifier {
             },
           );
           return cascadeRes.toJson();
+        case 'renameFile':
+          if (accessToken == null || accessToken.isEmpty) {
+            return {'ok': false, 'error': 'Google Drive access token required'};
+          }
+          final renameId =
+              (params['fileId'] ?? params['id'] ?? '').toString().trim();
+          final newName =
+              (params['newName'] ?? params['name'] ?? '').toString().trim();
+          if (renameId.isEmpty) {
+            return {'ok': false, 'error': 'fileId is required'};
+          }
+          if (newName.isEmpty) {
+            return {'ok': false, 'error': 'newName is required'};
+          }
+          final renameRes = await _driveWriteService.renameFile(
+            fileId: renameId,
+            newName: newName,
+            accessToken: accessToken,
+            refreshToken: _cloudRefreshToken,
+            onTokenRefreshed: (refreshed) async {
+              _cloudDriveToken = refreshed.accessToken;
+              notifyListeners();
+            },
+          );
+          return renameRes.toJson();
         case 'createMirroredFolder':
           final name = params['name']?.toString() ?? 'untitled';
           if (accessToken != null && accessToken.isNotEmpty) {
@@ -7210,6 +7238,74 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     }
 
     return parsed;
+  }
+
+  /// Optional test hook overriding native desktop file selection for CloudDock upload.
+  @visibleForTesting
+  Future<BodockPickedFile?> Function()? debugPickLocalFile;
+
+  /// Opens a native desktop file picker and returns the selected file's name and bytes.
+  /// Returns `null` on Web or when the user cancels.
+  Future<BodockPickedFile?> pickLocalFileForUpload({
+    String dialogTitle = '업로드할 파일 선택',
+  }) async {
+    if (debugPickLocalFile != null) {
+      return debugPickLocalFile!();
+    }
+    if (kIsWeb) return null;
+    String? pickedPath;
+    try {
+      if (Platform.isWindows) {
+        final safeTitle = dialogTitle.replaceAll('"', '');
+        final result = await Process.run('powershell', [
+          '-NoProfile',
+          '-STA',
+          '-Command',
+          'Add-Type -AssemblyName System.Windows.Forms; '
+              '\$d = New-Object System.Windows.Forms.OpenFileDialog; '
+              '\$d.Filter = "All Files (*.*)|*.*"; '
+              '\$d.Title = "$safeTitle"; '
+              'if (\$d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write(\$d.FileName) }',
+        ]);
+        if (result.exitCode == 0) {
+          final out = result.stdout.toString().trim();
+          if (out.isNotEmpty) pickedPath = out;
+        }
+      } else if (Platform.isMacOS) {
+        final safeTitle = dialogTitle.replaceAll('"', '');
+        final result = await Process.run('osascript', [
+          '-e',
+          'POSIX path of (choose file with prompt "$safeTitle")',
+        ]);
+        if (result.exitCode == 0) {
+          final out = result.stdout.toString().trim();
+          if (out.isNotEmpty) pickedPath = out;
+        }
+      } else if (Platform.isLinux) {
+        final result = await Process.run('zenity', [
+          '--file-selection',
+          '--title=$dialogTitle',
+        ]);
+        if (result.exitCode == 0) {
+          final out = result.stdout.toString().trim();
+          if (out.isNotEmpty) pickedPath = out;
+        }
+      }
+    } catch (_) {
+      return null;
+    }
+
+    if (pickedPath == null || pickedPath.trim().isEmpty) return null;
+    try {
+      final file = File(pickedPath);
+      if (!await file.exists()) return null;
+      final bytes = await file.readAsBytes();
+      final segments = file.uri.pathSegments.where((s) => s.isNotEmpty).toList();
+      final name = segments.isNotEmpty ? segments.last : 'upload.bin';
+      return BodockPickedFile(name: name, bytes: bytes);
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Downloads a Google Drive file (`alt=media`) to `<systemTemp>/bodock_cache/<fileId>_<safeName>`

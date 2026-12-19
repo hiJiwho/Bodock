@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -79,6 +79,11 @@ String bodockSanitizeDisplayText(
 /// running inside `fast.bodock.753210.xyz` / `teach.753210.xyz` (Web) without
 /// ever falling back to external `*.basic.*` link cards.
 class BodockIntegratedModuleView extends StatefulWidget {
+  /// Test-only hook to simulate Web platform restrictions for CloudDock
+  /// non-TBP Drive file operations (download/upload).
+  @visibleForTesting
+  static bool? debugForceWebCloudFileOps;
+
   const BodockIntegratedModuleView({
     super.key,
     required this.manager,
@@ -86,6 +91,7 @@ class BodockIntegratedModuleView extends StatefulWidget {
     this.initialParams = const {},
     this.hideHeader = false,
     this.onClose,
+    this.onPickLocalFile,
   });
 
   final BodockModuleManager manager;
@@ -93,6 +99,7 @@ class BodockIntegratedModuleView extends StatefulWidget {
   final Map<String, dynamic> initialParams;
   final bool hideHeader;
   final VoidCallback? onClose;
+  final Future<BodockPickedFile?> Function()? onPickLocalFile;
 
   @override
   State<BodockIntegratedModuleView> createState() =>
@@ -2626,6 +2633,14 @@ class _BodockIntegratedModuleViewState
                       icon: const Icon(Icons.add_link_rounded, size: 17),
                       label: const Text('TBP 링크 추가'),
                     ),
+                    OutlinedButton.icon(
+                      key: const Key('bodock_cloud_upload_button'),
+                      onPressed: _loading
+                          ? null
+                          : () => _uploadDriveFile(isConnected: isConnected),
+                      icon: const Icon(Icons.upload_file_rounded, size: 17),
+                      label: const Text('파일 업로드'),
+                    ),
                     if (isConnected)
                       OutlinedButton.icon(
                         key: const Key('bodock_cloud_sync_button'),
@@ -2952,6 +2967,54 @@ class _BodockIntegratedModuleViewState
                                       Icons.delete_outline_rounded,
                                     ),
                                   ),
+                                ] else ...[
+                                  const SizedBox(width: 4),
+                                  IconButton(
+                                    key: Key(
+                                      'bodock_cloud_file_download_button_$fileId',
+                                    ),
+                                    tooltip: '다운로드',
+                                    visualDensity: VisualDensity.compact,
+                                    iconSize: 18,
+                                    onPressed: () => _downloadDriveFile(
+                                      file: f,
+                                      fileName: fileName,
+                                      isConnected: isConnected,
+                                    ),
+                                    icon: const Icon(Icons.download_rounded),
+                                  ),
+                                  IconButton(
+                                    key: Key(
+                                      'bodock_cloud_file_rename_button_$fileId',
+                                    ),
+                                    tooltip: '이름 변경',
+                                    visualDensity: VisualDensity.compact,
+                                    iconSize: 18,
+                                    onPressed: () => _showRenameDriveFileDialog(
+                                      file: f,
+                                      currentName: fileName,
+                                      isConnected: isConnected,
+                                    ),
+                                    icon: const Icon(
+                                      Icons.drive_file_rename_outline_rounded,
+                                    ),
+                                  ),
+                                  IconButton(
+                                    key: Key(
+                                      'bodock_cloud_file_delete_button_$fileId',
+                                    ),
+                                    tooltip: '파일 삭제',
+                                    visualDensity: VisualDensity.compact,
+                                    iconSize: 18,
+                                    onPressed: () => _confirmDeleteDriveFile(
+                                      file: f,
+                                      fileName: fileName,
+                                      isConnected: isConnected,
+                                    ),
+                                    icon: const Icon(
+                                      Icons.delete_outline_rounded,
+                                    ),
+                                  ),
                                 ],
                               ],
                             ),
@@ -3114,6 +3177,331 @@ class _BodockIntegratedModuleViewState
             .where((f) => (f['id'] ?? '').toString().trim() != id)
             .toList(growable: false);
       });
+    }
+  }
+
+  bool get _isWebCloudFileOps =>
+      kIsWeb || BodockIntegratedModuleView.debugForceWebCloudFileOps == true;
+
+  void _showCloudSnackBar(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
+
+  static String _guessMimeTypeForUpload(String fileName) {
+    final lower = fileName.toLowerCase();
+    if (lower.endsWith('.pdf')) return 'application/pdf';
+    if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+    if (lower.endsWith('.txt')) return 'text/plain';
+    if (lower.endsWith('.json') ||
+        lower.endsWith('.pen') ||
+        lower.endsWith('.bstpen')) {
+      return 'application/json';
+    }
+    if (lower.endsWith('.ppt') || lower.endsWith('.pptx')) {
+      return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+    }
+    if (lower.endsWith('.doc') || lower.endsWith('.docx')) {
+      return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    }
+    if (lower.endsWith('.xls') || lower.endsWith('.xlsx')) {
+      return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    }
+    if (lower.endsWith('.hwp') || lower.endsWith('.hwpx')) {
+      return 'application/x-hwp';
+    }
+    return 'application/octet-stream';
+  }
+
+  Future<void> _downloadDriveFile({
+    required Map<String, dynamic> file,
+    required String fileName,
+    required bool isConnected,
+  }) async {
+    final fileId = (file['id'] ?? '').toString().trim();
+    final webViewLink =
+        (file['webViewLink'] ?? file['url'] ?? '').toString().trim();
+
+    if (_isWebCloudFileOps) {
+      if (BodockTbpLink.isValidTbpUrl(webViewLink)) {
+        final opened = kIsWeb
+            ? bodockWebOpenExternalUrl(webViewLink)
+            : await widget.manager.openExternalUrl(webViewLink);
+        _showCloudSnackBar(
+          opened
+              ? '웹 환경에서는 외부 링크로 열기를 안내합니다.'
+              : '외부 링크를 열 수 없습니다. 주소를 직접 열어 주세요: $webViewLink',
+        );
+      } else {
+        _showCloudSnackBar(
+          '웹 환경에서는 직접 다운로드를 지원하지 않습니다. 데스크탑 앱을 이용해 주세요.',
+        );
+      }
+      return;
+    }
+
+    if (!isConnected) {
+      _showCloudSnackBar('Google Drive 연결 후 파일을 다운로드할 수 있습니다.');
+      return;
+    }
+    if (fileId.isEmpty) {
+      _showCloudSnackBar('다운로드할 파일 ID가 없습니다.');
+      return;
+    }
+
+    try {
+      final res = await widget.manager.syscalls.ipcCall(
+        'sys-drive',
+        'downloadFile',
+        <String, dynamic>{
+          'fileId': fileId,
+          'id': fileId,
+          'fileName': fileName,
+          'name': fileName,
+        },
+      );
+      if (!mounted) return;
+      if (res is Map && res['ok'] == true) {
+        final localPath =
+            (res['localPath'] ?? res['path'] ?? '').toString().trim();
+        if (localPath.isNotEmpty) {
+          final opened = await widget.manager.openNativeFile(localPath);
+          _showCloudSnackBar(
+            opened
+                ? '다운로드 완료 및 열기: $localPath'
+                : '임시 폴더에 저장했습니다: $localPath',
+          );
+        } else {
+          _showCloudSnackBar('다운로드 완료: $fileName');
+        }
+      } else {
+        final msg = bodockSanitizeDisplayText(
+          res is Map ? res['error']?.toString() : null,
+          fallback: '파일 다운로드에 실패했습니다.',
+        );
+        _showCloudSnackBar(msg);
+      }
+    } catch (e) {
+      _showCloudSnackBar(
+        bodockSanitizeDisplayText(
+          '파일 다운로드 중 오류가 발생했습니다: $e',
+          fallback: '파일 다운로드에 실패했습니다.',
+        ),
+      );
+    }
+  }
+
+  Future<void> _uploadDriveFile({required bool isConnected}) async {
+    if (_isWebCloudFileOps) {
+      _showCloudSnackBar(
+        '웹 환경에서는 로컬 파일 업로드를 지원하지 않습니다. 데스크탑 앱을 이용해 주세요.',
+      );
+      return;
+    }
+    if (!isConnected) {
+      _showCloudSnackBar('Google Drive 연결 후 파일을 업로드할 수 있습니다.');
+      return;
+    }
+
+    final picker =
+        widget.onPickLocalFile ?? widget.manager.pickLocalFileForUpload;
+    final picked = await picker();
+    if (picked == null || !mounted) return;
+
+    try {
+      final res = await widget.manager.syscalls.ipcCall(
+        'sys-drive',
+        'uploadFile',
+        <String, dynamic>{
+          'name': picked.name,
+          'fileName': picked.name,
+          'base64': base64Encode(picked.bytes),
+          'folder': 'bst-save',
+          'mimeType': _guessMimeTypeForUpload(picked.name),
+        },
+      );
+      if (!mounted) return;
+      if (res is Map && res['ok'] == true) {
+        _showCloudSnackBar('업로드 완료: ${picked.name}');
+        await _refreshDriveFiles();
+      } else {
+        final msg = bodockSanitizeDisplayText(
+          res is Map ? res['error']?.toString() : null,
+          fallback: '파일 업로드에 실패했습니다.',
+        );
+        _showCloudSnackBar(msg);
+      }
+    } catch (e) {
+      _showCloudSnackBar(
+        bodockSanitizeDisplayText(
+          '파일 업로드 중 오류가 발생했습니다: $e',
+          fallback: '파일 업로드에 실패했습니다.',
+        ),
+      );
+    }
+  }
+
+  Future<void> _showRenameDriveFileDialog({
+    required Map<String, dynamic> file,
+    required String currentName,
+    required bool isConnected,
+  }) async {
+    if (!isConnected) {
+      _showCloudSnackBar('Google Drive 연결 후 파일 이름을 변경할 수 있습니다.');
+      return;
+    }
+    final fileId = (file['id'] ?? '').toString().trim();
+    if (fileId.isEmpty) {
+      _showCloudSnackBar('이름을 변경할 파일 ID가 없습니다.');
+      return;
+    }
+
+    final ctrl = TextEditingController(text: currentName);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const Key('bodock_rename_drive_file_dialog'),
+        title: const Text('파일 이름 변경'),
+        content: TextField(
+          key: const Key('bodock_drive_file_rename_input'),
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: '새 파일 이름',
+            hintText: '예: 수업자료_수정본.pdf',
+          ),
+          onSubmitted: (_) => Navigator.of(ctx).pop(true),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('취소'),
+          ),
+          FilledButton(
+            key: const Key('bodock_drive_file_rename_save_button'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('변경'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final trimmedName = ctrl.text.trim();
+    if (trimmedName.isEmpty) {
+      _showCloudSnackBar('새 파일 이름을 입력해 주세요.');
+      return;
+    }
+    if (trimmedName == currentName) return;
+
+    try {
+      final res = await widget.manager.syscalls.ipcCall(
+        'sys-drive',
+        'renameFile',
+        <String, dynamic>{
+          'fileId': fileId,
+          'id': fileId,
+          'newName': trimmedName,
+          'name': trimmedName,
+        },
+      );
+      if (!mounted) return;
+      if (res is Map && res['ok'] == true) {
+        _showCloudSnackBar('이름 변경 완료: $trimmedName');
+        await _refreshDriveFiles();
+      } else {
+        final msg = bodockSanitizeDisplayText(
+          res is Map ? res['error']?.toString() : null,
+          fallback: '파일 이름 변경에 실패했습니다.',
+        );
+        _showCloudSnackBar(msg);
+      }
+    } catch (e) {
+      _showCloudSnackBar(
+        bodockSanitizeDisplayText(
+          '파일 이름 변경 중 오류가 발생했습니다: $e',
+          fallback: '파일 이름 변경에 실패했습니다.',
+        ),
+      );
+    }
+  }
+
+  Future<void> _confirmDeleteDriveFile({
+    required Map<String, dynamic> file,
+    required String fileName,
+    required bool isConnected,
+  }) async {
+    if (!isConnected) {
+      _showCloudSnackBar('Google Drive 연결 후 파일을 삭제할 수 있습니다.');
+      return;
+    }
+    final fileId = (file['id'] ?? '').toString().trim();
+    if (fileId.isEmpty) {
+      _showCloudSnackBar('삭제할 파일 ID가 없습니다.');
+      return;
+    }
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const Key('bodock_delete_drive_file_dialog'),
+        title: const Text('Drive 파일 삭제'),
+        content: Text('"$fileName" 파일을 Google Drive에서 삭제할까요?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('취소'),
+          ),
+          FilledButton(
+            key: const Key('bodock_drive_file_confirm_delete_button'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('삭제'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    try {
+      final res = await widget.manager.syscalls.ipcCall(
+        'sys-drive',
+        'deleteFile',
+        <String, dynamic>{
+          'fileId': fileId,
+          'id': fileId,
+          'fileName': fileName,
+          'name': fileName,
+        },
+      );
+      if (!mounted) return;
+      if (res is Map && res['ok'] == true) {
+        setState(() {
+          _driveFiles = _driveFiles
+              .where((f) => (f['id'] ?? '').toString().trim() != fileId)
+              .toList(growable: false);
+        });
+        _showCloudSnackBar('삭제 완료: $fileName');
+      } else {
+        final msg = bodockSanitizeDisplayText(
+          res is Map ? res['error']?.toString() : null,
+          fallback: '파일 삭제에 실패했습니다.',
+        );
+        _showCloudSnackBar(msg);
+      }
+    } catch (e) {
+      _showCloudSnackBar(
+        bodockSanitizeDisplayText(
+          '파일 삭제 중 오류가 발생했습니다: $e',
+          fallback: '파일 삭제에 실패했습니다.',
+        ),
+      );
     }
   }
 

@@ -69,6 +69,32 @@ class BodockDriveUploadResult {
       };
 }
 
+/// Result of renaming a Google Drive file via `files.update(name)`.
+class BodockDriveRenameResult {
+  const BodockDriveRenameResult({
+    required this.ok,
+    this.fileId,
+    this.name,
+    this.mimeType,
+    this.error,
+  });
+
+  final bool ok;
+  final String? fileId;
+  final String? name;
+  final String? mimeType;
+  final String? error;
+
+  Map<String, dynamic> toJson() => {
+        'ok': ok,
+        if (fileId != null) 'id': fileId,
+        if (fileId != null) 'fileId': fileId,
+        if (name != null) 'name': name,
+        if (mimeType != null) 'mimeType': mimeType,
+        if (error != null) 'error': error,
+      };
+}
+
 /// Result of deleting a Drive file or cascading deletion of a 32-hex TBP pointer bundle.
 class BodockDriveCascadeDeleteResult {
   const BodockDriveCascadeDeleteResult({
@@ -449,6 +475,70 @@ class BodockDriveWriteService {
       ok: false,
       name: fileName,
       error: 'Google Drive upload failed (HTTP ${resp.statusCode})',
+    );
+  }
+
+  /// Renames a Google Drive file via `PATCH /drive/v3/files/{fileId}`.
+  Future<BodockDriveRenameResult> renameFile({
+    required String fileId,
+    required String newName,
+    required String accessToken,
+    String? refreshToken,
+    Future<void> Function(BodockTokenRefreshResult refreshed)? onTokenRefreshed,
+  }) async {
+    final trimmedId = fileId.trim();
+    final trimmedName = newName.trim();
+    if (trimmedId.isEmpty) {
+      return const BodockDriveRenameResult(
+        ok: false,
+        error: 'fileId is required',
+      );
+    }
+    if (trimmedName.isEmpty) {
+      return BodockDriveRenameResult(
+        ok: false,
+        fileId: trimmedId,
+        error: 'newName is required',
+      );
+    }
+
+    final uri = Uri.parse(
+      '$_driveFilesApi/${Uri.encodeComponent(trimmedId)}?fields=id,name,mimeType',
+    );
+    final payload = jsonEncode({'name': trimmedName});
+
+    final resp = await executeWithAutoRefresh(
+      accessToken: accessToken,
+      refreshToken: refreshToken,
+      onTokenRefreshed: onTokenRefreshed,
+      request: (tok) => _client
+          .patch(
+            uri,
+            headers: {
+              'Authorization': 'Bearer $tok',
+              'Content-Type': 'application/json; charset=UTF-8',
+            },
+            body: payload,
+          )
+          .timeout(const Duration(seconds: 15)),
+    );
+
+    if (resp.statusCode >= 200 && resp.statusCode < 300) {
+      final decoded =
+          jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
+      return BodockDriveRenameResult(
+        ok: true,
+        fileId: decoded['id']?.toString() ?? trimmedId,
+        name: decoded['name']?.toString() ?? trimmedName,
+        mimeType: decoded['mimeType']?.toString(),
+      );
+    }
+
+    return BodockDriveRenameResult(
+      ok: false,
+      fileId: trimmedId,
+      name: trimmedName,
+      error: 'Google Drive rename failed (HTTP ${resp.statusCode})',
     );
   }
 
