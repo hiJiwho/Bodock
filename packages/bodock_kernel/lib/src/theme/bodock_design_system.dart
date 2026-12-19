@@ -212,7 +212,7 @@ class BodockPluginBrand {
     'mod-pendock': BodockPluginBrand(
       id: 'mod-pendock',
       displayName: 'PenDock',
-      tagline: '전자칠판 판서 · 도형 · 레이저 포인터',
+      tagline: '전자칠판 판서 · 형광펜 · 다중 페이지',
       gradientStart: Color(0xFF10B981),
       gradientEnd: Color(0xFF06B6D4),
       icon: Icons.draw_rounded,
@@ -220,7 +220,7 @@ class BodockPluginBrand {
     'mod-board-tools': BodockPluginBrand(
       id: 'mod-board-tools',
       displayName: '판서 도구 (구버전)',
-      tagline: '전자칠판 판서 · 도형 · 레이저 포인터',
+      tagline: '전자칠판 판서 · 형광펜 · 다중 페이지',
       gradientStart: Color(0xFF10B981),
       gradientEnd: Color(0xFF06B6D4),
       icon: Icons.draw_rounded,

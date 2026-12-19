@@ -64,5 +64,36 @@ void main() {
         );
       }
     }
+
+    testWidgets(
+      'provides ScaffoldMessenger so PenDock save snackbar renders inside web popup',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: buildBodockWebPopupScaffold(
+              module: testModule,
+              onClose: () {},
+              body: Builder(
+                builder: (ctx) => Center(
+                  child: FilledButton(
+                    key: const Key('popup_save_trigger'),
+                    onPressed: () {
+                      ScaffoldMessenger.maybeOf(ctx)?.showSnackBar(
+                        const SnackBar(content: Text('판서를 저장했습니다 (1쪽)')),
+                      );
+                    },
+                    child: const Text('저장'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.byKey(const Key('popup_save_trigger')));
+        await tester.pump();
+        expect(find.text('판서를 저장했습니다 (1쪽)'), findsOneWidget);
+      },
+    );
   });
 }

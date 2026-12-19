@@ -1,13 +1,19 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/bell_schedule_calculator.dart';
 import '../theme/bodock_design_system.dart';
 
+/// SharedPreferences key used to persist ClockDock timer & stopwatch state.
+const String kBodockClockTimerStateKey = 'bodock_clock_timer_state_v1';
+
 /// Boardest-parity giant digital clock, live bell-schedule progress indicator,
-/// preset countdown timer (1/3/5/10/15/30 min), and classroom stopwatch panel
+/// preset & custom-minute countdown timer, and 1/100s classroom stopwatch panel
 /// for ClockDock.
 class BodockClockTimerPanel extends StatefulWidget {
   const BodockClockTimerPanel({
@@ -16,12 +22,14 @@ class BodockClockTimerPanel extends StatefulWidget {
     this.schoolName = '',
     this.initialTimerSeconds = 5 * 60,
     this.onTimerFinished,
+    this.persistState = true,
   });
 
   final BodockTimeSettings timeSettings;
   final String schoolName;
   final int initialTimerSeconds;
   final VoidCallback? onTimerFinished;
+  final bool persistState;
 
   @override
   State<BodockClockTimerPanel> createState() => _BodockClockTimerPanelState();
@@ -32,9 +40,13 @@ enum _ClockToolMode { timer, stopwatch }
 class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
   static const List<int> _presetMinutes = <int>[1, 3, 5, 10, 15, 30];
   static const List<String> _weekdays = <String>['월', '화', '수', '목', '금', '토', '일'];
+  static const int _stopwatchTickMs = 20;
 
   late DateTime _now;
   Timer? _clockTickTimer;
+  Timer? _stopwatchTickTimer;
+  final TextEditingController _customMinutesController = TextEditingController();
+  bool _userInteracted = false;
 
   _ClockToolMode _mode = _ClockToolMode.timer;
 
@@ -44,10 +56,12 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
   bool _timerRunning = false;
   bool _timerFinished = false;
   bool _finishAlertTriggered = false;
+  int? _timerEndEpochMs;
 
-  // Stopwatch state
-  int _stopwatchSeconds = 0;
+  // Stopwatch state (millisecond precision for 1/100s display)
+  int _stopwatchElapsedMs = 0;
   bool _stopwatchRunning = false;
+  int? _stopwatchStartEpochMs;
   final List<String> _laps = <String>[];
 
   @override
@@ -67,21 +81,163 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
         if (_timerRunning) {
           if (_timerRemainingSeconds > 1) {
             _timerRemainingSeconds--;
+            _timerEndEpochMs =
+                DateTime.now().millisecondsSinceEpoch + _timerRemainingSeconds * 1000;
           } else {
             _timerRemainingSeconds = 0;
             _timerRunning = false;
+            _timerEndEpochMs = null;
             _timerFinished = true;
             justFinished = true;
           }
         }
-        if (_stopwatchRunning) {
-          _stopwatchSeconds++;
-        }
       });
       if (justFinished) {
+        unawaited(_saveState());
         _triggerTimerFinishedAlert();
       }
     });
+    if (widget.persistState) {
+      unawaited(_restoreState());
+    }
+  }
+
+  void _startStopwatchTicker() {
+    _stopwatchTickTimer?.cancel();
+    _stopwatchTickTimer = Timer.periodic(
+      const Duration(milliseconds: _stopwatchTickMs),
+      (_) {
+        if (!mounted || !_stopwatchRunning) {
+          _stopwatchTickTimer?.cancel();
+          return;
+        }
+        final nowMs = DateTime.now().millisecondsSinceEpoch;
+        final wallElapsed = _stopwatchStartEpochMs != null
+            ? math.max(0, nowMs - _stopwatchStartEpochMs!)
+            : 0;
+        setState(() {
+          _stopwatchElapsedMs =
+              math.max(_stopwatchElapsedMs + _stopwatchTickMs, wallElapsed);
+        });
+      },
+    );
+  }
+
+  void _stopStopwatchTicker() {
+    _stopwatchTickTimer?.cancel();
+    _stopwatchTickTimer = null;
+  }
+
+  Future<void> _restoreState() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(kBodockClockTimerStateKey);
+      if (raw == null || raw.trim().isEmpty || !mounted || _userInteracted) {
+        return;
+      }
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return;
+
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final savedMode = decoded['mode']?.toString() == 'stopwatch'
+          ? _ClockToolMode.stopwatch
+          : _ClockToolMode.timer;
+
+      final savedTotal = (decoded['timerTotalSeconds'] as num?)?.toInt();
+      var savedRemaining = (decoded['timerRemainingSeconds'] as num?)?.toInt();
+      var savedTimerRunning = decoded['timerRunning'] == true;
+      var savedTimerFinished = decoded['timerFinished'] == true;
+      final savedTimerEndEpochMs = (decoded['timerEndEpochMs'] as num?)?.toInt();
+      var finishedWhileClosed = false;
+
+      if (savedTimerRunning && savedTimerEndEpochMs != null) {
+        final diffMs = savedTimerEndEpochMs - nowMs;
+        if (diffMs <= 0) {
+          savedRemaining = 0;
+          savedTimerRunning = false;
+          savedTimerFinished = true;
+          finishedWhileClosed = true;
+        } else {
+          savedRemaining = (diffMs / 1000).ceil();
+        }
+      }
+
+      var savedSwElapsedMs =
+          ((decoded['stopwatchElapsedMs'] as num?)?.toInt() ?? 0).clamp(0, 864000000);
+      final savedSwRunning = decoded['stopwatchRunning'] == true;
+      final savedSwStartEpochMs =
+          (decoded['stopwatchStartEpochMs'] as num?)?.toInt();
+      if (savedSwRunning && savedSwStartEpochMs != null) {
+        savedSwElapsedMs = math.max(savedSwElapsedMs, nowMs - savedSwStartEpochMs);
+      }
+
+      final rawLaps = decoded['laps'];
+      final restoredLaps = rawLaps is List
+          ? rawLaps.map((e) => e.toString()).take(8).toList()
+          : const <String>[];
+
+      if (!mounted || _userInteracted) return;
+      setState(() {
+        _mode = savedMode;
+        if (savedTotal != null && savedTotal > 0) {
+          _timerTotalSeconds = savedTotal;
+        }
+        if (savedRemaining != null && savedRemaining >= 0) {
+          _timerRemainingSeconds = savedRemaining;
+        }
+        _timerRunning = savedTimerRunning;
+        _timerFinished = savedTimerFinished;
+        _timerEndEpochMs = savedTimerRunning
+            ? (savedTimerEndEpochMs ?? nowMs + _timerRemainingSeconds * 1000)
+            : null;
+        _finishAlertTriggered = savedTimerFinished && !finishedWhileClosed;
+
+        _stopwatchElapsedMs = savedSwElapsedMs;
+        _stopwatchRunning = savedSwRunning;
+        _stopwatchStartEpochMs =
+            savedSwRunning ? (savedSwStartEpochMs ?? nowMs - savedSwElapsedMs) : null;
+        _laps
+          ..clear()
+          ..addAll(restoredLaps);
+      });
+
+      if (_stopwatchRunning) {
+        _startStopwatchTicker();
+      }
+      if (finishedWhileClosed) {
+        unawaited(_saveState());
+        _triggerTimerFinishedAlert();
+      }
+    } catch (_) {
+      // Ignore storage failures in restricted/test environments.
+    }
+  }
+
+  Future<void> _saveState() async {
+    if (!widget.persistState) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final payload = <String, dynamic>{
+        'mode': _mode == _ClockToolMode.stopwatch ? 'stopwatch' : 'timer',
+        'timerTotalSeconds': _timerTotalSeconds,
+        'timerRemainingSeconds': _timerRemainingSeconds,
+        'timerRunning': _timerRunning,
+        'timerEndEpochMs': _timerRunning
+            ? (_timerEndEpochMs ?? nowMs + _timerRemainingSeconds * 1000)
+            : null,
+        'timerFinished': _timerFinished,
+        'stopwatchElapsedMs': _stopwatchElapsedMs,
+        'stopwatchRunning': _stopwatchRunning,
+        'stopwatchStartEpochMs': _stopwatchRunning
+            ? (_stopwatchStartEpochMs ?? nowMs - _stopwatchElapsedMs)
+            : null,
+        'laps': List<String>.from(_laps),
+      };
+      await prefs.setString(kBodockClockTimerStateKey, jsonEncode(payload));
+    } catch (_) {
+      // Ignore storage failures in restricted/test environments.
+    }
   }
 
   void _triggerTimerFinishedAlert() {
@@ -114,16 +270,23 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
 
   void _dismissFinishedAlert() {
     if (!mounted) return;
+    _userInteracted = true;
     ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
     setState(() {
       _timerFinished = false;
       _finishAlertTriggered = false;
     });
+    unawaited(_saveState());
   }
 
   @override
   void dispose() {
     _clockTickTimer?.cancel();
+    _stopwatchTickTimer?.cancel();
+    _customMinutesController.dispose();
+    if (_userInteracted || _timerRunning || _stopwatchRunning) {
+      unawaited(_saveState());
+    }
     super.dispose();
   }
 
@@ -145,25 +308,63 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
     return '${_formatTwo(mins)}:${_formatTwo(secs)}';
   }
 
+  String _formatStopwatchMs(int totalMs) {
+    final safeMs = totalMs < 0 ? 0 : totalMs;
+    final totalSeconds = safeMs ~/ 1000;
+    final centis = (safeMs % 1000) ~/ 10;
+    final hours = totalSeconds ~/ 3600;
+    final mins = (totalSeconds % 3600) ~/ 60;
+    final secs = totalSeconds % 60;
+    if (hours > 0) {
+      return '${_formatTwo(hours)}:${_formatTwo(mins)}:${_formatTwo(secs)}.${_formatTwo(centis)}';
+    }
+    return '${_formatTwo(mins)}:${_formatTwo(secs)}.${_formatTwo(centis)}';
+  }
+
   void _selectPresetMinutes(int minutes) {
+    _userInteracted = true;
     ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
     setState(() {
       _mode = _ClockToolMode.timer;
       _timerTotalSeconds = minutes * 60;
       _timerRemainingSeconds = minutes * 60;
       _timerRunning = false;
+      _timerEndEpochMs = null;
       _timerFinished = false;
       _finishAlertTriggered = false;
     });
+    unawaited(_saveState());
+  }
+
+  void _applyCustomMinutes() {
+    final raw = _customMinutesController.text.trim();
+    final parsed = int.tryParse(raw);
+    if (parsed == null || parsed <= 0) {
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      messenger?.hideCurrentSnackBar();
+      messenger?.showSnackBar(
+        const SnackBar(
+          content: Text('1~999 사이의 분(숫자)을 입력해 주세요.'),
+          duration: Duration(seconds: 2),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    final clamped = parsed.clamp(1, 999);
+    _customMinutesController.text = '$clamped';
+    _selectPresetMinutes(clamped);
   }
 
   void _toggleTimer() {
+    _userInteracted = true;
     if (!_timerRunning) {
       ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
     }
     setState(() {
       if (_timerRunning) {
         _timerRunning = false;
+        _timerEndEpochMs = null;
       } else {
         if (_timerRemainingSeconds <= 0) {
           _timerRemainingSeconds = _timerTotalSeconds;
@@ -171,52 +372,84 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
         _timerFinished = false;
         _finishAlertTriggered = false;
         _timerRunning = true;
+        _timerEndEpochMs =
+            DateTime.now().millisecondsSinceEpoch + _timerRemainingSeconds * 1000;
       }
     });
+    unawaited(_saveState());
   }
 
   void _resetTimer() {
+    _userInteracted = true;
     ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
     setState(() {
       _timerRunning = false;
+      _timerEndEpochMs = null;
       _timerFinished = false;
       _finishAlertTriggered = false;
       _timerRemainingSeconds = _timerTotalSeconds;
     });
+    unawaited(_saveState());
   }
 
   void _addOneMinute() {
+    _userInteracted = true;
     ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
     setState(() {
       _timerTotalSeconds += 60;
       _timerRemainingSeconds += 60;
+      if (_timerRunning) {
+        _timerEndEpochMs =
+            DateTime.now().millisecondsSinceEpoch + _timerRemainingSeconds * 1000;
+      }
       _timerFinished = false;
       _finishAlertTriggered = false;
     });
+    unawaited(_saveState());
   }
 
   void _toggleStopwatch() {
+    _userInteracted = true;
     setState(() {
-      _stopwatchRunning = !_stopwatchRunning;
+      if (_stopwatchRunning) {
+        _stopwatchRunning = false;
+        _stopwatchStartEpochMs = null;
+        _stopStopwatchTicker();
+      } else {
+        _stopwatchRunning = true;
+        _stopwatchStartEpochMs =
+            DateTime.now().millisecondsSinceEpoch - _stopwatchElapsedMs;
+        _startStopwatchTicker();
+      }
     });
+    unawaited(_saveState());
   }
 
   void _resetStopwatch() {
+    _userInteracted = true;
+    _stopStopwatchTicker();
     setState(() {
       _stopwatchRunning = false;
-      _stopwatchSeconds = 0;
+      _stopwatchStartEpochMs = null;
+      _stopwatchElapsedMs = 0;
       _laps.clear();
     });
+    unawaited(_saveState());
   }
 
   void _recordLap() {
-    if (_stopwatchSeconds <= 0) return;
+    if (_stopwatchElapsedMs <= 0) return;
+    _userInteracted = true;
     setState(() {
-      _laps.insert(0, '#${_laps.length + 1} · ${_formatMinSec(_stopwatchSeconds)}');
+      _laps.insert(
+        0,
+        '#${_laps.length + 1} · ${_formatStopwatchMs(_stopwatchElapsedMs)}',
+      );
       if (_laps.length > 8) {
         _laps.removeLast();
       }
     });
+    unawaited(_saveState());
   }
 
   @override
@@ -448,16 +681,22 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
                         key: const Key('bodock_clock_mode_timer'),
                         label: const Text('타이머'),
                         selected: _mode == _ClockToolMode.timer,
-                        onSelected: (_) =>
-                            setState(() => _mode = _ClockToolMode.timer),
+                        onSelected: (_) {
+                          _userInteracted = true;
+                          setState(() => _mode = _ClockToolMode.timer);
+                          unawaited(_saveState());
+                        },
                       ),
                       const SizedBox(width: 8),
                       ChoiceChip(
                         key: const Key('bodock_clock_mode_stopwatch'),
                         label: const Text('스톱워치'),
                         selected: _mode == _ClockToolMode.stopwatch,
-                        onSelected: (_) =>
-                            setState(() => _mode = _ClockToolMode.stopwatch),
+                        onSelected: (_) {
+                          _userInteracted = true;
+                          setState(() => _mode = _ClockToolMode.stopwatch);
+                          unawaited(_saveState());
+                        },
                       ),
                     ],
                   ),
@@ -482,6 +721,62 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
                           onSelected: (_) => _selectPresetMinutes(mins),
                         ),
                       ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                // Direct minutes input row
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    SizedBox(
+                      width: 120,
+                      height: 44,
+                      child: TextField(
+                        key: const Key('bodock_clock_custom_min_input'),
+                        controller: _customMinutesController,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: <TextInputFormatter>[
+                          FilteringTextInputFormatter.digitsOnly,
+                          LengthLimitingTextInputFormatter(3),
+                        ],
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: BodockSurfaceTokens.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        decoration: const InputDecoration(
+                          hintText: '직접 분 입력',
+                          suffixText: '분',
+                          contentPadding: EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                          isDense: true,
+                        ),
+                        onSubmitted: (_) => _applyCustomMinutes(),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      height: 44,
+                      child: OutlinedButton(
+                        key: const Key('bodock_clock_custom_min_apply'),
+                        onPressed: _applyCustomMinutes,
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: BodockSurfaceTokens.accent,
+                          side: BorderSide(
+                            color: BodockSurfaceTokens.accent
+                                .withValues(alpha: 0.55),
+                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                        ),
+                        child: const Text(
+                          '설정',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 20),
@@ -658,14 +953,17 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
                 Center(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 14),
-                    child: Text(
-                      _formatMinSec(_stopwatchSeconds),
-                      key: const Key('bodock_clock_stopwatch_display'),
-                      style: const TextStyle(
-                        color: BodockSurfaceTokens.accent,
-                        fontSize: 60,
-                        fontWeight: FontWeight.w900,
-                        fontFeatures: [FontFeature.tabularFigures()],
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        _formatStopwatchMs(_stopwatchElapsedMs),
+                        key: const Key('bodock_clock_stopwatch_display'),
+                        style: const TextStyle(
+                          color: BodockSurfaceTokens.accent,
+                          fontSize: 60,
+                          fontWeight: FontWeight.w900,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
                       ),
                     ),
                   ),
@@ -702,7 +1000,7 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
                       height: 48,
                       child: OutlinedButton.icon(
                         key: const Key('bodock_stopwatch_lap_button'),
-                        onPressed: _stopwatchSeconds > 0 ? _recordLap : null,
+                        onPressed: _stopwatchElapsedMs > 0 ? _recordLap : null,
                         style: OutlinedButton.styleFrom(
                           foregroundColor: BodockSurfaceTokens.textPrimary,
                           side: const BorderSide(

@@ -82,6 +82,8 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
   int _lastStrokeCount = 0;
   int _lastPageCount = 1;
   bool _isSaving = false;
+  String? _inlineToastMessage;
+  Timer? _inlineToastTimer;
   final ValueNotifier<Size> _canvasSizeNotifier = ValueNotifier<Size>(Size.zero);
 
   @override
@@ -126,6 +128,7 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
   @override
   void dispose() {
     _autoSaveTimer?.cancel();
+    _inlineToastTimer?.cancel();
     _controller.removeListener(_onControllerChanged);
     _canvasSizeNotifier.dispose();
     if (_ownsController) {
@@ -212,7 +215,15 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
   }
 
   Future<void> _saveToPrefs({required bool showToast}) async {
-    if (_isSaving) return;
+    if (showToast) {
+      _autoSaveTimer?.cancel();
+    }
+    if (_isSaving) {
+      if (showToast && mounted) {
+        _showSnack('판서를 저장했습니다 (${_controller.pageCount}쪽)');
+      }
+      return;
+    }
     _isSaving = true;
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -257,16 +268,26 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
 
   void _showSnack(String message) {
     final messenger = ScaffoldMessenger.maybeOf(context);
-    if (messenger == null) return;
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 2),
-        ),
-      );
+    if (messenger != null) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(message),
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      return;
+    }
+    // Fallback inline toast when hosted outside a ScaffoldMessenger.
+    _inlineToastTimer?.cancel();
+    setState(() => _inlineToastMessage = message);
+    _inlineToastTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) {
+        setState(() => _inlineToastMessage = null);
+      }
+    });
   }
 
   String _backgroundLabel(BodockPenBackground bg) => switch (bg) {
@@ -843,6 +864,36 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
                       controller: _controller,
                       backgroundColor: Colors.transparent,
                     ),
+                    if (_inlineToastMessage != null)
+                      Positioned(
+                        left: 16,
+                        bottom: 14,
+                        child: IgnorePointer(
+                          child: Container(
+                            key: const Key('pendock_inline_toast'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: BodockSurfaceTokens.surface,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: BodockSurfaceTokens.accent
+                                    .withValues(alpha: 0.55),
+                              ),
+                            ),
+                            child: Text(
+                              _inlineToastMessage!,
+                              style: const TextStyle(
+                                color: BodockSurfaceTokens.textPrimary,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     Positioned(
                       right: 16,
                       bottom: 14,

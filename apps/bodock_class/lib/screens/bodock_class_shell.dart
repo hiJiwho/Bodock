@@ -3296,10 +3296,12 @@ Widget buildBodockWebPopupScaffold({
   VoidCallback? onToggleMaximize,
   required VoidCallback onClose,
 }) {
-  return Scaffold(
-    backgroundColor: BodockSurfaceTokens.bg,
-    body: SafeArea(
-      child: body,
+  return ScaffoldMessenger(
+    child: Scaffold(
+      backgroundColor: BodockSurfaceTokens.bg,
+      body: SafeArea(
+        child: body,
+      ),
     ),
   );
 }
