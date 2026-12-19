@@ -3270,6 +3270,48 @@ class BodockModuleManager extends ChangeNotifier {
             'path': rtdbPath,
             'value': payload,
           });
+        case 'cancelMealCall':
+          final rawSchool =
+              (params['schoolCode'] ?? params['schoolId'])?.toString().trim() ??
+                  '';
+          final school = rawSchool.isNotEmpty
+              ? rawSchool
+              : (_schoolId.isNotEmpty ? _schoolId : 'demo');
+          var g = params['grade']?.toString().trim() ?? '';
+          var c =
+              (params['classNum'] ?? params['classNo'])?.toString().trim() ??
+                  '';
+          final targetClass = params['targetClass']?.toString().trim() ?? '';
+          if ((g.isEmpty || c.isEmpty) && targetClass.contains('-')) {
+            final parts = targetClass.split('-');
+            if (parts.length == 2) {
+              if (g.isEmpty) g = parts[0].trim();
+              if (c.isEmpty) c = parts[1].trim();
+            }
+          }
+          final rawSender = params['sender']?.toString().trim() ?? '';
+          final sender = rawSender.isNotEmpty ? rawSender : '교사';
+          final nowMs = DateTime.now().millisecondsSinceEpoch;
+          final payload = <String, dynamic>{
+            'schoolCode': school,
+            'grade': int.tryParse(g) ?? g,
+            'classNum': int.tryParse(c) ?? c,
+            'classNo': int.tryParse(c) ?? c,
+            'called': false,
+            'cancelled': true,
+            'cancelledAt': nowMs,
+            'cancelledBy': sender,
+            'mealMessage': '',
+          };
+          final rtdbPath = (g.isNotEmpty && c.isNotEmpty)
+              ? 'eat_calls/${school}_${g}_$c'
+              : (targetClass.toUpperCase() == 'ALL'
+                  ? 'meal_calls/$school/latest'
+                  : 'eat_calls/${school}_${g}_$c');
+          return await syscalls.ipcCall('sys-rtdb', 'patch', {
+            'path': rtdbPath,
+            'value': payload,
+          });
         case 'sendClassMessage':
           final rawSchool =
               (params['schoolCode'] ?? params['schoolId'] ?? _schoolId)
@@ -4117,6 +4159,12 @@ class BodockModuleManager extends ChangeNotifier {
                       '${_formatMonthDayWeekday(actualDate)} 급식 · $reason';
                 }
 
+                final rawNtrInfo = row['NTR_INFO']?.toString().trim() ?? '';
+                final nutritionItems = _parseNeisNutritionItems(rawNtrInfo);
+                final nutritionSummary = nutritionItems
+                    .map((e) => '${e['label']} ${e['value']}'.trim())
+                    .join(' · ');
+
                 final result = <String, dynamic>{
                   'ymd': chosenYmd,
                   'requestedYmd': requestedYmd,
@@ -4126,6 +4174,9 @@ class BodockModuleManager extends ChangeNotifier {
                   'schoolName': _schoolName,
                   'dishes': dishes,
                   'calories': row['CAL_INFO']?.toString().trim() ?? '',
+                  'ntrInfo': rawNtrInfo,
+                  'nutrition': nutritionSummary,
+                  'nutritionItems': nutritionItems,
                   'origin': 'neis',
                   'updatedAt': DateTime.now().millisecondsSinceEpoch,
                 };
@@ -4186,9 +4237,39 @@ class BodockModuleManager extends ChangeNotifier {
         '제철과일',
       ],
       'calories': '785.4 Kcal',
+      'nutrition': '탄수화물(g) 112.4 · 단백질(g) 32.8 · 지방(g) 19.5 · 나트륨(mg) 820.0',
+      'nutritionItems': const [
+        {'label': '탄수화물(g)', 'value': '112.4'},
+        {'label': '단백질(g)', 'value': '32.8'},
+        {'label': '지방(g)', 'value': '19.5'},
+        {'label': '나트륨(mg)', 'value': '820.0'},
+      ],
       'origin': 'fallback',
     };
     return fallback;
+  }
+
+  static List<Map<String, String>> _parseNeisNutritionItems(String raw) {
+    if (raw.trim().isEmpty) return const [];
+    final normalized = raw
+        .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
+        .replaceAll('·', '\n');
+    final items = <Map<String, String>>[];
+    for (final line in normalized.split('\n')) {
+      final trimmed = line.trim();
+      if (trimmed.isEmpty) continue;
+      final idx = trimmed.indexOf(':');
+      if (idx > 0) {
+        final label = trimmed.substring(0, idx).trim();
+        final value = trimmed.substring(idx + 1).trim();
+        if (label.isNotEmpty) {
+          items.add({'label': label, 'value': value});
+        }
+      } else {
+        items.add({'label': trimmed, 'value': ''});
+      }
+    }
+    return items;
   }
 
   Future<void> _storeMealCache(

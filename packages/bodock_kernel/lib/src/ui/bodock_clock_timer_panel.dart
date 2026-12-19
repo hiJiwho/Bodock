@@ -8,9 +8,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/bell_schedule_calculator.dart';
 import '../theme/bodock_design_system.dart';
+import 'bodock_clock_chime_stub.dart'
+    if (dart.library.js_interop) 'bodock_clock_chime_web.dart';
 
 /// SharedPreferences key used to persist ClockDock timer & stopwatch state.
 const String kBodockClockTimerStateKey = 'bodock_clock_timer_state_v1';
+
+/// SharedPreferences key used to persist ClockDock timer chime sound on/off setting.
+const String kBodockClockSoundEnabledKey = 'bodock_clock_sound_enabled_v1';
 
 /// Boardest-parity giant digital clock, live bell-schedule progress indicator,
 /// preset & custom-minute countdown timer, and 1/100s classroom stopwatch panel
@@ -23,6 +28,7 @@ class BodockClockTimerPanel extends StatefulWidget {
     this.initialTimerSeconds = 5 * 60,
     this.onTimerFinished,
     this.persistState = true,
+    @visibleForTesting this.onChimePlayed,
   });
 
   final BodockTimeSettings timeSettings;
@@ -30,6 +36,8 @@ class BodockClockTimerPanel extends StatefulWidget {
   final int initialTimerSeconds;
   final VoidCallback? onTimerFinished;
   final bool persistState;
+  @visibleForTesting
+  final VoidCallback? onChimePlayed;
 
   @override
   State<BodockClockTimerPanel> createState() => _BodockClockTimerPanelState();
@@ -45,8 +53,11 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
   late DateTime _now;
   Timer? _clockTickTimer;
   Timer? _stopwatchTickTimer;
+  Timer? _finishPulseTimer;
   final TextEditingController _customMinutesController = TextEditingController();
   bool _userInteracted = false;
+  bool _soundEnabled = true;
+  bool _finishPulseHigh = false;
 
   _ClockToolMode _mode = _ClockToolMode.timer;
 
@@ -131,12 +142,19 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
   Future<void> _restoreState() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      final savedSound = prefs.getBool(kBodockClockSoundEnabledKey);
+      if (savedSound != null && mounted) {
+        setState(() => _soundEnabled = savedSound);
+      }
       final raw = prefs.getString(kBodockClockTimerStateKey);
       if (raw == null || raw.trim().isEmpty || !mounted || _userInteracted) {
         return;
       }
       final decoded = jsonDecode(raw);
       if (decoded is! Map) return;
+      if (savedSound == null && decoded['soundEnabled'] is bool) {
+        _soundEnabled = decoded['soundEnabled'] == true;
+      }
 
       final nowMs = DateTime.now().millisecondsSinceEpoch;
       final savedMode = decoded['mode']?.toString() == 'stopwatch'
@@ -227,6 +245,7 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
             ? (_timerEndEpochMs ?? nowMs + _timerRemainingSeconds * 1000)
             : null,
         'timerFinished': _timerFinished,
+        'soundEnabled': _soundEnabled,
         'stopwatchElapsedMs': _stopwatchElapsedMs,
         'stopwatchRunning': _stopwatchRunning,
         'stopwatchStartEpochMs': _stopwatchRunning
@@ -234,18 +253,59 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
             : null,
         'laps': List<String>.from(_laps),
       };
+      await prefs.setBool(kBodockClockSoundEnabledKey, _soundEnabled);
       await prefs.setString(kBodockClockTimerStateKey, jsonEncode(payload));
     } catch (_) {
       // Ignore storage failures in restricted/test environments.
     }
   }
 
+  void _startFinishPulse() {
+    _finishPulseTimer?.cancel();
+    _finishPulseHigh = true;
+    _finishPulseTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      if (!mounted || !_timerFinished) {
+        _finishPulseTimer?.cancel();
+        _finishPulseTimer = null;
+        return;
+      }
+      setState(() => _finishPulseHigh = !_finishPulseHigh);
+    });
+  }
+
+  void _stopFinishPulse() {
+    _finishPulseTimer?.cancel();
+    _finishPulseTimer = null;
+    _finishPulseHigh = false;
+  }
+
+  void _toggleSoundEnabled() {
+    bodockUnlockClockAudio();
+    setState(() => _soundEnabled = !_soundEnabled);
+    unawaited(_saveSoundSettingOnly());
+  }
+
+  Future<void> _saveSoundSettingOnly() async {
+    if (!widget.persistState) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(kBodockClockSoundEnabledKey, _soundEnabled);
+    } catch (_) {}
+  }
+
   void _triggerTimerFinishedAlert() {
     if (_finishAlertTriggered) return;
     _finishAlertTriggered = true;
-    try {
-      unawaited(SystemSound.play(SystemSoundType.alert).catchError((_) {}));
-    } catch (_) {}
+    _startFinishPulse();
+    if (_soundEnabled) {
+      try {
+        unawaited(SystemSound.play(SystemSoundType.alert).catchError((_) {}));
+      } catch (_) {}
+      try {
+        unawaited(bodockPlayClockChime().catchError((_) => false));
+      } catch (_) {}
+      widget.onChimePlayed?.call();
+    }
     try {
       unawaited(HapticFeedback.heavyImpact().catchError((_) {}));
     } catch (_) {}
@@ -271,6 +331,7 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
   void _dismissFinishedAlert() {
     if (!mounted) return;
     _userInteracted = true;
+    _stopFinishPulse();
     ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
     setState(() {
       _timerFinished = false;
@@ -283,6 +344,7 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
   void dispose() {
     _clockTickTimer?.cancel();
     _stopwatchTickTimer?.cancel();
+    _finishPulseTimer?.cancel();
     _customMinutesController.dispose();
     if (_userInteracted || _timerRunning || _stopwatchRunning) {
       unawaited(_saveState());
@@ -323,6 +385,8 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
 
   void _selectPresetMinutes(int minutes) {
     _userInteracted = true;
+    bodockUnlockClockAudio();
+    _stopFinishPulse();
     ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
     setState(() {
       _mode = _ClockToolMode.timer;
@@ -358,6 +422,8 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
 
   void _toggleTimer() {
     _userInteracted = true;
+    bodockUnlockClockAudio();
+    _stopFinishPulse();
     if (!_timerRunning) {
       ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
     }
@@ -381,6 +447,7 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
 
   void _resetTimer() {
     _userInteracted = true;
+    _stopFinishPulse();
     ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
     setState(() {
       _timerRunning = false;
@@ -394,6 +461,7 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
 
   void _addOneMinute() {
     _userInteracted = true;
+    _stopFinishPulse();
     ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
     setState(() {
       _timerTotalSeconds += 60;
@@ -777,13 +845,67 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
                         ),
                       ),
                     ),
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      height: 44,
+                      child: FilterChip(
+                        key: const Key('bodock_clock_sound_toggle'),
+                        avatar: Icon(
+                          _soundEnabled
+                              ? Icons.volume_up_rounded
+                              : Icons.volume_off_rounded,
+                          size: 16,
+                          color: _soundEnabled
+                              ? BodockSurfaceTokens.accent
+                              : BodockSurfaceTokens.textSecondary,
+                        ),
+                        label: Text(
+                          _soundEnabled ? '종소리 켜짐' : '종소리 꺼짐',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        selected: _soundEnabled,
+                        onSelected: (_) => _toggleSoundEnabled(),
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 20),
                 Center(
-                  child: SizedBox(
-                    width: 210,
-                    height: 210,
+                  child: AnimatedContainer(
+                    key: const Key('bodock_clock_finished_highlight'),
+                    duration: const Duration(milliseconds: 280),
+                    width: 226,
+                    height: 226,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: _timerFinished
+                          ? BodockSurfaceTokens.danger.withValues(
+                              alpha: _finishPulseHigh ? 0.18 : 0.06,
+                            )
+                          : Colors.transparent,
+                      border: _timerFinished
+                          ? Border.all(
+                              color: BodockSurfaceTokens.danger.withValues(
+                                alpha: _finishPulseHigh ? 0.95 : 0.4,
+                              ),
+                              width: _finishPulseHigh ? 4 : 2,
+                            )
+                          : null,
+                      boxShadow: _timerFinished
+                          ? [
+                              BoxShadow(
+                                color: BodockSurfaceTokens.danger.withValues(
+                                  alpha: _finishPulseHigh ? 0.35 : 0.12,
+                                ),
+                                blurRadius: _finishPulseHigh ? 24 : 8,
+                                spreadRadius: _finishPulseHigh ? 4 : 1,
+                              ),
+                            ]
+                          : null,
+                    ),
                     child: Stack(
                       alignment: Alignment.center,
                       children: [
