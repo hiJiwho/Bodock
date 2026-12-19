@@ -4595,7 +4595,9 @@ class BodockModuleManager extends ChangeNotifier {
     final schoolKey = _sdSchulCode.isNotEmpty
         ? _sdSchulCode
         : (code > 0 ? '$code' : 'demo');
-    final cacheKey = 'neis_tt_${schoolKey}_${grade}_${classNo}_d$weekday';
+    final cacheKey = offset == 0
+        ? 'neis_tt_${schoolKey}_${grade}_${classNo}_d$weekday'
+        : 'neis_tt_${schoolKey}_${grade}_${classNo}_d${weekday}_w$offset';
 
     // 1. PRIMARY: Direct Comcigan (`comci.net:4082/st`) using exact Boardest protocol
     if (code > 0 && !kIsWeb) {

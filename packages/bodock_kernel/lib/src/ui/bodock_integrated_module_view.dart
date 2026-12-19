@@ -135,7 +135,17 @@ class _BodockIntegratedModuleViewState
   bool _cloudOtpStatusIsError = false;
   int _selectedCallGrade = 1;
   int _selectedCallClass = 1;
+  static const int _defaultMealCallMinGrade = 1;
+  static const int _defaultMealCallMaxGrade = 6;
+  static const int _defaultMealCallMaxClass = 15;
+  int _mealCallMinGrade = _defaultMealCallMinGrade;
+  int _mealCallMaxGrade = _defaultMealCallMaxGrade;
+  int _mealCallMaxClass = _defaultMealCallMaxClass;
   bool _timetableWeeklyView = true;
+  int _timetableWeekOffset = 0;
+  int _timetableFetchSeq = 0;
+  final Map<int, Map<String, dynamic>> _extraTimetablesByWeekOffset = {};
+  bool _loadingOffsetTimetable = false;
   bool _schoolDataLoading = false;
   static const int _minMealDayOffset = -7;
   static const int _maxMealDayOffset = 7;
@@ -159,6 +169,13 @@ class _BodockIntegratedModuleViewState
 
   BodockTimeSettings get _effectiveTimeSettings =>
       BodockTimeSettings.fromJson(widget.manager.timeSettings);
+
+  DateTime _effectiveNow() {
+    return DateTime.tryParse(
+          widget.initialParams['nowIso']?.toString() ?? '',
+        ) ??
+        DateTime.now();
+  }
 
   DateTime _nextSchoolDay(DateTime date) {
     if (date.weekday == DateTime.saturday) {
@@ -402,12 +419,19 @@ class _BodockIntegratedModuleViewState
       setState(() {
         _schoolDataLoading = true;
         _extraMealsByOffset.clear();
+        _extraTimetablesByWeekOffset.clear();
       });
     }
     try {
       await widget.manager.refreshSchoolWidgets();
       if (_mealDayOffset != 0 && _mealDayOffset != 1) {
         await _selectMealDayOffset(_mealDayOffset, forceRefresh: true);
+      }
+      if (_timetableWeekOffset != 0) {
+        await _selectTimetableWeekOffset(
+          _timetableWeekOffset,
+          forceRefresh: true,
+        );
       }
     } catch (_) {
       // Fallbacks are handled inside BodockModuleManager; never crash UI.
@@ -418,8 +442,98 @@ class _BodockIntegratedModuleViewState
     }
   }
 
+  DateTime _mondayOfWeek(DateTime date) {
+    final normalized = DateTime(date.year, date.month, date.day);
+    return normalized.subtract(Duration(days: normalized.weekday - 1));
+  }
+
+  String _timetableWeekLabel(DateTime baseNow, int weekOffset) {
+    final monday =
+        _mondayOfWeek(baseNow).add(Duration(days: weekOffset * 7));
+    final friday = monday.add(const Duration(days: 4));
+    final range = '${monday.month}/${monday.day}~${friday.month}/${friday.day}';
+    return switch (weekOffset) {
+      0 => '이번 주 ($range)',
+      -1 => '지난 주 ($range)',
+      1 => '다음 주 ($range)',
+      _ => '${weekOffset > 0 ? '+$weekOffset주' : '$weekOffset주'} ($range)',
+    };
+  }
+
+  Future<void> _selectTimetableWeekOffset(
+    int nextOffset, {
+    bool forceRefresh = false,
+  }) async {
+    final seq = ++_timetableFetchSeq;
+    if (nextOffset == 0 &&
+        !forceRefresh &&
+        widget.manager.cachedTodayTimetable != null) {
+      if (mounted) {
+        setState(() {
+          _timetableWeekOffset = 0;
+          _loadingOffsetTimetable = false;
+        });
+      }
+      return;
+    }
+    if (nextOffset != 0 &&
+        !forceRefresh &&
+        _extraTimetablesByWeekOffset.containsKey(nextOffset)) {
+      if (mounted) {
+        setState(() {
+          _timetableWeekOffset = nextOffset;
+          _loadingOffsetTimetable = false;
+        });
+      }
+      return;
+    }
+    if (mounted) {
+      setState(() {
+        _timetableWeekOffset = nextOffset;
+        _loadingOffsetTimetable = true;
+      });
+    }
+    try {
+      final fetched = await widget.manager.fetchTimetable(offset: nextOffset);
+      if (mounted && seq == _timetableFetchSeq) {
+        setState(() {
+          if (nextOffset != 0) {
+            _extraTimetablesByWeekOffset[nextOffset] = fetched;
+          }
+          _loadingOffsetTimetable = false;
+        });
+      }
+    } catch (_) {
+      if (mounted && seq == _timetableFetchSeq) {
+        setState(() => _loadingOffsetTimetable = false);
+      }
+    }
+  }
+
   Future<void> _loadMealCallHistory() async {
     try {
+      final savedRange = await widget.manager.syscalls.kvGet(
+        'sys-school',
+        'meal_call_range_settings',
+      );
+      if (savedRange is Map && mounted) {
+        final rawMin = (savedRange['minGrade'] as num?)?.toInt() ??
+            _defaultMealCallMinGrade;
+        final rawMax = (savedRange['maxGrade'] as num?)?.toInt() ??
+            _defaultMealCallMaxGrade;
+        final rawMaxClass = (savedRange['maxClass'] as num?)?.toInt() ??
+            _defaultMealCallMaxClass;
+        final minG = rawMin.clamp(1, 6);
+        final maxG = rawMax.clamp(minG, 6);
+        final maxC = rawMaxClass.clamp(1, 30);
+        setState(() {
+          _mealCallMinGrade = minG;
+          _mealCallMaxGrade = maxG;
+          _mealCallMaxClass = maxC;
+          _selectedCallGrade = _selectedCallGrade.clamp(minG, maxG);
+          _selectedCallClass = _selectedCallClass.clamp(1, maxC);
+        });
+      }
       final savedMsg = await widget.manager.syscalls.kvGet(
         'sys-school',
         'meal_call_message',
@@ -455,6 +569,57 @@ class _BodockIntegratedModuleViewState
         });
       }
     } catch (_) {}
+  }
+
+  Future<void> _saveMealCallRangeSettings({
+    required int minGrade,
+    required int maxGrade,
+    required int maxClass,
+  }) async {
+    final safeMin = minGrade.clamp(1, 6);
+    final safeMax = maxGrade.clamp(safeMin, 6);
+    final safeClass = maxClass.clamp(1, 30);
+    if (mounted) {
+      setState(() {
+        _mealCallMinGrade = safeMin;
+        _mealCallMaxGrade = safeMax;
+        _mealCallMaxClass = safeClass;
+        _selectedCallGrade = _selectedCallGrade.clamp(safeMin, safeMax);
+        _selectedCallClass = _selectedCallClass.clamp(1, safeClass);
+        _statusRequiresRetry = false;
+        _statusMessage =
+            '급식 호출 범위를 저장했습니다 ($safeMin~$safeMax학년 · 1~$safeClass반).';
+      });
+    }
+    try {
+      await widget.manager.syscalls.kvSet(
+        'sys-school',
+        'meal_call_range_settings',
+        <String, dynamic>{
+          'minGrade': safeMin,
+          'maxGrade': safeMax,
+          'maxClass': safeClass,
+        },
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _showMealCallRangeSettingsDialog() async {
+    final result = await showDialog<Map<String, int>>(
+      context: context,
+      builder: (_) => _BodockMealCallRangeSettingsDialog(
+        initialMinGrade: _mealCallMinGrade,
+        initialMaxGrade: _mealCallMaxGrade,
+        initialMaxClass: _mealCallMaxClass,
+      ),
+    );
+    if (result != null && mounted) {
+      await _saveMealCallRangeSettings(
+        minGrade: result['minGrade'] ?? _mealCallMinGrade,
+        maxGrade: result['maxGrade'] ?? _mealCallMaxGrade,
+        maxClass: result['maxClass'] ?? _mealCallMaxClass,
+      );
+    }
   }
 
   Future<void> _saveMealCallMessage() async {
@@ -679,15 +844,22 @@ class _BodockIntegratedModuleViewState
   Future<void> _addAssessment() async {
     final rawTitle = _taskTitleController.text.trim();
     if (rawTitle.isEmpty) return;
-    final parsed = BodockTaskQuickParser.parse(rawTitle);
+    final now = _effectiveNow();
+    final today = DateTime(now.year, now.month, now.day);
+    final parsed = BodockTaskQuickParser.parse(rawTitle, now: now);
     final manualSubject = _taskSubjectController.text.trim();
     final manualDday = _taskDdayController.text.trim();
     final subject = manualSubject.isNotEmpty
         ? manualSubject
         : (parsed.subject ?? '공통');
-    final dday = manualDday.isNotEmpty
-        ? manualDday
-        : (parsed.dday ?? '');
+    final DateTime? resolvedDueDate = manualDday.isNotEmpty
+        ? BodockTaskQuickParser.parseDueDate(manualDday, now: now)
+        : parsed.dueDate;
+    final dday = resolvedDueDate != null
+        ? BodockTaskQuickParser.formatDdayLabel(
+            resolvedDueDate.difference(today).inDays,
+          )
+        : (manualDday.isNotEmpty ? manualDday : (parsed.dday ?? ''));
     final priority =
         (_taskPriority == '보통' && parsed.priority != null)
             ? parsed.priority!
@@ -698,6 +870,8 @@ class _BodockIntegratedModuleViewState
       'subject': subject,
       'title': title,
       'dday': dday,
+      if (resolvedDueDate != null)
+        'dueDate': BodockTaskQuickParser.formatDueDateIso(resolvedDueDate),
       'priority': priority,
       'done': false,
     };
@@ -732,12 +906,16 @@ class _BodockIntegratedModuleViewState
   }
 
   Future<void> _showEditAssessmentDialog(Map<String, dynamic> item) async {
+    final initialDue = (item['dueDate'] ?? '').toString().trim();
+    final initialDday = initialDue.isNotEmpty
+        ? initialDue
+        : (item['dday'] ?? '').toString();
     final result = await showDialog<Map<String, String>>(
       context: context,
       builder: (_) => _BodockEditAssessmentDialog(
         initialSubject: (item['subject'] ?? '').toString(),
         initialTitle: (item['title'] ?? item['name'] ?? '').toString(),
-        initialDday: (item['dday'] ?? '').toString(),
+        initialDday: initialDday,
         initialPriority: (item['priority'] ?? '보통').toString(),
       ),
     );
@@ -747,10 +925,26 @@ class _BodockIntegratedModuleViewState
       final nextSubject = (result['subject'] ?? '').trim();
       final nextDday = (result['dday'] ?? '').trim();
       final nextPriority = (result['priority'] ?? '보통').trim();
+      final now = _effectiveNow();
+      final today = DateTime(now.year, now.month, now.day);
+      final parsedDue = nextDday.isEmpty
+          ? null
+          : BodockTaskQuickParser.parseDueDate(nextDday, now: now);
       setState(() {
         item['subject'] = nextSubject.isNotEmpty ? nextSubject : '공통';
         item['title'] = nextTitle;
-        item['dday'] = nextDday;
+        if (nextDday.isEmpty) {
+          item['dday'] = '';
+          item.remove('dueDate');
+        } else if (parsedDue != null) {
+          item['dueDate'] = BodockTaskQuickParser.formatDueDateIso(parsedDue);
+          item['dday'] = BodockTaskQuickParser.formatDdayLabel(
+            parsedDue.difference(today).inDays,
+          );
+        } else {
+          item['dday'] = nextDday;
+          item.remove('dueDate');
+        }
         item['priority'] = const ['높음', '보통', '낮음'].contains(nextPriority)
             ? nextPriority
             : '보통';
@@ -1783,14 +1977,101 @@ class _BodockIntegratedModuleViewState
                   ],
                 ),
               ],
+              if (_timetableWeeklyView) ...[
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    IconButton(
+                      key: const Key('bodock_timetable_prev_week'),
+                      tooltip: '이전 주',
+                      onPressed: () =>
+                          _selectTimetableWeekOffset(_timetableWeekOffset - 1),
+                      icon: const Icon(Icons.chevron_left_rounded),
+                      style: IconButton.styleFrom(
+                        minimumSize: const Size(40, 40),
+                        backgroundColor: BodockSurfaceTokens.surfaceAlt,
+                        foregroundColor: BodockSurfaceTokens.textPrimary,
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _timetableWeekOffset == 0
+                            ? BodockSurfaceTokens.accentSoft
+                            : BodockSurfaceTokens.surfaceAlt,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: _timetableWeekOffset == 0
+                              ? BodockSurfaceTokens.accent
+                                  .withValues(alpha: 0.45)
+                              : BodockSurfaceTokens.outline,
+                        ),
+                      ),
+                      child: Text(
+                        _timetableWeekLabel(now, _timetableWeekOffset),
+                        key: const Key('bodock_timetable_week_label'),
+                        style: TextStyle(
+                          color: _timetableWeekOffset == 0
+                              ? BodockSurfaceTokens.accent
+                              : BodockSurfaceTokens.textPrimary,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      key: const Key('bodock_timetable_next_week'),
+                      tooltip: '다음 주',
+                      onPressed: () =>
+                          _selectTimetableWeekOffset(_timetableWeekOffset + 1),
+                      icon: const Icon(Icons.chevron_right_rounded),
+                      style: IconButton.styleFrom(
+                        minimumSize: const Size(40, 40),
+                        backgroundColor: BodockSurfaceTokens.surfaceAlt,
+                        foregroundColor: BodockSurfaceTokens.textPrimary,
+                      ),
+                    ),
+                    if (_timetableWeekOffset != 0)
+                      OutlinedButton.icon(
+                        key: const Key('bodock_timetable_this_week_button'),
+                        onPressed: () => _selectTimetableWeekOffset(0),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 40),
+                          foregroundColor: BodockSurfaceTokens.accent,
+                          side: BorderSide(
+                            color: BodockSurfaceTokens.accent
+                                .withValues(alpha: 0.5),
+                          ),
+                        ),
+                        icon: const Icon(Icons.today_rounded, size: 16),
+                        label: const Text('이번 주'),
+                      ),
+                  ],
+                ),
+              ],
               const SizedBox(height: 14),
               if (_timetableWeeklyView)
                 _buildWeeklyTimetableGrid(
-                  tt: tt,
-                  todayPeriods: rawPeriods,
-                  currentWeekday: now.weekday,
-                  currentPeriod: currentPeriod,
+                  tt: _timetableWeekOffset == 0
+                      ? tt
+                      : _extraTimetablesByWeekOffset[_timetableWeekOffset],
+                  todayPeriods: _timetableWeekOffset == 0
+                      ? rawPeriods
+                      : const <dynamic>[],
+                  currentWeekday:
+                      _timetableWeekOffset == 0 ? now.weekday : -1,
+                  currentPeriod:
+                      _timetableWeekOffset == 0 ? currentPeriod : -1,
                   periodSlots: periodSlots,
+                  isLoading: _schoolDataLoading || _loadingOffsetTimetable,
+                  weekMonday: _mondayOfWeek(now)
+                      .add(Duration(days: _timetableWeekOffset * 7)),
                 )
               else if (_schoolDataLoading && rawPeriods.isEmpty)
                 _buildTimetableLoadingState()
@@ -3841,23 +4122,38 @@ class _BodockIntegratedModuleViewState
         const SizedBox(height: 16),
         _buildLightCard(
           title: '실시간 급식 호출 (MealCallDock)',
-          trailing: TextButton.icon(
-            onPressed: () {
-              setState(() {
-                _selectedCallClass =
-                    _selectedCallClass < 15 ? _selectedCallClass + 1 : 1;
-              });
-            },
-            style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
-            icon: const Icon(Icons.skip_next_rounded, size: 18),
-            label: const Text('다음 반'),
+          trailing: Wrap(
+            spacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              TextButton.icon(
+                key: const Key('bodock_mealcall_range_settings_button'),
+                onPressed: _showMealCallRangeSettingsDialog,
+                style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
+                icon: const Icon(Icons.tune_rounded, size: 17),
+                label: const Text('범위 설정'),
+              ),
+              TextButton.icon(
+                key: const Key('bodock_mealcall_next_class_button'),
+                onPressed: () {
+                  setState(() {
+                    _selectedCallClass = _selectedCallClass < _mealCallMaxClass
+                        ? _selectedCallClass + 1
+                        : 1;
+                  });
+                },
+                style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
+                icon: const Icon(Icons.skip_next_rounded, size: 18),
+                label: const Text('다음 반'),
+              ),
+            ],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
-                '학년 선택',
-                style: TextStyle(
+              Text(
+                '학년 선택 ($_mealCallMinGrade~$_mealCallMaxGrade학년)',
+                style: const TextStyle(
                   color: BodockSurfaceTokens.textSecondary,
                   fontSize: 12.5,
                   fontWeight: FontWeight.w700,
@@ -3868,7 +4164,7 @@ class _BodockIntegratedModuleViewState
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  for (final g in const [1, 2, 3, 4, 5, 6])
+                  for (var g = _mealCallMinGrade; g <= _mealCallMaxGrade; g++)
                     SizedBox(
                       height: 44,
                       child: ChoiceChip(
@@ -3882,9 +4178,9 @@ class _BodockIntegratedModuleViewState
                 ],
               ),
               const SizedBox(height: 14),
-              const Text(
-                '반 빠른 선택',
-                style: TextStyle(
+              Text(
+                '반 빠른 선택 (1~$_mealCallMaxClass반)',
+                style: const TextStyle(
                   color: BodockSurfaceTokens.textSecondary,
                   fontSize: 12.5,
                   fontWeight: FontWeight.w700,
@@ -3895,7 +4191,7 @@ class _BodockIntegratedModuleViewState
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  for (var c = 1; c <= 15; c++)
+                  for (var c = 1; c <= _mealCallMaxClass; c++)
                     SizedBox(
                       height: 44,
                       child: ChoiceChip(
@@ -4105,8 +4401,12 @@ class _BodockIntegratedModuleViewState
                                         (item['classNo'] as num?)?.toInt();
                                     if (g != null && c != null) {
                                       setState(() {
-                                        _selectedCallGrade = g;
-                                        _selectedCallClass = c;
+                                        _selectedCallGrade = g.clamp(
+                                          _mealCallMinGrade,
+                                          _mealCallMaxGrade,
+                                        );
+                                        _selectedCallClass =
+                                            c.clamp(1, _mealCallMaxClass);
                                       });
                                     }
                                   },
@@ -4744,13 +5044,17 @@ class _BodockIntegratedModuleViewState
     final effectiveFilter =
         filterOptions.contains(_assessmentFilter) ? _assessmentFilter : '전체';
 
+    final now = _effectiveNow();
     final filtered = _assessments.where((item) {
       final isDone = item['done'] == true;
       if (effectiveFilter == '전체') return true;
       if (effectiveFilter == '진행 중') return !isDone;
       if (effectiveFilter == '완료') return isDone;
       return (item['subject'] ?? '').toString().trim() == effectiveFilter;
-    }).toList();
+    }).toList()
+      ..sort(
+        (a, b) => BodockTaskQuickParser.compareByImminence(a, b, now: now),
+      );
 
     return ListView(
       padding: const EdgeInsets.only(top: 24, bottom: 24),
@@ -4900,7 +5204,7 @@ class _BodockIntegratedModuleViewState
                     decoration: InputDecoration(
                       isDense: true,
                       labelText: 'D-Day / 기한',
-                      hintText: 'D-3',
+                      hintText: 'D-3 · 2026-12-25',
                       filled: true,
                       fillColor: BodockSurfaceTokens.surfaceAlt,
                       border: OutlineInputBorder(
@@ -4967,7 +5271,10 @@ class _BodockIntegratedModuleViewState
                 builder: (context, _) {
                   final raw = _taskTitleController.text.trim();
                   if (raw.isEmpty) return const SizedBox.shrink();
-                  final parsed = BodockTaskQuickParser.parse(raw);
+                  final parsed = BodockTaskQuickParser.parse(
+                    raw,
+                    now: _effectiveNow(),
+                  );
                   final hints = <String>[];
                   if (_taskSubjectController.text.trim().isEmpty &&
                       parsed.subject != null) {
@@ -5177,10 +5484,15 @@ class _BodockIntegratedModuleViewState
       (item['title'] ?? item['name'])?.toString(),
       fallback: '수행평가',
     );
+    final ddayInfo = BodockTaskQuickParser.computeDdayForItem(
+      item,
+      now: _effectiveNow(),
+    );
     final dday = bodockSanitizeDisplayText(
-      item['dday']?.toString(),
+      ddayInfo.label,
       fallback: '',
     );
+    final isOverdue = !isDone && ddayInfo.isOverdue;
     final priority = bodockSanitizeDisplayText(
       item['priority']?.toString(),
       fallback: '보통',
@@ -5321,12 +5633,18 @@ class _BodockIntegratedModuleViewState
                   decoration: BoxDecoration(
                     color: isDone
                         ? BodockSurfaceTokens.surfaceAlt
-                        : BodockSurfaceTokens.warning.withValues(alpha: 0.14),
+                        : (isOverdue
+                                ? BodockSurfaceTokens.danger
+                                : BodockSurfaceTokens.warning)
+                            .withValues(alpha: 0.14),
                     borderRadius: BorderRadius.circular(999),
                     border: Border.all(
                       color: isDone
                           ? BodockSurfaceTokens.success.withValues(alpha: 0.45)
-                          : BodockSurfaceTokens.warning.withValues(alpha: 0.4),
+                          : (isOverdue
+                                  ? BodockSurfaceTokens.danger
+                                  : BodockSurfaceTokens.warning)
+                              .withValues(alpha: 0.45),
                     ),
                   ),
                   child: Text(
@@ -5334,7 +5652,9 @@ class _BodockIntegratedModuleViewState
                     style: TextStyle(
                       color: isDone
                           ? BodockSurfaceTokens.success
-                          : BodockSurfaceTokens.warning,
+                          : (isOverdue
+                              ? BodockSurfaceTokens.danger
+                              : BodockSurfaceTokens.warning),
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
                     ),
@@ -5385,6 +5705,8 @@ class _BodockIntegratedModuleViewState
     required int currentWeekday,
     required int currentPeriod,
     Map<int, BodockPeriodSlot> periodSlots = const <int, BodockPeriodSlot>{},
+    bool isLoading = false,
+    DateTime? weekMonday,
   }) {
     const dayLabels = ['월', '화', '수', '목', '금'];
     final Map<int, List<dynamic>> columns = {
@@ -5423,7 +5745,7 @@ class _BodockIntegratedModuleViewState
     }
 
     if (!columns.values.any((l) => l.isNotEmpty)) {
-      if (_schoolDataLoading) {
+      if (isLoading || _schoolDataLoading) {
         return _buildTimetableLoadingState();
       }
       return _buildTimetableEmptyState(isWeekly: true);
@@ -5488,17 +5810,41 @@ class _BodockIntegratedModuleViewState
             ),
             for (var d = 0; d < 5; d++)
               Padding(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                child: Text(
-                  dayLabels[d],
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: d == todayCol
-                        ? BodockColors.cyan
-                        : BodockColors.textPrimary,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                  ),
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      dayLabels[d],
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: d == todayCol
+                            ? BodockColors.cyan
+                            : BodockColors.textPrimary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    if (weekMonday != null) ...[
+                      const SizedBox(height: 2),
+                      Builder(
+                        builder: (_) {
+                          final dayDate = weekMonday.add(Duration(days: d));
+                          return Text(
+                            '${dayDate.month}/${dayDate.day}',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: d == todayCol
+                                  ? BodockColors.cyan
+                                  : BodockColors.textSecondary,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ],
                 ),
               ),
           ],
@@ -6372,6 +6718,182 @@ class _BodockEditAssessmentDialogState
   }
 }
 
+
+class _BodockMealCallRangeSettingsDialog extends StatefulWidget {
+  const _BodockMealCallRangeSettingsDialog({
+    required this.initialMinGrade,
+    required this.initialMaxGrade,
+    required this.initialMaxClass,
+  });
+
+  final int initialMinGrade;
+  final int initialMaxGrade;
+  final int initialMaxClass;
+
+  @override
+  State<_BodockMealCallRangeSettingsDialog> createState() =>
+      _BodockMealCallRangeSettingsDialogState();
+}
+
+class _BodockMealCallRangeSettingsDialogState
+    extends State<_BodockMealCallRangeSettingsDialog> {
+  late int _minGrade;
+  late int _maxGrade;
+  late final TextEditingController _maxClassCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _minGrade = widget.initialMinGrade.clamp(1, 6);
+    _maxGrade = widget.initialMaxGrade.clamp(_minGrade, 6);
+    _maxClassCtrl = TextEditingController(
+      text: widget.initialMaxClass.clamp(1, 30).toString(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _maxClassCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('급식 호출 학년 · 반 범위 설정'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              '학교급 빠른 선택',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                ChoiceChip(
+                  key: const Key('bodock_mealcall_preset_elementary'),
+                  label: const Text('초등학교 (1~6학년)'),
+                  selected: _minGrade == 1 && _maxGrade == 6,
+                  onSelected: (_) => setState(() {
+                    _minGrade = 1;
+                    _maxGrade = 6;
+                  }),
+                ),
+                ChoiceChip(
+                  key: const Key('bodock_mealcall_preset_secondary'),
+                  label: const Text('중·고등학교 (1~3학년)'),
+                  selected: _minGrade == 1 && _maxGrade == 3,
+                  onSelected: (_) => setState(() {
+                    _minGrade = 1;
+                    _maxGrade = 3;
+                  }),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: InputDecorator(
+                    decoration: const InputDecoration(
+                      labelText: '시작 학년',
+                      isDense: true,
+                    ),
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<int>(
+                        key: const Key('bodock_mealcall_min_grade_dropdown'),
+                        value: _minGrade,
+                        isDense: true,
+                        isExpanded: true,
+                        items: [
+                          for (var g = 1; g <= 6; g++)
+                            DropdownMenuItem<int>(
+                              value: g,
+                              child: Text('$g학년'),
+                            ),
+                        ],
+                        onChanged: (v) {
+                          if (v == null) return;
+                          setState(() {
+                            _minGrade = v;
+                            if (_maxGrade < _minGrade) _maxGrade = _minGrade;
+                          });
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: InputDecorator(
+                    decoration: const InputDecoration(
+                      labelText: '끝 학년',
+                      isDense: true,
+                    ),
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<int>(
+                        key: const Key('bodock_mealcall_max_grade_dropdown'),
+                        value: _maxGrade,
+                        isDense: true,
+                        isExpanded: true,
+                        items: [
+                          for (var g = _minGrade; g <= 6; g++)
+                            DropdownMenuItem<int>(
+                              value: g,
+                              child: Text('$g학년'),
+                            ),
+                        ],
+                        onChanged: (v) {
+                          if (v == null) return;
+                          setState(() => _maxGrade = v);
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const Key('bodock_mealcall_max_class_input'),
+              controller: _maxClassCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: '최대 반 수 (1~30)',
+                hintText: '예: 10 (기본값 15)',
+                isDense: true,
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('취소'),
+        ),
+        FilledButton(
+          key: const Key('bodock_mealcall_range_save_button'),
+          onPressed: () {
+            final parsedClass = int.tryParse(_maxClassCtrl.text.trim()) ??
+                widget.initialMaxClass;
+            Navigator.of(context).pop(<String, int>{
+              'minGrade': _minGrade,
+              'maxGrade': _maxGrade,
+              'maxClass': parsedClass.clamp(1, 30),
+            });
+          },
+          child: const Text('저장'),
+        ),
+      ],
+    );
+  }
+}
 
 class _BodockTimeSettingsDialog extends StatefulWidget {
   const _BodockTimeSettingsDialog({required this.initial});
