@@ -1,0 +1,211 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:bodock_kernel/bodock_kernel.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  group('Boardest hidden classroom auth, FCM registration, RTDB SSE & Root Bootstrap', () {
+    test('hiddenEmail and hiddenPassword are deterministic and Firebase-compliant', () {
+      const id = BodockClassroomIdentity(
+        schoolId: '7081508',
+        grade: 1,
+        classNum: 2,
+      );
+      expect(id.hiddenEmail, '102@7081508.bodock.local');
+      expect(id.hiddenPassword.length, greaterThanOrEqualTo(24));
+      expect(
+        id.hiddenPassword,
+        const BodockClassroomIdentity(
+          schoolId: '7081508',
+          grade: 1,
+          classNum: 2,
+        ).hiddenPassword,
+      );
+      expect(id.fcmTokenRtdbPath, 'fcm_tokens/7081508/1-2');
+      expect(
+        BodockClassroomIdentity.supportsNativeFcm(
+          isWeb: false,
+          isWindows: true,
+        ),
+        isFalse,
+      );
+      expect(
+        BodockClassroomIdentity.supportsNativeFcm(
+          isWeb: true,
+          isWindows: false,
+        ),
+        isTrue,
+      );
+    });
+
+    test('signInOrSignUp falls back to signUp on EMAIL_NOT_FOUND and registers FCM token', () async {
+      final requestedPaths = <String>[];
+      Map<String, dynamic>? registeredBody;
+
+      final mockClient = MockClient((request) async {
+        requestedPaths.add('${request.method} ${request.url.path}');
+        if (request.url.path.endsWith('accounts:signInWithPassword')) {
+          return http.Response(
+            jsonEncode({
+              'error': {'message': 'EMAIL_NOT_FOUND'},
+            }),
+            400,
+          );
+        }
+        if (request.url.path.endsWith('accounts:signUp')) {
+          return http.Response(
+            jsonEncode({
+              'localId': 'uid_class_101',
+              'idToken': 'id_tok_abc',
+              'refreshToken': 'ref_tok_xyz',
+              'email': '101@7081508.bodock.local',
+              'expiresIn': '3600',
+            }),
+            200,
+          );
+        }
+        if (request.method == 'PUT' &&
+            request.url.path.endsWith('/fcm_tokens/7081508/1-1.json')) {
+          expect(request.url.queryParameters['auth'], 'id_tok_abc');
+          registeredBody = jsonDecode(request.body) as Map<String, dynamic>;
+          return http.Response(jsonEncode(registeredBody), 200);
+        }
+        return http.Response('not found', 404);
+      });
+
+      final svc = BodockClassroomIdentityService(client: mockClient);
+      const id = BodockClassroomIdentity(
+        schoolId: '7081508',
+        grade: 1,
+        classNum: 1,
+      );
+
+      final session = await svc.signInOrSignUp(
+        id,
+        firebaseApiKey: 'AIzaTestKey',
+      );
+      expect(session, isNotNull);
+      expect(session!.uid, 'uid_class_101');
+      expect(session.idToken, 'id_tok_abc');
+
+      final ok = await svc.registerFcmToken(
+        id,
+        rtdbBaseUrl: 'https://demo-rtdb.firebaseio.com',
+        fcmToken: 'fcm_token_device_1',
+        platform: 'android',
+        idToken: session.idToken,
+      );
+      expect(ok, isTrue);
+      expect(registeredBody?['token'], 'fcm_token_device_1');
+      expect(registeredBody?['platform'], 'android');
+      expect(registeredBody?['classKey'], '1-1');
+      expect(requestedPaths, [
+        'POST /v1/accounts:signInWithPassword',
+        'POST /v1/accounts:signUp',
+        'PUT /fcm_tokens/7081508/1-1.json',
+      ]);
+    });
+
+    test('parseRtdbSseStream parses eat_calls SSE put event and feeds classroom alert queue', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final tmpDir = await Directory.systemTemp.createTemp('bodock_sse_test_');
+      final evc = BodockEvcRuntime(
+        abStore: BodockAbSlotStore(tmpDir),
+        bridge: BodockRootBridge(),
+      );
+      addTearDown(() async {
+        await evc.bridge.dispose();
+        if (await tmpDir.exists()) await tmpDir.delete(recursive: true);
+      });
+
+      final classroom = BodockModuleManager()..attachEvcRuntime(evc);
+      await classroom.initialize();
+      await classroom.saveOobeProfile(
+        role: 'class',
+        schoolName: '양동중학교',
+        schoolId: '7081508',
+        grade: 1,
+        classNo: 1,
+      );
+      addTearDown(classroom.dispose);
+
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final sseLines = Stream<String>.fromIterable([
+        'event: keep-alive',
+        'data: null',
+        '',
+        'event: put',
+        'data: ${jsonEncode({
+          'path': '/',
+          'data': {
+            'called': true,
+            'calledBy': '김지후',
+            'lastCalledAt': nowMs,
+            'mealMessage': '1학년 1반 급식실로 오세요!',
+          },
+        })}',
+        '',
+      ]);
+
+      final events =
+          await BodockClassroomIdentityService.parseRtdbSseStream(sseLines)
+              .toList();
+      expect(events, hasLength(1));
+      expect(events.first.event, 'put');
+      expect(events.first.data, isA<Map>());
+
+      final ingested = classroom.ingestClassroomEatCall(
+        Map<String, dynamic>.from(events.first.data as Map),
+        docId: '7081508_1_1',
+      );
+      expect(ingested, isTrue);
+      expect(classroom.activeClassroomAlert?.from, '김지후');
+      expect(classroom.activeClassroomAlert?.body, '1학년 1반 급식실로 오세요!');
+    });
+
+    test('executeRootBootstrapPlan installs bootstrapModules/defaultWidgets dynamically and skips native oobe', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final tmpDir = await Directory.systemTemp.createTemp('bodock_root_test_');
+      final evc = BodockEvcRuntime(
+        abStore: BodockAbSlotStore(tmpDir),
+        bridge: BodockRootBridge(),
+      );
+      addTearDown(() async {
+        await evc.bridge.dispose();
+        if (await tmpDir.exists()) await tmpDir.delete(recursive: true);
+      });
+
+      final manager = BodockModuleManager()..attachEvcRuntime(evc);
+      await manager.initialize();
+      addTearDown(manager.dispose);
+
+      final plan = BodockRootBootstrapPlan.fromJson({
+        'rootModuleId': 'root',
+        'rootVersion': '0.9.7',
+        'oobeModuleId': 'oobe',
+        'bootstrapModules': ['oobe', 'custom-quiz', 'custom-timer'],
+        'defaultWidgets': ['custom-timer', 'custom-board'],
+      });
+      expect(plan.requiresHostReinstall, isFalse);
+
+      final installedCalls = <String>[];
+      final res = await manager.executeRootBootstrapPlan(
+        plan,
+        installer: (id) async {
+          installedCalls.add(id);
+          return id != 'custom-board';
+        },
+      );
+
+      expect(res['skipped'], contains('oobe'));
+      expect(res['installed'], containsAll(['custom-quiz', 'custom-timer']));
+      expect(res['failed'], ['custom-board']);
+      expect(installedCalls, ['custom-quiz', 'custom-timer', 'custom-board']);
+    });
+  });
+}
