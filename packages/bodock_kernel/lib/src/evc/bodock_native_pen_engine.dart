@@ -1,17 +1,22 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
 /// Active drawing/pointer mode for [BodockNativePenEngine] (mirrors Boardest).
 enum PenMode { none, pen, highlighter, eraser, laser }
 
-/// A single freehand stroke rendered by [BodockNativePenEngine].
+/// Geometric shape types supported by [BodockPenStroke] and [BodockPenController].
+enum BodockPenShapeType { line, rect, ellipse, arrow }
+
+/// A single freehand stroke or geometric shape rendered by [BodockNativePenEngine].
 class BodockPenStroke {
   final List<Offset> points;
   final int colorValue;
   final double strokeWidth;
   final bool isEraser;
   final bool isHighlighter;
+  final BodockPenShapeType? shapeType;
 
   const BodockPenStroke({
     required this.points,
@@ -19,13 +24,17 @@ class BodockPenStroke {
     required this.strokeWidth,
     this.isEraser = false,
     this.isHighlighter = false,
+    this.shapeType,
   });
+
+  bool get isShape => shapeType != null;
 
   Map<String, dynamic> toJson() => {
         'c': colorValue,
         'w': strokeWidth,
         if (isEraser) 'e': true,
         if (isHighlighter) 'h': true,
+        if (shapeType != null) 'sh': shapeType!.name,
         'p': points.map((o) => [o.dx, o.dy]).toList(growable: false),
       };
 
@@ -37,13 +46,157 @@ class BodockPenStroke {
         pts.add(Offset((p[0] as num).toDouble(), (p[1] as num).toDouble()));
       }
     }
+    BodockPenShapeType? parsedShape;
+    final rawShape = json['sh'];
+    if (rawShape is String && rawShape.isNotEmpty) {
+      for (final t in BodockPenShapeType.values) {
+        if (t.name == rawShape) {
+          parsedShape = t;
+          break;
+        }
+      }
+    }
     return BodockPenStroke(
       points: pts,
       colorValue: (json['c'] as num?)?.toInt() ?? 0xFF000000,
       strokeWidth: (json['w'] as num?)?.toDouble() ?? 4.0,
       isEraser: json['e'] == true,
       isHighlighter: json['h'] == true,
+      shapeType: parsedShape,
     );
+  }
+}
+
+/// Computes the shortest distance from [point] to the line segment `[a, b]`.
+double _distanceToSegment(Offset point, Offset a, Offset b) {
+  final abx = b.dx - a.dx;
+  final aby = b.dy - a.dy;
+  final lenSq = abx * abx + aby * aby;
+  if (lenSq <= 1e-9) {
+    return (point - a).distance;
+  }
+  final t = (((point.dx - a.dx) * abx + (point.dy - a.dy) * aby) / lenSq)
+      .clamp(0.0, 1.0);
+  final proj = Offset(a.dx + t * abx, a.dy + t * aby);
+  return (point - proj).distance;
+}
+
+/// Returns the two wing endpoints for an arrow from [start] to [end].
+({Offset left, Offset right}) bodockPenArrowHeadPoints(
+  Offset start,
+  Offset end,
+  double strokeWidth,
+) {
+  final dx = end.dx - start.dx;
+  final dy = end.dy - start.dy;
+  final len = math.sqrt(dx * dx + dy * dy);
+  if (len < 1e-3) {
+    return (left: end, right: end);
+  }
+  final headLen = math.min(
+    (strokeWidth * 3.5).clamp(12.0, 28.0),
+    len * 0.45,
+  );
+  final angle = math.atan2(dy, dx);
+  const spread = math.pi / 6; // 30 degrees
+  final left = Offset(
+    end.dx - headLen * math.cos(angle - spread),
+    end.dy - headLen * math.sin(angle - spread),
+  );
+  final right = Offset(
+    end.dx - headLen * math.cos(angle + spread),
+    end.dy - headLen * math.sin(angle + spread),
+  );
+  return (left: left, right: right);
+}
+
+/// Shared hit test for freehand strokes and geometric shapes.
+bool bodockPenStrokeHitTest(
+  BodockPenStroke stroke,
+  Offset point,
+  double radius,
+) {
+  final pts = stroke.points;
+  if (pts.isEmpty) return false;
+  final tol = radius + stroke.strokeWidth / 2;
+  final shape = stroke.shapeType;
+  if (shape != null) {
+    final start = pts.first;
+    final end = pts.last;
+    switch (shape) {
+      case BodockPenShapeType.line:
+        return _distanceToSegment(point, start, end) <= tol;
+      case BodockPenShapeType.arrow:
+        if (_distanceToSegment(point, start, end) <= tol) return true;
+        final wings = bodockPenArrowHeadPoints(start, end, stroke.strokeWidth);
+        return _distanceToSegment(point, end, wings.left) <= tol ||
+            _distanceToSegment(point, end, wings.right) <= tol;
+      case BodockPenShapeType.rect:
+        final rect = Rect.fromPoints(start, end);
+        final tl = rect.topLeft;
+        final tr = rect.topRight;
+        final br = rect.bottomRight;
+        final bl = rect.bottomLeft;
+        return _distanceToSegment(point, tl, tr) <= tol ||
+            _distanceToSegment(point, tr, br) <= tol ||
+            _distanceToSegment(point, br, bl) <= tol ||
+            _distanceToSegment(point, bl, tl) <= tol;
+      case BodockPenShapeType.ellipse:
+        final rect = Rect.fromPoints(start, end);
+        final rx = rect.width / 2;
+        final ry = rect.height / 2;
+        if (rx < 1e-3 || ry < 1e-3) {
+          return _distanceToSegment(point, start, end) <= tol;
+        }
+        final cx = rect.center.dx;
+        final cy = rect.center.dy;
+        const segments = 32;
+        var prev = Offset(cx + rx, cy);
+        for (var i = 1; i <= segments; i++) {
+          final theta = (2 * math.pi * i) / segments;
+          final curr =
+              Offset(cx + rx * math.cos(theta), cy + ry * math.sin(theta));
+          if (_distanceToSegment(point, prev, curr) <= tol) return true;
+          prev = curr;
+        }
+        return false;
+    }
+  }
+
+  final r2 = radius * radius;
+  return pts.any((p) {
+    final dx = p.dx - point.dx;
+    final dy = p.dy - point.dy;
+    return dx * dx + dy * dy <= r2;
+  });
+}
+
+/// Shared canvas renderer for a single geometric shape.
+void paintBodockPenShape(
+  Canvas canvas,
+  BodockPenShapeType shapeType,
+  Offset start,
+  Offset end,
+  Paint paint, {
+  required double strokeWidth,
+}) {
+  switch (shapeType) {
+    case BodockPenShapeType.line:
+      canvas.drawLine(start, end, paint);
+    case BodockPenShapeType.rect:
+      canvas.drawRect(Rect.fromPoints(start, end), paint);
+    case BodockPenShapeType.ellipse:
+      canvas.drawOval(Rect.fromPoints(start, end), paint);
+    case BodockPenShapeType.arrow:
+      canvas.drawLine(start, end, paint);
+      final wings = bodockPenArrowHeadPoints(start, end, strokeWidth);
+      if (wings.left != end || wings.right != end) {
+        final headPath = Path()
+          ..moveTo(wings.left.dx, wings.left.dy)
+          ..lineTo(end.dx, end.dy)
+          ..lineTo(wings.right.dx, wings.right.dy);
+        canvas.drawPath(headPath, paint);
+      }
   }
 }
 
@@ -65,6 +218,7 @@ class BodockPenController extends ChangeNotifier {
   int highlighterAlpha = 0x66;
   bool partialEraserMode = false;
   bool laserMode = false;
+  BodockPenShapeType? shapeMode;
   double eraserRadius = 18.0;
   bool passThrough = false;
 
@@ -128,6 +282,7 @@ class BodockPenController extends ChangeNotifier {
       eraserMode = false;
       partialEraserMode = false;
       laserMode = false;
+      shapeMode = null;
     }
     notifyListeners();
   }
@@ -138,6 +293,7 @@ class BodockPenController extends ChangeNotifier {
       eraserMode = false;
       highlighterMode = false;
       laserMode = false;
+      shapeMode = null;
     }
     notifyListeners();
   }
@@ -148,6 +304,20 @@ class BodockPenController extends ChangeNotifier {
       eraserMode = false;
       partialEraserMode = false;
       highlighterMode = false;
+      shapeMode = null;
+    }
+    notifyListeners();
+  }
+
+  /// Activates a geometric shape drawing tool, or returns to freehand pen when `null`.
+  void setShapeMode(BodockPenShapeType? shape) {
+    shapeMode = shape;
+    if (shape != null) {
+      passThrough = false;
+      eraserMode = false;
+      partialEraserMode = false;
+      highlighterMode = false;
+      laserMode = false;
     }
     notifyListeners();
   }
@@ -157,6 +327,7 @@ class BodockPenController extends ChangeNotifier {
       case PenMode.none:
         passThrough = true;
         laserMode = false;
+        shapeMode = null;
         break;
       case PenMode.pen:
         passThrough = false;
@@ -164,6 +335,7 @@ class BodockPenController extends ChangeNotifier {
         partialEraserMode = false;
         highlighterMode = false;
         laserMode = false;
+        shapeMode = null;
         break;
       case PenMode.highlighter:
         passThrough = false;
@@ -171,6 +343,7 @@ class BodockPenController extends ChangeNotifier {
         partialEraserMode = false;
         highlighterMode = true;
         laserMode = false;
+        shapeMode = null;
         break;
       case PenMode.eraser:
         passThrough = false;
@@ -178,6 +351,7 @@ class BodockPenController extends ChangeNotifier {
         partialEraserMode = true;
         highlighterMode = false;
         laserMode = false;
+        shapeMode = null;
         break;
       case PenMode.laser:
         passThrough = true;
@@ -185,6 +359,7 @@ class BodockPenController extends ChangeNotifier {
         partialEraserMode = false;
         highlighterMode = false;
         laserMode = true;
+        shapeMode = null;
         break;
     }
     notifyListeners();
@@ -192,15 +367,9 @@ class BodockPenController extends ChangeNotifier {
 
   void eraseAt(Offset point, {double? radius}) {
     final r = radius ?? eraserRadius;
-    final r2 = r * r;
     var removed = false;
     for (var i = _strokes.length - 1; i >= 0; i--) {
-      final hit = _strokes[i].points.any((p) {
-        final dx = p.dx - point.dx;
-        final dy = p.dy - point.dy;
-        return dx * dx + dy * dy <= r2;
-      });
-      if (hit) {
+      if (bodockPenStrokeHitTest(_strokes[i], point, r)) {
         _redoStack.add(_strokes.removeAt(i));
         removed = true;
       }
@@ -214,7 +383,11 @@ class BodockPenController extends ChangeNotifier {
       eraseAt(point);
       return;
     }
-    _activePoints = <Offset>[point];
+    if (shapeMode != null) {
+      _activePoints = <Offset>[point, point];
+    } else {
+      _activePoints = <Offset>[point];
+    }
     notifyListeners();
   }
 
@@ -225,7 +398,15 @@ class BodockPenController extends ChangeNotifier {
       return;
     }
     if (_activePoints == null) return;
-    _activePoints!.add(point);
+    if (shapeMode != null) {
+      if (_activePoints!.length < 2) {
+        _activePoints!.add(point);
+      } else {
+        _activePoints![1] = point;
+      }
+    } else {
+      _activePoints!.add(point);
+    }
     notifyListeners();
   }
 
@@ -233,15 +414,20 @@ class BodockPenController extends ChangeNotifier {
     if (partialEraserMode) return;
     if (_activePoints == null) return;
     if (_activePoints!.isNotEmpty) {
+      final isShape = shapeMode != null;
+      final points = isShape
+          ? <Offset>[_activePoints!.first, _activePoints!.last]
+          : List<Offset>.from(_activePoints!);
       _strokes.add(
         BodockPenStroke(
-          points: List<Offset>.from(_activePoints!),
+          points: points,
           colorValue: colorValue,
-          strokeWidth: highlighterMode
+          strokeWidth: (!isShape && highlighterMode)
               ? strokeWidth * highlighterWidthMultiplier
               : strokeWidth,
-          isEraser: eraserMode,
-          isHighlighter: highlighterMode && !eraserMode,
+          isEraser: !isShape && eraserMode,
+          isHighlighter: !isShape && highlighterMode && !eraserMode,
+          shapeType: shapeMode,
         ),
       );
       _redoStack.clear();
@@ -268,6 +454,33 @@ class BodockPenController extends ChangeNotifier {
     _activePoints = null;
     notifyListeners();
   }
+
+  /// Replaces all pages, redo stacks, and current page index atomically.
+  void loadPages(List<List<BodockPenStroke>> pages, {int currentPage = 0}) {
+    if (pages.isEmpty) {
+      _pages
+        ..clear()
+        ..add(<BodockPenStroke>[]);
+      _redoPages
+        ..clear()
+        ..add(<BodockPenStroke>[]);
+      _currentPage = 0;
+    } else {
+      _pages
+        ..clear()
+        ..addAll(pages.map((pg) => List<BodockPenStroke>.from(pg)));
+      _redoPages
+        ..clear()
+        ..addAll(List.generate(_pages.length, (_) => <BodockPenStroke>[]));
+      _currentPage = currentPage.clamp(0, _pages.length - 1);
+    }
+    _activePoints = null;
+    notifyListeners();
+  }
+
+  /// Returns a snapshot of all pages (unmodifiable outer list, copied inner lists).
+  List<List<BodockPenStroke>> snapshotPages() =>
+      _pages.map((pg) => List<BodockPenStroke>.from(pg)).toList(growable: false);
 
   String exportJson() =>
       jsonEncode(_strokes.map((s) => s.toJson()).toList(growable: false));
@@ -338,12 +551,17 @@ class BodockNativePenEngine extends StatelessWidget {
                 strokes: controller.strokes,
                 activePoints: controller.activePoints,
                 activeColor: Color(controller.colorValue),
-                activeWidth: controller.highlighterMode
-                    ? controller.strokeWidth * controller.highlighterWidthMultiplier
+                activeWidth: (controller.shapeMode == null &&
+                        controller.highlighterMode)
+                    ? controller.strokeWidth *
+                        controller.highlighterWidthMultiplier
                     : controller.strokeWidth,
-                activeEraser: controller.eraserMode,
-                activeHighlighter:
-                    controller.highlighterMode && !controller.eraserMode,
+                activeEraser:
+                    controller.shapeMode == null && controller.eraserMode,
+                activeHighlighter: controller.shapeMode == null &&
+                    controller.highlighterMode &&
+                    !controller.eraserMode,
+                activeShapeType: controller.shapeMode,
                 highlighterAlpha: controller.highlighterAlpha,
               ),
               size: Size.infinite,
@@ -374,6 +592,7 @@ class _BodockNativePenPainter extends CustomPainter {
   final double activeWidth;
   final bool activeEraser;
   final bool activeHighlighter;
+  final BodockPenShapeType? activeShapeType;
   final int highlighterAlpha;
 
   const _BodockNativePenPainter({
@@ -383,6 +602,7 @@ class _BodockNativePenPainter extends CustomPainter {
     required this.activeWidth,
     required this.activeEraser,
     required this.activeHighlighter,
+    this.activeShapeType,
     this.highlighterAlpha = 0x66,
   });
 
@@ -397,6 +617,7 @@ class _BodockNativePenPainter extends CustomPainter {
         stroke.strokeWidth,
         stroke.isEraser,
         stroke.isHighlighter,
+        stroke.shapeType,
       );
     }
     if (activePoints != null && activePoints!.isNotEmpty) {
@@ -407,6 +628,7 @@ class _BodockNativePenPainter extends CustomPainter {
         activeWidth,
         activeEraser,
         activeHighlighter,
+        activeShapeType,
       );
     }
     canvas.restore();
@@ -419,6 +641,7 @@ class _BodockNativePenPainter extends CustomPainter {
     double width,
     bool isEraser,
     bool isHighlighter,
+    BodockPenShapeType? shapeType,
   ) {
     final effectiveColor = isEraser
         ? Colors.transparent
@@ -430,6 +653,18 @@ class _BodockNativePenPainter extends CustomPainter {
       ..strokeCap = isHighlighter ? StrokeCap.square : StrokeCap.round
       ..strokeJoin = StrokeJoin.round
       ..style = PaintingStyle.stroke;
+
+    if (shapeType != null && pts.isNotEmpty) {
+      paintBodockPenShape(
+        canvas,
+        shapeType,
+        pts.first,
+        pts.last,
+        paint,
+        strokeWidth: width,
+      );
+      return;
+    }
 
     if (pts.length == 1) {
       canvas.drawCircle(pts.first, width / 2, paint..style = PaintingStyle.fill);

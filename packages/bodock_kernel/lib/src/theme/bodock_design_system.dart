@@ -212,7 +212,7 @@ class BodockPluginBrand {
     'mod-pendock': BodockPluginBrand(
       id: 'mod-pendock',
       displayName: 'PenDock',
-      tagline: '전자칠판 판서 · 형광펜 · 다중 페이지',
+      tagline: '전자칠판 판서 · 1·2·4분할 · 도형·레이저',
       gradientStart: Color(0xFF10B981),
       gradientEnd: Color(0xFF06B6D4),
       icon: Icons.draw_rounded,

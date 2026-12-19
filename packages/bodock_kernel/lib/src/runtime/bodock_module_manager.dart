@@ -1118,7 +1118,7 @@ class BodockModuleManager extends ChangeNotifier {
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'tools',
-      description: '전용 전자칠판 판서 캔버스 · 펜 · 형광펜 · 부분지우개 · 다중 페이지 · 자동 저장',
+      description: '전자칠판 판서 · 1·2·4분할 · 펜/도형/레이저 · 다중 슬롯 저장 · PNG/SVG 내보내기',
       ui: BodockUiSpec(widgetFile: 'buildWidget', appFile: 'buildRoot'),
       icon: 'draw',
       accentColor: '#10B981',
