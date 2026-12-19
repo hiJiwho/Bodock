@@ -2960,6 +2960,7 @@ class _BodockClassShellState extends State<BodockClassShell>
         onReady: () {
           setState(() => _ready = true);
           _syncClassroomAlertPolling();
+          unawaited(_manager.runDefaultRootBootstrapOnce());
         },
       );
     }

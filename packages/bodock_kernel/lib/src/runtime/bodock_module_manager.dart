@@ -1268,7 +1268,18 @@ class BodockModuleManager extends ChangeNotifier {
   http.Client? _ownedClassroomSseClient;
   StreamSubscription<BodockRtdbSseEvent>? _classroomSseSubscription;
   Timer? _classroomSseReconnectTimer;
+  int _classroomSseGeneration = 0;
+  String? _classroomAuthIdToken;
+  bool _rootBootstrapExecuted = false;
   DateTime? _lastClassroomCheckInAt;
+
+  String? get classroomAuthIdToken => _classroomAuthIdToken;
+  bool get rootBootstrapExecuted => _rootBootstrapExecuted;
+
+  void setClassroomAuthIdToken(String? idToken) {
+    final cleaned = idToken?.trim();
+    _classroomAuthIdToken = (cleaned == null || cleaned.isEmpty) ? null : cleaned;
+  }
 
   @visibleForTesting
   void configureClassroomAlertHttpClientForTest(http.Client? client) {
@@ -4952,10 +4963,37 @@ class BodockModuleManager extends ChangeNotifier {
   /// Executes a Frozen-Kernel Root Module bootstrap plan dynamically without
   /// requiring a host binary reinstall. Native Flutter OOBE (`oobe`) is
   /// skipped because OOBE is always rendered natively in the host shell.
+  /// Executes [plan] (or [BodockRootBootstrapPlan.defaultPlan]) at most once
+  /// per manager session. Intended to be invoked from host shell boot (`onReady`).
+  Future<Map<String, List<String>>> runDefaultRootBootstrapOnce({
+    BodockRootBootstrapPlan? plan,
+    Future<bool> Function(String moduleId)? installer,
+  }) async {
+    if (_disposed || _rootBootstrapExecuted) {
+      return const <String, List<String>>{
+        'installed': <String>[],
+        'skipped': <String>[],
+        'failed': <String>[],
+      };
+    }
+    _rootBootstrapExecuted = true;
+    return executeRootBootstrapPlan(
+      plan ?? BodockRootBootstrapPlan.defaultPlan(),
+      installer: installer,
+    );
+  }
+
   Future<Map<String, List<String>>> executeRootBootstrapPlan(
     BodockRootBootstrapPlan plan, {
     Future<bool> Function(String moduleId)? installer,
   }) async {
+    if (installer == null && _registry == null) {
+      try {
+        await fetchRegistry();
+      } catch (_) {
+        // Offline or unreachable registry: continue gracefully with cached state.
+      }
+    }
     final installed = <String>[];
     final skipped = <String>[];
     final failed = <String>[];
@@ -7067,6 +7105,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
   Future<void> startClassroomAlertSse() async {
     if (_userRole != 'class' || _schoolId.trim().isEmpty || _disposed) return;
     stopClassroomAlertSse();
+    final gen = ++_classroomSseGeneration;
 
     final cleanSchoolId = _schoolId.trim().toLowerCase();
     final identity = BodockClassroomIdentity(
@@ -7078,7 +7117,16 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     if (_rtdbUnauthorizedPaths.contains(ssePath)) return;
 
     final docId = '${cleanSchoolId}_${_grade}_$_classNo';
-    final uri = Uri.parse('$_rtdbBaseUrl/$ssePath');
+    final baseUri = Uri.parse('$_rtdbBaseUrl/$ssePath');
+    final authToken = _classroomAuthIdToken;
+    final uri = (authToken != null && authToken.isNotEmpty)
+        ? baseUri.replace(
+            queryParameters: <String, String>{
+              ...baseUri.queryParameters,
+              'auth': authToken,
+            },
+          )
+        : baseUri;
     final client = _classroomAlertHttpClientOverride ??
         (_ownedClassroomSseClient = http.Client());
 
@@ -7088,8 +7136,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
       req.headers['Cache-Control'] = 'no-cache';
 
       final resp = await client.send(req).timeout(const Duration(seconds: 10));
-      if (_disposed) {
-        stopClassroomAlertSse();
+      if (_disposed || gen != _classroomSseGeneration) {
         return;
       }
       if (resp.statusCode == 401 || resp.statusCode == 403) {
@@ -7108,7 +7155,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
       _classroomSseSubscription =
           BodockClassroomIdentityService.parseRtdbSseStream(lines).listen(
         (evt) {
-          if (_disposed) return;
+          if (_disposed || gen != _classroomSseGeneration) return;
           if ((evt.event == 'put' || evt.event == 'patch') &&
               evt.path == '/' &&
               evt.data is Map) {
@@ -7123,19 +7170,25 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
           }
         },
         onError: (_) {
-          if (!_disposed && _classroomAlertTimer != null) {
+          if (!_disposed &&
+              gen == _classroomSseGeneration &&
+              _classroomAlertTimer != null) {
             _scheduleClassroomSseReconnect();
           }
         },
         onDone: () {
-          if (!_disposed && _classroomAlertTimer != null) {
+          if (!_disposed &&
+              gen == _classroomSseGeneration &&
+              _classroomAlertTimer != null) {
             _scheduleClassroomSseReconnect();
           }
         },
         cancelOnError: true,
       );
     } catch (_) {
-      if (!_disposed && _classroomAlertTimer != null) {
+      if (!_disposed &&
+          gen == _classroomSseGeneration &&
+          _classroomAlertTimer != null) {
         _scheduleClassroomSseReconnect();
       }
     }
@@ -7152,6 +7205,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
   }
 
   void stopClassroomAlertSse() {
+    _classroomSseGeneration++;
     _classroomSseReconnectTimer?.cancel();
     _classroomSseReconnectTimer = null;
     final sub = _classroomSseSubscription;
