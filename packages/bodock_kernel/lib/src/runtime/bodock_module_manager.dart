@@ -5025,10 +5025,12 @@ class BodockModuleManager extends ChangeNotifier {
     final orderedTargets = <BodockModuleManifest>[];
     for (final reqId in requiredSystemModuleIds) {
       final mod = remoteById[reqId];
-      if (mod != null && !mod.isPending) orderedTargets.add(mod);
+      if (mod != null && !mod.shouldSkipBootstrapDownload) {
+        orderedTargets.add(mod);
+      }
     }
     for (final mod in sysReg.modules) {
-      if (!mod.isPending &&
+      if (!mod.shouldSkipBootstrapDownload &&
           !requiredSystemModuleIds.contains(mod.id) &&
           mod.layer == BodockLayer.sysmod) {
         orderedTargets.add(mod);
@@ -5205,7 +5207,7 @@ class BodockModuleManager extends ChangeNotifier {
     // 1. Check ALL required sysmod modules (install missing + force-update differing versions).
     for (final reqId in requiredSystemModuleIds) {
       final remote = combinedRemote[reqId];
-      if (remote == null || remote.isPending) continue;
+      if (remote == null || remote.shouldSkipBootstrapDownload) continue;
       final local = _installed[reqId];
       if (local == null ||
           isNewerVersion(remote.version, local.version) ||
@@ -5215,7 +5217,7 @@ class BodockModuleManager extends ChangeNotifier {
     }
     for (final remote in sysReg?.modules ?? const <BodockModuleManifest>[]) {
       if (remote.layer != BodockLayer.sysmod) continue;
-      if (remote.isPending) continue;
+      if (remote.shouldSkipBootstrapDownload) continue;
       final local = _installed[remote.id];
       if (local == null ||
           isNewerVersion(remote.version, local.version) ||
