@@ -207,5 +207,74 @@ void main() {
       expect(res['failed'], ['custom-board']);
       expect(installedCalls, ['custom-quiz', 'custom-timer', 'custom-board']);
     });
+
+    test('startClassroomAlertPolling opens live RTDB SSE stream and ingests eat_calls push immediately', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final tmpDir = await Directory.systemTemp.createTemp('bodock_live_sse_');
+      final evc = BodockEvcRuntime(
+        abStore: BodockAbSlotStore(tmpDir),
+        bridge: BodockRootBridge(),
+      );
+      addTearDown(() async {
+        await evc.bridge.dispose();
+        if (await tmpDir.exists()) await tmpDir.delete(recursive: true);
+      });
+
+      final sseController = StreamController<List<int>>();
+      String? seenAcceptHeader;
+      String? seenUrlPath;
+
+      final streamingClient = MockClient.streaming((request, bodyStream) async {
+        seenAcceptHeader = request.headers['Accept'];
+        seenUrlPath = request.url.path;
+        return http.StreamedResponse(
+          sseController.stream,
+          200,
+          headers: const {'content-type': 'text/event-stream'},
+        );
+      });
+
+      final classroom = BodockModuleManager()
+        ..attachEvcRuntime(evc)
+        ..configureClassroomAlertHttpClientForTest(streamingClient);
+      await classroom.initialize();
+      await classroom.saveOobeProfile(
+        role: 'class',
+        schoolName: '양동중학교',
+        schoolId: '7081508',
+        grade: 1,
+        classNo: 1,
+      );
+      addTearDown(() async {
+        classroom.stopClassroomAlertPolling();
+        await sseController.close();
+        classroom.dispose();
+      });
+
+      await classroom.startClassroomAlertSse();
+      expect(seenAcceptHeader, 'text/event-stream');
+      expect(seenUrlPath, endsWith('/eat_calls/7081508_1_1.json'));
+
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final frame = 'event: put\n'
+          'data: ${jsonEncode({
+            'path': '/',
+            'data': {
+              'called': true,
+              'calledBy': '김지후',
+              'lastCalledAt': nowMs,
+              'mealMessage': 'SSE 실시간 급식 호출!',
+            },
+          })}\n\n';
+      sseController.add(utf8.encode(frame));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(classroom.activeClassroomAlert, isNotNull);
+      expect(classroom.activeClassroomAlert!.type, 'meal_call');
+      expect(classroom.activeClassroomAlert!.from, '김지후');
+      expect(classroom.activeClassroomAlert!.body, 'SSE 실시간 급식 호출!');
+
+      classroom.stopClassroomAlertPolling();
+    });
   });
 }

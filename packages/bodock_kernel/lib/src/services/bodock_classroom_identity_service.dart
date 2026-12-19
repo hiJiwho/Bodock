@@ -50,7 +50,7 @@ class BodockClassroomIdentity {
 
   /// RTDB path monitored by Windows SSE background listener & classroom polling.
   String get mealCallRtdbPath =>
-      'eat_calls/${Uri.encodeComponent('${schoolId.trim()}_${grade}_$classNum')}.json';
+      'eat_calls/${Uri.encodeComponent('${schoolId.trim().toLowerCase()}_${grade}_$classNum')}.json';
 
   /// RTDB path for classroom announcements (MsgDock).
   String get classMessageRtdbPath =>

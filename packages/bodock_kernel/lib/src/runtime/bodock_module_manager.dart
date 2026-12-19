@@ -20,6 +20,7 @@ import '../evc/bodock_evc_runtime.dart'
     if (dart.library.js_interop) '../evc/bodock_evc_runtime_web.dart';
 import '../evc/bodock_root_bridge.dart';
 import '../models/bodock_module.dart';
+import '../services/bodock_classroom_identity_service.dart';
 import 'bodock_root_module_manifest.dart';
 import '../theme/bodock_design_system.dart';
 import '../syscalls/bodock_syscalls.dart';
@@ -1263,7 +1264,16 @@ class BodockModuleManager extends ChangeNotifier {
   BodockClassroomAlert? _activeClassroomAlert;
   final List<BodockClassroomAlert> _classroomAlertHistory = [];
   Timer? _classroomAlertTimer;
+  http.Client? _classroomAlertHttpClientOverride;
+  http.Client? _ownedClassroomSseClient;
+  StreamSubscription<BodockRtdbSseEvent>? _classroomSseSubscription;
+  Timer? _classroomSseReconnectTimer;
   DateTime? _lastClassroomCheckInAt;
+
+  @visibleForTesting
+  void configureClassroomAlertHttpClientForTest(http.Client? client) {
+    _classroomAlertHttpClientOverride = client;
+  }
   final Set<String> _rtdbUnauthorizedPaths = {};
   bool _rtdbAuthErrorLogged = false;
   bool _sysRtdbAuthBlocked = false;
@@ -7034,6 +7044,8 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     stopClassroomAlertPolling();
     _rtdbUnauthorizedPaths.clear();
 
+    // Start real-time RTDB SSE stream alongside 6-second polling fallback.
+    unawaited(startClassroomAlertSse());
     unawaited(_pollClassroomAlerts());
     _classroomAlertTimer = Timer.periodic(
       const Duration(seconds: 6),
@@ -7044,6 +7056,109 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
   void stopClassroomAlertPolling() {
     _classroomAlertTimer?.cancel();
     _classroomAlertTimer = null;
+    stopClassroomAlertSse();
+  }
+
+  /// Opens a Firebase RTDB Server-Sent Events (`Accept: text/event-stream`)
+  /// connection on `eat_calls/{school}_{grade}_{classNo}.json` for instant
+  /// classroom MealCall delivery (coexisting with the 6-second polling fallback).
+  Future<void> startClassroomAlertSse() async {
+    if (_userRole != 'class' || _schoolId.trim().isEmpty || _disposed) return;
+    stopClassroomAlertSse();
+
+    final cleanSchoolId = _schoolId.trim().toLowerCase();
+    final identity = BodockClassroomIdentity(
+      schoolId: cleanSchoolId,
+      grade: _grade,
+      classNum: _classNo,
+    );
+    final ssePath = identity.mealCallRtdbPath;
+    if (_rtdbUnauthorizedPaths.contains(ssePath)) return;
+
+    final docId = '${cleanSchoolId}_${_grade}_$_classNo';
+    final uri = Uri.parse('$_rtdbBaseUrl/$ssePath');
+    final client = _classroomAlertHttpClientOverride ??
+        (_ownedClassroomSseClient = http.Client());
+
+    try {
+      final req = http.Request('GET', uri);
+      req.headers['Accept'] = 'text/event-stream';
+      req.headers['Cache-Control'] = 'no-cache';
+
+      final resp = await client.send(req).timeout(const Duration(seconds: 10));
+      if (_disposed) {
+        stopClassroomAlertSse();
+        return;
+      }
+      if (resp.statusCode == 401 || resp.statusCode == 403) {
+        _rtdbUnauthorizedPaths.add(ssePath);
+        stopClassroomAlertSse();
+        return;
+      }
+      if (resp.statusCode != 200) {
+        _scheduleClassroomSseReconnect();
+        return;
+      }
+
+      final lines = resp.stream
+          .transform(utf8.decoder)
+          .transform(const LineSplitter());
+      _classroomSseSubscription =
+          BodockClassroomIdentityService.parseRtdbSseStream(lines).listen(
+        (evt) {
+          if (_disposed) return;
+          if ((evt.event == 'put' || evt.event == 'patch') &&
+              evt.path == '/' &&
+              evt.data is Map) {
+            ingestClassroomEatCall(
+              Map<String, dynamic>.from(evt.data as Map),
+              docId: docId,
+            );
+          } else if (evt.event == 'put' &&
+              evt.path == '/called' &&
+              evt.data == true) {
+            unawaited(_pollClassroomAlerts());
+          }
+        },
+        onError: (_) {
+          if (!_disposed && _classroomAlertTimer != null) {
+            _scheduleClassroomSseReconnect();
+          }
+        },
+        onDone: () {
+          if (!_disposed && _classroomAlertTimer != null) {
+            _scheduleClassroomSseReconnect();
+          }
+        },
+        cancelOnError: true,
+      );
+    } catch (_) {
+      if (!_disposed && _classroomAlertTimer != null) {
+        _scheduleClassroomSseReconnect();
+      }
+    }
+  }
+
+  void _scheduleClassroomSseReconnect() {
+    _classroomSseReconnectTimer?.cancel();
+    if (_disposed || _classroomAlertTimer == null) return;
+    _classroomSseReconnectTimer = Timer(const Duration(seconds: 5), () {
+      if (!_disposed && _classroomAlertTimer != null) {
+        unawaited(startClassroomAlertSse());
+      }
+    });
+  }
+
+  void stopClassroomAlertSse() {
+    _classroomSseReconnectTimer?.cancel();
+    _classroomSseReconnectTimer = null;
+    final sub = _classroomSseSubscription;
+    _classroomSseSubscription = null;
+    if (sub != null) {
+      unawaited(sub.cancel());
+    }
+    _ownedClassroomSseClient?.close();
+    _ownedClassroomSseClient = null;
   }
 
   void dismissClassroomAlert() {
