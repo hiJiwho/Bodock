@@ -2725,6 +2725,7 @@ class _BodockClassShellState extends State<BodockClassShell>
                             ),
                             const SizedBox(width: 12),
                             FilledButton(
+                              key: const Key('classroom_alert_confirm_button'),
                               style: FilledButton.styleFrom(
                                 backgroundColor: accent,
                                 foregroundColor: const Color(0xFF06101C),
@@ -2736,7 +2737,10 @@ class _BodockClassShellState extends State<BodockClassShell>
                                   borderRadius: BorderRadius.circular(12),
                                 ),
                               ),
-                              onPressed: _manager.dismissClassroomAlert,
+                              onPressed: () => confirmClassroomAlertBanner(
+                                _manager,
+                                alert,
+                              ),
                               child: const Text(
                                 '확인',
                                 style: TextStyle(fontWeight: FontWeight.w800),
@@ -3298,4 +3302,13 @@ Widget buildBodockWebPopupScaffold({
       child: body,
     ),
   );
+}
+
+/// Confirms the active classroom alert banner by recording the acknowledgement
+/// to Firebase RTDB (`eat_calls` / `message_responses`) and dismissing the banner.
+Future<void> confirmClassroomAlertBanner(
+  BodockModuleManager manager,
+  BodockClassroomAlert alert,
+) {
+  return manager.respondToClassroomAlert(alert, response: 'confirmed');
 }

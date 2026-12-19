@@ -30,6 +30,8 @@ firebase deploy --only database --project bodock
 ```
 
 > Firebase CLI가 `.firebaserc`의 기본 프로젝트(`bodock`)로 먼저 가리킬 수 있으므로 **`--project jiwhosboardest`** 플래그를 반드시 명시하세요. 다중 DB 인스턴스 환경이면 `firebase target:apply database default jiwhosboardest-default-rtdb --project jiwhosboardest` 후 배포할 수 있습니다.
+>
+> **2026-12-19 Cloud Shell 실배포 참고**: 실제 `jiwhosboardest-default-rtdb` 현행 규칙은 저장소 `database.rules.json`보다 레거시 8키(`demo_active_devices`, `meal_votes`, `assessments`, `school_notices`, `passkey.vaults`/`auto_otp` 등)가 더 관대하게 남아 있어, 기존 레거시 키는 그대로 보존하고 누락된 신규 키만 병합한 병합본(`~/bd-main/database.jiwhosboardest.json`, `firebase.dbrules.json`)을 배포했습니다.
 
 ---
 
