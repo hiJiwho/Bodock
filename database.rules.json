@@ -112,6 +112,22 @@
           ".validate": "!newData.exists() || (newData.hasChildren(['token', 'platform', 'updatedAt']) && newData.child('token').isString() && newData.child('platform').isString() && newData.child('updatedAt').isNumber())"
         }
       }
+    },
+    "meal_calls": {
+      "$school": {
+        "latest": {
+          ".read": true,
+          ".write": true,
+          ".validate": "!newData.exists() || (newData.hasChildren(['schoolCode', 'called']) && newData.child('schoolCode').isString())"
+        }
+      }
+    },
+    "message_responses": {
+      "$resp_key": {
+        ".read": true,
+        ".write": true,
+        ".validate": "!newData.exists() || (newData.hasChildren(['respondedAt']) && newData.child('respondedAt').isNumber())"
+      }
     }
   }
 }
