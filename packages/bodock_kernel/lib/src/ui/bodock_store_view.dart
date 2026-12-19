@@ -4,6 +4,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 
 import '../evc/bodock_bdm_spec.dart' show BodockModKind;
 import '../models/bodock_module.dart';
@@ -53,6 +54,8 @@ class _BodockStoreViewState extends State<BodockStoreView> {
   String _filter = 'all';
   bool _showAllRoles = false;
   final TextEditingController _searchController = TextEditingController();
+  final ScrollController _catalogScrollController = ScrollController();
+  final ScrollController _updatesScrollController = ScrollController();
   String _searchQuery = '';
   final Set<String> _busyIds = {};
   bool _loading = false;
@@ -68,7 +71,36 @@ class _BodockStoreViewState extends State<BodockStoreView> {
   @override
   void dispose() {
     _searchController.dispose();
+    _catalogScrollController.dispose();
+    _updatesScrollController.dispose();
     super.dispose();
+  }
+
+  ScrollController get _activeScrollController =>
+      _filter == 'updates_sysmod'
+          ? _updatesScrollController
+          : _catalogScrollController;
+
+  void _scrollByDelta(ScrollController controller, double deltaY) {
+    if (!controller.hasClients || deltaY == 0) return;
+    final pos = controller.position;
+    final target = (controller.offset + deltaY).clamp(0.0, pos.maxScrollExtent);
+    if (target != controller.offset) {
+      controller.jumpTo(target);
+    }
+  }
+
+  void _scrollByPage(ScrollController controller, {required int direction}) {
+    if (!controller.hasClients) return;
+    final pos = controller.position;
+    final step = (pos.viewportDimension * 0.85).clamp(180.0, 900.0);
+    final target =
+        (controller.offset + step * direction).clamp(0.0, pos.maxScrollExtent);
+    controller.animateTo(
+      target,
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+    );
   }
 
   bool _matchesSearch(BodockModuleManifest m) {
@@ -102,7 +134,6 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       'calcdock' => 'calculator',
       'randomdock' => 'random',
       'board-tools' => 'pendock',
-      'pdf-pen' || 'mod-pdf-pen' => 'pdf',
       _ => normalized,
     };
   }
@@ -938,9 +969,31 @@ class _BodockStoreViewState extends State<BodockStoreView> {
           final roleAudience =
               BodockModuleManager.roleAudienceLabel(widget.manager.userRole);
 
-          return Column(
-            children: [
-              Padding(
+          return CallbackShortcuts(
+            bindings: <ShortcutActivator, VoidCallback>{
+              const SingleActivator(LogicalKeyboardKey.pageDown): () =>
+                  _scrollByPage(_activeScrollController, direction: 1),
+              const SingleActivator(LogicalKeyboardKey.pageUp): () =>
+                  _scrollByPage(_activeScrollController, direction: -1),
+            },
+            child: Focus(
+              autofocus: true,
+              child: Column(
+                children: [
+                  Listener(
+                    behavior: HitTestBehavior.translucent,
+                    onPointerSignal: (event) {
+                      if (event is PointerScrollEvent) {
+                        _scrollByDelta(
+                          _activeScrollController,
+                          event.scrollDelta.dy,
+                        );
+                      }
+                    },
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Padding(
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
                 child: Container(
                   padding: const EdgeInsets.symmetric(
@@ -1200,6 +1253,9 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                     style: const TextStyle(color: BodockSurfaceTokens.warning, fontWeight: FontWeight.w600),
                   ),
                 ),
+                      ],
+                    ),
+                  ),
               if (_loading && allCatalog.isEmpty)
                 const Expanded(
                   child: Center(child: CircularProgressIndicator()),
@@ -1208,7 +1264,9 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                 Expanded(child: _buildUpdatesAndSysmodTab(updates, allCatalog))
               else
                 Expanded(child: _buildCatalogList(allCatalog)),
-            ],
+                ],
+              ),
+            ),
           );
         },
       ),
@@ -1297,6 +1355,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         return false;
       }
       if (!_showAllRoles &&
+          _searchQuery.trim().isEmpty &&
           (m.layer == BodockLayer.firstmod || m.isThirdParty)) {
         if (!m.supportsRole(currentRole)) {
           return false;
@@ -1333,18 +1392,38 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       );
     }
 
-    return ScrollConfiguration(
-      behavior: const MaterialScrollBehavior().copyWith(
-        dragDevices: const {
-          PointerDeviceKind.touch,
-          PointerDeviceKind.trackpad,
-        },
-      ),
-      child: ListView.separated(
-        padding: const EdgeInsets.all(16),
-        itemCount: filtered.length,
-        separatorBuilder: (_, _) => const SizedBox(height: 10),
-        itemBuilder: (context, index) => _buildModuleCard(filtered[index]),
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.pageDown): () =>
+            _scrollByPage(_catalogScrollController, direction: 1),
+        const SingleActivator(LogicalKeyboardKey.pageUp): () =>
+            _scrollByPage(_catalogScrollController, direction: -1),
+      },
+      child: ScrollConfiguration(
+        behavior: const MaterialScrollBehavior().copyWith(
+          dragDevices: const {
+            PointerDeviceKind.touch,
+            PointerDeviceKind.trackpad,
+            PointerDeviceKind.mouse,
+            PointerDeviceKind.stylus,
+          },
+        ),
+        child: Scrollbar(
+          controller: _catalogScrollController,
+          thumbVisibility: true,
+          interactive: true,
+          child: ListView.separated(
+            key: const Key('bodock_store_catalog_list'),
+            controller: _catalogScrollController,
+            primary: false,
+            physics: const AlwaysScrollableScrollPhysics(),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.all(16),
+            itemCount: filtered.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 10),
+            itemBuilder: (context, index) => _buildModuleCard(filtered[index]),
+          ),
+        ),
       ),
     );
   }
@@ -1374,9 +1453,34 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         .toList()
       ..sort((a, b) => a.id.compareTo(b.id));
 
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.pageDown): () =>
+            _scrollByPage(_updatesScrollController, direction: 1),
+        const SingleActivator(LogicalKeyboardKey.pageUp): () =>
+            _scrollByPage(_updatesScrollController, direction: -1),
+      },
+      child: ScrollConfiguration(
+        behavior: const MaterialScrollBehavior().copyWith(
+          dragDevices: const {
+            PointerDeviceKind.touch,
+            PointerDeviceKind.trackpad,
+            PointerDeviceKind.mouse,
+            PointerDeviceKind.stylus,
+          },
+        ),
+        child: Scrollbar(
+          controller: _updatesScrollController,
+          thumbVisibility: true,
+          interactive: true,
+          child: ListView(
+            key: const Key('bodock_store_updates_list'),
+            controller: _updatesScrollController,
+            primary: false,
+            physics: const AlwaysScrollableScrollPhysics(),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.all(16),
+            children: [
         if (filteredUpdates.isNotEmpty) ...[
           Text(
             '업데이트 대기 중 (${filteredUpdates.length}개)',
@@ -1425,6 +1529,9 @@ class _BodockStoreViewState extends State<BodockStoreView> {
             const SizedBox(height: 8),
           ],
       ],
+    ),
+        ),
+      ),
     );
   }
 

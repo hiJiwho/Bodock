@@ -388,8 +388,8 @@ class BodockModuleManifest {
   }
 
   /// Resolves the canonical Bo-dock Web URL for this module:
-  /// - System: `<mod>.sys.mod.bodock.753210.xyz` (only sys domains are kept)
-  /// - First-party & Store modules: executed internally inside `fast.bodock.753210.xyz`
+  /// - System: pure Dart / API-only (never external `*.sys.mod`)
+  /// - First-party & Store modules: executed internally inside `bodock-class-753210.web.app`
   String resolveWebModuleUrl({String role = 'class', bool embed = true}) {
     final cleanId = id.trim().toLowerCase();
     // System modules & OOBE are pure Dart / API-only (never external *.sys.mod web/iframe).
@@ -408,9 +408,10 @@ class BodockModuleManifest {
       if (htmlUrl != null && !embed) {
         resolved = htmlUrl;
       } else {
-        final host =
-            role == 'teacher' ? 'teach.753210.xyz' : 'fast.bodock.753210.xyz';
-        resolved = 'https://$host/?module=${Uri.encodeComponent(cleanId)}';
+        final encodedId = Uri.encodeComponent(cleanId);
+        resolved = role == 'teacher'
+            ? 'https://bodock-class-753210.web.app/?role=teacher&module=$encodedId'
+            : 'https://bodock-class-753210.web.app/?module=$encodedId';
       }
     }
     return embed ? appendBodockEmbedParam(resolved) : resolved;

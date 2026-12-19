@@ -1,6 +1,6 @@
 {
   "name": "bodock-sdk",
-  "version": "0.9.0",
+  "version": "2.0.0",
   "description": "Official Bo-dock 4-tier Third-Party Web Module SDK & CLI (init, validate, dev, pack)",
   "license": "MIT",
   "author": "Bo-dock Project",

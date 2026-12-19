@@ -21,7 +21,7 @@ enum _BootstrapStep {
 /// 1. Auto-download & verify all required Layer 1A System Modules
 ///    from `https://bdo.web.app/sysmod/registry.json`.
 /// 2. If `!manager.oobeCompleted`, Boardest OOBE Role Selection
-///    (`teacher` 교사 / `student` 학생 / `class` 교실).
+///    (`teacher` 교사 / `class` 교실).
 /// 3. Boardest OOBE School ID Registration (`schoolId` live Firestore lookup,
 ///    Teacher Google OAuth via `boardest-teacher-oauth.web.app`, NEIS & Comcigan
 ///    auto-fill, plus 학년/반 for student/class), saved via `manager.saveOobeProfile(...)`.
@@ -64,6 +64,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
   int _classNo = 1;
   bool _dedicatedRoom = false;
   final TextEditingController _roomIdController = TextEditingController();
+  final ScrollController _moduleListScrollController = ScrollController();
   String? _roomIdError;
   int _cafeteriaNum = 1;
   String? _schoolIdError;
@@ -100,6 +101,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
     _schoolIdController.dispose();
     _schoolNameController.dispose();
     _roomIdController.dispose();
+    _moduleListScrollController.dispose();
     super.dispose();
   }
 
@@ -159,7 +161,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
           setState(() {
             _status = status;
             _subStatus = total > 0
-                ? '필수 시스템 모듈 ($completed/$total) · 753210.xyz'
+                ? '필수 시스템 모듈 ($completed/$total) · bdo.web.app'
                 : null;
             _progress = 0.05 + (progress * 0.60);
           });
@@ -713,12 +715,6 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
         icon: Icons.school_rounded,
       ),
       (
-        id: 'student',
-        title: '학생 (Student)',
-        subtitle: '개인 시간표, 급식 정보, 수행평가 플래너 및 학습 보조 도구',
-        icon: Icons.person_rounded,
-      ),
-      (
         id: 'class',
         title: '교실 (Class)',
         subtitle: '전자칠판 공용 대시보드, 실시간 시계, 학급 시간표 및 급식 호출',
@@ -786,7 +782,19 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
       opacity: disabled ? 0.48 : 1.0,
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
-        onTap: disabled ? null : () => setState(() => _selectedRole = id),
+        onTap: disabled
+            ? null
+            : () {
+                if (_selectedRole == id) return;
+                setState(() {
+                  _selectedRole = id;
+                  _teacherAuthError = null;
+                  _schoolIdError = null;
+                  _roomIdError = null;
+                  _roleMatchedCandidates = const [];
+                  _selectedIds.clear();
+                });
+              },
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 160),
           padding: const EdgeInsets.all(16),
@@ -919,7 +927,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
       children: [
         _buildStepHeader(
           step: _BootstrapStep.schoolRegistration,
-          heading: '학교 등록 (NEIS 자동 연동)',
+          heading: '학교 등록 (${BodockModuleManager.roleLabel(_selectedRole)} 모드 · NEIS 자동 연동)',
           subtitle: isTeacher
               ? '교사 모드(웹·앱 공통)는 Google 계정 로그인이 필수입니다. 로그인 후 소속 학교 정보와 Google 드라이브(appDataFolder)가 자동으로 연동됩니다.'
               : '$roleBadge · 학교 이름을 조회하면 교육청 코드와 NEIS 학교 코드가 자동으로 연동됩니다.',
@@ -1459,7 +1467,13 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
               ),
               onPressed: (_savingProfile || _loggingInTeacher)
                   ? null
-                  : () => setState(() => _step = _BootstrapStep.roleSelection),
+                  : () => setState(() {
+                        _teacherAuthError = null;
+                        _schoolIdError = null;
+                        _roomIdError = null;
+                        _loggingInTeacher = false;
+                        _step = _BootstrapStep.roleSelection;
+                      }),
               child: const Text('이전'),
             ),
             const SizedBox(width: 12),
@@ -1698,6 +1712,26 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
 
   Widget _buildFirstPartyPicker() {
     final roleAudience = BodockModuleManager.roleAudienceLabel(_selectedRole);
+    final resolvedSchoolCode = _sdSchulCode.isNotEmpty
+        ? _sdSchulCode
+        : (_lookupResult?.sdSchulCode.isNotEmpty == true
+            ? _lookupResult!.sdSchulCode
+            : (_lookupResult?.schoolId.isNotEmpty == true
+                ? _lookupResult!.schoolId
+                : (widget.manager.sdSchulCode.isNotEmpty
+                    ? widget.manager.sdSchulCode
+                    : (widget.manager.schoolId.isNotEmpty
+                        ? widget.manager.schoolId
+                        : _schoolIdController.text.trim()))));
+    final schoolDisplay = _schoolNameController.text.trim().isNotEmpty &&
+            resolvedSchoolCode.isNotEmpty &&
+            _schoolNameController.text.trim() != resolvedSchoolCode
+        ? '${_schoolNameController.text.trim()} · NEIS 코드($resolvedSchoolCode)'
+        : 'NEIS 코드($resolvedSchoolCode)';
+    const visibleWithoutScroll = 6;
+    final overflowCount = _roleMatchedCandidates.length > visibleWithoutScroll
+        ? _roleMatchedCandidates.length - visibleWithoutScroll
+        : 0;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1706,11 +1740,11 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
           step: _BootstrapStep.modulePicker,
           heading: '$roleAudience 공식 모듈 선택',
           subtitle:
-              '학교 ID(${_schoolIdController.text.trim().isNotEmpty ? _schoolIdController.text.trim() : widget.manager.schoolId}) · $roleAudience 역할에 최적화된 공식 퍼스트파티 모듈만 표시됩니다. 원치 않는 항목은 해제할 수 있습니다.',
+              '$schoolDisplay · $roleAudience 역할에 최적화된 공식 퍼스트파티 모듈만 표시됩니다. 원치 않는 항목은 해제할 수 있습니다.',
         ),
         const SizedBox(height: 16),
         Container(
-          constraints: const BoxConstraints(maxHeight: 320),
+          constraints: const BoxConstraints(maxHeight: 440),
           decoration: BoxDecoration(
             color: BodockColors.surface,
             borderRadius: BorderRadius.circular(16),
@@ -1727,44 +1761,90 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
                     ),
                   ),
                 )
-              : Material(
-                  type: MaterialType.transparency,
-                  child: ListView.builder(
-                  shrinkWrap: true,
-                  itemCount: _roleMatchedCandidates.length,
-                  itemBuilder: (context, index) {
-                    final mod = _roleMatchedCandidates[index];
-                    final checked = _selectedIds.contains(mod.id);
-                    return CheckboxListTile(
-                      value: checked,
-                      activeColor: BodockColors.cyan,
-                      checkColor: BodockColors.background,
-                      title: Text(
-                        '${mod.name} (권장)',
-                        style:
-                            const TextStyle(color: Colors.white, fontSize: 14),
-                      ),
-                      subtitle: Text(
-                        mod.description,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Color(0xFF94A3B8),
-                          fontSize: 12,
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: Scrollbar(
+                          controller: _moduleListScrollController,
+                          thumbVisibility: true,
+                          child: ListView.builder(
+                            controller: _moduleListScrollController,
+                            shrinkWrap: true,
+                            itemCount: _roleMatchedCandidates.length,
+                            itemBuilder: (context, index) {
+                              final mod = _roleMatchedCandidates[index];
+                              final checked = _selectedIds.contains(mod.id);
+                              return CheckboxListTile(
+                                value: checked,
+                                activeColor: BodockColors.cyan,
+                                checkColor: BodockColors.background,
+                                title: Text(
+                                  '${mod.name} (권장)',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  mod.description,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Color(0xFF94A3B8),
+                                    fontSize: 12,
+                                  ),
+                                ),
+                                onChanged: (v) {
+                                  setState(() {
+                                    if (v == true) {
+                                      _selectedIds.add(mod.id);
+                                    } else {
+                                      _selectedIds.remove(mod.id);
+                                    }
+                                  });
+                                },
+                              );
+                            },
+                          ),
                         ),
                       ),
-                      onChanged: (v) {
-                        setState(() {
-                          if (v == true) {
-                            _selectedIds.add(mod.id);
-                          } else {
-                            _selectedIds.remove(mod.id);
-                          }
-                        });
-                      },
-                    );
-                  },
-                ),
+                    ),
+                    if (overflowCount > 0)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                        decoration: const BoxDecoration(
+                          border: Border(
+                            top: BorderSide(color: BodockColors.border),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Icon(
+                              Icons.unfold_more_rounded,
+                              size: 15,
+                              color: BodockColors.cyan,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              '외 $overflowCount개 더 있음 · 스크롤하여 전체 ${_roleMatchedCandidates.length}개 확인',
+                              style: const TextStyle(
+                                color: Color(0xFF94A3B8),
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
                 ),
         ),
         const SizedBox(height: 16),
@@ -1779,8 +1859,10 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
               ),
               onPressed: _savingProfile
                   ? null
-                  : () =>
-                      setState(() => _step = _BootstrapStep.schoolRegistration),
+                  : () => setState(() {
+                        _error = null;
+                        _step = _BootstrapStep.schoolRegistration;
+                      }),
               child: const Text('이전'),
             ),
             const SizedBox(width: 10),

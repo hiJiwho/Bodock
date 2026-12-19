@@ -708,6 +708,7 @@ class _BodockIntegratedModuleViewState
       if (mounted) {
         setState(() {
           _driveFiles = savedTbpLinks;
+          _loading = false;
         });
       }
       return;
@@ -2113,7 +2114,9 @@ class _BodockIntegratedModuleViewState
               const SizedBox(height: 12),
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
-                child: Row(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
                   children: [
                     FilledButton.tonalIcon(
                       key: const Key('bodock_cloud_add_tbp_button'),
@@ -2121,10 +2124,17 @@ class _BodockIntegratedModuleViewState
                       icon: const Icon(Icons.add_link_rounded, size: 17),
                       label: const Text('TBP 링크 추가'),
                     ),
+                    if (isConnected)
+                      OutlinedButton.icon(
+                        key: const Key('bodock_cloud_sync_button'),
+                        onPressed: _loading ? null : _refreshDriveFiles,
+                        icon: const Icon(Icons.sync_rounded, size: 16),
+                        label: const Text('동기화'),
+                      ),
                   ],
                 ),
               ),
-              if (_loading)
+              if (_loading && _driveFiles.isEmpty)
                 const Center(
                   child: Padding(
                     padding: EdgeInsets.all(24),
@@ -2168,10 +2178,12 @@ class _BodockIntegratedModuleViewState
                         ),
                       ),
                       const SizedBox(height: 4),
-                      const Text(
-                        '표시할 파일이 없습니다. Google 계정 로그인 후 동기화를 눌러 주세요.',
+                      Text(
+                        isConnected
+                            ? '표시할 파일이 없습니다. 동기화 버튼을 누르거나 TBP 링크 추가로 교과서를 등록해 주세요.'
+                            : '표시할 파일이 없습니다. 상단의 Google 계정 로그인 또는 교사 코드(OTP)로 연동하거나, TBP 링크 추가로 교과서를 등록해 주세요.',
                         textAlign: TextAlign.center,
-                        style: TextStyle(
+                        style: const TextStyle(
                           color: BodockSurfaceTokens.textSecondary,
                           fontSize: 12.5,
                         ),
@@ -2521,19 +2533,22 @@ class _BodockIntegratedModuleViewState
       ),
     );
     if (confirmed != true || !mounted) return;
+    final trimmedTitle = titleCtrl.text.trim();
+    final trimmedUrl = urlCtrl.text.trim();
     final res = await widget.manager.syscalls.ipcCall(
       'sys-cloud',
       isEdit ? 'updateTbpLink' : 'saveTbpLink',
       <String, dynamic>{
         if (isEdit) 'id': editingId,
-        'title': titleCtrl.text.trim(),
-        'url': urlCtrl.text.trim(),
+        'title': trimmedTitle,
+        'url': trimmedUrl,
       },
     );
     if (!mounted) return;
     if (res is Map && res['ok'] == true && res['file'] is Map) {
       final entry = Map<String, dynamic>.from(res['file'] as Map);
       setState(() {
+        _loading = false;
         if (isEdit) {
           final idx = _driveFiles.indexWhere(
             (f) => (f['id'] ?? '').toString().trim() == editingId,
@@ -2552,9 +2567,12 @@ class _BodockIntegratedModuleViewState
         }
       });
     } else if (res is Map && res['error'] != null) {
+      setState(() => _loading = false);
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         SnackBar(content: Text(res['error'].toString())),
       );
+    } else {
+      setState(() => _loading = false);
     }
   }
 
