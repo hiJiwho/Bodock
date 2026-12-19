@@ -169,7 +169,48 @@ class BodockClassroomAlert {
 }
 
 class BodockModuleManager extends ChangeNotifier {
+  static const String _savedTbpLinksPrefKey = 'bodock_saved_tbp_links_v1';
   final List<BodockTbpLink> _savedTbpLinks = <BodockTbpLink>[];
+  bool _tbpLinksLoaded = false;
+
+  Future<void> _ensureTbpLinksLoaded([SharedPreferences? existingPrefs]) async {
+    if (_tbpLinksLoaded) return;
+    _tbpLinksLoaded = true;
+    try {
+      final prefs = existingPrefs ?? await SharedPreferences.getInstance();
+      final raw = prefs.getString(_savedTbpLinksPrefKey);
+      if (raw != null && raw.isNotEmpty) {
+        final restored = BodockTbpLink.decodeList(raw);
+        if (restored.isNotEmpty) {
+          final existingIds = _savedTbpLinks.map((e) => e.id).toSet();
+          for (final item in restored) {
+            if (existingIds.add(item.id)) {
+              _savedTbpLinks.add(item);
+            }
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _persistTbpLinks() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _savedTbpLinksPrefKey,
+        BodockTbpLink.encodeList(_savedTbpLinks),
+      );
+    } catch (_) {}
+  }
+
+  /// Returns locally persisted TBP links as file-entry maps without
+  /// triggering a `sys-drive` / `sys-cloud` IPC call.
+  Future<List<Map<String, dynamic>>> loadSavedTbpLinkEntries() async {
+    await _ensureTbpLinksLoaded();
+    return _savedTbpLinks
+        .map((e) => e.toFileEntry())
+        .toList(growable: false);
+  }
   BodockEvcRuntime? _evcRuntime;
   bool _ownsEvcRuntime = false;
 
@@ -2755,6 +2796,7 @@ class BodockModuleManager extends ChangeNotifier {
         _decodeCachedMap(prefs.getString(_cacheTodayMealPrefKey));
     _cachedTomorrowMeal =
         _decodeCachedMap(prefs.getString(_cacheTomorrowMealPrefKey));
+    await _ensureTbpLinksLoaded(prefs);
 
     if (_teacherDriveToken.isNotEmpty &&
         (_cloudDriveToken == null || _cloudDriveToken!.isEmpty)) {
@@ -2832,6 +2874,7 @@ class BodockModuleManager extends ChangeNotifier {
         _decodeCachedMap(prefs.getString(_cacheTodayMealPrefKey));
     _cachedTomorrowMeal =
         _decodeCachedMap(prefs.getString(_cacheTomorrowMealPrefKey));
+    await _ensureTbpLinksLoaded(prefs);
 
     // Propagate restored teacher OAuth credentials into Drive sync automatically.
     if (_teacherDriveToken.isNotEmpty && (_cloudDriveToken == null || _cloudDriveToken!.isEmpty)) {
@@ -3343,6 +3386,7 @@ class BodockModuleManager extends ChangeNotifier {
             'origin': 'local-fallback',
           };
         case 'saveTbpLink':
+          await _ensureTbpLinksLoaded();
           final rawUrl = (params['url'] ?? '').toString().trim();
           final rawTitle = (params['title'] ?? '').toString().trim();
           if (!BodockTbpLink.isValidTbpUrl(rawUrl)) {
@@ -3358,6 +3402,7 @@ class BodockModuleManager extends ChangeNotifier {
             createdAtMs: DateTime.now().millisecondsSinceEpoch,
           );
           _savedTbpLinks.insert(0, link);
+          await _persistTbpLinks();
           String uploadedDriveId = '';
           String storageOrigin = 'local-cache';
           if (accessToken != null && accessToken.isNotEmpty) {
@@ -3382,18 +3427,101 @@ class BodockModuleManager extends ChangeNotifier {
             'driveFileId': uploadedDriveId,
             'file': link.toFileEntry(),
           };
+        case 'updateTbpLink':
+          await _ensureTbpLinksLoaded();
+          final updateId = (params['id'] ?? '').toString().trim();
+          final updateUrl = (params['url'] ?? '').toString().trim();
+          final updateTitle = (params['title'] ?? '').toString().trim();
+          if (!BodockTbpLink.isValidTbpUrl(updateUrl)) {
+            return {
+              'ok': false,
+              'error': '유효한 http(s) TBP 링크를 입력해 주세요.',
+            };
+          }
+          final existingIdx =
+              _savedTbpLinks.indexWhere((e) => e.id == updateId);
+          final updatedLink = existingIdx >= 0
+              ? _savedTbpLinks[existingIdx].copyWith(
+                  title: updateTitle.isEmpty ? '스마트 교과서' : updateTitle,
+                  url: updateUrl,
+                )
+              : BodockTbpLink(
+                  id: updateId.isEmpty
+                      ? 'tbp_${DateTime.now().millisecondsSinceEpoch}'
+                      : updateId,
+                  title: updateTitle.isEmpty ? '스마트 교과서' : updateTitle,
+                  url: updateUrl,
+                  createdAtMs: DateTime.now().millisecondsSinceEpoch,
+                );
+          if (existingIdx >= 0) {
+            _savedTbpLinks[existingIdx] = updatedLink;
+          } else {
+            _savedTbpLinks.insert(0, updatedLink);
+          }
+          await _persistTbpLinks();
+          return {
+            'ok': true,
+            'file': updatedLink.toFileEntry(),
+          };
+        case 'deleteTbpLink':
+          await _ensureTbpLinksLoaded();
+          final deleteId = (params['id'] ?? '').toString().trim();
+          if (deleteId.isEmpty) {
+            return {'ok': false, 'error': '삭제할 TBP ID가 필요합니다.'};
+          }
+          _savedTbpLinks.removeWhere((e) => e.id == deleteId);
+          await _persistTbpLinks();
+          if (accessToken != null &&
+              accessToken.isNotEmpty &&
+              !deleteId.startsWith('tbp_')) {
+            try {
+              await http
+                  .delete(
+                    Uri.parse('$_driveApiBase/files/$deleteId'),
+                    headers: {'Authorization': 'Bearer $accessToken'},
+                  )
+                  .timeout(const Duration(seconds: 8));
+            } catch (_) {}
+          }
+          return {'ok': true, 'id': deleteId};
+        case 'listSavedTbpLinks':
+          await _ensureTbpLinksLoaded();
+          return {
+            'ok': true,
+            'files': _savedTbpLinks
+                .map((e) => e.toFileEntry())
+                .toList(growable: false),
+          };
         case 'listFolder':
         case 'listFiles':
+          await _ensureTbpLinksLoaded();
           final folder = params['folder']?.toString() ?? 'bst-save';
           String? driveFallbackError;
           if (accessToken != null && accessToken.isNotEmpty) {
             try {
               final driveFiles =
                   await _fetchGoogleDriveFolderFiles(folder, accessToken);
+              final mergedDriveFiles = <Map<String, dynamic>>[...driveFiles];
+              if (_savedTbpLinks.isNotEmpty) {
+                final seenUrls = mergedDriveFiles
+                    .map((f) => (f['tbpUrl'] ?? f['url'] ?? '').toString().trim())
+                    .where((u) => u.isNotEmpty)
+                    .toSet();
+                final seenIds = mergedDriveFiles
+                    .map((f) => (f['id'] ?? '').toString().trim())
+                    .where((id) => id.isNotEmpty)
+                    .toSet();
+                for (final saved in _savedTbpLinks) {
+                  if (!seenIds.contains(saved.id) &&
+                      !seenUrls.contains(saved.url)) {
+                    mergedDriveFiles.insert(0, saved.toFileEntry());
+                  }
+                }
+              }
               return {
                 'ok': true,
                 'folder': folder,
-                'files': driveFiles,
+                'files': mergedDriveFiles,
                 'origin': 'drive',
               };
             } on _DriveAuthExpiredException catch (e) {
@@ -6836,7 +6964,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
 
     Future<void> queryAndCollect(String fileQuery, {String space = 'drive'}) async {
       final filesUri = Uri.parse(
-        '$_driveApiBase/files?spaces=$space&q=${Uri.encodeQueryComponent(fileQuery)}&fields=files(id,name,mimeType,size,modifiedTime,webViewLink)&pageSize=50&orderBy=modifiedTime%20desc',
+        '$_driveApiBase/files?spaces=$space&q=${Uri.encodeQueryComponent(fileQuery)}&fields=files(id,name,mimeType,size,modifiedTime,webViewLink,description)&pageSize=50&orderBy=modifiedTime%20desc',
       );
       final filesResp = await http
           .get(filesUri, headers: headers)
@@ -6898,6 +7026,58 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
         appDataFolderIds.isEmpty) {
       await queryAndCollect("'root' in parents and trashed=false", space: 'drive');
       await queryAndCollect('trashed=false', space: 'appDataFolder');
+    }
+
+    for (final map in parsed) {
+      final name = (map['name'] ?? '').toString().trim().toLowerCase();
+      final mime = (map['mimeType'] ?? '').toString().trim().toLowerCase();
+      final isTbp = name.endsWith('.tbp') || mime == 'application/vnd.bodock.tbp';
+      if (!isTbp) continue;
+      final existingUrl = (map['tbpUrl'] ?? map['url'] ?? '').toString().trim();
+      if (BodockTbpLink.isValidTbpUrl(existingUrl)) continue;
+
+      final desc = (map['description'] ?? '').toString().trim();
+      if (desc.isNotEmpty) {
+        if (BodockTbpLink.isValidTbpUrl(desc)) {
+          map['tbpUrl'] = desc;
+          map['url'] = desc;
+          continue;
+        }
+        final fromDesc = BodockTbpLink.fromTbpJsonString(
+          desc,
+          fallbackId: map['id']?.toString() ?? 'tbp_item',
+          fallbackTitle: map['name']?.toString() ?? '스마트 교과서',
+        );
+        if (fromDesc != null) {
+          map['tbpUrl'] = fromDesc.url;
+          map['url'] = fromDesc.url;
+          continue;
+        }
+      }
+
+      final fileId = (map['id'] ?? '').toString().trim();
+      if (fileId.isEmpty) continue;
+      try {
+        final mediaUri = Uri.parse('$_driveApiBase/files/$fileId?alt=media');
+        final mediaResp = await http
+            .get(mediaUri, headers: headers)
+            .timeout(const Duration(seconds: 6));
+        if (mediaResp.statusCode == 200) {
+          final body = mediaResp.body.trim();
+          final fromMedia = BodockTbpLink.fromTbpJsonString(
+            body,
+            fallbackId: fileId,
+            fallbackTitle: map['name']?.toString() ?? '스마트 교과서',
+          );
+          if (fromMedia != null) {
+            map['tbpUrl'] = fromMedia.url;
+            map['url'] = fromMedia.url;
+          } else if (BodockTbpLink.isValidTbpUrl(body)) {
+            map['tbpUrl'] = body;
+            map['url'] = body;
+          }
+        }
+      } catch (_) {}
     }
 
     return parsed;

@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../models/bodock_module.dart';
-import '../evc/bodock_native_webview.dart';
 import '../runtime/bodock_module_manager.dart';
 import '../services/bodock_tbp_link_service.dart';
 import '../runtime/bodock_web_platform_stub.dart'
@@ -20,6 +19,7 @@ import 'bodock_custom_title_bar.dart';
 import 'bodock_pen_dock_view.dart';
 import 'bodock_random_dice_panel.dart';
 import 'bodock_store_view.dart';
+import 'bodock_tbp_viewer_dialog.dart';
 
 
 
@@ -500,6 +500,14 @@ class _BodockIntegratedModuleViewState
         widget.manager.cloudConnected ||
         (widget.manager.cloudDriveToken?.isNotEmpty ?? false);
     if (!hasDriveSession) {
+      try {
+        final saved = await widget.manager.loadSavedTbpLinkEntries();
+        if (saved.isNotEmpty && mounted) {
+          setState(() {
+            _driveFiles = saved;
+          });
+        }
+      } catch (_) {}
       return;
     }
     if (mounted) {
@@ -2070,11 +2078,17 @@ class _BodockIntegratedModuleViewState
                             fallback: 'appDataFolder',
                           );
                           final fileId = (f['id']?.toString() ?? fileName);
-                          final tbpUrl = (f['tbpUrl'] ?? f['url'] ?? '').toString().trim();
+                          final tbpUrl = (f['tbpUrl'] ??
+                                  f['url'] ??
+                                  f['webViewLink'] ??
+                                  '')
+                              .toString()
+                              .trim();
                           return InkWell(
                             key: Key('bodock_cloud_file_row_$fileId'),
                             borderRadius: BorderRadius.circular(12),
                             onTap: () => _openCloudFileRow(
+                              file: f,
                               title: fileName,
                               category: cat,
                               tbpUrl: tbpUrl,
@@ -2156,6 +2170,29 @@ class _BodockIntegratedModuleViewState
                                     ),
                                   ),
                                 ),
+                                if (cat == 'tbp') ...[
+                                  const SizedBox(width: 4),
+                                  IconButton(
+                                    key: Key('bodock_tbp_edit_button_$fileId'),
+                                    tooltip: 'TBP 링크 수정',
+                                    visualDensity: VisualDensity.compact,
+                                    iconSize: 18,
+                                    onPressed: () => _showEditTbpLinkDialog(f),
+                                    icon: const Icon(Icons.edit_outlined),
+                                  ),
+                                  IconButton(
+                                    key: Key(
+                                      'bodock_tbp_delete_button_$fileId',
+                                    ),
+                                    tooltip: 'TBP 링크 삭제',
+                                    visualDensity: VisualDensity.compact,
+                                    iconSize: 18,
+                                    onPressed: () => _confirmDeleteTbpLink(f),
+                                    icon: const Icon(
+                                      Icons.delete_outline_rounded,
+                                    ),
+                                  ),
+                                ],
                               ],
                             ),
                           ),
@@ -2171,14 +2208,37 @@ class _BodockIntegratedModuleViewState
     );
   }
 
-  Future<void> _showAddTbpLinkDialog() async {
-    final titleCtrl = TextEditingController();
-    final urlCtrl = TextEditingController();
+  Future<void> _showAddTbpLinkDialog() => _showTbpLinkFormDialog();
+
+  Future<void> _showEditTbpLinkDialog(Map<String, dynamic> file) {
+    final rawName = (file['name'] ?? '').toString().trim();
+    final initialTitle = rawName.toLowerCase().endsWith('.tbp')
+        ? rawName.substring(0, rawName.length - 4)
+        : rawName;
+    final initialUrl =
+        (file['tbpUrl'] ?? file['url'] ?? file['webViewLink'] ?? '')
+            .toString()
+            .trim();
+    return _showTbpLinkFormDialog(
+      editingId: (file['id'] ?? '').toString().trim(),
+      initialTitle: initialTitle,
+      initialUrl: initialUrl,
+    );
+  }
+
+  Future<void> _showTbpLinkFormDialog({
+    String? editingId,
+    String initialTitle = '',
+    String initialUrl = '',
+  }) async {
+    final isEdit = editingId != null && editingId.isNotEmpty;
+    final titleCtrl = TextEditingController(text: initialTitle);
+    final urlCtrl = TextEditingController(text: initialUrl);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         key: const Key('bodock_add_tbp_dialog'),
-        title: const Text('TBP 스마트 교과서 링크 추가'),
+        title: Text(isEdit ? 'TBP 스마트 교과서 링크 수정' : 'TBP 스마트 교과서 링크 추가'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -2217,8 +2277,9 @@ class _BodockIntegratedModuleViewState
     if (confirmed != true || !mounted) return;
     final res = await widget.manager.syscalls.ipcCall(
       'sys-cloud',
-      'saveTbpLink',
+      isEdit ? 'updateTbpLink' : 'saveTbpLink',
       <String, dynamic>{
+        if (isEdit) 'id': editingId,
         'title': titleCtrl.text.trim(),
         'url': urlCtrl.text.trim(),
       },
@@ -2227,7 +2288,22 @@ class _BodockIntegratedModuleViewState
     if (res is Map && res['ok'] == true && res['file'] is Map) {
       final entry = Map<String, dynamic>.from(res['file'] as Map);
       setState(() {
-        _driveFiles = <Map<String, dynamic>>[entry, ..._driveFiles];
+        if (isEdit) {
+          final idx = _driveFiles.indexWhere(
+            (f) => (f['id'] ?? '').toString().trim() == editingId,
+          );
+          if (idx >= 0) {
+            _driveFiles = <Map<String, dynamic>>[
+              ..._driveFiles.sublist(0, idx),
+              entry,
+              ..._driveFiles.sublist(idx + 1),
+            ];
+          } else {
+            _driveFiles = <Map<String, dynamic>>[entry, ..._driveFiles];
+          }
+        } else {
+          _driveFiles = <Map<String, dynamic>>[entry, ..._driveFiles];
+        }
       });
     } else if (res is Map && res['error'] != null) {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
@@ -2236,27 +2312,60 @@ class _BodockIntegratedModuleViewState
     }
   }
 
+  Future<void> _confirmDeleteTbpLink(Map<String, dynamic> file) async {
+    final id = (file['id'] ?? '').toString().trim();
+    final name = (file['name'] ?? '스마트 교과서').toString().trim();
+    if (id.isEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const Key('bodock_delete_tbp_dialog'),
+        title: const Text('TBP 링크 삭제'),
+        content: Text('"$name" 항목을 목록에서 삭제할까요?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('취소'),
+          ),
+          FilledButton(
+            key: const Key('bodock_tbp_confirm_delete_button'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('삭제'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final res = await widget.manager.syscalls.ipcCall(
+      'sys-cloud',
+      'deleteTbpLink',
+      <String, dynamic>{'id': id},
+    );
+    if (!mounted) return;
+    if (res is Map && res['ok'] == true) {
+      setState(() {
+        _driveFiles = _driveFiles
+            .where((f) => (f['id'] ?? '').toString().trim() != id)
+            .toList(growable: false);
+      });
+    }
+  }
+
   Future<void> _openCloudFileRow({
+    required Map<String, dynamic> file,
     required String title,
     required String category,
     required String tbpUrl,
   }) async {
-    if (category != 'tbp' && tbpUrl.isEmpty) return;
-    final resolvedUrl = tbpUrl.isNotEmpty
-        ? tbpUrl
-        : 'https://s3.ap-northeast-2.amazonaws.com/tsol.jihak.co.kr/tsol/22_m/kor2-1/korm2_1.html';
-    final validUrl = BodockTbpLink.isValidTbpUrl(resolvedUrl);
-
-    Future<void> openInExternalBrowser() async {
-      if (!validUrl) return;
+    Future<void> launchExternal(String targetUrl) async {
       var opened = false;
       if (kIsWeb) {
-        opened = bodockWebOpenExternalUrl(resolvedUrl);
+        opened = bodockWebOpenExternalUrl(targetUrl);
       } else {
-        opened = await widget.manager.openExternalUrl(resolvedUrl);
+        opened = await widget.manager.openExternalUrl(targetUrl);
       }
       if (!opened && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
           const SnackBar(
             content: Text('외부 브라우저를 열 수 없습니다. 주소를 복사해 직접 열어 주세요.'),
           ),
@@ -2264,92 +2373,42 @@ class _BodockIntegratedModuleViewState
       }
     }
 
+    if (category != 'tbp') {
+      final externalUrl =
+          (file['webViewLink'] ?? file['url'] ?? tbpUrl).toString().trim();
+      if (BodockTbpLink.isValidTbpUrl(externalUrl)) {
+        await launchExternal(externalUrl);
+        return;
+      }
+      await widget.manager.openCloudFile(file);
+      return;
+    }
+
+    final resolvedUrl = tbpUrl.isNotEmpty
+        ? tbpUrl
+        : 'https://s3.ap-northeast-2.amazonaws.com/tsol.jihak.co.kr/tsol/22_m/kor2-1/korm2_1.html';
+
+    final isWeb = kIsWeb || BodockTbpViewerDialog.debugForceWebTbpBlock == true;
     await showDialog<void>(
       context: context,
-      builder: (ctx) {
-        final mq = MediaQuery.of(ctx).size;
-        final viewerWidth = (mq.width * 0.82).clamp(320.0, 960.0);
-        final viewerHeight = (mq.height * 0.62).clamp(240.0, 580.0);
-        return AlertDialog(
-          key: const Key('bodock_tbp_viewer_dialog'),
-          title: Row(
-            children: [
-              const Icon(Icons.menu_book_rounded, size: 20),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
-          content: SizedBox(
-            width: viewerWidth,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  '스마트 교과서 TBP 뷰어 · 화면이 차단되면 [브라우저에서 열기]를 눌러 주세요',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 6),
-                SelectableText(
-                  resolvedUrl,
-                  key: const Key('bodock_tbp_viewer_url'),
-                  style: const TextStyle(fontSize: 11.5, fontFamily: 'monospace'),
-                ),
-                const SizedBox(height: 10),
-                if (validUrl)
-                  SizedBox(
-                    key: const Key('bodock_tbp_viewer_surface'),
-                    width: viewerWidth,
-                    height: viewerHeight,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          border: Border.all(
-                            color: Colors.black.withValues(alpha: 0.12),
-                          ),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: kIsWeb
-                            ? bodockWebEmbedIframe(
-                                resolvedUrl,
-                                'tbp_${resolvedUrl.hashCode}',
-                                appendEmbed: false,
-                              )
-                            : BodockNativeWebView(
-                                key: ValueKey(
-                                  'bodock_tbp_webview_${resolvedUrl.hashCode}',
-                                ),
-                                initialUrl: resolvedUrl,
-                                backgroundColor: Colors.white,
-                              ),
-                      ),
-                    ),
-                  ),
-              ],
+      builder: (ctx) => isWeb
+          ? BodockTbpWebBlockedDialog(
+              title: title,
+              url: resolvedUrl,
+              onOpenExternal: () async {
+                if (!BodockTbpLink.isValidTbpUrl(resolvedUrl)) return;
+                await launchExternal(resolvedUrl);
+              },
+            )
+          : BodockTbpViewerDialog(
+              title: title,
+              url: resolvedUrl,
+              onOpenExternal: () async {
+                if (!BodockTbpLink.isValidTbpUrl(resolvedUrl)) return;
+                await launchExternal(resolvedUrl);
+              },
+              onOpenHotspotUrl: launchExternal,
             ),
-          ),
-          actions: [
-            if (validUrl)
-              FilledButton.icon(
-                key: const Key('bodock_tbp_open_external_button'),
-                onPressed: openInExternalBrowser,
-                icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                label: const Text('브라우저에서 열기'),
-              ),
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('닫기'),
-            ),
-          ],
-        );
-      },
     );
   }
 

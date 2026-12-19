@@ -71,3 +71,4 @@ export 'src/services/bodock_classroom_identity_service.dart';
 export 'src/runtime/bodock_root_module_manifest.dart';
 export 'src/runtime/bodock_rtdb_config.dart';
 export 'src/services/bodock_tbp_link_service.dart';
+export 'src/ui/bodock_tbp_viewer_dialog.dart';
