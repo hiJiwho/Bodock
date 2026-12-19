@@ -97,6 +97,7 @@ class WidgetsPickerSheet extends StatefulWidget {
     this.isTwoPaneLayout,
     this.onLoadAndroidWidgets,
     this.onPickAndroidWidget,
+    this.bodockManager,
   });
 
   final LauncherVisualSettings settings;
@@ -106,6 +107,7 @@ class WidgetsPickerSheet extends StatefulWidget {
   final bool? isTwoPaneLayout;
   final Future<List<Map<String, dynamic>>> Function()? onLoadAndroidWidgets;
   final Future<void> Function(Map<String, dynamic> info)? onPickAndroidWidget;
+  final BodockModuleManager? bodockManager;
 
   @override
   State<WidgetsPickerSheet> createState() => _WidgetsPickerSheetState();
@@ -540,11 +542,72 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
     }
   }
 
+  static int _parseAccentColor(String? hex, {int fallback = 0xFF00B894}) {
+    final raw = (hex ?? '').trim().replaceFirst('#', '');
+    if (raw.length == 6) {
+      return int.tryParse('FF$raw', radix: 16) ?? fallback;
+    }
+    if (raw.length == 8) {
+      return int.tryParse(raw, radix: 16) ?? fallback;
+    }
+    return fallback;
+  }
+
+  List<_AospWidgetAppGroup> _installedBdmGroups() {
+    final manager = widget.bodockManager;
+    if (manager == null) return const <_AospWidgetAppGroup>[];
+    final staticCanonicalIds = _groups
+        .map((g) => BodockModuleLauncher.normalizeModuleId(g.moduleId ?? ''))
+        .toSet();
+    final dynamicGroups = <_AospWidgetAppGroup>[];
+    for (final m in manager.installedModules) {
+      if (!m.hasWidget || m.isService || m.resolvedTier == BodockTier.system) {
+        continue;
+      }
+      final canonical = BodockModuleLauncher.normalizeModuleId(m.id);
+      if (staticCanonicalIds.contains(canonical)) continue;
+      final accent = _parseAccentColor(m.accentColor);
+      final spanX = m.widget?.defaultSpanX ?? m.ui?.defaultSpanX ?? 2;
+      final spanY = m.widget?.defaultSpanY ?? m.ui?.defaultSpanY ?? 2;
+      final minSpanX = m.widget?.minSpanX ?? 1;
+      final minSpanY = m.widget?.minSpanY ?? 1;
+      dynamicGroups.add(
+        _AospWidgetAppGroup(
+          id: 'bodock_bdm_${m.id}',
+          moduleId: m.id,
+          appTitle: m.name,
+          icon: Icons.widgets_rounded,
+          accentColor: Color(accent),
+          widgets: [
+            _AospWidgetTemplate(
+              id: 'bodock_mod_${m.id}',
+              title: m.name,
+              description: m.description.trim().isNotEmpty
+                  ? m.description.trim()
+                  : '${m.name} 홈 위젯',
+              url: 'widget://bodock_mod/${m.id}',
+              spanX: spanX,
+              spanY: spanY,
+              minSpanX: minSpanX,
+              minSpanY: minSpanY,
+              colorValue: accent,
+            ),
+          ],
+        ),
+      );
+    }
+    return dynamicGroups;
+  }
+
   List<_AospWidgetAppGroup> _filteredGroups() {
+    final allGroups = <_AospWidgetAppGroup>[
+      ..._groups,
+      ..._installedBdmGroups(),
+    ];
     final q = _query.trim().toLowerCase();
-    if (q.isEmpty) return _groups;
+    if (q.isEmpty) return allGroups;
     final matched = <_AospWidgetAppGroup>[];
-    for (final group in _groups) {
+    for (final group in allGroups) {
       final groupMatches = group.appTitle.toLowerCase().contains(q);
       final widgets = groupMatches
           ? group.widgets

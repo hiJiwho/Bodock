@@ -590,6 +590,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   }
 
   bool _openWidgetTarget(String widgetKind) {
+    if (widgetKind.startsWith('bodock_mod/')) {
+      final modId = widgetKind.substring('bodock_mod/'.length).trim();
+      if (modId.isNotEmpty) {
+        widget.onOpenBodockModule?.call(modId);
+        return true;
+      }
+    }
     final targetMod = switch (widgetKind) {
       'bodock_big_clock' ||
       'bodock_clock_giant' ||
@@ -707,7 +714,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           for (final wItem in currentState.items) {
             final wUrl = wItem.url?.trim() ?? '';
             final wPkg = wItem.packageName?.trim() ?? '';
-            if (wUrl == 'bodock://$modId' || wPkg == 'bodock.module.$modId') {
+            if (wUrl == 'bodock://$modId' || wUrl == 'widget://bodock_mod/$modId' || wPkg == 'bodock.module.$modId') {
               nextState = await _engine.removeItem(wItem.id);
             }
           }
@@ -2439,6 +2446,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                       constraints: BoxConstraints(maxWidth: sheetMaxWidth),
                       child: WidgetsPickerSheet(
                         settings: settings,
+                        bodockManager: widget.bodockManager,
                         onClose: _closeWidgetsPickerSheet,
                         onLoadAndroidWidgets: _service.listAndroidAppWidgets,
                         onPickAndroidWidget: _handlePickAndroidWidget,
