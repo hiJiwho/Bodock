@@ -715,8 +715,12 @@ Future<List<String>> bodockWebListStoredModuleIds() async {
 }
 
 /// Embeds a live module directly inside the Flutter Web Launcher3 window via HtmlElementView.
-Widget bodockWebEmbedIframe(String url, String viewId) {
-  final embedUrl = appendBodockEmbedParam(url);
+Widget bodockWebEmbedIframe(
+  String url,
+  String viewId, {
+  bool appendEmbed = true,
+}) {
+  final embedUrl = appendEmbed ? appendBodockEmbedParam(url) : url;
   final safeViewId = 'bodock-mod-frame-$viewId-${embedUrl.hashCode}';
   if (!_registeredViews.contains(safeViewId)) {
     _registeredViews.add(safeViewId);
@@ -732,6 +736,20 @@ Widget bodockWebEmbedIframe(String url, String viewId) {
     });
   }
   return HtmlElementView(viewType: safeViewId);
+}
+
+/// Opens an external http/https URL in a new browser tab on Flutter Web.
+bool bodockWebOpenExternalUrl(String url) {
+  try {
+    final uri = Uri.tryParse(url.trim());
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+      return false;
+    }
+    html.window.open(uri.toString(), '_blank', 'noopener,noreferrer');
+    return true;
+  } catch (_) {
+    return false;
+  }
 }
 
 /// Embeds raw HTML (e.g. a downloaded web .BDM module stored in browser storage)

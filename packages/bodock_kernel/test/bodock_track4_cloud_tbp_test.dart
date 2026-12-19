@@ -34,7 +34,7 @@ void main() {
     });
 
     testWidgets(
-      'Teacher adds TBP link -> saved via sys-cloud -> Classroom CloudDock opens TBP viewer with exact URL',
+      'Teacher adds TBP link -> saved via sys-cloud -> Classroom CloudDock opens live TBP viewer with embed surface and external-open action',
       (tester) async {
         final manager = BodockModuleManager();
         addTearDown(manager.dispose);
@@ -85,7 +85,15 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byKey(const Key('bodock_tbp_viewer_dialog')), findsOneWidget);
+        expect(find.byKey(const Key('bodock_tbp_viewer_surface')), findsOneWidget);
+        expect(find.byType(BodockNativeWebView), findsOneWidget);
+        expect(find.byKey(const Key('bodock_tbp_viewer_url')), findsOneWidget);
         expect(find.text(_kTestTbpUrl), findsOneWidget);
+        expect(
+          find.byKey(const Key('bodock_tbp_open_external_button')),
+          findsOneWidget,
+        );
+        expect(find.text('브라우저에서 열기'), findsOneWidget);
       },
     );
   });

@@ -111,9 +111,16 @@ Future<List<String>> bodockWebListStoredModuleIds() async {
   return ids;
 }
 
-Widget bodockWebEmbedIframe(String url, String viewId) {
+Widget bodockWebEmbedIframe(
+  String url,
+  String viewId, {
+  bool appendEmbed = true,
+}) {
   return const SizedBox.shrink();
 }
+
+/// Opens an external URL in a new browser tab on Flutter Web (stub returns false).
+bool bodockWebOpenExternalUrl(String url) => false;
 
 /// Embeds raw HTML (e.g. a downloaded web .BDM module stored in
 /// localStorage/IndexedDB) inside a sandboxed iframe via `srcdoc`.
