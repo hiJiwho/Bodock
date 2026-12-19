@@ -41,6 +41,8 @@ const Set<String> bodockNativeIntegratedModuleIds = <String>{
   'files',
   'drive-manager',
   'filesdock',
+  'random',
+  'randomdock',
 };
 
 /// Normalizes [rawId] for native-integrated module lookup:

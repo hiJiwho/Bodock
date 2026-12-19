@@ -1131,7 +1131,7 @@ class BodockModuleManager extends ChangeNotifier {
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'tools',
-      description: '전용 전자칠판 판서 캔버스 · 형광펜 · 도형 · 레이저 포인터',
+      description: '전용 전자칠판 판서 캔버스 · 펜 · 형광펜 · 부분지우개 · 다중 페이지 · 자동 저장',
       ui: BodockUiSpec(widgetFile: 'buildWidget', appFile: 'buildRoot'),
       icon: 'draw',
       accentColor: '#10B981',
@@ -2623,6 +2623,14 @@ class BodockModuleManager extends ChangeNotifier {
     await _persistProfile();
     notifyListeners();
     unawaited(restoreBoardestUserSettings());
+  }
+
+  /// Updates and persists bell schedule ([BodockTimeSettings]) without
+  /// modifying school identity or OOBE fields.
+  Future<void> saveTimeSettings(Map<String, dynamic> timeSettings) async {
+    _timeSettings = Map<String, dynamic>.from(timeSettings);
+    await _persistProfile();
+    notifyListeners();
   }
 
   /// Resets the persisted OOBE profile so the OOBE wizard runs again on next boot.
@@ -4163,11 +4171,23 @@ class BodockModuleManager extends ChangeNotifier {
       return cachedCopy;
     }
 
+    final isTargetWeekend =
+        parsedTarget.weekday == DateTime.saturday ||
+            parsedTarget.weekday == DateTime.sunday;
+    final actualFallbackDate = parsedTarget.weekday == DateTime.saturday
+        ? parsedTarget.add(const Duration(days: 2))
+        : (parsedTarget.weekday == DateTime.sunday
+            ? parsedTarget.add(const Duration(days: 1))
+            : parsedTarget);
+    final actualFallbackYmd = _formatYmd(actualFallbackDate);
+
     final fallback = <String, dynamic>{
-      'ymd': requestedYmd,
+      'ymd': actualFallbackYmd,
       'requestedYmd': requestedYmd,
-      'isExactDate': true,
-      'dateLabel': '${_formatMonthDayWeekday(parsedTarget)} 급식',
+      'isExactDate': !isTargetWeekend,
+      'dateLabel': isTargetWeekend
+          ? '${_formatMonthDayWeekday(actualFallbackDate)} 급식 · 오늘은 주말'
+          : '${_formatMonthDayWeekday(actualFallbackDate)} 급식',
       'offsetDays': offsetDays,
       'schoolName': _schoolName,
       'dishes': const [

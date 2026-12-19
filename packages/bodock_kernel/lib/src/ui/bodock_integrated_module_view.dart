@@ -138,12 +138,78 @@ class _BodockIntegratedModuleViewState
   bool _timetableWeeklyView = true;
   bool _schoolDataLoading = false;
   int _mealDayOffset = 0;
+  final Map<int, Map<String, dynamic>> _extraMealsByOffset = {};
+  bool _loadingOffsetMeal = false;
   bool _mealDinnerTab = false;
   bool _showMealAllergens = true;
   int? _highlightedAllergyCode;
   int _teacherHubTab = 0;
   bool _sendingMealCall = false;
   final List<Map<String, dynamic>> _mealCallHistory = [];
+
+  BodockTimeSettings get _effectiveTimeSettings =>
+      BodockTimeSettings.fromJson(widget.manager.timeSettings);
+
+  DateTime _nextSchoolDay(DateTime date) {
+    if (date.weekday == DateTime.saturday) {
+      return date.add(const Duration(days: 2));
+    }
+    if (date.weekday == DateTime.sunday) {
+      return date.add(const Duration(days: 1));
+    }
+    return date;
+  }
+
+  int _stepSchoolDayOffset(DateTime baseNow, int currentOffset, int direction) {
+    var next = currentOffset + direction;
+    for (var i = 0; i < 4; i++) {
+      final candidate = baseNow.add(Duration(days: next));
+      if (candidate.weekday != DateTime.saturday &&
+          candidate.weekday != DateTime.sunday) {
+        return next;
+      }
+      next += direction;
+    }
+    return next;
+  }
+
+  DateTime? _parseMealYmd(String ymd) {
+    if (ymd.length != 8) return null;
+    final y = int.tryParse(ymd.substring(0, 4));
+    final m = int.tryParse(ymd.substring(4, 6));
+    final d = int.tryParse(ymd.substring(6, 8));
+    if (y == null || m == null || d == null) return null;
+    return DateTime(y, m, d);
+  }
+
+  Future<void> _selectMealDayOffset(int nextOffset) async {
+    setState(() {
+      _mealDayOffset = nextOffset;
+      _highlightedAllergyCode = null;
+    });
+    if (nextOffset == 0 && widget.manager.cachedTodayMeal != null) return;
+    if (nextOffset == 1 && widget.manager.cachedTomorrowMeal != null) return;
+    if (_extraMealsByOffset.containsKey(nextOffset)) return;
+    setState(() => _loadingOffsetMeal = true);
+    try {
+      final res = await widget.manager.syscalls.ipcCall(
+        'sys-neis',
+        'getMeal',
+        <String, dynamic>{'offsetDays': nextOffset},
+      );
+      if (mounted && res is Map) {
+        setState(() {
+          _extraMealsByOffset[nextOffset] = Map<String, dynamic>.from(res);
+        });
+      }
+    } catch (_) {
+      // Ignore transient fetch errors; UI falls back to empty state.
+    } finally {
+      if (mounted) {
+        setState(() => _loadingOffsetMeal = false);
+      }
+    }
+  }
 
   bool get _hasSchoolConfig =>
       widget.manager.schoolName.trim().isNotEmpty ||
@@ -1030,13 +1096,36 @@ class _BodockIntegratedModuleViewState
 
   Map<int, BodockPeriodSlot> _periodSlotMap({int periodCount = 8}) {
     final slots = BodockBellScheduleCalculator.generatePeriodRanges(
-      const BodockTimeSettings(),
+      _effectiveTimeSettings,
       periodCount: periodCount,
     );
     return <int, BodockPeriodSlot>{
       for (final slot in slots)
         if (slot.isClassPeriod) slot.period: slot,
     };
+  }
+
+  Future<void> _openTimeSettingsDialog() async {
+    final saved = await showDialog<BodockTimeSettings>(
+      context: context,
+      builder: (_) => _BodockTimeSettingsDialog(
+        initial: _effectiveTimeSettings,
+      ),
+    );
+
+    if (saved == null || !mounted) return;
+    await widget.manager.saveTimeSettings(saved.toJson());
+    if (!mounted) return;
+    setState(() {});
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('교시 시정표를 저장했습니다.'),
+          behavior: SnackBarBehavior.floating,
+          duration: Duration(seconds: 2),
+        ),
+      );
   }
 
   Widget _buildTimetableBody() {
@@ -1054,15 +1143,18 @@ class _BodockIntegratedModuleViewState
           widget.initialParams['nowIso']?.toString() ?? '',
         ) ??
         DateTime.now();
+    final isWeekend =
+        now.weekday == DateTime.saturday || now.weekday == DateTime.sunday;
+    final timeSettings = _effectiveTimeSettings;
     final livePeriod = BodockBellScheduleCalculator.evaluateNow(
       now,
-      const BodockTimeSettings(),
+      timeSettings,
       periodCount: rawPeriods.length > 7 ? rawPeriods.length.clamp(7, 10) : 7,
     );
     final nextClass = BodockBellScheduleCalculator.computeNextClass(
       now: now,
       todayPeriods: rawPeriods,
-      settings: const BodockTimeSettings(),
+      settings: timeSettings,
     );
     final periodSlots = _periodSlotMap(periodCount: 8);
 
@@ -1366,7 +1458,7 @@ class _BodockIntegratedModuleViewState
                     isDedicated
                         ? '교시별 사용 학급 시간표 ($roomLabel)'
                         : '${widget.manager.grade}학년 ${widget.manager.classNo}반 '
-                            '${_timetableWeeklyView ? "주간 시간표" : "오늘 시간표"}',
+                            '${_timetableWeeklyView ? "주간 시간표" : (isWeekend ? "오늘 시간표 (주말)" : "오늘 시간표")}',
                     style: const TextStyle(
                       color: BodockSurfaceTokens.textPrimary,
                       fontSize: 16,
@@ -1397,6 +1489,16 @@ class _BodockIntegratedModuleViewState
                           onSelected: (_) =>
                               setState(() => _timetableWeeklyView = false),
                         ),
+                      ),
+                      TextButton.icon(
+                        key: const Key('bodock_timetable_settings_button'),
+                        onPressed: _openTimeSettingsDialog,
+                        style: TextButton.styleFrom(
+                          foregroundColor: BodockSurfaceTokens.textPrimary,
+                          minimumSize: const Size(0, 44),
+                        ),
+                        icon: const Icon(Icons.tune_rounded, size: 16),
+                        label: const Text('시정표'),
                       ),
                       TextButton.icon(
                         key: const Key('bodock_timetable_refresh_button'),
@@ -2660,15 +2762,23 @@ class _BodockIntegratedModuleViewState
 
   Widget _buildMealBody() {
     final Map<String, dynamic>? meal = switch (_mealDayOffset) {
-      0 => widget.manager.cachedTodayMeal,
-      1 => widget.manager.cachedTomorrowMeal,
-      _ => null,
+      0 => widget.manager.cachedTodayMeal ?? _extraMealsByOffset[0],
+      1 => widget.manager.cachedTomorrowMeal ?? _extraMealsByOffset[1],
+      _ => _extraMealsByOffset[_mealDayOffset],
     };
 
-    final targetDate = DateTime.now().add(Duration(days: _mealDayOffset));
+    final now = DateTime.tryParse(
+          widget.initialParams['nowIso']?.toString() ?? '',
+        ) ??
+        DateTime.now();
+    final targetDate = now.add(Duration(days: _mealDayOffset));
+    final isTargetWeekend = targetDate.weekday == DateTime.saturday ||
+        targetDate.weekday == DateTime.sunday;
     const weekdays = <String>['월', '화', '수', '목', '금', '토', '일'];
-    final fallbackDateLabel =
-        '${targetDate.month}월 ${targetDate.day}일 (${weekdays[(targetDate.weekday - 1).clamp(0, 6)]})';
+    final requestedYmd =
+        '${targetDate.year}${targetDate.month.toString().padLeft(2, '0')}${targetDate.day.toString().padLeft(2, '0')}';
+    final mealYmd = meal?['ymd']?.toString().trim() ?? '';
+    final actualMealDate = _parseMealYmd(mealYmd);
 
     final rawDishes = _mealDinnerTab
         ? ((meal?['dinnerDishes'] is List)
@@ -2688,6 +2798,14 @@ class _BodockIntegratedModuleViewState
               !bodockLooksLikeRawJson(d.raw) && !bodockLooksLikeRawJson(d.name),
         )
         .toList();
+
+    final isSubstitutedSchoolDay = meal?['isExactDate'] == false ||
+        (mealYmd.length == 8 && mealYmd != requestedYmd) ||
+        (isTargetWeekend && (meal == null || parsedDishes.isEmpty));
+    final effectiveDate = actualMealDate ??
+        (isTargetWeekend ? _nextSchoolDay(targetDate) : targetDate);
+    final fallbackDateLabel =
+        '${effectiveDate.month}월 ${effectiveDate.day}일 (${weekdays[(effectiveDate.weekday - 1).clamp(0, 6)]})';
 
     final calories = bodockSanitizeDisplayText(
       (_mealDinnerTab
@@ -2734,12 +2852,14 @@ class _BodockIntegratedModuleViewState
     }
     final sortedAllergyCodes = presentAllergyCodes.toList()..sort();
 
-    final cardTitle = switch (_mealDayOffset) {
-      0 => '오늘의 급식 (NEIS)',
-      1 => '내일의 급식 (NEIS)',
-      -1 => '어제의 급식 (NEIS)',
-      _ => '$fallbackDateLabel 급식 (NEIS)',
-    };
+    final cardTitle = isSubstitutedSchoolDay
+        ? '다음 등원일 급식 · $fallbackDateLabel (NEIS)'
+        : switch (_mealDayOffset) {
+            0 => '오늘의 급식 (NEIS)',
+            1 => '내일의 급식 (NEIS)',
+            -1 => '어제의 급식 (NEIS)',
+            _ => '$fallbackDateLabel 급식 (NEIS)',
+          };
 
     return ListView(
       padding: const EdgeInsets.only(top: 24, bottom: 24),
@@ -2756,11 +2876,12 @@ class _BodockIntegratedModuleViewState
                 height: 44,
                 child: IconButton(
                   key: const Key('bodock_meal_prev_day'),
-                  tooltip: '이전 날짜',
-                  onPressed: () => setState(() {
-                    _mealDayOffset--;
-                    _highlightedAllergyCode = null;
-                  }),
+                  tooltip: '이전 등원일',
+                  onPressed: () => unawaited(
+                    _selectMealDayOffset(
+                      _stepSchoolDayOffset(now, _mealDayOffset, -1),
+                    ),
+                  ),
                   icon: const Icon(
                     Icons.chevron_left_rounded,
                     color: BodockSurfaceTokens.textPrimary,
@@ -2771,12 +2892,13 @@ class _BodockIntegratedModuleViewState
                 height: 44,
                 child: ChoiceChip(
                   key: const Key('bodock_meal_today_tab'),
-                  label: const Text('오늘'),
+                  label: Text(
+                    isSubstitutedSchoolDay && _mealDayOffset == 0
+                        ? '다음 등원일'
+                        : '오늘',
+                  ),
                   selected: _mealDayOffset == 0,
-                  onSelected: (_) => setState(() {
-                    _mealDayOffset = 0;
-                    _highlightedAllergyCode = null;
-                  }),
+                  onSelected: (_) => unawaited(_selectMealDayOffset(0)),
                 ),
               ),
               SizedBox(
@@ -2785,10 +2907,7 @@ class _BodockIntegratedModuleViewState
                   key: const Key('bodock_meal_tomorrow_tab'),
                   label: const Text('내일'),
                   selected: _mealDayOffset == 1,
-                  onSelected: (_) => setState(() {
-                    _mealDayOffset = 1;
-                    _highlightedAllergyCode = null;
-                  }),
+                  onSelected: (_) => unawaited(_selectMealDayOffset(1)),
                 ),
               ),
               SizedBox(
@@ -2796,11 +2915,12 @@ class _BodockIntegratedModuleViewState
                 height: 44,
                 child: IconButton(
                   key: const Key('bodock_meal_next_day'),
-                  tooltip: '다음 날짜',
-                  onPressed: () => setState(() {
-                    _mealDayOffset++;
-                    _highlightedAllergyCode = null;
-                  }),
+                  tooltip: '다음 등원일',
+                  onPressed: () => unawaited(
+                    _selectMealDayOffset(
+                      _stepSchoolDayOffset(now, _mealDayOffset, 1),
+                    ),
+                  ),
                   icon: const Icon(
                     Icons.chevron_right_rounded,
                     color: BodockSurfaceTokens.textPrimary,
@@ -2982,14 +3102,15 @@ class _BodockIntegratedModuleViewState
                 ],
                 const SizedBox(height: 12),
               ],
-              // Interactive allergen highlight filter chips (Boardest BstDualMealCard parity)
+              // Interactive allergen highlight filter chips (all present allergens, no truncation)
               if (_showMealAllergens && sortedAllergyCodes.isNotEmpty) ...[
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
                   children: [
-                    for (final code in sortedAllergyCodes.take(8))
+                    for (final code in sortedAllergyCodes)
                       FilterChip(
+                        key: Key('bodock_meal_allergen_chip_$code'),
                         label: Text(
                           '${BodockAllergenCatalog.nameOf(code) ?? code}($code)',
                           style: const TextStyle(fontSize: 11.5),
@@ -3006,7 +3127,8 @@ class _BodockIntegratedModuleViewState
                 ),
                 const SizedBox(height: 12),
               ],
-              if (_schoolDataLoading && parsedDishes.isEmpty)
+              if ((_schoolDataLoading || _loadingOffsetMeal) &&
+                  parsedDishes.isEmpty)
                 const Padding(
                   key: Key('bodock_meal_loading_state'),
                   padding: EdgeInsets.symmetric(vertical: 28),
@@ -3123,8 +3245,7 @@ class _BodockIntegratedModuleViewState
                                       runSpacing: 4,
                                       alignment: WrapAlignment.end,
                                       children: [
-                                        for (final aName
-                                            in dish.allergyNames.take(4))
+                                        for (final code in dish.allergyCodes)
                                           Container(
                                             padding: const EdgeInsets.symmetric(
                                               horizontal: 7,
@@ -3142,7 +3263,10 @@ class _BodockIntegratedModuleViewState
                                               ),
                                             ),
                                             child: Text(
-                                              aName,
+                                              BodockAllergenCatalog.nameOf(
+                                                    code,
+                                                  ) ??
+                                                  '$code번',
                                               style: const TextStyle(
                                                 color:
                                                     BodockSurfaceTokens.warning,
@@ -4706,6 +4830,7 @@ class _BodockIntegratedModuleViewState
 
   Widget _buildClockBody() {
     return BodockClockTimerPanel(
+      timeSettings: _effectiveTimeSettings,
       schoolName: widget.manager.schoolName,
     );
   }
@@ -5688,6 +5813,322 @@ class _BodockEditAssessmentDialogState
               'priority': _selectedPriority,
             });
           },
+          child: const Text('저장'),
+        ),
+      ],
+    );
+  }
+}
+
+
+class _BodockTimeSettingsDialog extends StatefulWidget {
+  const _BodockTimeSettingsDialog({required this.initial});
+
+  final BodockTimeSettings initial;
+
+  @override
+  State<_BodockTimeSettingsDialog> createState() =>
+      _BodockTimeSettingsDialogState();
+}
+
+class _BodockTimeSettingsDialogState extends State<_BodockTimeSettingsDialog> {
+  late final TextEditingController _firstStartCtrl;
+  late final TextEditingController _lessonDurCtrl;
+  late final TextEditingController _breakDurCtrl;
+  late final TextEditingController _lunchDurCtrl;
+  late final TextEditingController _lunchAfterCtrl;
+  late final TextEditingController _morningStartCtrl;
+  late final TextEditingController _morningEndCtrl;
+  late final TextEditingController _afternoonStartCtrl;
+  late final TextEditingController _afternoonEndCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    final c = widget.initial;
+    _firstStartCtrl = TextEditingController(text: c.firstPeriodStart);
+    _lessonDurCtrl = TextEditingController(text: '${c.lessonDuration}');
+    _breakDurCtrl = TextEditingController(text: '${c.breakDuration}');
+    _lunchDurCtrl = TextEditingController(text: '${c.lunchDuration}');
+    _lunchAfterCtrl = TextEditingController(text: '${c.lunchAfterPeriod}');
+    _morningStartCtrl = TextEditingController(text: c.morningAssemblyStart);
+    _morningEndCtrl = TextEditingController(text: c.morningAssemblyEnd);
+    _afternoonStartCtrl = TextEditingController(text: c.afternoonAssemblyStart);
+    _afternoonEndCtrl = TextEditingController(text: c.afternoonAssemblyEnd);
+  }
+
+  @override
+  void dispose() {
+    _firstStartCtrl.dispose();
+    _lessonDurCtrl.dispose();
+    _breakDurCtrl.dispose();
+    _lunchDurCtrl.dispose();
+    _lunchAfterCtrl.dispose();
+    _morningStartCtrl.dispose();
+    _morningEndCtrl.dispose();
+    _afternoonStartCtrl.dispose();
+    _afternoonEndCtrl.dispose();
+    super.dispose();
+  }
+
+  String _validHm(String raw, String fallback) {
+    final t = raw.trim();
+    final m = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(t);
+    if (m == null) return fallback;
+    final h = int.tryParse(m.group(1)!) ?? -1;
+    final min = int.tryParse(m.group(2)!) ?? -1;
+    if (h < 0 || h > 23 || min < 0 || min > 59) return fallback;
+    return '${h.toString().padLeft(2, '0')}:${min.toString().padLeft(2, '0')}';
+  }
+
+  BodockTimeSettings _buildDraft() {
+    final c = widget.initial;
+    return c.copyWith(
+      firstPeriodStart: _validHm(_firstStartCtrl.text, c.firstPeriodStart),
+      lessonDuration:
+          (int.tryParse(_lessonDurCtrl.text.trim()) ?? c.lessonDuration)
+              .clamp(20, 90),
+      breakDuration:
+          (int.tryParse(_breakDurCtrl.text.trim()) ?? c.breakDuration)
+              .clamp(0, 30),
+      lunchDuration:
+          (int.tryParse(_lunchDurCtrl.text.trim()) ?? c.lunchDuration)
+              .clamp(20, 120),
+      lunchAfterPeriod:
+          (int.tryParse(_lunchAfterCtrl.text.trim()) ?? c.lunchAfterPeriod)
+              .clamp(1, 7),
+      morningAssemblyStart:
+          _validHm(_morningStartCtrl.text, c.morningAssemblyStart),
+      morningAssemblyEnd:
+          _validHm(_morningEndCtrl.text, c.morningAssemblyEnd),
+      afternoonAssemblyStart:
+          _validHm(_afternoonStartCtrl.text, c.afternoonAssemblyStart),
+      afternoonAssemblyEnd:
+          _validHm(_afternoonEndCtrl.text, c.afternoonAssemblyEnd),
+    );
+  }
+
+  void _resetToDefaults() {
+    const defaults = BodockTimeSettings();
+    _firstStartCtrl.text = defaults.firstPeriodStart;
+    _lessonDurCtrl.text = '${defaults.lessonDuration}';
+    _breakDurCtrl.text = '${defaults.breakDuration}';
+    _lunchDurCtrl.text = '${defaults.lunchDuration}';
+    _lunchAfterCtrl.text = '${defaults.lunchAfterPeriod}';
+    _morningStartCtrl.text = defaults.morningAssemblyStart;
+    _morningEndCtrl.text = defaults.morningAssemblyEnd;
+    _afternoonStartCtrl.text = defaults.afternoonAssemblyStart;
+    _afternoonEndCtrl.text = defaults.afternoonAssemblyEnd;
+    setState(() {});
+  }
+
+  Widget _field(
+    String label,
+    TextEditingController ctrl, {
+    Key? key,
+    String? hint,
+    bool numeric = false,
+  }) {
+    return TextField(
+      key: key,
+      controller: ctrl,
+      keyboardType: numeric ? TextInputType.number : TextInputType.text,
+      onChanged: (_) => setState(() {}),
+      style: const TextStyle(
+        color: BodockSurfaceTokens.textPrimary,
+        fontSize: 13.5,
+        fontWeight: FontWeight.w600,
+      ),
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: hint,
+        isDense: true,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final draft = _buildDraft();
+    final previewSlots = BodockBellScheduleCalculator.generatePeriodRanges(
+      draft,
+      periodCount: 7,
+    ).where((s) => s.isClassPeriod).toList();
+
+    return AlertDialog(
+      key: const Key('bodock_time_settings_dialog'),
+      backgroundColor: BodockSurfaceTokens.surface,
+      title: const Row(
+        children: [
+          Icon(
+            Icons.schedule_rounded,
+            color: BodockSurfaceTokens.accent,
+            size: 20,
+          ),
+          SizedBox(width: 8),
+          Text(
+            '교시 시정표 설정',
+            style: TextStyle(
+              color: BodockSurfaceTokens.textPrimary,
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: 440,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: _field(
+                      '1교시 시작 (HH:MM)',
+                      _firstStartCtrl,
+                      key: const Key('bodock_ts_first_period_start'),
+                      hint: '08:40',
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _field(
+                      '수업 시간 (분)',
+                      _lessonDurCtrl,
+                      key: const Key('bodock_ts_lesson_duration'),
+                      hint: '45',
+                      numeric: true,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: _field(
+                      '쉬는 시간 (분)',
+                      _breakDurCtrl,
+                      key: const Key('bodock_ts_break_duration'),
+                      hint: '10',
+                      numeric: true,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _field(
+                      '점심 시간 (분)',
+                      _lunchDurCtrl,
+                      key: const Key('bodock_ts_lunch_duration'),
+                      hint: '50',
+                      numeric: true,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              _field(
+                '점심 전 교시 (예: 4교시 후 점심)',
+                _lunchAfterCtrl,
+                key: const Key('bodock_ts_lunch_after_period'),
+                hint: '4',
+                numeric: true,
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: _field('아침 조회 시작', _morningStartCtrl, hint: '08:25'),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _field('아침 조회 종료', _morningEndCtrl, hint: '08:40'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: _field('종례 시작', _afternoonStartCtrl, hint: '16:10'),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _field('종례 종료', _afternoonEndCtrl, hint: '16:30'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: BodockSurfaceTokens.surfaceAlt,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: BodockSurfaceTokens.outline),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      '미리보기 (1~7교시)',
+                      style: TextStyle(
+                        color: BodockSurfaceTokens.textSecondary,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final slot in previewSlots)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: BodockSurfaceTokens.surface,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: BodockSurfaceTokens.outline,
+                              ),
+                            ),
+                            child: Text(
+                              '${slot.period}교시 ${slot.startText}~${slot.endText}',
+                              style: const TextStyle(
+                                color: BodockSurfaceTokens.textPrimary,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          key: const Key('bodock_time_settings_reset_button'),
+          onPressed: _resetToDefaults,
+          child: const Text('기본값'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('취소'),
+        ),
+        FilledButton(
+          key: const Key('bodock_time_settings_save_button'),
+          onPressed: () => Navigator.of(context).pop(_buildDraft()),
           child: const Text('저장'),
         ),
       ],

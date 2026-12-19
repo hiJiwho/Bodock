@@ -2155,13 +2155,15 @@ class WebWidgetCard extends StatelessWidget {
   }
 
   /// Strips trailing NEIS allergy codes like `(1.2.5.6)` for clean title display
-  /// while optionally returning the allergy numbers separately.
+  /// while optionally returning the mapped Korean allergen names separately.
   (String, String?) _splitDishAllergy(String raw) {
-    final match = RegExp(r'\s*\(([0-9.\s]+)\)\s*$').firstMatch(raw);
-    if (match == null) return (raw.trim(), null);
-    final name = raw.substring(0, match.start).trim();
-    final allergy = match.group(1)?.trim();
-    return (name.isNotEmpty ? name : raw.trim(), allergy);
+    final parsed = BodockMealDishParser.parse(raw);
+    final name = parsed.name.isNotEmpty ? parsed.name : raw.trim();
+    if (!parsed.hasAllergens) return (name, null);
+    final names = parsed.allergyCodes
+        .map((c) => BodockAllergenCatalog.nameOf(c) ?? '$c')
+        .join('·');
+    return (name, names.isNotEmpty ? names : null);
   }
 
   Widget _buildBodockMealBody({
