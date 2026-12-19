@@ -28,6 +28,21 @@ typedef BodockRfwView = BodockModuleView;
 /// `webview.sys.BDM` system module — the kernel holds ZERO feature UI and
 /// ZERO WebView chrome.
 class BodockModuleView extends StatefulWidget {
+  /// Selects `widgetHtml` when rendering a `.web.BDM` home widget on Web,
+  /// falling back to `html` (`index.html`) when no dedicated widget HTML exists.
+  static String? resolveWebStoredHtml(
+    Map<dynamic, dynamic> parsed, {
+    required bool isWidgetMode,
+  }) {
+    if (isWidgetMode) {
+      final w = parsed['widgetHtml'];
+      if (w is String && w.trim().isNotEmpty) return w;
+    }
+    final h = parsed['html'];
+    if (h is String && h.trim().isNotEmpty) return h;
+    return null;
+  }
+
   const BodockModuleView({
     super.key,
     required this.manager,
@@ -240,17 +255,26 @@ class _BodockModuleViewState extends State<BodockModuleView> {
       if (storedPayload != null && storedPayload.isNotEmpty) {
         try {
           final parsed = jsonDecode(storedPayload);
-          if (parsed is Map && parsed['html'] is String && (parsed['html'] as String).trim().isNotEmpty) {
-            if (mounted) {
-              setState(() {
-                _loadingBdm = false;
-                _error = null;
-                _bdmWidget = SizedBox.expand(
-                  child: bodockWebEmbedHtml(parsed['html'] as String, rawSysId),
-                );
-              });
+          if (parsed is Map) {
+            final resolvedHtml = BodockModuleView.resolveWebStoredHtml(
+              parsed,
+              isWidgetMode: widget.isWidgetMode,
+            );
+            if (resolvedHtml != null) {
+              if (mounted) {
+                setState(() {
+                  _loadingBdm = false;
+                  _error = null;
+                  _bdmWidget = SizedBox.expand(
+                    child: bodockWebEmbedHtml(
+                      resolvedHtml,
+                      widget.isWidgetMode ? '${rawSysId}_widget' : rawSysId,
+                    ),
+                  );
+                });
+              }
+              return;
             }
-            return;
           }
         } catch (_) {}
       }

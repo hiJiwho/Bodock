@@ -387,5 +387,85 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 40));
       expect(classroom.activeClassroomAlert, isNull);
     });
+
+    test('registerClassroomFcmTokenIfAvailable no-ops without token and registers rule-compliant payload when token + apiKey exist', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final tmpDir = await Directory.systemTemp.createTemp('bodock_fcm_hook_');
+      final evc = BodockEvcRuntime(
+        abStore: BodockAbSlotStore(tmpDir),
+        bridge: BodockRootBridge(),
+      );
+      addTearDown(() async {
+        await evc.bridge.dispose();
+        if (await tmpDir.exists()) await tmpDir.delete(recursive: true);
+      });
+
+      int requestCount = 0;
+      Map<String, dynamic>? savedFcmBody;
+      String? savedFcmPath;
+      String? savedAuthParam;
+
+      final mockClient = MockClient((request) async {
+        requestCount++;
+        if (request.url.path.endsWith('accounts:signInWithPassword')) {
+          return http.Response(
+            jsonEncode({
+              'localId': 'uid_class_101',
+              'idToken': 'tok_live_fcm',
+              'refreshToken': 'ref_live_fcm',
+              'email': '101@7081508.bodock.local',
+              'expiresIn': '3600',
+            }),
+            200,
+          );
+        }
+        if (request.method == 'PUT' &&
+            request.url.path.endsWith('/fcm_tokens/7081508/1-1.json')) {
+          savedFcmPath = request.url.path;
+          savedAuthParam = request.url.queryParameters['auth'];
+          savedFcmBody = jsonDecode(request.body) as Map<String, dynamic>;
+          return http.Response(jsonEncode(savedFcmBody), 200);
+        }
+        return http.Response('not found', 404);
+      });
+
+      final classroom = BodockModuleManager()
+        ..attachEvcRuntime(evc)
+        ..configureClassroomAlertHttpClientForTest(mockClient);
+      await classroom.initialize();
+      await classroom.saveOobeProfile(
+        role: 'class',
+        schoolName: '양동중학교',
+        schoolId: '7081508',
+        grade: 1,
+        classNo: 1,
+      );
+      addTearDown(classroom.dispose);
+
+      // 1) No token -> safe no-op with 0 network calls
+      final skipped = await classroom.registerClassroomFcmTokenIfAvailable(
+        fcmToken: null,
+        platform: 'web',
+        firebaseApiKey: 'AIzaTestKey',
+      );
+      expect(skipped, isFalse);
+      expect(requestCount, 0);
+
+      // 2) Token + API key -> signs in, caches auth token, writes rule-compliant payload
+      final registered = await classroom.registerClassroomFcmTokenIfAvailable(
+        fcmToken: 'fcm_web_token_999',
+        platform: 'web',
+        firebaseApiKey: 'AIzaTestKey',
+      );
+      expect(registered, isTrue);
+      expect(classroom.classroomAuthIdToken, 'tok_live_fcm');
+      expect(savedFcmPath, endsWith('/fcm_tokens/7081508/1-1.json'));
+      expect(savedAuthParam, 'tok_live_fcm');
+      expect(savedFcmBody?['token'], isA<String>());
+      expect(savedFcmBody?['token'], 'fcm_web_token_999');
+      expect(savedFcmBody?['platform'], 'web');
+      expect(savedFcmBody?['updatedAt'], isA<int>());
+      expect(savedFcmBody?['classKey'], '1-1');
+    });
   });
 }

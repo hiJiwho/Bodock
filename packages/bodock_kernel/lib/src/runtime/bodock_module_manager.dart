@@ -487,6 +487,26 @@ class BodockModuleManager extends ChangeNotifier {
   /// Builds the UTF-8 JSON runtime payload stored in the `web` tier A/B slot
   /// so [BodockModuleView] can execute plain-zip `.web.BDM` modules on all
   /// platforms (Windows/Android/Web).
+  /// Extracts dedicated widget HTML (`widget.html` or custom `manifest.widget.entry`)
+  /// from a `.web.BDM` archive when `manifest.hasWidget` is true and the entry
+  /// is not `index.html`.
+  static String? extractWidgetHtmlFromWebBdmBytes(
+    BodockModuleManifest manifest,
+    Uint8List bytes,
+  ) {
+    if (!manifest.hasWidget) return null;
+    final rawWidgetEntry = manifest.widget?.entry?.trim() ?? '';
+    final widgetTarget =
+        rawWidgetEntry.isNotEmpty && rawWidgetEntry.endsWith('.html')
+            ? rawWidgetEntry
+            : 'widget.html';
+    if (widgetTarget.toLowerCase() == 'index.html') return null;
+    return extractInlineHtmlFromWebBdmBytes(
+      bytes,
+      targetEntry: widgetTarget,
+    );
+  }
+
   static Uint8List buildWebBdmRuntimePayloadBytes(
     BodockModuleManifest manifest,
     Uint8List bytes, {
@@ -495,19 +515,8 @@ class BodockModuleManager extends ChangeNotifier {
   }) {
     final html = extractedHtml ?? extractInlineHtmlFromWebBdmBytes(bytes);
     final rawWidgetEntry = manifest.widget?.entry?.trim() ?? '';
-    String? widgetHtml = extractedWidgetHtml;
-    if (widgetHtml == null && manifest.hasWidget) {
-      final widgetTarget =
-          rawWidgetEntry.isNotEmpty && rawWidgetEntry.endsWith('.html')
-              ? rawWidgetEntry
-              : 'widget.html';
-      if (widgetTarget.toLowerCase() != 'index.html') {
-        widgetHtml = extractInlineHtmlFromWebBdmBytes(
-          bytes,
-          targetEntry: widgetTarget,
-        );
-      }
-    }
+    final widgetHtml =
+        extractedWidgetHtml ?? extractWidgetHtmlFromWebBdmBytes(manifest, bytes);
     final payload = <String, Object?>{
       'id': manifest.id,
       'version': manifest.version,
@@ -599,6 +608,9 @@ class BodockModuleManager extends ChangeNotifier {
               ? extractInlineHtmlFromWebBdmBytes(bytes)
               : null;
       if (kIsWeb) {
+        final extractedWidgetHtml =
+            extractWidgetHtmlFromWebBdmBytes(manifest, bytes);
+        final widgetEntry = manifest.widget?.entry?.trim() ?? '';
         await bodockWebSaveModulePackage(
           manifest.id,
           jsonEncode({
@@ -607,7 +619,10 @@ class BodockModuleManager extends ChangeNotifier {
             'format': manifest.format,
             'savedAt': DateTime.now().millisecondsSinceEpoch,
             'base64': base64Encode(bytes),
+            if (widgetEntry.isNotEmpty) 'widgetEntry': widgetEntry,
             if (extractedHtml != null) 'html': extractedHtml,
+            if (extractedWidgetHtml != null && extractedWidgetHtml.isNotEmpty)
+              'widgetHtml': extractedWidgetHtml,
           }),
         );
       }
@@ -5419,6 +5434,9 @@ class BodockModuleManager extends ChangeNotifier {
           : null;
 
       if (kIsWeb) {
+        final extractedWidgetHtml =
+            extractWidgetHtmlFromWebBdmBytes(manifest, bytes);
+        final widgetEntry = manifest.widget?.entry?.trim() ?? '';
         await bodockWebSaveModulePackage(
           manifest.id,
           jsonEncode({
@@ -5427,7 +5445,10 @@ class BodockModuleManager extends ChangeNotifier {
             'format': manifest.format,
             'savedAt': DateTime.now().millisecondsSinceEpoch,
             'base64': base64Encode(bytes),
+            if (widgetEntry.isNotEmpty) 'widgetEntry': widgetEntry,
             if (extractedHtml != null) 'html': extractedHtml,
+            if (extractedWidgetHtml != null && extractedWidgetHtml.isNotEmpty)
+              'widgetHtml': extractedWidgetHtml,
           }),
         );
       }
@@ -5521,9 +5542,11 @@ class BodockModuleManager extends ChangeNotifier {
 
     final archive = ZipDecoder().decodeBytes(bytes);
     if (kIsWeb) {
-      final extractedHtml = extractInlineHtmlFromWebBdmBytes(
-        Uint8List.fromList(bytes),
-      );
+      final rawU8 = Uint8List.fromList(bytes);
+      final extractedHtml = extractInlineHtmlFromWebBdmBytes(rawU8);
+      final extractedWidgetHtml =
+          extractWidgetHtmlFromWebBdmBytes(manifest, rawU8);
+      final widgetEntry = manifest.widget?.entry?.trim() ?? '';
       await bodockWebSaveModulePackage(
         manifest.id,
         jsonEncode({
@@ -5532,7 +5555,10 @@ class BodockModuleManager extends ChangeNotifier {
           'format': manifest.format,
           'savedAt': DateTime.now().millisecondsSinceEpoch,
           'base64': base64Encode(bytes),
+          if (widgetEntry.isNotEmpty) 'widgetEntry': widgetEntry,
           if (extractedHtml != null) 'html': extractedHtml,
+          if (extractedWidgetHtml != null && extractedWidgetHtml.isNotEmpty)
+            'widgetHtml': extractedWidgetHtml,
         }),
       );
       final branded = _withBodockBrandName(manifest);
@@ -5877,6 +5903,9 @@ class BodockModuleManager extends ChangeNotifier {
         hasIndexHtml ? extractInlineHtmlFromWebBdmBytes(rawBytes) : null;
 
     if (kIsWeb) {
+      final extractedWidgetHtml =
+          extractWidgetHtmlFromWebBdmBytes(parsedManifest, rawBytes);
+      final widgetEntry = parsedManifest.widget?.entry?.trim() ?? '';
       await bodockWebSaveModulePackage(
         safeId,
         jsonEncode({
@@ -5886,7 +5915,10 @@ class BodockModuleManager extends ChangeNotifier {
           'savedAt': DateTime.now().millisecondsSinceEpoch,
           'base64': base64Encode(rawBytes),
           if (fileName != null && fileName.isNotEmpty) 'fileName': fileName,
+          if (widgetEntry.isNotEmpty) 'widgetEntry': widgetEntry,
           if (extractedHtml != null) 'html': extractedHtml,
+          if (extractedWidgetHtml != null && extractedWidgetHtml.isNotEmpty)
+            'widgetHtml': extractedWidgetHtml,
         }),
       );
       if (extractedHtml != null) {
@@ -7215,6 +7247,62 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     }
     _ownedClassroomSseClient?.close();
     _ownedClassroomSseClient = null;
+  }
+
+  /// Registers a classroom device FCM token under
+  /// `fcm_tokens/{schoolId}/{grade}-{classNo}` when a non-empty [fcmToken] is
+  /// available and the device is in classroom mode. Safely no-ops (`false`)
+  /// when no token or auth session is available.
+  Future<bool> registerClassroomFcmTokenIfAvailable({
+    String? fcmToken,
+    String? platform,
+    BodockClassroomIdentityService? identityService,
+    String? firebaseApiKey,
+  }) async {
+    final cleanToken = fcmToken?.trim() ?? '';
+    final cleanSchoolId = _schoolId.trim().toLowerCase();
+    if (_disposed ||
+        _userRole != 'class' ||
+        cleanSchoolId.isEmpty ||
+        cleanToken.isEmpty) {
+      return false;
+    }
+
+    final identity = BodockClassroomIdentity(
+      schoolId: cleanSchoolId,
+      grade: _grade,
+      classNum: _classNo,
+    );
+    final svc = identityService ??
+        BodockClassroomIdentityService(client: _classroomAlertHttpClientOverride);
+    final ownsSvc = identityService == null;
+    try {
+      String? idToken = _classroomAuthIdToken;
+      final apiKey = firebaseApiKey?.trim() ?? '';
+      if ((idToken == null || idToken.isEmpty) && apiKey.isNotEmpty) {
+        final session = await svc.signInOrSignUp(
+          identity,
+          firebaseApiKey: apiKey,
+        );
+        if (session != null && session.idToken.isNotEmpty) {
+          setClassroomAuthIdToken(session.idToken);
+          idToken = session.idToken;
+        }
+      }
+      if (idToken == null || idToken.isEmpty) return false;
+      final cleanPlatform = (platform ?? '').trim();
+      return await svc.registerFcmToken(
+        identity,
+        rtdbBaseUrl: _rtdbBaseUrl,
+        fcmToken: cleanToken,
+        platform: cleanPlatform.isNotEmpty ? cleanPlatform : 'unknown',
+        idToken: idToken,
+      );
+    } catch (_) {
+      return false;
+    } finally {
+      if (ownsSvc) svc.dispose();
+    }
   }
 
   void dismissClassroomAlert() {
