@@ -17,7 +17,7 @@ class BodockBrandIdentity {
     this.backgroundColorHex = '#0B1220',
     this.surfaceColorHex = '#111A2C',
     this.oobeModuleId = 'oobe',
-    this.oobeWebUrl = 'https://oobe.sys.mod.bodock.753210.xyz',
+    this.oobeWebUrl = '',
   });
 
   static const String defaultIdentityUrl =

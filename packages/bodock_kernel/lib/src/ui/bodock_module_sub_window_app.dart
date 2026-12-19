@@ -156,9 +156,8 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
   }
 
   String _inferFallbackSysmodWebUrl(String canonicalId) {
-    if (_inferFallbackLayer(canonicalId) != BodockLayer.sysmod) return '';
-    if (canonicalId == 'second-layer') return '';
-    return appendBodockEmbedParam('https://$canonicalId.sys.mod.bodock.753210.xyz');
+    // System modules and OOBE run purely as native Dart APIs (no *.sys.mod web URL).
+    return '';
   }
 
   Future<void> _persistCurrentWindowSize() async {

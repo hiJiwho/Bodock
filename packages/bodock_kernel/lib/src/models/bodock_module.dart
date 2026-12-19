@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../evc/bodock_bdm_spec.dart';
+import 'bodock_native_modules.dart';
 
 enum BodockLayer {
   sysmod,
@@ -370,17 +371,25 @@ class BodockModuleManifest {
   /// - System: `<mod>.sys.mod.bodock.753210.xyz` (only sys domains are kept)
   /// - First-party & Store modules: executed internally inside `fast.bodock.753210.xyz`
   String resolveWebModuleUrl({String role = 'class', bool embed = true}) {
+    final cleanId = id.trim().toLowerCase();
+    // System modules & OOBE are pure Dart / API-only (never external *.sys.mod web/iframe).
+    if (layer == BodockLayer.sysmod ||
+        isService ||
+        bodockIsSystemApiOnlyModule(cleanId)) {
+      return '';
+    }
     final explicitWebUrl = (webUrl ?? raw['webUrl']?.toString() ?? '').trim();
     String resolved;
-    if (explicitWebUrl.isNotEmpty) {
+    if (explicitWebUrl.isNotEmpty &&
+        !explicitWebUrl.contains('.sys.mod.bodock.753210.xyz')) {
       resolved = explicitWebUrl;
     } else {
-      final cleanId = id.trim().toLowerCase();
-      if (layer == BodockLayer.sysmod || isService) {
-        final modName = cleanId.replaceFirst(RegExp(r'^sys-'), '');
-        resolved = 'https://$modName.sys.mod.bodock.753210.xyz';
+      final htmlUrl = bodockStandaloneHtmlModuleUrl(cleanId);
+      if (htmlUrl != null && !embed) {
+        resolved = htmlUrl;
       } else {
-        final host = role == 'teacher' ? 'teach.753210.xyz' : 'fast.bodock.753210.xyz';
+        final host =
+            role == 'teacher' ? 'teach.753210.xyz' : 'fast.bodock.753210.xyz';
         resolved = 'https://$host/?module=${Uri.encodeComponent(cleanId)}';
       }
     }

@@ -37,12 +37,17 @@ Future<bool> bodockWebToggleFullscreen() async => false;
 /// Resolves the popup URL for [moduleId] on web.
 String bodockWebModulePopupUrl(
   String moduleId, {
-  required bool isSystemModule,
+  bool isSystemModule = false,
 }) {
-  if (isSystemModule && !bodockIsNativeIntegratedModule(moduleId)) {
-    return 'https://$moduleId.sys.mod.bodock.753210.xyz?embed=1&chrome=0';
+  final trimmed = moduleId.trim();
+  if (trimmed.isEmpty) return '';
+  if (bodockIsNativeIntegratedModule(trimmed)) {
+    return '?module=${Uri.encodeComponent(trimmed)}&popup=1&chrome=0';
   }
-  return '?module=${Uri.encodeComponent(moduleId)}&popup=1&chrome=0';
+  if (bodockIsSystemApiOnlyModule(trimmed) || isSystemModule) {
+    return '';
+  }
+  return '?module=${Uri.encodeComponent(trimmed)}&popup=1&chrome=0';
 }
 
 /// Synchronously opens an `about:blank` popup window before any `await`,
