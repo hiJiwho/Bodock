@@ -116,18 +116,18 @@
 <body>
   <main class="card">
     <div class="header">
-      <div class="pill">Bo-dock Official OAuth</div>
+      <div id="portalPill" class="pill">Bo-dock Official OAuth</div>
       <h1 id="pageTitle">교사 로그인</h1>
     </div>
 
-    <div class="tabs">
+    <div id="authTabs" class="tabs">
       <button id="tabLogin" class="tab-btn active" type="button">로그인</button>
       <button id="tabSignup" class="tab-btn" type="button">회원가입</button>
     </div>
 
     <!-- Login Panel -->
     <section id="loginPanel">
-      <p style="font-size:13px; color:var(--text-sub); line-height:1.6; margin-bottom:18px; text-align:center;">
+      <p id="loginDesc" style="font-size:13px; color:var(--text-sub); line-height:1.6; margin-bottom:18px; text-align:center;">
         이미 가입된 Google 교사 계정으로 로그인합니다.<br />
         Drive · 시간표 · 급식 호출 · 학급 쪽지가 자동 연동됩니다.
       </p>
@@ -237,11 +237,34 @@
     // Tabs
     const tabLogin = document.getElementById('tabLogin');
     const tabSignup = document.getElementById('tabSignup');
+    const authTabs = document.getElementById('authTabs');
+    const portalPill = document.getElementById('portalPill');
+    const loginDesc = document.getElementById('loginDesc');
     const loginPanel = document.getElementById('loginPanel');
     const signupPanel = document.getElementById('signupPanel');
     const pageTitle = document.getElementById('pageTitle');
+    const isCodockApp = (params.get('app') || '').trim().toLowerCase() === 'codock';
+
+    function applyCodockBranding() {
+      if (!isCodockApp) return;
+      document.title = 'Codock 시작하기 — Google 로그인';
+      if (portalPill) portalPill.textContent = 'Codock Studio OAuth';
+      if (pageTitle) pageTitle.textContent = 'Codock 시작하기';
+      if (authTabs) authTabs.classList.add('hidden');
+      if (signupPanel) signupPanel.classList.add('hidden');
+      if (loginPanel) loginPanel.classList.remove('hidden');
+      if (loginDesc) {
+        loginDesc.innerHTML =
+          'Google 계정으로 로그인하여 Codock 프로젝트를 안전하게 동기화합니다.<br />모든 파일은 앱 전용 공간(<code>appDataFolder</code>)에만 보관됩니다.';
+      }
+    }
 
     function setTab(mode) {
+      if (isCodockApp) {
+        applyCodockBranding();
+        statusEl.textContent = '';
+        return;
+      }
       const isSignup = mode === 'signup';
       tabLogin.classList.toggle('active', !isSignup);
       tabSignup.classList.toggle('active', isSignup);
@@ -252,7 +275,11 @@
     }
     tabLogin.onclick = () => setTab('login');
     tabSignup.onclick = () => setTab('signup');
-    if (params.get('mode') === 'signup') setTab('signup');
+    if (isCodockApp) {
+      applyCodockBranding();
+    } else if (params.get('mode') === 'signup') {
+      setTab('signup');
+    }
 
     // Homeroom toggle
     document.getElementById('suIsHomeroom').addEventListener('change', (e) => {
