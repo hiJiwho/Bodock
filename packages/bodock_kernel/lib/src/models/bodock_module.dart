@@ -99,7 +99,7 @@ class BodockWidgetSpec {
       minSpanX: (json['minSpanX'] as num?)?.toInt() ?? 1,
       minSpanY: (json['minSpanY'] as num?)?.toInt() ?? 1,
       maxSpanX: (json['maxSpanX'] as num?)?.toInt() ?? 6,
-      maxSpanY: (json['maxSpanY'] as num?)?.toInt() ?? 4,
+      maxSpanY: (json['maxSpanY'] as num?)?.toInt() ?? 6,
       refreshSec: (json['refreshSec'] as num?)?.toInt() ?? 0,
     );
   }

@@ -370,9 +370,18 @@ class BodockModuleManager extends ChangeNotifier {
   /// Extracts `index.html` from a `.web.BDM` / `.zip` archive and inlines linked
   /// local CSS/JS assets (`./styles.css`, `./app.js`, `./assets/*`, root-relative,
   /// or subdirectory-relative paths) into a self-contained HTML document.
-  static String? extractInlineHtmlFromWebBdmBytes(Uint8List bytes) {
+  static String? extractInlineHtmlFromWebBdmBytes(
+    Uint8List bytes, {
+    String targetEntry = 'index.html',
+  }) {
     String? extractedHtml;
     var htmlDir = '';
+    final targetNorm = targetEntry
+        .trim()
+        .replaceAll('\\', '/')
+        .replaceFirst(RegExp(r'^(\./|/)+'), '')
+        .toLowerCase();
+    final effectiveTarget = targetNorm.isNotEmpty ? targetNorm : 'index.html';
     try {
       final zip = ZipDecoder().decodeBytes(bytes);
       final textAssets = <String, String>{};
@@ -385,9 +394,9 @@ class BodockModuleManager extends ChangeNotifier {
             .replaceAll('\\', '/')
             .replaceFirst(RegExp(r'^(\./|/)+'), '');
         final lower = normName.toLowerCase();
-        if (lower == 'index.html') {
+        if (lower == effectiveTarget) {
           rootIndex = f;
-        } else if (nestedIndex == null && lower.endsWith('/index.html')) {
+        } else if (nestedIndex == null && lower.endsWith('/$effectiveTarget')) {
           nestedIndex = f;
           nestedIndexNorm = normName;
         } else if (lower.endsWith('.css') ||
@@ -479,8 +488,23 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest manifest,
     Uint8List bytes, {
     String? extractedHtml,
+    String? extractedWidgetHtml,
   }) {
     final html = extractedHtml ?? extractInlineHtmlFromWebBdmBytes(bytes);
+    final rawWidgetEntry = manifest.widget?.entry?.trim() ?? '';
+    String? widgetHtml = extractedWidgetHtml;
+    if (widgetHtml == null && manifest.hasWidget) {
+      final widgetTarget =
+          rawWidgetEntry.isNotEmpty && rawWidgetEntry.endsWith('.html')
+              ? rawWidgetEntry
+              : 'widget.html';
+      if (widgetTarget.toLowerCase() != 'index.html') {
+        widgetHtml = extractInlineHtmlFromWebBdmBytes(
+          bytes,
+          targetEntry: widgetTarget,
+        );
+      }
+    }
     final payload = <String, Object?>{
       'id': manifest.id,
       'version': manifest.version,
@@ -488,10 +512,9 @@ class BodockModuleManager extends ChangeNotifier {
       'title': manifest.name,
       if (manifest.url != null && manifest.url!.trim().isNotEmpty)
         'url': manifest.url!.trim(),
-      if (manifest.widget?.entry != null &&
-          manifest.widget!.entry!.trim().isNotEmpty)
-        'widgetEntry': manifest.widget!.entry!.trim(),
+      if (rawWidgetEntry.isNotEmpty) 'widgetEntry': rawWidgetEntry,
       if (html != null && html.isNotEmpty) 'html': html,
+      if (widgetHtml != null && widgetHtml.isNotEmpty) 'widgetHtml': widgetHtml,
     };
     return Uint8List.fromList(utf8.encode(jsonEncode(payload)));
   }
