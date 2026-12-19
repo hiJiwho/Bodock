@@ -168,7 +168,8 @@ class WebWidgetCard extends StatelessWidget {
     final kind = _resolveKind();
     final time = now ?? DateTime.now().toUtc().add(const Duration(hours: 9));
     final isInteractiveWidget =
-        _interactiveBodockWidgetKinds.contains(item.widgetKind);
+        _interactiveBodockWidgetKinds.contains(item.widgetKind) ||
+        (item.widgetKind?.startsWith('bodock_mod/') ?? false);
 
     Widget buildContent() {
       return Stack(
@@ -322,6 +323,12 @@ class WebWidgetCard extends StatelessWidget {
       return _buildAndroidAppWidget(constraints);
     }
     final wk = item.widgetKind;
+    if (wk != null && wk.startsWith('bodock_mod/')) {
+      return _buildInstalledBdmModuleWidget(
+        wk.substring('bodock_mod/'.length).trim(),
+        constraints,
+      );
+    }
     if (wk != null && wk.startsWith('bodock_')) {
       return _buildBodockWidget(wk, constraints, time);
     }
@@ -345,6 +352,61 @@ class WebWidgetCard extends StatelessWidget {
       case _WidgetShapeKind.generic:
         return _buildGenericMaterialWidget(constraints);
     }
+  }
+
+  Widget _buildInstalledBdmModuleWidget(
+    String moduleId,
+    BoxConstraints constraints,
+  ) {
+    final radius = constraints.maxHeight < 76 ? 14.0 : 22.0;
+    final m = manager;
+    final mod = (m != null && moduleId.isNotEmpty)
+        ? m.findModuleById(moduleId)
+        : null;
+    if (m != null && mod != null && mod.hasWidget) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(radius),
+        child: BodockModuleView(
+          key: ValueKey('bodock_home_mod_widget_${mod.id}'),
+          manager: m,
+          module: mod,
+          isWidgetMode: true,
+          spanX: item.spanX,
+          spanY: item.spanY,
+          evcRuntime: m.evcRuntime,
+          hideHeader: true,
+        ),
+      );
+    }
+    return Container(
+      decoration: BoxDecoration(
+        color: Color(item.colorValue).withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(
+          color: Color(item.colorValue).withValues(alpha: 0.4),
+        ),
+      ),
+      padding: const EdgeInsets.all(12),
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.widgets_rounded,
+              color: Color(item.colorValue),
+              size: 26,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              item.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _buildAndroidAppWidget(BoxConstraints constraints) {
