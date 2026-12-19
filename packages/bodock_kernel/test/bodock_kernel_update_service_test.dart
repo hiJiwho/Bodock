@@ -25,7 +25,7 @@ void main() {
       );
     });
 
-    test('(a) /releases/latest returns v0.7.2.0 -> returns null for current 0.9.6', () async {
+    test('(a) /releases/latest returns v0.7.2.0 -> returns null for current 0.9.7', () async {
       final requestedUrls = <String>[];
       final client = MockClient((request) async {
         requestedUrls.add(request.url.toString());
@@ -100,7 +100,7 @@ void main() {
             return http.Response('unexpected', 500);
           });
 
-      // With default current version 0.9.6, fallback v0.7.1.0 is not newer -> null.
+      // With default current version 0.9.7, fallback v0.7.1.0 is not newer -> null.
       final infoCurrent = await BodockKernelUpdateService.checkForUpdate(
         edition: 'launcher',
         client: makeClient(),
@@ -219,7 +219,7 @@ void main() {
       expect(infoLower, isNotNull);
       expect(infoLower!.latestVersion, '0.7.2.0');
 
-      // Current installed version 0.9.6 -> 0.7.2.0 is not newer -> null.
+      // Current installed version 0.9.7 -> 0.7.2.0 is not newer -> null.
       final infoCurrent = await BodockKernelUpdateService.checkForUpdate(
         edition: 'launcher',
         client: client,

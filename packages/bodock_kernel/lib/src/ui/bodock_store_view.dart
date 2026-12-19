@@ -154,6 +154,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
   }
 
   static bool _isHiddenModule(BodockModuleManifest m) {
+    if (m.isPending) return true;
     final id = m.id.trim().toLowerCase();
     final canonical = _normalizeStoreModuleId(id);
     return BodockModuleManager.hiddenLegacyModuleIds.contains(id) ||
