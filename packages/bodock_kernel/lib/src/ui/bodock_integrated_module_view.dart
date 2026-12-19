@@ -222,6 +222,7 @@ class _BodockIntegratedModuleViewState
         unawaited(_refreshSchoolData());
       }
       await _loadRoomNotices();
+      await _loadLocalMessages();
       await _loadMealCallHistory();
     } else if (key == 'assessment' || key == 'taskdock') {
       await _loadAssessments();
@@ -399,7 +400,7 @@ class _BodockIntegratedModuleViewState
         : (parsed.subject ?? '공통');
     final dday = manualDday.isNotEmpty
         ? manualDday
-        : (parsed.dday ?? 'D-7');
+        : (parsed.dday ?? '');
     final priority =
         (_taskPriority == '보통' && parsed.priority != null)
             ? parsed.priority!
@@ -443,6 +444,34 @@ class _BodockIntegratedModuleViewState
     await _persistAssessments();
   }
 
+  Future<void> _showEditAssessmentDialog(Map<String, dynamic> item) async {
+    final result = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (_) => _BodockEditAssessmentDialog(
+        initialSubject: (item['subject'] ?? '').toString(),
+        initialTitle: (item['title'] ?? item['name'] ?? '').toString(),
+        initialDday: (item['dday'] ?? '').toString(),
+        initialPriority: (item['priority'] ?? '보통').toString(),
+      ),
+    );
+    if (result != null && mounted) {
+      final nextTitle = (result['title'] ?? '').trim();
+      if (nextTitle.isEmpty) return;
+      final nextSubject = (result['subject'] ?? '').trim();
+      final nextDday = (result['dday'] ?? '').trim();
+      final nextPriority = (result['priority'] ?? '보통').trim();
+      setState(() {
+        item['subject'] = nextSubject.isNotEmpty ? nextSubject : '공통';
+        item['title'] = nextTitle;
+        item['dday'] = nextDday;
+        item['priority'] = const ['높음', '보통', '낮음'].contains(nextPriority)
+            ? nextPriority
+            : '보통';
+      });
+      await _persistAssessments();
+    }
+  }
+
   Future<void> _loadRoomNotices() async {
     try {
       final raw = await widget.manager.syscalls.kvGet(
@@ -460,6 +489,19 @@ class _BodockIntegratedModuleViewState
             );
         });
       }
+    } catch (_) {}
+  }
+
+  String get _roomNoticesKvKey =>
+      'special_room_notices_${widget.manager.roomId.isNotEmpty ? widget.manager.roomId : 'default'}';
+
+  Future<void> _persistRoomNotices() async {
+    try {
+      await widget.manager.syscalls.kvSet(
+        'sys-school',
+        _roomNoticesKvKey,
+        _roomNotices,
+      );
     } catch (_) {}
   }
 
@@ -482,16 +524,113 @@ class _BodockIntegratedModuleViewState
       _roomNotices.insert(0, entry);
       _noticeController.clear();
     });
+    await _persistRoomNotices();
+  }
+
+  Future<void> _editRoomNotice(int index) async {
+    if (index < 0 || index >= _roomNotices.length) return;
+    final current = _roomNotices[index];
+    final updated = await showDialog<String>(
+      context: context,
+      builder: (_) => _BodockEditNoticeDialog(
+        initialText: current['text'] ?? '',
+      ),
+    );
+    if (updated != null &&
+        updated.isNotEmpty &&
+        mounted &&
+        index < _roomNotices.length) {
+      final now = DateTime.now();
+      final hh = now.hour.toString().padLeft(2, '0');
+      final mm = now.minute.toString().padLeft(2, '0');
+      setState(() {
+        _roomNotices[index] = <String, String>{
+          ..._roomNotices[index],
+          'text': updated,
+          'time': '$hh:$mm',
+        };
+      });
+      await _persistRoomNotices();
+    }
+  }
+
+  Future<void> _deleteRoomNotice(int index) async {
+    if (index < 0 || index >= _roomNotices.length) return;
+    setState(() {
+      _roomNotices.removeAt(index);
+    });
+    await _persistRoomNotices();
+  }
+
+  String get _localMessagesKvKey {
+    final sid = widget.manager.schoolId.trim().toLowerCase();
+    return 'local_messages_${sid.isNotEmpty ? sid : 'default'}';
+  }
+
+  Future<void> _loadLocalMessages() async {
+    try {
+      final raw = await widget.manager.syscalls.kvGet(
+        'mod-class-msg',
+        _localMessagesKvKey,
+      );
+      if (raw is List && mounted) {
+        final restored = raw
+            .whereType<Map>()
+            .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
+            .toList();
+        setState(() {
+          _localMessages
+            ..clear()
+            ..addAll(restored);
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _persistLocalMessages() async {
     try {
       await widget.manager.syscalls.kvSet(
-        'sys-school',
-        'special_room_notices_${widget.manager.roomId.isNotEmpty ? widget.manager.roomId : 'default'}',
-        _roomNotices,
+        'mod-class-msg',
+        _localMessagesKvKey,
+        _localMessages,
       );
     } catch (_) {}
   }
 
+  static List<Map<String, dynamic>> _mergeSavedTbpLinks(
+    List<Map<String, dynamic>> baseFiles,
+    List<Map<String, dynamic>> savedLinks,
+  ) {
+    if (savedLinks.isEmpty) return baseFiles;
+    final merged = <Map<String, dynamic>>[...baseFiles];
+    final seenIds = merged
+        .map((f) => (f['id'] ?? '').toString().trim())
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    final seenUrls = merged
+        .map((f) => (f['tbpUrl'] ?? f['url'] ?? '').toString().trim())
+        .where((u) => u.isNotEmpty)
+        .toSet();
+    for (final link in savedLinks.reversed) {
+      final id = (link['id'] ?? '').toString().trim();
+      final url = (link['tbpUrl'] ?? link['url'] ?? '').toString().trim();
+      final dupId = id.isNotEmpty && seenIds.contains(id);
+      final dupUrl = url.isNotEmpty && seenUrls.contains(url);
+      if (!dupId && !dupUrl) {
+        merged.insert(0, Map<String, dynamic>.from(link));
+        if (id.isNotEmpty) seenIds.add(id);
+        if (url.isNotEmpty) seenUrls.add(url);
+      }
+    }
+    return merged;
+  }
+
   Future<void> _refreshDriveFiles() async {
+    List<Map<String, dynamic>> savedTbpLinks = const <Map<String, dynamic>>[];
+    try {
+      savedTbpLinks = await widget.manager.loadSavedTbpLinkEntries();
+    } catch (_) {}
+
     final email = widget.manager.teacherEmail.isNotEmpty
         ? widget.manager.teacherEmail
         : (widget.manager.cloudTeacherEmail ?? '');
@@ -500,14 +639,11 @@ class _BodockIntegratedModuleViewState
         widget.manager.cloudConnected ||
         (widget.manager.cloudDriveToken?.isNotEmpty ?? false);
     if (!hasDriveSession) {
-      try {
-        final saved = await widget.manager.loadSavedTbpLinkEntries();
-        if (saved.isNotEmpty && mounted) {
-          setState(() {
-            _driveFiles = saved;
-          });
-        }
-      } catch (_) {}
+      if (mounted) {
+        setState(() {
+          _driveFiles = savedTbpLinks;
+        });
+      }
       return;
     }
     if (mounted) {
@@ -531,9 +667,16 @@ class _BodockIntegratedModuleViewState
           rawErr,
           fallback: 'Google Drive 파일을 불러오지 못했습니다. 다시 시도해 주세요.',
         );
+        final resFiles = (res['files'] is List)
+            ? (res['files'] as List)
+                .whereType<Map>()
+                .map((m) => Map<String, dynamic>.from(m))
+                .toList()
+            : <Map<String, dynamic>>[];
+        final merged = _mergeSavedTbpLinks(resFiles, savedTbpLinks);
         if (mounted) {
           setState(() {
-            _driveFiles = const [];
+            _driveFiles = merged;
             _driveIsFallback = false;
             _driveErrorMessage = msg;
             _loading = false;
@@ -546,7 +689,7 @@ class _BodockIntegratedModuleViewState
       if (res is String && bodockLooksLikeRawJson(res)) {
         if (mounted) {
           setState(() {
-            _driveFiles = const [];
+            _driveFiles = savedTbpLinks;
             _driveIsFallback = false;
             _driveErrorMessage = kBodockDefaultSanitizedFallback;
             _loading = false;
@@ -566,13 +709,14 @@ class _BodockIntegratedModuleViewState
               .map((m) => Map<String, dynamic>.from(m))
               .toList()
           : <Map<String, dynamic>>[];
+      final mergedFiles = _mergeSavedTbpLinks(files, savedTbpLinks);
       if (isFallback) {
         final fallbackMsg = (rawErr != null && rawErr.trim().isNotEmpty)
             ? bodockSanitizeDisplayText(rawErr)
             : 'Google Drive 실시간 조회에 실패해 오프라인 샘플을 표시하고 있습니다.';
         if (mounted) {
           setState(() {
-            _driveFiles = files;
+            _driveFiles = mergedFiles;
             _driveIsFallback = true;
             _driveErrorMessage = fallbackMsg;
             _loading = false;
@@ -584,14 +728,14 @@ class _BodockIntegratedModuleViewState
       }
       if (mounted) {
         setState(() {
-          _driveFiles = files;
+          _driveFiles = mergedFiles;
           _driveIsFallback = false;
           _driveErrorMessage = null;
           _loading = false;
           _statusRequiresRetry = false;
-          _statusMessage = files.isEmpty
+          _statusMessage = mergedFiles.isEmpty
               ? 'Google Drive appDataFolder에 저장된 파일이 없습니다.'
-              : 'Google Drive appDataFolder · ${files.length}개 파일 동기화됨';
+              : 'Google Drive appDataFolder · ${mergedFiles.length}개 파일 동기화됨';
         });
       }
     } catch (e) {
@@ -604,7 +748,7 @@ class _BodockIntegratedModuleViewState
                 'Google Drive 조회 중 오류가 발생했습니다: $rawErr',
               );
         setState(() {
-          _driveFiles = const [];
+          _driveFiles = savedTbpLinks;
           _driveIsFallback = false;
           _driveErrorMessage = msg;
           _loading = false;
@@ -3369,6 +3513,88 @@ class _BodockIntegratedModuleViewState
     );
   }
 
+  static String _withEuroParticle(String label) {
+    final trimmed = label.trim();
+    if (trimmed.isEmpty) return label;
+    final lastCode = trimmed.runes.last;
+    if (lastCode >= 0xAC00 && lastCode <= 0xD7A3) {
+      final jong = (lastCode - 0xAC00) % 28;
+      if (jong != 0 && jong != 8) {
+        return '$trimmed으로';
+      }
+    }
+    return '$trimmed로';
+  }
+
+  Future<void> _toggleLocalMessagePin(Map<String, dynamic> m) async {
+    final nextPinned = !(m['pinned'] == true);
+    setState(() {
+      m['pinned'] = nextPinned;
+    });
+    await _persistLocalMessages();
+    final targetClass = (m['targetClass'] ?? 'ALL').toString().trim();
+    final msgId = (m['id'] ?? '').toString().trim();
+    try {
+      await widget.manager.syscalls.ipcCall(
+        'sys-rtdb',
+        'updateClassMessagePin',
+        <String, dynamic>{
+          'id': msgId,
+          'messageId': msgId,
+          'schoolCode': widget.manager.schoolId,
+          'targetClass': targetClass.isNotEmpty ? targetClass : 'ALL',
+          'pinned': nextPinned,
+        },
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _deleteLocalMessage(Map<String, dynamic> m) async {
+    final targetClass = (m['targetClass'] ?? 'ALL').toString().trim();
+    final resolvedTarget = targetClass.isNotEmpty ? targetClass : 'ALL';
+    setState(() {
+      _localMessages.remove(m);
+    });
+    await _persistLocalMessages();
+    final remainingForTarget = _localMessages.where((entry) {
+      final tc = (entry['targetClass'] ?? 'ALL').toString().trim();
+      return (tc.isNotEmpty ? tc : 'ALL') == resolvedTarget;
+    }).toList();
+    try {
+      if (remainingForTarget.isNotEmpty) {
+        final nextLatest = remainingForTarget.first;
+        final priority = (nextLatest['priority'] ?? '일반').toString();
+        await widget.manager.syscalls.ipcCall(
+          'sys-rtdb',
+          'sendClassMessage',
+          <String, dynamic>{
+            'id': (nextLatest['id'] ?? '').toString(),
+            'messageId': (nextLatest['id'] ?? '').toString(),
+            'schoolCode': widget.manager.schoolId,
+            'targetClass': resolvedTarget,
+            'text': (nextLatest['text'] ?? '').toString(),
+            'message': (nextLatest['text'] ?? '').toString(),
+            'body': (nextLatest['text'] ?? '').toString(),
+            'sender': (nextLatest['sender'] ?? '교사').toString(),
+            'from': (nextLatest['sender'] ?? '교사').toString(),
+            'priority': priority,
+            'urgent': priority == '긴급',
+            'pinned': nextLatest['pinned'] == true,
+          },
+        );
+      } else {
+        await widget.manager.syscalls.ipcCall(
+          'sys-rtdb',
+          'deleteClassMessage',
+          <String, dynamic>{
+            'schoolCode': widget.manager.schoolId,
+            'targetClass': resolvedTarget,
+          },
+        );
+      }
+    } catch (_) {}
+  }
+
   Future<void> _sendLocalClassMessage([String? presetText]) async {
     if (_sendingClassMessage) return;
     final text = (presetText ?? _msgController.text).trim();
@@ -3446,7 +3672,7 @@ class _BodockIntegratedModuleViewState
           _msgStatusIsError = false;
           _msgStatusMessage = offlineCached
               ? '$targetLabel 쪽지를 오프라인 대기열에 저장했습니다.'
-              : '$targetLabel로 쪽지를 실시간 전송했습니다.';
+              : '${_withEuroParticle(targetLabel)} 쪽지를 실시간 전송했습니다.';
           _localMessages.insert(0, <String, dynamic>{
             'id': msgId,
             'text': text,
@@ -3461,6 +3687,7 @@ class _BodockIntegratedModuleViewState
             _msgController.clear();
           }
         });
+        await _persistLocalMessages();
       }
     } catch (e) {
       if (mounted) {
@@ -3787,9 +4014,8 @@ class _BodockIntegratedModuleViewState
                                     IconButton(
                                       tooltip: pinned ? '고정 해제' : '상단 고정',
                                       visualDensity: VisualDensity.compact,
-                                      onPressed: () => setState(
-                                        () => m['pinned'] = !pinned,
-                                      ),
+                                      onPressed: () =>
+                                          _toggleLocalMessagePin(m),
                                       icon: Icon(
                                         pinned
                                             ? Icons.push_pin_rounded
@@ -3803,9 +4029,7 @@ class _BodockIntegratedModuleViewState
                                     IconButton(
                                       tooltip: '삭제',
                                       visualDensity: VisualDensity.compact,
-                                      onPressed: () => setState(
-                                        () => _localMessages.remove(m),
-                                      ),
+                                      onPressed: () => _deleteLocalMessage(m),
                                       icon: const Icon(
                                         Icons.delete_outline_rounded,
                                         size: 18,
@@ -4291,7 +4515,7 @@ class _BodockIntegratedModuleViewState
     );
     final dday = bodockSanitizeDisplayText(
       item['dday']?.toString(),
-      fallback: '일정',
+      fallback: '',
     );
     final priority = bodockSanitizeDisplayText(
       item['priority']?.toString(),
@@ -4427,28 +4651,40 @@ class _BodockIntegratedModuleViewState
                     ),
                   ),
                 ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: isDone
-                      ? BodockSurfaceTokens.surfaceAlt
-                      : BodockSurfaceTokens.warning.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
+              if (isDone || dday.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
                     color: isDone
-                        ? BodockSurfaceTokens.success.withValues(alpha: 0.45)
-                        : BodockSurfaceTokens.warning.withValues(alpha: 0.4),
+                        ? BodockSurfaceTokens.surfaceAlt
+                        : BodockSurfaceTokens.warning.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: isDone
+                          ? BodockSurfaceTokens.success.withValues(alpha: 0.45)
+                          : BodockSurfaceTokens.warning.withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: Text(
+                    isDone ? '완료' : dday,
+                    style: TextStyle(
+                      color: isDone
+                          ? BodockSurfaceTokens.success
+                          : BodockSurfaceTokens.warning,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
-                child: Text(
-                  isDone ? '완료' : dday,
-                  style: TextStyle(
-                    color: isDone
-                        ? BodockSurfaceTokens.success
-                        : BodockSurfaceTokens.warning,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                  ),
+              IconButton(
+                key: Key('bodock_assessment_edit_${item['id'] ?? ''}'),
+                tooltip: '수정',
+                visualDensity: VisualDensity.compact,
+                onPressed: () => _showEditAssessmentDialog(item),
+                icon: const Icon(
+                  Icons.edit_outlined,
+                  size: 18,
+                  color: BodockSurfaceTokens.textSecondary,
                 ),
               ),
               IconButton(
@@ -5027,45 +5263,72 @@ class _BodockIntegratedModuleViewState
                   ),
                 )
               else
-                for (final n in _roomNotices.take(8))
-                  Container(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: BodockSurfaceTokens.surfaceAlt,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: BodockSurfaceTokens.outline),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.campaign_rounded,
-                          color: BodockSurfaceTokens.accent,
-                          size: 18,
+                for (var i = 0; i < _roomNotices.length && i < 8; i++)
+                  Builder(
+                    builder: (_) {
+                      final n = _roomNotices[i];
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: BodockSurfaceTokens.surfaceAlt,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: BodockSurfaceTokens.outline),
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            bodockSanitizeDisplayText(
-                              n['text'],
-                              fallback: '',
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.campaign_rounded,
+                              color: BodockSurfaceTokens.accent,
+                              size: 18,
                             ),
-                            style: const TextStyle(
-                              color: BodockSurfaceTokens.textPrimary,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                bodockSanitizeDisplayText(
+                                  n['text'],
+                                  fallback: '',
+                                ),
+                                style: const TextStyle(
+                                  color: BodockSurfaceTokens.textPrimary,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
                             ),
-                          ),
+                            Text(
+                              '${bodockSanitizeDisplayText(n['sender'], fallback: '관리자')} · ${bodockSanitizeDisplayText(n['time'], fallback: '')}',
+                              style: const TextStyle(
+                                color: BodockSurfaceTokens.textSecondary,
+                                fontSize: 11,
+                              ),
+                            ),
+                            IconButton(
+                              key: Key('bodock_teacher_notice_edit_$i'),
+                              tooltip: '공지 수정',
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () => _editRoomNotice(i),
+                              icon: const Icon(
+                                Icons.edit_outlined,
+                                size: 17,
+                                color: BodockSurfaceTokens.textSecondary,
+                              ),
+                            ),
+                            IconButton(
+                              key: Key('bodock_teacher_notice_delete_$i'),
+                              tooltip: '공지 삭제',
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () => _deleteRoomNotice(i),
+                              icon: const Icon(
+                                Icons.delete_outline_rounded,
+                                size: 17,
+                                color: BodockSurfaceTokens.textSecondary,
+                              ),
+                            ),
+                          ],
                         ),
-                        Text(
-                          '${bodockSanitizeDisplayText(n['sender'], fallback: '관리자')} · ${bodockSanitizeDisplayText(n['time'], fallback: '')}',
-                          style: const TextStyle(
-                            color: BodockSurfaceTokens.textSecondary,
-                            fontSize: 11,
-                          ),
-                        ),
-                      ],
-                    ),
+                      );
+                    },
                   ),
             ],
           ),
@@ -5242,6 +5505,192 @@ class _BodockIntegratedModuleViewState
           child,
         ],
       ),
+    );
+  }
+}
+
+class _BodockEditNoticeDialog extends StatefulWidget {
+  const _BodockEditNoticeDialog({required this.initialText});
+
+  final String initialText;
+
+  @override
+  State<_BodockEditNoticeDialog> createState() =>
+      _BodockEditNoticeDialogState();
+}
+
+class _BodockEditNoticeDialogState extends State<_BodockEditNoticeDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialText);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('학급 공지 수정'),
+      content: TextField(
+        key: const Key('bodock_teacher_notice_edit_input'),
+        controller: _controller,
+        autofocus: true,
+        maxLines: 3,
+        minLines: 1,
+        decoration: const InputDecoration(
+          hintText: '수정할 공지 내용을 입력하세요',
+          isDense: true,
+        ),
+        onSubmitted: (v) {
+          final trimmed = v.trim();
+          if (trimmed.isNotEmpty) {
+            Navigator.of(context).pop(trimmed);
+          }
+        },
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('취소'),
+        ),
+        FilledButton(
+          key: const Key('bodock_teacher_notice_edit_save'),
+          onPressed: () {
+            final trimmed = _controller.text.trim();
+            if (trimmed.isEmpty) return;
+            Navigator.of(context).pop(trimmed);
+          },
+          child: const Text('저장'),
+        ),
+      ],
+    );
+  }
+}
+
+class _BodockEditAssessmentDialog extends StatefulWidget {
+  const _BodockEditAssessmentDialog({
+    required this.initialSubject,
+    required this.initialTitle,
+    required this.initialDday,
+    required this.initialPriority,
+  });
+
+  final String initialSubject;
+  final String initialTitle;
+  final String initialDday;
+  final String initialPriority;
+
+  @override
+  State<_BodockEditAssessmentDialog> createState() =>
+      _BodockEditAssessmentDialogState();
+}
+
+class _BodockEditAssessmentDialogState
+    extends State<_BodockEditAssessmentDialog> {
+  late final TextEditingController _subjectCtrl;
+  late final TextEditingController _titleCtrl;
+  late final TextEditingController _ddayCtrl;
+  late String _selectedPriority;
+
+  @override
+  void initState() {
+    super.initState();
+    _subjectCtrl = TextEditingController(text: widget.initialSubject);
+    _titleCtrl = TextEditingController(text: widget.initialTitle);
+    _ddayCtrl = TextEditingController(text: widget.initialDday);
+    _selectedPriority =
+        const ['높음', '보통', '낮음'].contains(widget.initialPriority)
+            ? widget.initialPriority
+            : '보통';
+  }
+
+  @override
+  void dispose() {
+    _subjectCtrl.dispose();
+    _titleCtrl.dispose();
+    _ddayCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('수행평가 · 과제 수정'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              key: const Key('bodock_assessment_edit_subject'),
+              controller: _subjectCtrl,
+              decoration: const InputDecoration(
+                labelText: '과목',
+                hintText: '예: 수학',
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const Key('bodock_assessment_edit_title'),
+              controller: _titleCtrl,
+              decoration: const InputDecoration(
+                labelText: '수행평가 · 과제 내용',
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const Key('bodock_assessment_edit_dday'),
+              controller: _ddayCtrl,
+              decoration: const InputDecoration(
+                labelText: 'D-Day / 기한 (선택)',
+                hintText: '미입력 시 기한 없음',
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 6,
+              children: [
+                for (final p in const ['높음', '보통', '낮음'])
+                  ChoiceChip(
+                    label: Text(p, style: const TextStyle(fontSize: 12)),
+                    selected: _selectedPriority == p,
+                    onSelected: (_) => setState(() => _selectedPriority = p),
+                    visualDensity: VisualDensity.compact,
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('취소'),
+        ),
+        FilledButton(
+          key: const Key('bodock_assessment_edit_save'),
+          onPressed: () {
+            if (_titleCtrl.text.trim().isEmpty) return;
+            Navigator.of(context).pop(<String, String>{
+              'subject': _subjectCtrl.text.trim(),
+              'title': _titleCtrl.text.trim(),
+              'dday': _ddayCtrl.text.trim(),
+              'priority': _selectedPriority,
+            });
+          },
+          child: const Text('저장'),
+        ),
+      ],
     );
   }
 }
