@@ -20,6 +20,7 @@ import '../evc/bodock_evc_runtime.dart'
     if (dart.library.js_interop) '../evc/bodock_evc_runtime_web.dart';
 import '../evc/bodock_root_bridge.dart';
 import '../models/bodock_module.dart';
+import 'bodock_root_module_manifest.dart';
 import '../theme/bodock_design_system.dart';
 import '../syscalls/bodock_syscalls.dart';
 import 'bodock_kernel_update_service.dart';
@@ -4938,6 +4939,64 @@ class BodockModuleManager extends ChangeNotifier {
   /// Downloads and installs all missing required Layer 1A system modules
   /// from [sysmodRegistryUrl] (`https://bdo.web.app/sysmod/registry.json`).
   /// Reports per-module progress via [onProgress] and throws on network failure.
+  /// Executes a Frozen-Kernel Root Module bootstrap plan dynamically without
+  /// requiring a host binary reinstall. Native Flutter OOBE (`oobe`) is
+  /// skipped because OOBE is always rendered natively in the host shell.
+  Future<Map<String, List<String>>> executeRootBootstrapPlan(
+    BodockRootBootstrapPlan plan, {
+    Future<bool> Function(String moduleId)? installer,
+  }) async {
+    final installed = <String>[];
+    final skipped = <String>[];
+    final failed = <String>[];
+    final ordered = <String>{
+      ...plan.bootstrapModules,
+      ...plan.defaultWidgets,
+    };
+
+    for (final rawId in ordered) {
+      final modId = rawId.trim();
+      if (modId.isEmpty) continue;
+      if (modId.toLowerCase() == 'oobe' ||
+          modId.toLowerCase() == plan.oobeModuleId.toLowerCase() &&
+              plan.oobeModuleId.toLowerCase() == 'oobe') {
+        skipped.add(modId);
+        continue;
+      }
+      if (findModuleById(modId) != null) {
+        skipped.add(modId);
+        continue;
+      }
+      try {
+        final ok = installer != null
+            ? await installer(modId)
+            : await _installRootBootstrapModuleById(modId);
+        if (ok) {
+          installed.add(modId);
+        } else {
+          failed.add(modId);
+        }
+      } catch (_) {
+        failed.add(modId);
+      }
+    }
+    return <String, List<String>>{
+      'installed': installed,
+      'skipped': skipped,
+      'failed': failed,
+    };
+  }
+
+  Future<bool> _installRootBootstrapModuleById(String moduleId) async {
+    final candidate = (_registry?.modules ?? const <BodockModuleManifest>[]).cast<BodockModuleManifest?>().firstWhere(
+          (m) => m != null && m.id.toLowerCase() == moduleId.toLowerCase(),
+          orElse: () => null,
+        );
+    if (candidate == null) return false;
+    await installModule(candidate);
+    return true;
+  }
+
   Future<void> installRequiredSystemModules({
     void Function(String status, double progress, int completed, int total)?
         onProgress,

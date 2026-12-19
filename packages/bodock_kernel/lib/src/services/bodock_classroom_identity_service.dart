@@ -1,3 +1,9 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+import 'package:http/http.dart' as http;
+
 /// Boardest-style hidden classroom identity & FCM/SSE alarm endpoint helpers.
 ///
 /// Classroom PCs/tablets do not require a student Google login. Instead,
@@ -30,6 +36,14 @@ class BodockClassroomIdentity {
     return '$grade$paddedClass@${normalizedSchool.isEmpty ? 'unknown' : normalizedSchool}.bodock.local';
   }
 
+  /// Deterministic high-entropy hidden password for automatic classroom sign-in.
+  String get hiddenPassword {
+    final digest = sha256
+        .convert(utf8.encode('bodock-classroom-v1:$hiddenEmail:$classKey'))
+        .toString();
+    return 'Bd#${digest.substring(0, 24)}!9';
+  }
+
   /// RTDB path where Web/Mobile/macOS classroom clients register their FCM token.
   String get fcmTokenRtdbPath =>
       'fcm_tokens/${Uri.encodeComponent(schoolId.trim())}/$classKey';
@@ -50,5 +64,187 @@ class BodockClassroomIdentity {
   }) {
     if (isWindows) return false;
     return isWeb || !isWindows;
+  }
+}
+
+/// Firebase Auth REST session returned for a hidden classroom account.
+class BodockClassroomAuthSession {
+  const BodockClassroomAuthSession({
+    required this.uid,
+    required this.idToken,
+    required this.refreshToken,
+    required this.email,
+    required this.expiresAtMs,
+  });
+
+  final String uid;
+  final String idToken;
+  final String refreshToken;
+  final String email;
+  final int expiresAtMs;
+}
+
+/// Parsed Firebase RTDB Server-Sent Events (`text/event-stream`) frame.
+class BodockRtdbSseEvent {
+  const BodockRtdbSseEvent({
+    required this.event,
+    required this.path,
+    required this.data,
+  });
+
+  final String event;
+  final String path;
+  final Object? data;
+}
+
+/// Runtime client for hidden classroom Firebase Auth sign-in/sign-up,
+/// FCM token registration, and pure-Dart RTDB SSE frame parsing.
+class BodockClassroomIdentityService {
+  BodockClassroomIdentityService({http.Client? client})
+      : _client = client ?? http.Client(),
+        _ownsClient = client == null;
+
+  final http.Client _client;
+  final bool _ownsClient;
+
+  static const String _identityBase =
+      'https://identitytoolkit.googleapis.com/v1';
+
+  /// Signs in with the deterministic hidden classroom account, creating it via
+  /// `accounts:signUp` automatically if it does not exist yet.
+  Future<BodockClassroomAuthSession?> signInOrSignUp(
+    BodockClassroomIdentity identity, {
+    required String firebaseApiKey,
+  }) async {
+    final key = firebaseApiKey.trim();
+    if (key.isEmpty) return null;
+
+    final body = jsonEncode({
+      'email': identity.hiddenEmail,
+      'password': identity.hiddenPassword,
+      'returnSecureToken': true,
+    });
+    const headers = {'Content-Type': 'application/json'};
+
+    final signInResp = await _client.post(
+      Uri.parse('$_identityBase/accounts:signInWithPassword?key=$key'),
+      headers: headers,
+      body: body,
+    );
+    if (signInResp.statusCode >= 200 && signInResp.statusCode < 300) {
+      return _parseAuthResponse(signInResp.body, identity.hiddenEmail);
+    }
+
+    final signUpResp = await _client.post(
+      Uri.parse('$_identityBase/accounts:signUp?key=$key'),
+      headers: headers,
+      body: body,
+    );
+    if (signUpResp.statusCode >= 200 && signUpResp.statusCode < 300) {
+      return _parseAuthResponse(signUpResp.body, identity.hiddenEmail);
+    }
+    return null;
+  }
+
+  BodockClassroomAuthSession? _parseAuthResponse(
+    String rawBody,
+    String fallbackEmail,
+  ) {
+    final decoded = jsonDecode(rawBody);
+    if (decoded is! Map) return null;
+    final idToken = decoded['idToken']?.toString() ?? '';
+    final uid = decoded['localId']?.toString() ?? '';
+    if (idToken.isEmpty || uid.isEmpty) return null;
+    final expiresInSec = int.tryParse(decoded['expiresIn']?.toString() ?? '') ??
+        3600;
+    return BodockClassroomAuthSession(
+      uid: uid,
+      idToken: idToken,
+      refreshToken: decoded['refreshToken']?.toString() ?? '',
+      email: decoded['email']?.toString() ?? fallbackEmail,
+      expiresAtMs:
+          DateTime.now().millisecondsSinceEpoch + (expiresInSec * 1000),
+    );
+  }
+
+  /// Registers or updates the classroom device's FCM token in RTDB
+  /// (`fcm_tokens/{schoolId}/{grade}-{classNum}`).
+  Future<bool> registerFcmToken(
+    BodockClassroomIdentity identity, {
+    required String rtdbBaseUrl,
+    required String fcmToken,
+    required String platform,
+    String? idToken,
+  }) async {
+    final cleanToken = fcmToken.trim();
+    final cleanBase = rtdbBaseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    if (cleanToken.isEmpty || cleanBase.isEmpty) return false;
+    final authQuery = (idToken != null && idToken.trim().isNotEmpty)
+        ? '?auth=${Uri.encodeQueryComponent(idToken.trim())}'
+        : '';
+    final uri = Uri.parse(
+      '$cleanBase/${identity.fcmTokenRtdbPath}.json$authQuery',
+    );
+    final resp = await _client.put(
+      uri,
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'token': cleanToken,
+        'platform': platform.trim().isNotEmpty ? platform.trim() : 'unknown',
+        'classKey': identity.classKey,
+        'updatedAt': DateTime.now().millisecondsSinceEpoch,
+      }),
+    );
+    return resp.statusCode >= 200 && resp.statusCode < 300;
+  }
+
+  /// Parses Firebase RTDB `text/event-stream` lines into structured SSE events
+  /// (`put` / `patch`), ignoring `keep-alive` frames.
+  static Stream<BodockRtdbSseEvent> parseRtdbSseStream(
+    Stream<String> lines,
+  ) async* {
+    String currentEvent = 'put';
+    final dataBuffer = StringBuffer();
+
+    BodockRtdbSseEvent? flush() {
+      final rawData = dataBuffer.toString().trim();
+      dataBuffer.clear();
+      if (rawData.isEmpty || currentEvent == 'keep-alive') return null;
+      try {
+        final decoded = jsonDecode(rawData);
+        if (decoded is Map) {
+          return BodockRtdbSseEvent(
+            event: currentEvent,
+            path: decoded['path']?.toString() ?? '/',
+            data: decoded['data'],
+          );
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    await for (final rawLine in lines) {
+      final line = rawLine.replaceAll('\r', '');
+      if (line.isEmpty) {
+        final evt = flush();
+        if (evt != null) yield evt;
+        currentEvent = 'put';
+        continue;
+      }
+      if (line.startsWith('event:')) {
+        currentEvent = line.substring(6).trim();
+      } else if (line.startsWith('data:')) {
+        if (dataBuffer.isNotEmpty) dataBuffer.write('\n');
+        dataBuffer.write(line.substring(5).trim());
+      }
+    }
+    final trailing = flush();
+    if (trailing != null) yield trailing;
+  }
+
+  void dispose() {
+    if (_ownsClient) {
+      _client.close();
+    }
   }
 }
