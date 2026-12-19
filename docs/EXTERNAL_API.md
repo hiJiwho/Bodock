@@ -5,38 +5,41 @@ This document defines the official external API surface for third-party web apps
 ---
 
 ## 1. Architecture Principles
-1. **Bo-dock App / Web Shell (`fast.bodock.753210.xyz`)**: Runs modules inside Flutter (`BodockIntegratedModuleView` / `BodockEvcRuntime`). Classroom mode is Flutter-only.
+1. **Bo-dock App / Web Shell (`bodock-class-753210.web.app`, alias `fast.bodock.753210.xyz`)**: Runs modules inside Flutter (`BodockIntegratedModuleView` / `BodockEvcRuntime`). Classroom mode is Flutter-only.
 2. **Direct Module Links (`*.mod.bodock.753210.xyz`, `{app}.first.mod.bodock.753210.xyz`)**:
-   - **Meal / MealCall (`meal`, `eat`, `eatdock`, `meal-call`, `mealcalldock`)**: Served directly as a standalone HTML web app at `https://bodock.753210.xyz/web-modules/meal/`.
-   - **MsgDock (`class-msg`, `msgdock`)**: Served directly as a standalone HTML web app at `https://bodock.753210.xyz/web-modules/msgdock/`.
-   - **General Modules (`clock`, `timetable`, `taskdock`, `pendock`, `cloud`, etc.)**: Redirected (`302`) to `https://fast.bodock.753210.xyz/?module=<id>`.
+   - **Meal / MealCall (`meal`, `eat`, `eatdock`, `meal-call`, `mealcalldock`)**: Served directly as a standalone HTML web app at `https://bodock.web.app/web-modules/meal/` (alias `bodock.753210.xyz`).
+   - **MsgDock (`class-msg`, `msgdock`)**: Served directly as a standalone HTML web app at `https://bodock.web.app/web-modules/msgdock/` (alias `bodock.753210.xyz`).
+   - **General Modules (`clock`, `timetable`, `taskdock`, `pendock`, `cloud`, etc.)**: Redirected (`302`) to `https://bodock-class-753210.web.app/?module=<id>`.
 3. **OOBE**: Implemented **exclusively in Flutter native** (`BodockOobeFallback`). No external `oobe.sys.mod.bodock.753210.xyz` probe or iframe is used.
 4. **System Modules**: Implemented as **pure Dart / L0 Syscall APIs only** (`BodockSyscalls` + `BodockRootBridge`), with no external `*.sys.mod.bodock.753210.xyz` web/iframe pages.
 
 ---
 
 ## 2. In-Container JS SDK (`window.BodockSDK` v2.0.0)
-Embedded `.web.BDM` modules load `https://bodock.753210.xyz/sdk/bodock-sdk.js` and invoke Bo-dock host APIs through `window.BodockSDK`:
+Embedded `.web.BDM` modules load `https://bodock.web.app/sdk/bodock-sdk.js` and invoke Bo-dock host APIs through `window.BodockSDK`:
 
-| Namespace | Methods | Permission Tier |
+| Namespace | Methods / Properties | Permission Tier |
 |---|---|---|
-| `BodockSDK.school` | `getInfo()`, `getProfile()` | `first`, `second`, `third` |
-| `BodockSDK.neis` | `getMeal(date)`, `getSchedule(date)` | `first`, `second`, `third` |
-| `BodockSDK.timetable` | `getToday()`, `getWeekly()` | `first`, `second`, `third` |
+| `BodockSDK` | `version` (`"2.0.0"`), `isNative` | `first`, `second`, `third` |
+| `BodockSDK.school` | `getProfile()` | `first`, `second`, `third` |
+| `BodockSDK.neis` | `getMeal(options?)`, `getMonthMeals(options?)`, `getSchedule(options?)` | `first`, `second`, `third` |
+| `BodockSDK.timetable` | `getToday(options?)`, `getWeek(options?)` | `first`, `second`, `third` |
 | `BodockSDK.kv` | `get(key)`, `set(key, value)`, `remove(key)` (module-scoped) | `first`, `second`, `third` |
+| `BodockSDK.storage` | `get(key)`, `set(key, value)`, `remove(key)`, `clear()` (module-scoped) | `first`, `second`, `third` |
 | `BodockSDK.toast` | `show(message)` | `first`, `second`, `third` |
-| `BodockSDK.theme` | `getTokens()` | `first`, `second`, `third` |
-| `BodockSDK.widget` | `resize(height)` (`postMessage` `bodock:widget-resize`) | `first`, `second`, `third` |
+| `BodockSDK.theme` | `get()` | `first`, `second`, `third` |
+| `BodockSDK.widget` | `id`, `isWidgetMode`, `getSize()`, `onResize(listener)`, `openApp(params?)`, `requestRefresh()` | `first`, `second`, `third` |
+| `BodockSDK.ui` | `toast(message)`, `close()` (backward-compatible helpers) | `first`, `second`, `third` |
 
 > **Security Boundary (`BodockPermissionGuard`)**: External (`second` / `third`) modules are strictly blocked from `auth`, `cloud-core`, `class-messaging`, `fs`, `net`, `zip`, `os.launchProcess`, and `os.windowOverlay`.
 
 ---
 
-## 3. External OAuth Portal (`https://login.bodock.753210.xyz`)
-External web apps (such as Codock or standalone HTML modules) authenticate via `login.bodock.753210.xyz`:
+## 3. External OAuth Portal (`https://bodock-login.web.app`)
+External web apps (such as Codock or standalone HTML modules) authenticate via `bodock-login.web.app` (external alias `login.bodock.753210.xyz`):
 
 ```text
-https://login.bodock.753210.xyz/?role=teacher&target=web&redirect=<encoded_return_url>[&app=codock&scope=drive.appdata]
+https://bodock-login.web.app/?role=teacher&target=web&redirect=<encoded_return_url>[&app=codock&scope=drive.appdata]
 ```
 
 - Default Bo-dock flows request `drive.file` + `drive.appdata`.

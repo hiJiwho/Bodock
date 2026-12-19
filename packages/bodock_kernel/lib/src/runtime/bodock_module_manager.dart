@@ -711,15 +711,15 @@ class BodockModuleManager extends ChangeNotifier {
     return rt.resolveInstalledModuleId(manifest.id) != null;
   }
   /// Primary store registry served directly from `main` on GitHub Raw because
-  /// `bodock.753210.xyz` is hosted on manually deployed Firebase Hosting and can
+  /// `bodock.web.app` is hosted on manually deployed Firebase Hosting and can
   /// lag behind `main` commits. Fallback chain:
   /// 1) raw.githubusercontent.com/hiJiwho/Bodock/main/hosting/bodock/store/registry.json
-  /// 2) bodock.753210.xyz/store/registry.json
+  /// 2) bodock.web.app/store/registry.json
   /// 3) hijiwho.github.io/Bodock-store/registry.json
   static const String defaultStoreRegistryUrl =
       'https://raw.githubusercontent.com/hiJiwho/Bodock/main/hosting/bodock/store/registry.json';
   static const String secondaryStoreRegistryUrl =
-      'https://bodock.753210.xyz/store/registry.json';
+      'https://bodock.web.app/store/registry.json';
   static const String fallbackStoreRegistryUrl =
       'https://hijiwho.github.io/Bodock-store/registry.json';
   static const Duration registryFetchTimeout = Duration(seconds: 25);
@@ -984,7 +984,7 @@ class BodockModuleManager extends ChangeNotifier {
     }
   }
   static const String _teacherOAuthBaseUrl =
-      'https://login.bodock.753210.xyz';
+      'https://bodock-login.web.app';
   static const String _driveApiBase = 'https://www.googleapis.com/drive/v3';
 
   static const List<String> validRoles = ['teacher', 'class'];
@@ -1005,23 +1005,9 @@ class BodockModuleManager extends ChangeNotifier {
     'mod-files',
     'filesdock',
     'mod-filesdock',
-    // 미구현 플레이스홀더 및 구형 second-layer 테스트 모듈 (앱 서랍·OOBE 기본 노출 숨김, 라우팅·스토어 원천 엔트리 유지)
-    'calculator',
-    'mod-calculator',
-    'calendar',
-    'mod-calendar',
-    'memo',
-    'mod-memo',
-    'noise',
-    'mod-noise',
-    'otp-passkey',
-    'mod-otp-passkey',
+    // 미구현 플레이스홀더 모듈 (스토어 카탈로그에는 레지스트리 정식 퍼스트파티/세컨드파티 모두 노출)
     'pc-sync',
     'mod-pc-sync',
-    'search',
-    'mod-search',
-    'video',
-    'mod-video',
     'class-monitor',
     'mod-class-monitor',
     'dday',
@@ -1034,11 +1020,12 @@ class BodockModuleManager extends ChangeNotifier {
     'mod-seat-chart',
     'scoreboard',
     'mod-scoreboard',
-    'pdf-pen',
-    'mod-pdf-pen',
-    'timer-web',
-    'mod-timer-web',
   };
+
+  /// Baseline semantic version aligned with v2.0.0 store registry for Layer 1A
+  /// bootstrap system modules so freshly-completed OOBE sessions do not show
+  /// spurious "업데이트 가능" banners.
+  static const String bootstrapSystemModuleVersion = '2.0.0';
 
   /// Mandatory Layer 1A System Modules downloaded automatically on first boot.
   static const List<String> requiredSystemModuleIds = [
@@ -1218,7 +1205,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockModuleManifest(
       id: 'sys-hwp',
       name: '한글(HWP) 문서 뷰어',
-      version: '0.7.3.0',
+      version: '2.0.0',
       layer: BodockLayer.sysmod,
       entry: 'logic.js',
       category: 'system',
@@ -1720,7 +1707,7 @@ class BodockModuleManager extends ChangeNotifier {
         return const BodockModuleManifest(
           id: 'mod-noisedock',
           name: 'NoiseDock',
-          version: '0.7.3.0',
+          version: '2.0.0',
           layer: BodockLayer.firstmod,
           entry: 'logic.js',
           category: 'tools',
@@ -1735,7 +1722,7 @@ class BodockModuleManager extends ChangeNotifier {
         return const BodockModuleManifest(
           id: 'second-layer',
           name: '웹 뷰어',
-          version: '0.7.3.0',
+          version: '2.0.0',
           layer: BodockLayer.sysmod,
           entry: 'logic.js',
           category: 'system',
@@ -1747,7 +1734,7 @@ class BodockModuleManager extends ChangeNotifier {
       return BodockModuleManifest(
         id: matchedBuiltInId,
         name: bodockDisplayName(matchedBuiltInId, fallback: matchedBuiltInId),
-        version: '0.7.3.0',
+        version: '2.0.0',
         layer: BodockLayer.firstmod,
         entry: 'logic.js',
         ui: const BodockUiSpec(
@@ -5297,7 +5284,10 @@ class BodockModuleManager extends ChangeNotifier {
     }
 
     for (var i = 0; i < total; i++) {
-      final mod = toInstall[i];
+      final rawMod = toInstall[i];
+      final mod = isNewerVersion(bootstrapSystemModuleVersion, rawMod.version)
+          ? rawMod.copyWith(version: bootstrapSystemModuleVersion)
+          : rawMod;
       final progress = 0.1 + (0.85 * (i / total));
       onProgress?.call(
         '시스템 모듈 설치 중: ${mod.name} (${i + 1}/$total)',
@@ -5929,7 +5919,7 @@ class BodockModuleManager extends ChangeNotifier {
     final manifest = BodockModuleManifest(
       id: 'ext_$shortHash',
       name: hostLabel,
-      version: '0.7.3.0',
+      version: '2.0.0',
       layer: BodockLayer.secondmod,
       entry: 'index.html',
       category: 'thirdparty',

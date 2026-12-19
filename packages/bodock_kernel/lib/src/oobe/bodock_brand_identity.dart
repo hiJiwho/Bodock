@@ -12,7 +12,7 @@ class BodockBrandIdentity {
     this.appName = 'Bo-dock',
     this.shortName = 'Bo-dock',
     this.tagline = '교실·전자칠판·학교 현장을 위한 모듈형 플랫폼',
-    this.logoUrl = 'https://bodock.753210.xyz/favicon.png',
+    this.logoUrl = 'https://bodock.web.app/favicon.png',
     this.accentColorHex = '#22D3EE',
     this.backgroundColorHex = '#0B1220',
     this.surfaceColorHex = '#111A2C',
@@ -21,7 +21,7 @@ class BodockBrandIdentity {
   });
 
   static const String defaultIdentityUrl =
-      'https://bodock.753210.xyz/brand/identity.json';
+      'https://bodock.web.app/brand/identity.json';
 
   static const BodockBrandIdentity defaultIdentity = BodockBrandIdentity();
 

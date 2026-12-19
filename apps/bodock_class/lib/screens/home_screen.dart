@@ -62,6 +62,126 @@ class HomeScreen extends StatefulWidget {
   final VoidCallback? onOpenBodockStore;
   final ValueChanged<String>? onOpenBodockModule;
 
+  /// Computes automatic classroom dashboard widgets to place on a fresh home
+  /// workspace based on the first-party modules installed in [manager].
+  static List<
+      ({
+        String title,
+        String url,
+        String packageName,
+        int spanX,
+        int spanY,
+        int minSpanX,
+        int minSpanY,
+        int colorValue,
+      })> buildClassroomAutoWidgetSpecs(BodockModuleManager? manager) {
+    if (manager == null) return const [];
+    final installedCanonicals = <String>{};
+    for (final mod in manager.installedModules) {
+      if (mod.isService) continue;
+      final norm = mod.id
+          .trim()
+          .toLowerCase()
+          .replaceAll('_', '-')
+          .replaceFirst(RegExp(r'^(mod-|sys-|first-|second-|third-)'), '')
+          .replaceAll(RegExp(r'-(teacher|student|class)$'), '');
+      installedCanonicals.add(norm);
+    }
+    const rules = <({
+      Set<String> moduleIds,
+      String title,
+      String url,
+      String packageName,
+      int spanX,
+      int spanY,
+      int minSpanX,
+      int minSpanY,
+      int colorValue,
+    })>[
+      (
+        moduleIds: {'clock', 'clockdock'},
+        title: 'ClockDock · 디지털 시계',
+        url: 'widget://bodock_big_clock',
+        packageName: 'bodock.module.mod-clock',
+        spanX: 4,
+        spanY: 3,
+        minSpanX: 2,
+        minSpanY: 2,
+        colorValue: 0xFF3B82F6,
+      ),
+      (
+        moduleIds: {'timetable', 'timetabledock'},
+        title: 'TimetableDock · 오늘 시간표',
+        url: 'widget://bodock_daily_timetable',
+        packageName: 'bodock.module.mod-timetable',
+        spanX: 4,
+        spanY: 4,
+        minSpanX: 2,
+        minSpanY: 2,
+        colorValue: 0xFF6366F1,
+      ),
+      (
+        moduleIds: {'meal', 'eat', 'eatdock'},
+        title: 'EatDock · 오늘 급식',
+        url: 'widget://bodock_meal_today',
+        packageName: 'bodock.module.mod-meal',
+        spanX: 4,
+        spanY: 4,
+        minSpanX: 2,
+        minSpanY: 2,
+        colorValue: 0xFFF59E0B,
+      ),
+      (
+        moduleIds: {'assessment', 'taskdock'},
+        title: 'TaskDock · 수행평가',
+        url: 'widget://bodock_assessment_list',
+        packageName: 'bodock.module.mod-assessment',
+        spanX: 4,
+        spanY: 3,
+        minSpanX: 2,
+        minSpanY: 2,
+        colorValue: 0xFFEC4899,
+      ),
+      (
+        moduleIds: {'cloud', 'clouddock'},
+        title: 'CloudDock · 클라우드',
+        url: 'widget://bodock_cloud_storage',
+        packageName: 'bodock.module.mod-cloud',
+        spanX: 3,
+        spanY: 2,
+        minSpanX: 2,
+        minSpanY: 2,
+        colorValue: 0xFF2563EB,
+      ),
+    ];
+
+    final specs = <({
+      String title,
+      String url,
+      String packageName,
+      int spanX,
+      int spanY,
+      int minSpanX,
+      int minSpanY,
+      int colorValue,
+    })>[];
+    for (final rule in rules) {
+      if (rule.moduleIds.any(installedCanonicals.contains)) {
+        specs.add((
+          title: rule.title,
+          url: rule.url,
+          packageName: rule.packageName,
+          spanX: rule.spanX,
+          spanY: rule.spanY,
+          minSpanX: rule.minSpanX,
+          minSpanY: rule.minSpanY,
+          colorValue: rule.colorValue,
+        ));
+      }
+    }
+    return specs;
+  }
+
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
@@ -311,6 +431,41 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         hasVerticalHotseat: wantsVerticalBar,
       );
       if (!mounted) return;
+    }
+
+    if (savedLayout == null && !_isTeacherMode) {
+      final autoWidgets =
+          HomeScreen.buildClassroomAutoWidgetSpecs(widget.bodockManager);
+      if (autoWidgets.isNotEmpty) {
+        final existingUrls = state.items
+            .map((it) => (it.url ?? '').trim())
+            .where((u) => u.isNotEmpty)
+            .toSet();
+        var seededAny = false;
+        for (final spec in autoWidgets) {
+          if (existingUrls.contains(spec.url)) continue;
+          final clampedSpanX = spec.spanX.clamp(1, state.countX);
+          final clampedSpanY = spec.spanY.clamp(1, state.countY);
+          state = await _engine.addItem(
+            title: spec.title,
+            itemType: AospFavorites.itemTypeAppWidget,
+            screenId: state.screenOrder.isNotEmpty ? state.screenOrder.first : 0,
+            spanX: clampedSpanX,
+            spanY: clampedSpanY,
+            minSpanX: spec.minSpanX.clamp(1, clampedSpanX),
+            minSpanY: spec.minSpanY.clamp(1, clampedSpanY),
+            packageName: spec.packageName,
+            url: spec.url,
+            colorValue: spec.colorValue,
+          );
+          existingUrls.add(spec.url);
+          seededAny = true;
+        }
+        if (seededAny) {
+          unawaited(_saveWorkspaceState(state, isLandscape: wantsVerticalBar));
+        }
+        if (!mounted) return;
+      }
     }
 
     final gridOption =

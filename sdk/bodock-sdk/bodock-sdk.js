@@ -22,7 +22,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : this), function (globalScope) {
   'use strict';
 
-  var SDK_VERSION = '0.9.0';
+  var SDK_VERSION = '2.0.0';
   var KV_PREFIX = 'bodock_sdk_kv_';
   var STORAGE_PREFIX = 'bodock_sdk_storage_';
   var memoryStore = Object.create(null);
@@ -45,7 +45,7 @@
     var area = spanX * spanY;
     if (area <= 1) return 'micro';
     if (area <= 2) return 'small';
-    if (area <= 6) return 'medium';
+    if (area <= 4) return 'medium';
     return 'large';
   }
 

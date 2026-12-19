@@ -1,7 +1,7 @@
 # Bo-dock 서드파티 모듈 개발자 SDK 가이드
 
-> **SDK 버전**: 0.9.0 (`sdk/bodock-sdk/bodock-sdk.js`, `bodock-sdk.d.ts`, `bodock-cli.mjs`)  
-> **최종 수정일**: 2026-12-06  
+> **SDK 버전**: 2.0.0 (`sdk/bodock-sdk/bodock-sdk.js`, `bodock-sdk.mjs`, `bodock-sdk.d.ts`, `bodock-cli.mjs`)  
+> **최종 수정일**: 2026-12-19  
 > **대상 독자**: Bo-dock 생태계용 HTML5 WebView(`second-layer`) 모듈 및 네이티브 RFW+JS 모듈을 개발하는 서드파티·커뮤니티 개발자
 
 ---
@@ -371,23 +371,25 @@ export async function onEvent(name, args, state, sys) {
 `bodock-sdk.js`는 UMD(CommonJS/AMD/전역) 형식으로 배포되며 `window.BodockSDK`를 노출합니다.
 
 ### 메타 속성
-- `BodockSDK.version` (`readonly string`): 현재 SDK 버전 (`"0.9.0"`)
+- `BodockSDK.version` (`readonly string`): 현재 SDK 버전 (`"2.0.0"`)
 - `BodockSDK.isNative` (`readonly boolean`): Bo-dock 네이티브 런타임(`window.BodockBridge` 또는 `window.sys`) 내부 실행 여부. `false`이면 로컬 개발 Mock 모드로 동작.
 
-### API 요약표
+### API 요약표 (라이브 SDK v2.0.0 기준)
 
 | 네임스페이스.메서드 | 필요 권한 | 내부 매핑 (Kernel / IPC) | 설명 |
 | --- | --- | --- | --- |
 | `BodockSDK.school.getProfile()` | `school` | `sys.ipc('sys-school', 'getProfile')` | 활성 학교·학급·역할 프로필 조회 |
-| `BodockSDK.neis.getTimetable(options?)` | `neis` | `sys.ipc('sys-neis', 'getTimetable')` | 컴시간(Primary) / NEIS(Fallback) 시간표 조회 |
-| `BodockSDK.neis.getMeal(options?)` | `neis` | `sys.ipc('sys-neis', 'getMeal')` | NEIS 급식 식단·칼로리 조회 |
-| `BodockSDK.kv.get(key)` | `kv` | `sys.fs` (`kvGet(moduleId, key)`) | 모듈 격리 KV 저장소에서 값 읽기 |
-| `BodockSDK.kv.set(key, value)` | `kv` | `sys.fs` (`kvSet(moduleId, key, value)`) | 모듈 격리 KV 저장소에 JSON 값 저장 |
-| `BodockSDK.kv.remove(key)` | `kv` | `sys.fs` (`kvRemove(moduleId, key)`) | 모듈 격리 KV 저장소에서 키 삭제 |
-| `BodockSDK.ui.toast(message)` | `toast` | 커널 UI 브리지 (`SnackBar`) | 비차단 플로팅 토스트 알림 표시 |
-| `BodockSDK.ui.openModule(moduleId, params?)` | `openModule` | `sys.os` (`openModule`) | 설치된 다른 Bo-dock 모듈 또는 `second-layer` 실행 |
-| `BodockSDK.ui.close()` | 없음 | 호스트 모달/뷰 닫기 | 현재 모듈 모달 또는 뷰 닫기 요청 |
-| `BodockSDK.ipc.call(service, method, params?)` | 서비스별 권한 | `sys.ipc` (`ipcCall`) | Layer 1A 시스템 IPC 서비스 직접 호출 |
+| `BodockSDK.neis.getMeal(options?)` | `neis` | `sys.ipc('sys-neis', 'getMeal')` | NEIS 일일 급식 식단·칼로리 조회 |
+| `BodockSDK.neis.getMonthMeals(options?)` | `neis` | `sys.ipc('sys-neis', 'getMonthMeals')` | NEIS 월간 급식 식단 조회 |
+| `BodockSDK.neis.getSchedule(options?)` | `neis` | `sys.ipc('sys-neis', 'getSchedule')` | NEIS 학사일정 조회 |
+| `BodockSDK.timetable.getToday(options?)` | `timetable` | `sys.ipc('sys-neis', 'getTimetable')` | 컴시간(Primary) / NEIS(Fallback) 오늘 시간표 조회 |
+| `BodockSDK.timetable.getWeek(options?)` | `timetable` | `sys.ipc('sys-neis', 'getTimetable')` | 주간(월~금) 시간표 조회 |
+| `BodockSDK.kv.get(key)` / `set(key, value)` / `remove(key)` | `kv` | `sys.fs` (`kvGet/kvSet/kvRemove`) | 모듈 격리 KV 저장소 읽기·쓰기·삭제 |
+| `BodockSDK.storage.get(key)` / `set(key, value)` / `remove(key)` / `clear()` | `storage` | 모듈 스코프 로컬 스토리지 | 안전 권한(`SAFE_PERMS`) 모듈 전용 로컬 저장소 |
+| `BodockSDK.toast.show(message)` | `toast` | 커널 UI 브리지 (`SnackBar`) | 비차단 플로팅 토스트 알림 표시 |
+| `BodockSDK.theme.get()` | `theme` | 커널 테마 팔레트 | 현재 Bo-dock 테마(`dark`/`light`, 색상 토큰) 조회 |
+| `BodockSDK.widget.getSize()` / `onResize(cb)` / `openApp(params?)` / `requestRefresh()` | 없음 | 홈 위젯 런타임 (`id`, `isWidgetMode`) | 홈 위젯 크기(`micro`/`small`/`medium`(area≤4)/`large`) 및 앱 실행 |
+| `BodockSDK.ui.toast(message)` / `ui.close()` | `toast` / 없음 | 호환 UI 헬퍼 | 하위 호환 토스트(`toast.show` 위임) 및 현재 뷰 닫기 |
 
 ---
 
@@ -529,14 +531,16 @@ Bo-dock은 **명시적 선언 + 최소 권한 원칙(Least Privilege)**을 적�
 
 | 권한 키 | 허용되는 `BodockSDK` API | 보안 및 데이터 범위 | `Bodock-store` PR 심사 유형 |
 | --- | --- | --- | --- |
-| `toast` | `ui.toast` | 화면 하단 알림 표시 전용 (데이터 접근 없음) | **자동 머지 대상** (`SAFE_PERMS`) |
-| `kv` | `kv.get`, `kv.set`, `kv.remove` | 해당 모듈 ID로 격리된 로컬 저장소만 접근 (`bodock_kv_<id>_*`) | 안전/경량 저장소 (구 스키마 `storage` 호환) |
-| `school` | `school.getProfile`, `ipc.call('sys-school', ...)` | 학교명, 학교 ID, 학년·반, 교육청·학교 코드 읽기 | **메인테이너 수동 검수** (`needs-maintainer-review`) |
-| `neis` | `neis.getTimetable`, `neis.getMeal`, `ipc.call('sys-neis', ...)` | 컴시간/NEIS 시간표·급식·학사일정 조회 | **메인테이너 수동 검수** (`needs-maintainer-review`) |
-| `net` | 커널 CORS-Free HTTP 요청 (`sys.net`) | 학교 프록시·방화벽 경유 외부 API 직접 호출 | **메인테이너 수동 검수** (`needs-maintainer-review`) |
-| `openModule` | `ui.openModule` (`sys.os`) | 다른 설치 모듈 또는 `second-layer` 실행 | **메인테이너 수동 검수** (`needs-maintainer-review`) |
+| `storage` | `storage.get`, `storage.set`, `storage.remove`, `storage.clear` | 해당 모듈 전용 로컬 스토리지 (`bodock_sdk_storage_<id>_*`) | **자동 머지 대상** (`SAFE_PERMS`) |
+| `theme` | `theme.get` | 현재 Bo-dock 테마 팔레트 읽기 (데이터 접근 없음) | **자동 머지 대상** (`SAFE_PERMS`) |
+| `toast` | `toast.show`, `ui.toast` | 화면 하단 알림 표시 전용 (데이터 접근 없음) | **자동 머지 대상** (`SAFE_PERMS`) |
+| `kv` | `kv.get`, `kv.set`, `kv.remove` | 해당 모듈 ID로 격리된 커널 KV 저장소 접근 (`bodock_kv_<id>_*`) | **메인테이너 수동 검수** (`needs-maintainer-review`) |
+| `school` | `school.getProfile` | 학교명, 학교 ID, 학년·반, 교육청·학교 코드 읽기 | **메인테이너 수동 검수** (`needs-maintainer-review`) |
+| `neis` | `neis.getMeal`, `neis.getMonthMeals`, `neis.getSchedule` | NEIS 급식·학사일정 조회 | **메인테이너 수동 검수** (`needs-maintainer-review`) |
+| `timetable` | `timetable.getToday`, `timetable.getWeek` | 컴시간/NEIS 학급 시간표 조회 | **메인테이너 수동 검수** (`needs-maintainer-review`) |
+| `net` / `fs` / `auth` / `cloud-core` / `os.*` | **외부(`second`/`third`) 모듈 차단** | `BodockPermissionGuard`에서 외부 모듈 호출 엄격 차단 (퍼스트파티/시스템 전용) | **외부 PR 불가** |
 
-> **PR 봇 심사 참고**: `Bodock-store/.github/workflows/store-pr-bot.yml`은 현재 `storage`, `theme`, `toast`를 자동 머지 안전 권한(`SAFE_PERMS`)으로 분류합니다. 그 외 권한(`school`, `neis`, `kv`, `net`, `openModule`, `sys.*`)이 선언되면 JSON 스키마 검증 통과 후 `needs-maintainer-review` 라벨이 자동 부착되며 `@hiJiwho` 검토 후 머지됩니다.
+> **PR 봇 심사 참고**: `Bodock-store/.github/workflows/store-pr-bot.yml`은 현재 `storage`, `theme`, `toast`를 자동 머지 안전 권한(`SAFE_PERMS`)으로 분류합니다. `school`, `neis`, `timetable`, `kv` 권한이 선언되면 JSON 스키마 검증 통과 후 `needs-maintainer-review` 라벨이 자동 부착되며 `@hiJiwho` 검토 후 머지됩니다. `net`, `fs`, `auth`, `cloud-core`, `class-messaging`, `zip`, `os.*`는 `BodockPermissionGuard`에 의해 외부 모듈에서 차단됩니다.
 
 ---
 

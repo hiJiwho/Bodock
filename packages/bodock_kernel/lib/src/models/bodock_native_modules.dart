@@ -110,10 +110,10 @@ const Set<String> bodockSystemApiOnlyModuleIds = <String>{
 String? bodockStandaloneHtmlModuleUrl(String rawId) {
   final norm = bodockNormalizeNativeModuleId(rawId);
   if (bodockStandaloneMealHtmlIds.contains(norm)) {
-    return 'https://bodock.753210.xyz/web-modules/meal/';
+    return 'https://bodock.web.app/web-modules/meal/';
   }
   if (bodockStandaloneMsgHtmlIds.contains(norm)) {
-    return 'https://bodock.753210.xyz/web-modules/msgdock/';
+    return 'https://bodock.web.app/web-modules/msgdock/';
   }
   return null;
 }
@@ -127,8 +127,8 @@ bool bodockIsSystemApiOnlyModule(String rawId) {
 
 /// Resolves a direct external module link (`*.mod.bodock.753210.xyz` etc.):
 /// - System modules & OOBE -> `''` (API-only / Flutter-native only)
-/// - Meal/MealCall & MsgDock -> standalone HTML web version
-/// - General modules -> `https://fast.bodock.753210.xyz/?module=<id>`
+/// - Meal/MealCall & MsgDock -> standalone HTML web version (`bodock.web.app`)
+/// - General modules -> `https://bodock-class-753210.web.app/?module=<id>`
 String bodockResolveDirectModuleLink(String rawId) {
   final norm = bodockNormalizeNativeModuleId(rawId);
   if (norm.isEmpty || bodockIsSystemApiOnlyModule(norm)) {
@@ -136,5 +136,5 @@ String bodockResolveDirectModuleLink(String rawId) {
   }
   final htmlUrl = bodockStandaloneHtmlModuleUrl(norm);
   if (htmlUrl != null) return htmlUrl;
-  return 'https://fast.bodock.753210.xyz/?module=${Uri.encodeComponent(norm)}';
+  return 'https://bodock-class-753210.web.app/?module=${Uri.encodeComponent(norm)}';
 }
