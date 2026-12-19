@@ -225,7 +225,27 @@ class BodockModuleManifest {
   final Map<String, dynamic> raw;
 
   /// True when the registry marks this module entry as `pending: true`.
-  bool get isPending => pending || raw['pending'] == true;
+  bool get isPending =>
+      pending ||
+      raw['pending'] == true ||
+      raw['pending']?.toString().trim().toLowerCase() == 'true';
+
+  /// True when the registry manifest explicitly marks `required: false`.
+  bool get isExplicitlyOptional =>
+      raw['required'] == false ||
+      raw['required']?.toString().trim().toLowerCase() == 'false';
+
+  /// True for OOBE module IDs, which are always rendered natively in Flutter
+  /// (`BodockOobeFallback`) rather than downloaded as `.sys.BDM` binaries.
+  bool get isNativeOobeModule {
+    final norm = id.trim().toLowerCase();
+    return norm == 'oobe' || norm == 'sys-oobe' || norm == 'mod-oobe';
+  }
+
+  /// True when a system module should be skipped during mandatory bootstrap
+  /// download (`pending: true`, `required: false`, or native `oobe`).
+  bool get shouldSkipBootstrapDownload =>
+      isPending || isExplicitlyOptional || isNativeOobeModule;
 
   /// Resolved displayable developer name from [developer] or [raw] metadata,
   /// never stringifying raw `Map` objects.
