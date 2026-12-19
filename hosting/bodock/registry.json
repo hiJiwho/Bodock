@@ -1,20 +1,23 @@
 {
   "schemaVersion": 3,
-  "generatedAt": "2026-12-08T13:51:06.135972Z",
+  "platform": "Bo-dock Store",
+  "generatedAt": "2026-12-19T17:42:15.055Z",
+  "storeUrl": "https://hijiwho.github.io/Bodock-store/",
+  "portalUrl": "https://bodock.web.app",
   "bootstrapModuleId": "store",
-  "bootstrapUrl": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/store.sys.BDM",
+  "bootstrapUrl": "https://bodock.753210.xyz/store/system/store.sys.BDM",
   "counts": {
     "system": 15,
     "first": 18,
     "second": 2,
-    "third": 0
+    "third": 3
   },
   "modules": [
     {
       "id": "auth",
       "package": "auth",
-      "name": "인증 서비스",
-      "description": "교사 Google OAuth 로그인, QR·패스키 실시간 세션 인증 및 6자리 OTP 발급 엔진",
+      "name": "Bo-dock Auth & Passkey Engine",
+      "description": "Teacher Google OAuth loopback flow, Zero-Persistence QR/Passkey RTDB session polling, 6-digit Stegano & RFC6238 TOTP.",
       "version": "2.0.0",
       "tier": "system",
       "format": "sys.BDM",
@@ -37,16 +40,15 @@
         "ipc",
         "event"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/auth.sys.BDM",
+      "url": "https://bodock.753210.xyz/store/system/auth.sys.BDM",
       "sha256": "27e73c45d599f6d95b0e85c01a55a9120d497908546ef6236b9efa4232a64b56",
-      "sizeBytes": 768130,
-      "rawEvcBytes": 768077
+      "sizeBytes": 768130
     },
     {
       "id": "class-messaging",
       "package": "class_messaging",
-      "name": "교실 메시징 서비스",
-      "description": "급식 호출(eat_calls) 및 학급 쪽지 실시간 방송·구독과 배너 알림 생성 모듈",
+      "name": "Bo-dock Class Messaging & Meal Call",
+      "description": "Firebase RTDB eat_calls (meal call) & classroom messages broadcast/subscribe + interactive banner notification builder.",
       "version": "2.0.0",
       "tier": "system",
       "format": "sys.BDM",
@@ -66,16 +68,15 @@
         "ipc",
         "event"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/class-messaging.sys.BDM",
+      "url": "https://bodock.753210.xyz/store/system/class-messaging.sys.BDM",
       "sha256": "43743eec5b76757c777691d2f24887ef5c2ef3cc2ce781584c74a2e307e4079d",
-      "sizeBytes": 767189,
-      "rawEvcBytes": 767136
+      "sizeBytes": 767189
     },
     {
       "id": "cloud-core",
       "package": "cloud_core",
-      "name": "클라우드 코어",
-      "description": "Google Drive v3 파일 연동(토큰 자동 갱신) 및 RTDB 24시간 출결·수행평가 동기화 코어",
+      "name": "Bo-dock Cloud Core (Drive v3 & RTDB Zero-Waste)",
+      "description": "Google Drive API v3 list/download/upload/delete with 401 refresh-token auto-recovery and Firebase RTDB Zero-Waste 24h attendance & assessments.",
       "version": "2.0.0",
       "tier": "system",
       "format": "sys.BDM",
@@ -96,16 +97,15 @@
         "ipc",
         "event"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/cloud-core.sys.BDM",
+      "url": "https://bodock.753210.xyz/store/system/cloud-core.sys.BDM",
       "sha256": "c02af2db5b6f2af26062da450d2e3bd1091c15a9976d4e839de239cc474f1c37",
-      "sizeBytes": 767633,
-      "rawEvcBytes": 767580
+      "sizeBytes": 767633
     },
     {
       "id": "files-core",
       "package": "files_core",
-      "name": "파일 코어",
-      "description": "로컬·USB 파일 탐색, 확장자별 자동 라우팅 및 .bstTBP·.pen 메타데이터 파서",
+      "name": "Bo-dock Files Core & Metadata Parser",
+      "description": "Local/USB directory scanner, extension router, .bstTBP (32-hex pointer/ZIP/hotspot) & .pen metadata parser.",
       "version": "2.0.0",
       "tier": "system",
       "format": "sys.BDM",
@@ -126,16 +126,15 @@
         "ipc",
         "event"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/files-core.sys.BDM",
+      "url": "https://bodock.753210.xyz/store/system/files-core.sys.BDM",
       "sha256": "75c719ad622eb5bd8ed2f58c1eeb133b7c74c3e56b3f3b54e1867a8d664cc1d3",
-      "sizeBytes": 766552,
-      "rawEvcBytes": 766499
+      "sizeBytes": 766552
     },
     {
       "id": "neis",
       "package": "neis",
-      "name": "NEIS 연동 서비스",
-      "description": "NEIS 오픈 API 일별·월별 급식, 19종 알레르기 필터 및 학사일정 조회 모듈",
+      "name": "NEIS Open API Meals & Academic Calendar",
+      "description": "NEIS Open API daily & monthly meals, all 19 statutory allergy codes parser, and SchoolSchedule academic calendar with caching.",
       "version": "2.0.0",
       "tier": "system",
       "format": "sys.BDM",
@@ -155,16 +154,15 @@
         "ipc",
         "event"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/neis.sys.BDM",
+      "url": "https://bodock.753210.xyz/store/system/neis.sys.BDM",
       "sha256": "6451642b569ecf7a67999b6fd099e668016fde2fce4394f08ed1b62b43d08eef",
-      "sizeBytes": 768977,
-      "rawEvcBytes": 768924
+      "sizeBytes": 768977
     },
     {
       "id": "office-overlay",
       "package": "office_overlay",
-      "name": "오피스 오버레이",
-      "description": "PowerPoint·한글(HWP/HWPX) 실행 연동 및 투명 판서 오버레이 툴바(Windows 전용)",
+      "name": "Bo-dock Office Overlay (Windows PPT & HWP)",
+      "description": "Windows-only module: launches PowerPoint / HWP (HWPX) EXE directly via os.launchProcess, tracks active doc & slide show via COM, and provides transparent always-on-top pen overlay toolbar.",
       "version": "2.0.0",
       "tier": "system",
       "format": "sys.BDM",
@@ -186,16 +184,15 @@
         "ipc",
         "event"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/office-overlay.sys.BDM",
+      "url": "https://bodock.753210.xyz/store/system/office-overlay.sys.BDM",
       "sha256": "8d892660c350c8fec51514c70d255c0fc416f166e8f37285b42be6c7db0cd292",
-      "sizeBytes": 766358,
-      "rawEvcBytes": 766305
+      "sizeBytes": 766358
     },
     {
       "id": "pdf-viewer",
       "package": "pdf_viewer",
-      "name": "PDF 뷰어",
-      "description": "로컬·드라이브 PDF 페이지 이동, 확대/축소, 필기 오버레이 및 .file.pen 저장 뷰어",
+      "name": "Bo-dock PDF Viewer & .file.pen Annotator",
+      "description": "Local and Google Drive PDF viewer with page navigation, zoom/pan viewport, embedded pen-tools annotation overlay, and .file.pen sidecar save/load.",
       "version": "2.0.0",
       "tier": "system",
       "format": "sys.BDM",
@@ -216,16 +213,15 @@
         "ipc",
         "event"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/pdf-viewer.sys.BDM",
+      "url": "https://bodock.753210.xyz/store/system/pdf-viewer.sys.BDM",
       "sha256": "5de2a44229e8936a25dd214b43412aebb9996fc9aafaa932bbb6daa47ed6b3a3",
-      "sizeBytes": 766994,
-      "rawEvcBytes": 766941
+      "sizeBytes": 766994
     },
     {
       "id": "pen-tools",
       "package": "pen_tools",
-      "name": "판서 도구 코어",
-      "description": "멀티페이지 판서 컨트롤러 및 펜·형광펜·지우개·실행 취소 공유 툴바",
+      "name": "Bo-dock Shared Pen Tools & Annotation Toolbar",
+      "description": "Shared multi-page annotation controller & toolbar UI wrapping Root BodockNativePenEngine (pen, highlighter, eraser, palette, stroke width, undo/redo, JSON save/load).",
       "version": "2.0.0",
       "tier": "system",
       "format": "sys.BDM",
@@ -246,16 +242,15 @@
         "ipc",
         "event"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/pen-tools.sys.BDM",
+      "url": "https://bodock.753210.xyz/store/system/pen-tools.sys.BDM",
       "sha256": "8a7c343734e3c4d26ce7fedb94fd7e9e626aa6cd9d13a0f477a178ee505595ee",
-      "sizeBytes": 769014,
-      "rawEvcBytes": 768961
+      "sizeBytes": 769014
     },
     {
       "id": "scheduler",
       "package": "scheduler",
-      "name": "스케줄러 서비스",
-      "description": "NTP 시각 동기화, 시정표 계산 및 방과 후 자동 절전 스케줄러",
+      "name": "Bo-dock Bell Schedule, NTP & Sleep Scheduler",
+      "description": "HTTP Date RTT/2 NTP time offset sync, 13-field BellScheduleCalculator, and after-school automatic display/suspend sleep scheduler.",
       "version": "2.0.0",
       "tier": "system",
       "format": "sys.BDM",
@@ -276,16 +271,15 @@
         "ipc",
         "event"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/scheduler.sys.BDM",
+      "url": "https://bodock.753210.xyz/store/system/scheduler.sys.BDM",
       "sha256": "5e4c0e243794cd9b36b8bfdb9e3fd7bad87ca6ab6f8912cc9e26fccf01a2e67a",
-      "sizeBytes": 767350,
-      "rawEvcBytes": 767297
+      "sizeBytes": 767350
     },
     {
       "id": "school",
       "package": "school",
-      "name": "학교 정보 서비스",
-      "description": "학교 프로필, 특별교실 설정 및 13개 항목 시정표 영구 저장·마이그레이션 모듈",
+      "name": "Bo-dock School Profile & TimeSettings",
+      "description": "Boardest Control Firestore schoolId lookup, dedicated roomId, 13-field TimeSettings persistence, and legacy Boardest migration loader.",
       "version": "2.0.0",
       "tier": "system",
       "format": "sys.BDM",
@@ -305,16 +299,15 @@
         "ipc",
         "event"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/school.sys.BDM",
+      "url": "https://bodock.753210.xyz/store/system/school.sys.BDM",
       "sha256": "6138ed11da8a536e25e86bbe88bae72e772d000a311d87d834427cb4c26185c2",
-      "sizeBytes": 767238,
-      "rawEvcBytes": 767185
+      "sizeBytes": 767238
     },
     {
       "id": "store",
       "package": "store",
-      "name": "Bo-dock 스토어",
-      "description": "Bo-dock 스토어 카탈로그, 버전 비교, 백그라운드 A/B 업데이트 및 설치 관리 UI",
+      "name": "Bo-dock Store & A/B Updater",
+      "description": "Schema v3 store catalog, semver comparison, silent background A/B update planner, and module installation UI.",
       "version": "2.0.0",
       "tier": "system",
       "format": "sys.BDM",
@@ -337,16 +330,15 @@
         "ipc",
         "event"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/store.sys.BDM",
+      "url": "https://bodock.753210.xyz/store/system/store.sys.BDM",
       "sha256": "29ad43eaf06ee75ec958bfb9e7467c7c5405273295622c9482e70f4583e220df",
-      "sizeBytes": 766652,
-      "rawEvcBytes": 766599
+      "sizeBytes": 766652
     },
     {
       "id": "tbp-viewer",
       "package": "tbp_viewer",
-      "name": "TBP 교안 뷰어",
-      "description": ".bstTBP·Canva·Google Slides·미리캔버스 통합 디지털 교과서 뷰어 및 판서 오버레이",
+      "name": "Bo-dock TBP & Canva Unified Digital Textbook Viewer",
+      "description": "Unified .bstTBP, Canva, Google Slides, and MiriCanvas digital textbook viewer with URL normalization, hotspot navigation, embedded webview, and transparent pen overlay.",
       "version": "2.0.0",
       "tier": "system",
       "format": "sys.BDM",
@@ -368,16 +360,15 @@
         "kv",
         "ipc"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/tbp-viewer.sys.BDM",
+      "url": "https://bodock.753210.xyz/store/system/tbp-viewer.sys.BDM",
       "sha256": "9b44995e7354a8eb06fa01d51281102d917a93b3842a9c1a6caa713ee1bdc5fd",
-      "sizeBytes": 766978,
-      "rawEvcBytes": 766925
+      "sizeBytes": 766978
     },
     {
       "id": "timetable",
       "package": "timetable",
-      "name": "컴시간 시간표",
-      "description": "컴시간·나이스 실시간 주간/오늘 시간표",
+      "name": "Bo-dock Direct Comcigan Timetable Engine",
+      "description": "Direct Comcigan client with CP949/EUC-KR decoder + mojibake repair, class/teacher/dedicated-room weekly timetable.",
       "version": "2.0.0",
       "tier": "system",
       "format": "sys.BDM",
@@ -397,16 +388,15 @@
         "ipc",
         "event"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/timetable.sys.BDM",
+      "url": "https://bodock.753210.xyz/store/system/timetable.sys.BDM",
       "sha256": "857efae4371b2aa9c617a74273a4a6e8023cb190992f63d95b7f621e7cbb5c59",
-      "sizeBytes": 767297,
-      "rawEvcBytes": 767244
+      "sizeBytes": 767297
     },
     {
       "id": "webview",
       "package": "webview",
-      "name": "웹뷰 런타임",
-      "description": "서드파티 웹 모듈 샌드박스, BodockSDK 브리지 및 권한 제어 엔진",
+      "name": "Bo-dock WebView & BodockSDK Bridge",
+      "description": "Second/Third-party WebView helper wrapping Root BodockNativeWebView: loads .web.BDM HTML/URL, injects window.BodockSDK (+ widget API), enforces public-only permission gate, and relays JS<->IPC.",
       "version": "2.0.0",
       "tier": "system",
       "format": "sys.BDM",
@@ -426,16 +416,15 @@
         "ipc",
         "event"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/webview.sys.BDM",
+      "url": "https://bodock.753210.xyz/store/system/webview.sys.BDM",
       "sha256": "ecb7c0c1004ff242d1451d46f675529fd7fb78dcd2e000b4a997f6a98f20881d",
-      "sizeBytes": 770177,
-      "rawEvcBytes": 770124
+      "sizeBytes": 770177
     },
     {
       "id": "assessment",
       "package": "assessment",
       "name": "TaskDock · 수행평가",
-      "description": "과목별 필터·완료 체크·D-Day 추적 및 교사용 출제/편집 기능을 갖춘 수행평가 관리 모듈",
+      "description": "Classroom assessment D-Day tracker with subject filtering, completion checks, and teacher create/edit/delete tools.",
       "version": "2.0.0",
       "tier": "first",
       "format": "flutter.BDM",
@@ -467,16 +456,15 @@
         "toast",
         "theme"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/assessment.flutter.BDM",
+      "url": "https://bodock.753210.xyz/store/first/assessment.flutter.BDM",
       "sha256": "b9c91a1099b69ab996a5689171fc9632a385f6386efd0053b653ac1d077d504d",
-      "sizeBytes": 776794,
-      "rawEvcBytes": 776741
+      "sizeBytes": 776794
     },
     {
       "id": "calculator",
       "package": "calculator",
       "name": "CalcDock · 전자칠판 공학 계산기 & 단위 변환",
-      "description": "전자칠판 터치 최적화 기본·공학용 계산기와 길이·무게·시간 단위 변환기",
+      "description": "Touch-optimized standard and scientific calculator for interactive whiteboards plus length, weight, and time unit converter.",
       "version": "2.0.0",
       "tier": "first",
       "format": "flutter.BDM",
@@ -494,16 +482,15 @@
         "kv",
         "theme"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/calculator.flutter.BDM",
+      "url": "https://bodock.753210.xyz/store/first/calculator.flutter.BDM",
       "sha256": "808f302ed14df9a7f7b8a3b285b08315bda9364160bccc644aad4e1292164847",
-      "sizeBytes": 777539,
-      "rawEvcBytes": 777486
+      "sizeBytes": 777539
     },
     {
       "id": "calendar",
       "package": "calendar",
       "name": "학사일정 · 공지",
-      "description": "NEIS 월간 학사일정, 일일 일정 및 교내 공지 피드",
+      "description": "NEIS monthly academic calendar with event markers, daily agenda, and school notices feed.",
       "version": "2.0.0",
       "tier": "first",
       "format": "flutter.BDM",
@@ -535,16 +522,15 @@
         "toast",
         "theme"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/calendar.flutter.BDM",
+      "url": "https://bodock.753210.xyz/store/first/calendar.flutter.BDM",
       "sha256": "97fe4c24b528d1053246b37123a408cf4830ea8a3b3386f9b75e51c0cc5c5b88",
-      "sizeBytes": 776560,
-      "rawEvcBytes": 776507
+      "sizeBytes": 776560
     },
     {
       "id": "class-msg",
       "package": "class_msg",
       "name": "ClassMsg · 학급 메시지",
-      "description": "특정 반 또는 전체 학급에 긴급·일반 쪽지와 공지를 발송하고 수신 확인을 추적하는 모듈",
+      "description": "Urgent and normal classroom message and notice broadcaster to specific classes or ALL via class-messaging IPC, with quick templates, delivery log, and ack status tracking.",
       "version": "2.0.0",
       "tier": "first",
       "format": "flutter.BDM",
@@ -575,16 +561,15 @@
         "toast",
         "theme"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/class-msg.flutter.BDM",
+      "url": "https://bodock.753210.xyz/store/first/class-msg.flutter.BDM",
       "sha256": "fafec03eb166a9040bdb00845674876c456c2c6642e6b45400a3ecb9b7518cc3",
-      "sizeBytes": 776706,
-      "rawEvcBytes": 776653
+      "sizeBytes": 776706
     },
     {
       "id": "clock",
       "package": "clock",
       "name": "ClockDock",
-      "description": "NTP 동기화 교실 시계, 교시 진행률 막대, 카운트다운·포모도로 타이머 및 스톱워치",
+      "description": "NTP-synced classroom clock, live period progress bar, countdown/Pomodoro timer, and lap stopwatch.",
       "version": "2.0.0",
       "tier": "first",
       "format": "flutter.BDM",
@@ -616,16 +601,15 @@
         "toast",
         "theme"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/clock.flutter.BDM",
+      "url": "https://bodock.753210.xyz/store/first/clock.flutter.BDM",
       "sha256": "58f9fb32fd9233e23dc42d09615628d076d433580aee4251f30ec247125a03d7",
-      "sizeBytes": 780612,
-      "rawEvcBytes": 780559
+      "sizeBytes": 780612
     },
     {
       "id": "cloud",
       "package": "cloud",
       "name": "CloudDock",
-      "description": "교사 QR·OTP 페어링, Google Drive 수업 자료 탐색, 확장자 필터 및 원탭 실행 허브",
+      "description": "Teacher QR/OTP pairing, Google Drive lesson explorer, extension filters, and one-tap PDF/TBP/Office launcher & upload hub.",
       "version": "2.0.0",
       "tier": "first",
       "format": "flutter.BDM",
@@ -649,16 +633,76 @@
         "toast",
         "theme"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/cloud.flutter.BDM",
+      "url": "https://bodock.753210.xyz/store/first/cloud.flutter.BDM",
       "sha256": "5a4f6239ef023baf86d5309d45af54d9ef3c7aa107578adb57f26981bca40573",
-      "sizeBytes": 776362,
-      "rawEvcBytes": 776309
+      "sizeBytes": 776362
+    },
+    {
+      "id": "drive-manager",
+      "package": "drive_manager",
+      "name": "DriveManager · 교사용 드라이브",
+      "description": "Boardest Teacher giant-card and list toggle Google Drive explorer with bst-save/bst-pen/bst-textbookpro tabs, one-click extension filters (PDF/PPTX/HWP/BSTTBP), search, upload/delete/new-folder, and TBP bundle actions.",
+      "version": "2.0.0",
+      "tier": "first",
+      "format": "flutter.BDM",
+      "encrypted": true,
+      "required": false,
+      "modes": [
+        "teacher"
+      ],
+      "entryLibrary": "package:drive_manager/main.dart",
+      "hasUi": true,
+      "hasBoot": false,
+      "hasWidget": false,
+      "permissions": [
+        "auth",
+        "cloud-core",
+        "pdf-viewer",
+        "tbp-viewer",
+        "files-core",
+        "kv",
+        "toast",
+        "theme"
+      ],
+      "url": "https://bodock.753210.xyz/store/first/drive-manager.flutter.BDM",
+      "sha256": "35f357748a9443cbf2bd8c553f22e1f7f4b19ce252fdf5d7929d3d48d597872d",
+      "sizeBytes": 775779
+    },
+    {
+      "id": "files",
+      "package": "files",
+      "name": "FilesDock · 파일 탐색기",
+      "description": "Local and USB classroom file explorer with extension filters and smart routing to pdf-viewer, tbp-viewer, and office-overlay.",
+      "version": "2.0.0",
+      "tier": "first",
+      "format": "flutter.BDM",
+      "encrypted": true,
+      "required": false,
+      "modes": [
+        "classroom",
+        "teacher"
+      ],
+      "entryLibrary": "package:files/main.dart",
+      "hasUi": true,
+      "hasBoot": false,
+      "hasWidget": false,
+      "permissions": [
+        "files-core",
+        "pdf-viewer",
+        "tbp-viewer",
+        "kv",
+        "toast",
+        "theme"
+      ],
+      "url": "https://bodock.753210.xyz/store/first/files.flutter.BDM",
+      "sha256": "15f5adeae5a5b9e5a1c66669fa2240fdfa3545a1fbfbb687e041b97b9fb69c51",
+      "sizeBytes": 775155
     },
     {
       "id": "meal",
       "package": "meal",
       "name": "EatDock",
-      "description": "오늘·내일·월간 NEIS 급식 식단, 19종 알레르기 필터, 칼로리 및 급식 호출 배너",
+      "description": "Today/tomorrow/monthly NEIS meal viewer with all 19 statutory allergy filters, calorie info, and meal-call alert banner.",
       "version": "2.0.0",
       "tier": "first",
       "format": "flutter.BDM",
@@ -691,16 +735,15 @@
         "toast",
         "theme"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/meal.flutter.BDM",
+      "url": "https://bodock.753210.xyz/store/first/meal.flutter.BDM",
       "sha256": "d22c17abc54a2e20d29374cd358d9373d427d14ead360a6eca78f37aa8f91e5f",
-      "sizeBytes": 773871,
-      "rawEvcBytes": 773818
+      "sizeBytes": 773871
     },
     {
       "id": "meal-call",
       "package": "meal_call",
       "name": "EatCall · 급식 호출기",
-      "description": "학년·반 또는 전체 학급 대상 실시간 급식 호출 방송 및 발송 이력 관리 모듈",
+      "description": "Teacher meal-call broadcaster for grade/class or ALL classrooms with cafeteria queue order selector, custom announcement presets, RTDB eat_calls IPC dispatch, and send history.",
       "version": "2.0.0",
       "tier": "first",
       "format": "flutter.BDM",
@@ -731,16 +774,15 @@
         "toast",
         "theme"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/meal-call.flutter.BDM",
+      "url": "https://bodock.753210.xyz/store/first/meal-call.flutter.BDM",
       "sha256": "aa20dc646e9bccd2c3d9012092f281346798f4f7fc8683da3f5de40eecf9fa3c",
-      "sizeBytes": 775475,
-      "rawEvcBytes": 775422
+      "sizeBytes": 775475
     },
     {
       "id": "memo",
       "package": "memo",
       "name": "MemoDock · 교실 대형 알림 메모보드",
-      "description": "시험 일정·준비물·당번 안내를 띄우는 교실 대형 메모보드 및 홈 위젯 고정 지원",
+      "description": "Large sticky noticeboard for exam schedules, supplies, and duty rosters with multi-note colors and pin-to-home-widget.",
       "version": "2.0.0",
       "tier": "first",
       "format": "flutter.BDM",
@@ -772,16 +814,15 @@
         "toast",
         "theme"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/memo.flutter.BDM",
+      "url": "https://bodock.753210.xyz/store/first/memo.flutter.BDM",
       "sha256": "64442f4173d4b3e9a888058478fa562ca8eed9ef8047f287ce19c96dc5012593",
-      "sizeBytes": 775006,
-      "rawEvcBytes": 774953
+      "sizeBytes": 775006
     },
     {
       "id": "noise",
       "package": "noise",
       "name": "NoiseDock · 교실 소음 측정기",
-      "description": "실시간 교실 데시벨 측정, 조용히/토론/발표 기준 설정 및 초과 알림·기록 로그",
+      "description": "Live classroom decibel gauge, quiet/discussion/presentation threshold presets, visual over-limit alert, and peak history log.",
       "version": "2.0.0",
       "tier": "first",
       "format": "flutter.BDM",
@@ -800,16 +841,15 @@
         "toast",
         "theme"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/noise.flutter.BDM",
+      "url": "https://bodock.753210.xyz/store/first/noise.flutter.BDM",
       "sha256": "de1752eb353154196db114f099c6f612676d305e29f0d5f3b28e6f0925ff7fdf",
-      "sizeBytes": 775117,
-      "rawEvcBytes": 775064
+      "sizeBytes": 775117
     },
     {
       "id": "otp-passkey",
       "package": "otp_passkey",
       "name": "OtpPasskey · OTP & 패스키 인증",
-      "description": "6자리 OTP 생성(60초 카운트다운), QR·패스키 1초 승인 및 연결 기기 관리 모듈",
+      "description": "6-digit Stegano/RFC6238 TOTP generator with 60s live countdown and copy, QR/Passkey 1-second cloud approval session manager, and active classroom device revocation.",
       "version": "2.0.0",
       "tier": "first",
       "format": "flutter.BDM",
@@ -840,16 +880,15 @@
         "toast",
         "theme"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/otp-passkey.flutter.BDM",
+      "url": "https://bodock.753210.xyz/store/first/otp-passkey.flutter.BDM",
       "sha256": "21a85712d812a927b33dcb5b418c7daf33061dc6fc0ee190898c5cd896ec9212",
-      "sizeBytes": 775597,
-      "rawEvcBytes": 775544
+      "sizeBytes": 775597
     },
     {
       "id": "pendock",
       "package": "pendock",
       "name": "PenDock · 전자칠판",
-      "description": "1·2·4분할 칠판, 모눈·줄·칠판 배경 및 저장/불러오기를 지원하는 전자칠판 판서 모듈",
+      "description": "Interactive classroom whiteboard with pen-tools annotation, 1/2/4-way split boards, grid/lined/chalkboard backgrounds, and JSON save/load.",
       "version": "2.0.0",
       "tier": "first",
       "format": "flutter.BDM",
@@ -870,16 +909,15 @@
         "toast",
         "theme"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/pendock.flutter.BDM",
+      "url": "https://bodock.753210.xyz/store/first/pendock.flutter.BDM",
       "sha256": "44aee9928181a2428d4dcb424e1f9d71099f2601b6a2ce40c60aeb475b282f26",
-      "sizeBytes": 779182,
-      "rawEvcBytes": 779129
+      "sizeBytes": 779182
     },
     {
       "id": "random",
       "package": "random",
       "name": "RandomDock · 랜덤 뽑기 & 모둠 편성",
-      "description": "결석생 제외, 발표자 랜덤 뽑기, 주사위 및 자동 모둠 편성 도구",
+      "description": "Class size & absentee exclusion, animated single/multi presenter picker, classroom dice roller, and automatic group generator.",
       "version": "2.0.0",
       "tier": "first",
       "format": "flutter.BDM",
@@ -911,16 +949,15 @@
         "toast",
         "theme"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/random.flutter.BDM",
+      "url": "https://bodock.753210.xyz/store/first/random.flutter.BDM",
       "sha256": "45896a9778c6bf4ecc2d4d5f6a3ae93dea76b0a3ca32f20962397765487e51dd",
-      "sizeBytes": 774315,
-      "rawEvcBytes": 774262
+      "sizeBytes": 774315
     },
     {
       "id": "search",
       "package": "search",
       "name": "SearchDock · 교실 통합 검색 브라우저",
-      "description": "Google·Naver·위키백과·EBS 원탭 통합 검색 브라우저 및 검색 기록 관리",
+      "description": "One-tap Google, Naver, Wikipedia, and EBS classroom search tabs with embedded WebView browser and search history.",
       "version": "2.0.0",
       "tier": "first",
       "format": "flutter.BDM",
@@ -940,16 +977,15 @@
         "toast",
         "theme"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/search.flutter.BDM",
+      "url": "https://bodock.753210.xyz/store/first/search.flutter.BDM",
       "sha256": "67efef39124e2ced22354b05d4451336226b710d03dca3cbe2082da8a4d7ef14",
-      "sizeBytes": 775158,
-      "rawEvcBytes": 775105
+      "sizeBytes": 775158
     },
     {
       "id": "teacher-hub",
       "package": "teacher_hub",
       "name": "TeacherHub · 교사용 허브",
-      "description": "온라인 교실 모니터링, 급식 호출·쪽지 발송 및 OTP 발급 통합 교사 허브",
+      "description": "Teacher control dashboard with 24h online classrooms monitor, meal-call/class-message broadcaster, and 6-digit OTP issuer.",
       "version": "2.0.0",
       "tier": "first",
       "format": "flutter.BDM",
@@ -971,16 +1007,15 @@
         "toast",
         "theme"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/teacher-hub.flutter.BDM",
+      "url": "https://bodock.753210.xyz/store/first/teacher-hub.flutter.BDM",
       "sha256": "e3ad76595b693d5cf914b54d1d8817e0851d46d31504e6f0870156b74f0ace76",
-      "sizeBytes": 775601,
-      "rawEvcBytes": 775548
+      "sizeBytes": 775601
     },
     {
       "id": "video",
       "package": "video",
       "name": "VideoDock · 수업 영상 플레이어",
-      "description": "광고 없는 YouTube·수업 영상 재생 플레이어 및 재생목록 관리 모듈",
+      "description": "Distraction-free YouTube & lesson video embed player with saved playlists and fullscreen classroom playback.",
       "version": "2.0.0",
       "tier": "first",
       "format": "flutter.BDM",
@@ -1000,18 +1035,17 @@
         "toast",
         "theme"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/video.flutter.BDM",
+      "url": "https://bodock.753210.xyz/store/first/video.flutter.BDM",
       "sha256": "e190b7bb37b97dc3a07a7afa6f26df04edf90da7092523e4722625eac2f5842d",
-      "sizeBytes": 768742,
-      "rawEvcBytes": 768689
+      "sizeBytes": 768742
     },
     {
       "id": "pdf-pen",
       "name": "PDF · 웹 판서 뷰어",
-      "description": "웹 샌드박스 기반 HTML5 PDF 및 캔버스 판서 뷰어",
+      "description": "Sandboxed HTML5 PDF & Canvas viewer running on sys-webview with minimal BodockSDK.",
       "version": "1.0.0",
       "tier": "second",
-      "format": "html",
+      "format": "web.BDM",
       "encrypted": false,
       "required": false,
       "modes": [
@@ -1021,17 +1055,18 @@
       "permissions": [
         "sdk.basic"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/second/pdf-pen/index.html",
-      "sha256": "fea8c7e6c71b9ecd310c01f2967b822f60239f07e621cc4f3bb2916959bd0f0c",
-      "sizeBytes": 640
+      "hasWidget": false,
+      "url": "https://bodock.753210.xyz/store/second/pdf-pen.web.BDM",
+      "sha256": "69f5a82bedf5374709091d1b9a6f283bcb256106a0bd8ffe50dd73f80383b0e7",
+      "sizeBytes": 1196
     },
     {
       "id": "timer-web",
       "name": "포모도로 웹 타이머",
-      "description": "웹 샌드박스에서 실행되는 포모도로 타이머 모듈",
+      "description": "Community Second-Party HTML timer running in sys-webview sandbox.",
       "version": "1.0.0",
       "tier": "second",
-      "format": "html",
+      "format": "web.BDM",
       "encrypted": false,
       "required": false,
       "modes": [
@@ -1041,9 +1076,140 @@
       "permissions": [
         "sdk.basic"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/second/timer-web/index.html",
-      "sha256": "042d6cbf5e86203f6057219ddeb3156eb875534aff4e080716c89ac9300895a5",
-      "sizeBytes": 480
+      "hasWidget": false,
+      "url": "https://bodock.753210.xyz/store/second/timer-web.web.BDM",
+      "sha256": "9aa71a17979078ef8ad4dc645d2be9af8df95b9db4688db6ca33a629ba2bfae1",
+      "sizeBytes": 1028
+    },
+    {
+      "id": "class-routine-timer",
+      "name": "수업 루틴 타이머 (집중·활동·정리)",
+      "description": "생각 열기·활동·정리 등 수업 단계를 순차적으로 진행하는 교실 루틴 타이머와 홈 화면 위젯입니다.",
+      "version": "1.0.0",
+      "tier": "third",
+      "format": "web.BDM",
+      "encrypted": false,
+      "required": false,
+      "modes": [
+        "classroom",
+        "teacher"
+      ],
+      "category": "classroom",
+      "entry": "index.html",
+      "icon": "timer",
+      "accentColor": "#22C55E",
+      "developer": {
+        "name": "Bo-dock Community",
+        "github": "@hiJiwho"
+      },
+      "presentation": "modal",
+      "permissions": [
+        "storage",
+        "theme",
+        "toast"
+      ],
+      "hasWidget": true,
+      "widget": {
+        "enabled": true,
+        "entry": "widget.html",
+        "defaultSpanX": 2,
+        "defaultSpanY": 1,
+        "minSpanX": 1,
+        "minSpanY": 1,
+        "maxSpanX": 4,
+        "maxSpanY": 2,
+        "refreshSec": 1
+      },
+      "url": "https://bodock.753210.xyz/store/third/class-routine-timer.web.BDM",
+      "sha256": "e3506ca7bc626c9eebe42f9309e662f7388e88460e291b0d13498ea06961b60a",
+      "sizeBytes": 14942
+    },
+    {
+      "id": "pomodoro-timer",
+      "name": "포모도로 교실 타이머",
+      "description": "BodockSDK v2.0.0 기반 집중/휴식 교실 포모도로 타이머 + 홈 화면 위젯",
+      "version": "2.0.0",
+      "tier": "third",
+      "format": "web.BDM",
+      "encrypted": false,
+      "required": false,
+      "modes": [
+        "classroom",
+        "teacher",
+        "student"
+      ],
+      "category": "classroom",
+      "entry": "index.html",
+      "icon": "timer",
+      "accentColor": "#3B82F6",
+      "developer": {
+        "name": "Bo-dock Community",
+        "github": "@hiJiwho"
+      },
+      "presentation": "modal",
+      "permissions": [
+        "storage",
+        "theme",
+        "toast"
+      ],
+      "hasWidget": true,
+      "widget": {
+        "enabled": true,
+        "entry": "widget.html",
+        "defaultSpanX": 2,
+        "defaultSpanY": 1,
+        "minSpanX": 1,
+        "minSpanY": 1,
+        "maxSpanX": 4,
+        "maxSpanY": 2,
+        "refreshSec": 0
+      },
+      "url": "https://bodock.753210.xyz/store/third/pomodoro-timer.web.BDM",
+      "sha256": "e93db2570834ae5154dbed6bfaa28e8cf7a73cc33cade2ab862124c475a363ec",
+      "sizeBytes": 33933
+    },
+    {
+      "id": "team-scoreboard",
+      "name": "모둠 점수판 & 보상 보드",
+      "description": "모둠별 점수 가감, 1위 왕관 강조, 최근 점수 기록을 지원하는 교실 모둠 점수판과 홈 화면 위젯입니다.",
+      "version": "1.0.0",
+      "tier": "third",
+      "format": "web.BDM",
+      "encrypted": false,
+      "required": false,
+      "modes": [
+        "classroom",
+        "teacher"
+      ],
+      "category": "classroom",
+      "entry": "index.html",
+      "icon": "scoreboard",
+      "accentColor": "#F59E0B",
+      "developer": {
+        "name": "Bo-dock Community",
+        "github": "@hiJiwho"
+      },
+      "presentation": "modal",
+      "permissions": [
+        "storage",
+        "theme",
+        "toast"
+      ],
+      "hasWidget": true,
+      "widget": {
+        "enabled": true,
+        "entry": "widget.html",
+        "defaultSpanX": 2,
+        "defaultSpanY": 2,
+        "minSpanX": 1,
+        "minSpanY": 1,
+        "maxSpanX": 4,
+        "maxSpanY": 4,
+        "refreshSec": 0
+      },
+      "url": "https://bodock.753210.xyz/store/third/team-scoreboard.web.BDM",
+      "sha256": "e4cf463d05c095b571783fdaa1090034de886ea6f769bbd85d34112f261d63cc",
+      "sizeBytes": 13330
     },
     {
       "id": "oobe",
@@ -1071,7 +1237,7 @@
         "ipc",
         "event"
       ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/system/oobe.sys.BDM"
+      "url": "https://bodock.753210.xyz/store/system/oobe.sys.BDM"
     }
   ]
 }
