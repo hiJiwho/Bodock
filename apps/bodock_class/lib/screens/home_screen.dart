@@ -46,6 +46,7 @@ class HomeScreen extends StatefulWidget {
     this.onOpenBodockSettings,
     this.onOpenBodockStore,
     this.onOpenBodockModule,
+    this.onAllAppsClosed,
   });
 
   final PlatformLauncherService? launcherService;
@@ -61,6 +62,7 @@ class HomeScreen extends StatefulWidget {
   final VoidCallback? onOpenBodockSettings;
   final VoidCallback? onOpenBodockStore;
   final ValueChanged<String>? onOpenBodockModule;
+  final VoidCallback? onAllAppsClosed;
 
   /// Computes automatic classroom dashboard widgets to place on a fresh home
   /// workspace based on the first-party modules installed in [manager].
@@ -671,6 +673,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     FocusManager.instance.primaryFocus?.unfocus();
     FocusScope.of(context).unfocus();
     _allAppsController.reverse();
+    widget.onAllAppsClosed?.call();
   }
 
   void _openWidgetsPickerSheet() {

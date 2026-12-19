@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import '../evc/bodock_bdm_spec.dart';
@@ -482,16 +483,29 @@ class _BodockModuleViewState extends State<BodockModuleView> {
           html = text;
         }
 
-        final webWidget = await _delegateToWebViewSysMod(
-          rt: rt,
-          url: url,
-          html: html,
-          title: title,
-          spanX: effectiveSpanX,
-          spanY: effectiveSpanY,
-          widgetEntry: widgetEntry,
-          allowNativeWebViewFallback: true,
-        );
+        Widget? webWidget;
+        if (!kIsWeb && widget.isWidgetMode && (html.isNotEmpty || url.isNotEmpty)) {
+          webWidget = BodockDesktopWebWidgetHost(
+            key: ValueKey('bodock_desktop_web_widget_${widget.module.id}'),
+            manager: widget.manager,
+            module: widget.module,
+            html: html,
+            url: url,
+            spanX: effectiveSpanX,
+            spanY: effectiveSpanY,
+          );
+        } else {
+          webWidget = await _delegateToWebViewSysMod(
+            rt: rt,
+            url: url,
+            html: html,
+            title: title,
+            spanX: effectiveSpanX,
+            spanY: effectiveSpanY,
+            widgetEntry: widgetEntry,
+            allowNativeWebViewFallback: true,
+          );
+        }
 
         if (!mounted) return;
         setState(() {
@@ -984,6 +998,396 @@ class _BodockModuleViewState extends State<BodockModuleView> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Desktop host for `.web.BDM` home widgets (e.g. Codock '오늘의 요약 위젯').
+///
+/// Bridges `window.BodockSDK` / `window.BodockBridge` calls from the native
+/// WebView to [BodockModuleManager] & [BodockSyscalls], enforces a load timeout,
+/// and guards against widgets remaining stuck on loading placeholder text
+/// (`"위젯 데이터를 불러오는 중..."`) by transitioning cleanly to an empty/error
+/// state with a retry button.
+class BodockDesktopWebWidgetHost extends StatefulWidget {
+  const BodockDesktopWebWidgetHost({
+    super.key,
+    required this.manager,
+    required this.module,
+    this.html = '',
+    this.url = '',
+    this.spanX = 2,
+    this.spanY = 2,
+    this.controller,
+    this.loadTimeout = const Duration(seconds: 10),
+    this.dataWatchdogTimeout = const Duration(seconds: 8),
+    this.onOpenModule,
+  });
+
+  final BodockModuleManager manager;
+  final BodockModuleManifest module;
+  final String html;
+  final String url;
+  final int spanX;
+  final int spanY;
+  final BodockNativeWebViewController? controller;
+  final Duration loadTimeout;
+  final Duration dataWatchdogTimeout;
+  final VoidCallback? onOpenModule;
+
+  /// JS snippet that inspects whether the widget DOM is still stuck on a
+  /// loading placeholder string (e.g., Codock's default `'위젯 데이터를 불러오는 중...'`).
+  static const String kStuckLoadingCheckScript = '''
+(function() {
+  try {
+    var statusEl = document.querySelector('[data-comp-id="widget_status"], #widget_status');
+    var statusText = statusEl ? (statusEl.textContent || '').trim() : '';
+    var bodyText = (document.body && document.body.innerText ? document.body.innerText : '').trim();
+    var hay = statusText || bodyText;
+    if (!hay) return 'empty';
+    if (hay.indexOf('위젯 데이터를 불러오는 중') !== -1 || hay === '불러오는 중...' || hay === '불러오는 중…') {
+      return 'stuck';
+    }
+    return 'ready';
+  } catch (_) {
+    return 'ready';
+  }
+})()
+''';
+
+  @override
+  State<BodockDesktopWebWidgetHost> createState() =>
+      _BodockDesktopWebWidgetHostState();
+}
+
+class _BodockDesktopWebWidgetHostState
+    extends State<BodockDesktopWebWidgetHost> {
+  late final BodockNativeWebViewController _controller;
+  late final bool _ownsController;
+  Timer? _dataWatchdogTimer;
+  String? _fallbackMessage;
+  bool _isFallbackError = false;
+  int _reloadGeneration = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _ownsController = widget.controller == null;
+    _controller = widget.controller ?? BodockNativeWebViewController();
+  }
+
+  @override
+  void dispose() {
+    _dataWatchdogTimer?.cancel();
+    if (_ownsController) {
+      _controller.dispose();
+    }
+    super.dispose();
+  }
+
+  String _buildBridgeShimScript() {
+    final safeModId = jsonEncode(widget.module.id);
+    return '''
+(function() {
+  if (window.__bodockDesktopWidgetBridgeReady) return;
+  window.__bodockDesktopWidgetBridgeReady = true;
+  var _pending = {};
+  var _seq = 1;
+  function _send(namespace, method, params) {
+    return new Promise(function(resolve, reject) {
+      var id = 'dw_' + (_seq++);
+      var timer = setTimeout(function() {
+        if (_pending[id]) {
+          delete _pending[id];
+          reject(new Error('timeout'));
+        }
+      }, 6000);
+      _pending[id] = {
+        resolve: function(v) { clearTimeout(timer); resolve(v); },
+        reject: function(e) { clearTimeout(timer); reject(e); }
+      };
+      var payload = JSON.stringify({
+        id: id,
+        moduleId: $safeModId,
+        namespace: namespace,
+        method: method,
+        params: params || {}
+      });
+      if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
+        window.chrome.webview.postMessage(payload);
+      } else if (window.BodockNativeChannel && window.BodockNativeChannel.postMessage) {
+        window.BodockNativeChannel.postMessage(payload);
+      } else {
+        clearTimeout(timer);
+        delete _pending[id];
+        resolve(null);
+      }
+    });
+  }
+  window.__bodockResolve = function(id, responseJson) {
+    var entry = _pending[id];
+    if (!entry) return;
+    delete _pending[id];
+    try {
+      var data = typeof responseJson === 'string' ? JSON.parse(responseJson) : responseJson;
+      if (data && data.ok === false) entry.reject(new Error(data.error || 'IPC error'));
+      else entry.resolve(data && data.data !== undefined ? data.data : data);
+    } catch (e) {
+      entry.reject(e);
+    }
+  };
+  if (!window.BodockSDK) {
+    window.BodockSDK = {
+      __injected: true,
+      version: '2.0.0',
+      moduleId: $safeModId,
+      school: { getProfile: function() { return _send('school', 'getProfile', {}); } },
+      neis: { getMeal: function(o) { return _send('neis', 'getMeal', o || {}); } },
+      timetable: { getToday: function(o) { return _send('timetable', 'getToday', o || {}); } },
+      kv: {
+        get: function(key) { return _send('kv', 'get', { key: key }); },
+        set: function(key, value) { return _send('kv', 'set', { key: key, value: value }); },
+        remove: function(key) { return _send('kv', 'remove', { key: key }); }
+      },
+      storage: {
+        get: function(key) { return _send('storage', 'get', { key: key }); },
+        set: function(key, value) { return _send('storage', 'set', { key: key, value: value }); },
+        remove: function(key) { return _send('storage', 'remove', { key: key }); }
+      },
+      theme: { get: function() { return Promise.resolve({ mode: 'dark' }); } },
+      toast: { show: function(message, level) { return _send('toast', 'show', { message: message, level: level || 'info' }); } },
+      widget: {
+        id: 'default',
+        isWidgetMode: true,
+        getSize: function() { return { spanX: ${widget.spanX}, spanY: ${widget.spanY} }; },
+        onResize: function() {},
+        openApp: function(params) { return _send('widget', 'openApp', params || {}); }
+      }
+    };
+  }
+})();
+''';
+  }
+
+  void _onPageFinished(String _) {
+    unawaited(_controller.evaluateJavascript(_buildBridgeShimScript()));
+    _startDataWatchdog();
+  }
+
+  void _startDataWatchdog() {
+    _dataWatchdogTimer?.cancel();
+    _dataWatchdogTimer = Timer(widget.dataWatchdogTimeout, () async {
+      if (!mounted || _fallbackMessage != null) return;
+      try {
+        final raw = await _controller.evaluateJavascript(
+          BodockDesktopWebWidgetHost.kStuckLoadingCheckScript,
+        );
+        if (!mounted || _fallbackMessage != null) return;
+        final normalized = (raw ?? '').replaceAll('"', '').trim().toLowerCase();
+        if (normalized == 'stuck' || normalized == 'empty') {
+          setState(() {
+            _isFallbackError = false;
+            _fallbackMessage = '표시할 위젯 데이터가 없습니다.';
+          });
+        }
+      } catch (_) {
+        if (!mounted || _fallbackMessage != null) return;
+        setState(() {
+          _isFallbackError = true;
+          _fallbackMessage = '위젯 데이터를 불러오지 못했습니다.';
+        });
+      }
+    });
+  }
+
+  Future<void> _handleJsMessage(String rawMessage) async {
+    String reqId = '';
+    try {
+      final decoded = jsonDecode(rawMessage);
+      if (decoded is! Map) return;
+      reqId = (decoded['id'] ?? '').toString();
+      final ns = (decoded['namespace'] ?? '').toString().trim().toLowerCase();
+      final method = (decoded['method'] ?? '').toString().trim();
+      final params = decoded['params'] is Map
+          ? Map<String, dynamic>.from(decoded['params'] as Map)
+          : const <String, dynamic>{};
+
+      dynamic data;
+      switch (ns) {
+        case 'school':
+          data = <String, dynamic>{
+            'schoolName': widget.manager.schoolName,
+            'grade': widget.manager.grade,
+            'classNo': widget.manager.classNo,
+            'role': widget.manager.userRole,
+          };
+          break;
+        case 'timetable':
+          data = widget.manager.cachedTodayTimetable ??
+              const <String, dynamic>{'periods': <dynamic>[]};
+          break;
+        case 'neis':
+          data = widget.manager.cachedTodayMeal ??
+              const <String, dynamic>{'dishes': <dynamic>[]};
+          break;
+        case 'kv':
+        case 'storage':
+          final key = (params['key'] ?? '').toString();
+          if (method == 'get') {
+            data = key.isEmpty
+                ? null
+                : await widget.manager.syscalls
+                    .kvGet(widget.module.id, key)
+                    .timeout(const Duration(seconds: 4), onTimeout: () => null);
+          } else if (method == 'set' && key.isNotEmpty) {
+            await widget.manager.syscalls
+                .kvSet(widget.module.id, key, params['value'])
+                .timeout(const Duration(seconds: 4), onTimeout: () {});
+            data = true;
+          } else if (method == 'remove' && key.isNotEmpty) {
+            await widget.manager.syscalls
+                .kvSet(widget.module.id, key, null)
+                .timeout(const Duration(seconds: 4), onTimeout: () {});
+            data = true;
+          }
+          break;
+        case 'theme':
+          data = const <String, dynamic>{'mode': 'dark'};
+          break;
+        case 'widget':
+          if (method == 'openApp') {
+            widget.onOpenModule?.call();
+          }
+          data = true;
+          break;
+        default:
+          data = null;
+      }
+
+      if (reqId.isNotEmpty) {
+        final payload = jsonEncode(<String, dynamic>{'ok': true, 'data': data});
+        await _controller.evaluateJavascript(
+          'window.__bodockResolve && window.__bodockResolve(${jsonEncode(reqId)}, ${jsonEncode(payload)});',
+        );
+      }
+    } catch (e) {
+      if (reqId.isNotEmpty) {
+        final payload =
+            jsonEncode(<String, dynamic>{'ok': false, 'error': e.toString()});
+        await _controller.evaluateJavascript(
+          'window.__bodockResolve && window.__bodockResolve(${jsonEncode(reqId)}, ${jsonEncode(payload)});',
+        );
+      }
+    }
+  }
+
+  void _handleWebError(String error) {
+    _dataWatchdogTimer?.cancel();
+    if (!mounted) return;
+    void applyError() {
+      if (!mounted) return;
+      setState(() {
+        _isFallbackError = true;
+        _fallbackMessage = '위젯 데이터를 불러오지 못했습니다.';
+      });
+    }
+    if (WidgetsBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => applyError());
+    } else {
+      applyError();
+    }
+  }
+
+  void _handleRetry() {
+    _dataWatchdogTimer?.cancel();
+    _controller.clearError();
+    setState(() {
+      _fallbackMessage = null;
+      _isFallbackError = false;
+      _reloadGeneration++;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = _fallbackMessage;
+    if (fallback != null) {
+      final title = bodockDisplayName(
+        widget.module.id,
+        fallback: widget.module.name,
+      );
+      return Container(
+        key: const Key('bodock_desktop_widget_fallback'),
+        color: BodockSurfaceTokens.surface.withValues(alpha: 0.92),
+        padding: const EdgeInsets.all(12),
+        alignment: Alignment.center,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                _isFallbackError
+                    ? Icons.error_outline_rounded
+                    : Icons.inbox_rounded,
+                size: 24,
+                color: _isFallbackError
+                    ? const Color(0xFFF59E0B)
+                    : BodockSurfaceTokens.textSecondary,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: BodockSurfaceTokens.textPrimary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                fallback,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: BodockSurfaceTokens.textSecondary,
+                  fontSize: 12,
+                ),
+              ),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                key: const Key('bodock_desktop_widget_retry_button'),
+                onPressed: _handleRetry,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: BodockColors.cyan,
+                  side: const BorderSide(color: BodockColors.border),
+                  visualDensity: VisualDensity.compact,
+                ),
+                icon: const Icon(Icons.refresh_rounded, size: 15),
+                label: const Text('다시 시도'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return BodockNativeWebView(
+      key: ValueKey('bodock_desktop_widget_wv_$_reloadGeneration'),
+      controller: _controller,
+      initialHtml: widget.html.isNotEmpty ? widget.html : null,
+      initialUrl:
+          widget.html.isEmpty && widget.url.isNotEmpty ? widget.url : null,
+      baseUrl: widget.html.isNotEmpty && widget.url.isNotEmpty
+          ? widget.url
+          : null,
+      loadTimeout: widget.loadTimeout,
+      onPageFinished: _onPageFinished,
+      onJsMessage: (msg) => unawaited(_handleJsMessage(msg)),
+      onError: _handleWebError,
+      onRetry: _handleRetry,
     );
   }
 }

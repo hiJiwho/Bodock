@@ -36,6 +36,9 @@ class BodockNativeWindowLauncher {
   @visibleForTesting
   static VoidCallback? exitOverride;
 
+  @visibleForTesting
+  static Future<void> Function()? restoreHomeFocusOverride;
+
   static Future<BodockNativeWindowLaunchResult> launch({
     required String moduleId,
     String? role,
@@ -70,6 +73,8 @@ class BodockNativeWindowLauncher {
   static Future<bool> closeNativeWindow() async => false;
 
   static Future<void> closeCurrentNativeWindow() async {}
+
+  static Future<void> restoreHomeFocus() async {}
 
   static void disposeForTest() {}
 }

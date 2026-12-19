@@ -425,12 +425,36 @@ bool FlutterWindow::OnCreate() {
             else if (auto v64 = std::get_if<int64_t>(call.arguments())) pid = static_cast<int>(*v64);
           }
           result->Success(flutter::EncodableValue(IsProcessAliveWin32(pid)));
+        } else if (call.method_name() == "restoreHomeFocus") {
+          if (hwnd != nullptr && !this->is_sub_window_) {
+            ReleaseCapture();
+            EnableWindow(hwnd, TRUE);
+            LONG_PTR ex = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
+            if ((ex & WS_EX_TRANSPARENT) != 0) {
+              ex &= ~(WS_EX_LAYERED | WS_EX_TRANSPARENT);
+              SetWindowLongPtr(hwnd, GWL_EXSTYLE, ex);
+              SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                           SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                               SWP_FRAMECHANGED);
+            }
+            if (IsIconic(hwnd)) {
+              ShowWindow(hwnd, SW_RESTORE);
+            }
+            SetForegroundWindow(hwnd);
+            SetActiveWindow(hwnd);
+            HWND child = this->GetChildContent();
+            if (child != nullptr) {
+              EnableWindow(child, TRUE);
+              SetFocus(child);
+            }
+          }
+          result->Success(flutter::EncodableValue(true));
         } else {
           result->NotImplemented();
         }
       });
 
-  flutter_controller_->engine()->SetNextFrameCallback([&]() {
+  flutter_controller_->engine()->SetNextFrameCallback([this]() {
     if (this->is_sub_window_) {
       HWND sub_hwnd = this->GetHandle();
       if (sub_hwnd != nullptr) {
@@ -450,7 +474,10 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
-  g_overlay_channel = nullptr;
+  if (g_overlay_channel) {
+    g_overlay_channel->SetMethodCallHandler(nullptr);
+    g_overlay_channel = nullptr;
+  }
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -474,7 +501,30 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
 
   switch (message) {
     case WM_FONTCHANGE:
-      flutter_controller_->engine()->ReloadSystemFonts();
+      if (flutter_controller_ && flutter_controller_->engine()) {
+        flutter_controller_->engine()->ReloadSystemFonts();
+      }
+      break;
+    case WM_MOUSEACTIVATE:
+      if (!is_sub_window_) {
+        HWND capture = GetCapture();
+        HWND child = GetChildContent();
+        if (capture != nullptr && capture != hwnd && capture != child) {
+          ReleaseCapture();
+        }
+        return MA_ACTIVATE;
+      }
+      break;
+    case WM_ACTIVATE:
+      if (!is_sub_window_ && LOWORD(wparam) != WA_INACTIVE) {
+        ReleaseCapture();
+        EnableWindow(hwnd, TRUE);
+        HWND child = GetChildContent();
+        if (child != nullptr) {
+          EnableWindow(child, TRUE);
+          SetFocus(child);
+        }
+      }
       break;
     case WM_SIZE:
       if (is_sub_window_ && wparam == SIZE_RESTORED &&

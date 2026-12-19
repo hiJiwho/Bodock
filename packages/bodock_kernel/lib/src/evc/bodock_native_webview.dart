@@ -123,6 +123,20 @@ class BodockNativeWebViewController extends ChangeNotifier {
     onJsMessage?.call(rawMessage);
   }
 
+  /// Reports an external load/timeout error and notifies listeners.
+  void reportError(String error) {
+    _lastError = error;
+    onError?.call(error);
+    _safeNotifyListeners();
+  }
+
+  /// Clears any previously reported error before retrying a load.
+  void clearError() {
+    if (_lastError == null) return;
+    _lastError = null;
+    _safeNotifyListeners();
+  }
+
   Future<void> _transportLoadUrl(String url) async {
     if (_customTransport != null) {
       await _customTransport.loadUrl(url);
@@ -351,6 +365,8 @@ class BodockNativeWebView extends StatefulWidget {
     this.onPageStarted,
     this.onPageFinished,
     this.onError,
+    this.onRetry,
+    this.loadTimeout,
     this.backgroundColor = Colors.transparent,
   });
 
@@ -363,6 +379,8 @@ class BodockNativeWebView extends StatefulWidget {
   final void Function(String url)? onPageStarted;
   final void Function(String url)? onPageFinished;
   final void Function(String error)? onError;
+  final VoidCallback? onRetry;
+  final Duration? loadTimeout;
   final Color backgroundColor;
 
   @override
@@ -373,6 +391,9 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
   late final BodockNativeWebViewController _controller;
   late final bool _ownsController;
   StreamSubscription<dynamic>? _windowsMsgSub;
+  StreamSubscription<ww.LoadingState>? _windowsLoadingSub;
+  Timer? _loadTimeoutTimer;
+  bool _pageFinished = false;
 
   @override
   void initState() {
@@ -385,7 +406,37 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
     if (widget.onError != null) {
       _controller.onError = widget.onError;
     }
+    _startLoadTimeout();
     unawaited(_initPlatformWebView());
+  }
+
+  void _startLoadTimeout() {
+    _loadTimeoutTimer?.cancel();
+    _loadTimeoutTimer = null;
+    final timeout = widget.loadTimeout;
+    if (timeout == null) return;
+    _loadTimeoutTimer = Timer(timeout, () {
+      if (!mounted || _pageFinished) return;
+      _controller.reportError('위젯 데이터를 불러오지 못했습니다 (시간 초과)');
+    });
+  }
+
+  void _markPageFinished(String url) {
+    _pageFinished = true;
+    _loadTimeoutTimer?.cancel();
+    _loadTimeoutTimer = null;
+    widget.onPageFinished?.call(url);
+  }
+
+  void _handleRetry() {
+    _pageFinished = false;
+    _controller.clearError();
+    _startLoadTimeout();
+    if (widget.onRetry != null) {
+      widget.onRetry!();
+      return;
+    }
+    unawaited(_controller.reload());
   }
 
   @override
@@ -401,9 +452,13 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
     if (widget.initialUrl != oldWidget.initialUrl &&
         widget.initialUrl != null &&
         widget.initialUrl!.isNotEmpty) {
+      _pageFinished = false;
+      _startLoadTimeout();
       unawaited(_controller.loadUrl(appendBodockEmbedParam(widget.initialUrl!)));
     } else if (widget.initialHtml != oldWidget.initialHtml &&
         widget.initialHtml != null) {
+      _pageFinished = false;
+      _startLoadTimeout();
       unawaited(
         _controller.loadHtmlString(widget.initialHtml!, baseUrl: widget.baseUrl),
       );
@@ -412,6 +467,8 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
 
   @override
   void dispose() {
+    _loadTimeoutTimer?.cancel();
+    unawaited(_windowsLoadingSub?.cancel());
     unawaited(_windowsMsgSub?.cancel());
     if (_ownsController) {
       _controller.dispose();
@@ -422,7 +479,9 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
   }
 
   Future<void> _initPlatformWebView() async {
-    if (kIsWeb) {
+    if (kIsWeb ||
+        _controller._customTransport != null ||
+        _controller.headlessJsEvaluator != null) {
       await _mountHeadless();
       return;
     }
@@ -441,9 +500,11 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
           ..setNavigationDelegate(
             wf.NavigationDelegate(
               onPageStarted: (url) => widget.onPageStarted?.call(url),
-              onPageFinished: (url) => widget.onPageFinished?.call(url),
-              onWebResourceError: (err) =>
-                  widget.onError?.call(err.description),
+              onPageFinished: (url) => _markPageFinished(url),
+              onWebResourceError: (err) {
+                _loadTimeoutTimer?.cancel();
+                widget.onError?.call(err.description);
+              },
             ),
           );
         _controller._attachFlutter(fc);
@@ -474,6 +535,16 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
               : msg.toString();
           _controller.dispatchJsMessage(raw);
         });
+        _windowsLoadingSub = wc.loadingState.listen((state) {
+          if (!mounted) return;
+          final activeUrl =
+              _controller.currentUrl ?? widget.baseUrl ?? 'about:blank';
+          if (state == ww.LoadingState.loading) {
+            widget.onPageStarted?.call(activeUrl);
+          } else if (state == ww.LoadingState.navigationCompleted) {
+            _markPageFinished(activeUrl);
+          }
+        });
         _controller._attachWindows(wc);
         if (widget.initialHtml != null) {
           await _controller.loadHtmlString(
@@ -496,15 +567,25 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
 
   Future<void> _mountHeadless({String? error}) async {
     _controller._attachHeadless(error: error);
+    if (error != null && error.isNotEmpty) {
+      _loadTimeoutTimer?.cancel();
+      if (widget.onError != null) {
+        unawaited(Future<void>.microtask(() {
+          if (mounted) widget.onError?.call(error);
+        }));
+      }
+      if (mounted) setState(() {});
+      return;
+    }
     if (widget.initialHtml != null) {
       await _controller.loadHtmlString(
         widget.initialHtml!,
         baseUrl: widget.baseUrl,
       );
-      widget.onPageFinished?.call(widget.baseUrl ?? 'about:blank');
+      _markPageFinished(widget.baseUrl ?? 'about:blank');
     } else if (widget.initialUrl != null && widget.initialUrl!.isNotEmpty) {
       await _controller.loadUrl(appendBodockEmbedParam(widget.initialUrl!));
-      widget.onPageFinished?.call(widget.initialUrl!);
+      _markPageFinished(widget.initialUrl!);
     }
     if (mounted) setState(() {});
   }
@@ -520,14 +601,26 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
             key: const Key('bodock_native_webview_error'),
             color: widget.backgroundColor,
             alignment: Alignment.center,
-            padding: const EdgeInsets.all(16),
-            child: Text(
-              '페이지를 불러올 수 없습니다.\n$error',
-              textAlign: TextAlign.center,
-              maxLines: 4,
-              overflow: TextOverflow.ellipsis,
-              textDirection: TextDirection.ltr,
-              style: const TextStyle(fontSize: 13, color: Color(0xFF94A3B8)),
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '페이지를 불러올 수 없습니다.\n$error',
+                  textAlign: TextAlign.center,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  textDirection: TextDirection.ltr,
+                  style: const TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  key: const Key('bodock_native_webview_retry_button'),
+                  onPressed: _handleRetry,
+                  icon: const Icon(Icons.refresh_rounded, size: 15),
+                  label: const Text('다시 시도'),
+                ),
+              ],
             ),
           );
         }
