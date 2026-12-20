@@ -105,6 +105,11 @@ abstract final class BodockDomains {
   /// (Hosted on Cloudflare Workers Custom Domain, not Firebase Hosting.)
   static const String comciganProxyBaseUrl = 'https://comcigan.753210.xyz';
 
+  /// Cloudflare Worker public REST API for BDM Cloud (teacher Google Drive
+  /// `appDataFolder`, TBP links, `.BDM` metadata, and class-shared files).
+  /// (Hosted on Cloudflare Workers Custom Domain, not Firebase Hosting.)
+  static const String bdmCloudApiBaseUrl = 'https://cloud.bodock.753210.xyz';
+
   /// Map of external `.753210.xyz` alias hosts to their canonical `*.web.app`
   /// primary origins for backward-compatible link normalization / fallback.
   static const Map<String, String> legacyExternalAliases = <String, String>{

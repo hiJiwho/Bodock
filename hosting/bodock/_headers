@@ -10,6 +10,12 @@
   Access-Control-Allow-Origin: *
   Cache-Control: public, max-age=300
 
+/sdk/*
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, HEAD, OPTIONS
+  Access-Control-Allow-Headers: Content-Type
+  Cache-Control: public, max-age=300
+
 /*.BDM
   Content-Type: application/octet-stream
   X-Content-Type-Options: nosniff
