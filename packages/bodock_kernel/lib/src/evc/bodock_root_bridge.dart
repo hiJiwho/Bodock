@@ -115,6 +115,7 @@ class BodockPermissionGuard {
     'setMessages',
     'sendClassMessage',
     'sendMealCall',
+    'cancelMealCall',
     'getMeal',
     'getMonthMeals',
     'getSchedule',

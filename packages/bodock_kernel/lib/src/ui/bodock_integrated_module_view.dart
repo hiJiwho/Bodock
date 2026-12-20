@@ -571,7 +571,9 @@ class _BodockIntegratedModuleViewState
         'meal_call_message',
       );
       if (savedMsg is String && savedMsg.trim().isNotEmpty && mounted) {
-        _mealCallMessageController.text = savedMsg.trim();
+        setState(() {
+          _mealCallMessageController.text = savedMsg.trim();
+        });
       }
       final raw = await widget.manager.syscalls.kvGet(
         'sys-school',
@@ -670,6 +672,23 @@ class _BodockIntegratedModuleViewState
     }
   }
 
+  Future<void> _resetMealCallMessage() async {
+    _mealCallMessageController.text = _defaultMealCallMessage;
+    try {
+      await widget.manager.syscalls.kvSet(
+        'sys-school',
+        'meal_call_message',
+        _defaultMealCallMessage,
+      );
+    } catch (_) {}
+    if (mounted) {
+      setState(() {
+        _statusRequiresRetry = false;
+        _statusMessage = '호출 문구를 기본값으로 복원했습니다: "$_defaultMealCallMessage"';
+      });
+    }
+  }
+
   Future<void> _sendMealCall() async {
     if (_sendingMealCall) return;
     final grade = _selectedCallGrade;
@@ -719,7 +738,7 @@ class _BodockIntegratedModuleViewState
           'at': entry['at'],
         },
       );
-      if (res is Map && res['ok'] == true) {
+      if (res is Map && res['ok'] == true && res['offlineCached'] != true) {
         syncedRtdb = true;
       }
     } catch (_) {
@@ -772,68 +791,83 @@ class _BodockIntegratedModuleViewState
         ? widget.manager.teacherName
         : '교사';
     final now = DateTime.now();
+    var syncedRtdb = false;
     try {
-      await widget.manager.syscalls.ipcCall(
-        'sys-rtdb',
-        'cancelMealCall',
-        {
-          'grade': grade,
-          'classNum': classNo,
-          'classNo': classNo,
-          'schoolCode': widget.manager.schoolId,
-          'schoolId': widget.manager.schoolId,
-          'sender': sender,
-          'at': now.toIso8601String(),
-        },
-      );
-    } catch (_) {
-      // Offline or RTDB unconfigured: update local history cleanly.
-    }
+      try {
+        final res = await widget.manager.syscalls.ipcCall(
+          'sys-rtdb',
+          'cancelMealCall',
+          {
+            'grade': grade,
+            'classNum': classNo,
+            'classNo': classNo,
+            'schoolCode': widget.manager.schoolId,
+            'schoolId': widget.manager.schoolId,
+            'sender': sender,
+            'at': now.toIso8601String(),
+          },
+        );
+        if (res is Map && res['ok'] == true && res['offlineCached'] != true) {
+          syncedRtdb = true;
+        }
+      } catch (_) {
+        // Offline or RTDB unconfigured: update local history cleanly.
+      }
 
-    final updatedHistory = _mealCallHistory
-        .map((e) => Map<String, dynamic>.from(e))
-        .toList();
-    if (historyIndex != null &&
-        historyIndex >= 0 &&
-        historyIndex < updatedHistory.length) {
-      updatedHistory[historyIndex]['cancelled'] = true;
-      updatedHistory[historyIndex]['cancelledAt'] = now.toIso8601String();
-    } else {
-      for (final item in updatedHistory) {
-        final g = (item['grade'] as num?)?.toInt();
-        final c = (item['classNo'] as num?)?.toInt();
-        if (g == grade && c == classNo && item['cancelled'] != true) {
-          item['cancelled'] = true;
-          item['cancelledAt'] = now.toIso8601String();
-          break;
+      final updatedHistory = _mealCallHistory
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      if (historyIndex != null &&
+          historyIndex >= 0 &&
+          historyIndex < updatedHistory.length) {
+        updatedHistory[historyIndex]['cancelled'] = true;
+        updatedHistory[historyIndex]['cancelledAt'] = now.toIso8601String();
+        updatedHistory[historyIndex]['cancelSynced'] = syncedRtdb;
+      } else {
+        for (final item in updatedHistory) {
+          final g = (item['grade'] as num?)?.toInt();
+          final c = (item['classNo'] as num?)?.toInt();
+          if (g == grade && c == classNo && item['cancelled'] != true) {
+            item['cancelled'] = true;
+            item['cancelledAt'] = now.toIso8601String();
+            item['cancelSynced'] = syncedRtdb;
+            break;
+          }
         }
       }
-    }
 
-    try {
-      await widget.manager.syscalls.kvSet(
-        'sys-school',
-        'meal_call_history',
-        updatedHistory,
-      );
-      if (updatedHistory.isNotEmpty) {
+      try {
         await widget.manager.syscalls.kvSet(
           'sys-school',
-          'last_meal_call',
-          updatedHistory.first,
+          'meal_call_history',
+          updatedHistory,
         );
-      }
-    } catch (_) {}
+        if (updatedHistory.isNotEmpty) {
+          await widget.manager.syscalls.kvSet(
+            'sys-school',
+            'last_meal_call',
+            updatedHistory.first,
+          );
+        }
+      } catch (_) {}
 
-    if (mounted) {
-      setState(() {
-        _mealCallHistory
-          ..clear()
-          ..addAll(updatedHistory);
+      if (mounted) {
+        setState(() {
+          _mealCallHistory
+            ..clear()
+            ..addAll(updatedHistory);
+          _statusRequiresRetry = false;
+          _statusMessage = syncedRtdb
+              ? '$grade학년 $classNo반 급식 호출을 실시간 취소(회수)했습니다.'
+              : '$grade학년 $classNo반 급식 호출을 로컬에서 취소했습니다. (오프라인·네트워크 오류로 실시간 회수 보류)';
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _cancellingMealCall = false);
+      } else {
         _cancellingMealCall = false;
-        _statusRequiresRetry = false;
-        _statusMessage = '$grade학년 $classNo반 급식 호출을 취소(회수)했습니다.';
-      });
+      }
     }
   }
 
@@ -4650,12 +4684,37 @@ class _BodockIntegratedModuleViewState
                         foregroundColor: BodockSurfaceTokens.onAccent,
                       ),
                       icon: const Icon(Icons.restaurant_rounded, size: 22),
-                      label: Text(
-                        '$_selectedCallGrade학년 $_selectedCallClass반 급식 호출 보내기',
-                        style: const TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
-                        ),
+                      label: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '$_selectedCallGrade학년 $_selectedCallClass반 급식 호출 보내기',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          Text(
+                            key: const Key(
+                              'bodock_mealcall_active_message_preview',
+                            ),
+                            _mealCallMessageController.text.trim().isNotEmpty
+                                ? _mealCallMessageController.text.trim()
+                                : _defaultMealCallMessage,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: BodockSurfaceTokens.onAccent
+                                  .withValues(alpha: 0.88),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -4863,14 +4922,9 @@ class _BodockIntegratedModuleViewState
           title: '호출 문구 설정',
           trailing: TextButton(
             key: const Key('bodock_mealcall_reset_message_btn'),
-            onPressed: () {
-              setState(() {
-                _mealCallMessageController.text = _defaultMealCallMessage;
-              });
-              unawaited(_saveMealCallMessage());
-            },
+            onPressed: () => unawaited(_resetMealCallMessage()),
             style: TextButton.styleFrom(minimumSize: const Size(0, 40)),
-            child: const Text('기본값'),
+            child: const Text('기본값 복원'),
           ),
           child: Row(
             children: [
@@ -4878,6 +4932,8 @@ class _BodockIntegratedModuleViewState
                 child: TextField(
                   key: const Key('bodock_mealcall_message_input'),
                   controller: _mealCallMessageController,
+                  onChanged: (_) => setState(() {}),
+                  onSubmitted: (_) => unawaited(_saveMealCallMessage()),
                   decoration: InputDecoration(
                     hintText: _defaultMealCallMessage,
                     isDense: true,

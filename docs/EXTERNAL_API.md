@@ -51,18 +51,33 @@ https://bodock-login.web.app/?role=teacher&target=web&redirect=<encoded_return_u
 External authorized clients communicate with Bo-dock classroom devices via Firebase RTDB (`https://bodock-4e0af-default-rtdb.firebaseio.com`):
 
 - **Meal Call (`PATCH /eat_calls/{schoolCode}_{grade}_{classNum}.json`)**:
-  ```json
-  {
-    "schoolCode": "yangdong_ms",
-    "grade": 1,
-    "classNum": 1,
-    "called": true,
-    "mealMessage": "급식실로 이동해 주세요!",
-    "lastCalledAt": 1766113200000,
-    "calledBy": "교사",
-    "acknowledged": false
-  }
-  ```
+  - **Dispatch (`sendMealCall`)**:
+    ```json
+    {
+      "schoolCode": "yangdong_ms",
+      "grade": 1,
+      "classNum": 1,
+      "called": true,
+      "cancelled": false,
+      "mealMessage": "급식실로 이동해 주세요!",
+      "lastCalledAt": 1766113200000,
+      "calledBy": "교사",
+      "acknowledged": false
+    }
+    ```
+  - **Cancel / Recall (`cancelMealCall`)** — reuses the same `eat_calls/{schoolCode}_{grade}_{classNum}.json` path and existing RTDB write validation rules (`schoolCode`, `grade`, `classNum`). Classroom SSE and polling listeners immediately retract matching active banners and alert history entries when `called: false` or `cancelled: true` arrives:
+    ```json
+    {
+      "schoolCode": "yangdong_ms",
+      "grade": 1,
+      "classNum": 1,
+      "called": false,
+      "cancelled": true,
+      "cancelledAt": 1766113260000,
+      "cancelledBy": "교사",
+      "mealMessage": ""
+    }
+    ```
 - **Class Message (`PUT /messages/{schoolCode}/{targetClass}/latest.json`, `targetClass` = `"{grade}-{classNum}"` or `"ALL"`)**:
   ```json
   {
