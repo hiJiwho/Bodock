@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/classroom_routine_preset.dart';
 import '../models/launcher_item.dart';
 
 /// Persists and restores the Bo-dock home workspace layout (items, positions, spans,
@@ -16,6 +17,8 @@ class WorkspacePersistenceService {
 
   static String _keyForOrientation({required bool isLandscape}) =>
       isLandscape ? _landscapeLayoutKey : _portraitLayoutKey;
+
+  static Map<String, dynamic> encodeState(EngineWorkspaceState state) => _encodeState(state);
 
   static Map<String, dynamic> _encodeState(EngineWorkspaceState state) => {
         'countX': state.countX,
@@ -115,4 +118,111 @@ class WorkspacePersistenceService {
         if (item.folderItems.isNotEmpty)
           'folderItems': item.folderItems.map(_encodeItem).toList(),
       };
+
+  static const String _undoBackupLandscapeKey =
+      'bodock_workspace_undo_backup_v1_landscape';
+  static const String _undoBackupPortraitKey =
+      'bodock_workspace_undo_backup_v1_portrait';
+  static const String _customPresetsKey = 'bodock_custom_routine_presets_v1';
+
+  static String _undoKeyForOrientation({required bool isLandscape}) =>
+      isLandscape ? _undoBackupLandscapeKey : _undoBackupPortraitKey;
+
+  /// Saves a pre-preset-apply snapshot so the user can one-tap "되돌리기".
+  static Future<void> saveUndoBackup(
+    EngineWorkspaceState state, {
+    required bool isLandscape,
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _undoKeyForOrientation(isLandscape: isLandscape),
+        jsonEncode(_encodeState(state)),
+      );
+    } catch (_) {}
+  }
+
+  /// Loads the latest pre-preset-apply backup snapshot for [isLandscape].
+  static Future<Map<String, dynamic>?> loadUndoBackup({
+    required bool isLandscape,
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_undoKeyForOrientation(isLandscape: isLandscape));
+      if (raw == null || raw.isEmpty) return null;
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) return decoded;
+    } catch (_) {}
+    return null;
+  }
+
+  /// Clears the stored undo backup for [isLandscape].
+  static Future<void> clearUndoBackup({required bool isLandscape}) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_undoKeyForOrientation(isLandscape: isLandscape));
+    } catch (_) {}
+  }
+
+  /// Loads user-saved classroom routine presets from SharedPreferences.
+  static Future<List<ClassroomRoutinePreset>> loadCustomPresets() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_customPresetsKey);
+      if (raw == null || raw.isEmpty) return const <ClassroomRoutinePreset>[];
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        return decoded
+            .whereType<Map>()
+            .map(
+              (e) => ClassroomRoutinePreset.fromJson(
+                Map<String, dynamic>.from(e),
+              ),
+            )
+            .where((p) => !p.isBuiltIn && p.id.isNotEmpty)
+            .toList(growable: false);
+      }
+    } catch (_) {}
+    return const <ClassroomRoutinePreset>[];
+  }
+
+  static Future<void> _writeCustomPresets(
+    List<ClassroomRoutinePreset> presets,
+  ) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _customPresetsKey,
+        jsonEncode(presets.map((p) => p.toJson()).toList(growable: false)),
+      );
+    } catch (_) {}
+  }
+
+  static Future<void> saveCustomPreset(ClassroomRoutinePreset preset) async {
+    final list = (await loadCustomPresets()).toList();
+    final idx = list.indexWhere((p) => p.id == preset.id);
+    if (idx >= 0) {
+      list[idx] = preset;
+    } else {
+      list.add(preset);
+    }
+    await _writeCustomPresets(list);
+  }
+
+  static Future<void> renameCustomPreset(String presetId, String newName) async {
+    final trimmed = newName.trim();
+    if (trimmed.isEmpty) return;
+    final list = (await loadCustomPresets()).toList();
+    final idx = list.indexWhere((p) => p.id == presetId);
+    if (idx < 0) return;
+    list[idx] = list[idx].copyWith(name: trimmed);
+    await _writeCustomPresets(list);
+  }
+
+  static Future<void> deleteCustomPreset(String presetId) async {
+    final list = (await loadCustomPresets())
+        .where((p) => p.id != presetId)
+        .toList(growable: false);
+    await _writeCustomPresets(list);
+  }
 }

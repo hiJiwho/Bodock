@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../runtime/bodock_module_manager.dart';
+import '../services/bodock_connectivity_service.dart';
 import '../theme/bodock_design_system.dart';
 import 'bodock_integrated_module_view.dart';
 
@@ -58,6 +59,7 @@ class _BodockAcademicCalendarPanelState
   bool _loading = false;
   String? _error;
   String _origin = '';
+  DateTime? _cachedAt;
   String _schoolName = '';
   int _fetchSeq = 0;
 
@@ -153,9 +155,16 @@ class _BodockAcademicCalendarPanelState
           }
         }
       }
+      DateTime? cachedAt;
+      if (res is Map) {
+        cachedAt = BodockConnectivityService.extractCacheTimestamp(
+          Map<String, dynamic>.from(res),
+        );
+      }
       _monthCache[key] = events;
       setState(() {
         _origin = origin;
+        _cachedAt = cachedAt ?? (events.isNotEmpty ? DateTime.now() : null);
         _schoolName = schoolName;
         _loading = false;
         _error = null;
@@ -267,8 +276,9 @@ class _BodockAcademicCalendarPanelState
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                      if (_origin == 'offline')
+                      if (_origin == 'offline' || widget.manager.isOffline)
                         Container(
+                          key: const Key('bodock_calendar_offline_badge'),
                           padding: const EdgeInsets.symmetric(
                             horizontal: 8,
                             vertical: 3,
@@ -280,9 +290,14 @@ class _BodockAcademicCalendarPanelState
                               color: BodockSurfaceTokens.outline,
                             ),
                           ),
-                          child: const Text(
-                            '오프라인',
-                            style: TextStyle(
+                          child: Text(
+                            (_monthCache[_monthKey(_year, _month)]?.isNotEmpty ??
+                                    false)
+                                ? BodockConnectivityService.formatCacheLabel(
+                                    _cachedAt,
+                                  )
+                                : BodockConnectivityService.offlineNoCacheLabel,
+                            style: const TextStyle(
                               color: BodockSurfaceTokens.textSecondary,
                               fontSize: 11,
                               fontWeight: FontWeight.w700,

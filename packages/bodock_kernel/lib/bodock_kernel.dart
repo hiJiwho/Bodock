@@ -84,3 +84,5 @@ export 'src/ui/bodock_monthly_meal_calendar_dialog.dart';
 export 'src/ui/bodock_tbp_creator_dialog.dart';
 export 'src/ui/bodock_tbp_dhash_engine.dart';
 export 'src/ui/bodock_tbp_viewer_dialog.dart';
+export 'src/models/bodock_store_curation.dart';
+export 'src/services/bodock_connectivity_service.dart';

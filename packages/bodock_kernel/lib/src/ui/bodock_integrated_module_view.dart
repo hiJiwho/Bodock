@@ -14,6 +14,7 @@ import '../services/bodock_tbp_storage_service.dart';
 import '../runtime/bodock_web_platform_stub.dart'
     if (dart.library.html) '../runtime/bodock_web_platform_web.dart';
 import '../services/bell_schedule_calculator.dart';
+import '../services/bodock_connectivity_service.dart';
 import '../services/meal_dish_parser.dart';
 import '../services/task_quick_parser.dart';
 import '../theme/bodock_design_system.dart';
@@ -4122,14 +4123,17 @@ class _BodockIntegratedModuleViewState
     );
     final mealOriginRaw = (meal?['origin'] ?? '').toString().trim().toLowerCase();
     final mealFromCache = meal?['fromCache'] == true || mealOriginRaw == 'cache';
+    final mealCachedAt =
+        BodockConnectivityService.extractCacheTimestamp(meal);
     final mealOriginLabel = (meal == null || !hasDisplayedMeal)
         ? ''
-        : (mealFromCache
-            ? '오프라인 캐시'
+        : (mealFromCache || mealOriginRaw == 'offline'
+            ? (mealCachedAt != null
+                ? BodockConnectivityService.formatCacheLabel(mealCachedAt)
+                : '오프라인 캐시')
             : switch (mealOriginRaw) {
                 'neis' => 'NEIS 연동',
                 'fallback' => '기본 식단',
-                'cache' || 'offline' => '오프라인 캐시',
                 _ => '',
               });
     final mealUpdatedLabel = !hasDisplayedMeal

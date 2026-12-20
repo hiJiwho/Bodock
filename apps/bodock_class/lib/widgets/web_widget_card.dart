@@ -519,9 +519,13 @@ class WebWidgetCard extends StatelessWidget {
     }
 
     final hasLivePeriods = parsedPeriods.isNotEmpty;
+    final offlineNoTimetableCache =
+        !hasLivePeriods && manager != null && manager!.isOffline;
     final effectivePeriods = hasLivePeriods
         ? parsedPeriods
-        : const <_LivePeriodEntry>[
+        : offlineNoTimetableCache
+            ? const <_LivePeriodEntry>[]
+            : const <_LivePeriodEntry>[
             _LivePeriodEntry(period: 1, subject: '국어', teacher: ''),
             _LivePeriodEntry(period: 2, subject: '수학', teacher: ''),
             _LivePeriodEntry(period: 3, subject: '영어', teacher: ''),
@@ -622,7 +626,15 @@ class WebWidgetCard extends StatelessWidget {
     final nextEntry = isWeekend ? null : findPeriod(nextPeriodNum);
     final displayEntry = isWeekend
         ? const _LivePeriodEntry(period: 0, subject: '주말 휴무', teacher: '')
-        : (activeEntry ?? nextEntry ?? effectivePeriods.first);
+        : (activeEntry ??
+            nextEntry ??
+            (effectivePeriods.isNotEmpty
+                ? effectivePeriods.first
+                : const _LivePeriodEntry(
+                    period: 0,
+                    subject: '오프라인',
+                    teacher: '',
+                  )));
 
     final timeRangeByPeriod = <int, String>{};
     for (final s in BodockBellScheduleCalculator.generatePeriodRanges(
@@ -688,15 +700,32 @@ class WebWidgetCard extends StatelessWidget {
         }
       }
       final calories = (raw['calories']?.toString() ?? '').trim();
-      final origin = (raw['origin']?.toString() ?? '').trim();
+      final origin = (raw['origin']?.toString() ?? '').trim().toLowerCase();
+      final cachedAt = BodockConnectivityService.extractCacheTimestamp(raw);
+      final isFromCache = raw['fromCache'] == true ||
+          origin == 'cache' ||
+          origin == 'offline' ||
+          (manager?.isOffline == true);
       if (dishes.isNotEmpty) {
         return _LiveMealSnapshot(
           dishes: dishes,
           calories: calories,
           dateBadge: dateBadge,
-          isLive: origin == 'neis',
+          isLive: origin == 'neis' && !isFromCache,
+          cachedAt: cachedAt,
+          isFromCache: isFromCache,
         );
       }
+    }
+
+    if (manager != null && manager!.isOffline) {
+      return _LiveMealSnapshot(
+        dishes: const <String>[],
+        calories: '',
+        dateBadge: dateBadge,
+        isLive: false,
+        isOfflineNoCache: true,
+      );
     }
 
     return _LiveMealSnapshot(
@@ -2123,6 +2152,57 @@ class WebWidgetCard extends StatelessWidget {
     required double maxH,
   }) {
     final items = meal.dishes;
+    if (meal.isOfflineNoCache) {
+      return Center(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.cloud_off_rounded,
+                size: 20,
+                color: style.secondaryTextColor,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                BodockConnectivityService.offlineNoCacheLabel,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: style.secondaryTextColor,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  shadows: style.textShadows,
+                ),
+              ),
+              const SizedBox(height: 6),
+              TextButton.icon(
+                key: const Key('bodock_widget_offline_retry_button'),
+                onPressed: () {
+                  onRefresh?.call();
+                  manager?.connectivity.checkNow();
+                },
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  minimumSize: const Size(0, 28),
+                ),
+                icon: const Icon(Icons.refresh_rounded, size: 13),
+                label: const Text(
+                  '다시 시도',
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     if (items.isEmpty) {
       return Center(
         child: FittedBox(
@@ -2300,7 +2380,24 @@ class WebWidgetCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (meal.isLive)
+                  if (meal.isFromCache)
+                    Flexible(
+                      flex: 0,
+                      child: Text(
+                        BodockConnectivityService.formatCacheLabel(
+                          meal.cachedAt,
+                        ),
+                        key: const Key('bodock_meal_widget_cache_label'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Color(0xFFF59E0B),
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    )
+                  else if (meal.isLive)
                     Flexible(
                       flex: 0,
                       child: Text(
@@ -3116,12 +3213,18 @@ class _LiveMealSnapshot {
     required this.calories,
     required this.dateBadge,
     required this.isLive,
+    this.cachedAt,
+    this.isFromCache = false,
+    this.isOfflineNoCache = false,
   });
 
   final List<String> dishes;
   final String calories;
   final String dateBadge;
   final bool isLive;
+  final DateTime? cachedAt;
+  final bool isFromCache;
+  final bool isOfflineNoCache;
 }
 
 enum _WidgetShapeKind {

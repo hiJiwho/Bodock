@@ -10,6 +10,7 @@ enum HomeOptionAction {
   bodockSettings,
   changeWallpaper,
   wallpaperAndStyle,
+  routinePresets,
   widgets,
   homeSettings,
 }

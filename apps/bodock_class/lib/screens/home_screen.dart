@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:bodock_kernel/bodock_kernel.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../models/classroom_routine_preset.dart';
 import '../models/launcher_item.dart';
 import '../models/launcher_preferences.dart';
 import '../services/launcher_engine_client.dart';
@@ -19,6 +20,7 @@ import '../widgets/drop_target_bar.dart';
 import '../widgets/folder_dialog.dart';
 import '../widgets/launcher_icon.dart';
 import '../widgets/web_widget_card.dart';
+import '../widgets/routine_preset_sheet.dart';
 import '../widgets/widgets_picker_sheet.dart';
 import '../widgets/workspace_grid.dart';
 import 'home_settings_screen.dart';
@@ -232,6 +234,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   bool _allAppsAutoFocusSearch = false;
   bool _isHomeOptionsPopupOpen = false;
+  List<ClassroomRoutinePreset> _customPresets = const <ClassroomRoutinePreset>[];
+  String? _activeRoutinePresetId;
+  Map<String, dynamic>? _lastPresetBackup;
   bool _isFolderOpen = false;
   double _homeVerticalDragDelta = 0.0;
 
@@ -346,6 +351,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       });
     }
     _bootstrap();
+    unawaited(_loadRoutinePresetState());
   }
 
   @override
@@ -1437,6 +1443,213 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   // Popups & Navigation (OptionsPopupView, PopupContainerWithArrow, Settings)
   // ---------------------------------------------------------------------------
 
+  Future<void> _loadRoutinePresetState() async {
+    final custom = await WorkspacePersistenceService.loadCustomPresets();
+    final backup = await WorkspacePersistenceService.loadUndoBackup(
+      isLandscape: _isVerticalBarLayout,
+    );
+    if (!mounted) return;
+    setState(() {
+      _customPresets = custom;
+      if (backup != null) {
+        _lastPresetBackup ??= backup;
+      }
+    });
+  }
+
+  Set<String>? _installedPresetModuleIds() {
+    final manager = widget.bodockManager;
+    if (manager == null) return null;
+    final ids = <String>{};
+    for (final mod in manager.installedModules) {
+      ids.add(PresetItemSpec.normalizePresetModuleId(mod.id));
+    }
+    return ids;
+  }
+
+  Future<void> _openRoutinePresetSheet() async {
+    if (!mounted) return;
+    if (_resizingItemId != null) {
+      setState(() => _resizingItemId = null);
+    }
+    final custom = await WorkspacePersistenceService.loadCustomPresets();
+    if (!mounted) return;
+    setState(() => _customPresets = custom);
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => StatefulBuilder(
+        builder: (sheetCtx, setSheetState) => RoutinePresetSheet(
+          builtInPresets: ClassroomRoutinePreset.builtInPresets,
+          customPresets: _customPresets,
+          installedModuleIds: _installedPresetModuleIds(),
+          isTeacherMode: _isTeacherMode,
+          canUndo: _lastPresetBackup != null,
+          activePresetId: _activeRoutinePresetId,
+          onApplyPreset: _applyRoutinePreset,
+          onSaveCurrentAsPreset: (name) async {
+            await _saveCurrentAsCustomPreset(name);
+            setSheetState(() {});
+          },
+          onRenameCustomPreset: (preset, newName) async {
+            await _renameCustomPreset(preset, newName);
+            setSheetState(() {});
+          },
+          onDeleteCustomPreset: (preset) async {
+            await _deleteCustomPreset(preset);
+            setSheetState(() {});
+          },
+          onUndoLastApply: _undoLastPresetApply,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _applyRoutinePreset(ClassroomRoutinePreset preset) async {
+    final current = _workspaceState;
+    if (current == null) return;
+
+    final isLandscape = current.countX > current.countY;
+    final backup = WorkspacePersistenceService.encodeState(current);
+    _lastPresetBackup = backup;
+    await WorkspacePersistenceService.saveUndoBackup(
+      current,
+      isLandscape: isLandscape,
+    );
+
+    final plan = preset.resolveForGrid(
+      targetCountX: current.countX,
+      targetCountY: current.countY,
+      hasVerticalHotseat: current.hasVerticalHotseat,
+      hotseatCount: current.hotseatCount,
+      installedModuleIds: _installedPresetModuleIds(),
+      isTeacherMode: _isTeacherMode,
+    );
+
+    final next = await _engine.restoreSavedLayout(
+      plan.restoreMap,
+      allowAutoInjectSystemApps: false,
+    );
+    if (!mounted || next == null) return;
+
+    setState(() {
+      _workspaceState = next;
+      _activeRoutinePresetId = preset.id;
+      _resizingItemId = null;
+      _activeDraggedId = null;
+      _previewResult = null;
+      if (_currentPageIndex >= next.screenOrder.length) {
+        _currentPageIndex = 0;
+        if (_pageController.hasClients) {
+          _pageController.jumpToPage(0);
+        }
+      }
+    });
+    unawaited(_saveWorkspaceState(next, isLandscape: isLandscape));
+
+    final skipped = plan.skippedModuleCount;
+    final msg = skipped > 0
+        ? "'${preset.name}' 적용됨 (미설치 모듈 $skipped개 제외)"
+        : "'${preset.name}' 수업 루틴이 적용되었습니다.";
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.hideCurrentSnackBar();
+    messenger?.showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 6),
+        content: Text(msg, maxLines: 2, overflow: TextOverflow.ellipsis),
+        action: SnackBarAction(
+          label: '되돌리기',
+          onPressed: () => unawaited(_undoLastPresetApply()),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _undoLastPresetApply() async {
+    final isLandscape = _workspaceState != null
+        ? _workspaceState!.countX > _workspaceState!.countY
+        : _isVerticalBarLayout;
+    final backup = _lastPresetBackup ??
+        await WorkspacePersistenceService.loadUndoBackup(
+          isLandscape: isLandscape,
+        );
+    if (backup == null) return;
+
+    final restored = await _engine.restoreSavedLayout(
+      backup,
+      allowAutoInjectSystemApps: false,
+    );
+    if (!mounted || restored == null) return;
+
+    setState(() {
+      _workspaceState = restored;
+      _activeRoutinePresetId = null;
+      _lastPresetBackup = null;
+      _resizingItemId = null;
+      if (_currentPageIndex >= restored.screenOrder.length) {
+        _currentPageIndex = 0;
+        if (_pageController.hasClients) {
+          _pageController.jumpToPage(0);
+        }
+      }
+    });
+    unawaited(_saveWorkspaceState(restored, isLandscape: isLandscape));
+    unawaited(WorkspacePersistenceService.clearUndoBackup(
+      isLandscape: isLandscape,
+    ));
+
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.hideCurrentSnackBar();
+    messenger?.showSnackBar(
+      const SnackBar(
+        behavior: SnackBarBehavior.floating,
+        duration: Duration(seconds: 3),
+        content: Text('이전 화면 배치로 되돌렸습니다.'),
+      ),
+    );
+  }
+
+  Future<void> _saveCurrentAsCustomPreset(String name) async {
+    final current = _workspaceState;
+    if (current == null || name.trim().isEmpty) return;
+    final preset = ClassroomRoutinePreset.fromWorkspaceState(
+      id: 'custom_${DateTime.now().millisecondsSinceEpoch}',
+      name: name.trim(),
+      state: current,
+    );
+    await WorkspacePersistenceService.saveCustomPreset(preset);
+    final updated = await WorkspacePersistenceService.loadCustomPresets();
+    if (!mounted) return;
+    setState(() {
+      _customPresets = updated;
+      _activeRoutinePresetId = preset.id;
+    });
+  }
+
+  Future<void> _renameCustomPreset(
+    ClassroomRoutinePreset preset,
+    String newName,
+  ) async {
+    await WorkspacePersistenceService.renameCustomPreset(preset.id, newName);
+    final updated = await WorkspacePersistenceService.loadCustomPresets();
+    if (!mounted) return;
+    setState(() => _customPresets = updated);
+  }
+
+  Future<void> _deleteCustomPreset(ClassroomRoutinePreset preset) async {
+    await WorkspacePersistenceService.deleteCustomPreset(preset.id);
+    final updated = await WorkspacePersistenceService.loadCustomPresets();
+    if (!mounted) return;
+    setState(() {
+      _customPresets = updated;
+      if (_activeRoutinePresetId == preset.id) {
+        _activeRoutinePresetId = null;
+      }
+    });
+  }
+
   Future<void> _handleEmptySpaceMenu(Offset globalPos) async {
     if (_resizingItemId != null) {
       setState(() => _resizingItemId = null);
@@ -1461,7 +1674,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           widget.onPickWallpaper?.call();
         case HomeOptionAction.wallpaperAndStyle:
           _openWallpaperStyleSheet();
-        case HomeOptionAction.widgets:
+        case HomeOptionAction.routinePresets:
+          unawaited(_openRoutinePresetSheet());
+      case HomeOptionAction.widgets:
           _openWidgetsPickerSheet();
         case HomeOptionAction.homeSettings:
           _openHomeSettingsScreen();
@@ -2227,6 +2442,64 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                             SizedBox(width: 4.0 * s),
                             Text(
                               '앱 서랍',
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.92),
+                                fontSize: 12.0 * s,
+                                fontWeight: FontWeight.w500,
+                                height: 1.1,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          SizedBox(width: 8.0 * s),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _openRoutinePresetSheet,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: verticalHitSlop),
+              child: Tooltip(
+                message: '수업 루틴 프리셋 (원클릭 위젯 묶음 전환)',
+                child: Material(
+                  color: Colors.white.withValues(alpha: 0.14),
+                  shape: StadiumBorder(
+                    side: BorderSide(
+                      color: Colors.white.withValues(alpha: 0.24),
+                      width: 1.0,
+                    ),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    key: const Key('routine_preset_button'),
+                    onTap: _openRoutinePresetSheet,
+                    mouseCursor: SystemMouseCursors.click,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minWidth: 48.0,
+                        minHeight: minPillHeight,
+                      ),
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 12.0 * s,
+                          vertical: 8.0 * s,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.dashboard_customize_rounded,
+                              size: 15.0 * s,
+                              color: Colors.white.withValues(alpha: 0.92),
+                            ),
+                            SizedBox(width: 4.0 * s),
+                            Text(
+                              '수업 루틴',
                               style: TextStyle(
                                 color: Colors.white.withValues(alpha: 0.92),
                                 fontSize: 12.0 * s,
