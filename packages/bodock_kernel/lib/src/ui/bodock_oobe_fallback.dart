@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../evc/bodock_bdm_spec.dart' show BodockModuleIds;
 import '../models/bodock_module.dart';
+import '../runtime/bodock_domains.dart';
 import '../runtime/bodock_module_manager.dart';
 import '../oobe/bodock_brand_identity.dart';
 import '../theme/bodock_design_system.dart';
@@ -947,11 +948,12 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
         : _schoolIdController.text.trim().toLowerCase();
     final classCode = '$_grade${_classNo.toString().padLeft(2, '0')}';
     final rawRoomId = _roomIdController.text.trim().toLowerCase();
-    final classroomIdentifier = !hasSchool
-        ? '학교를 선택하면 연동 주소가 생성됩니다 (https://bodock-class-753210.web.app)'
-        : (_dedicatedRoom
-            ? 'https://bodock-class-753210.web.app/$previewSchoolId/${rawRoomId.isNotEmpty ? rawRoomId : '전용실-미입력'}'
-            : 'https://bodock-class-753210.web.app/$previewSchoolId/$classCode');
+    final classroomIdentifier = BodockDomains.classroomLinkPreview(
+      schoolId: hasSchool ? previewSchoolId : '',
+      dedicatedRoom: _dedicatedRoom,
+      roomId: rawRoomId,
+      classCode: classCode,
+    );
     final hasResolvedMetadata = _lookupResult?.found == true ||
         _atptCode.isNotEmpty ||
         _comciganCode > 0;

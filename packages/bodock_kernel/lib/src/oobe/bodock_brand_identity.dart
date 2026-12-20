@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
+import '../runtime/bodock_domains.dart';
+
 /// Externalized brand identity loaded from `hosting/bodock/brand/identity.json`.
 /// Used by the kernel bootstrap fallback and app titles when no `oobe` system
 /// module overrides it.
@@ -12,7 +14,7 @@ class BodockBrandIdentity {
     this.appName = 'Bo-dock',
     this.shortName = 'Bo-dock',
     this.tagline = '교실·전자칠판·학교 현장을 위한 모듈형 플랫폼',
-    this.logoUrl = 'https://bodock.web.app/favicon.png',
+    this.logoUrl = BodockDomains.brandLogoUrl,
     this.accentColorHex = '#22D3EE',
     this.backgroundColorHex = '#0B1220',
     this.surfaceColorHex = '#111A2C',
@@ -20,8 +22,7 @@ class BodockBrandIdentity {
     this.oobeWebUrl = '',
   });
 
-  static const String defaultIdentityUrl =
-      'https://bodock.web.app/brand/identity.json';
+  static const String defaultIdentityUrl = BodockDomains.brandIdentityUrl;
 
   static const BodockBrandIdentity defaultIdentity = BodockBrandIdentity();
 

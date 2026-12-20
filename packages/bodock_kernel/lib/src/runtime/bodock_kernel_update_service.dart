@@ -7,6 +7,8 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'bodock_domains.dart';
+
 /// Standard desktop browser User-Agent used for Boardest / NEIS / Comcigan / GitHub requests
 /// so school firewalls and API gateways do not reject Dart's default `Dart/3.x` header.
 const String bodockBrowserUserAgent =
@@ -220,8 +222,7 @@ class BodockKernelUpdateService {
   static const String kernelVersion = '0.9.7';
   static const String currentVersion = kBodockAppVersion;
   static const int currentBuildNumber = 0;
-  static const String defaultVersionUrl =
-      'https://bdo.web.app/kernel/version.json';
+  static const String defaultVersionUrl = BodockDomains.kernelVersionUrl;
   static const String githubLatestReleaseUrl =
       'https://api.github.com/repos/hiJiwho/Bodock-releases/releases/latest';
   static const String githubLatestTagReleaseUrl =
@@ -282,7 +283,8 @@ class BodockKernelUpdateService {
       final downloads = data['downloads'] as Map<String, dynamic>? ?? const {};
       final editionMap =
           downloads[edition] as Map<String, dynamic>? ?? const {};
-      final url = (editionMap[osKey] ?? 'https://bodock.web.app').toString();
+      final url =
+          (editionMap[osKey] ?? BodockDomains.portalBaseUrl).toString();
 
       return BodockKernelUpdateInfo(
         latestVersion: latestVersion,

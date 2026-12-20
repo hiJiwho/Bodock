@@ -23,6 +23,7 @@ import '../models/bodock_module.dart';
 import '../services/bodock_classroom_identity_service.dart';
 import '../services/bodock_class_task_sync.dart';
 import 'bodock_root_module_manifest.dart';
+import 'bodock_domains.dart';
 import 'bodock_rtdb_config.dart';
 import '../theme/bodock_design_system.dart';
 import '../syscalls/bodock_syscalls.dart';
@@ -128,7 +129,7 @@ class BodockTeacherAuthResult {
 /// Bo-dock Layer 0 Hot-Swap Module Manager.
 /// Downloads, verifies (SHA-256), unpacks, and updates `.bodock` bundles
 /// from both the Layer 1A system module registry (`https://bdo.web.app/sysmod/registry.json`)
-/// and the public store registry (`https://bodock.753210.xyz/store/registry.json`,
+/// and the public store registry (`https://bodock.web.app/store/registry.json`,
 /// with fallback to `https://hijiwho.github.io/Bodock-store/registry.json`)
 /// without reinstalling the launcher or tools binary.
 /// Lightweight immutable alert pushed from Firebase RTDB to a classroom Bo-dock client
@@ -724,7 +725,7 @@ class BodockModuleManager extends ChangeNotifier {
   static const String defaultStoreRegistryUrl =
       'https://raw.githubusercontent.com/hiJiwho/Bodock/main/hosting/bodock/store/registry.json';
   static const String secondaryStoreRegistryUrl =
-      'https://bodock.web.app/store/registry.json';
+      BodockDomains.storeRegistryMirrorUrl;
   static const String fallbackStoreRegistryUrl =
       'https://hijiwho.github.io/Bodock-store/registry.json';
   static const Duration registryFetchTimeout = Duration(seconds: 25);
@@ -733,7 +734,7 @@ class BodockModuleManager extends ChangeNotifier {
   BodockModuleManager({
     this.registryUrl = defaultStoreRegistryUrl,
     String? fallbackRegistryUrl,
-    this.sysmodRegistryUrl = 'https://bdo.web.app/sysmod/registry.json',
+    this.sysmodRegistryUrl = BodockDomains.sysmodRegistryUrl,
     BodockSyscalls? syscalls,
     BodockDriveWriteService? driveWriteService,
   })  : fallbackRegistryUrl = fallbackRegistryUrl ??
@@ -784,7 +785,7 @@ class BodockModuleManager extends ChangeNotifier {
   static const String _rtdbBaseUrl = kBodockDefaultRtdbBaseUrl;
   static const String _neisBaseUrl = 'https://open.neis.go.kr/hub';
   static const String _neisApiKey = '821179541cf54b6288d51741f30e1c90';
-  static const String _comciganBaseUrl = 'https://comcigan.753210.xyz';
+  static const String _comciganBaseUrl = BodockDomains.comciganProxyBaseUrl;
   static const Duration _defaultComciganTimeout = Duration(seconds: 8);
 
   http.Client? _comciganHttpClientOverride;
@@ -990,8 +991,7 @@ class BodockModuleManager extends ChangeNotifier {
       );
     }
   }
-  static const String _teacherOAuthBaseUrl =
-      'https://bodock-login.web.app';
+  static const String _teacherOAuthBaseUrl = BodockDomains.loginPortalBaseUrl;
   static const String _driveApiBase = 'https://www.googleapis.com/drive/v3';
 
   static const List<String> validRoles = ['teacher', 'class'];
@@ -2911,7 +2911,7 @@ class BodockModuleManager extends ChangeNotifier {
       _cloudTeacherEmail = _teacherEmail;
     }
 
-    // Consume real Web Google OAuth redirect callback (?token=...&email=... or hash) if returning from login.bodock.753210.xyz.
+    // Consume real Web Google OAuth redirect callback (?token=...&email=... or hash) if returning from bodock-login.web.app (or alias).
     if (kIsWeb) {
       final oauthCb = bodockWebConsumeOAuthCallbackParams();
       final cbToken = (oauthCb?['token'] ??
@@ -4097,7 +4097,7 @@ class BodockModuleManager extends ChangeNotifier {
           final nativeRes = await _tryOpenLocalFileFromParams(params);
           if (nativeRes != null) return nativeRes;
           await syscalls.openModule('second-layer', {
-            'url': params['url']?.toString() ?? 'https://bdo.web.app/pdf-pen/',
+            'url': params['url']?.toString() ?? BodockDomains.pdfPenViewerUrl,
             'title': params['title']?.toString() ?? 'PDF · 판서 뷰어',
             'moduleId': 'pdf-pen',
             if (params['fileId'] != null) 'fileId': params['fileId'],
@@ -4123,7 +4123,7 @@ class BodockModuleManager extends ChangeNotifier {
           final textbookId = params['id']?.toString() ?? 'tbp_math_1';
           final title = params['title']?.toString() ?? 'TextBook Pro 스마트 교과서';
           final url =
-              params['url']?.toString() ?? 'https://bdo.web.app/textbookpro/';
+              params['url']?.toString() ?? BodockDomains.textbookProViewerUrl;
           await syscalls.openModule('second-layer', {
             'url': url,
             'title': title,
@@ -4182,7 +4182,7 @@ class BodockModuleManager extends ChangeNotifier {
           final nativeRes = await _tryOpenLocalFileFromParams(params);
           if (nativeRes != null) return nativeRes;
           final url =
-              params['url']?.toString() ?? 'https://bdo.web.app/hwp-viewer/';
+              params['url']?.toString() ?? BodockDomains.hwpViewerUrl;
           final title = params['title']?.toString() ?? 'HWPDock 한글 뷰어';
           await syscalls.openModule('second-layer', {
             'url': url,
@@ -5368,7 +5368,7 @@ class BodockModuleManager extends ChangeNotifier {
   }
 
   /// Fetches the public Bo-dock Store registry (primary: GitHub Raw `main`,
-  /// fallback: `bodock.753210.xyz` -> [fallbackRegistryUrl] `hijiwho.github.io/Bodock-store`).
+  /// fallback: `bodock.web.app` -> [fallbackRegistryUrl] `hijiwho.github.io/Bodock-store`).
   Future<BodockRegistry> fetchRegistry({bool force = false}) async {
     if (_registry != null && !force) return _registry!;
     final candidates = <String>[
@@ -6835,12 +6835,14 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
       'status': 'waiting',
     };
 
-    final pairUrl =
-        'https://boardest-cloud-connect.web.app/?key=$sessionId&c=$challenge'
-        '&school=${Uri.encodeComponent(resolvedSchoolName)}'
-        '&device=${Uri.encodeComponent(deviceLabel)}'
-        '&schoolId=${Uri.encodeComponent(resolvedSchoolId)}'
-        '&t=$now';
+    final pairUrl = BodockDomains.cloudConnectPairUrl(
+      sessionId: sessionId,
+      challenge: challenge,
+      schoolName: resolvedSchoolName,
+      deviceLabel: deviceLabel,
+      schoolId: resolvedSchoolId,
+      timestampMs: now,
+    );
 
     var rtdbReady = false;
     try {

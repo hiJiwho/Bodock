@@ -1,0 +1,203 @@
+/// Single source of truth for Bo-dock's canonical `*.web.app` domains,
+/// endpoints, and legacy `*.753210.xyz` external alias / compatibility mappings.
+///
+/// Policy (Module Quality Audit P1):
+/// - All in-app defaults MUST use Firebase Hosting `*.web.app` domains defined
+///   in [BodockDomains].
+/// - `*.753210.xyz` hosts are retained ONLY as external aliases / redirect
+///   compatibility entries (or Cloudflare Worker API proxies such as
+///   [comciganProxyBaseUrl] that do not run on Firebase Hosting).
+/// - No other Dart source file under `packages/bodock_kernel/lib`,
+///   `apps/bodock_class/lib`, `apps/bodock_teacher_web/lib`, or
+///   `apps/boteach/lib` should hardcode `753210.xyz` or `*.web.app` URLs
+///   directly (enforced by `bodock_domains_guard_test.dart`).
+///
+/// OAuth Redirect URI Note:
+/// - [loginPortalBaseUrl] defaults to `https://bodock-login.web.app`, matching
+///   the active Firebase Hosting target (`bodock-login` in `.firebaserc`) and
+///   CI verification in `.github/workflows/deploy-web.yml`.
+/// - Adopting an alternate OAuth host such as `bodock-login-753210.web.app`
+///   requires Firebase Hosting site creation + Firebase Auth Authorized Domains
+///   + Google Cloud Console OAuth 2.0 Redirect URI registration.
+abstract final class BodockDomains {
+  // ---------------------------------------------------------------------------
+  // Canonical Firebase Hosting (*.web.app) Primary Origins
+  // ---------------------------------------------------------------------------
+
+  /// Official Bo-dock portal & standalone HTML web modules host.
+  static const String portalBaseUrl = 'https://bodock.web.app';
+
+  /// Official Bo-dock Flutter Web launcher / class shell host.
+  static const String webLauncherBaseUrl = 'https://bodock-class-753210.web.app';
+
+  /// Unified Google OAuth login portal host (Firebase Hosting target `bodock-login`).
+  static const String loginPortalBaseUrl = 'https://bodock-login.web.app';
+
+  /// Short CDN & Layer 1A sysmod / kernel version host.
+  static const String cdnBaseUrl = 'https://bdo.web.app';
+
+  /// Teacher web console host.
+  static const String teacherConsoleBaseUrl = 'https://bodock-teacher.web.app';
+
+  /// CloudDock connect web portal URL.
+  static const String cloudConnectPortalUrl = 'https://clouddock.web.app/connect/';
+
+  /// Legacy Boardest CloudDock QR pairing host (authorized Firebase Hosting domain).
+  static const String legacyCloudConnectBaseUrl =
+      'https://boardest-cloud-connect.web.app';
+
+  /// Legacy Boardest Teacher OAuth host (authorized Firebase Hosting domain).
+  static const String legacyTeacherOAuthBaseUrl =
+      'https://boardest-teacher-oauth.web.app';
+
+  // ---------------------------------------------------------------------------
+  // Derived Canonical Endpoints (*.web.app)
+  // ---------------------------------------------------------------------------
+
+  /// Default brand favicon URL.
+  static const String brandLogoUrl = '$portalBaseUrl/favicon.png';
+
+  /// Default externalized brand identity JSON URL.
+  static const String brandIdentityUrl = '$portalBaseUrl/brand/identity.json';
+
+  /// Secondary Firebase Hosting mirror of the public Store registry.
+  static const String storeRegistryMirrorUrl =
+      '$portalBaseUrl/store/registry.json';
+
+  /// Standalone HTML Meal / MealCall module URL.
+  static const String standaloneMealModuleUrl =
+      '$portalBaseUrl/web-modules/meal/';
+
+  /// Standalone HTML MsgDock module URL.
+  static const String standaloneMsgDockModuleUrl =
+      '$portalBaseUrl/web-modules/msgdock/';
+
+  /// Default module CDN base URL.
+  static const String modulesCdnBaseUrl = '$cdnBaseUrl/modules';
+
+  /// Layer 1A system module registry URL.
+  static const String sysmodRegistryUrl = '$cdnBaseUrl/sysmod/registry.json';
+
+  /// L0 Kernel self-update version manifest URL.
+  static const String kernelVersionUrl = '$cdnBaseUrl/kernel/version.json';
+
+  /// Second-layer web viewers served under [cdnBaseUrl].
+  static const String pdfPenViewerUrl = '$cdnBaseUrl/pdf-pen/';
+  static const String textbookProViewerUrl = '$cdnBaseUrl/textbookpro/';
+  static const String hwpViewerUrl = '$cdnBaseUrl/hwp-viewer/';
+
+  /// Preview QR URL used in disconnected CloudDock widget cards.
+  static const String cloudConnectPreviewQrUrl =
+      '$legacyCloudConnectBaseUrl/?key=preview';
+
+  // ---------------------------------------------------------------------------
+  // External Alias / Compatibility / Worker Proxy (*.753210.xyz)
+  // ---------------------------------------------------------------------------
+
+  /// Root domain for external custom-domain aliases.
+  static const String legacyAliasRootDomain = '753210.xyz';
+
+  /// Retired system-module web/iframe host suffix (HTTP 410 Gone tombstone).
+  static const String deprecatedSystemModuleHostSuffix =
+      '.sys.mod.bodock.753210.xyz';
+
+  /// Cloudflare Worker JSON API proxy for Comcigan timetables.
+  /// (Hosted on Cloudflare Workers Custom Domain, not Firebase Hosting.)
+  static const String comciganProxyBaseUrl = 'https://comcigan.753210.xyz';
+
+  /// Map of external `.753210.xyz` alias hosts to their canonical `*.web.app`
+  /// primary origins for backward-compatible link normalization / fallback.
+  static const Map<String, String> legacyExternalAliases = <String, String>{
+    'bodock.753210.xyz': portalBaseUrl,
+    'fast.bodock.753210.xyz': webLauncherBaseUrl,
+    'teach.753210.xyz': webLauncherBaseUrl,
+    'login.bodock.753210.xyz': loginPortalBaseUrl,
+    'bdo.753210.xyz': cdnBaseUrl,
+    'bdm.753210.xyz': webLauncherBaseUrl,
+  };
+
+  // ---------------------------------------------------------------------------
+  // URL Builders & Compatibility Helpers
+  // ---------------------------------------------------------------------------
+
+  /// Builds the canonical `*.web.app` Flutter Web launcher URL for [moduleId].
+  static String moduleWebUrl(String moduleId, {String role = 'class'}) {
+    final encodedId = Uri.encodeComponent(moduleId.trim().toLowerCase());
+    return role == 'teacher'
+        ? '$webLauncherBaseUrl/?role=teacher&module=$encodedId'
+        : '$webLauncherBaseUrl/?module=$encodedId';
+  }
+
+  /// Builds the classroom/dedicated-room preview link shown during OOBE.
+  static String classroomLinkPreview({
+    required String schoolId,
+    required bool dedicatedRoom,
+    String roomId = '',
+    String classCode = '',
+  }) {
+    final cleanSchool = schoolId.trim().toLowerCase();
+    if (cleanSchool.isEmpty) {
+      return '학교를 선택하면 연동 주소가 생성됩니다 ($webLauncherBaseUrl)';
+    }
+    if (dedicatedRoom) {
+      final cleanRoom = roomId.trim().toLowerCase();
+      return '$webLauncherBaseUrl/$cleanSchool/${cleanRoom.isNotEmpty ? cleanRoom : '전용실-미입력'}';
+    }
+    return '$webLauncherBaseUrl/$cleanSchool/$classCode';
+  }
+
+  /// Builds the CloudDock QR pairing URL for an active RTDB passkey session.
+  static String cloudConnectPairUrl({
+    required String sessionId,
+    required String challenge,
+    required String schoolName,
+    required String deviceLabel,
+    required String schoolId,
+    required int timestampMs,
+  }) {
+    return '$legacyCloudConnectBaseUrl/?key=$sessionId&c=$challenge'
+        '&school=${Uri.encodeComponent(schoolName)}'
+        '&device=${Uri.encodeComponent(deviceLabel)}'
+        '&schoolId=${Uri.encodeComponent(schoolId)}'
+        '&t=$timestampMs';
+  }
+
+  /// Returns `true` if [url] points to a retired `*.sys.mod.bodock.753210.xyz`
+  /// system-module host.
+  static bool isDeprecatedSystemModuleUrl(String url) {
+    return url.toLowerCase().contains(deprecatedSystemModuleHostSuffix);
+  }
+
+  /// Returns `true` if [host] is a known `.753210.xyz` external alias host.
+  static bool isLegacyAliasHost(String host) {
+    final lower = host.trim().toLowerCase();
+    if (lower.isEmpty) return false;
+    return legacyExternalAliases.containsKey(lower) ||
+        lower == legacyAliasRootDomain ||
+        lower.endsWith('.$legacyAliasRootDomain');
+  }
+
+  /// Normalizes a legacy `.753210.xyz` external alias URL to its canonical
+  /// `*.web.app` primary origin while preserving path, query, and fragment.
+  ///
+  /// Local development origins (`localhost`, `127.0.0.1`, `127.0.0.2`),
+  /// `*.web.app` URLs, Worker API URLs (`comcigan.753210.xyz`), and unrelated
+  /// external URLs are returned unchanged.
+  static String canonicalizeLegacyAliasUrl(String url) {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return trimmed;
+    final parsed = Uri.tryParse(trimmed);
+    if (parsed == null || !parsed.hasScheme || parsed.host.isEmpty) {
+      return trimmed;
+    }
+    final canonicalOrigin = legacyExternalAliases[parsed.host.toLowerCase()];
+    if (canonicalOrigin == null) return trimmed;
+    final targetBase = Uri.parse(canonicalOrigin);
+    final updated = parsed.replace(
+      scheme: targetBase.scheme,
+      host: targetBase.host,
+      port: targetBase.hasPort ? targetBase.port : null,
+    );
+    return updated.toString();
+  }
+}

@@ -15,6 +15,7 @@ import '../models/bodock_native_modules.dart';
 import '../theme/bodock_design_system.dart';
 import 'bodock_web_platform_stub.dart'
     if (dart.library.html) 'bodock_web_platform_web.dart';
+import 'bodock_domains.dart';
 import 'bodock_module_manager.dart';
 import '../ui/bodock_custom_title_bar.dart';
 import '../ui/bodock_integrated_module_view.dart';
@@ -199,7 +200,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
     if (widget.module.id == 'second-layer' || widget.module.isUrlOnly) {
       final url = widget.initialParams['url']?.toString() ??
           widget.module.url ??
-          'https://bodock.web.app';
+          BodockDomains.portalBaseUrl;
       final title = widget.initialParams['title']?.toString() ??
           widget.module.name;
       final webWidget = await _delegateToWebViewSysMod(
@@ -445,7 +446,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
           return;
         }
         final text = utf8.decode(raw, allowMalformed: true).trim();
-        String url = widget.module.url ?? 'https://bodock.web.app';
+        String url = widget.module.url ?? BodockDomains.portalBaseUrl;
         String html = '';
         String title =
             widget.initialParams['title']?.toString() ?? widget.module.name;
