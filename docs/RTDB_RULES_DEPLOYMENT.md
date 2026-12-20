@@ -42,6 +42,7 @@ firebase deploy --only database --project bodock
 | `eat_calls/{school}_{grade}_{classNum}` | 교실 급식 호출 수신(폴링/SSE)·체크인·응답, 교사 급식 호출 발신 | `.read: true`, `.write`: `schoolCode`+`grade`+`classNum` 보유 또는 기존 `schoolCode` 일치 |
 | `meal_calls/{school}/latest` | 교사 급식 호출 최신 미러 (`sys-rtdb`) | `.read: true`, `.write: true`, `.validate`: `schoolCode`(string), `called` |
 | `messages/{school}/{classId}/latest` | 교실 알림 메시지 발신·수신 | `.read: true`, `.write: true`, `.validate`: `schoolCode`, `classId`, `text`(<=1000), `sentAt`(number) |
+| `class_tasks/{school}/{classId}` | TaskDock 학급 할 일·수행평가 양방향 실시간 공유 (`sys-rtdb` / SSE·폴링) | `.read: true`, `.write: true`, `.validate`: `schoolCode`(string), `classId`(string), `updatedAt`(number) |
 | `message_responses/{respKey}` | 교실 알림 확인 응답 | `.read: true`, `.write: true`, `.validate`: `respondedAt`(number) |
 | `passkey/sessions/{sid}` | CloudDock QR / OTP 페어링 | `.read: true`, `.write`: 생성/삭제 또는 `waiting -> approved|rejected` 전이 |
 | `fcm_tokens/{school}/{grade}-{classNo}` | 숨김 교실 계정 FCM 토큰 등록 | `.read: auth != null`, `.write: auth != null`, `.validate`: `token`, `platform`, `updatedAt` |

@@ -4943,10 +4943,12 @@ class _BodockAssessmentListBody extends StatefulWidget {
 class _BodockAssessmentListBodyState extends State<_BodockAssessmentListBody> {
   List<Map<String, dynamic>> _items = const [];
   bool _loading = false;
+  int _lastTasksVersion = -1;
 
   @override
   void initState() {
     super.initState();
+    widget.manager?.addListener(_onManagerChanged);
     _loadItems();
   }
 
@@ -4954,7 +4956,29 @@ class _BodockAssessmentListBodyState extends State<_BodockAssessmentListBody> {
   void didUpdateWidget(covariant _BodockAssessmentListBody oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.manager != widget.manager) {
+      oldWidget.manager?.removeListener(_onManagerChanged);
+      widget.manager?.addListener(_onManagerChanged);
+      _lastTasksVersion = -1;
       _loadItems();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.manager?.removeListener(_onManagerChanged);
+    super.dispose();
+  }
+
+  void _onManagerChanged() {
+    final m = widget.manager;
+    if (!mounted || m == null) return;
+    final ver = m.classroomTasksVersion;
+    if (ver != _lastTasksVersion && ver > 0) {
+      _lastTasksVersion = ver;
+      setState(() {
+        _items = m.classroomTasks;
+        _loading = false;
+      });
     }
   }
 
@@ -4963,20 +4987,13 @@ class _BodockAssessmentListBodyState extends State<_BodockAssessmentListBody> {
     if (m == null) return;
     setState(() => _loading = true);
     try {
-      final raw = await m.syscalls.kvGet('mod-assessment', 'items');
+      final loaded = await m.loadClassroomTasks(syncRemote: true);
       if (!mounted) return;
-      if (raw is List) {
-        final parsed = raw
-            .whereType<Map>()
-            .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
-            .toList();
-        setState(() {
-          _items = parsed;
-          _loading = false;
-        });
-      } else {
-        setState(() => _loading = false);
-      }
+      _lastTasksVersion = m.classroomTasksVersion;
+      setState(() {
+        _items = loaded;
+        _loading = false;
+      });
     } catch (_) {
       if (mounted) setState(() => _loading = false);
     }
@@ -4996,8 +5013,18 @@ class _BodockAssessmentListBodyState extends State<_BodockAssessmentListBody> {
         ),
       );
     }
-    final effective = _items.isNotEmpty
-        ? _items
+    final now = DateTime.now();
+    final sortedItems = _items.isNotEmpty
+        ? (List<Map<String, dynamic>>.from(_items)
+          ..sort((a, b) {
+            final aDone = a['done'] == true ? 1 : 0;
+            final bDone = b['done'] == true ? 1 : 0;
+            if (aDone != bDone) return aDone.compareTo(bDone);
+            return BodockTaskQuickParser.compareByImminence(a, b, now: now);
+          }))
+        : const <Map<String, dynamic>>[];
+    final effective = sortedItems.isNotEmpty
+        ? sortedItems
         : const <Map<String, dynamic>>[
             {'subject': '수학', 'title': '함수 단원 수행평가', 'dday': 'D-2'},
             {'subject': '영어', 'title': '리스닝 구술 평가', 'dday': 'D-5'},
@@ -5048,10 +5075,21 @@ class _BodockAssessmentListBodyState extends State<_BodockAssessmentListBody> {
                               borderRadius: BorderRadius.circular(5),
                             ),
                             child: Text(
-                              (visible[i]['dday'] ??
-                                      visible[i]['subject'] ??
-                                      '일정')
-                                  .toString(),
+                              () {
+                                if (visible[i]['done'] == true) return '완료';
+                                final live =
+                                    BodockTaskQuickParser.computeDdayForItem(
+                                  visible[i],
+                                  now: now,
+                                ).label;
+                                if (live.isNotEmpty) return live;
+                                final rawDday =
+                                    (visible[i]['dday'] ?? '').toString().trim();
+                                if (rawDday.isNotEmpty) return rawDday;
+                                final subj =
+                                    (visible[i]['subject'] ?? '').toString().trim();
+                                return subj.isNotEmpty ? subj : '일정';
+                              }(),
                               style: TextStyle(
                                 color: widget.accent,
                                 fontSize: ultraTight ? 8.0 : 9.5,
@@ -5072,9 +5110,15 @@ class _BodockAssessmentListBodyState extends State<_BodockAssessmentListBody> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              color: widget.style.primaryTextColor,
+                              color: visible[i]['done'] == true
+                                  ? widget.style.primaryTextColor
+                                      .withValues(alpha: 0.55)
+                                  : widget.style.primaryTextColor,
                               fontSize: 11.5,
                               fontWeight: FontWeight.w700,
+                              decoration: visible[i]['done'] == true
+                                  ? TextDecoration.lineThrough
+                                  : TextDecoration.none,
                               shadows: widget.style.textShadows,
                             ),
                           ),

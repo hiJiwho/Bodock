@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../theme/boardest_theme.dart';
 import '../common/rtdb_payloads.dart';
 
-/// 학생 홈 — Boardest student style: banner + latest class message / eat call.
+/// 학생 홈 — Boardest student style: banner + latest class message / eat call / shared TaskDock.
 class StudentHome extends StatefulWidget {
   const StudentHome({
     super.key,
@@ -26,19 +26,48 @@ class _StudentHomeState extends State<StudentHome> {
   int _tab = 0;
   Map<String, dynamic>? _message;
   Map<String, dynamic>? _eat;
+  List<Map<String, dynamic>> _tasks = const <Map<String, dynamic>>[];
+  int _lastTasksVersion = -1;
   Timer? _poll;
 
   @override
   void initState() {
     super.initState();
+    widget.manager.addListener(_onManagerUpdated);
+    _tasks = widget.manager.classroomTasks;
+    _lastTasksVersion = widget.manager.classroomTasksVersion;
     _refresh();
     _poll = Timer.periodic(const Duration(seconds: 15), (_) => _refresh());
   }
 
   @override
+  void didUpdateWidget(covariant StudentHome oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.manager != widget.manager) {
+      oldWidget.manager.removeListener(_onManagerUpdated);
+      widget.manager.addListener(_onManagerUpdated);
+      _tasks = widget.manager.classroomTasks;
+      _lastTasksVersion = widget.manager.classroomTasksVersion;
+      _refresh();
+    }
+  }
+
+  @override
   void dispose() {
+    widget.manager.removeListener(_onManagerUpdated);
     _poll?.cancel();
     super.dispose();
+  }
+
+  void _onManagerUpdated() {
+    if (!mounted) return;
+    final ver = widget.manager.classroomTasksVersion;
+    if (ver != _lastTasksVersion) {
+      _lastTasksVersion = ver;
+      setState(() {
+        _tasks = widget.manager.classroomTasks;
+      });
+    }
   }
 
   Future<Map<String, dynamic>?> _get(String path) async {
@@ -54,9 +83,16 @@ class _StudentHomeState extends State<StudentHome> {
 
   Future<void> _refresh() async {
     final m = widget.manager;
+    final loadedTasks = await m.loadClassroomTasks(syncRemote: true);
     if (m.isRtdbAuthBlocked) {
       _poll?.cancel();
       _poll = null;
+      if (mounted) {
+        setState(() {
+          _tasks = loadedTasks;
+          _lastTasksVersion = m.classroomTasksVersion;
+        });
+      }
       return;
     }
     final s = RtdbPayloads.school(m);
@@ -70,7 +106,136 @@ class _StudentHomeState extends State<StudentHome> {
     setState(() {
       _message = msg;
       _eat = eat;
+      _tasks = loadedTasks;
+      _lastTasksVersion = m.classroomTasksVersion;
     });
+  }
+
+  Future<void> _toggleTaskDone(Map<String, dynamic> task) async {
+    final targetId = (task['id'] ?? '').toString();
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final updated = _tasks.map((item) {
+      final copy = Map<String, dynamic>.from(item);
+      if ((copy['id'] ?? '').toString() == targetId) {
+        copy['done'] = !(copy['done'] == true);
+        copy['updatedAt'] = nowMs;
+      }
+      return copy;
+    }).toList();
+    setState(() {
+      _tasks = updated;
+    });
+    await widget.manager.saveClassroomTasks(updated);
+  }
+
+  Widget _buildTasksCard() {
+    final now = DateTime.now();
+    final sorted = List<Map<String, dynamic>>.from(_tasks)
+      ..sort((a, b) {
+        final aDone = a['done'] == true ? 1 : 0;
+        final bDone = b['done'] == true ? 1 : 0;
+        if (aDone != bDone) return aDone.compareTo(bDone);
+        return BodockTaskQuickParser.compareByImminence(a, b, now: now);
+      });
+    final activeCount = sorted.where((e) => e['done'] != true).length;
+    final visible = sorted.take(5).toList();
+
+    return BoardestCard(
+      key: const Key('student_home_taskdock_card'),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.task_alt_rounded,
+                    color: BoardestTokens.accent, size: 20),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    '학급 할 일 (TaskDock)',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                  ),
+                ),
+                Text(
+                  activeCount > 0 ? '$activeCount건 진행 중' : '할 일 없음',
+                  style: const TextStyle(fontSize: 12, color: Colors.white70),
+                ),
+              ],
+            ),
+            if (visible.isEmpty)
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: Text(
+                  '등록된 학급 할 일이 없습니다.',
+                  style: TextStyle(fontSize: 13, color: Colors.white60),
+                ),
+              )
+            else ...[
+              const SizedBox(height: 8),
+              for (final task in visible)
+                InkWell(
+                  key: Key('student_home_task_${task['id'] ?? ''}'),
+                  onTap: () => unawaited(_toggleTaskDone(task)),
+                  borderRadius: BorderRadius.circular(8),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      children: [
+                        Icon(
+                          task['done'] == true
+                              ? Icons.check_circle_rounded
+                              : Icons.radio_button_unchecked_rounded,
+                          size: 18,
+                          color: task['done'] == true
+                              ? Colors.greenAccent
+                              : BoardestTokens.accent,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            (task['title'] ?? task['name'] ?? '').toString(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              decoration: task['done'] == true
+                                  ? TextDecoration.lineThrough
+                                  : TextDecoration.none,
+                              color: task['done'] == true
+                                  ? Colors.white54
+                                  : Colors.white,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          () {
+                            if (task['done'] == true) return '완료';
+                            final live =
+                                BodockTaskQuickParser.computeDdayForItem(
+                              task,
+                              now: now,
+                            ).label;
+                            if (live.isNotEmpty) return live;
+                            return (task['subject'] ?? '').toString();
+                          }(),
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: BoardestTokens.accent,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _home() {
@@ -113,6 +278,8 @@ class _StudentHomeState extends State<StudentHome> {
             subtitle: Text(_message?['text']?.toString() ?? '새 쪽지 없음'),
           ),
         ),
+        const SizedBox(height: 12),
+        _buildTasksCard(),
       ]),
     );
   }

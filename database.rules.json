@@ -176,6 +176,15 @@
         ".read": true,
         ".write": "auth != null"
       }
+    },
+    "class_tasks": {
+      "$school": {
+        "$class_id": {
+          ".read": true,
+          ".write": true,
+          ".validate": "!newData.exists() || (newData.hasChildren(['schoolCode', 'classId', 'updatedAt']) && newData.child('schoolCode').isString() && newData.child('classId').isString() && newData.child('updatedAt').isNumber())"
+        }
+      }
     }
   }
 }

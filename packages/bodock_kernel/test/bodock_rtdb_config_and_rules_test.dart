@@ -50,6 +50,7 @@ void main() {
       const expectedTopLevel = <String>[
         'eat_calls',
         'messages',
+        'class_tasks',
         'classrooms',
         'meal_votes',
         'passkey',

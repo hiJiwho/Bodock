@@ -84,5 +84,30 @@ External authorized clients communicate with Bo-dock classroom devices via Fireb
     "sentAt": 1766113200000
   }
   ```
+- **Class Tasks / TaskDock (`PUT /class_tasks/{schoolCode}/{classId}.json`, `classId` = `"{grade}-{classNum}"`)**:
+  Shared classroom to-do / assessment list synced bidirectionally between teacher and classroom/student clients via Firebase RTDB (`https://jiwhosboardest-default-rtdb.firebaseio.com`, SSE + 6s polling fallback, automatic local KV fallback & merge):
+  ```json
+  {
+    "schoolCode": "yangdong_ms",
+    "classId": "2-3",
+    "updatedAt": 1766113200000,
+    "updatedBy": "teacher",
+    "items": {
+      "task-1766113200000": {
+        "id": "task-1766113200000",
+        "subject": "수학",
+        "title": "함수 단원 수행평가",
+        "dday": "D-2",
+        "dueDate": "2026-12-22",
+        "priority": "높음",
+        "done": false,
+        "updatedAt": 1766113200000
+      }
+    },
+    "tombstones": {
+      "task-1766113100000": 1766113150000
+    }
+  }
+  ```
 - **Timetable Proxy**: `GET https://comcigan.753210.xyz/api/comcigan/by-neis`
 - **NEIS Open API**: `GET https://open.neis.go.kr/hub/mealServiceDietInfo`
