@@ -30,6 +30,15 @@ import 'home_screen.dart';
 class BodockClassShell extends StatefulWidget {
   const BodockClassShell({super.key});
 
+  /// Collects user-visible Bo-dock drawer modules for [manager], keeping legacy
+  /// raw IDs (such as `DriveManager`) hidden while ensuring a CloudDock entry
+  /// point always exists even before store modules are updated.
+  @visibleForTesting
+  static List<BodockModuleManifest> collectDrawerModulesForManager(
+    BodockModuleManager manager,
+  ) =>
+      _BodockClassShellState.collectDrawerModulesForManager(manager);
+
   @override
   State<BodockClassShell> createState() => _BodockClassShellState();
 }
@@ -2108,7 +2117,16 @@ class _BodockClassShellState extends State<BodockClassShell>
   /// Collects ALL installed non-service modules (both official `firstmod` for
   /// the active role and ALL third-party `secondmod` / custom modules),
   /// deduplicated purely by `module.id` regardless of version string.
-  List<BodockModuleManifest> _collectDrawerModules() {
+  List<BodockModuleManifest> _collectDrawerModules() =>
+      collectDrawerModulesForManager(_manager);
+
+  /// Collects user-visible Bo-dock drawer modules for [manager], keeping legacy
+  /// raw IDs (such as `DriveManager`) hidden while ensuring a CloudDock entry
+  /// point always exists even before store modules are updated.
+  @visibleForTesting
+  static List<BodockModuleManifest> collectDrawerModulesForManager(
+    BodockModuleManager manager,
+  ) {
     final byId = <String, BodockModuleManifest>{};
 
     bool isHiddenModule(BodockModuleManifest mod) {
@@ -2132,7 +2150,7 @@ class _BodockClassShellState extends State<BodockClassShell>
     }
 
     // 1. Core role-appropriate modules first.
-    for (final mod in _manager.installedAppsForCurrentRole) {
+    for (final mod in manager.installedAppsForCurrentRole) {
       if (isHiddenModule(mod)) continue;
       putPreferCanonical(mod);
     }
@@ -2140,28 +2158,40 @@ class _BodockClassShellState extends State<BodockClassShell>
     // 2. Ensure ALL installed non-service modules (including every third-party
     // secondmod / custom module) are included, deduplicated by canonical ID
     // with canonical v3 IDs preferred over legacy `mod-*` / `sys-*` aliases.
-    for (final mod in _manager.installedModules) {
+    for (final mod in manager.installedModules) {
       if (isHiddenModule(mod)) continue;
       final key = BodockModuleIds.canonicalize(mod.id);
       if (byId.containsKey(key) && mod.id != key) continue;
-      if (mod.supportsRole(_manager.userRole)) {
+      if (mod.supportsRole(manager.userRole)) {
         putPreferCanonical(mod);
       }
     }
 
-    // 3. Ensure core first-party UI apps (TimetableDock, MsgDock) are never
-    // shadowed out of the drawer by system-tier engine entries with the same
-    // canonical ID.
+    // 3. Ensure core first-party UI apps (TimetableDock, MsgDock, CloudDock)
+    // are never shadowed out of the drawer by system-tier engines or by
+    // hiding legacy raw IDs (e.g. DriveManager on un-updated devices).
     for (final builtInId in const <String>[
       'mod-timetable',
       'mod-msgdock-teacher',
+      'mod-cloud',
     ]) {
       final canonical = BodockModuleIds.canonicalize(builtInId);
       if (byId.containsKey(canonical)) continue;
-      final candidate = _manager.findModuleById(builtInId);
+      BodockModuleManifest? candidate = manager.findModuleById(builtInId);
+      // If findModuleById matched a hidden legacy alias (e.g. `drive-manager`
+      // canonicalizing to `cloud` on an un-updated device), fall back to the
+      // built-in catalog manifest so CloudDock remains visible in the drawer.
+      if (candidate == null || isHiddenModule(candidate)) {
+        for (final builtIn in BodockModuleManager.builtInCatalogModules) {
+          if (builtIn.id == builtInId) {
+            candidate = builtIn;
+            break;
+          }
+        }
+      }
       if (candidate != null &&
           !isHiddenModule(candidate) &&
-          candidate.supportsRole(_manager.userRole)) {
+          candidate.supportsRole(manager.userRole)) {
         putPreferCanonical(candidate);
       }
     }

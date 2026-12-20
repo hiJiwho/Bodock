@@ -1127,7 +1127,7 @@ class BodockModuleManager extends ChangeNotifier {
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'cloud',
-      description: 'boardest-cloud-connect.web.app QR 1초 페어링, Stegano OTP, 교과서 & 수업 자료',
+      description: 'Google Drive 연동, boardest-cloud-connect.web.app QR 1초 페어링, Stegano OTP, 교과서 & 수업 자료',
       ui: BodockUiSpec(widgetFile: 'buildWidget', appFile: 'buildRoot'),
       icon: 'cloud_done',
       accentColor: '#2563EB',

@@ -14,12 +14,17 @@ class BodockNativeWindowLaunchResult {
     this.pid,
     this.error,
     this.args = const <String>[],
+    this.focusedExisting = false,
   });
 
   final bool launched;
   final int? pid;
   final String? error;
   final List<String> args;
+
+  /// True when an already-running OS sub-window for the same module was
+  /// brought to the foreground instead of spawning a duplicate process.
+  final bool focusedExisting;
 }
 
 typedef BodockProcessStarter = Future<Process> Function(
@@ -41,6 +46,10 @@ class BodockNativeWindowLauncher {
       ValueNotifier<Set<String>>(<String>{});
 
   static final Map<String, Set<int>> _pidsByModule = <String, Set<int>>{};
+  static final Map<String, int> _pidBySingletonKey = <String, int>{};
+  static final Map<String, Future<BodockNativeWindowLaunchResult>>
+      _inFlightLaunches =
+      <String, Future<BodockNativeWindowLaunchResult>>{};
   static Timer? _pollTimer;
 
   /// Optional test hook overriding `Process.start`.
@@ -50,6 +59,10 @@ class BodockNativeWindowLauncher {
   /// Optional test hook overriding liveness checks for detached PIDs.
   @visibleForTesting
   static Future<bool> Function(int pid)? isProcessAliveOverride;
+
+  /// Optional test hook overriding focusing an existing OS sub-window by PID.
+  @visibleForTesting
+  static Future<bool> Function(int pid)? focusProcessWindowOverride;
 
   /// Optional test hook overriding `Platform.resolvedExecutable`.
   @visibleForTesting
@@ -63,15 +76,58 @@ class BodockNativeWindowLauncher {
   @visibleForTesting
   static Future<void> Function()? restoreHomeFocusOverride;
 
-  /// Launches a standalone OS sub-window process for [moduleId].
+  static String _singletonKeyFor(String canonicalId, String? url) {
+    final trimmedUrl = url?.trim() ?? '';
+    if ((canonicalId == 'second-layer' || canonicalId == 'webview') &&
+        trimmedUrl.isNotEmpty) {
+      return '$canonicalId::$trimmedUrl';
+    }
+    return canonicalId;
+  }
+
+  /// Launches a standalone OS sub-window process for [moduleId], enforcing
+  /// singleton-per-module behavior: if a live window is already open (or
+  /// currently launching) for the same module, focuses it instead of spawning
+  /// a duplicate OS window.
   static Future<BodockNativeWindowLaunchResult> launch({
     required String moduleId,
     String? role,
     bool bare = true,
     String? title,
     String? url,
-  }) async {
+  }) {
     final canonicalId = BodockModuleIds.canonicalize(moduleId.trim());
+    final singletonKey = _singletonKeyFor(canonicalId, url);
+    final inFlight = _inFlightLaunches[singletonKey];
+    if (inFlight != null) {
+      return inFlight;
+    }
+
+    final future = _launchLocked(
+      canonicalId: canonicalId,
+      singletonKey: singletonKey,
+      role: role,
+      bare: bare,
+      title: title,
+      url: url,
+    );
+    _inFlightLaunches[singletonKey] = future;
+    future.whenComplete(() {
+      if (identical(_inFlightLaunches[singletonKey], future)) {
+        _inFlightLaunches.remove(singletonKey);
+      }
+    });
+    return future;
+  }
+
+  static Future<BodockNativeWindowLaunchResult> _launchLocked({
+    required String canonicalId,
+    required String singletonKey,
+    String? role,
+    bool bare = true,
+    String? title,
+    String? url,
+  }) async {
     final cliArgs = BodockSubWindowArgs(
       moduleId: canonicalId,
       role: role,
@@ -79,6 +135,27 @@ class BodockNativeWindowLauncher {
       title: title,
       url: url,
     ).toCliArgs();
+
+    // Singleton guard: if an existing OS sub-window for this module is still
+    // alive, bring it to the foreground instead of spawning a second window.
+    final existingPid = _pidBySingletonKey[singletonKey];
+    if (existingPid != null) {
+      final alive = await _isPidAlive(existingPid);
+      if (alive) {
+        await focusProcessWindow(existingPid);
+        debugPrint(
+          '[BodockNativeWindowLauncher] Reusing existing sub-window for '
+          '"$canonicalId" (pid=$existingPid)',
+        );
+        return BodockNativeWindowLaunchResult(
+          launched: true,
+          pid: existingPid,
+          args: cliArgs,
+          focusedExisting: true,
+        );
+      }
+      _untrackPid(canonicalId, existingPid);
+    }
 
     final executable = executablePathOverride ?? Platform.resolvedExecutable;
     if (executable.isEmpty) {
@@ -101,10 +178,10 @@ class BodockNativeWindowLauncher {
         mode: ProcessStartMode.detached,
       );
       final pid = process.pid;
-      _trackPid(canonicalId, pid);
+      _trackPid(canonicalId, pid, singletonKey: singletonKey);
 
       // Guard exitCode access: detached processes on dart:io may throw
-      // StateError when accessing exitCode, in which case the 2-second poll
+      // StateError when accessing exitCode, in which case the 500ms poll
       // cleans up exited sub-windows instead.
       try {
         unawaited(
@@ -144,14 +221,20 @@ class BodockNativeWindowLauncher {
     return Process.start(executable, arguments, mode: mode);
   }
 
-  static void _trackPid(String canonicalId, int pid) {
+  static void _trackPid(
+    String canonicalId,
+    int pid, {
+    String? singletonKey,
+  }) {
     final set = _pidsByModule.putIfAbsent(canonicalId, () => <int>{});
     set.add(pid);
+    _pidBySingletonKey[singletonKey ?? canonicalId] = pid;
     _publishOpenModules();
     _ensurePollTimer();
   }
 
   static void _untrackPid(String canonicalId, int pid) {
+    _pidBySingletonKey.removeWhere((_, trackedPid) => trackedPid == pid);
     final set = _pidsByModule[canonicalId];
     if (set == null) return;
     set.remove(pid);
@@ -319,6 +402,26 @@ class BodockNativeWindowLauncher {
 
   /// Restores Win32 focus, activation, and pointer input on the home window
   /// after a native OS module sub-window closes.
+  /// Brings an already-running native OS sub-window owned by [pid] to the
+  /// foreground (restoring it if minimized).
+  static Future<bool> focusProcessWindow(int pid) async {
+    if (pid <= 0) return false;
+    final override = focusProcessWindowOverride;
+    if (override != null) {
+      return override(pid);
+    }
+    if (!Platform.isWindows) return false;
+    try {
+      final result = await _windowChannel.invokeMethod<bool>(
+        'focusProcessWindow',
+        pid,
+      );
+      return result ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<void> restoreHomeFocus() async {
     final override = restoreHomeFocusOverride;
     if (override != null) {
@@ -337,9 +440,12 @@ class BodockNativeWindowLauncher {
     _pollTimer?.cancel();
     _pollTimer = null;
     _pidsByModule.clear();
+    _pidBySingletonKey.clear();
+    _inFlightLaunches.clear();
     openModuleIds.value = const <String>{};
     processStarterOverride = null;
     isProcessAliveOverride = null;
+    focusProcessWindowOverride = null;
     executablePathOverride = null;
     exitOverride = null;
     restoreHomeFocusOverride = null;

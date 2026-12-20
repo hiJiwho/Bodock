@@ -422,6 +422,28 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
         final dev = _developerLabel(manifest).toLowerCase();
         if (dev.isNotEmpty && dev.contains(normalized)) return true;
       }
+      final canonical = BodockModuleIds.canonicalize(modId);
+      if (canonical == 'cloud') {
+        const cloudSearchAliases = <String>[
+          'drive',
+          'drivemanager',
+          'google drive',
+          '드라이브',
+          '구글 드라이브',
+          '클라우드',
+          'clouddock',
+          'tbp',
+          '교과서',
+          'pdf',
+          'files',
+          '파일',
+        ];
+        if (cloudSearchAliases.any(
+          (alias) => alias.contains(normalized) || normalized.contains(alias),
+        )) {
+          return true;
+        }
+      }
       if (_isThirdPartyModule(modId, manifest) &&
           (normalized.contains('서드파티') ||
               normalized.contains('3rd') ||

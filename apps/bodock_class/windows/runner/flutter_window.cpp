@@ -1,5 +1,6 @@
 #include "flutter_window.h"
 
+#include <commctrl.h>
 #include <dwmapi.h>
 #include <flutter_windows.h>
 
@@ -26,6 +27,7 @@ namespace {
 
 constexpr int kSubWindowMinLogicalWidth = 960;
 constexpr int kSubWindowMinLogicalHeight = 640;
+constexpr UINT_PTR kFlutterViewSubclassId = 0xB0D0C001;
 
 int MinInt(int a, int b) { return a < b ? a : b; }
 int ClampInt(int v, int lo, int hi) {
@@ -198,6 +200,48 @@ bool IsProcessAliveWin32(int pid) {
   return alive;
 }
 
+struct FocusWindowByPidData {
+  DWORD target_pid;
+  HWND found_hwnd;
+};
+
+BOOL CALLBACK EnumWindowsByPidProc(HWND hwnd, LPARAM lParam) {
+  FocusWindowByPidData* data = reinterpret_cast<FocusWindowByPidData*>(lParam);
+  if (data == nullptr || !::IsWindowVisible(hwnd)) {
+    return TRUE;
+  }
+  if (::GetWindow(hwnd, GW_OWNER) != nullptr) {
+    return TRUE;
+  }
+  DWORD pid = 0;
+  ::GetWindowThreadProcessId(hwnd, &pid);
+  if (pid == data->target_pid) {
+    data->found_hwnd = hwnd;
+    return FALSE;
+  }
+  return TRUE;
+}
+
+bool FocusProcessWindowWin32(int pid) {
+  if (pid <= 0) return false;
+  FocusWindowByPidData data{static_cast<DWORD>(pid), nullptr};
+  ::EnumWindows(EnumWindowsByPidProc, reinterpret_cast<LPARAM>(&data));
+  if (data.found_hwnd == nullptr || !::IsWindow(data.found_hwnd)) {
+    return false;
+  }
+  HWND target = data.found_hwnd;
+  ::AllowSetForegroundWindow(static_cast<DWORD>(pid));
+  if (::IsIconic(target)) {
+    ::ShowWindow(target, SW_RESTORE);
+  } else {
+    ::ShowWindow(target, SW_SHOW);
+  }
+  ::BringWindowToTop(target);
+  ::SetForegroundWindow(target);
+  ::SetActiveWindow(target);
+  return true;
+}
+
 struct EnumChildData {
   HWND flutterViewHwnd;
   bool clickThrough;
@@ -306,7 +350,15 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
-  SetChildContent(flutter_controller_->view()->GetNativeWindow());
+  HWND flutter_view_hwnd = flutter_controller_->view()->GetNativeWindow();
+  SetChildContent(flutter_view_hwnd);
+  if (flutter_view_hwnd != nullptr && ::IsWindow(flutter_view_hwnd)) {
+    if (::SetWindowSubclass(flutter_view_hwnd, FlutterViewSubclassProc,
+                            kFlutterViewSubclassId,
+                            reinterpret_cast<DWORD_PTR>(this))) {
+      subclassed_child_hwnd_ = flutter_view_hwnd;
+    }
+  }
 
   g_overlay_channel =
       std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
@@ -425,10 +477,18 @@ bool FlutterWindow::OnCreate() {
             else if (auto v64 = std::get_if<int64_t>(call.arguments())) pid = static_cast<int>(*v64);
           }
           result->Success(flutter::EncodableValue(IsProcessAliveWin32(pid)));
+        } else if (call.method_name() == "focusProcessWindow") {
+          int pid = 0;
+          if (call.arguments()) {
+            if (auto v = std::get_if<int>(call.arguments())) pid = *v;
+            else if (auto v64 = std::get_if<int64_t>(call.arguments())) pid = static_cast<int>(*v64);
+          }
+          result->Success(flutter::EncodableValue(FocusProcessWindowWin32(pid)));
         } else if (call.method_name() == "restoreHomeFocus") {
           if (hwnd != nullptr && !this->is_sub_window_) {
             ReleaseCapture();
             EnableWindow(hwnd, TRUE);
+            HWND child = this->GetChildContent();
             LONG_PTR ex = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
             if ((ex & WS_EX_TRANSPARENT) != 0) {
               ex &= ~(WS_EX_LAYERED | WS_EX_TRANSPARENT);
@@ -436,14 +496,16 @@ bool FlutterWindow::OnCreate() {
               SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
                            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
                                SWP_FRAMECHANGED);
+              EnumChildData enum_data{child, false};
+              EnumChildWindows(hwnd, EnumChildProc,
+                               reinterpret_cast<LPARAM>(&enum_data));
             }
             if (IsIconic(hwnd)) {
               ShowWindow(hwnd, SW_RESTORE);
             }
             SetForegroundWindow(hwnd);
             SetActiveWindow(hwnd);
-            HWND child = this->GetChildContent();
-            if (child != nullptr) {
+            if (child != nullptr && ::IsWindow(child)) {
               EnableWindow(child, TRUE);
               SetFocus(child);
             }
@@ -473,7 +535,79 @@ bool FlutterWindow::OnCreate() {
   return true;
 }
 
+// static
+LRESULT CALLBACK FlutterWindow::FlutterViewSubclassProc(
+    HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam,
+    UINT_PTR subclass_id, DWORD_PTR ref_data) noexcept {
+  auto* self = reinterpret_cast<FlutterWindow*>(ref_data);
+  HWND parent_hwnd = self != nullptr ? self->GetHandle() : ::GetParent(hwnd);
+
+  switch (message) {
+    case WM_MOUSEACTIVATE: {
+      HWND capture = ::GetCapture();
+      if (capture != nullptr && capture != hwnd && capture != parent_hwnd) {
+        ::ReleaseCapture();
+      }
+      if (parent_hwnd != nullptr && ::IsWindow(parent_hwnd)) {
+        ::EnableWindow(parent_hwnd, TRUE);
+      }
+      ::EnableWindow(hwnd, TRUE);
+      LRESULT res = ::DefSubclassProc(hwnd, message, wparam, lparam);
+      // Never allow an inactive-window activating click to be eaten.
+      if (res == MA_ACTIVATEANDEAT || res == MA_NOACTIVATEANDEAT) {
+        return MA_ACTIVATE;
+      }
+      return res == 0 ? MA_ACTIVATE : res;
+    }
+#ifdef WM_POINTERACTIVATE
+    case WM_POINTERACTIVATE: {
+      HWND capture = ::GetCapture();
+      if (capture != nullptr && capture != hwnd && capture != parent_hwnd) {
+        ::ReleaseCapture();
+      }
+      if (parent_hwnd != nullptr && ::IsWindow(parent_hwnd)) {
+        ::EnableWindow(parent_hwnd, TRUE);
+      }
+      ::EnableWindow(hwnd, TRUE);
+      ::DefSubclassProc(hwnd, message, wparam, lparam);
+#ifdef PA_ACTIVATE
+      return PA_ACTIVATE;
+#else
+      return MA_ACTIVATE;
+#endif
+    }
+#endif
+    case WM_LBUTTONDOWN:
+#ifdef WM_POINTERDOWN
+    case WM_POINTERDOWN:
+#endif
+    {
+      if (parent_hwnd != nullptr && ::IsWindow(parent_hwnd) &&
+          !::IsWindowEnabled(parent_hwnd)) {
+        ::EnableWindow(parent_hwnd, TRUE);
+      }
+      if (!::IsWindowEnabled(hwnd)) {
+        ::EnableWindow(hwnd, TRUE);
+      }
+      return ::DefSubclassProc(hwnd, message, wparam, lparam);
+    }
+    case WM_NCDESTROY:
+      ::RemoveWindowSubclass(hwnd, FlutterViewSubclassProc, subclass_id);
+      if (self != nullptr && self->subclassed_child_hwnd_ == hwnd) {
+        self->subclassed_child_hwnd_ = nullptr;
+      }
+      return ::DefSubclassProc(hwnd, message, wparam, lparam);
+  }
+
+  return ::DefSubclassProc(hwnd, message, wparam, lparam);
+}
+
 void FlutterWindow::OnDestroy() {
+  if (subclassed_child_hwnd_ != nullptr && ::IsWindow(subclassed_child_hwnd_)) {
+    ::RemoveWindowSubclass(subclassed_child_hwnd_, FlutterViewSubclassProc,
+                           kFlutterViewSubclassId);
+    subclassed_child_hwnd_ = nullptr;
+  }
   if (g_overlay_channel) {
     g_overlay_channel->SetMethodCallHandler(nullptr);
     g_overlay_channel = nullptr;
@@ -495,6 +629,19 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
         flutter_controller_->HandleTopLevelWindowProc(hwnd, message, wparam,
                                                       lparam);
     if (result) {
+      if (message == WM_MOUSEACTIVATE &&
+          (*result == MA_ACTIVATEANDEAT || *result == MA_NOACTIVATEANDEAT)) {
+        return MA_ACTIVATE;
+      }
+#ifdef WM_POINTERACTIVATE
+      if (message == WM_POINTERACTIVATE) {
+#ifdef PA_ACTIVATE
+        return PA_ACTIVATE;
+#else
+        return MA_ACTIVATE;
+#endif
+      }
+#endif
       return *result;
     }
   }
@@ -517,6 +664,10 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       if (capture != nullptr && capture != hwnd && capture != child) {
         ::ReleaseCapture();
       }
+      ::EnableWindow(hwnd, TRUE);
+      if (child != nullptr && ::IsWindow(child)) {
+        ::EnableWindow(child, TRUE);
+      }
 #ifdef PA_ACTIVATE
       return (message == WM_POINTERACTIVATE) ? PA_ACTIVATE : MA_ACTIVATE;
 #else
@@ -533,12 +684,10 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
         ::EnableWindow(hwnd, TRUE);
         if (child != nullptr && ::IsWindow(child)) {
           ::EnableWindow(child, TRUE);
-          if (::GetFocus() != child) {
-            ::SetFocus(child);
-          }
         }
-        return 0;
       }
+      // Delegate to Win32Window::MessageHandler -> DefWindowProc so OS
+      // activation state and child FLUTTERVIEW focus stay intact.
       break;
     case WM_SIZE:
       if (is_sub_window_ && wparam == SIZE_RESTORED &&
