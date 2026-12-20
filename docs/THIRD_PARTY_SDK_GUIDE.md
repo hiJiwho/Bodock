@@ -203,7 +203,7 @@ ext-class-dashboard/
         `${profile.schoolName} ${profile.grade}학년 ${profile.classNo}반`;
 
       // 2. 오늘 시간표 조회
-      const tt = await sdk.neis.getTimetable({
+      const tt = await sdk.timetable.getToday({
         grade: profile.grade,
         classNo: profile.classNo,
       });
@@ -413,12 +413,14 @@ export async function onEvent(name, args, state, sys) {
 
 ---
 
-### 6.2 `BodockSDK.neis.getTimetable(options?)`
+### 6.2 `BodockSDK.timetable.getToday(options?)` / `getWeek(options?)`
 
 컴시간(`comci.net` 직접 파싱 우선) 및 NEIS 시간표 API를 통해 학급 시간표를 조회하며, 오프라인 시 마지막 캐시를 반환합니다.
 
-- **필요 권한**: `neis`
-- **시그니처**: `BodockSDK.neis.getTimetable(options?: TimetableOptions): Promise<TimetableResult>`
+- **필요 권한**: `timetable`
+- **시그니처**:
+  - `BodockSDK.timetable.getToday(options?: TimetableOptions): Promise<TimetableDayResult>`
+  - `BodockSDK.timetable.getWeek(options?: TimetableOptions): Promise<TimetableWeekResult>`
 - **옵션 (`TimetableOptions`, 모두 선택)**:
   - `offset` (`number`): 주차 오프셋 (`0`=이번 주, `1`=다음 주)
   - `grade` (`number`): 학년 (미지정 시 학교 프로필 값)
@@ -497,31 +499,26 @@ NEIS `mealServiceDietInfo` API로 급식 식단 및 칼로리를 조회합니다
 
 ---
 
-### 6.5 `BodockSDK.ui.toast(message)` / `openModule(moduleId, params?)` / `close()`
+### 6.5 `BodockSDK.toast.show(message)` / `BodockSDK.ui.toast(message)` / `BodockSDK.ui.close()`
 
-- **`BodockSDK.ui.toast(message: string): Promise<void>`** (권한: `toast`): 네이티브 플로팅 스낵바 표시
-- **`BodockSDK.ui.openModule(moduleId: string, params?: Record<string, unknown>): Promise<void>`** (권한: `openModule`): 다른 모듈 또는 `second-layer` 실행
+- **`BodockSDK.toast.show(message: string): Promise<void>`** (권한: `toast`, 권장): 네이티브 플로팅 스낵바 표시
+- **`BodockSDK.ui.toast(message: string): Promise<void>`** (권한: `toast`): `toast.show`에 위임하는 하위 호환 헬퍼
 - **`BodockSDK.ui.close(): Promise<void>`**: 현재 모달/뷰 닫기
 
 ```javascript
-await BodockSDK.ui.toast('ClockDock을 실행합니다.');
-await BodockSDK.ui.openModule('mod-clock');
+await BodockSDK.toast.show('학급 메모가 저장되었습니다.');
+await BodockSDK.ui.close();
 ```
 
 ---
 
-### 6.6 `BodockSDK.ipc.call(service, method, params?)`
+### 6.6 `BodockSDK.storage.*` / `BodockSDK.theme.get()` / `BodockSDK.widget.*`
 
-Layer 1A 시스템 IPC 버스의 임의 서비스 메서드를 호출합니다.
+라이브 SDK v2.0.0에서는 보안 경계 유지를 위해 raw `sys.ipc`를 외부 모듈에 직접 노출하지 않으며, 안전 권한(`SAFE_PERMS`) 기반 공개 API를 제공합니다.
 
-- **필요 권한**: 호출 대상 서비스에 상응하는 권한 (`school`, `neis`, `net` 등)
-- **시그니처**: `BodockSDK.ipc.call<T = unknown>(service: string, method: string, params?: Record<string, unknown>): Promise<T>`
-- **등록된 주요 Layer 1A 서비스**:
-  - `sys-school`: `getProfile`, `lookupSchool`, `setProfile`
-  - `sys-neis`: `getMeal`, `getTimetable`, `getSchedule`
-  - `sys-store`: `listCatalog`, `listInstalled`, `checkUpdates`
-  - `sys-pdf` / `sys-hwp` / `sys-tbp` / `sys-ppt-overlay`: 문서·교과서·판서 오버레이
-  - `sys-auth` / `sys-rtdb` / `sys-drive`: 인증·실시간 알림·Google Drive (메인테이너 검수 필수)
+- **`BodockSDK.storage`** (권한: `storage`): `get<T>(key)`, `set<T>(key, value)`, `remove(key)`, `clear()`
+- **`BodockSDK.theme.get()`** (권한: `theme`): 현재 Bo-dock 테마 팔레트(`mode`, `accentColor`, `backgroundColor`, `cardColor`, `textColor` 등) 반환
+- **`BodockSDK.widget`** (권한 없음): `id`, `isWidgetMode`, `getSize()`, `onResize(listener)`, `openApp(params?)`, `requestRefresh()`
 
 ---
 
@@ -610,7 +607,7 @@ node sdk/bodock-sdk/bodock-cli.mjs pack ./ext-demo --out=./dist/ext-demo-0.9.0.b
 | API | 네이티브 WebView (`isNative: true`) | 로컬 브라우저 Mock 모드 (`isNative: false`) |
 | --- | --- | --- |
 | `school.getProfile()` | `sys-school` IPC 실제 프로필 | `{ schoolId: 'bodock-demo-hs', schoolName: '보독고등학교 (로컬 개발 모드)', grade: 2, classNo: 3, role: 'class', schoolKind: 'high', atptCode: 'J10', sdSchulCode: '7530000' }` |
-| `neis.getTimetable()` | 컴시간/NEIS 실시간 시간표 | 5일(월~금) × 6교시 샘플 시간표 (`origin: 'mock'`) |
+| `timetable.getToday()` / `timetable.getWeek()` | 컴시간/NEIS 실시간 시간표 | 5일(월~금) × 6교시 샘플 시간표 (`origin: 'mock'`) |
 | `neis.getMeal()` | NEIS 오늘/내일 급식 식단 | 샘플 급식 메뉴 및 칼로리 (`origin: 'mock'`) |
 | `kv.get` / `set` / `remove` | 커널 `SharedPreferences` | 브라우저 `localStorage` (`bodock_sdk_kv_<namespace>_<key>`, 실패 시 인메모리 폴백) |
 | `ui.toast()` | Flutter 네이티브 `SnackBar` | 화면 하단 임시 DOM 토스트 + 콘솔 로그 |
@@ -638,7 +635,7 @@ node sdk/bodock-sdk/bodock-cli.mjs pack ./ext-demo --out=./dist/ext-demo-0.9.0.b
 ### 실기기 테스트 체크포인트
 - Windows(Edge WebView2), Android(WebView), macOS(WKWebView)에서 `BodockSDK.isNative === true` 확인
 - `presentation: "modal"`(최대 860×700 글래스모피즘 팝업) 및 600px 미만 좁은 화면(자동 전체 화면 전환) 레이아웃 확인
-- 네트워크 단절 시 `neis.getTimetable` / `neis.getMeal` 오프라인 캐시 응답이 정상 렌더링되는지 확인
+- 네트워크 단절 시 `timetable.getToday` / `neis.getMeal` 오프라인 캐시 응답이 정상 렌더링되는지 확인
 
 ---
 
