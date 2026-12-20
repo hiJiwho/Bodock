@@ -2,6 +2,7 @@ import 'package:bodock_kernel/bodock_kernel.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme/boardest_theme.dart';
+import '../../utils/responsive.dart';
 import '../common/rtdb_payloads.dart';
 
 /// 학급 방송 (급식 호출 / 쪽지) — ported from bodock_tools broadcast section.
@@ -47,6 +48,7 @@ class _BroadcastPanelState extends State<BroadcastPanel> {
   Widget build(BuildContext context) {
     final m = widget.manager;
     return ListView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.all(16),
       children: [
         BoardestCard(
@@ -59,6 +61,7 @@ class _BroadcastPanelState extends State<BroadcastPanel> {
               Row(children: [
                 Expanded(
                   child: DropdownButtonFormField<int>(
+                    isExpanded: true,
                     initialValue: _grade,
                     decoration: const InputDecoration(labelText: '학년'),
                     items: [
@@ -71,6 +74,7 @@ class _BroadcastPanelState extends State<BroadcastPanel> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: DropdownButtonFormField<int>(
+                    isExpanded: true,
                     initialValue: _class,
                     decoration: const InputDecoration(labelText: '반'),
                     items: [
@@ -93,6 +97,9 @@ class _BroadcastPanelState extends State<BroadcastPanel> {
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
               const SizedBox(height: 12),
               FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, kMinTouchTarget),
+                ),
                 onPressed: _sending
                     ? null
                     : () => _run(
@@ -117,6 +124,7 @@ class _BroadcastPanelState extends State<BroadcastPanel> {
               TextField(
                 controller: _text,
                 maxLines: 3,
+                scrollPadding: const EdgeInsets.only(bottom: 120),
                 decoration: const InputDecoration(
                     border: OutlineInputBorder(), hintText: '전달할 내용을 입력하세요'),
               ),
@@ -127,6 +135,9 @@ class _BroadcastPanelState extends State<BroadcastPanel> {
                 onChanged: (v) => setState(() => _urgent = v),
               ),
               FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, kMinTouchTarget),
+                ),
                 onPressed: _sending
                     ? null
                     : () {

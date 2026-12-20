@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/launcher_item.dart';
 import '../theme/aosp_theme.dart';
+import '../utils/responsive.dart';
 import 'launcher_icon.dart';
 
 /// Authentic AOSP user_folder_icon_normalized.xml open folder surface:
@@ -63,6 +64,9 @@ class _FolderDialogState extends State<FolderDialog> {
   @override
   Widget build(BuildContext context) {
     final children = widget.folder.folderItems;
+    final viewportSize = MediaQuery.sizeOf(context);
+    final isNarrowPhone = viewportSize.width < 420.0;
+    final textScale = clampedTextScale(context, maxScale: 1.5);
     // Respect exact AOSP FolderGridOrganizer dimensions (e.g. 4 items -> 2x2).
     final int columns;
     final int rows;
@@ -70,7 +74,7 @@ class _FolderDialogState extends State<FolderDialog> {
       columns = widget.folder.folderCountX.clamp(2, 2);
       rows = widget.folder.folderCountY.clamp(2, 2);
     } else {
-      columns = widget.folder.folderCountX.clamp(2, 4);
+      columns = widget.folder.folderCountX.clamp(2, isNarrowPhone ? 3 : 4);
       rows = widget.folder.folderCountY.clamp(2, 4);
     }
     final itemsPerPage = columns * rows;
@@ -85,8 +89,8 @@ class _FolderDialogState extends State<FolderDialog> {
     final folderTextSize = widget.settings.scaledIconTextSize * 1.14;
 
     final cellWidth = 84.0 * s;
-    final cellHeight = 96.0 * s;
-    final borderSpace = 16.0 * s;
+    final cellHeight = (80.0 + 16.0 * textScale) * s;
+    final borderSpace = (isNarrowPhone ? 12.0 : 16.0) * s;
 
     final visibleRows = children.isEmpty
         ? 1
@@ -101,7 +105,9 @@ class _FolderDialogState extends State<FolderDialog> {
       onPopInvokedWithResult: (_, _) => _commitNameIfChanged(),
       child: Dialog(
         backgroundColor: bg,
-        insetPadding: EdgeInsets.symmetric(horizontal: 24 * s, vertical: 32 * s),
+        insetPadding: isNarrowPhone
+            ? EdgeInsets.symmetric(horizontal: 14 * s, vertical: 16 * s)
+            : EdgeInsets.symmetric(horizontal: 24 * s, vertical: 32 * s),
         shape: RoundedRectangleBorder(
           borderRadius:
               BorderRadius.circular(AospThemeTokens.folderCornerRadius * s),
@@ -115,20 +121,21 @@ class _FolderDialogState extends State<FolderDialog> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Padding(
-                padding: EdgeInsets.fromLTRB(8 * s, 20 * s, 8 * s, 4 * s),
-                child: children.isEmpty
-                    ? SizedBox(
-                        height: 112 * s,
-                        child: Center(
-                          child: Text(
-                            '폴더',
-                            style: TextStyle(color: hint, fontSize: 14 * s),
+              Flexible(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(8 * s, 20 * s, 8 * s, 4 * s),
+                  child: children.isEmpty
+                      ? SizedBox(
+                          height: 112 * s,
+                          child: Center(
+                            child: Text(
+                              '폴더',
+                              style: TextStyle(color: hint, fontSize: 14 * s),
+                            ),
                           ),
-                        ),
-                      )
-                    : SizedBox(
-                        height: gridHeight.clamp(100.0 * s, 340.0 * s),
+                        )
+                      : SizedBox(
+                          height: gridHeight.clamp(100.0 * s, 340.0 * s),
                         child: PageView.builder(
                           controller: _pageController,
                           itemCount: pageCount,
@@ -180,6 +187,7 @@ class _FolderDialogState extends State<FolderDialog> {
                           },
                         ),
                       ),
+                ),
               ),
               if (pageCount > 1)
                 Padding(
@@ -202,9 +210,9 @@ class _FolderDialogState extends State<FolderDialog> {
                     ],
                   ),
                 ),
-              // Exact AOSP folder_footer (height 56dp, horizontal padding 20dp)
-              SizedBox(
-                height: 56 * s,
+              // Exact AOSP folder_footer (minHeight 56dp, horizontal padding 20dp)
+              ConstrainedBox(
+                constraints: BoxConstraints(minHeight: 56 * s),
                 child: Padding(
                   padding: EdgeInsets.symmetric(horizontal: 20 * s),
                   child: Center(

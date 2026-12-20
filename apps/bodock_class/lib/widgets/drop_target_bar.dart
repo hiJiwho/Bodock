@@ -1,4 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
+
+import '../utils/responsive.dart';
 
 import '../models/launcher_item.dart';
 import '../theme/aosp_theme.dart';
@@ -43,10 +47,19 @@ class DropTargetBar extends StatelessWidget {
       child: AnimatedOpacity(
         duration: const Duration(milliseconds: 150),
         opacity: visible ? 1.0 : 0.0,
-        child: SizedBox(
-          height: AospThemeTokens.dropTargetBarHeight * s,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: math.max(
+              kMinTouchTarget,
+              AospThemeTokens.dropTargetBarHeight * s,
+            ),
+          ),
           child: Center(
-            child: Row(
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 12 * s),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 DragTarget<LauncherItem>(
@@ -83,6 +96,8 @@ class DropTargetBar extends StatelessWidget {
                   ),
                 ],
               ],
+                ),
+              ),
             ),
           ),
         ),
@@ -113,7 +128,8 @@ class _DropTargetPill extends StatelessWidget {
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 140),
-      padding: EdgeInsets.symmetric(horizontal: 16 * s, vertical: 12 * s),
+      constraints: const BoxConstraints(minHeight: kMinTouchTarget),
+      padding: EdgeInsets.symmetric(horizontal: 16 * s, vertical: 10 * s),
       decoration: BoxDecoration(
         color: isHovered ? hoverBg : Colors.black.withValues(alpha: 0.42),
         borderRadius:

@@ -18,6 +18,7 @@ import '../widgets/all_apps_drawer.dart';
 import '../features/student/student_home.dart';
 import '../features/teacher/teacher_home.dart';
 import '../theme/boardest_theme.dart';
+import '../utils/responsive.dart';
 import 'home_screen.dart';
 
 /// Top-level Bo-dock Launcher shell:
@@ -411,7 +412,13 @@ class _BodockClassShellState extends State<BodockClassShell>
               children: [
                 Icon(Icons.meeting_room_rounded, color: BodockColors.cyan),
                 SizedBox(width: 10),
-                Text('특별실 모드 설정'),
+                Expanded(
+                  child: Text(
+                    '특별실 모드 설정',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
               ],
             ),
             content: SizedBox(
@@ -628,11 +635,12 @@ class _BodockClassShellState extends State<BodockClassShell>
         return StatefulBuilder(
           builder: (ctx, setDlgState) => AlertDialog(
             title: Text('Bo-dock 커널 업데이트 (v${info.latestVersion})'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(statusText),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(statusText),
                 if (downloading) ...[
                   const SizedBox(height: 12),
                   LinearProgressIndicator(value: progress > 0 ? progress : null),
@@ -650,7 +658,8 @@ class _BodockClassShellState extends State<BodockClassShell>
                     style: const TextStyle(fontSize: 12, color: Color(0xFF22D3EE)),
                   ),
                 ],
-              ],
+                ],
+              ),
             ),
             actions: [
               TextButton(
@@ -818,11 +827,12 @@ class _BodockClassShellState extends State<BodockClassShell>
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Text('학교 · 학급 설정 (NEIS · 학사 연동)'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: schoolCtrl,
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: schoolCtrl,
                 decoration:
                     const InputDecoration(labelText: '학교명 (예: 서울고등학교)'),
               ),
@@ -850,7 +860,8 @@ class _BodockClassShellState extends State<BodockClassShell>
                   ),
                 ],
               ),
-            ],
+              ],
+            ),
           ),
           actions: [
             TextButton(
@@ -1035,15 +1046,22 @@ class _BodockClassShellState extends State<BodockClassShell>
               children: [
                 Icon(Icons.photo_library_rounded, color: BodockColors.cyan),
                 SizedBox(width: 10),
-                Text('홈 화면 사진 위젯 관리'),
+                Expanded(
+                  child: Text(
+                    '홈 화면 사진 위젯 관리',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
               ],
             ),
             content: SizedBox(
               width: 420,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                   if (paths.isEmpty)
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 16),
@@ -1139,7 +1157,8 @@ class _BodockClassShellState extends State<BodockClassShell>
                         },
                       ),
                     ),
-                ],
+                  ],
+                ),
               ),
             ),
             actions: [
@@ -1182,7 +1201,13 @@ class _BodockClassShellState extends State<BodockClassShell>
           children: [
             Icon(Icons.warning_amber_rounded, color: Color(0xFFFBBF24)),
             SizedBox(width: 10),
-            Text('초기 설정(OOBE) 재실행'),
+            Expanded(
+              child: Text(
+                '초기 설정(OOBE) 재실행',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
           ],
         ),
         content: const Text(
@@ -1257,11 +1282,20 @@ class _BodockClassShellState extends State<BodockClassShell>
                 }
               }
 
+              final dialogSize = MediaQuery.sizeOf(dialogCtx);
+              final dialogBottomInset =
+                  MediaQuery.viewInsetsOf(dialogCtx).bottom;
+              final topPad = isShortViewport(dialogSize.height) ? 16.0 : 64.0;
               return SafeArea(
                 child: Align(
                   alignment: Alignment.topCenter,
                   child: Padding(
-                    padding: const EdgeInsets.only(top: 64, left: 16, right: 16),
+                    padding: EdgeInsets.fromLTRB(
+                      16,
+                      topPad,
+                      16,
+                      dialogBottomInset + 12,
+                    ),
                     child: ConstrainedBox(
                       constraints:
                           const BoxConstraints(maxWidth: 540, maxHeight: 480),
@@ -2335,10 +2369,8 @@ class _BodockClassShellState extends State<BodockClassShell>
                         child: IconButton(
                           visualDensity: VisualDensity.compact,
                           padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(
-                            minWidth: 32,
-                            minHeight: 32,
-                          ),
+                          constraints: minTouchConstraints(),
+                          iconSize: 20,
                           icon: Icon(
                             _specialRoomDashboardCollapsed
                                 ? Icons.expand_more_rounded
@@ -2417,8 +2449,8 @@ class _BodockClassShellState extends State<BodockClassShell>
                                 horizontal: 10,
                                 vertical: 6,
                               ),
-                              minimumSize: Size.zero,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              minimumSize: const Size(0, kMinTouchTarget),
+                              tapTargetSize: MaterialTapTargetSize.padded,
                               visualDensity: VisualDensity.compact,
                             ),
                             onPressed: () => _openModuleById(
@@ -2585,10 +2617,7 @@ class _BodockClassShellState extends State<BodockClassShell>
                             child: IconButton(
                               visualDensity: VisualDensity.compact,
                               padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(
-                                minWidth: 30,
-                                minHeight: 30,
-                              ),
+                              constraints: minTouchConstraints(),
                               icon: _loadingSpecialRoomNotice
                                   ? const SizedBox(
                                       width: 14,
@@ -2616,10 +2645,7 @@ class _BodockClassShellState extends State<BodockClassShell>
                               child: IconButton(
                                 visualDensity: VisualDensity.compact,
                                 padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(
-                                  minWidth: 30,
-                                  minHeight: 30,
-                                ),
+                                constraints: minTouchConstraints(),
                                 icon: const Icon(
                                   Icons.close_rounded,
                                   size: 17,
@@ -2742,23 +2768,28 @@ class _BodockClassShellState extends State<BodockClassShell>
                                       ),
                                       if (alert.from.isNotEmpty) ...[
                                         const SizedBox(width: 8),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 2,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color:
-                                                accent.withValues(alpha: 0.18),
-                                            borderRadius:
-                                                BorderRadius.circular(99),
-                                          ),
-                                          child: Text(
-                                            alert.from,
-                                            style: TextStyle(
-                                              color: accent,
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w700,
+                                        Flexible(
+                                          flex: 0,
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 8,
+                                              vertical: 2,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color:
+                                                  accent.withValues(alpha: 0.18),
+                                              borderRadius:
+                                                  BorderRadius.circular(99),
+                                            ),
+                                            child: Text(
+                                              alert.from,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                color: accent,
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w700,
+                                              ),
                                             ),
                                           ),
                                         ),
@@ -2831,8 +2862,10 @@ class _BodockClassShellState extends State<BodockClassShell>
       child: InkWell(
         onTap: onTap,
         mouseCursor: SystemMouseCursors.click,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: kMinTouchTarget),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -2848,6 +2881,7 @@ class _BodockClassShellState extends State<BodockClassShell>
                 ),
               ),
             ],
+          ),
           ),
         ),
       ),
@@ -2981,14 +3015,21 @@ class _BodockClassShellState extends State<BodockClassShell>
                               _teacherQuickBarCollapsed =
                                   !_teacherQuickBarCollapsed;
                             }),
-                            child: Padding(
-                              padding: const EdgeInsets.all(4),
+                            child: ConstrainedBox(
+                              constraints: minTouchConstraints(),
+                              child: Center(
+                                widthFactor: 1.0,
+                                heightFactor: 1.0,
+                                child: Padding(
+                                  padding: const EdgeInsets.all(4),
                               child: Icon(
                                 _teacherQuickBarCollapsed
                                     ? Icons.chevron_right_rounded
                                     : Icons.chevron_left_rounded,
                                 size: 18,
                                 color: const Color(0xFFCBD5E1),
+                              ),
+                                ),
                               ),
                             ),
                           ),
@@ -3222,11 +3263,15 @@ class _BodockClassShellState extends State<BodockClassShell>
                   Positioned(
                     right: 16,
                     bottom: 16,
-                    child: FloatingActionButton.extended(
-                      heroTag: 'teacher_tools_fab',
-                      onPressed: _openTeacherTools,
-                      icon: const Icon(Icons.dashboard_customize_rounded),
-                      label: const Text('교사 도구'),
+                    child: SafeArea(
+                      top: false,
+                      left: false,
+                      child: FloatingActionButton.extended(
+                        heroTag: 'teacher_tools_fab',
+                        onPressed: _openTeacherTools,
+                        icon: const Icon(Icons.dashboard_customize_rounded),
+                        label: const Text('교사 도구'),
+                      ),
                     ),
                   ),
               ],
@@ -3285,31 +3330,36 @@ class BodockSpecialRoomBadge extends StatelessWidget {
           onTap: onTap,
           mouseCursor:
               onTap != null ? SystemMouseCursors.click : SystemMouseCursors.basic,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.meeting_room_rounded,
-                  size: 14,
-                  color: BodockColors.cyan,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  '특별실 · $displayName',
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: kMinTouchTarget),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.meeting_room_rounded,
+                    size: 14,
                     color: BodockColors.cyan,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    height: 1.1,
-                    letterSpacing: 0.1,
                   ),
-                ),
-              ],
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      '특별실 · $displayName',
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: BodockColors.cyan,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        height: 1.1,
+                        letterSpacing: 0.1,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

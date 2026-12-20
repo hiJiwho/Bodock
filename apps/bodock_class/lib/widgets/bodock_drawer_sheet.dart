@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../services/bodock_customization_service.dart';
 import '../services/windows_desktop_shell_service.dart';
+import '../utils/responsive.dart';
 
 /// Bo-dock Class App Drawer with explicit separation between
 /// [Bo-dock 모듈] and [시스템 앱], plus per-item photo/label customization.
@@ -42,22 +43,24 @@ class _BodockDrawerSheetState extends State<BodockDrawerSheet> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('아이콘 · 사진 커스텀'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: labelCtrl,
-              decoration: const InputDecoration(labelText: '표시 이름'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: photoCtrl,
-              decoration: const InputDecoration(
-                labelText: '커스텀 사진 파일 경로 (PNG/JPG)',
-                hintText: '예: C:\\Users\\...\\photo.png 또는 /sdcard/...',
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: labelCtrl,
+                decoration: const InputDecoration(labelText: '표시 이름'),
               ),
-            ),
-          ],
+              const SizedBox(height: 12),
+              TextField(
+                controller: photoCtrl,
+                decoration: const InputDecoration(
+                  labelText: '커스텀 사진 파일 경로 (PNG/JPG)',
+                  hintText: '예: C:\\Users\\...\\photo.png 또는 /sdcard/...',
+                ),
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(
@@ -100,8 +103,14 @@ class _BodockDrawerSheetState extends State<BodockDrawerSheet> {
           return a.name.toLowerCase().contains(q);
         }).toList();
 
-        return Container(
-          height: MediaQuery.of(context).size.height * 0.82,
+        final viewportWidth = MediaQuery.sizeOf(context).width;
+        final isCompact = viewportWidth < 400.0;
+        final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+        return AnimatedPadding(
+          duration: const Duration(milliseconds: 120),
+          padding: EdgeInsets.only(bottom: bottomInset),
+          child: Container(
+          height: MediaQuery.sizeOf(context).height * 0.82,
           decoration: const BoxDecoration(
             color: Color(0xFF0F172A),
             borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
@@ -123,16 +132,27 @@ class _BodockDrawerSheetState extends State<BodockDrawerSheet> {
                   children: [
                     Expanded(
                       child: SegmentedButton<int>(
+                        showSelectedIcon: !isCompact,
                         segments: [
                           ButtonSegment(
                             value: 0,
-                            icon: const Icon(Icons.extension),
-                            label: Text('Bo-dock 모듈 (${modules.length})'),
+                            icon: isCompact ? null : const Icon(Icons.extension),
+                            label: Text(
+                              'Bo-dock 모듈 (${modules.length})',
+                              maxLines: 1,
+                              softWrap: false,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                           ButtonSegment(
                             value: 1,
-                            icon: const Icon(Icons.apps),
-                            label: Text('시스템 앱 (${sysApps.length})'),
+                            icon: isCompact ? null : const Icon(Icons.apps),
+                            label: Text(
+                              '시스템 앱 (${sysApps.length})',
+                              maxLines: 1,
+                              softWrap: false,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                         ],
                         selected: {_tabIndex},
@@ -175,6 +195,7 @@ class _BodockDrawerSheetState extends State<BodockDrawerSheet> {
               ),
             ],
           ),
+        ),
         );
       },
     );
@@ -183,30 +204,40 @@ class _BodockDrawerSheetState extends State<BodockDrawerSheet> {
   Widget _buildModuleGrid(List<BodockModuleManifest> modules) {
     if (modules.isEmpty) {
       return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('설치된 Bo-dock 모듈이 없습니다.'),
-            const SizedBox(height: 12),
-            FilledButton.icon(
-              onPressed: () {
-                Navigator.pop(context);
-                widget.onOpenStore();
-              },
-              icon: const Icon(Icons.storefront),
-              label: const Text('Bo-dock 스토어에서 설치'),
-            ),
-          ],
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                '설치된 Bo-dock 모듈이 없습니다.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, kMinTouchTarget),
+                ),
+                onPressed: () {
+                  Navigator.pop(context);
+                  widget.onOpenStore();
+                },
+                icon: const Icon(Icons.storefront),
+                label: const Text('Bo-dock 스토어에서 설치'),
+              ),
+            ],
+          ),
         ),
       );
     }
+    final textScale = clampedTextScale(context, maxScale: 1.5);
     return GridView.builder(
       padding: const EdgeInsets.all(16),
-      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+      gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: 120,
         mainAxisSpacing: 12,
         crossAxisSpacing: 12,
-        childAspectRatio: 0.85,
+        mainAxisExtent: 76.0 + (34.0 * textScale),
       ),
       itemCount: modules.length + 1,
       itemBuilder: (context, index) {
@@ -297,7 +328,7 @@ class _BodockDrawerSheetState extends State<BodockDrawerSheet> {
   Widget _buildSystemAppGrid(List<WindowsSystemAppEntry> apps) {
     if (apps.isEmpty) {
       return const Center(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: EdgeInsets.all(24),
           child: Text(
             'Android에서는 기본 AOSP 앱 서랍(위로 스와이프)에서 모든 설치된 시스템 앱이 표시되며,\nWindows에서는 시작 메뉴에 설치된 시스템 앱이 자동 스캔됩니다.',
@@ -307,13 +338,14 @@ class _BodockDrawerSheetState extends State<BodockDrawerSheet> {
         ),
       );
     }
+    final textScale = clampedTextScale(context, maxScale: 1.5);
     return GridView.builder(
       padding: const EdgeInsets.all(16),
-      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+      gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: 120,
         mainAxisSpacing: 12,
         crossAxisSpacing: 12,
-        childAspectRatio: 0.85,
+        mainAxisExtent: 76.0 + (34.0 * textScale),
       ),
       itemCount: apps.length,
       itemBuilder: (context, index) {

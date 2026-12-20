@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/launcher_item.dart';
 import '../services/wallpaper_luminance_service.dart';
 import '../theme/aosp_theme.dart';
+import '../utils/responsive.dart';
 
 /// Authentic Android 15 Material You AOSP widgets, Translucent Wallpaper-Aware
 /// Glass Bo-dock live school widgets, and native Android System AppWidget hosting.
@@ -2240,22 +2241,29 @@ class WebWidgetCard extends StatelessWidget {
                                   parsed.$2 != null &&
                                   parsed.$2!.isNotEmpty) ...[
                                 const SizedBox(width: 4),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 4,
-                                    vertical: 1,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: accent.withValues(alpha: 0.16),
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                  child: Text(
-                                    parsed.$2!,
-                                    maxLines: 1,
-                                    style: TextStyle(
-                                      color: accent,
-                                      fontSize: 8.5,
-                                      fontWeight: FontWeight.w700,
+                                Flexible(
+                                  flex: 0,
+                                  child: ConstrainedBox(
+                                    constraints: BoxConstraints(maxWidth: bw * 0.42),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 4,
+                                        vertical: 1,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: accent.withValues(alpha: 0.16),
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                      child: Text(
+                                        parsed.$2!,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: accent,
+                                          fontSize: 8.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -2293,12 +2301,17 @@ class WebWidgetCard extends StatelessWidget {
                     ),
                   ),
                   if (meal.isLive)
-                    Text(
-                      'NEIS 실시간',
-                      style: TextStyle(
-                        color: accent,
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w700,
+                    Flexible(
+                      flex: 0,
+                      child: Text(
+                        'NEIS 실시간',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: accent,
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                 ],
@@ -2669,62 +2682,81 @@ class WebWidgetCard extends StatelessWidget {
                   height: 1.0,
                 ),
               ),
-              const Spacer(),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    '대체로 맑음',
-                    style: TextStyle(
-                      color: settings.onSurface,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
+              const SizedBox(width: 8),
+              Flexible(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          '대체로 맑음',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: settings.onSurface,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        Text(
+                          '최고 24° · 최저 14°',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: settings.onSurfaceVariant,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  Text(
-                    '최고 24° · 최저 14°',
-                    style: TextStyle(
-                      color: settings.onSurfaceVariant,
-                      fontSize: 11,
-                    ),
-                  ),
-                ],
+                ),
               ),
             ],
           ),
           const Spacer(),
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               for (final slot in hours)
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      slot.$1,
-                      style: TextStyle(
-                        color: settings.onSurfaceVariant,
-                        fontSize: 11,
-                      ),
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          slot.$1,
+                          maxLines: 1,
+                          style: TextStyle(
+                            color: settings.onSurfaceVariant,
+                            fontSize: 11,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Icon(
+                          slot.$2,
+                          size: 16,
+                          color: slot.$2 == Icons.wb_sunny_rounded
+                              ? const Color(0xFFFBBF24)
+                              : settings.primaryColor,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          slot.$3,
+                          maxLines: 1,
+                          style: TextStyle(
+                            color: settings.onSurface,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 4),
-                    Icon(
-                      slot.$2,
-                      size: 16,
-                      color: slot.$2 == Icons.wb_sunny_rounded
-                          ? const Color(0xFFFBBF24)
-                          : settings.primaryColor,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      slot.$3,
-                      style: TextStyle(
-                        color: settings.onSurface,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
             ],
           ),
@@ -2840,11 +2872,19 @@ class WebWidgetCard extends StatelessWidget {
             ),
           ),
           if (timeLabel.isNotEmpty)
-            Text(
-              timeLabel,
-              style: TextStyle(
-                color: settings.onSurfaceVariant,
-                fontSize: compact ? 10 : 11,
+            Flexible(
+              flex: 0,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerRight,
+                child: Text(
+                  timeLabel,
+                  maxLines: 1,
+                  style: TextStyle(
+                    color: settings.onSurfaceVariant,
+                    fontSize: compact ? 10 : 11,
+                  ),
+                ),
               ),
             ),
         ],
@@ -3412,8 +3452,8 @@ class _ResizeDotHandle extends StatelessWidget {
       onPanEnd: (_) => onDragEnd(),
       onPanCancel: onDragEnd,
       child: SizedBox(
-        width: 36 * scale,
-        height: 36 * scale,
+        width: math.max(kMinTouchTarget, 36 * scale),
+        height: math.max(kMinTouchTarget, 36 * scale),
         child: Center(
           child: Container(
             width: 18 * scale,
@@ -3975,25 +4015,36 @@ class _BodockRandomPickerBodyState extends State<_BodockRandomPickerBody> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // Range control + reset bar
-        SizedBox(
-          height: 24,
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 28),
           child: Row(
             children: [
-              _rangeStepButton(Icons.remove_rounded, -1),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: Text(
-                  '$_maxStudent명',
-                  style: TextStyle(
-                    color: widget.style.primaryTextColor,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _rangeStepButton(Icons.remove_rounded, -1),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: Text(
+                          '$_maxStudent명',
+                          style: TextStyle(
+                            color: widget.style.primaryTextColor,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                      _rangeStepButton(Icons.add_rounded, 1),
+                    ],
                   ),
                 ),
               ),
-              _rangeStepButton(Icons.add_rounded, 1),
-              const Spacer(),
+              const SizedBox(width: 6),
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: widget.isResizing ? null : _resetHistory,
@@ -6009,11 +6060,15 @@ class _BodockTeacherMealCallBodyState
                 ),
               ),
               const SizedBox(width: 8),
-              if (_hasActiveCall && bw >= 250) ...[
-                SizedBox(width: 62, height: 38, child: cancelButton),
+              if (_hasActiveCall) ...[
+                SizedBox(
+                  width: bw >= 250 ? 62 : 48,
+                  height: 38,
+                  child: cancelButton,
+                ),
                 const SizedBox(width: 6),
               ],
-              SizedBox(width: 104, height: 38, child: callButton),
+              SizedBox(width: bw >= 250 ? 104 : 88, height: 38, child: callButton),
             ],
           );
         }
@@ -6042,13 +6097,13 @@ class _BodockTeacherMealCallBodyState
             ),
             const SizedBox(height: 6),
             SizedBox(
-              height: bh >= 90 ? 38 : 30,
-              child: _hasActiveCall && bw >= 145
+              height: bh >= 90 ? 38 : 32,
+              child: _hasActiveCall
                   ? Row(
                       children: [
                         Expanded(child: callButton),
                         const SizedBox(width: 6),
-                        SizedBox(width: 60, child: cancelButton),
+                        SizedBox(width: bw >= 145 ? 60 : 46, child: cancelButton),
                       ],
                     )
                   : callButton,

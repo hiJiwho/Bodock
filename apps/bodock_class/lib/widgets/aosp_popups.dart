@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../models/launcher_item.dart';
@@ -46,13 +48,15 @@ Future<HomeOptionAction?> showHomeOptionsPopup(
   LauncherVisualSettings settings,
 ) {
   final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+  final popupMaxWidth = math.min(280.0, math.max(AospThemeTokens.popupWidth, overlay.size.width - 32.0));
+  final popupMinWidth = math.min(AospThemeTokens.popupWidth, popupMaxWidth);
   return showMenu<HomeOptionAction>(
     context: context,
     color: settings.popupBackground,
     elevation: 2,
-    constraints: const BoxConstraints(
-      minWidth: AospThemeTokens.popupWidth,
-      maxWidth: AospThemeTokens.popupWidth,
+    constraints: BoxConstraints(
+      minWidth: popupMinWidth,
+      maxWidth: popupMaxWidth,
     ),
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(AospThemeTokens.dialogCornerRadius),
@@ -155,13 +159,15 @@ Future<ItemOptionAction?> showItemContextPopup(
     ),
   ];
 
+  final popupMaxWidth = math.min(280.0, math.max(AospThemeTokens.popupWidth, overlay.size.width - 32.0));
+  final popupMinWidth = math.min(AospThemeTokens.popupWidth, popupMaxWidth);
   return showMenu<ItemOptionAction>(
     context: context,
     color: settings.popupBackground,
     elevation: 2,
-    constraints: const BoxConstraints(
-      minWidth: AospThemeTokens.popupWidth,
-      maxWidth: AospThemeTokens.popupWidth,
+    constraints: BoxConstraints(
+      minWidth: popupMinWidth,
+      maxWidth: popupMaxWidth,
     ),
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(AospThemeTokens.dialogCornerRadius),
@@ -182,13 +188,15 @@ Future<AllAppsItemAction?> showAllAppsItemPopup(
   LauncherItem? item,
 }) {
   final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+  final popupMaxWidth = math.min(280.0, math.max(AospThemeTokens.popupWidth, overlay.size.width - 32.0));
+  final popupMinWidth = math.min(AospThemeTokens.popupWidth, popupMaxWidth);
   return showMenu<AllAppsItemAction>(
     context: context,
     color: settings.popupBackground,
     elevation: 2,
-    constraints: const BoxConstraints(
-      minWidth: AospThemeTokens.popupWidth,
-      maxWidth: AospThemeTokens.popupWidth,
+    constraints: BoxConstraints(
+      minWidth: popupMinWidth,
+      maxWidth: popupMaxWidth,
     ),
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(AospThemeTokens.dialogCornerRadius),
@@ -251,7 +259,7 @@ PopupMenuItem<T> _aospPopupItem<T>({
         Expanded(
           child: Text(
             label,
-            maxLines: 1,
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: textColor,
@@ -303,7 +311,7 @@ class WallpaperStyleSheet extends StatelessWidget {
             heightFactor: 1.0,
             child: ConstrainedBox(
               constraints: BoxConstraints(maxWidth: 480.0 * s),
-              child: Padding(
+              child: SingleChildScrollView(
                 padding: EdgeInsets.fromLTRB(20 * s, 12 * s, 20 * s, 20 * s),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -435,7 +443,7 @@ class WallpaperStyleSheet extends StatelessWidget {
               SizedBox(height: 8 * s),
               Text(
                 preset.name,
-                maxLines: 1,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
                 style: TextStyle(

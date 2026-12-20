@@ -678,10 +678,13 @@ void main() {
         expect(meals.containsKey('20261221'), isTrue);
         expect((meals['20261221'] as Map)['mealCode'], '2');
         expect((meals['20261221'] as Map)['calories'], '767.4 Kcal');
-        expect(seenUris.last.queryParameters['ATPT_OFCDC_SC_CODE'], 'B10');
-        expect(seenUris.last.queryParameters['SD_SCHUL_CODE'], '7010057');
-        expect(seenUris.last.queryParameters['MLSV_FROM_YMD'], '20261201');
-        expect(seenUris.last.queryParameters['MLSV_TO_YMD'], '20261231');
+        final monthUri = seenUris.lastWhere(
+          (u) => u.queryParameters['pSize'] == '100',
+        );
+        expect(monthUri.queryParameters['ATPT_OFCDC_SC_CODE'], 'B10');
+        expect(monthUri.queryParameters['SD_SCHUL_CODE'], '7010057');
+        expect(monthUri.queryParameters['MLSV_FROM_YMD'], '20261201');
+        expect(monthUri.queryParameters['MLSV_TO_YMD'], '20261231');
 
         // 2. Transient HTTP 500 on already-cached Dec falls back to cached data with fromCache: true
         mode = 'http500';

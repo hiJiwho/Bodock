@@ -111,24 +111,40 @@ class BodockSyscalls {
         final rec = rt.abStore.getRecord(installedSysId);
         if (rec != null &&
             BodockTier.fromString(rec.tier) == BodockTier.system) {
-          final res = await rt.invokeModuleIpc(installedSysId, method, params);
-          if (res.ok && res.value != null) {
-            final val = res.value is String
-                ? _tryDecodeJson(res.value as String)
-                : res.value;
-            if (_shouldFallbackFromSysBdmResult(cleanService, cleanMethod, val)) {
-              debugPrint(
-                '[BodockSyscalls] .sys.BDM "$installedSysId.$method" returned '
-                'error/incomplete payload. Falling back to built-in.',
-              );
-            } else {
-              return val;
+          try {
+            final invokeMethod = cleanMethod.isNotEmpty ? cleanMethod : method;
+            final res = await rt.invokeModuleIpc(
+              installedSysId,
+              invokeMethod,
+              params,
+            );
+            if (res.ok && res.value != null) {
+              final val = res.value is String
+                  ? _tryDecodeJson(res.value as String)
+                  : res.value;
+              if (_shouldFallbackFromSysBdmResult(
+                cleanService,
+                cleanMethod,
+                val,
+              )) {
+                debugPrint(
+                  '[BodockSyscalls] .sys.BDM "$installedSysId.$invokeMethod" returned '
+                  'error/incomplete payload. Falling back to built-in.',
+                );
+              } else {
+                return val;
+              }
             }
-          }
-          if (!res.ok) {
+            if (!res.ok) {
+              debugPrint(
+                '[BodockSyscalls] .sys.BDM "$installedSysId.$invokeMethod" failed '
+                '(rolledBack=${res.rolledBack}): ${res.error}. Falling back to built-in.',
+              );
+            }
+          } catch (e) {
             debugPrint(
-              '[BodockSyscalls] .sys.BDM "$installedSysId.$method" failed '
-              '(rolledBack=${res.rolledBack}): ${res.error}. Falling back to built-in.',
+              '[BodockSyscalls] .sys.BDM "$installedSysId.$method" threw, '
+              'falling back to built-in: $e',
             );
           }
         }
@@ -149,6 +165,33 @@ class BodockSyscalls {
   /// Returns `true` when a `.sys.BDM` IPC result represents an error envelope,
   /// empty/unusable response, or unsupported method stub so `ipcCall` can fall
   /// back to the built-in L0 kernel handler.
+  static const Set<String> _stubOrigins = <String>{
+    'stub',
+    'mock',
+    'placeholder',
+    'demo',
+  };
+
+  static const Set<String> _genericStubEnvelopeKeys = <String>{
+    'ok',
+    'service',
+    'method',
+    'version',
+    'message',
+    'origin',
+    'stub',
+    'isStub',
+    'placeholder',
+  };
+
+  static bool _isFalsyOk(dynamic okValue) {
+    if (okValue == false || okValue == 0) return true;
+    if (okValue is String && okValue.trim().toLowerCase() == 'false') {
+      return true;
+    }
+    return false;
+  }
+
   static bool _shouldFallbackFromSysBdmResult(
     String serviceId,
     String method,
@@ -156,29 +199,86 @@ class BodockSyscalls {
   ) {
     if (decoded == null) return true;
     if (decoded is String && decoded.trim().isEmpty) return true;
+    final isNeis = BodockModuleIds.aliasesFor(serviceId).contains('neis');
+
     if (decoded is Map) {
-      if (decoded['ok'] == false) return true;
+      if (_isFalsyOk(decoded['ok'])) return true;
+      if (decoded['stub'] == true ||
+          decoded['isStub'] == true ||
+          decoded['placeholder'] == true) {
+        return true;
+      }
       final err = decoded['error'];
       if (err != null && err.toString().trim().isNotEmpty) return true;
 
-      // Older `neis.sys.BDM` builds may not implement `getMonthMeals` and
-      // return either a generic stub (`{ok: true, service, method}`) or an
-      // empty offline payload. Fall back to the built-in L0 NEIS client so
-      // desktop monthly meal calendar fetches real NEIS data.
-      final isNeis = BodockModuleIds.aliasesFor(serviceId).contains('neis');
+      final origin = (decoded['origin'] ?? '').toString().trim().toLowerCase();
+      if (_stubOrigins.contains(origin)) return true;
+
+      final resultCode = (decoded['resultCode'] ?? decoded['code'] ?? '')
+          .toString()
+          .trim()
+          .toUpperCase();
+      if (resultCode.startsWith('ERROR-')) return true;
+
+      // Reject generic echo stubs like `{ok: true, service: 'sys-neis', method: '...'}`
+      // that carry no domain payload keys.
+      if (isNeis &&
+          decoded.isNotEmpty &&
+          decoded.keys.every(
+            (k) => _genericStubEnvelopeKeys.contains(k.toString()),
+          )) {
+        return true;
+      }
+
+      if (isNeis && method == 'getMeal') {
+        if (decoded.isEmpty) return true;
+        if (origin == 'offline' ||
+            origin == 'error' ||
+            origin == 'fallback' ||
+            origin.isEmpty) {
+          return true;
+        }
+        final rawDishes = decoded['dishes'];
+        final hasDishesList = rawDishes is List;
+        final dishesEmpty = !hasDishesList || rawDishes.isEmpty;
+        if (dishesEmpty && !(origin == 'neis' && resultCode == 'INFO-200')) {
+          return true;
+        }
+        if (decoded.containsKey('nutritionItems') &&
+            decoded['nutritionItems'] != null &&
+            decoded['nutritionItems'] is! List) {
+          return true;
+        }
+      }
+
+      // Older `neis.sys.BDM` builds (including v2.0.0 stubs) may not implement
+      // `getMonthMeals` or may return a stub/empty offline payload. Fall back
+      // to the built-in L0 NEIS client so desktop monthly meal calendar
+      // fetches real NEIS data.
       if (isNeis && method == 'getMonthMeals') {
         final hasMeals = decoded['meals'] is Map;
         final hasDays = decoded['days'] is List;
         if (!hasMeals && !hasDays) return true;
-        final mealsEmpty = !hasMeals || (decoded['meals'] as Map).isEmpty;
-        final daysEmpty = !hasDays || (decoded['days'] as List).isEmpty;
-        final origin = (decoded['origin'] ?? '').toString().trim().toLowerCase();
-        if (mealsEmpty && daysEmpty && (origin == 'offline' || origin == 'error' || origin.isEmpty)) {
-          return true;
+        final mealsMap = hasMeals ? (decoded['meals'] as Map) : const {};
+        final daysList = hasDays ? (decoded['days'] as List) : const [];
+        final mealsEmpty = mealsMap.isEmpty;
+        final daysEmpty = daysList.isEmpty;
+        if (mealsEmpty && daysEmpty) {
+          // Only accept an empty month if explicitly marked as NEIS INFO-200.
+          if (!(origin == 'neis' && resultCode == 'INFO-200')) {
+            return true;
+          }
+        } else {
+          final hasValidMealEntry =
+              mealsMap.values.any((v) => v is Map && v.isNotEmpty) ||
+              daysList.any((v) => v is Map && v.isNotEmpty);
+          if (!hasValidMealEntry) return true;
         }
       }
-    } else if (BodockModuleIds.aliasesFor(serviceId).contains('neis') &&
-        method == 'getMonthMeals') {
+    } else if (isNeis &&
+        (method == 'getMonthMeals' ||
+            method == 'getMeal' ||
+            method == 'getNutrition')) {
       return true;
     }
     return false;

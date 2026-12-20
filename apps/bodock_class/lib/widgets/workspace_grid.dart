@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/launcher_item.dart';
 import '../services/wallpaper_luminance_service.dart';
 import '../theme/aosp_theme.dart';
+import '../utils/responsive.dart';
 import 'launcher_icon.dart';
 import 'web_widget_card.dart';
 
@@ -496,7 +497,8 @@ class _WorkspaceGridState extends State<WorkspaceGrid> {
     final height = sy * cellH + ((sy - 1) * gapY);
 
     final s = scale.clamp(0.85, 1.32);
-    final handlePad = 19.0 * s;
+    final handleSize = math.max(kMinTouchTarget, 38.0 * s);
+    final handlePad = handleSize / 2.0;
     final showPillAbove = cy > 0 && top >= 36.0 * s;
     final topPad = showPillAbove ? 38.0 * s : handlePad;
 
@@ -995,7 +997,7 @@ class _WorkspaceResizeOverlayState extends State<_WorkspaceResizeOverlay> {
   @override
   Widget build(BuildContext context) {
     final s = widget.scale.clamp(0.85, 1.32);
-    final handleSize = 38.0 * s;
+    final handleSize = math.max(kMinTouchTarget, 38.0 * s);
     final halfHandle = handleSize / 2.0;
 
     final fLeft = widget.frameLeft;
@@ -1141,7 +1143,7 @@ class _WorkspaceResizeOverlayState extends State<_WorkspaceResizeOverlay> {
         // Rendered inside the expanded overlay's layout box so all buttons
         // receive taps 100% reliably.
         Positioned(
-          top: widget.showPillAbove ? 2.0 * s : (fTop + 6.0 * s),
+          top: widget.showPillAbove ? 2.0 * s : (fTop + handleSize * 0.5 + 4.0),
           left: 0.0,
           right: 0.0,
             child: Center(
@@ -1219,11 +1221,16 @@ class _WorkspaceResizeOverlayState extends State<_WorkspaceResizeOverlay> {
                             key: const Key('workspace_resize_done_button'),
                             onTap: widget.onExitResize,
                             borderRadius: BorderRadius.circular(999),
-                            child: Padding(
-                              padding: EdgeInsets.symmetric(
-                                horizontal: 10 * s,
-                                vertical: 4 * s,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(
+                                minWidth: kMinTouchTarget,
+                                minHeight: 36.0,
                               ),
+                              child: Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: 10 * s,
+                                  vertical: 6 * s,
+                                ),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
@@ -1242,6 +1249,7 @@ class _WorkspaceResizeOverlayState extends State<_WorkspaceResizeOverlay> {
                                     ),
                                   ),
                                 ],
+                              ),
                               ),
                             ),
                           ),
@@ -1315,8 +1323,8 @@ class _WorkspaceResizeOverlayState extends State<_WorkspaceResizeOverlay> {
         onTap: enabled ? onTap : null,
         customBorder: const CircleBorder(),
         child: SizedBox(
-          width: 22 * scale,
-          height: 22 * scale,
+          width: math.max(36.0, 28.0 * scale),
+          height: math.max(36.0, 28.0 * scale),
           child: Icon(
             icon,
             size: 14 * scale,
@@ -1345,8 +1353,8 @@ class _WorkspaceResizeOverlayState extends State<_WorkspaceResizeOverlay> {
       onPanEnd: (_) => onPanEnd(),
       onPanCancel: onPanEnd,
       child: SizedBox(
-        width: 38 * scale,
-        height: 38 * scale,
+        width: math.max(kMinTouchTarget, 38.0 * scale),
+        height: math.max(kMinTouchTarget, 38.0 * scale),
         child: Center(
           child: Container(
             width: pillW,
@@ -1394,8 +1402,8 @@ class _WorkspaceResizeOverlayState extends State<_WorkspaceResizeOverlay> {
       onPanEnd: (_) => onPanEnd(),
       onPanCancel: onPanEnd,
       child: SizedBox(
-        width: 38 * scale,
-        height: 38 * scale,
+        width: math.max(kMinTouchTarget, 38.0 * scale),
+        height: math.max(kMinTouchTarget, 38.0 * scale),
         child: Center(
           child: Container(
             width: dotSize,

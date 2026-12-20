@@ -49,9 +49,15 @@ class _CockpitPanelState extends State<CockpitPanel> {
           border: Border.all(color: Colors.white10),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('${_two(_now.hour)}:${_two(_now.minute)}:${_two(_now.second)}',
-              style:
-                  const TextStyle(fontSize: 44, fontWeight: FontWeight.w800)),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              '${_two(_now.hour)}:${_two(_now.minute)}:${_two(_now.second)}',
+              maxLines: 1,
+              style: const TextStyle(fontSize: 44, fontWeight: FontWeight.w800),
+            ),
+          ),
           const SizedBox(height: 4),
           Text(
               '${m.teacherName.isNotEmpty ? m.teacherName : '교사'} · ${m.schoolName}',
