@@ -1,3 +1,6 @@
+import '../theme/boardest_theme.dart';
+import 'package:bodock_kernel/bodock_kernel.dart';
+import 'package:flutter/services.dart';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -295,21 +298,42 @@ class WallpaperStyleSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = AospThemeTokens.computeDisplayScale(MediaQuery.sizeOf(context));
-    final localTheme = ThemeData(
-      useMaterial3: true,
-      brightness: settings.isDarkSurface ? Brightness.dark : Brightness.light,
-      colorSchemeSeed: settings.primaryColor,
+    final a11y = BodockAccessibilityFlags.of(context);
+    final localTheme = applyClassAccessibilityTheme(
+      ThemeData(
+        useMaterial3: true,
+        brightness: settings.isDarkSurface ? Brightness.dark : Brightness.light,
+        colorSchemeSeed: settings.primaryColor,
+      ),
+      highContrast: a11y.highContrast,
+      boldText: a11y.boldText,
+      accentColor: settings.primaryColor,
     );
-    final handleColor = settings.isDarkSurface
-        ? settings.outlineVariant
-        : settings.widgetPickerCollapseHandle;
+    final handleColor = a11y.highContrast
+        ? settings.onSurface
+        : (settings.isDarkSurface
+            ? settings.outlineVariant
+            : settings.widgetPickerCollapseHandle);
 
     return Theme(
       data: localTheme,
-      child: Material(
+      child: FocusTraversalGroup(
+        policy: OrderedTraversalPolicy(),
+        child: CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.escape): () {
+              Navigator.of(context).maybePop();
+            },
+          },
+          child: Material(
         color: settings.folderBackground,
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(AospThemeTokens.dialogCornerRadius * s),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(AospThemeTokens.dialogCornerRadius * s),
+          ),
+          side: a11y.highContrast
+              ? BorderSide(color: settings.onSurface, width: 2.0)
+              : BorderSide.none,
         ),
         clipBehavior: Clip.antiAlias,
         child: SafeArea(
@@ -325,25 +349,46 @@ class WallpaperStyleSheet extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Center(
-                      child: Container(
-                        key: const Key('wallpaper_sheet_handle'),
-                        width: AospThemeTokens.sheetHandleWidth * s,
-                        height: AospThemeTokens.sheetHandleHeight * s,
-                        decoration: BoxDecoration(
-                          color: handleColor,
-                          borderRadius: BorderRadius.circular(2 * s),
+                    ExcludeSemantics(
+                      child: Center(
+                        child: Container(
+                          key: const Key('wallpaper_sheet_handle'),
+                          width: AospThemeTokens.sheetHandleWidth * s,
+                          height: AospThemeTokens.sheetHandleHeight * s,
+                          decoration: BoxDecoration(
+                            color: handleColor,
+                            borderRadius: BorderRadius.circular(2 * s),
+                          ),
                         ),
                       ),
                     ),
                     SizedBox(height: 14 * s),
-                    Text(
-                      '배경화면 및 스타일',
-                      style: TextStyle(
-                        color: settings.onSurface,
-                        fontSize: 22 * s,
-                        fontWeight: FontWeight.w500,
-                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '배경화면 및 스타일',
+                            style: TextStyle(
+                              color: settings.onSurface,
+                              fontSize: 22 * s,
+                              fontWeight: bodockBoostFontWeight(
+                                FontWeight.w500,
+                                boldText: a11y.boldText,
+                              ),
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          key: const Key('wallpaper_sheet_close_button'),
+                          tooltip: '배경화면 및 스타일 닫기',
+                          onPressed: () => Navigator.of(context).pop(),
+                          icon: Icon(
+                            Icons.close_rounded,
+                            color: settings.onSurface,
+                            size: 22 * s,
+                          ),
+                        ),
+                      ],
                     ),
                     SizedBox(height: 16 * s),
                     Column(
@@ -398,6 +443,8 @@ class WallpaperStyleSheet extends StatelessWidget {
             ),
           ),
         ),
+      ),
+      ),
       ),
     );
   }

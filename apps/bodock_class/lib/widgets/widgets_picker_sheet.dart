@@ -1327,7 +1327,7 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
                   ),
                   AnimatedRotation(
                     turns: isExpanded ? 0.5 : 0.0,
-                    duration: const Duration(milliseconds: 180),
+                    duration: bodockMotionDuration(context, const Duration(milliseconds: 180)),
                     child: Icon(
                       Icons.expand_more_rounded,
                       color: widget.settings.widgetPickerSubtitle,
@@ -1525,6 +1525,7 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
             ),
             suffixIcon: _query.isNotEmpty
                 ? IconButton(
+                        tooltip: '검색어 지우기',
                     onPressed: () {
                       _searchController.clear();
                       setState(() => _query = '');
@@ -1630,7 +1631,7 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
                   ),
                   AnimatedRotation(
                     turns: isExpanded ? 0.5 : 0.0,
-                    duration: const Duration(milliseconds: 180),
+                    duration: bodockMotionDuration(context, const Duration(milliseconds: 180)),
                     child: Icon(
                       Icons.expand_more_rounded,
                       color: widget.settings.widgetPickerSubtitle,
@@ -1931,7 +1932,7 @@ class _DraggableWidgetCellState extends State<_DraggableWidgetCell> {
         },
         child: AnimatedScale(
           scale: _holdActivated ? 1.03 : 1.0,
-          duration: const Duration(milliseconds: 110),
+          duration: bodockMotionDuration(context, const Duration(milliseconds: 110)),
           curve: Curves.easeOutCubic,
           child: widget.child,
         ),

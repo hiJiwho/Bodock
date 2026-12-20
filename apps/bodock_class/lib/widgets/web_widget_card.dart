@@ -3598,7 +3598,31 @@ class _ResizeDotHandle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    final keyStr = key?.toString() ?? '';
+    final handleLabel = keyStr.contains('right')
+        ? '오른쪽 크기 조절 핸들'
+        : keyStr.contains('left')
+            ? '왼쪽 크기 조절 핸들'
+            : keyStr.contains('bottom')
+                ? '아래쪽 크기 조절 핸들'
+                : keyStr.contains('top')
+                    ? '위쪽 크기 조절 핸들'
+                    : '위젯 크기 조절 핸들';
+    return Tooltip(
+      message: handleLabel,
+      child: Semantics(
+        label: handleLabel,
+        button: true,
+        child: FocusableActionDetector(
+          actions: <Type, Action<Intent>>{
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                onTap();
+                return null;
+              },
+            ),
+          },
+          child: GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       onPanUpdate: (details) => onDragUpdate(details.delta),
@@ -3628,6 +3652,9 @@ class _ResizeDotHandle extends StatelessWidget {
               ],
             ),
           ),
+        ),
+      ),
+    ),
         ),
       ),
     );

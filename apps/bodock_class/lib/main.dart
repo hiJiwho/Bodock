@@ -43,6 +43,7 @@ class BodockClassApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final a11y = BodockAccessibilityFlags.of(context);
     return MaterialApp(
       title: 'Bo-dock',
       debugShowCheckedModeBanner: false,
@@ -50,7 +51,18 @@ class BodockClassApp extends StatelessWidget {
       localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
         flutter_material.DefaultMaterialLocalizations.delegate,
       ],
-      theme: BoardestTokens.dark,
+      theme: BoardestTokens.darkFor(
+        highContrast: a11y.highContrast,
+        boldText: a11y.boldText,
+      ),
+      highContrastTheme: BoardestTokens.darkFor(
+        highContrast: true,
+        boldText: a11y.boldText,
+      ),
+      highContrastDarkTheme: BoardestTokens.darkFor(
+        highContrast: true,
+        boldText: a11y.boldText,
+      ),
       home: const BodockClassShell(),
     );
   }
@@ -62,6 +74,13 @@ class Launcher3App extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final a11y = BodockAccessibilityFlags.of(context);
+    final baseTheme = ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.dark,
+      colorSchemeSeed: AospThemeTokens.systemPrimaryDark,
+      scaffoldBackgroundColor: AospThemeTokens.systemSurfaceDark,
+    );
     return MaterialApp(
       title: 'Bo-dock',
       debugShowCheckedModeBanner: false,
@@ -69,11 +88,17 @@ class Launcher3App extends StatelessWidget {
       localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
         flutter_material.DefaultMaterialLocalizations.delegate,
       ],
-      theme: ThemeData(
-        useMaterial3: true,
-        brightness: Brightness.dark,
-        colorSchemeSeed: AospThemeTokens.systemPrimaryDark,
-        scaffoldBackgroundColor: AospThemeTokens.systemSurfaceDark,
+      theme: applyClassAccessibilityTheme(
+        baseTheme,
+        highContrast: a11y.highContrast,
+        boldText: a11y.boldText,
+        accentColor: AospThemeTokens.systemPrimaryDark,
+      ),
+      highContrastDarkTheme: applyClassAccessibilityTheme(
+        baseTheme,
+        highContrast: true,
+        boldText: a11y.boldText,
+        accentColor: AospThemeTokens.systemPrimaryDark,
       ),
       home: const HomeScreen(),
     );

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../evc/bodock_bdm_spec.dart' show BodockModuleIds;
+import 'bodock_accessibility_theme.dart';
 
 /// Bo-dock Design System — Obsidian Carbon + Electric Cobalt / Cyan / Indigo.
 /// Distinct visual identity engineered specifically for Bo-dock microkernel apps.
@@ -97,8 +98,11 @@ abstract final class BodockTextStyles {
 }
 
 /// Returns the shared Material 3 ThemeData for Bo-dock kernel screens.
-ThemeData bodockThemeData() {
-  return ThemeData(
+ThemeData bodockThemeData({
+  bool highContrast = false,
+  bool boldText = false,
+}) {
+  final base = ThemeData(
     useMaterial3: true,
     brightness: Brightness.dark,
     colorScheme: ColorScheme.fromSeed(
@@ -112,6 +116,12 @@ ThemeData bodockThemeData() {
     scaffoldBackgroundColor: BodockColors.background,
     cardColor: BodockColors.card,
     dividerColor: BodockColors.border,
+  );
+  return bodockApplyAccessibility(
+    base,
+    highContrast: highContrast,
+    boldText: boldText,
+    accentColor: BodockColors.cyan,
   );
 }
 

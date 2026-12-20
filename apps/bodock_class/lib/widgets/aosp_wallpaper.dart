@@ -1,3 +1,4 @@
+import 'package:bodock_kernel/bodock_kernel.dart';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -45,7 +46,7 @@ class AospWallpaper extends StatelessWidget {
         children: [
           fallbackPainter,
           AnimatedSwitcher(
-            duration: const Duration(milliseconds: 450),
+            duration: bodockMotionDuration(context, const Duration(milliseconds: 450)),
             switchInCurve: Curves.easeOutCubic,
             switchOutCurve: Curves.easeInCubic,
             layoutBuilder: (currentChild, previousChildren) => Stack(
@@ -67,7 +68,7 @@ class AospWallpaper extends StatelessWidget {
                       if (wasSynchronouslyLoaded) return child;
                       return AnimatedOpacity(
                         opacity: frame == null ? 0.0 : 1.0,
-                        duration: const Duration(milliseconds: 350),
+                        duration: bodockMotionDuration(context, const Duration(milliseconds: 350)),
                         curve: Curves.easeOutCubic,
                         child: child,
                       );
@@ -81,7 +82,7 @@ class AospWallpaper extends StatelessWidget {
           IgnorePointer(
             child: AnimatedOpacity(
               opacity: hasCustom ? 1.0 : 0.0,
-              duration: const Duration(milliseconds: 450),
+              duration: bodockMotionDuration(context, const Duration(milliseconds: 450)),
               curve: Curves.easeOutCubic,
               child: DecoratedBox(
                 decoration: BoxDecoration(

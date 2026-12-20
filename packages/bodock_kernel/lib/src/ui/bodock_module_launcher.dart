@@ -19,6 +19,7 @@ import '../models/bodock_native_modules.dart';
 import '../runtime/bodock_kernel_update_service.dart';
 import '../runtime/bodock_module_manager.dart';
 import '../runtime/bodock_module_view.dart';
+import '../theme/bodock_accessibility_theme.dart';
 import '../theme/bodock_design_system.dart';
 import 'bodock_custom_title_bar.dart';
 
@@ -738,7 +739,7 @@ abstract final class BodockPopupModal {
                   ?.modalBarrierDismissLabel ??
               '닫기',
       barrierColor: Colors.black.withValues(alpha: 0.62),
-      transitionDuration: const Duration(milliseconds: 180),
+      transitionDuration: bodockMotionDuration(context, const Duration(milliseconds: 180)),
       pageBuilder: (dialogContext, animation, secondaryAnimation) {
         final size = MediaQuery.sizeOf(dialogContext);
         final resolvedWidth = maxWidth.clamp(
@@ -1116,7 +1117,7 @@ abstract final class BodockModuleLauncher {
         barrierDismissible: false,
         barrierLabel: '모듈 창',
         barrierColor: Colors.transparent,
-        transitionDuration: const Duration(milliseconds: 140),
+        transitionDuration: bodockMotionDuration(context, const Duration(milliseconds: 140)),
         pageBuilder: (dialogCtx, _, _) => _DesktopModuleWindowOverlay(
           manager: manager,
           module: targetModule,

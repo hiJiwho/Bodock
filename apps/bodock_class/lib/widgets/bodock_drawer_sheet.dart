@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'dart:io';
 
 import 'package:bodock_kernel/bodock_kernel.dart';
@@ -106,8 +107,16 @@ class _BodockDrawerSheetState extends State<BodockDrawerSheet> {
         final viewportWidth = MediaQuery.sizeOf(context).width;
         final isCompact = viewportWidth < 400.0;
         final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
-        return AnimatedPadding(
-          duration: const Duration(milliseconds: 120),
+        return FocusTraversalGroup(
+      policy: OrderedTraversalPolicy(),
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): () {
+            Navigator.of(context).maybePop();
+          },
+        },
+        child: AnimatedPadding(
+          duration: bodockMotionDuration(context, const Duration(milliseconds: 120)),
           padding: EdgeInsets.only(bottom: bottomInset),
           child: Container(
           height: MediaQuery.sizeOf(context).height * 0.82,
@@ -195,6 +204,8 @@ class _BodockDrawerSheetState extends State<BodockDrawerSheet> {
               ),
             ],
           ),
+        ),
+        ),
         ),
         );
       },

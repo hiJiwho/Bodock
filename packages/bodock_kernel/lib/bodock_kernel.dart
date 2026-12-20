@@ -7,6 +7,7 @@
 library;
 
 export 'src/theme/bodock_design_system.dart';
+export 'src/theme/bodock_accessibility_theme.dart';
 export 'src/models/bodock_module.dart';
 export 'src/models/bodock_native_modules.dart';
 export 'src/models/bodock_room_notice.dart';
