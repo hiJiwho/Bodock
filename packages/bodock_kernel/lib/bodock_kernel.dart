@@ -9,6 +9,7 @@ library;
 export 'src/theme/bodock_design_system.dart';
 export 'src/models/bodock_module.dart';
 export 'src/models/bodock_native_modules.dart';
+export 'src/models/bodock_room_notice.dart';
 export 'src/syscalls/bodock_syscalls.dart';
 export 'src/runtime/bodock_module_manager.dart';
 export 'src/runtime/bodock_kernel_update_service.dart';

@@ -6,7 +6,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../models/bodock_module.dart';
+import '../models/bodock_room_notice.dart';
 import '../runtime/bodock_module_manager.dart';
+import '../syscalls/bodock_syscalls.dart';
 import '../services/bodock_tbp_link_service.dart';
 import '../runtime/bodock_web_platform_stub.dart'
     if (dart.library.html) '../runtime/bodock_web_platform_web.dart';
@@ -122,8 +124,20 @@ class _BodockIntegratedModuleViewState
   final TextEditingController _taskDdayController = TextEditingController();
   final TextEditingController _cloudSearchController = TextEditingController();
   final TextEditingController _cloudOtpController = TextEditingController();
+  final TextEditingController _roomNoticeTitleController =
+      TextEditingController();
+  final TextEditingController _roomNoticeContentController =
+      TextEditingController();
+  final TextEditingController _roomNoticeTargetController =
+      TextEditingController();
+  final TextEditingController _roomNoticePeriodController =
+      TextEditingController();
+  StreamSubscription<BodockKvChange>? _kvChangesSub;
+  bool _teacherHubStatsRefreshing = false;
+  bool _teacherHubStatsRefreshPending = false;
+  bool _lastTrackedTeacherSignedIn = false;
   final List<Map<String, dynamic>> _localMessages = [];
-  final List<Map<String, String>> _roomNotices = [];
+  final List<BodockRoomNotice> _roomNotices = [];
   final List<Map<String, dynamic>> _assessments = [];
   String _assessmentFilter = '전체';
   int _lastClassTasksVersion = -1;
@@ -318,10 +332,21 @@ class _BodockIntegratedModuleViewState
         .replaceAll(RegExp(r'-(teacher|student|class)$'), '');
   }
 
+  bool get _isTeacherHubModule {
+    final key = _canonicalKey;
+    return key == 'teacher' || key == 'teacherdock' || key == 'teacher-hub';
+  }
+
+  bool get _isDedicatedRoomContext =>
+      widget.manager.dedicatedRoom ||
+      widget.initialParams['dedicatedRoom'] == true;
+
   @override
   void initState() {
     super.initState();
+    _lastTrackedTeacherSignedIn = widget.manager.isTeacherSignedIn;
     widget.manager.addListener(_onManagerUpdated);
+    _kvChangesSub = widget.manager.syscalls.kvChanges.listen(_onKvChanged);
     _bootstrapModuleData();
   }
 
@@ -330,7 +355,10 @@ class _BodockIntegratedModuleViewState
     super.didUpdateWidget(oldWidget);
     if (oldWidget.manager != widget.manager) {
       oldWidget.manager.removeListener(_onManagerUpdated);
+      _kvChangesSub?.cancel();
+      _lastTrackedTeacherSignedIn = widget.manager.isTeacherSignedIn;
       widget.manager.addListener(_onManagerUpdated);
+      _kvChangesSub = widget.manager.syscalls.kvChanges.listen(_onKvChanged);
     }
     if (oldWidget.module.id != widget.module.id) {
       unawaited(_bootstrapModuleData());
@@ -340,12 +368,18 @@ class _BodockIntegratedModuleViewState
   @override
   void dispose() {
     widget.manager.removeListener(_onManagerUpdated);
+    _kvChangesSub?.cancel();
+    _kvChangesSub = null;
     if (_ownsClassTasksSync) {
       _ownsClassTasksSync = false;
       widget.manager.stopClassTasksSync();
     }
     _msgController.dispose();
     _noticeController.dispose();
+    _roomNoticeTitleController.dispose();
+    _roomNoticeContentController.dispose();
+    _roomNoticeTargetController.dispose();
+    _roomNoticePeriodController.dispose();
     _taskSubjectController.dispose();
     _taskTitleController.dispose();
     _taskTitleFocusNode.dispose();
@@ -354,6 +388,32 @@ class _BodockIntegratedModuleViewState
     _cloudOtpController.dispose();
     _mealCallMessageController.dispose();
     super.dispose();
+  }
+
+  void _onKvChanged(BodockKvChange change) {
+    if (!mounted) return;
+    final key = _canonicalKey;
+    if (change.namespace == 'sys-school' && change.key == _roomNoticesKvKey) {
+      if (_isTeacherHubModule ||
+          key == 'timetable' ||
+          key == 'timetabledock' ||
+          key == 'class-msg' ||
+          key == 'msgdock') {
+        unawaited(_loadRoomNotices());
+      }
+      return;
+    }
+    if (!_isTeacherHubModule) return;
+    if (change.namespace == 'mod-class-msg' &&
+        change.key == _localMessagesKvKey) {
+      unawaited(_loadLocalMessages());
+    } else if (change.namespace == 'sys-school' &&
+        (change.key == 'meal_call_history' ||
+            change.key == 'last_meal_call')) {
+      unawaited(_loadMealCallHistory());
+    } else if (change.namespace == 'mod-assessment' && change.key == 'items') {
+      unawaited(_loadAssessmentsLocalOnly());
+    }
   }
 
   void _onManagerUpdated() {
@@ -367,9 +427,49 @@ class _BodockIntegratedModuleViewState
           ..clear()
           ..addAll(latest);
       });
+      if (_isTeacherHubModule) {
+        _scheduleTeacherHubLocalStatsRefresh();
+      }
       return;
     }
+    if (_isTeacherHubModule) {
+      final signedIn = widget.manager.isTeacherSignedIn;
+      if (signedIn && !_lastTrackedTeacherSignedIn && _driveFiles.isEmpty) {
+        unawaited(_refreshDriveFiles());
+      }
+      _lastTrackedTeacherSignedIn = signedIn;
+      _scheduleTeacherHubLocalStatsRefresh();
+    }
     setState(() {});
+  }
+
+  void _scheduleTeacherHubLocalStatsRefresh() {
+    if (!mounted || !_isTeacherHubModule) return;
+    if (_teacherHubStatsRefreshing) {
+      _teacherHubStatsRefreshPending = true;
+      return;
+    }
+    unawaited(_runTeacherHubLocalStatsRefresh());
+  }
+
+  Future<void> _runTeacherHubLocalStatsRefresh() async {
+    if (!mounted || !_isTeacherHubModule) return;
+    _teacherHubStatsRefreshing = true;
+    try {
+      do {
+        _teacherHubStatsRefreshPending = false;
+        await Future.wait<void>([
+          _loadRoomNotices(),
+          _loadLocalMessages(),
+          _loadMealCallHistory(),
+          _loadAssessmentsLocalOnly(),
+        ]);
+      } while (_teacherHubStatsRefreshPending && mounted);
+    } catch (_) {
+      // Offline or transient KV errors must never crash TeacherHub UI.
+    } finally {
+      _teacherHubStatsRefreshing = false;
+    }
   }
 
   Future<void> _bootstrapModuleData() async {
@@ -422,26 +522,30 @@ class _BodockIntegratedModuleViewState
   }
 
   Future<void> _refreshTeacherHubStats({bool includeRemote = false}) async {
-    await Future.wait<void>([
-      _loadRoomNotices(),
-      _loadLocalMessages(),
-      _loadMealCallHistory(),
-      _loadAssessments(),
-    ]);
-    if (includeRemote) {
-      await Future.wait<void>([
-        _refreshSchoolData(),
-        if (widget.manager.isTeacherSignedIn) _refreshDriveFiles(),
-      ]);
-      // Re-read KV-backed stats after remote sync in case sync updated local stores.
+    try {
       await Future.wait<void>([
         _loadRoomNotices(),
         _loadLocalMessages(),
         _loadMealCallHistory(),
-        _loadAssessments(),
+        if (includeRemote) _loadAssessments() else _loadAssessmentsLocalOnly(),
       ]);
-    } else if (widget.manager.isTeacherSignedIn && _driveFiles.isEmpty) {
-      unawaited(_refreshDriveFiles());
+      if (includeRemote) {
+        await Future.wait<void>([
+          _refreshSchoolData(),
+          if (widget.manager.isTeacherSignedIn) _refreshDriveFiles(),
+        ]);
+        // Re-read KV-backed stats after remote sync in case sync updated local stores.
+        await Future.wait<void>([
+          _loadRoomNotices(),
+          _loadLocalMessages(),
+          _loadMealCallHistory(),
+          _loadAssessmentsLocalOnly(),
+        ]);
+      } else if (widget.manager.isTeacherSignedIn && _driveFiles.isEmpty) {
+        unawaited(_refreshDriveFiles());
+      }
+    } catch (_) {
+      // Safely ignore offline/transient errors and keep last known counts.
     }
   }
 
@@ -595,11 +699,16 @@ class _BodockIntegratedModuleViewState
         'sys-school',
         'last_meal_call',
       );
-      if (last is Map && mounted) {
+      if (!mounted) return;
+      if (last is Map) {
         setState(() {
           _mealCallHistory
             ..clear()
             ..add(last.map((k, v) => MapEntry(k.toString(), v)));
+        });
+      } else if (raw == null && last == null) {
+        setState(() {
+          _mealCallHistory.clear();
         });
       }
     } catch (_) {}
@@ -885,6 +994,32 @@ class _BodockIntegratedModuleViewState
     } catch (_) {}
   }
 
+  /// Reads local KV-backed assessment items without triggering remote I/O or
+  /// [BodockModuleManager.notifyListeners], avoiding notification loops.
+  Future<void> _loadAssessmentsLocalOnly() async {
+    try {
+      final raw = await widget.manager.syscalls.kvGet('mod-assessment', 'items');
+      if (!mounted) return;
+      if (raw is List) {
+        final restored = raw
+            .whereType<Map>()
+            .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
+            .toList();
+        setState(() {
+          _assessments
+            ..clear()
+            ..addAll(restored);
+        });
+      } else if (raw == null) {
+        setState(() {
+          _assessments.clear();
+        });
+      }
+    } catch (_) {
+      // Preserve last known local count on transient/offline KV errors.
+    }
+  }
+
   Future<void> _persistAssessments({
     Iterable<String> deletedIds = const <String>[],
   }) async {
@@ -1024,31 +1159,47 @@ class _BodockIntegratedModuleViewState
     try {
       final raw = await widget.manager.syscalls.kvGet(
         'sys-school',
-        'special_room_notices_${widget.manager.roomId.isNotEmpty ? widget.manager.roomId : 'default'}',
+        _roomNoticesKvKey,
       );
-      if (raw is List && mounted) {
+      if (!mounted) return;
+      if (raw == null) {
         setState(() {
-          _roomNotices
-            ..clear()
-            ..addAll(
-              raw.whereType<Map>().map(
-                    (e) => e.map((k, v) => MapEntry(k.toString(), v.toString())),
-                  ),
-            );
+          _roomNotices.clear();
         });
+        return;
       }
-    } catch (_) {}
+      final parsed = BodockRoomNotice.parseList(raw);
+      setState(() {
+        _roomNotices
+          ..clear()
+          ..addAll(parsed);
+      });
+    } catch (_) {
+      // Preserve existing notices on offline/KV error.
+    }
   }
 
   String get _roomNoticesKvKey =>
       'special_room_notices_${widget.manager.roomId.isNotEmpty ? widget.manager.roomId : 'default'}';
+
+  String get _defaultNoticeSender => widget.manager.teacherName.isNotEmpty
+      ? widget.manager.teacherName
+      : (widget.manager.teacherEmail.isNotEmpty
+          ? widget.manager.teacherEmail
+          : '전용실 관리자');
+
+  String _formatNoticeHm(DateTime now) {
+    final hh = now.hour.toString().padLeft(2, '0');
+    final mm = now.minute.toString().padLeft(2, '0');
+    return '$hh:$mm';
+  }
 
   Future<void> _persistRoomNotices() async {
     try {
       await widget.manager.syscalls.kvSet(
         'sys-school',
         _roomNoticesKvKey,
-        _roomNotices,
+        _roomNotices.map((n) => n.toJson()).toList(),
       );
     } catch (_) {}
   }
@@ -1057,20 +1208,47 @@ class _BodockIntegratedModuleViewState
     final trimmed = text.trim();
     if (trimmed.isEmpty) return;
     final now = DateTime.now();
-    final hh = now.hour.toString().padLeft(2, '0');
-    final mm = now.minute.toString().padLeft(2, '0');
-    final entry = <String, String>{
-      'text': trimmed,
-      'sender': widget.manager.teacherName.isNotEmpty
-          ? widget.manager.teacherName
-          : (widget.manager.teacherEmail.isNotEmpty
-              ? widget.manager.teacherEmail
-              : '전용실 관리자'),
-      'time': '$hh:$mm',
-    };
+    final iso = now.toIso8601String();
+    final entry = BodockRoomNotice(
+      id: BodockRoomNotice.generateId(now: now),
+      content: trimmed,
+      sender: _defaultNoticeSender,
+      time: _formatNoticeHm(now),
+      createdAt: iso,
+      updatedAt: iso,
+    );
     setState(() {
       _roomNotices.insert(0, entry);
       _noticeController.clear();
+    });
+    await _persistRoomNotices();
+  }
+
+  Future<void> _saveDedicatedRoomNotice() async {
+    final title = _roomNoticeTitleController.text.trim();
+    final content = _roomNoticeContentController.text.trim();
+    if (title.isEmpty && content.isEmpty) return;
+    final target = _roomNoticeTargetController.text.trim();
+    final period = _roomNoticePeriodController.text.trim();
+    final now = DateTime.now();
+    final iso = now.toIso8601String();
+    final entry = BodockRoomNotice(
+      id: BodockRoomNotice.generateId(now: now),
+      title: title,
+      content: content,
+      target: target,
+      period: period,
+      sender: _defaultNoticeSender,
+      time: _formatNoticeHm(now),
+      createdAt: iso,
+      updatedAt: iso,
+    );
+    setState(() {
+      _roomNotices.insert(0, entry);
+      _roomNoticeTitleController.clear();
+      _roomNoticeContentController.clear();
+      _roomNoticeTargetController.clear();
+      _roomNoticePeriodController.clear();
     });
     await _persistRoomNotices();
   }
@@ -1081,7 +1259,7 @@ class _BodockIntegratedModuleViewState
     final updated = await showDialog<String>(
       context: context,
       builder: (_) => _BodockEditNoticeDialog(
-        initialText: current['text'] ?? '',
+        initialText: current.legacyText,
       ),
     );
     if (updated != null &&
@@ -1089,14 +1267,34 @@ class _BodockIntegratedModuleViewState
         mounted &&
         index < _roomNotices.length) {
       final now = DateTime.now();
-      final hh = now.hour.toString().padLeft(2, '0');
-      final mm = now.minute.toString().padLeft(2, '0');
       setState(() {
-        _roomNotices[index] = <String, String>{
-          ..._roomNotices[index],
-          'text': updated,
-          'time': '$hh:$mm',
-        };
+        _roomNotices[index] = _roomNotices[index].copyWith(
+          title: '',
+          content: updated,
+          time: _formatNoticeHm(now),
+          updatedAt: now.toIso8601String(),
+        );
+      });
+      await _persistRoomNotices();
+    }
+  }
+
+  Future<void> _editDedicatedRoomNotice(int index) async {
+    if (index < 0 || index >= _roomNotices.length) return;
+    final current = _roomNotices[index];
+    final updated = await showDialog<BodockRoomNotice>(
+      context: context,
+      builder: (_) => _BodockEditDedicatedRoomNoticeDialog(
+        initialNotice: current,
+      ),
+    );
+    if (updated != null && mounted && index < _roomNotices.length) {
+      final now = DateTime.now();
+      setState(() {
+        _roomNotices[index] = updated.copyWith(
+          time: _formatNoticeHm(now),
+          updatedAt: now.toIso8601String(),
+        );
       });
       await _persistRoomNotices();
     }
@@ -1110,6 +1308,44 @@ class _BodockIntegratedModuleViewState
     await _persistRoomNotices();
   }
 
+  Future<void> _confirmDeleteDedicatedRoomNotice(int index) async {
+    if (index < 0 || index >= _roomNotices.length) return;
+    final current = _roomNotices[index];
+    final preview = bodockSanitizeDisplayText(
+      current.displayHeading,
+      fallback: '선택한 전용실 공지',
+    );
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('전용실 공지 삭제'),
+        content: Text('"$preview" 공지를 삭제하시겠습니까?'),
+        actions: [
+          TextButton(
+            key: const Key('bodock_room_notice_delete_cancel'),
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('취소'),
+          ),
+          FilledButton(
+            key: const Key('bodock_room_notice_delete_confirm'),
+            style: FilledButton.styleFrom(
+              backgroundColor: BodockSurfaceTokens.danger,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('삭제'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted && index < _roomNotices.length) {
+      setState(() {
+        _roomNotices.removeAt(index);
+      });
+      await _persistRoomNotices();
+    }
+  }
+
   String get _localMessagesKvKey {
     final sid = widget.manager.schoolId.trim().toLowerCase();
     return 'local_messages_${sid.isNotEmpty ? sid : 'default'}';
@@ -1121,7 +1357,8 @@ class _BodockIntegratedModuleViewState
         'mod-class-msg',
         _localMessagesKvKey,
       );
-      if (raw is List && mounted) {
+      if (!mounted) return;
+      if (raw is List) {
         final restored = raw
             .whereType<Map>()
             .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
@@ -1130,6 +1367,10 @@ class _BodockIntegratedModuleViewState
           _localMessages
             ..clear()
             ..addAll(restored);
+        });
+      } else if (raw == null) {
+        setState(() {
+          _localMessages.clear();
         });
       }
     } catch (_) {}
@@ -2276,99 +2517,7 @@ class _BodockIntegratedModuleViewState
         ),
         if (isDedicated) ...[
           const SizedBox(height: 16),
-          _buildLightCard(
-            title: '전용실 공지 · 알림 수신',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _noticeController,
-                        decoration: InputDecoration(
-                          hintText: '전용실 공지 입력 (예: 3교시 음악실 악보 지참)',
-                          filled: true,
-                          fillColor: BodockSurfaceTokens.surfaceAlt,
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            borderSide: const BorderSide(
-                              color: BodockSurfaceTokens.outline,
-                            ),
-                          ),
-                          isDense: true,
-                        ),
-                        onSubmitted: _saveRoomNotice,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton(
-                      onPressed: () => _saveRoomNotice(_noticeController.text),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: BodockSurfaceTokens.accent,
-                        foregroundColor: BodockSurfaceTokens.onAccent,
-                      ),
-                      child: const Text('공지 등록'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                if (_roomNotices.isEmpty)
-                  const Text(
-                    '수신된 전용실 공지·알림이 없습니다.',
-                    style: TextStyle(
-                      color: BodockSurfaceTokens.textSecondary,
-                      fontSize: 13,
-                    ),
-                  )
-                else
-                  for (final n in _roomNotices.take(10))
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color:
-                            BodockSurfaceTokens.warning.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: BodockSurfaceTokens.warning
-                              .withValues(alpha: 0.4),
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.campaign_rounded,
-                            color: BodockSurfaceTokens.warning,
-                            size: 18,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              bodockSanitizeDisplayText(
-                                n['text'],
-                                fallback: '',
-                              ),
-                              style: const TextStyle(
-                                color: BodockSurfaceTokens.textPrimary,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          Text(
-                            '${bodockSanitizeDisplayText(n['sender'], fallback: '관리자')} · ${bodockSanitizeDisplayText(n['time'], fallback: '')}',
-                            style: const TextStyle(
-                              color: BodockSurfaceTokens.textSecondary,
-                              fontSize: 11,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-              ],
-            ),
-          ),
+          _buildDedicatedRoomNoticesCard(title: '전용실 공지 · 알림 수신'),
         ],
       ],
     );
@@ -5947,6 +6096,7 @@ class _BodockIntegratedModuleViewState
     required String value,
     required Color color,
     required Color bgColor,
+    Key? valueKey,
   }) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -5969,6 +6119,7 @@ class _BodockIntegratedModuleViewState
           const SizedBox(width: 6),
           Text(
             value,
+            key: valueKey,
             style: TextStyle(
               color: color,
               fontSize: 13,
@@ -6578,6 +6729,7 @@ class _BodockIntegratedModuleViewState
                     value: rawPeriods.isNotEmpty
                         ? '${rawPeriods.length}교시'
                         : '미등록',
+                    valueKey: const Key('bodock_teacher_stat_timetable'),
                     color: BodockSurfaceTokens.accent,
                     bgColor: BodockSurfaceTokens.accentSoft,
                   ),
@@ -6586,12 +6738,14 @@ class _BodockIntegratedModuleViewState
                     value: mealDishes.isNotEmpty
                         ? '${mealDishes.length}가지 메뉴'
                         : '미등록',
+                    valueKey: const Key('bodock_teacher_stat_meal'),
                     color: BodockSurfaceTokens.success,
                     bgColor: BodockSurfaceTokens.surfaceAlt,
                   ),
                   _buildAssessmentStatPill(
-                    label: '학급 공지',
+                    label: _isDedicatedRoomContext ? '전용실 공지' : '학급 공지',
                     value: '${_roomNotices.length}건',
+                    valueKey: const Key('bodock_teacher_stat_notices'),
                     color: BodockSurfaceTokens.warning,
                     bgColor: BodockSurfaceTokens.warning.withValues(alpha: 0.14),
                   ),
@@ -6741,128 +6895,419 @@ class _BodockIntegratedModuleViewState
           ),
         ),
         const SizedBox(height: 16),
-        _buildLightCard(
-          title: '교사 · 학급 공지 등록',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      key: const Key('bodock_teacher_notice_input'),
-                      controller: _noticeController,
-                      decoration: InputDecoration(
-                        hintText: '학급 공지를 입력하세요 (예: 5교시 강당 이동)',
-                        filled: true,
-                        fillColor: BodockSurfaceTokens.surfaceAlt,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(
-                            color: BodockSurfaceTokens.outline,
+        if (_isDedicatedRoomContext)
+          _buildDedicatedRoomNoticesCard(title: '전용실 공지 관리')
+        else
+          _buildLightCard(
+            title: '교사 · 학급 공지 등록',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        key: const Key('bodock_teacher_notice_input'),
+                        controller: _noticeController,
+                        decoration: InputDecoration(
+                          hintText: '학급 공지를 입력하세요 (예: 5교시 강당 이동)',
+                          filled: true,
+                          fillColor: BodockSurfaceTokens.surfaceAlt,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(
+                              color: BodockSurfaceTokens.outline,
+                            ),
                           ),
+                          isDense: true,
                         ),
-                        isDense: true,
+                        onSubmitted: _saveRoomNotice,
                       ),
-                      onSubmitted: _saveRoomNotice,
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  SizedBox(
-                    height: 48,
-                    child: FilledButton(
-                      key: const Key('bodock_teacher_notice_submit'),
-                      onPressed: () => _saveRoomNotice(_noticeController.text),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: BodockSurfaceTokens.accent,
-                        foregroundColor: BodockSurfaceTokens.onAccent,
-                      ),
-                      child: const Text('공지 등록'),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              if (_roomNotices.isEmpty)
-                const Text(
-                  '등록된 학급 공지가 없습니다.',
-                  style: TextStyle(
-                    color: BodockSurfaceTokens.textSecondary,
-                    fontSize: 13,
-                  ),
-                )
-              else
-                for (var i = 0; i < _roomNotices.length && i < 8; i++)
-                  Builder(
-                    builder: (_) {
-                      final n = _roomNotices[i];
-                      return Container(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: BodockSurfaceTokens.surfaceAlt,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: BodockSurfaceTokens.outline),
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      height: 48,
+                      child: FilledButton(
+                        key: const Key('bodock_teacher_notice_submit'),
+                        onPressed: () => _saveRoomNotice(_noticeController.text),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: BodockSurfaceTokens.accent,
+                          foregroundColor: BodockSurfaceTokens.onAccent,
                         ),
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.campaign_rounded,
-                              color: BodockSurfaceTokens.accent,
-                              size: 18,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                bodockSanitizeDisplayText(
-                                  n['text'],
-                                  fallback: '',
+                        child: const Text('공지 등록'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (_roomNotices.isEmpty)
+                  const Text(
+                    '등록된 학급 공지가 없습니다.',
+                    style: TextStyle(
+                      color: BodockSurfaceTokens.textSecondary,
+                      fontSize: 13,
+                    ),
+                  )
+                else
+                  for (var i = 0; i < _roomNotices.length && i < 8; i++)
+                    Builder(
+                      builder: (_) {
+                        final n = _roomNotices[i];
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: BodockSurfaceTokens.surfaceAlt,
+                            borderRadius: BorderRadius.circular(10),
+                            border:
+                                Border.all(color: BodockSurfaceTokens.outline),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.campaign_rounded,
+                                color: BodockSurfaceTokens.accent,
+                                size: 18,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  bodockSanitizeDisplayText(
+                                    n.legacyText,
+                                    fallback: '',
+                                  ),
+                                  style: const TextStyle(
+                                    color: BodockSurfaceTokens.textPrimary,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
+                              ),
+                              Text(
+                                '${bodockSanitizeDisplayText(n.sender, fallback: '관리자')} · ${bodockSanitizeDisplayText(n.time, fallback: '')}',
                                 style: const TextStyle(
-                                  color: BodockSurfaceTokens.textPrimary,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
+                                  color: BodockSurfaceTokens.textSecondary,
+                                  fontSize: 11,
                                 ),
                               ),
-                            ),
-                            Text(
-                              '${bodockSanitizeDisplayText(n['sender'], fallback: '관리자')} · ${bodockSanitizeDisplayText(n['time'], fallback: '')}',
-                              style: const TextStyle(
-                                color: BodockSurfaceTokens.textSecondary,
-                                fontSize: 11,
+                              IconButton(
+                                key: Key('bodock_teacher_notice_edit_$i'),
+                                tooltip: '공지 수정',
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () => _editRoomNotice(i),
+                                icon: const Icon(
+                                  Icons.edit_outlined,
+                                  size: 17,
+                                  color: BodockSurfaceTokens.textSecondary,
+                                ),
                               ),
-                            ),
-                            IconButton(
-                              key: Key('bodock_teacher_notice_edit_$i'),
-                              tooltip: '공지 수정',
-                              visualDensity: VisualDensity.compact,
-                              onPressed: () => _editRoomNotice(i),
-                              icon: const Icon(
-                                Icons.edit_outlined,
-                                size: 17,
-                                color: BodockSurfaceTokens.textSecondary,
+                              IconButton(
+                                key: Key('bodock_teacher_notice_delete_$i'),
+                                tooltip: '공지 삭제',
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () => _deleteRoomNotice(i),
+                                icon: const Icon(
+                                  Icons.delete_outline_rounded,
+                                  size: 17,
+                                  color: BodockSurfaceTokens.textSecondary,
+                                ),
                               ),
-                            ),
-                            IconButton(
-                              key: Key('bodock_teacher_notice_delete_$i'),
-                              tooltip: '공지 삭제',
-                              visualDensity: VisualDensity.compact,
-                              onPressed: () => _deleteRoomNotice(i),
-                              icon: const Icon(
-                                Icons.delete_outline_rounded,
-                                size: 17,
-                                color: BodockSurfaceTokens.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildDedicatedRoomNoticesCard({
+    String title = '전용실 공지 관리',
+  }) {
+    final roomLabel = widget.manager.roomId.trim();
+    final headerTitle =
+        roomLabel.isNotEmpty ? '$title · $roomLabel' : title;
+    return _buildLightCard(
+      title: headerTitle,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            key: const Key('bodock_room_notice_title_input'),
+            controller: _roomNoticeTitleController,
+            decoration: InputDecoration(
+              hintText: '공지 제목 (예: 3교시 음악실 준비물 안내)',
+              filled: true,
+              fillColor: BodockSurfaceTokens.surfaceAlt,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: const BorderSide(
+                  color: BodockSurfaceTokens.outline,
+                ),
+              ),
+              isDense: true,
+            ),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            key: const Key('bodock_room_notice_content_input'),
+            controller: _roomNoticeContentController,
+            maxLines: 2,
+            minLines: 1,
+            decoration: InputDecoration(
+              hintText: '공지 내용 (예: 악보와 리코더를 반드시 지참하세요)',
+              filled: true,
+              fillColor: BodockSurfaceTokens.surfaceAlt,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: const BorderSide(
+                  color: BodockSurfaceTokens.outline,
+                ),
+              ),
+              isDense: true,
+            ),
+            onSubmitted: (_) => _saveDedicatedRoomNotice(),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const Key('bodock_room_notice_target_input'),
+                  controller: _roomNoticeTargetController,
+                  decoration: InputDecoration(
+                    hintText: '대상 (예: 전체 / 2학년)',
+                    filled: true,
+                    fillColor: BodockSurfaceTokens.surfaceAlt,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(
+                        color: BodockSurfaceTokens.outline,
+                      ),
+                    ),
+                    isDense: true,
                   ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: TextField(
+                  key: const Key('bodock_room_notice_period_input'),
+                  controller: _roomNoticePeriodController,
+                  decoration: InputDecoration(
+                    hintText: '기간 (예: 오늘 / 12/20~12/22)',
+                    filled: true,
+                    fillColor: BodockSurfaceTokens.surfaceAlt,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(
+                        color: BodockSurfaceTokens.outline,
+                      ),
+                    ),
+                    isDense: true,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                height: 44,
+                child: FilledButton(
+                  key: const Key('bodock_room_notice_submit'),
+                  onPressed: _saveDedicatedRoomNotice,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: BodockSurfaceTokens.accent,
+                    foregroundColor: BodockSurfaceTokens.onAccent,
+                  ),
+                  child: const Text('공지 등록'),
+                ),
+              ),
             ],
           ),
-        ),
-      ],
+          const SizedBox(height: 12),
+          if (_roomNotices.isEmpty)
+            const Text(
+              '수신된 전용실 공지·알림이 없습니다.',
+              style: TextStyle(
+                color: BodockSurfaceTokens.textSecondary,
+                fontSize: 13,
+              ),
+            )
+          else
+            for (var i = 0; i < _roomNotices.length && i < 10; i++)
+              Builder(
+                builder: (_) {
+                  final n = _roomNotices[i];
+                  final safeTitle = bodockSanitizeDisplayText(
+                    n.title,
+                    fallback: '',
+                  );
+                  final safeContent = bodockSanitizeDisplayText(
+                    n.content,
+                    fallback: '',
+                  );
+                  final safeTarget = bodockSanitizeDisplayText(
+                    n.target,
+                    fallback: '',
+                  );
+                  final safePeriod = bodockSanitizeDisplayText(
+                    n.period,
+                    fallback: '',
+                  );
+                  return Container(
+                    key: Key('bodock_room_notice_item_$i'),
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color:
+                          BodockSurfaceTokens.warning.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color:
+                            BodockSurfaceTokens.warning.withValues(alpha: 0.4),
+                      ),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.only(top: 2),
+                          child: Icon(
+                            Icons.campaign_rounded,
+                            color: BodockSurfaceTokens.warning,
+                            size: 18,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (safeTitle.isNotEmpty)
+                                Text(
+                                  safeTitle,
+                                  style: const TextStyle(
+                                    color: BodockSurfaceTokens.textPrimary,
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              if (safeContent.isNotEmpty)
+                                Padding(
+                                  padding: EdgeInsets.only(
+                                    top: safeTitle.isNotEmpty ? 3 : 0,
+                                  ),
+                                  child: Text(
+                                    safeContent,
+                                    style: TextStyle(
+                                      color: BodockSurfaceTokens.textPrimary,
+                                      fontSize: 13,
+                                      fontWeight: safeTitle.isNotEmpty
+                                          ? FontWeight.w500
+                                          : FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              if (safeTarget.isNotEmpty ||
+                                  safePeriod.isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 6),
+                                  child: Wrap(
+                                    spacing: 6,
+                                    runSpacing: 4,
+                                    children: [
+                                      if (safeTarget.isNotEmpty)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: BodockSurfaceTokens.accent
+                                                .withValues(alpha: 0.14),
+                                            borderRadius:
+                                                BorderRadius.circular(999),
+                                          ),
+                                          child: Text(
+                                            '대상: $safeTarget',
+                                            style: const TextStyle(
+                                              color: BodockSurfaceTokens.accent,
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ),
+                                      if (safePeriod.isNotEmpty)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: BodockSurfaceTokens.surface,
+                                            borderRadius:
+                                                BorderRadius.circular(999),
+                                            border: Border.all(
+                                              color:
+                                                  BodockSurfaceTokens.outline,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            '기간: $safePeriod',
+                                            style: const TextStyle(
+                                              color: BodockSurfaceTokens
+                                                  .textSecondary,
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              const SizedBox(height: 4),
+                              Text(
+                                '${bodockSanitizeDisplayText(n.sender, fallback: '관리자')} · ${bodockSanitizeDisplayText(n.time, fallback: '')}',
+                                style: const TextStyle(
+                                  color: BodockSurfaceTokens.textSecondary,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          key: Key('bodock_room_notice_edit_$i'),
+                          tooltip: '공지 수정',
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => _editDedicatedRoomNotice(i),
+                          icon: const Icon(
+                            Icons.edit_outlined,
+                            size: 17,
+                            color: BodockSurfaceTokens.textSecondary,
+                          ),
+                        ),
+                        IconButton(
+                          key: Key('bodock_room_notice_delete_$i'),
+                          tooltip: '공지 삭제',
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () =>
+                              _confirmDeleteDedicatedRoomNotice(i),
+                          icon: const Icon(
+                            Icons.delete_outline_rounded,
+                            size: 17,
+                            color: BodockSurfaceTokens.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+        ],
+      ),
     );
   }
 
@@ -7096,6 +7541,125 @@ class _BodockEditNoticeDialogState extends State<_BodockEditNoticeDialog> {
             if (trimmed.isEmpty) return;
             Navigator.of(context).pop(trimmed);
           },
+          child: const Text('저장'),
+        ),
+      ],
+    );
+  }
+}
+
+class _BodockEditDedicatedRoomNoticeDialog extends StatefulWidget {
+  const _BodockEditDedicatedRoomNoticeDialog({required this.initialNotice});
+
+  final BodockRoomNotice initialNotice;
+
+  @override
+  State<_BodockEditDedicatedRoomNoticeDialog> createState() =>
+      _BodockEditDedicatedRoomNoticeDialogState();
+}
+
+class _BodockEditDedicatedRoomNoticeDialogState
+    extends State<_BodockEditDedicatedRoomNoticeDialog> {
+  late final TextEditingController _titleCtrl;
+  late final TextEditingController _contentCtrl;
+  late final TextEditingController _targetCtrl;
+  late final TextEditingController _periodCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _titleCtrl = TextEditingController(text: widget.initialNotice.title);
+    _contentCtrl = TextEditingController(text: widget.initialNotice.content);
+    _targetCtrl = TextEditingController(text: widget.initialNotice.target);
+    _periodCtrl = TextEditingController(text: widget.initialNotice.period);
+  }
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _contentCtrl.dispose();
+    _targetCtrl.dispose();
+    _periodCtrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final title = _titleCtrl.text.trim();
+    final content = _contentCtrl.text.trim();
+    if (title.isEmpty && content.isEmpty) return;
+    Navigator.of(context).pop(
+      widget.initialNotice.copyWith(
+        title: title,
+        content: content,
+        target: _targetCtrl.text.trim(),
+        period: _periodCtrl.text.trim(),
+        schemaVersion: BodockRoomNotice.currentSchemaVersion,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('전용실 공지 수정'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              key: const Key('bodock_room_notice_edit_title'),
+              controller: _titleCtrl,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: '제목',
+                hintText: '공지 제목을 입력하세요',
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const Key('bodock_room_notice_edit_content'),
+              controller: _contentCtrl,
+              maxLines: 3,
+              minLines: 1,
+              decoration: const InputDecoration(
+                labelText: '내용',
+                hintText: '공지 내용을 입력하세요',
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const Key('bodock_room_notice_edit_target'),
+              controller: _targetCtrl,
+              decoration: const InputDecoration(
+                labelText: '대상',
+                hintText: '예: 전체 / 2학년',
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const Key('bodock_room_notice_edit_period'),
+              controller: _periodCtrl,
+              decoration: const InputDecoration(
+                labelText: '기간',
+                hintText: '예: 오늘 / 12/20~12/22',
+                isDense: true,
+              ),
+              onSubmitted: (_) => _submit(),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('취소'),
+        ),
+        FilledButton(
+          key: const Key('bodock_room_notice_edit_save'),
+          onPressed: _submit,
           child: const Text('저장'),
         ),
       ],

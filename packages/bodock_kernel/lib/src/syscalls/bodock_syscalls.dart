@@ -13,6 +13,20 @@ typedef BodockIpcHandler = FutureOr<dynamic> Function(
   Map<String, dynamic> params,
 );
 
+/// Change event emitted whenever [BodockSyscalls.kvSet] or
+/// [BodockSyscalls.kvRemove] mutates a namespaced KV key.
+class BodockKvChange {
+  const BodockKvChange({
+    required this.namespace,
+    required this.key,
+    this.removed = false,
+  });
+
+  final String namespace;
+  final String key;
+  final bool removed;
+}
+
 /// Bo-dock Layer 0 Primitive Syscalls:
 ///   1. sys.net (CORS-free HTTP fetch)
 ///   2. sys.fs  (Sandboxed KV storage)
@@ -26,6 +40,8 @@ class BodockSyscalls {
   final Future<void> Function(String moduleId, Map<String, dynamic> params)?
       onOpenModule;
   final Map<String, BodockIpcHandler> _ipcServices = {};
+  final StreamController<BodockKvChange> _kvChangesController =
+      StreamController<BodockKvChange>.broadcast();
   BodockEvcRuntime? _evcRuntime;
 
   BodockEvcRuntime? get evcRuntime => _evcRuntime;
@@ -154,6 +170,9 @@ class BodockSyscalls {
   }
 
   // --- 2. sys.fs (KV) ---
+  /// Broadcast stream of local KV writes/removals for reactive UI updates.
+  Stream<BodockKvChange> get kvChanges => _kvChangesController.stream;
+
   Future<dynamic> kvGet(String namespace, String key) async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString('bodock_kv_${namespace}_$key');
@@ -168,11 +187,21 @@ class BodockSyscalls {
   Future<void> kvSet(String namespace, String key, dynamic value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('bodock_kv_${namespace}_$key', jsonEncode(value));
+    if (!_kvChangesController.isClosed) {
+      _kvChangesController.add(
+        BodockKvChange(namespace: namespace, key: key),
+      );
+    }
   }
 
   Future<void> kvRemove(String namespace, String key) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('bodock_kv_${namespace}_$key');
+    if (!_kvChangesController.isClosed) {
+      _kvChangesController.add(
+        BodockKvChange(namespace: namespace, key: key, removed: true),
+      );
+    }
   }
 
   // --- 3. sys.os ---
