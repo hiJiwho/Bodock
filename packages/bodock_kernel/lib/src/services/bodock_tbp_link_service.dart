@@ -8,12 +8,16 @@ class BodockTbpLink {
     required this.title,
     required this.url,
     required this.createdAtMs,
+    this.localPath,
+    this.pageTurnMode,
   });
 
   final String id;
   final String title;
   final String url;
   final int createdAtMs;
+  final String? localPath;
+  final String? pageTurnMode;
 
   String get fileName {
     final clean = title.trim().isEmpty ? '스마트_교과서' : title.trim();
@@ -32,12 +36,16 @@ class BodockTbpLink {
     String? title,
     String? url,
     int? createdAtMs,
+    String? localPath,
+    String? pageTurnMode,
   }) =>
       BodockTbpLink(
         id: id ?? this.id,
         title: title ?? this.title,
         url: url ?? this.url,
         createdAtMs: createdAtMs ?? this.createdAtMs,
+        localPath: localPath ?? this.localPath,
+        pageTurnMode: pageTurnMode ?? this.pageTurnMode,
       );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -45,6 +53,10 @@ class BodockTbpLink {
         'title': title,
         'url': url,
         'createdAtMs': createdAtMs,
+        if (localPath != null && localPath!.trim().isNotEmpty)
+          'localPath': localPath!.trim(),
+        if (pageTurnMode != null && pageTurnMode!.trim().isNotEmpty)
+          'pageTurnMode': pageTurnMode!.trim(),
       };
 
   static BodockTbpLink? fromJson(Map<String, dynamic> json) {
@@ -55,11 +67,15 @@ class BodockTbpLink {
     final createdAt = json['createdAtMs'] is num
         ? (json['createdAtMs'] as num).toInt()
         : (json['createdAt'] is num ? (json['createdAt'] as num).toInt() : 0);
+    final localPath = (json['localPath'] ?? '').toString().trim();
+    final pageTurnMode = (json['pageTurnMode'] ?? '').toString().trim();
     return BodockTbpLink(
       id: id.isEmpty ? 'tbp_${createdAt > 0 ? createdAt : 0}' : id,
       title: title.isEmpty ? '스마트 교과서' : title,
       url: url,
       createdAtMs: createdAt,
+      localPath: localPath.isEmpty ? null : localPath,
+      pageTurnMode: pageTurnMode.isEmpty ? null : pageTurnMode,
     );
   }
 
@@ -91,6 +107,10 @@ class BodockTbpLink {
         'url': url,
         'space': 'appDataFolder',
         'createdAt': createdAtMs,
+        if (localPath != null && localPath!.trim().isNotEmpty)
+          'localPath': localPath!.trim(),
+        if (pageTurnMode != null && pageTurnMode!.trim().isNotEmpty)
+          'pageTurnMode': pageTurnMode!.trim(),
       };
 
   String toTbpJsonString() => jsonEncode(<String, dynamic>{
@@ -98,6 +118,8 @@ class BodockTbpLink {
         'title': title.trim(),
         'url': url.trim(),
         'createdAt': createdAtMs,
+        if (pageTurnMode != null && pageTurnMode!.trim().isNotEmpty)
+          'pageTurnMode': pageTurnMode!.trim(),
       });
 
   static BodockTbpLink? fromTbpJsonString(
@@ -116,11 +138,13 @@ class BodockTbpLink {
       final createdAt = decoded['createdAt'] is num
           ? (decoded['createdAt'] as num).toInt()
           : DateTime.now().millisecondsSinceEpoch;
+      final pageTurnMode = (decoded['pageTurnMode'] ?? '').toString().trim();
       return BodockTbpLink(
         id: fallbackId,
         title: title.isEmpty ? fallbackTitle : title,
         url: url,
         createdAtMs: createdAt,
+        pageTurnMode: pageTurnMode.isEmpty ? null : pageTurnMode,
       );
     } catch (_) {
       return null;

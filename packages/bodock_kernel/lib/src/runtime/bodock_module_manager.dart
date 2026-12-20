@@ -3614,11 +3614,15 @@ class BodockModuleManager extends ChangeNotifier {
               'error': '유효한 http(s) TBP 링크를 입력해 주세요.',
             };
           }
+          final rawLocalPath = (params['localPath'] ?? '').toString().trim();
+          final rawPageTurnMode = (params['pageTurnMode'] ?? '').toString().trim();
           final link = BodockTbpLink(
             id: 'tbp_${DateTime.now().millisecondsSinceEpoch}',
             title: rawTitle.isEmpty ? '스마트 교과서' : rawTitle,
             url: rawUrl,
             createdAtMs: DateTime.now().millisecondsSinceEpoch,
+            localPath: rawLocalPath.isEmpty ? null : rawLocalPath,
+            pageTurnMode: rawPageTurnMode.isEmpty ? null : rawPageTurnMode,
           );
           _savedTbpLinks.insert(0, link);
           await _persistTbpLinks();
@@ -3657,12 +3661,16 @@ class BodockModuleManager extends ChangeNotifier {
               'error': '유효한 http(s) TBP 링크를 입력해 주세요.',
             };
           }
+          final updateLocalPath = (params['localPath'] ?? '').toString().trim();
+          final updatePageTurnMode = (params['pageTurnMode'] ?? '').toString().trim();
           final existingIdx =
               _savedTbpLinks.indexWhere((e) => e.id == updateId);
           final updatedLink = existingIdx >= 0
               ? _savedTbpLinks[existingIdx].copyWith(
                   title: updateTitle.isEmpty ? '스마트 교과서' : updateTitle,
                   url: updateUrl,
+                  localPath: updateLocalPath.isEmpty ? null : updateLocalPath,
+                  pageTurnMode: updatePageTurnMode.isEmpty ? null : updatePageTurnMode,
                 )
               : BodockTbpLink(
                   id: updateId.isEmpty
@@ -3671,6 +3679,8 @@ class BodockModuleManager extends ChangeNotifier {
                   title: updateTitle.isEmpty ? '스마트 교과서' : updateTitle,
                   url: updateUrl,
                   createdAtMs: DateTime.now().millisecondsSinceEpoch,
+                  localPath: updateLocalPath.isEmpty ? null : updateLocalPath,
+                  pageTurnMode: updatePageTurnMode.isEmpty ? null : updatePageTurnMode,
                 );
           if (existingIdx >= 0) {
             _savedTbpLinks[existingIdx] = updatedLink;

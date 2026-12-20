@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../evc/bodock_native_pen_engine.dart';
 import '../evc/bodock_native_webview.dart';
 import '../services/bodock_tbp_link_service.dart';
+import '../services/bodock_tbp_storage_service.dart';
 import 'bodock_tbp_capture_stub.dart'
     if (dart.library.io) 'bodock_tbp_capture_io.dart';
 import 'bodock_tbp_dhash_engine.dart';
@@ -354,6 +355,7 @@ class BodockTbpViewerStateData {
     this.classHashStrokesJson = const <String, String>{},
     this.bookmarks = const <BodockTbpBookmark>[],
     this.hotspots = const <BodockTbpHotspot>[],
+    this.pageTurnMode,
   });
 
   final int currentPage;
@@ -365,6 +367,7 @@ class BodockTbpViewerStateData {
   final Map<String, String> classHashStrokesJson;
   final List<BodockTbpBookmark> bookmarks;
   final List<BodockTbpHotspot> hotspots;
+  final String? pageTurnMode;
 
   static String normalizeClassId(String? raw) {
     final trimmed = (raw ?? '').trim();
@@ -405,6 +408,8 @@ class BodockTbpViewerStateData {
           'classHashStrokes': classHashStrokesJson,
         'bookmarks': bookmarks.map((b) => b.toJson()).toList(growable: false),
         'hotspots': hotspots.map((h) => h.toJson()).toList(growable: false),
+        if (pageTurnMode != null && pageTurnMode!.isNotEmpty)
+          'pageTurnMode': pageTurnMode,
       };
 
   factory BodockTbpViewerStateData.fromJson(Map<String, dynamic> json) {
@@ -486,6 +491,9 @@ class BodockTbpViewerStateData {
       classHashStrokesJson: classHashStrokesOut,
       bookmarks: bookmarksOut,
       hotspots: hotspotsOut,
+      pageTurnMode: BodockTbpPageTurnMode.normalize(
+        json['pageTurnMode']?.toString(),
+      ),
     );
   }
 }
@@ -624,10 +632,12 @@ class BodockTbpViewerDialog extends StatefulWidget {
     this.onOpenDownloadedFile,
     this.packagePath,
     this.tbpFolderPath,
+    this.initialPageTurnMode,
     this.httpClient,
     this.penController,
     this.webViewController,
     this.dhashEngine,
+    this.storageService,
   });
 
   final String title;
@@ -638,10 +648,12 @@ class BodockTbpViewerDialog extends StatefulWidget {
       onOpenDownloadedFile;
   final String? packagePath;
   final String? tbpFolderPath;
+  final String? initialPageTurnMode;
   final http.Client? httpClient;
   final BodockPenController? penController;
   final BodockNativeWebViewController? webViewController;
   final BodockTbpDhashEngine? dhashEngine;
+  final BodockTbpStorageService? storageService;
 
   @override
   State<BodockTbpViewerDialog> createState() => _BodockTbpViewerDialogState();
@@ -679,8 +691,13 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   late String _resolvedUrl;
   late String _resolvedTitle;
   String _tbpFolderPath = '';
+  String _pageTurnMode = BodockTbpPageTurnMode.arrow;
+  bool _pageTurnModeManualOverride = false;
   bool _resolvingPackage = false;
   String? _packageError;
+
+  BodockTbpStorageService get _storage =>
+      widget.storageService ?? BodockTbpStorageService.instance;
 
   int _currentPage = 1;
   String _currentDhash = '';
@@ -731,6 +748,13 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     _resolvedTitle = widget.title;
     _resolvedUrl = widget.url.trim();
     _tbpFolderPath = (widget.tbpFolderPath ?? '').trim();
+    final explicitTurnMode =
+        BodockTbpPageTurnMode.normalize(widget.initialPageTurnMode);
+    _pageTurnModeManualOverride = explicitTurnMode != null;
+    _pageTurnMode = BodockTbpPageTurnMode.resolve(
+      explicitMode: explicitTurnMode,
+      url: _resolvedUrl,
+    );
 
     _ownsPenController = widget.penController == null;
     _penController = widget.penController ?? BodockPenController();
@@ -794,6 +818,11 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
         if (_tbpFolderPath.isEmpty) {
           _tbpFolderPath = info.folderPath;
         }
+        _pageTurnMode = BodockTbpPageTurnMode.resolve(
+          explicitMode: _pageTurnModeManualOverride ? _pageTurnMode : null,
+          metadata: info.metadata,
+          url: info.webUrl,
+        );
         _resolvingPackage = false;
         _packageError = null;
       });
@@ -985,6 +1014,9 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
           Map<String, String>.from(restored.classHashStrokesJson);
       _bookmarks = List<BodockTbpBookmark>.from(restored.bookmarks);
       _hotspots = List<BodockTbpHotspot>.from(restored.hotspots);
+      if (!_pageTurnModeManualOverride && restored.pageTurnMode != null) {
+        _pageTurnMode = restored.pageTurnMode!;
+      }
       _dhashEngine.registerKnownHashes(_hashStrokesJson.keys);
       _dhashEngine.registerKnownHashes(
         _hotspots.map((h) => h.dhash ?? h.pageHash ?? ''),
@@ -993,7 +1025,10 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     } finally {
       _isSwitchingPage = false;
     }
-    setState(() {});
+    if (_tbpFolderPath.isNotEmpty) {
+      await _loadDiskPackageStateForCurrentHash();
+    }
+    if (mounted) setState(() {});
   }
 
   void _loadStrokesForCurrentState({bool allowPageFallback = true}) {
@@ -1082,8 +1117,29 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
         classHashStrokesJson: _classHashStrokesJson,
         bookmarks: _bookmarks,
         hotspots: _hotspots,
+        pageTurnMode: _pageTurnModeManualOverride ? _pageTurnMode : null,
       ),
     );
+    if (_tbpFolderPath.isNotEmpty) {
+      unawaited(
+        _storage.saveStrokeJson(
+          tbpFolderPath: _tbpFolderPath,
+          dHash: _effectiveHashKey,
+          classId: _selectedClass,
+          strokeJson: _penController.exportJson(),
+        ),
+      );
+      final activeSpots = _activeHotspots
+          .map((h) => h.toJson())
+          .toList(growable: false);
+      unawaited(
+        _storage.saveHotspotsJson(
+          tbpFolderPath: _tbpFolderPath,
+          dHash: _effectiveHashKey,
+          hotspots: activeSpots,
+        ),
+      );
+    }
     if (showToast) {
       _showFeedback('💾 판서가 저장되었습니다');
     }
@@ -1324,10 +1380,114 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     }
   }
 
+  Future<void> _loadDiskPackageStateForCurrentHash() async {
+    if (_tbpFolderPath.isEmpty || !mounted) return;
+    final targetHash = _effectiveHashKey;
+    final targetClass = _selectedClass;
+    if (_penController.strokes.isEmpty) {
+      final diskStrokes = await _storage.loadStrokeJson(
+        tbpFolderPath: _tbpFolderPath,
+        dHash: targetHash,
+        classId: targetClass,
+      );
+      if (mounted &&
+          diskStrokes != null &&
+          diskStrokes.trim().isNotEmpty &&
+          _effectiveHashKey == targetHash &&
+          _selectedClass == targetClass) {
+        _isSwitchingPage = true;
+        try {
+          _penController.importJson(diskStrokes);
+          _pageStrokesMemory[_currentClassCacheKey] =
+              List<BodockPenStroke>.from(_penController.strokes);
+          _lastStrokeCount = _penController.strokes.length;
+        } catch (_) {} finally {
+          _isSwitchingPage = false;
+        }
+      }
+    }
+    final diskSpots = await _storage.loadHotspotsJson(
+      tbpFolderPath: _tbpFolderPath,
+      dHash: targetHash,
+    );
+    if (mounted && diskSpots.isNotEmpty) {
+      final existingIds = _hotspots.map((h) => h.id).toSet();
+      var added = false;
+      for (final raw in diskSpots) {
+        final parsed = BodockTbpHotspot.fromJson(raw);
+        if (parsed != null && existingIds.add(parsed.id)) {
+          _hotspots.add(parsed);
+          added = true;
+        }
+      }
+      if (added) setState(() {});
+    }
+  }
+
+  void _togglePageTurnMode() {
+    final nextMode = _pageTurnMode == BodockTbpPageTurnMode.pageUpDown
+        ? BodockTbpPageTurnMode.arrow
+        : BodockTbpPageTurnMode.pageUpDown;
+    setState(() {
+      _pageTurnMode = nextMode;
+      _pageTurnModeManualOverride = true;
+    });
+    unawaited(_saveCurrentState());
+    _showFeedback('⌨️ 페이지 넘김: ${BodockTbpPageTurnMode.description(nextMode)}');
+  }
+
+  Widget _buildPageTurnModeChip() {
+    final isPg = _pageTurnMode == BodockTbpPageTurnMode.pageUpDown;
+    final scheme = Theme.of(context).colorScheme;
+    return Tooltip(
+      message:
+          '페이지 넘김 방식: ${BodockTbpPageTurnMode.description(_pageTurnMode)} (클릭하여 전환)',
+      child: InkWell(
+        key: const Key('bodock_tbp_page_turn_mode_button'),
+        borderRadius: BorderRadius.circular(8),
+        onTap: _togglePageTurnMode,
+        child: Container(
+          height: 32,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerHighest.withValues(alpha: 0.65),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: (isPg ? const Color(0xFF3B82F6) : const Color(0xFF7F5AF0))
+                  .withValues(alpha: 0.5),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                isPg ? Icons.swap_vert_rounded : Icons.swap_horiz_rounded,
+                size: 14,
+                color: scheme.onSurface,
+              ),
+              const SizedBox(width: 4),
+              Text(
+                BodockTbpPageTurnMode.shortLabel(_pageTurnMode),
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: scheme.onSurface,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _onNavButtonPressed(bool isNext) async {
     _showFeedback(isNext ? '다음 슬라이드 ▶' : '◀ 이전 슬라이드');
     final beforeHash = _currentDhash;
-    await _dhashEngine.navigatePage(isNext: isNext);
+    await _dhashEngine.navigatePage(
+      isNext: isNext,
+      pageTurnMode: _pageTurnMode,
+    );
     if (!mounted) return;
     // In headless/test environments without a live DOM WebView, fall back to
     // manual page stepping so the button still updates page state & strokes.
@@ -2063,6 +2223,8 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                     ),
                     const SizedBox(width: 8),
                     _buildClassSelector(),
+                    const SizedBox(width: 8),
+                    _buildPageTurnModeChip(),
                     const SizedBox(width: 8),
                     _buildInputModeSelector(),
                     const SizedBox(width: 8),
