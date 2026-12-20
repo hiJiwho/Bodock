@@ -75,6 +75,7 @@ export 'src/runtime/bodock_domains.dart';
 export 'src/runtime/bodock_rtdb_config.dart';
 export 'src/services/bodock_tbp_link_service.dart';
 export 'src/services/bodock_tbp_storage_service.dart';
+export 'src/ui/bodock_monthly_meal_calendar_dialog.dart';
 export 'src/ui/bodock_tbp_creator_dialog.dart';
 export 'src/ui/bodock_tbp_dhash_engine.dart';
 export 'src/ui/bodock_tbp_viewer_dialog.dart';
