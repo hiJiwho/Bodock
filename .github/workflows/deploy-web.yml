@@ -14,6 +14,7 @@ on:
       - 'hosting/bodock-shell/**'
       - 'hosting/bdo/**'
       - 'tools/comcigan_worker/**'
+      - 'tools/bdm_cloud_worker/**'
       - 'tools/cf_sites/**'
       - 'firebase.json'
       - '.firebaserc'
@@ -55,6 +56,10 @@ jobs:
         working-directory: Bodock/tools/comcigan_worker
         run: node test_comcigan.mjs
 
+      - name: Test BDM Cloud Worker
+        working-directory: Bodock/tools/bdm_cloud_worker
+        run: node test_bdm_cloud.mjs
+
       - name: Build Bo-dock Web (teach & fast.bodock)
         working-directory: Bodock/apps/bodock_class
         run: |
@@ -95,6 +100,7 @@ jobs:
           cp -r Bodock/hosting/bdm /tmp/web-dist/hosting/bdm
           cp -r Bodock/tools/cf_sites /tmp/web-dist/tools/cf_sites
           cp -r Bodock/tools/comcigan_worker /tmp/web-dist/tools/comcigan_worker
+          cp -r Bodock/tools/bdm_cloud_worker /tmp/web-dist/tools/bdm_cloud_worker
           cp Bodock/firebase.json /tmp/web-dist/firebase.json
           if [[ -f Bodock/.firebaserc ]]; then
             cp Bodock/.firebaserc /tmp/web-dist/.firebaserc
@@ -128,6 +134,7 @@ jobs:
           npx --yes wrangler deploy --config Bodock/tools/cf_sites/codock_landing/wrangler.toml
           npx --yes wrangler deploy --config Bodock/tools/cf_sites/codock_edit/wrangler.toml
           npx --yes wrangler deploy --config Bodock/tools/comcigan_worker/wrangler.toml
+          npx --yes wrangler deploy --config Bodock/tools/bdm_cloud_worker/wrangler.toml
           if [[ -f Bodock/tools/cf_sites/sysmod_host/wrangler.toml ]] && [[ -f Bodock/tools/cf_sites/sysmod_host/src/index.js ]]; then
             npx --yes wrangler deploy --config Bodock/tools/cf_sites/sysmod_host/wrangler.toml
           fi

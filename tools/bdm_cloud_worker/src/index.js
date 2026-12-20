@@ -1,0 +1,875 @@
+/**
+ * Bo-dock BDM Cloud Public REST API Worker (v1)
+ *
+ * Exposes teacher-authenticated Google Drive (`appDataFolder`) resources,
+ * TBP (TextbookPro) links, `.web.BDM` / `.flutter.BDM` package metadata,
+ * and class-shared materials over a standard CORS-enabled HTTP JSON surface.
+ *
+ * Auth:
+ *   Authorization: Bearer <Google OAuth access_token with drive.appdata scope>
+ *   (issued via https://bodock-login.web.app)
+ *
+ * Endpoints:
+ *   GET  /health
+ *   GET  /api/bdm-cloud/health
+ *   GET  /api/bdm-cloud/files
+ *   GET  /api/bdm-cloud/files/:id          (?alt=meta | ?alt=media | ?download=1)
+ *   POST /api/bdm-cloud/files              (application/json or multipart/form-data)
+ *   GET  /api/bdm-cloud/tbp-links
+ *   GET  /api/bdm-cloud/classes/:school/:classId/shared
+ */
+
+export const API_VERSION = '1.0.0';
+export const DRIVE_API_BASE = 'https://www.googleapis.com/drive/v3';
+export const DRIVE_UPLOAD_API_BASE = 'https://www.googleapis.com/upload/drive/v3';
+export const DEFAULT_RTDB_BASE_URL = 'https://jiwhosboardest-default-rtdb.firebaseio.com';
+export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MiB
+
+export const DEFAULT_ALLOWED_ORIGINS = [
+  'https://bodock.web.app',
+  'https://bodock-class-753210.web.app',
+  'https://bodock-login.web.app',
+  'https://bodock-teacher.web.app',
+  'https://clouddock.web.app',
+  'https://bdo.web.app',
+  'https://bdm.web.app',
+  'https://bodock.753210.xyz',
+  'https://fast.bodock.753210.xyz',
+  'https://teach.753210.xyz',
+  'https://login.bodock.753210.xyz',
+  'https://bdm.753210.xyz',
+  'https://codock.753210.xyz',
+  'https://edit.codock.753210.xyz',
+];
+
+const LOCAL_DEV_ORIGIN_RE = /^https?:\/\/(localhost|127\.0\.0\.1|127\.0\.0\.2)(:\d{1,5})?$/i;
+const DRIVE_FILE_ID_RE = /^[A-Za-z0-9._-]{1,128}$/;
+const SCHOOL_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const CLASS_ID_RE = /^[A-Za-z0-9가-힣._-]{1,64}$/;
+const DRIVE_FILE_FIELDS =
+  'id,name,mimeType,size,modifiedTime,createdTime,description,appProperties,parents';
+
+/**
+ * Checks whether an HTTP Origin header is permitted by CORS policy.
+ */
+export function isAllowedOrigin(origin, env = {}) {
+  if (!origin || typeof origin !== 'string') return false;
+  const normalized = origin.trim();
+  if (!normalized) return false;
+  if (LOCAL_DEV_ORIGIN_RE.test(normalized)) return true;
+
+  const customList = typeof env?.ALLOWED_ORIGINS === 'string' && env.ALLOWED_ORIGINS.trim()
+    ? env.ALLOWED_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean)
+    : DEFAULT_ALLOWED_ORIGINS;
+
+  return customList.includes(normalized);
+}
+
+/**
+ * Builds CORS headers for a given Origin and worker env.
+ * Allowed origins are echoed back verbatim with `Vary: Origin`.
+ * Disallowed origins receive no `Access-Control-Allow-Origin` header so
+ * browsers enforce cross-origin isolation.
+ */
+export function buildCorsHeaders(origin, env = {}) {
+  const headers = {
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Bodock-Client',
+    'Access-Control-Expose-Headers': 'Content-Disposition, Content-Type, X-Bodock-Api-Version',
+    'Access-Control-Max-Age': '86400',
+    'X-Bodock-Api-Version': API_VERSION,
+    'Vary': 'Origin',
+  };
+  if (isAllowedOrigin(origin, env)) {
+    headers['Access-Control-Allow-Origin'] = origin.trim();
+  }
+  return headers;
+}
+
+/**
+ * Creates a standard JSON response.
+ */
+export function jsonResponse(payload, status = 200, corsHeaders = {}) {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      ...corsHeaders,
+    },
+  });
+}
+
+/**
+ * Creates a standard BDM Cloud error JSON response.
+ */
+export function errorResponse(code, message, status = 400, corsHeaders = {}, details = undefined) {
+  const error = { code, message, status };
+  if (details !== undefined) {
+    error.details = details;
+  }
+  return jsonResponse({ ok: false, error }, status, corsHeaders);
+}
+
+/**
+ * Extracts and validates the `Authorization: Bearer <token>` header.
+ */
+export function extractBearerToken(request) {
+  const raw = request.headers.get('Authorization') || request.headers.get('authorization') || '';
+  const match = raw.match(/^\s*Bearer\s+(\S+)\s*$/i);
+  if (!match) return null;
+  const token = match[1].trim();
+  return token.length > 0 ? token : null;
+}
+
+/**
+ * Validates an http(s) TBP URL.
+ */
+export function isValidTbpUrl(raw) {
+  if (typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return (parsed.protocol === 'https:' || parsed.protocol === 'http:') && Boolean(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Parses a `bodock.tbp.v1` JSON string or bare URL into a normalized TBP descriptor.
+ */
+export function parseTbpDescriptor(raw, fallbackTitle = '스마트 교과서') {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  if (isValidTbpUrl(trimmed)) {
+    return {
+      schema: 'bodock.tbp.v1',
+      title: fallbackTitle.replace(/\.tbp$/i, '').trim() || '스마트 교과서',
+      url: trimmed,
+      pageTurnMode: null,
+    };
+  }
+
+  try {
+    const parsed = JSON.parse(trimmed);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const url = String(parsed.url || parsed.tbpUrl || '').trim();
+    if (!isValidTbpUrl(url)) return null;
+    const title = String(parsed.title || parsed.name || fallbackTitle)
+      .replace(/\.tbp$/i, '')
+      .trim() || '스마트 교과서';
+    const pageTurnMode = typeof parsed.pageTurnMode === 'string' && parsed.pageTurnMode.trim()
+      ? parsed.pageTurnMode.trim()
+      : null;
+    return {
+      schema: typeof parsed.schema === 'string' ? parsed.schema : 'bodock.tbp.v1',
+      title,
+      url,
+      pageTurnMode,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Classifies a file and extracts `.web.BDM` / `.flutter.BDM` / `.sys.BDM` metadata
+ * plus `.tbp` descriptor metadata when available.
+ */
+export function classifyAndEnrichFile(rawFile, space = 'appDataFolder') {
+  const file = rawFile && typeof rawFile === 'object' ? rawFile : {};
+  const name = String(file.name || '').trim();
+  const lower = name.toLowerCase();
+  const mimeType = String(file.mimeType || 'application/octet-stream').trim();
+  const appProps =
+    file.appProperties && typeof file.appProperties === 'object' && !Array.isArray(file.appProperties)
+      ? file.appProperties
+      : {};
+
+  let kind = 'other';
+  let bdmMeta = null;
+  let tbp = null;
+
+  if (lower.endsWith('.tbp') || mimeType.toLowerCase() === 'application/vnd.bodock.tbp') {
+    kind = 'tbp';
+    const fromAppPropsUrl = typeof appProps.tbpUrl === 'string' ? appProps.tbpUrl.trim() : '';
+    if (isValidTbpUrl(fromAppPropsUrl)) {
+      tbp = {
+        schema: 'bodock.tbp.v1',
+        title: String(appProps.tbpTitle || name).replace(/\.tbp$/i, '').trim() || '스마트 교과서',
+        url: fromAppPropsUrl,
+        pageTurnMode: appProps.pageTurnMode ? String(appProps.pageTurnMode) : null,
+      };
+    } else if (typeof file.description === 'string' && file.description.trim()) {
+      tbp = parseTbpDescriptor(file.description, name);
+    }
+  } else if (lower.endsWith('.web.bdm')) {
+    kind = 'bdm-web';
+    const moduleId = name.slice(0, -'.web.bdm'.length).trim() || appProps.moduleId || null;
+    bdmMeta = {
+      packageKind: 'web',
+      extension: '.web.BDM',
+      tier: String(appProps.tier || 'third'),
+      moduleId: appProps.moduleId ? String(appProps.moduleId) : moduleId,
+      version: appProps.version ? String(appProps.version) : null,
+    };
+  } else if (lower.endsWith('.flutter.bdm')) {
+    kind = 'bdm-flutter';
+    const moduleId = name.slice(0, -'.flutter.bdm'.length).trim() || appProps.moduleId || null;
+    bdmMeta = {
+      packageKind: 'flutter',
+      extension: '.flutter.BDM',
+      tier: String(appProps.tier || 'second'),
+      moduleId: appProps.moduleId ? String(appProps.moduleId) : moduleId,
+      version: appProps.version ? String(appProps.version) : null,
+    };
+  } else if (lower.endsWith('.sys.bdm')) {
+    kind = 'bdm-sys';
+    const moduleId = name.slice(0, -'.sys.bdm'.length).trim() || appProps.moduleId || null;
+    bdmMeta = {
+      packageKind: 'system',
+      extension: '.sys.BDM',
+      tier: 'system',
+      moduleId: appProps.moduleId ? String(appProps.moduleId) : moduleId,
+      version: appProps.version ? String(appProps.version) : null,
+    };
+  } else if (
+    lower.endsWith('.pdf') ||
+    lower.endsWith('.hwp') ||
+    lower.endsWith('.hwpx') ||
+    lower.endsWith('.pptx') ||
+    lower.endsWith('.docx') ||
+    lower.endsWith('.pen') ||
+    mimeType === 'application/pdf'
+  ) {
+    kind = 'document';
+  }
+
+  const parsedSize = file.size != null && file.size !== '' && Number.isFinite(Number(file.size))
+    ? Number(file.size)
+    : null;
+
+  const entry = {
+    id: String(file.id || ''),
+    name,
+    mimeType,
+    size: parsedSize,
+    modifiedTime: file.modifiedTime || null,
+    createdTime: file.createdTime || null,
+    space,
+    kind,
+  };
+
+  if (typeof file.description === 'string' && file.description.length > 0) {
+    entry.description = file.description;
+  }
+  if (Object.keys(appProps).length > 0) {
+    entry.appProperties = appProps;
+  }
+  if (bdmMeta) {
+    entry.bdmMeta = bdmMeta;
+  }
+  if (tbp) {
+    entry.tbp = tbp;
+    entry.tbpUrl = tbp.url;
+  }
+  return entry;
+}
+
+/**
+ * Escapes single quotes and backslashes for Google Drive `q` filter strings.
+ */
+function escapeDriveQueryLiteral(value) {
+  return String(value).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+}
+
+/**
+ * Decodes a Base64 string into a Uint8Array without Node-only Buffer dependency.
+ */
+export function decodeBase64ToBytes(base64) {
+  const cleaned = String(base64 || '').replace(/\s+/g, '');
+  const binary = atob(cleaned);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+/**
+ * Encodes a multipart/related body for Google Drive v3 uploads.
+ */
+function buildMultipartRelatedBody(metadata, contentBytes, mimeType) {
+  const boundary = `bodock_bdm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+  const encoder = new TextEncoder();
+  const metaPart = encoder.encode(
+    `--${boundary}\r\n` +
+    `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
+    `${JSON.stringify(metadata)}\r\n` +
+    `--${boundary}\r\n` +
+    `Content-Type: ${mimeType}\r\n\r\n`
+  );
+  const closing = encoder.encode(`\r\n--${boundary}--\r\n`);
+
+  const merged = new Uint8Array(metaPart.length + contentBytes.length + closing.length);
+  merged.set(metaPart, 0);
+  merged.set(contentBytes, metaPart.length);
+  merged.set(closing, metaPart.length + contentBytes.length);
+
+  return {
+    boundary,
+    contentType: `multipart/related; boundary=${boundary}`,
+    body: merged,
+  };
+}
+
+/**
+ * Maps upstream Google Drive error statuses into standard BDM Cloud error responses.
+ */
+async function mapDriveError(resp, corsHeaders) {
+  let upstreamMessage = `Google Drive API returned HTTP ${resp.status}`;
+  try {
+    const body = await resp.json();
+    if (body?.error?.message) {
+      upstreamMessage = String(body.error.message);
+    }
+  } catch {
+    // Ignore JSON parse failures on upstream error bodies.
+  }
+
+  if (resp.status === 401) {
+    return errorResponse(
+      'UNAUTHORIZED',
+      'Google OAuth access token is expired or invalid.',
+      401,
+      corsHeaders,
+      { upstreamStatus: 401, upstreamMessage }
+    );
+  }
+  if (resp.status === 403) {
+    return errorResponse(
+      'FORBIDDEN',
+      'Insufficient Google Drive permissions (ensure drive.appdata scope is granted).',
+      403,
+      corsHeaders,
+      { upstreamStatus: 403, upstreamMessage }
+    );
+  }
+  if (resp.status === 404) {
+    return errorResponse(
+      'NOT_FOUND',
+      'Requested BDM Cloud file was not found.',
+      404,
+      corsHeaders,
+      { upstreamStatus: 404, upstreamMessage }
+    );
+  }
+  return errorResponse(
+    'UPSTREAM_ERROR',
+    upstreamMessage,
+    502,
+    corsHeaders,
+    { upstreamStatus: resp.status }
+  );
+}
+
+/**
+ * Factory creating the BDM Cloud Worker fetch handler with injectable `fetchImpl`
+ * for zero-network unit tests.
+ */
+export function createBdmCloudHandler({ fetchImpl } = {}) {
+  const doFetch = (...args) => (fetchImpl || globalThis.fetch)(...args);
+
+  return {
+    async fetch(request, env = {}) {
+      const url = new URL(request.url);
+      const origin = request.headers.get('Origin') || '';
+      const corsHeaders = buildCorsHeaders(origin, env);
+      const pathname = url.pathname.replace(/\/+$/, '') || '/';
+
+      // 1. CORS Preflight
+      if (request.method === 'OPTIONS') {
+        return new Response(null, { status: 204, headers: corsHeaders });
+      }
+
+      // 2. Public health check
+      if (pathname === '/health' || pathname === '/api/bdm-cloud/health') {
+        if (request.method !== 'GET') {
+          return errorResponse('METHOD_NOT_ALLOWED', 'Only GET is allowed on /health.', 405, corsHeaders);
+        }
+        return jsonResponse(
+          {
+            ok: true,
+            service: 'bodock-bdm-cloud-api',
+            version: API_VERSION,
+            authScheme: 'Bearer (Google OAuth drive.appdata)',
+          },
+          200,
+          corsHeaders
+        );
+      }
+
+      // 3. Route matching under /api/bdm-cloud/*
+      if (!pathname.startsWith('/api/bdm-cloud/')) {
+        return errorResponse('NOT_FOUND', `Unknown endpoint: ${pathname}`, 404, corsHeaders);
+      }
+
+      const token = extractBearerToken(request);
+      if (!token) {
+        return errorResponse(
+          'UNAUTHORIZED',
+          'Missing or invalid Authorization: Bearer <token> header.',
+          401,
+          corsHeaders
+        );
+      }
+
+      const authHeaders = {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/json',
+      };
+
+      try {
+        // 3a. GET /api/bdm-cloud/files | POST /api/bdm-cloud/files
+        if (pathname === '/api/bdm-cloud/files') {
+          if (request.method === 'GET') {
+            return await handleListFiles(url, authHeaders, corsHeaders, doFetch);
+          }
+          if (request.method === 'POST') {
+            return await handleUploadFile(request, authHeaders, corsHeaders, doFetch);
+          }
+          return errorResponse(
+            'METHOD_NOT_ALLOWED',
+            'Only GET and POST are allowed on /api/bdm-cloud/files.',
+            405,
+            corsHeaders
+          );
+        }
+
+        // 3b. GET /api/bdm-cloud/files/:id
+        const fileMatch = pathname.match(/^\/api\/bdm-cloud\/files\/([^/]+)$/);
+        if (fileMatch) {
+          if (request.method !== 'GET') {
+            return errorResponse(
+              'METHOD_NOT_ALLOWED',
+              'Only GET is allowed on /api/bdm-cloud/files/:id.',
+              405,
+              corsHeaders
+            );
+          }
+          const fileId = decodeURIComponent(fileMatch[1]);
+          if (!DRIVE_FILE_ID_RE.test(fileId)) {
+            return errorResponse('BAD_REQUEST', 'Invalid file ID format.', 400, corsHeaders);
+          }
+          return await handleGetFile(fileId, url, authHeaders, corsHeaders, doFetch);
+        }
+
+        // 3c. GET /api/bdm-cloud/tbp-links
+        if (pathname === '/api/bdm-cloud/tbp-links') {
+          if (request.method !== 'GET') {
+            return errorResponse(
+              'METHOD_NOT_ALLOWED',
+              'Only GET is allowed on /api/bdm-cloud/tbp-links.',
+              405,
+              corsHeaders
+            );
+          }
+          return await handleListTbpLinks(url, authHeaders, corsHeaders, doFetch);
+        }
+
+        // 3d. GET /api/bdm-cloud/classes/:school/:classId/shared
+        const classMatch = pathname.match(/^\/api\/bdm-cloud\/classes\/([^/]+)\/([^/]+)\/shared$/);
+        if (classMatch) {
+          if (request.method !== 'GET') {
+            return errorResponse(
+              'METHOD_NOT_ALLOWED',
+              'Only GET is allowed on /api/bdm-cloud/classes/:school/:classId/shared.',
+              405,
+              corsHeaders
+            );
+          }
+          const school = decodeURIComponent(classMatch[1]).trim().toLowerCase();
+          const classId = decodeURIComponent(classMatch[2]).trim();
+          if (!SCHOOL_ID_RE.test(school) || !CLASS_ID_RE.test(classId)) {
+            return errorResponse(
+              'BAD_REQUEST',
+              'Invalid school or classId path parameter.',
+              400,
+              corsHeaders
+            );
+          }
+          return await handleClassSharedFiles(school, classId, url, env, authHeaders, corsHeaders, doFetch);
+        }
+
+        return errorResponse('NOT_FOUND', `Unknown endpoint: ${pathname}`, 404, corsHeaders);
+      } catch (err) {
+        return errorResponse(
+          'UPSTREAM_ERROR',
+          'Failed to communicate with upstream storage service.',
+          502,
+          corsHeaders,
+          { reason: err instanceof Error ? err.message : String(err) }
+        );
+      }
+    },
+  };
+}
+
+async function handleListFiles(url, authHeaders, corsHeaders, doFetch) {
+  const spaceParam = (url.searchParams.get('space') || 'appDataFolder').trim();
+  const allowedSpaces = new Set(['appDataFolder', 'drive']);
+  if (!allowedSpaces.has(spaceParam)) {
+    return errorResponse(
+      'BAD_REQUEST',
+      'Invalid space parameter. Supported values: appDataFolder, drive.',
+      400,
+      corsHeaders
+    );
+  }
+
+  const rawPageSize = url.searchParams.get('pageSize');
+  let pageSize = 50;
+  if (rawPageSize !== null && rawPageSize !== '') {
+    const parsed = Number(rawPageSize);
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 100) {
+      return errorResponse('BAD_REQUEST', 'pageSize must be an integer between 1 and 100.', 400, corsHeaders);
+    }
+    pageSize = parsed;
+  }
+
+  const kindFilter = (url.searchParams.get('kind') || 'all').trim().toLowerCase();
+  const nameQuery = (url.searchParams.get('q') || '').trim();
+  const pageToken = (url.searchParams.get('pageToken') || '').trim();
+
+  const clauses = ['trashed=false'];
+  if (nameQuery) {
+    clauses.push(`name contains '${escapeDriveQueryLiteral(nameQuery)}'`);
+  }
+
+  const params = new URLSearchParams({
+    spaces: spaceParam,
+    q: clauses.join(' and '),
+    fields: `nextPageToken,files(${DRIVE_FILE_FIELDS})`,
+    pageSize: String(pageSize),
+    orderBy: 'modifiedTime desc',
+  });
+  if (pageToken) {
+    params.set('pageToken', pageToken);
+  }
+
+  const resp = await doFetch(`${DRIVE_API_BASE}/files?${params.toString()}`, {
+    method: 'GET',
+    headers: authHeaders,
+  });
+
+  if (!resp.ok) {
+    return await mapDriveError(resp, corsHeaders);
+  }
+
+  const data = await resp.json();
+  const rawFiles = Array.isArray(data?.files) ? data.files : [];
+  let files = rawFiles.map((f) => classifyAndEnrichFile(f, spaceParam));
+
+  if (kindFilter && kindFilter !== 'all') {
+    if (kindFilter === 'bdm') {
+      files = files.filter((f) => f.kind.startsWith('bdm-'));
+    } else {
+      files = files.filter((f) => f.kind === kindFilter);
+    }
+  }
+
+  return jsonResponse(
+    {
+      ok: true,
+      space: spaceParam,
+      count: files.length,
+      files,
+      nextPageToken: data?.nextPageToken || null,
+    },
+    200,
+    corsHeaders
+  );
+}
+
+async function handleGetFile(fileId, url, authHeaders, corsHeaders, doFetch) {
+  const alt = (url.searchParams.get('alt') || 'meta').trim().toLowerCase();
+  const download = url.searchParams.get('download') === '1' || url.searchParams.get('download') === 'true';
+
+  if (alt === 'media' || download) {
+    const mediaResp = await doFetch(
+      `${DRIVE_API_BASE}/files/${encodeURIComponent(fileId)}?alt=media`,
+      { method: 'GET', headers: { Authorization: authHeaders.Authorization } }
+    );
+    if (!mediaResp.ok) {
+      return await mapDriveError(mediaResp, corsHeaders);
+    }
+    const contentType = mediaResp.headers.get('Content-Type') || 'application/octet-stream';
+    const outHeaders = {
+      'Content-Type': contentType,
+      'Cache-Control': 'no-store',
+      ...corsHeaders,
+    };
+    if (download) {
+      const requestedName = (url.searchParams.get('filename') || `${fileId}`).replace(/["\r\n\\]/g, '_');
+      outHeaders['Content-Disposition'] = `attachment; filename="${requestedName}"`;
+    }
+    return new Response(mediaResp.body, { status: 200, headers: outHeaders });
+  }
+
+  if (alt !== 'meta') {
+    return errorResponse('BAD_REQUEST', 'alt parameter must be "meta" or "media".', 400, corsHeaders);
+  }
+
+  const metaParams = new URLSearchParams({ fields: DRIVE_FILE_FIELDS });
+  const metaResp = await doFetch(
+    `${DRIVE_API_BASE}/files/${encodeURIComponent(fileId)}?${metaParams.toString()}`,
+    { method: 'GET', headers: authHeaders }
+  );
+  if (!metaResp.ok) {
+    return await mapDriveError(metaResp, corsHeaders);
+  }
+
+  const rawFile = await metaResp.json();
+  const file = classifyAndEnrichFile(rawFile, 'appDataFolder');
+  return jsonResponse({ ok: true, file }, 200, corsHeaders);
+}
+
+async function handleUploadFile(request, authHeaders, corsHeaders, doFetch) {
+  const contentType = (request.headers.get('Content-Type') || '').toLowerCase();
+  let fileName = '';
+  let mimeType = 'application/octet-stream';
+  let description = undefined;
+  let appProperties = undefined;
+  let contentBytes = null;
+
+  if (contentType.includes('multipart/form-data')) {
+    let form;
+    try {
+      form = await request.formData();
+    } catch {
+      return errorResponse('BAD_REQUEST', 'Invalid multipart/form-data payload.', 400, corsHeaders);
+    }
+    const uploaded = form.get('file');
+    if (!uploaded || typeof uploaded === 'string') {
+      return errorResponse('BAD_REQUEST', 'Multipart field "file" (Blob/File) is required.', 400, corsHeaders);
+    }
+    fileName = String(form.get('name') || uploaded.name || '').trim();
+    mimeType = String(form.get('mimeType') || uploaded.type || 'application/octet-stream').trim();
+    const descField = form.get('description');
+    if (typeof descField === 'string' && descField.trim()) {
+      description = descField.trim();
+    }
+    const appPropsField = form.get('appProperties');
+    if (typeof appPropsField === 'string' && appPropsField.trim()) {
+      try {
+        const parsedProps = JSON.parse(appPropsField);
+        if (parsedProps && typeof parsedProps === 'object' && !Array.isArray(parsedProps)) {
+          appProperties = parsedProps;
+        }
+      } catch {
+        return errorResponse('BAD_REQUEST', 'appProperties must be valid JSON object.', 400, corsHeaders);
+      }
+    }
+    contentBytes = new Uint8Array(await uploaded.arrayBuffer());
+  } else {
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return errorResponse('BAD_REQUEST', 'Invalid JSON request body.', 400, corsHeaders);
+    }
+    fileName = String(body?.name || '').trim();
+    mimeType = String(body?.mimeType || 'application/octet-stream').trim();
+    if (typeof body?.description === 'string' && body.description.trim()) {
+      description = body.description.trim();
+    }
+    if (body?.appProperties && typeof body.appProperties === 'object' && !Array.isArray(body.appProperties)) {
+      appProperties = body.appProperties;
+    }
+    const encoding = String(body?.encoding || 'utf8').trim().toLowerCase();
+    const rawContent = body?.content;
+    if (typeof rawContent !== 'string') {
+      return errorResponse('BAD_REQUEST', 'Field "content" (string) is required.', 400, corsHeaders);
+    }
+    if (encoding === 'base64') {
+      try {
+        contentBytes = decodeBase64ToBytes(rawContent);
+      } catch {
+        return errorResponse('BAD_REQUEST', 'Invalid base64 content.', 400, corsHeaders);
+      }
+    } else if (encoding === 'utf8') {
+      contentBytes = new TextEncoder().encode(rawContent);
+    } else {
+      return errorResponse('BAD_REQUEST', 'Unsupported encoding. Use "utf8" or "base64".', 400, corsHeaders);
+    }
+  }
+
+  if (!fileName || fileName.length > 255) {
+    return errorResponse('BAD_REQUEST', 'Field "name" (1..255 chars) is required.', 400, corsHeaders);
+  }
+  if (contentBytes.byteLength > MAX_UPLOAD_BYTES) {
+    return errorResponse(
+      'PAYLOAD_TOO_LARGE',
+      `File exceeds maximum upload size of ${MAX_UPLOAD_BYTES} bytes.`,
+      413,
+      corsHeaders
+    );
+  }
+
+  const metadata = {
+    name: fileName,
+    mimeType,
+    parents: ['appDataFolder'],
+  };
+  if (description !== undefined) metadata.description = description;
+  if (appProperties !== undefined) metadata.appProperties = appProperties;
+
+  const multipart = buildMultipartRelatedBody(metadata, contentBytes, mimeType);
+  const uploadParams = new URLSearchParams({
+    uploadType: 'multipart',
+    fields: DRIVE_FILE_FIELDS,
+  });
+
+  const resp = await doFetch(`${DRIVE_UPLOAD_API_BASE}/files?${uploadParams.toString()}`, {
+    method: 'POST',
+    headers: {
+      Authorization: authHeaders.Authorization,
+      'Content-Type': multipart.contentType,
+      Accept: 'application/json',
+    },
+    body: multipart.body,
+  });
+
+  if (!resp.ok) {
+    return await mapDriveError(resp, corsHeaders);
+  }
+
+  const created = await resp.json();
+  const file = classifyAndEnrichFile(created, 'appDataFolder');
+  return jsonResponse({ ok: true, file }, 201, corsHeaders);
+}
+
+async function handleListTbpLinks(url, authHeaders, corsHeaders, doFetch) {
+  const resolveMedia = url.searchParams.get('resolveMedia') !== 'false';
+  const params = new URLSearchParams({
+    spaces: 'appDataFolder',
+    q: "(name contains '.tbp' or mimeType='application/vnd.bodock.tbp') and trashed=false",
+    fields: `files(${DRIVE_FILE_FIELDS})`,
+    pageSize: '50',
+    orderBy: 'modifiedTime desc',
+  });
+
+  const resp = await doFetch(`${DRIVE_API_BASE}/files?${params.toString()}`, {
+    method: 'GET',
+    headers: authHeaders,
+  });
+  if (!resp.ok) {
+    return await mapDriveError(resp, corsHeaders);
+  }
+
+  const data = await resp.json();
+  const rawFiles = Array.isArray(data?.files) ? data.files : [];
+  const links = [];
+
+  for (const raw of rawFiles) {
+    const enriched = classifyAndEnrichFile(raw, 'appDataFolder');
+    let tbp = enriched.tbp;
+
+    if (!tbp && resolveMedia && enriched.id) {
+      try {
+        const mediaResp = await doFetch(
+          `${DRIVE_API_BASE}/files/${encodeURIComponent(enriched.id)}?alt=media`,
+          { method: 'GET', headers: { Authorization: authHeaders.Authorization } }
+        );
+        if (mediaResp.ok) {
+          const text = await mediaResp.text();
+          tbp = parseTbpDescriptor(text, enriched.name);
+        }
+      } catch {
+        // Skip media resolution failures for individual entries.
+      }
+    }
+
+    links.push({
+      id: enriched.id,
+      fileName: enriched.name,
+      title: tbp ? tbp.title : enriched.name.replace(/\.tbp$/i, ''),
+      url: tbp ? tbp.url : null,
+      pageTurnMode: tbp ? tbp.pageTurnMode : null,
+      modifiedTime: enriched.modifiedTime,
+      space: 'appDataFolder',
+    });
+  }
+
+  return jsonResponse({ ok: true, count: links.length, links }, 200, corsHeaders);
+}
+
+async function handleClassSharedFiles(school, classId, url, env, authHeaders, corsHeaders, doFetch) {
+  const includeNotes = url.searchParams.get('includeNotes') === '1' || url.searchParams.get('includeNotes') === 'true';
+  const escapedSchool = escapeDriveQueryLiteral(school);
+  const escapedClass = escapeDriveQueryLiteral(classId);
+
+  const q =
+    `appProperties has { key='bodockSchool' and value='${escapedSchool}' } ` +
+    `and appProperties has { key='bodockClassId' and value='${escapedClass}' } ` +
+    `and trashed=false`;
+
+  const params = new URLSearchParams({
+    spaces: 'appDataFolder',
+    q,
+    fields: `files(${DRIVE_FILE_FIELDS})`,
+    pageSize: '50',
+    orderBy: 'modifiedTime desc',
+  });
+
+  const resp = await doFetch(`${DRIVE_API_BASE}/files?${params.toString()}`, {
+    method: 'GET',
+    headers: authHeaders,
+  });
+  if (!resp.ok) {
+    return await mapDriveError(resp, corsHeaders);
+  }
+
+  const data = await resp.json();
+  const rawFiles = Array.isArray(data?.files) ? data.files : [];
+  const files = rawFiles.map((f) => classifyAndEnrichFile(f, 'appDataFolder'));
+
+  let notes = [];
+  if (includeNotes) {
+    const rtdbBase = String(env?.RTDB_BASE_URL || DEFAULT_RTDB_BASE_URL).replace(/\/+$/, '');
+    const roomKey = encodeURIComponent(`${school}_${classId}`);
+    try {
+      const notesResp = await doFetch(`${rtdbBase}/cloud_notes/${roomKey}.json`, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+      });
+      if (notesResp.ok) {
+        const notesData = await notesResp.json();
+        if (notesData && typeof notesData === 'object') {
+          notes = Array.isArray(notesData) ? notesData : Object.values(notesData);
+        }
+      }
+    } catch {
+      // Non-fatal: RTDB notes are optional enrichment.
+    }
+  }
+
+  return jsonResponse(
+    {
+      ok: true,
+      school,
+      classId,
+      count: files.length,
+      files,
+      notes,
+    },
+    200,
+    corsHeaders
+  );
+}
+
+export default createBdmCloudHandler();
