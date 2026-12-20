@@ -47,30 +47,33 @@ https://bodock-login.web.app/?role=teacher&target=web&redirect=<encoded_return_u
 
 ---
 
-## 4. Direct HTTP / Firebase RTDB Contracts (Standalone Web Modules)
-External authorized clients communicate with Bo-dock classroom devices via Firebase RTDB (`https://bodock-4e0af-default-rtdb.firebaseio.com`):
+## 4. Direct HTTP / Firebase RTDB Contracts
+External authorized clients communicate with Bo-dock classroom devices via Firebase RTDB (`https://jiwhosboardest-default-rtdb.firebaseio.com`, defined by `kBodockDefaultRtdbBaseUrl` in `packages/bodock_kernel/lib/src/runtime/bodock_rtdb_config.dart` and governed by `database.rules.json`):
 
 - **Meal Call (`PATCH /eat_calls/{schoolCode}_{grade}_{classNum}.json`)**:
+  - **Rules (`database.rules.json`)**: `.read: true`; `.write` requires `schoolCode`, `grade`, `classNum` (or matching existing `schoolCode` / delete); `.validate` requires `schoolCode` (`string`).
   - **Dispatch (`sendMealCall`)**:
     ```json
     {
       "schoolCode": "yangdong_ms",
       "grade": 1,
       "classNum": 1,
+      "classNo": 1,
       "called": true,
       "cancelled": false,
       "mealMessage": "급식실로 이동해 주세요!",
       "lastCalledAt": 1766113200000,
-      "calledBy": "교사",
-      "acknowledged": false
+      "calledAt": 1766113200000,
+      "calledBy": "교사"
     }
     ```
-  - **Cancel / Recall (`cancelMealCall`)** — reuses the same `eat_calls/{schoolCode}_{grade}_{classNum}.json` path and existing RTDB write validation rules (`schoolCode`, `grade`, `classNum`). Classroom SSE and polling listeners immediately retract matching active banners and alert history entries when `called: false` or `cancelled: true` arrives:
+  - **Cancel / Recall (`cancelMealCall`)** — reuses `eat_calls/{schoolCode}_{grade}_{classNum}.json` and existing RTDB write validation rules (`schoolCode`, `grade`, `classNum`). Classroom SSE and polling listeners immediately retract matching active banners and alert history entries when `called: false` or `cancelled: true` arrives:
     ```json
     {
       "schoolCode": "yangdong_ms",
       "grade": 1,
       "classNum": 1,
+      "classNo": 1,
       "called": false,
       "cancelled": true,
       "cancelledAt": 1766113260000,
@@ -78,7 +81,9 @@ External authorized clients communicate with Bo-dock classroom devices via Fireb
       "mealMessage": ""
     }
     ```
+  - **School-wide / Legacy Meal Call (`PATCH /meal_calls/{schoolCode}/latest.json`)**: Used when `targetClass` is `"ALL"` without a specific `grade`/`classNum`. Validated with required `schoolCode` (`string`) and `called`.
 - **Class Message (`PUT /messages/{schoolCode}/{targetClass}/latest.json`, `targetClass` = `"{grade}-{classNum}"` or `"ALL"`)**:
+  - **Rules (`database.rules.json`)**: `.read: true`, `.write: true`; `.validate` requires `schoolCode` (`string`), `classId`, `text` (`string`, `<= 1000` chars), and `sentAt` (`number`). `PATCH` is used for pin updates (`updateClassMessagePin`), and `DELETE` removes the latest banner (`deleteClassMessage`).
   ```json
   {
     "id": "msg_1766113200000",
@@ -100,7 +105,8 @@ External authorized clients communicate with Bo-dock classroom devices via Fireb
   }
   ```
 - **Class Tasks / TaskDock (`PUT /class_tasks/{schoolCode}/{classId}.json`, `classId` = `"{grade}-{classNum}"`)**:
-  Shared classroom to-do / assessment list synced bidirectionally between teacher and classroom/student clients via Firebase RTDB (`https://jiwhosboardest-default-rtdb.firebaseio.com`, SSE + 6s polling fallback, automatic local KV fallback & merge):
+  - Shared classroom to-do / assessment list synced bidirectionally between teacher and classroom/student clients via SSE + 6s polling fallback with automatic local KV fallback & lossless merge (`BodockClassTaskSync`).
+  - **Rules (`database.rules.json`)**: `.read: true`, `.write: true`; `.validate` requires `schoolCode` (`string`, normalized lowercase), `classId` (`string`), and `updatedAt` (`number`). `tombstones` is optional and omitted when empty.
   ```json
   {
     "schoolCode": "yangdong_ms",
@@ -124,5 +130,30 @@ External authorized clients communicate with Bo-dock classroom devices via Fireb
     }
   }
   ```
-- **Timetable Proxy**: `GET https://comcigan.753210.xyz/api/comcigan/by-neis`
+
+### Other Active RTDB Paths (`database.rules.json`)
+All paths below live under `https://jiwhosboardest-default-rtdb.firebaseio.com` (default root `.read: false`, `.write: false`):
+
+| RTDB Path | Required Validation Fields | Access Rule (Current) |
+|---|---|---|
+| `message_responses/{respKey}` | `respondedAt` (`number`) | `.read: true`, `.write: true` |
+| `teacher_inbox/{school}/{targetKey}/{msgKey}` | `schoolId` (`string`), `sentAt` (`number`) | `.read: true`, `.write: true` |
+| `timetable_adjustments/{school}/{classKey}/{slotKey}` | `grade`, `classNo`, `weekdayIndex`, `period` (`number`) | `.read: true`, `.write: true` |
+| `special_rooms/{school}/{roomId}/reservations/{reservationId}` | `id` | `.read: true`, `.write: true` |
+| `qr_sessions/{sessionId}` | `school`, `expiresAt` (`number`) | `.read: true`, create/delete only |
+| `passkey/sessions/{sessionId}` | `status` (`string`) | `.read: true`, state-transition write |
+| `fcm_tokens/{school}/{classKey}` | `token` (`string`), `platform` (`string`), `updatedAt` (`number`) | `auth != null` |
+| `classrooms/{school}`, `meal_votes/{voteKey}`, `cloud_notes/{roomKey}`, `school_notices` | — | `.read: true`, `.write: auth != null` |
+| `assessments`, `passkey/vaults/{teacherKey}`, `passkey/auto_otp/{token}` | — | `auth != null` |
+
+---
+
+## 5. External Proxy & Open APIs
+- **Timetable Proxy (`https://comcigan.753210.xyz`)**:
+  - `GET /api/comcigan/by-neis?office=<office>&neisCode=<code>&grade=<g>&class=<c>`
+  - `GET /api/comcigan/by-school?region=<region>&school=<name>&grade=<g>&class=<c>`
+  - `GET /api/comcigan/by-teacher?region=<region>&school=<name>&teacher=<name>` (or `?code=<comciganCode>&teacher=<name>`)
+  - `GET /api/comcigan/timetable?code=<comciganCode>&grade=<g>&class=<c>`
+  - `GET /api/comcigan/search?school=<name>`
+  - `GET /api/comcigan/lookup?code=<comciganCode>&offset=<weekOffset>`
 - **NEIS Open API**: `GET https://open.neis.go.kr/hub/mealServiceDietInfo`

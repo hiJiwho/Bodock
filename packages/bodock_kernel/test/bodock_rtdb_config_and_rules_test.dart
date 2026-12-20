@@ -83,5 +83,33 @@ void main() {
       final rawText = rulesFile.readAsStringSync();
       expect(rawText.contains('.isMap('), isFalse);
     });
+
+    test('docs/EXTERNAL_API.md references canonical RTDB URL and core schema paths', () {
+      final candidates = <String>[
+        '../../docs/EXTERNAL_API.md',
+        'docs/EXTERNAL_API.md',
+      ];
+      File? docFile;
+      for (final path in candidates) {
+        final f = File(path);
+        if (f.existsSync()) {
+          docFile = f;
+          break;
+        }
+      }
+      expect(docFile, isNotNull, reason: 'docs/EXTERNAL_API.md must exist at repo root');
+
+      final content = docFile!.readAsStringSync();
+      expect(content, contains(kBodockDefaultRtdbBaseUrl));
+      expect(
+        content.contains('bodock-4e0af-default-rtdb.firebaseio.com'),
+        isFalse,
+        reason: 'docs/EXTERNAL_API.md must not reference deprecated 404 RTDB host',
+      );
+      expect(content, contains('eat_calls/{schoolCode}_{grade}_{classNum}.json'));
+      expect(content, contains('meal_calls/{schoolCode}/latest.json'));
+      expect(content, contains('messages/{schoolCode}/{targetClass}/latest.json'));
+      expect(content, contains('class_tasks/{schoolCode}/{classId}.json'));
+    });
   });
 }
