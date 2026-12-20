@@ -308,6 +308,10 @@ class BodockModuleManager extends ChangeNotifier {
             final res = await syscalls.ipcCall('sys-rtdb', 'sendMealCall', params);
             return jsonEncode({'ok': true, 'data': res});
           }
+          if (method == 'cancelMealCall') {
+            final res = await syscalls.ipcCall('sys-rtdb', 'cancelMealCall', params);
+            return jsonEncode({'ok': true, 'data': res});
+          }
           if (method == 'sendMessage' || method == 'sendClassMessage') {
             final res = await syscalls.ipcCall('sys-rtdb', 'sendClassMessage', params);
             return jsonEncode({'ok': true, 'data': res});
@@ -3284,6 +3288,7 @@ class BodockModuleManager extends ChangeNotifier {
             'classNum': int.tryParse(c) ?? c,
             'classNo': int.tryParse(c) ?? c,
             'called': true,
+            'cancelled': false,
             'mealMessage': rawMsg.isNotEmpty ? rawMsg : '급식실로 이동해 주세요!',
             'lastCalledAt': nowMs,
             'calledAt': nowMs,
@@ -8090,9 +8095,20 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
               docId: docId,
             );
           } else if (evt.event == 'put' &&
+              evt.path == '/' &&
+              evt.data == null) {
+            retractClassroomMealCall(docId: docId);
+          } else if (evt.event == 'put' &&
               evt.path == '/called' &&
               evt.data == true) {
             unawaited(_pollClassroomAlerts());
+          } else if ((evt.event == 'put' &&
+                  evt.path == '/called' &&
+                  evt.data == false) ||
+              (evt.event == 'put' &&
+                  evt.path == '/cancelled' &&
+                  evt.data == true)) {
+            retractClassroomMealCall(docId: docId);
           }
         },
         onError: (_) {
@@ -8297,7 +8313,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     String? docId,
   }) {
     const staleWindowMs = 2 * 60 * 60 * 1000;
-    if (primary['called'] != true) return null;
+    if (primary['called'] != true || primary['cancelled'] == true) return null;
     final effectiveNowMs = nowMs ?? DateTime.now().millisecondsSinceEpoch;
     final rawSent = _parseIntValue(
       primary['lastCalledAt'] ??
@@ -8330,13 +8346,82 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     );
   }
 
+  /// Retracts active and historical `meal_call` alerts for [docId] (or legacy
+  /// `/meal_calls/{school}/latest` when [isLegacy] is true) when a teacher
+  /// cancels/recalls a meal call.
+  ///
+  /// When [cancelledAtMs] is provided (> 0), only meal calls whose `sentAtMs`
+  /// is at or before [cancelledAtMs] are retracted so an out-of-order stale
+  /// cancel cannot clear a newer call.
+  bool retractClassroomMealCall({
+    String? docId,
+    int? cancelledAtMs,
+    bool isLegacy = false,
+  }) {
+    final effectiveDocId = (docId != null && docId.trim().isNotEmpty)
+        ? docId.trim()
+        : '${_schoolId.trim().toLowerCase()}_${_grade}_$_classNo';
+    final hasCutoff = cancelledAtMs != null && cancelledAtMs > 0;
+
+    bool matches(BodockClassroomAlert alert) {
+      if (alert.type != 'meal_call') return false;
+      final scopeMatch = isLegacy
+          ? alert.id.startsWith('legacy_meal_')
+          : alert.docId == effectiveDocId;
+      if (!scopeMatch) return false;
+      if (hasCutoff && alert.sentAtMs > cancelledAtMs) return false;
+      return true;
+    }
+
+    var changed = false;
+    final active = _activeClassroomAlert;
+    if (active != null && matches(active)) {
+      _dismissedClassroomAlertIds.add(active.id);
+      _seenClassroomAlertIds.add(active.id);
+      _activeClassroomAlert = null;
+      changed = true;
+    }
+
+    final beforeLen = _classroomAlertHistory.length;
+    _classroomAlertHistory.removeWhere((alert) {
+      if (matches(alert)) {
+        _dismissedClassroomAlertIds.add(alert.id);
+        _seenClassroomAlertIds.add(alert.id);
+        return true;
+      }
+      return false;
+    });
+    if (_classroomAlertHistory.length != beforeLen) {
+      changed = true;
+    }
+
+    if (changed) {
+      _safeNotifyListeners();
+    }
+    return changed;
+  }
+
   /// Ingests an `/eat_calls/{school}_{grade}_{classNo}` payload directly into
-  /// the active classroom alert queue (used by polling and round-trip tests).
+  /// the active classroom alert queue (used by polling, SSE, and round-trip tests).
+  ///
+  /// When [payload] signals a cancellation/recall (`called == false` or
+  /// `cancelled == true`), any matching active banner and history entries are
+  /// retracted in real time.
   bool ingestClassroomEatCall(
     Map<String, dynamic> payload, {
     int? nowMs,
     String? docId,
   }) {
+    if (payload['called'] == false || payload['cancelled'] == true) {
+      final cancelledAtMs = _parseIntValue(
+        payload['cancelledAt'] ?? payload['updatedAt'],
+      );
+      retractClassroomMealCall(
+        docId: docId,
+        cancelledAtMs: cancelledAtMs > 0 ? cancelledAtMs : null,
+      );
+      return false;
+    }
     final alert = parseClassroomEatCall(
       payload,
       nowMs: nowMs,
@@ -8546,26 +8631,44 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
           (targetGrade == _grade &&
               (targetClass == 0 || targetClass == _classNo));
       if (matchesClass) {
-        final sentAtMs = _parseIntValue(
-          legacyMeal['sentAt'] ??
-              legacyMeal['timestamp'] ??
-              legacyMeal['lastCalledAt'],
-        );
-        if (sentAtMs > 0 && nowMs - sentAtMs <= staleWindowMs) {
-          _enqueueClassroomAlert(
-            BodockClassroomAlert(
-              id: 'legacy_meal_${cleanSchoolId}_$sentAtMs',
-              type: 'meal_call',
-              title: legacyMeal['title']?.toString() ?? '급식 호출',
-              body: legacyMeal['body']?.toString() ??
-                  legacyMeal['message']?.toString() ??
-                  '$_grade학년 $_classNo반 급식실로 이동해 주세요.',
-              from: legacyMeal['from']?.toString() ?? '급식실',
-              sentAtMs: sentAtMs,
-              urgent: true,
-              docId: docId,
-            ),
+        if (legacyMeal['called'] == false || legacyMeal['cancelled'] == true) {
+          final cancelledAtMs = _parseIntValue(
+            legacyMeal['cancelledAt'] ?? legacyMeal['updatedAt'],
           );
+          retractClassroomMealCall(
+            docId: docId,
+            cancelledAtMs: cancelledAtMs > 0 ? cancelledAtMs : null,
+            isLegacy: true,
+          );
+        } else {
+          final sentAtMs = _parseIntValue(
+            legacyMeal['sentAt'] ??
+                legacyMeal['timestamp'] ??
+                legacyMeal['lastCalledAt'],
+          );
+          if (sentAtMs > 0 && nowMs - sentAtMs <= staleWindowMs) {
+            final legacyBody = (legacyMeal['mealMessage'] ??
+                    legacyMeal['body'] ??
+                    legacyMeal['message'])
+                ?.toString()
+                .trim();
+            _enqueueClassroomAlert(
+              BodockClassroomAlert(
+                id: 'legacy_meal_${cleanSchoolId}_$sentAtMs',
+                type: 'meal_call',
+                title: legacyMeal['title']?.toString() ?? '급식 호출',
+                body: (legacyBody != null && legacyBody.isNotEmpty)
+                    ? legacyBody
+                    : '$_grade학년 $_classNo반 급식실로 이동해 주세요.',
+                from: (legacyMeal['calledBy'] ?? legacyMeal['from'])
+                        ?.toString() ??
+                    '급식실',
+                sentAtMs: sentAtMs,
+                urgent: true,
+                docId: docId,
+              ),
+            );
+          }
         }
       }
     }

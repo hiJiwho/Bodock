@@ -5745,9 +5745,13 @@ class _BodockTeacherMealCallBody extends StatefulWidget {
 
 class _BodockTeacherMealCallBodyState
     extends State<_BodockTeacherMealCallBody> {
+  static const String _defaultMessage = '급식실로 이동해 주세요!';
   bool _sending = false;
+  bool _cancelling = false;
   bool _sentSuccess = false;
+  bool _cancelledSuccess = false;
   bool _sendFailed = false;
+  bool _hasActiveCall = false;
   String? _lastSentAt;
   Timer? _feedbackTimer;
 
@@ -5757,11 +5761,22 @@ class _BodockTeacherMealCallBodyState
     super.dispose();
   }
 
+  Future<String> _resolveCallMessage(BodockModuleManager m) async {
+    try {
+      final saved = await m.syscalls.kvGet('sys-school', 'meal_call_message');
+      if (saved is String && saved.trim().isNotEmpty) {
+        return saved.trim();
+      }
+    } catch (_) {}
+    return _defaultMessage;
+  }
+
   Future<void> _dispatchMealCall() async {
-    if (widget.isResizing || _sending) return;
+    if (widget.isResizing || _sending || _cancelling) return;
     setState(() {
       _sending = true;
       _sentSuccess = false;
+      _cancelledSuccess = false;
       _sendFailed = false;
     });
     final m = widget.manager;
@@ -5773,12 +5788,21 @@ class _BodockTeacherMealCallBodyState
       final classNo = m.classNo;
       final targetClass =
           (grade > 0 && classNo > 0) ? '$grade-$classNo' : 'ALL';
+      final message = await _resolveCallMessage(m);
+      final sender =
+          m.teacherName.trim().isNotEmpty ? m.teacherName.trim() : '교사';
 
       try {
         final res = await m.syscalls.ipcCall('sys-rtdb', 'sendMealCall', {
           'schoolCode': schoolCode,
+          'schoolId': schoolCode,
+          if (grade > 0) 'grade': grade,
+          if (classNo > 0) 'classNum': classNo,
+          if (classNo > 0) 'classNo': classNo,
           'targetClass': targetClass,
-          'message': '지금 급식실로 이동해 주세요!',
+          'mealMessage': message,
+          'message': message,
+          'sender': sender,
         });
         ok = res is Map && res['ok'] == true;
       } catch (_) {
@@ -5795,6 +5819,7 @@ class _BodockTeacherMealCallBodyState
       _sentSuccess = ok;
       _sendFailed = !ok;
       if (ok) {
+        _hasActiveCall = true;
         _lastSentAt = hhmm;
       }
     });
@@ -5803,6 +5828,62 @@ class _BodockTeacherMealCallBodyState
       if (mounted) {
         setState(() {
           _sentSuccess = false;
+          _cancelledSuccess = false;
+          _sendFailed = false;
+        });
+      }
+    });
+  }
+
+  Future<void> _cancelActiveMealCall() async {
+    if (widget.isResizing || _sending || _cancelling) return;
+    setState(() {
+      _cancelling = true;
+      _sentSuccess = false;
+      _cancelledSuccess = false;
+      _sendFailed = false;
+    });
+    final m = widget.manager;
+    var ok = false;
+    if (m != null) {
+      final schoolCode =
+          m.schoolId.trim().isNotEmpty ? m.schoolId.trim() : 'default';
+      final grade = m.grade;
+      final classNo = m.classNo;
+      final targetClass =
+          (grade > 0 && classNo > 0) ? '$grade-$classNo' : 'ALL';
+      final sender =
+          m.teacherName.trim().isNotEmpty ? m.teacherName.trim() : '교사';
+
+      try {
+        final res = await m.syscalls.ipcCall('sys-rtdb', 'cancelMealCall', {
+          'schoolCode': schoolCode,
+          'schoolId': schoolCode,
+          if (grade > 0) 'grade': grade,
+          if (classNo > 0) 'classNum': classNo,
+          if (classNo > 0) 'classNo': classNo,
+          'targetClass': targetClass,
+          'sender': sender,
+        });
+        ok = res is Map && res['ok'] == true;
+      } catch (_) {
+        ok = false;
+      }
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _cancelling = false;
+      _cancelledSuccess = ok;
+      _sendFailed = !ok;
+      _hasActiveCall = false;
+    });
+    _feedbackTimer?.cancel();
+    _feedbackTimer = Timer(const Duration(milliseconds: 2600), () {
+      if (mounted) {
+        setState(() {
+          _sentSuccess = false;
+          _cancelledSuccess = false;
           _sendFailed = false;
         });
       }
@@ -5878,11 +5959,63 @@ class _BodockTeacherMealCallBodyState
                     Text(
                       _sentSuccess
                           ? '호출 완료!'
-                          : (_sendFailed ? '전송 실패' : '급식 호출'),
+                          : (_cancelledSuccess
+                              ? '호출 취소됨'
+                              : (_sendFailed ? '전송 실패' : '급식 호출')),
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 12.5,
                         fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final cancelButton = GestureDetector(
+          key: const Key('bodock_teacher_mealcall_widget_cancel_btn'),
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.isResizing
+              ? null
+              : () => unawaited(_cancelActiveMealCall()),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              color: errorRed.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: errorRed.withValues(alpha: 0.65)),
+            ),
+            child: Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (_cancelling)
+                      const SizedBox(
+                        width: 12,
+                        height: 12,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: errorRed,
+                        ),
+                      )
+                    else
+                      const Icon(
+                        Icons.undo_rounded,
+                        size: 14,
+                        color: errorRed,
+                      ),
+                    const SizedBox(width: 4),
+                    const Text(
+                      '취소',
+                      style: TextStyle(
+                        color: errorRed,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
                   ],
@@ -5916,7 +6049,9 @@ class _BodockTeacherMealCallBodyState
                       ),
                     ),
                     Text(
-                      _lastSentAt != null ? '$school · $_lastSentAt 전송' : school,
+                      _lastSentAt != null
+                          ? '$school · $_lastSentAt ${_hasActiveCall ? '전송' : '취소'}'
+                          : school,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -5929,6 +6064,10 @@ class _BodockTeacherMealCallBodyState
                 ),
               ),
               const SizedBox(width: 8),
+              if (_hasActiveCall && bw >= 250) ...[
+                SizedBox(width: 62, height: 38, child: cancelButton),
+                const SizedBox(width: 6),
+              ],
               SizedBox(width: 104, height: 38, child: callButton),
             ],
           );
@@ -5957,7 +6096,18 @@ class _BodockTeacherMealCallBodyState
               ),
             ),
             const SizedBox(height: 6),
-            SizedBox(height: bh >= 90 ? 38 : 30, child: callButton),
+            SizedBox(
+              height: bh >= 90 ? 38 : 30,
+              child: _hasActiveCall && bw >= 145
+                  ? Row(
+                      children: [
+                        Expanded(child: callButton),
+                        const SizedBox(width: 6),
+                        SizedBox(width: 60, child: cancelButton),
+                      ],
+                    )
+                  : callButton,
+            ),
           ],
         );
       },
