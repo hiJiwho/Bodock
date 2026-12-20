@@ -441,35 +441,294 @@ export function decodeCellIndices(n, sep = 1000) {
   };
 }
 
-function resolveTimetableGrids(tt, grade = 1, classNo = 1) {
-  const isValidForClass = (arr) =>
-    Array.isArray(arr) && Array.isArray(arr[grade]) && Array.isArray(arr[grade][classNo]);
-  const daily = isValidForClass(tt['자료147']) ? tt['자료147'] : null;
-  const orig = isValidForClass(tt['자료481']) ? tt['자료481'] : null;
-  if (daily || orig) {
-    return { primary: daily || orig, fallback: daily && orig ? orig : null };
+const BELL_TIME_RE = /^\d+\(\d{1,2}:\d{2}\)$/;
+const UPDATED_AT_RE = /^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?::\d{2})?$/;
+const KNOWN_FIXED_META_KEYS = new Set([
+  '교사수',
+  '학급수',
+  '요일별시수',
+  '전일제',
+  '버젼',
+  '동시수업수',
+  '담임',
+  '가상학급수',
+  '전체학년',
+  '특별실수',
+  '열람제한일',
+  '학기시작일자',
+  '학교명',
+  '지역명',
+  '학년도',
+  '분리',
+  '강의실',
+  '소규모학급',
+  '변경알림',
+  '오늘r',
+  '동시그룹',
+]);
+
+export function parseCellValue(rawCell) {
+  if (typeof rawCell === 'number') {
+    return { value: Number.isFinite(rawCell) ? rawCell : 0, explicitChange: false };
   }
-  const dataKey = Object.keys(tt).find((k) => isValidForClass(tt[k]));
-  return dataKey ? { primary: tt[dataKey], fallback: null } : null;
+  if (typeof rawCell === 'string') {
+    const trimmed = rawCell.trim();
+    if (!trimmed) return { value: 0, explicitChange: false };
+    if (trimmed.startsWith('>')) {
+      const parsed = Number(trimmed.slice(1));
+      return { value: Number.isFinite(parsed) ? parsed : 0, explicitChange: true };
+    }
+    const parsed = Number(trimmed);
+    return { value: Number.isFinite(parsed) ? parsed : 0, explicitChange: false };
+  }
+  return { value: 0, explicitChange: false };
+}
+
+function isFlatArray(arr) {
+  return Array.isArray(arr) && arr.length >= 2 && !arr.some((el) => Array.isArray(el));
+}
+
+function isBellTimeArray(decodedArr) {
+  const nonEmpty = decodedArr.filter((s) => typeof s === 'string' && s.trim().length > 0);
+  if (nonEmpty.length === 0) return false;
+  const matches = nonEmpty.filter((s) => BELL_TIME_RE.test(s.trim())).length;
+  return matches >= Math.max(1, Math.ceil(nonEmpty.length * 0.6));
+}
+
+function decodeStringArray(arr, xorKey) {
+  if (!Array.isArray(arr)) return [];
+  return arr.map((item) => (typeof item === 'string' ? decodeXorEucKr(item, xorKey) : ''));
+}
+
+function is4DGrid(arr) {
+  if (!Array.isArray(arr) || arr.length < 2) return false;
+  for (let g = 1; g < arr.length; g++) {
+    const gradeArr = arr[g];
+    if (!Array.isArray(gradeArr)) continue;
+    for (let c = 1; c < gradeArr.length; c++) {
+      const classArr = gradeArr[c];
+      if (!Array.isArray(classArr)) continue;
+      for (let d = 1; d < classArr.length; d++) {
+        if (Array.isArray(classArr[d])) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function score4DGrid(arr) {
+  let validCells = 0;
+  let changedCells = 0;
+  let roomLikeCells = 0;
+  for (let g = 1; g < arr.length; g++) {
+    const gradeArr = arr[g];
+    if (!Array.isArray(gradeArr)) continue;
+    for (let c = 1; c < gradeArr.length; c++) {
+      const classArr = gradeArr[c];
+      if (!Array.isArray(classArr)) continue;
+      for (let d = 1; d <= 5 && d < classArr.length; d++) {
+        const dayArr = classArr[d];
+        if (!Array.isArray(dayArr)) continue;
+        for (let p = 1; p < dayArr.length; p++) {
+          const raw = dayArr[p];
+          if (typeof raw === 'string' && raw.includes('_')) {
+            roomLikeCells++;
+            continue;
+          }
+          const parsed = parseCellValue(raw);
+          if (parsed.explicitChange) changedCells++;
+          if (parsed.value >= 100) validCells++;
+        }
+      }
+    }
+  }
+  return { validCells, changedCells, roomLikeCells };
+}
+
+/**
+ * Dynamically detects Comcigan's obfuscated keys (both legacy 자료NNN and
+ * hourly-rotated [A-Z]{3}\d{3} keys) from the decoded timetable JSON structure.
+ * Never throws; returns empty arrays/nulls safely on malformed inputs.
+ */
+export function resolveComciganStructure(tt, xorKey = '') {
+  if (!tt || typeof tt !== 'object') {
+    return {
+      subjects: [],
+      teachers: [],
+      primaryGrid: null,
+      fallbackGrid: null,
+      updatedAt: '',
+      keys: { subjectsKey: null, teachersKey: null, dailyKey: null, origKey: null, updatedAtKey: null },
+    };
+  }
+
+  const entries = Object.entries(tt);
+
+  // 1. Detect subjects array (legacy keys first, then structural [len-1, ...strings] signature)
+  let subjectsKey = null;
+  for (const k of ['자료492', '긴과목명', '자료133']) {
+    if (Array.isArray(tt[k]) && tt[k].length > 1) {
+      subjectsKey = k;
+      break;
+    }
+  }
+  if (!subjectsKey) {
+    const candidates = [];
+    for (const [k, v] of entries) {
+      if (KNOWN_FIXED_META_KEYS.has(k) || !isFlatArray(v)) continue;
+      const tail = v.slice(1);
+      const stringCount = tail.filter((x) => typeof x === 'string' && x.trim().length > 0).length;
+      if (stringCount === 0 || stringCount < Math.ceil(tail.length * 0.5)) continue;
+      const decoded = decodeStringArray(v, xorKey);
+      if (isBellTimeArray(decoded)) continue;
+      const hasCountHeader = typeof v[0] === 'number' && v[0] === v.length - 1;
+      candidates.push({ key: k, hasCountHeader, len: v.length });
+    }
+    const countHeaderMatch = candidates.find((c) => c.hasCountHeader);
+    if (countHeaderMatch) {
+      subjectsKey = countHeaderMatch.key;
+    }
+  }
+
+  // 2. Detect teachers array (legacy keys first, then 교사수+1 match, then ['', ...strings] match)
+  let teachersKey = null;
+  for (const k of ['자료446', '자료131']) {
+    if (Array.isArray(tt[k]) && tt[k].length > 1) {
+      teachersKey = k;
+      break;
+    }
+  }
+  if (!teachersKey) {
+    const teacherCount = typeof tt['교사수'] === 'number' && tt['교사수'] > 0 ? tt['교사수'] : 0;
+    const candidates = [];
+    for (const [k, v] of entries) {
+      if (k === subjectsKey || KNOWN_FIXED_META_KEYS.has(k) || !isFlatArray(v)) continue;
+      const tail = v.slice(1);
+      const stringCount = tail.filter((x) => typeof x === 'string' && x.trim().length > 0).length;
+      if (stringCount === 0 || stringCount < Math.ceil(tail.length * 0.5)) continue;
+      const decoded = decodeStringArray(v, xorKey);
+      if (isBellTimeArray(decoded)) continue;
+      const exactTeacherCountMatch = teacherCount > 0 && v.length === teacherCount + 1;
+      const emptyHeaderMatch = v[0] === '' || v[0] === null || v[0] === undefined;
+      candidates.push({ key: k, exactTeacherCountMatch, emptyHeaderMatch, len: v.length });
+    }
+    const exact = candidates.find((c) => c.exactTeacherCountMatch);
+    const emptyHeader = candidates.find((c) => c.emptyHeaderMatch);
+    teachersKey = (exact || emptyHeader || candidates[0] || {}).key || null;
+  }
+
+  // Secondary fallback for subjects if subjects[0] was '' instead of count header
+  if (!subjectsKey) {
+    for (const [k, v] of entries) {
+      if (k === teachersKey || KNOWN_FIXED_META_KEYS.has(k) || !isFlatArray(v)) continue;
+      const tail = v.slice(1);
+      const stringCount = tail.filter((x) => typeof x === 'string' && x.trim().length > 0).length;
+      if (stringCount === 0 || stringCount < Math.ceil(tail.length * 0.5)) continue;
+      const decoded = decodeStringArray(v, xorKey);
+      if (isBellTimeArray(decoded)) continue;
+      subjectsKey = k;
+      break;
+    }
+  }
+
+  const subjects = subjectsKey ? decodeStringArray(tt[subjectsKey], xorKey) : [];
+  const teachers = teachersKey ? decodeStringArray(tt[teachersKey], xorKey) : [];
+
+  // 3. Detect 4D timetable grids (daily primary + orig fallback), excluding room grids
+  let dailyKey = is4DGrid(tt['자료147']) ? '자료147' : null;
+  let origKey = is4DGrid(tt['자료481']) ? '자료481' : null;
+
+  if (!dailyKey && !origKey) {
+    const scored = [];
+    for (const [k, v] of entries) {
+      if (KNOWN_FIXED_META_KEYS.has(k) || !is4DGrid(v)) continue;
+      const stats = score4DGrid(v);
+      if (stats.validCells === 0 || stats.roomLikeCells > stats.validCells) continue;
+      scored.push({ key: k, ...stats });
+    }
+    if (scored.length === 1) {
+      dailyKey = scored[0].key;
+    } else if (scored.length >= 2) {
+      const withChanges = scored
+        .filter((s) => s.changedCells > 0)
+        .sort((a, b) => b.changedCells - a.changedCells || b.validCells - a.validCells);
+      if (withChanges.length > 0) {
+        dailyKey = withChanges[0].key;
+        const remaining = scored
+          .filter((s) => s.key !== dailyKey)
+          .sort((a, b) => b.validCells - a.validCells);
+        origKey = remaining[0]?.key || null;
+      } else {
+        scored.sort((a, b) => b.validCells - a.validCells);
+        dailyKey = scored[0].key;
+        origKey = scored[1].key;
+      }
+    }
+  }
+
+  const primaryGrid = dailyKey ? tt[dailyKey] : origKey ? tt[origKey] : null;
+  const fallbackGrid = dailyKey && origKey ? tt[origKey] : null;
+
+  // 4. Detect updatedAt timestamp (legacy 자료244 first, then decoded YYYY-MM-DD HH:mm[:ss])
+  let updatedAtKey = null;
+  let updatedAt = '';
+  if (typeof tt['자료244'] === 'string' && tt['자료244'].trim()) {
+    updatedAtKey = '자료244';
+    updatedAt = decodeXorEucKr(tt['자료244'], xorKey).trim();
+  } else {
+    for (const [k, v] of entries) {
+      if (KNOWN_FIXED_META_KEYS.has(k) || typeof v !== 'string' || !v.trim()) continue;
+      const decoded = decodeXorEucKr(v, xorKey).trim();
+      if (UPDATED_AT_RE.test(decoded)) {
+        updatedAtKey = k;
+        updatedAt = decoded;
+        break;
+      }
+    }
+  }
+
+  return {
+    subjects,
+    teachers,
+    primaryGrid,
+    fallbackGrid,
+    updatedAt,
+    keys: { subjectsKey, teachersKey, dailyKey, origKey, updatedAtKey },
+  };
+}
+
+function resolveCellNumber(dayArr, fallbackDayArr, periodIdx) {
+  const primary = parseCellValue(dayArr[periodIdx]);
+  if (primary.explicitChange) {
+    return primary.value;
+  }
+  if (primary.value > 0) {
+    return primary.value;
+  }
+  const fb = parseCellValue(fallbackDayArr[periodIdx]);
+  return fb.value;
 }
 
 export function parseTimetableGrid(tt, grade, classNo, xorKey = '') {
   if (!tt || typeof tt !== 'object') return null;
   const sep = Number(tt['분리'] || 1000);
-  const subjectsRaw = tt['자료492'] || tt['긴과목명'] || tt['자료133'] || [];
-  const teachersRaw = tt['자료446'] || tt['자료131'] || [];
-  const subjects = Array.isArray(subjectsRaw)
-    ? subjectsRaw.map((s) => (typeof s === 'string' ? decodeXorEucKr(s, xorKey) : ''))
-    : [];
-  const teachers = Array.isArray(teachersRaw)
-    ? teachersRaw.map((t) => (typeof t === 'string' ? decodeXorEucKr(t, xorKey) : ''))
-    : [];
+  const { subjects, teachers, primaryGrid, fallbackGrid, updatedAt } = resolveComciganStructure(
+    tt,
+    xorKey
+  );
 
-  const grids = resolveTimetableGrids(tt, grade, classNo);
-  if (!grids) return null;
+  const hasClass = (grid) =>
+    Array.isArray(grid) && Array.isArray(grid[grade]) && Array.isArray(grid[grade][classNo]);
+  const activePrimary = hasClass(primaryGrid)
+    ? primaryGrid
+    : hasClass(fallbackGrid)
+      ? fallbackGrid
+      : null;
+  if (!activePrimary) return null;
+  const activeFallback = activePrimary === primaryGrid && hasClass(fallbackGrid) ? fallbackGrid : null;
 
-  const cls = grids.primary[grade][classNo];
-  const fallbackCls = grids.fallback ? grids.fallback[grade][classNo] : null;
+  const cls = activePrimary[grade][classNo];
+  const fallbackCls = activeFallback ? activeFallback[grade][classNo] : null;
   const timetable = {};
   for (let d = 1; d <= 5; d++) {
     const dayArr = Array.isArray(cls[d]) ? cls[d] : [];
@@ -477,7 +736,7 @@ export function parseTimetableGrid(tt, grade, classNo, xorKey = '') {
     const maxLen = Math.max(dayArr.length, fallbackDayArr.length);
     const periods = [];
     for (let p = 1; p < maxLen; p++) {
-      const n = Number(dayArr[p] || 0) || Number(fallbackDayArr[p] || 0);
+      const n = resolveCellNumber(dayArr, fallbackDayArr, p);
       if (!n) {
         periods.push({ period: p, subject: '', teacher: '', teacherKey: '' });
         continue;
@@ -495,7 +754,7 @@ export function parseTimetableGrid(tt, grade, classNo, xorKey = '') {
     timetable[DAY_NAMES[d - 1]] = periods;
   }
 
-  return { timetable, updatedAt: tt['자료244'] || '' };
+  return { timetable, updatedAt };
 }
 
 export function extractTeacherPeriodsFromRaw(tt, teacherQuery, xorKey = '') {
@@ -506,40 +765,17 @@ export function extractTeacherPeriodsFromRaw(tt, teacherQuery, xorKey = '') {
   }
 
   const sep = Number(tt['분리'] || 1000);
-  const subjectsRaw = tt['자료492'] || tt['긴과목명'] || tt['자료133'] || [];
-  const teachersRaw = tt['자료446'] || tt['자료131'] || [];
-  const subjects = Array.isArray(subjectsRaw)
-    ? subjectsRaw.map((s) => (typeof s === 'string' ? decodeXorEucKr(s, xorKey) : ''))
-    : [];
-  const teachers = Array.isArray(teachersRaw)
-    ? teachersRaw.map((t) => (typeof t === 'string' ? decodeXorEucKr(t, xorKey) : ''))
-    : [];
+  const { subjects, teachers, primaryGrid, fallbackGrid } = resolveComciganStructure(tt, xorKey);
 
-  const dailyGrid = Array.isArray(tt['자료147']) ? tt['자료147'] : null;
-  const origGrid = Array.isArray(tt['자료481']) ? tt['자료481'] : null;
-  const grid =
-    dailyGrid ||
-    origGrid ||
-    tt[
-      Object.keys(tt).find(
-        (k) =>
-          Array.isArray(tt[k]) &&
-          Array.isArray(tt[k][1]) &&
-          Array.isArray(tt[k][1][1]) &&
-          Array.isArray(tt[k][1][1][1])
-      )
-    ];
-  const fallbackGrid = dailyGrid && origGrid ? origGrid : null;
-
-  if (!Array.isArray(grid)) {
+  if (!Array.isArray(primaryGrid)) {
     return { anonymousMatchKey, periods: [], timetable: emptyTimetable };
   }
 
   const periods = [];
   const timetable = { 월: [], 화: [], 수: [], 목: [], 금: [] };
 
-  for (let g = 1; g < grid.length; g++) {
-    const gradeArr = grid[g];
+  for (let g = 1; g < primaryGrid.length; g++) {
+    const gradeArr = primaryGrid[g];
     if (!Array.isArray(gradeArr)) continue;
     for (let c = 1; c < gradeArr.length; c++) {
       const classArr = gradeArr[c];
@@ -554,7 +790,7 @@ export function extractTeacherPeriodsFromRaw(tt, teacherQuery, xorKey = '') {
         const maxLen = Math.max(dayArr.length, fbDayArr.length);
         const dayName = DAY_NAMES[d - 1];
         for (let p = 1; p < maxLen; p++) {
-          const n = Number(dayArr[p] || 0) || Number(fbDayArr[p] || 0);
+          const n = resolveCellNumber(dayArr, fbDayArr, p);
           if (!n) continue;
           const { subjIdx, teacherIdx, groupPrefix } = decodeCellIndices(n, sep);
           const teacherName = (teachers[teacherIdx] || '').trim();
