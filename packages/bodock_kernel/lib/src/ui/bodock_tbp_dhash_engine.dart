@@ -24,7 +24,7 @@ class BodockTbpDhashEngine {
     this.onNavigationRequested,
     this.onDownloadRequested,
     this.jsChannelName = 'BodockNativeChannel',
-    this.pollingInterval = const Duration(milliseconds: 300),
+    this.pollingInterval = const Duration(milliseconds: 1000),
     this.isWebOverride,
   });
 
@@ -44,6 +44,7 @@ class BodockTbpDhashEngine {
   int _webVirtualPage = 1;
   DateTime? _lastNavTime;
   Timer? _focusPollingTimer;
+  final List<Timer> _burstTimers = <Timer>[];
   bool _disposed = false;
 
   String get currentDhash => _currentDhash;
@@ -131,14 +132,17 @@ class BodockTbpDhashEngine {
     (function() {
       var el = document.elementFromPoint($ix, $iy);
       if (el) {
-        var evt = new MouseEvent('click', {
-          bubbles: true,
-          cancelable: true,
-          clientX: $ix,
-          clientY: $iy
-        });
-        el.dispatchEvent(evt);
-        if (typeof el.click === 'function') el.click();
+        if (typeof el.click === 'function') {
+          el.click();
+        } else {
+          var evt = new MouseEvent('click', {
+            bubbles: true,
+            cancelable: true,
+            clientX: $ix,
+            clientY: $iy
+          });
+          el.dispatchEvent(evt);
+        }
       }
     })();
     ''';
@@ -196,8 +200,9 @@ class BodockTbpDhashEngine {
             meta.name = 'viewport';
             document.head.appendChild(meta);
           }
-          if (meta) {
-            meta.content = 'width=1536, initial-scale=1.0, maximum-scale=1.0, user-scalable=no';
+          var targetViewport = 'width=1536, initial-scale=1.0, maximum-scale=1.0, user-scalable=no';
+          if (meta && meta.content !== targetViewport) {
+            meta.content = targetViewport;
           }
 
           var styleId = 'bst-1536-lock-style';
@@ -207,8 +212,9 @@ class BodockTbpDhashEngine {
             styleEl.id = styleId;
             document.head.appendChild(styleEl);
           }
-          if (styleEl) {
-            styleEl.textContent = 'html, body { width: 100% !important; height: 100% !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; background-color: #0F0E17 !important; box-sizing: border-box !important; }';
+          var targetCss = 'html, body { width: 100% !important; height: 100% !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; background-color: #0F0E17 !important; box-sizing: border-box !important; }';
+          if (styleEl && styleEl.textContent !== targetCss) {
+            styleEl.textContent = targetCss;
           }
 
           if (!window.__bstInitialResizeDispatched) {
@@ -241,15 +247,22 @@ class BodockTbpDhashEngine {
         } catch (e2) {}
       }
 
+      function isEditableTarget(el) {
+        if (!el) return false;
+        var tag = (el.tagName || '').toLowerCase();
+        return tag === 'input' || tag === 'textarea' || tag === 'select' || !!el.isContentEditable;
+      }
+
       function interceptNavKey(e) {
-        if (['ArrowRight', 'ArrowLeft', 'PageDown', 'PageUp', 'Space'].indexOf(e.key) !== -1 ||
+        if (isEditableTarget(e.target)) return;
+        if (['ArrowRight', 'ArrowLeft', 'PageDown', 'PageUp', 'Space', ' '].indexOf(e.key) !== -1 ||
             [39, 37, 34, 33, 32].indexOf(e.keyCode) !== -1) {
           if (!e.__bstSynthetic) {
             e.preventDefault();
             e.stopPropagation();
             e.stopImmediatePropagation();
             if (e.type === 'keydown') {
-              var isNext = (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === 'Space' || e.keyCode === 39 || e.keyCode === 34 || e.keyCode === 32);
+              var isNext = (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === 'Space' || e.key === ' ' || e.keyCode === 39 || e.keyCode === 34 || e.keyCode === 32);
               postToFlutter({
                 type: 'requestNavigation',
                 isNext: isNext
@@ -289,7 +302,16 @@ class BodockTbpDhashEngine {
           return false;
         }, true);
 
+        doc.addEventListener('pointerup', function() {
+          if (window.__bstScheduleBurstCheck) window.__bstScheduleBurstCheck();
+        }, true);
+
+        doc.addEventListener('keyup', function() {
+          if (window.__bstScheduleBurstCheck) window.__bstScheduleBurstCheck();
+        }, true);
+
         doc.addEventListener('click', function(e) {
+          if (window.__bstScheduleBurstCheck) window.__bstScheduleBurstCheck();
           try {
             var target = e.target;
             while (target && target.tagName && target.tagName.toLowerCase() !== 'a') {
@@ -416,25 +438,60 @@ class BodockTbpDhashEngine {
         return '';
       }
 
-      window.checkPage = function() {
+      window.__bstScheduleBurstCheck = function() {
+        try {
+          if (window.__bstBurstTimers && window.__bstBurstTimers.length) {
+            for (var ti = 0; ti < window.__bstBurstTimers.length; ti++) {
+              clearTimeout(window.__bstBurstTimers[ti]);
+            }
+          }
+          window.__bstBurstTimers = [];
+          var delays = [0, 60, 150, 350, 700, 1200, 2000];
+          for (var di = 0; di < delays.length; di++) {
+            window.__bstBurstTimers.push(setTimeout(function() {
+              if (window.checkPage) window.checkPage(false);
+            }, delays[di]));
+          }
+        } catch(_) {}
+      };
+
+      window.checkPage = function(force) {
         var detectedId = getDocPageId(document, window);
 
         var frames = document.querySelectorAll('iframe');
-        if (!detectedId) {
+        for (var fb = 0; fb < frames.length; fb++) {
+          try {
+            if (!frames[fb].__bstLoadBound) {
+              frames[fb].__bstLoadBound = true;
+              frames[fb].addEventListener('load', function() {
+                if (window.__bstScheduleBurstCheck) window.__bstScheduleBurstCheck();
+              });
+            }
+            if (frames[fb].contentDocument) {
+              bindDocEvents(frames[fb].contentDocument, frames[fb].contentWindow, 0, 0);
+            }
+          } catch(_) {}
+        }
+
+        if (!detectedId || detectedId === 'ui_home') {
           for (var f = 0; f < frames.length; f++) {
             try {
-              var fSrc = frames[f].src || '';
-              if (fSrc) {
-                var matchSrc = fSrc.match(/(?:page|p|slide|ebook|view)[/=_=-]?(\\d+)/i);
-                if (matchSrc && matchSrc[1]) {
-                  detectedId = 'frame_p' + matchSrc[1];
-                  break;
+              var frameId = '';
+              if (frames[f].contentDocument) {
+                frameId = getDocPageId(frames[f].contentDocument, frames[f].contentWindow);
+              }
+              if (!frameId) {
+                var fSrc = frames[f].src || '';
+                if (fSrc) {
+                  var matchSrc = fSrc.match(/(?:page|p|slide|ebook|view)[/=_=-]?(\\d+)/i);
+                  if (matchSrc && matchSrc[1]) {
+                    frameId = 'frame_p' + matchSrc[1];
+                  }
                 }
               }
-              if (frames[f].contentDocument) {
-                bindDocEvents(frames[f].contentDocument, frames[f].contentWindow, 0, 0);
-                detectedId = getDocPageId(frames[f].contentDocument, frames[f].contentWindow);
-                if (detectedId) break;
+              if (frameId && frameId !== 'ui_home') {
+                detectedId = frameId;
+                break;
               }
             } catch(fe) {}
           }
@@ -479,7 +536,7 @@ class BodockTbpDhashEngine {
           };
           var probeWin = function(d, w) {
             try {
-              if (w && w.Ui && w.Ui.now) {
+              if (w && w.Ui && w.Ui.now && w.Ui.scene !== 'home') {
                 var n1 = extractNum(w.Ui.now.ebook_pno || w.Ui.now.page || w.Ui.now.pageNo);
                 if (n1) return n1;
               }
@@ -488,7 +545,7 @@ class BodockTbpDhashEngine {
                 if (n2) return n2;
               }
               if (d) {
-                var els = d.querySelectorAll('input[class*="page"], [class*="page-num"], [class*="current-page"], [class*="pageNum"], [id*="pageNum"], [class*="paging"]');
+                var els = d.querySelectorAll('input.page, input[class*="page"], .page-current, .current-page, #currPage, #pageNo, [class*="page-num"], [class*="pageNum"], [id*="pageNum"]');
                 for (var pi = 0; pi < els.length; pi++) {
                   var el = els[pi];
                   if (el.offsetParent === null) continue;
@@ -499,20 +556,23 @@ class BodockTbpDhashEngine {
             } catch(_) {}
             return null;
           };
-          detectedPage = probeWin(document, window);
-          if (!detectedPage) {
-            for (var pf = 0; pf < frames.length; pf++) {
-              try {
-                if (frames[pf].contentDocument) {
-                  detectedPage = probeWin(frames[pf].contentDocument, frames[pf].contentWindow);
-                  if (detectedPage) break;
-                }
-              } catch(_) {}
+          if (detectedId !== 'ui_home') {
+            detectedPage = probeWin(document, window);
+            if (!detectedPage) {
+              for (var pf = 0; pf < frames.length; pf++) {
+                try {
+                  if (frames[pf].contentDocument) {
+                    detectedPage = probeWin(frames[pf].contentDocument, frames[pf].contentWindow);
+                    if (detectedPage) break;
+                  }
+                } catch(_) {}
+              }
             }
           }
         } catch(_) {}
 
-        if (detectedId && (detectedId !== window.__bstLastPageId || (detectedPage && detectedPage !== window.__bstLastPageNum))) {
+        var shouldEmit = !!force || detectedId !== window.__bstLastPageId || (detectedPage && detectedPage !== window.__bstLastPageNum);
+        if (detectedId && shouldEmit) {
           window.__bstLastPageId = detectedId;
           if (detectedPage) window.__bstLastPageNum = detectedPage;
           var payload = {
@@ -525,21 +585,51 @@ class BodockTbpDhashEngine {
       };
 
       bindDocEvents(document, window, 0, 0);
-      window.checkPage();
+      window.checkPage(true);
 
       if (!window.__boardestDhashInjected) {
         window.__boardestDhashInjected = true;
-        setInterval(window.checkPage, 150);
-        window.addEventListener('hashchange', window.checkPage);
-        window.addEventListener('popstate', window.checkPage);
-        window.addEventListener('click', function() {
-          setTimeout(window.checkPage, 50);
-          setTimeout(window.checkPage, 150);
-        });
-        window.addEventListener('keyup', function() {
-          setTimeout(window.checkPage, 50);
-          setTimeout(window.checkPage, 150);
-        });
+        setInterval(function() { window.checkPage(false); }, 250);
+        window.addEventListener('hashchange', window.__bstScheduleBurstCheck);
+        window.addEventListener('popstate', window.__bstScheduleBurstCheck);
+        window.addEventListener('click', window.__bstScheduleBurstCheck, true);
+        window.addEventListener('keyup', window.__bstScheduleBurstCheck, true);
+        try {
+          if (window.history && typeof window.history.pushState === 'function') {
+            var origPush = window.history.pushState;
+            window.history.pushState = function() {
+              var r = origPush.apply(this, arguments);
+              window.__bstScheduleBurstCheck();
+              return r;
+            };
+          }
+          if (window.history && typeof window.history.replaceState === 'function') {
+            var origReplace = window.history.replaceState;
+            window.history.replaceState = function() {
+              var r = origReplace.apply(this, arguments);
+              window.__bstScheduleBurstCheck();
+              return r;
+            };
+          }
+        } catch(_) {}
+        try {
+          if (typeof MutationObserver !== 'undefined' && document.body) {
+            var mutTimer = null;
+            var mo = new MutationObserver(function() {
+              if (mutTimer) return;
+              mutTimer = setTimeout(function() {
+                mutTimer = null;
+                if (window.checkPage) window.checkPage(false);
+              }, 120);
+            });
+            mo.observe(document.body, {
+              childList: true,
+              subtree: true,
+              attributes: true,
+              attributeFilter: ['class', 'style', 'src', 'data-page', 'aria-current']
+            });
+          }
+        } catch(_) {}
       }
     })();
     ''';
@@ -583,7 +673,34 @@ class BodockTbpDhashEngine {
     }
   }
 
-  void triggerBurstCapture() => unawaited(_requestHashFromJs());
+  static String buildLightweightCheckJsScript({bool force = false}) {
+    return 'if (window.checkPage) { window.checkPage(${force ? 'true' : 'false'}); }';
+  }
+
+  void triggerBurstCapture({bool immediate = false}) {
+    if (_disposed) return;
+    _cancelBurstTimers();
+    if (immediate) {
+      unawaited(_runLightweightCheck(force: false));
+    }
+    const delays = <int>[50, 180, 450, 900, 1600];
+    for (final ms in delays) {
+      _burstTimers.add(
+        Timer(Duration(milliseconds: ms), () {
+          if (!_disposed) {
+            unawaited(_runLightweightCheck(force: false));
+          }
+        }),
+      );
+    }
+  }
+
+  void _cancelBurstTimers() {
+    for (final t in _burstTimers) {
+      t.cancel();
+    }
+    _burstTimers.clear();
+  }
 
   /// Handles raw JSON messages posted from JS (`dhashResult`,
   /// `requestNavigation`, `hotspotContext`, `downloadRequest`).
@@ -640,9 +757,11 @@ class BodockTbpDhashEngine {
 
   /// Turns the textbook page with a 350ms cooldown guard to prevent double
   /// jumps. [pageTurnMode] accepts `'arrow'` or `'pageUpDown'`.
+  /// When [targetPage] is provided, attempts a direct page jump first.
   Future<void> navigatePage({
     required bool isNext,
     String pageTurnMode = 'arrow',
+    int? targetPage,
   }) async {
     if (_disposed) return;
     final now = DateTime.now();
@@ -662,69 +781,205 @@ class BodockTbpDhashEngine {
         ? (isNext ? 'PageDown' : 'PageUp')
         : (isNext ? 'ArrowRight' : 'ArrowLeft');
     final keyCode = isPageUpDown ? (isNext ? 34 : 33) : (isNext ? 39 : 37);
+    final exactSel = isNext
+        ? '.btn_next, .btn-next, .btnNext, .page-next, .page_next, .next_page, .nextPage, button.next, a.next, [title*="다음"], [aria-label*="다음"], [aria-label*="Next"]'
+        : '.btn_prev, .btn-prev, .btnPrev, .page-prev, .page_prev, .prev_page, .prevPage, button.prev, a.prev, [title*="이전"], [aria-label*="이전"], [aria-label*="Previous"]';
+    final looseSel = isNext
+        ? 'button[class*="next" i], a[class*="next" i], [role="button"][class*="next" i], button[id*="next" i], a[id*="next" i], [role="button"][id*="next" i]'
+        : 'button[class*="prev" i], a[class*="prev" i], [role="button"][class*="prev" i], button[id*="prev" i], a[id*="prev" i], [role="button"][id*="prev" i]';
+    final targetPageJs = targetPage != null && targetPage >= 1 ? '$targetPage' : 'null';
 
     final script = '''
       (function() {
+        var targetPage = $targetPageJs;
+        var isNext = ${isNext ? 'true' : 'false'};
         if (window.location && window.location.hostname && window.location.hostname.indexOf('canva.com') !== -1) {
           if (typeof window.__bstCanvaPage !== 'number') window.__bstCanvaPage = 1;
-          if (${isNext ? 'true' : 'false'}) {
+          if (targetPage) {
+            window.__bstCanvaPage = targetPage;
+          } else if (isNext) {
             window.__bstCanvaPage++;
           } else if (window.__bstCanvaPage > 1) {
             window.__bstCanvaPage--;
           }
         }
 
-        var clicked = false;
-        function tryClickBtn(doc) {
-          if (!doc || clicked) return false;
-          var sel = '${isNext ? '.btn_next, .btn-next, .next, .page-next, [title*="다음"], [aria-label*="다음"], [aria-label*="Next"], [class*="next"], [id*="next"]' : '.btn_prev, .btn-prev, .prev, .page-prev, [title*="이전"], [aria-label*="이전"], [aria-label*="Previous"], [class*="prev"], [id*="prev"]'}';
+        function collectDocs(rootDoc, depth, out) {
+          if (!rootDoc || depth > 3) return;
+          out.push(rootDoc);
+          try {
+            var iframes = rootDoc.querySelectorAll('iframe');
+            var scored = [];
+            for (var i = 0; i < iframes.length; i++) {
+              try {
+                var fr = iframes[i];
+                if (!fr.contentDocument) continue;
+                var rect = fr.getBoundingClientRect ? fr.getBoundingClientRect() : { width: 0, height: 0 };
+                var area = (rect.width || 0) * (rect.height || 0);
+                scored.push({ doc: fr.contentDocument, area: area });
+              } catch(_) {}
+            }
+            scored.sort(function(a, b) { return b.area - a.area; });
+            for (var j = 0; j < scored.length; j++) {
+              collectDocs(scored[j].doc, depth + 1, out);
+            }
+          } catch(_) {}
+        }
+
+        function isClickable(b, win) {
+          if (!b || typeof b.click !== 'function') return false;
+          if (b.disabled || b.getAttribute('aria-disabled') === 'true') return false;
+          if (b.classList && (b.classList.contains('disabled') || b.classList.contains('off') || b.classList.contains('inactive'))) return false;
+          if (b.offsetParent === null && !(b.getClientRects && b.getClientRects().length > 0)) return false;
+          try {
+            var cs = (win || window).getComputedStyle(b);
+            if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || cs.pointerEvents === 'none')) return false;
+          } catch(_) {}
+          return true;
+        }
+
+        var docs = [];
+        collectDocs(document, 0, docs);
+        var searchDocs = docs.length > 1 ? docs.slice(1).concat([docs[0]]) : docs;
+        var acted = false;
+
+        function tryViewerApi(w) {
+          if (!w || acted) return false;
+          try {
+            if (targetPage) {
+              var gotoTargets = [w.Ui, w.ebook];
+              var gotoMethods = ['goPage', 'movePage', 'setPage', 'gotoPage'];
+              for (var g = 0; g < gotoTargets.length; g++) {
+                var obj = gotoTargets[g];
+                if (!obj) continue;
+                for (var m = 0; m < gotoMethods.length; m++) {
+                  if (typeof obj[gotoMethods[m]] === 'function') {
+                    obj[gotoMethods[m]](targetPage);
+                    acted = true;
+                    return true;
+                  }
+                }
+              }
+            } else {
+              var stepTargets = [w.Ui, w.ebook];
+              var stepMethods = isNext
+                ? ['nextPage', 'ebookNext', 'goNextPage', 'next']
+                : ['prevPage', 'ebookPrev', 'goPrevPage', 'prev'];
+              for (var s = 0; s < stepTargets.length; s++) {
+                var sobj = stepTargets[s];
+                if (!sobj) continue;
+                if (sobj === w.Ui && w.Ui.scene === 'home') continue;
+                for (var sm = 0; sm < stepMethods.length; sm++) {
+                  if (typeof sobj[stepMethods[sm]] === 'function') {
+                    sobj[stepMethods[sm]]();
+                    acted = true;
+                    return true;
+                  }
+                }
+              }
+            }
+          } catch(_) {}
+          return false;
+        }
+
+        function tryGotoInput(doc) {
+          if (!doc || !targetPage || acted) return false;
+          try {
+            var inputs = doc.querySelectorAll('input.page, input[class*="page" i], input[id*="page" i], input[name*="page" i]');
+            var win = doc.defaultView || window;
+            for (var i = 0; i < inputs.length; i++) {
+              var inp = inputs[i];
+              if (inp.disabled || inp.readOnly) continue;
+              if (inp.offsetParent === null && !(inp.getClientRects && inp.getClientRects().length > 0)) continue;
+              inp.focus();
+              inp.value = String(targetPage);
+              inp.dispatchEvent(new Event('input', { bubbles: true }));
+              inp.dispatchEvent(new Event('change', { bubbles: true }));
+              var parent = inp.parentElement;
+              var goBtn = parent && parent.querySelector('button, a, input[type="button"], input[type="submit"], [class*="go" i], [id*="go" i]');
+              if (goBtn && isClickable(goBtn, win)) {
+                goBtn.click();
+              } else {
+                var enterEvt = new KeyboardEvent('keydown', {
+                  bubbles: true, cancelable: true, view: win,
+                  key: 'Enter', code: 'Enter', keyCode: 13, which: 13
+                });
+                enterEvt.__bstSynthetic = true;
+                inp.dispatchEvent(enterEvt);
+              }
+              acted = true;
+              return true;
+            }
+          } catch(_) {}
+          return false;
+        }
+
+        function tryClickBtn(doc, sel) {
+          if (!doc || acted) return false;
+          var win = doc.defaultView || window;
           var list = doc.querySelectorAll(sel);
           for (var i = 0; i < list.length; i++) {
             var b = list[i];
-            if (b && typeof b.click === 'function' && (b.offsetParent !== null || (b.getClientRects && b.getClientRects().length > 0))) {
-              try { b.click(); clicked = true; return true; } catch(e) {}
+            if (isClickable(b, win)) {
+              try { b.click(); acted = true; return true; } catch(e) {}
             }
           }
           return false;
         }
 
-        if (window.Ui && window.Ui.scene === 'home' && ${isNext ? 'true' : 'false'}) {
-          var firstCh = document.querySelector('#home .list li a, #home .list li, .main_list li a, .toc li a');
-          if (firstCh && typeof firstCh.click === 'function') {
-            try { firstCh.click(); clicked = true; } catch(e) {}
+        if (targetPage) {
+          for (var i = 0; i < searchDocs.length && !acted; i++) {
+            tryViewerApi(searchDocs[i].defaultView || window);
+          }
+          for (var i = 0; i < searchDocs.length && !acted; i++) {
+            tryGotoInput(searchDocs[i]);
+          }
+        } else {
+          if (window.Ui && window.Ui.scene === 'home' && isNext) {
+            for (var h = 0; h < searchDocs.length && !acted; h++) {
+              var firstCh = searchDocs[h].querySelector('#home .list li a, #home .list li, .main_list li a, .toc li a');
+              if (firstCh && isClickable(firstCh, searchDocs[h].defaultView || window)) {
+                try { firstCh.click(); acted = true; } catch(e) {}
+              }
+            }
+          }
+
+          for (var i = 0; i < searchDocs.length && !acted; i++) {
+            tryClickBtn(searchDocs[i], '$exactSel');
+          }
+          for (var i = 0; i < searchDocs.length && !acted; i++) {
+            tryViewerApi(searchDocs[i].defaultView || window);
+          }
+          for (var i = 0; i < searchDocs.length && !acted; i++) {
+            tryClickBtn(searchDocs[i], '$looseSel');
+          }
+          if (!acted) {
+            var targetDoc = searchDocs[0] || document;
+            var targetWin = targetDoc.defaultView || window;
+            var ae = targetDoc.activeElement;
+            var aeTag = (ae && ae.tagName) ? ae.tagName.toLowerCase() : '';
+            var isEditable = aeTag === 'input' || aeTag === 'textarea' || aeTag === 'select' || (ae && ae.isContentEditable);
+            var el = (!isEditable && ae) ? ae : (targetDoc.body || targetDoc);
+            var downEvt = new KeyboardEvent('keydown', {
+              bubbles: true, cancelable: true, view: targetWin,
+              key: '$key', code: '$key',
+              keyCode: $keyCode, which: $keyCode
+            });
+            downEvt.__bstSynthetic = true;
+            el.dispatchEvent(downEvt);
+            var upEvt = new KeyboardEvent('keyup', {
+              bubbles: true, cancelable: true, view: targetWin,
+              key: '$key', code: '$key',
+              keyCode: $keyCode, which: $keyCode
+            });
+            upEvt.__bstSynthetic = true;
+            el.dispatchEvent(upEvt);
           }
         }
 
-        var frames = document.querySelectorAll('iframe');
-        if (!clicked) {
-          for (var i = 0; i < frames.length; i++) {
-            try {
-              if (frames[i].contentDocument && tryClickBtn(frames[i].contentDocument)) break;
-            } catch(e) {}
-          }
-        }
-        if (!clicked) {
-          tryClickBtn(document);
-        }
-
-        if (!clicked) {
-          var targetDoc = document;
-          for (var i = 0; i < frames.length; i++) {
-            try {
-              if (frames[i].contentDocument) { targetDoc = frames[i].contentDocument; break; }
-            } catch(e) {}
-          }
-          var el = targetDoc.activeElement || targetDoc.body;
-          var evt = new KeyboardEvent('keydown', {
-            bubbles: true, cancelable: true,
-            key: '$key', code: '$key',
-            keyCode: $keyCode, which: $keyCode
-          });
-          evt.__bstSynthetic = true;
-          el.dispatchEvent(evt);
-        }
-
-        if (window.checkPage) {
+        if (window.__bstScheduleBurstCheck) {
+          window.__bstScheduleBurstCheck();
+        } else if (window.checkPage) {
           setTimeout(window.checkPage, 50);
           setTimeout(window.checkPage, 150);
           setTimeout(window.checkPage, 300);
@@ -733,29 +988,28 @@ class BodockTbpDhashEngine {
     ''';
 
     await _executeScript(script);
-    Future<void>.delayed(const Duration(milliseconds: 50), () {
-      if (!_disposed) unawaited(_requestHashFromJs());
-    });
-    Future<void>.delayed(const Duration(milliseconds: 150), () {
-      if (!_disposed) unawaited(_requestHashFromJs());
-    });
+    triggerBurstCapture(immediate: false);
   }
 
   void _startBackgroundPolling() {
     _focusPollingTimer?.cancel();
     _focusPollingTimer = Timer.periodic(pollingInterval, (_) {
-      if (!_disposed) unawaited(_requestHashFromJs());
+      if (!_disposed) unawaited(_runLightweightCheck(force: false));
     });
   }
 
-  void requestHashNow() {
+  void requestHashNow({bool force = false}) {
     if (!_disposed) {
-      unawaited(_requestHashFromJs());
+      unawaited(force ? _requestHashFromJs() : _runLightweightCheck(force: false));
     }
   }
 
   Future<void> _requestHashFromJs() async {
     await _executeScript(buildHashJsScript(channelName: jsChannelName));
+  }
+
+  Future<void> _runLightweightCheck({bool force = false}) async {
+    await _executeScript(buildLightweightCheckJsScript(force: force));
   }
 
   void _onNewHash(String newHash) {
@@ -779,6 +1033,7 @@ class BodockTbpDhashEngine {
     _disposed = true;
     _focusPollingTimer?.cancel();
     _focusPollingTimer = null;
+    _cancelBurstTimers();
     _controller = null;
   }
 }

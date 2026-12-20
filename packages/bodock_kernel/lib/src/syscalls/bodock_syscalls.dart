@@ -88,9 +88,9 @@ class BodockSyscalls {
           try {
             final raw = await rt.bridge.callIpc(channel, jsonEncode(params));
             final decoded = _tryDecodeJson(raw);
-            if (decoded is Map && decoded['ok'] == false && decoded['error'] != null) {
+            if (_shouldFallbackFromSysBdmResult(cleanService, cleanMethod, decoded)) {
               debugPrint(
-                '[BodockSyscalls] Bridge IPC "$channel" returned error, falling back: ${decoded['error']}',
+                '[BodockSyscalls] Bridge IPC "$channel" returned error/incomplete payload, falling back.',
               );
             } else {
               return decoded;
@@ -116,7 +116,14 @@ class BodockSyscalls {
             final val = res.value is String
                 ? _tryDecodeJson(res.value as String)
                 : res.value;
-            return val;
+            if (_shouldFallbackFromSysBdmResult(cleanService, cleanMethod, val)) {
+              debugPrint(
+                '[BodockSyscalls] .sys.BDM "$installedSysId.$method" returned '
+                'error/incomplete payload. Falling back to built-in.',
+              );
+            } else {
+              return val;
+            }
           }
           if (!res.ok) {
             debugPrint(
@@ -137,6 +144,44 @@ class BodockSyscalls {
     }
 
     throw StateError('Bo-dock IPC service not registered: $serviceId');
+  }
+
+  /// Returns `true` when a `.sys.BDM` IPC result represents an error envelope,
+  /// empty/unusable response, or unsupported method stub so `ipcCall` can fall
+  /// back to the built-in L0 kernel handler.
+  static bool _shouldFallbackFromSysBdmResult(
+    String serviceId,
+    String method,
+    dynamic decoded,
+  ) {
+    if (decoded == null) return true;
+    if (decoded is String && decoded.trim().isEmpty) return true;
+    if (decoded is Map) {
+      if (decoded['ok'] == false) return true;
+      final err = decoded['error'];
+      if (err != null && err.toString().trim().isNotEmpty) return true;
+
+      // Older `neis.sys.BDM` builds may not implement `getMonthMeals` and
+      // return either a generic stub (`{ok: true, service, method}`) or an
+      // empty offline payload. Fall back to the built-in L0 NEIS client so
+      // desktop monthly meal calendar fetches real NEIS data.
+      final isNeis = BodockModuleIds.aliasesFor(serviceId).contains('neis');
+      if (isNeis && method == 'getMonthMeals') {
+        final hasMeals = decoded['meals'] is Map;
+        final hasDays = decoded['days'] is List;
+        if (!hasMeals && !hasDays) return true;
+        final mealsEmpty = !hasMeals || (decoded['meals'] as Map).isEmpty;
+        final daysEmpty = !hasDays || (decoded['days'] as List).isEmpty;
+        final origin = (decoded['origin'] ?? '').toString().trim().toLowerCase();
+        if (mealsEmpty && daysEmpty && (origin == 'offline' || origin == 'error' || origin.isEmpty)) {
+          return true;
+        }
+      }
+    } else if (BodockModuleIds.aliasesFor(serviceId).contains('neis') &&
+        method == 'getMonthMeals') {
+      return true;
+    }
+    return false;
   }
 
   static dynamic _tryDecodeJson(String raw) {

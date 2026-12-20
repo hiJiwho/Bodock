@@ -1354,9 +1354,11 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     if (!mounted || newHash.isEmpty) return;
     final explicitPage = _dhashEngine.lastDetectedPage;
     final hashChanged = newHash != _currentDhash;
-    int? parsedPage = explicitPage ?? BodockTbpDhashEngine.tryParsePageNumber(newHash);
+    final hashParsedPage = BodockTbpDhashEngine.tryParsePageNumber(newHash);
+    int? parsedPage = hashParsedPage ?? explicitPage;
     if (parsedPage == null &&
         hashChanged &&
+        newHash != 'ui_home' &&
         _pendingNavDelta != null &&
         _pendingNavAt != null &&
         DateTime.now().difference(_pendingNavAt!) <= const Duration(milliseconds: 2000)) {
@@ -2622,7 +2624,14 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                                                             onPageFinished:
                                                                 (_) {
                                                               _dhashEngine
-                                                                  .requestHashNow();
+                                                                  .requestHashNow(
+                                                                    force: true,
+                                                                  );
+                                                              _dhashEngine
+                                                                  .triggerBurstCapture(
+                                                                    immediate:
+                                                                        false,
+                                                                  );
                                                               _applyZoomFactorForWidth(
                                                                 surfW,
                                                               );

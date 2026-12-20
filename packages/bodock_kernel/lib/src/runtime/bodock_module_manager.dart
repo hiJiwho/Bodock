@@ -4557,21 +4557,45 @@ class BodockModuleManager extends ChangeNotifier {
     if (changed) notifyListeners();
   }
 
+  static int? _parseOptionalInt(dynamic value) {
+    if (value is num) return value.toInt();
+    if (value is String) return int.tryParse(value.trim());
+    return null;
+  }
+
   /// Convenience helper to fetch & cache a full month of NEIS meals.
-  Future<Map<String, dynamic>> fetchMonthMeals({int? year, int? month}) async {
+  Future<Map<String, dynamic>> fetchMonthMeals({
+    int? year,
+    int? month,
+    bool forceRefresh = false,
+  }) async {
     final res = await syscalls.ipcCall('sys-neis', 'getMonthMeals', {
       'year': ?year,
       'month': ?month,
+      if (forceRefresh) 'forceRefresh': true,
     });
-    return res is Map<String, dynamic> ? res : <String, dynamic>{};
+    if (res is Map<String, dynamic>) {
+      return res;
+    }
+    if (res is Map) {
+      return Map<String, dynamic>.from(res);
+    }
+    return <String, dynamic>{
+      'ok': false,
+      'origin': 'error',
+      'error': '월간 급식 응답 형식이 올바르지 않습니다.',
+      'meals': const <String, dynamic>{},
+      'days': const <Map<String, dynamic>>[],
+    };
   }
 
   Future<Map<String, dynamic>> _handleGetMonthMeals(
     Map<String, dynamic> params,
   ) async {
-    final now = DateTime.now();
-    final year = (params['year'] as num?)?.toInt() ?? now.year;
-    final month = ((params['month'] as num?)?.toInt() ?? now.month).clamp(1, 12);
+    final nowKst = DateTime.now().toUtc().add(const Duration(hours: 9));
+    final year = _parseOptionalInt(params['year']) ?? nowKst.year;
+    final month = (_parseOptionalInt(params['month']) ?? nowKst.month).clamp(1, 12);
+    final forceRefresh = params['forceRefresh'] == true;
     final ym = '$year${month.toString().padLeft(2, '0')}';
     final lastDay = DateTime(year, month + 1, 0).day;
     final fromYmd = '${ym}01';
@@ -4599,8 +4623,11 @@ class BodockModuleManager extends ChangeNotifier {
 
     final cacheKey =
         'neis_month_meals_${officeCode.isNotEmpty ? officeCode : 'demo'}_${schoolCode.isNotEmpty ? schoolCode : 'demo'}_$ym';
+    String? failureReason;
 
-    if (officeCode.isNotEmpty && schoolCode.isNotEmpty) {
+    if (officeCode.isEmpty || schoolCode.isEmpty) {
+      failureReason = '학교 코드가 설정되지 않아 월간 급식을 조회할 수 없습니다.';
+    } else {
       try {
         final apiKey = (params['apiKey']?.toString().trim().isNotEmpty ?? false)
             ? params['apiKey'].toString().trim()
@@ -4616,57 +4643,107 @@ class BodockModuleManager extends ChangeNotifier {
         final resp =
             await bodockHttpGet(uri, timeout: const Duration(seconds: 12));
         if (resp.statusCode >= 200 && resp.statusCode < 300) {
-          final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
-          final info = decoded['mealServiceDietInfo'] as List<dynamic>?;
-          final byDate = <String, Map<String, dynamic>>{};
-          if (info != null && info.length > 1) {
-            final rows =
-                (info[1] as Map<String, dynamic>)['row'] as List<dynamic>? ??
-                    const [];
-            for (final rawRow in rows.whereType<Map<String, dynamic>>()) {
-              final rowYmd = rawRow['MLSV_YMD']?.toString().trim() ?? '';
-              if (rowYmd.length != 8) continue;
-              final mealCode = rawRow['MMEAL_SC_CODE']?.toString().trim() ?? '';
-              if (!byDate.containsKey(rowYmd) || mealCode == '2') {
-                final dishes = (rawRow['DDISH_NM']?.toString() ?? '')
-                    .split(RegExp(r'<br\s*/?>', caseSensitive: false))
-                    .map((s) => s.trim())
-                    .where((s) => s.isNotEmpty)
-                    .toList();
-                byDate[rowYmd] = {
-                  'ymd': rowYmd,
-                  'mealType': rawRow['MMEAL_SC_NM']?.toString().trim() ?? '중식',
-                  'mealCode': mealCode,
-                  'dishes': dishes,
-                  'calories': rawRow['CAL_INFO']?.toString().trim() ?? '',
+          final decoded = jsonDecode(resp.body);
+          if (decoded is! Map<String, dynamic>) {
+            failureReason = 'NEIS 응답 형식이 올바르지 않습니다.';
+          } else {
+            final info = decoded['mealServiceDietInfo'] as List<dynamic>?;
+            if (info == null) {
+              // NEIS returns HTTP 200 with a top-level `RESULT` envelope for
+              // both true empty periods (`INFO-200`) and API errors (`ERROR-*`).
+              final resultObj = decoded['RESULT'];
+              final code = resultObj is Map
+                  ? (resultObj['CODE'] ?? '').toString().trim().toUpperCase()
+                  : '';
+              if (code == 'INFO-200') {
+                return <String, dynamic>{
+                  'year': year,
+                  'month': month,
+                  'ym': ym,
+                  'schoolName': _schoolName,
+                  'meals': const <String, dynamic>{},
+                  'days': const <Map<String, dynamic>>[],
+                  'origin': 'neis',
+                  'resultCode': 'INFO-200',
+                  'updatedAt': DateTime.now().millisecondsSinceEpoch,
                 };
               }
+              failureReason = code.isNotEmpty
+                  ? 'NEIS 응답 오류 ($code)'
+                  : '월간 급식 데이터를 파싱하지 못했습니다.';
+            } else {
+              final byDate = <String, Map<String, dynamic>>{};
+              if (info.length > 1 && info[1] is Map) {
+                final rows =
+                    (info[1] as Map)['row'] as List<dynamic>? ?? const [];
+                for (final rawRow in rows.whereType<Map>()) {
+                  final rowYmd = rawRow['MLSV_YMD']?.toString().trim() ?? '';
+                  if (rowYmd.length != 8) continue;
+                  final mealCode =
+                      rawRow['MMEAL_SC_CODE']?.toString().trim() ?? '';
+                  if (!byDate.containsKey(rowYmd) || mealCode == '2') {
+                    final dishes = (rawRow['DDISH_NM']?.toString() ?? '')
+                        .split(RegExp(r'<br\s*/?>', caseSensitive: false))
+                        .map((s) => s.trim())
+                        .where((s) => s.isNotEmpty)
+                        .toList();
+                    byDate[rowYmd] = {
+                      'ymd': rowYmd,
+                      'mealType':
+                          rawRow['MMEAL_SC_NM']?.toString().trim() ?? '중식',
+                      'mealCode': mealCode,
+                      'dishes': dishes,
+                      'calories': rawRow['CAL_INFO']?.toString().trim() ?? '',
+                    };
+                  }
+                }
+              }
+
+              final sortedKeys = byDate.keys.toList()..sort();
+              final result = <String, dynamic>{
+                'year': year,
+                'month': month,
+                'ym': ym,
+                'schoolName': _schoolName,
+                'meals': byDate,
+                'days': sortedKeys.map((k) => byDate[k]!).toList(),
+                'origin': 'neis',
+                'updatedAt': DateTime.now().millisecondsSinceEpoch,
+              };
+              if (byDate.isNotEmpty) {
+                await syscalls.kvSet('sys-neis', cacheKey, result);
+              }
+              return result;
             }
           }
-
-          final sortedKeys = byDate.keys.toList()..sort();
-          final result = <String, dynamic>{
-            'year': year,
-            'month': month,
-            'ym': ym,
-            'schoolName': _schoolName,
-            'meals': byDate,
-            'days': sortedKeys.map((k) => byDate[k]!).toList(),
-            'origin': 'neis',
-            'updatedAt': DateTime.now().millisecondsSinceEpoch,
-          };
-          await syscalls.kvSet('sys-neis', cacheKey, result);
-          return result;
+        } else {
+          failureReason = 'NEIS 서버 응답 오류 (HTTP ${resp.statusCode})';
         }
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[BodockModuleManager] _handleGetMonthMeals error ($ym): $e');
+        failureReason = '월간 급식 정보를 불러오지 못했습니다.';
+      }
     }
 
-    final cached = await syscalls.kvGet('sys-neis', cacheKey);
-    if (cached is Map<String, dynamic>) {
-      return cached;
+    if (!forceRefresh) {
+      final cached = await syscalls.kvGet('sys-neis', cacheKey);
+      if (cached is Map) {
+        final cachedMap = Map<String, dynamic>.from(cached);
+        final cachedMeals = cachedMap['meals'];
+        final cachedDays = cachedMap['days'];
+        final hasCachedData = (cachedMeals is Map && cachedMeals.isNotEmpty) ||
+            (cachedDays is List && cachedDays.isNotEmpty);
+        if (hasCachedData) {
+          return <String, dynamic>{
+            ...cachedMap,
+            'fromCache': true,
+          };
+        }
+      }
     }
 
     return <String, dynamic>{
+      'ok': false,
       'year': year,
       'month': month,
       'ym': ym,
@@ -4674,6 +4751,7 @@ class BodockModuleManager extends ChangeNotifier {
       'meals': const <String, dynamic>{},
       'days': const <Map<String, dynamic>>[],
       'origin': 'offline',
+      'error': failureReason,
     };
   }
 
