@@ -10,6 +10,7 @@ import '../models/bodock_room_notice.dart';
 import '../runtime/bodock_module_manager.dart';
 import '../syscalls/bodock_syscalls.dart';
 import '../services/bodock_tbp_link_service.dart';
+import '../services/bodock_tbp_storage_service.dart';
 import '../runtime/bodock_web_platform_stub.dart'
     if (dart.library.html) '../runtime/bodock_web_platform_web.dart';
 import '../services/bell_schedule_calculator.dart';
@@ -21,6 +22,7 @@ import 'bodock_custom_title_bar.dart';
 import 'bodock_pen_dock_view.dart';
 import 'bodock_random_dice_panel.dart';
 import 'bodock_store_view.dart';
+import 'bodock_tbp_creator_dialog.dart';
 import 'bodock_tbp_viewer_dialog.dart';
 
 
@@ -2853,6 +2855,14 @@ class _BodockIntegratedModuleViewState
                       icon: const Icon(Icons.add_link_rounded, size: 17),
                       label: const Text('TBP 링크 추가'),
                     ),
+                    if (!kIsWeb &&
+                        BodockTbpViewerDialog.debugForceWebTbpBlock != true)
+                      OutlinedButton.icon(
+                        key: const Key('bodock_cloud_create_tbp_package_button'),
+                        onPressed: _showCreateTbpPackageDialog,
+                        icon: const Icon(Icons.create_new_folder_outlined, size: 17),
+                        label: const Text('TBP 패키지 생성'),
+                      ),
                     OutlinedButton.icon(
                       key: const Key('bodock_cloud_upload_button'),
                       onPressed: _loading
@@ -3252,6 +3262,32 @@ class _BodockIntegratedModuleViewState
   }
 
   Future<void> _showAddTbpLinkDialog() => _showTbpLinkFormDialog();
+
+  Future<void> _showCreateTbpPackageDialog() async {
+    final created = await showDialog<BodockTbpCreateResult>(
+      context: context,
+      builder: (_) => const BodockTbpCreatorDialog(),
+    );
+    if (created == null || !mounted) return;
+    final res = await widget.manager.syscalls.ipcCall(
+      'sys-cloud',
+      'saveTbpLink',
+      <String, dynamic>{
+        'title': created.title,
+        'url': created.webUrl,
+        'localPath': created.primaryPath,
+        'pageTurnMode': created.pageTurnMode,
+      },
+    );
+    if (!mounted) return;
+    final ok = res is Map && res['ok'] == true;
+    if (ok) {
+      await _refreshDriveFiles();
+      _showCloudSnackBar('TBP 패키지 "${created.title}" 생성 완료');
+    } else {
+      _showCloudSnackBar('TBP 패키지 등록에 실패했습니다.');
+    }
+  }
 
   Future<void> _showEditTbpLinkDialog(Map<String, dynamic> file) {
     final rawName = (file['name'] ?? '').toString().trim();
@@ -3770,6 +3806,8 @@ class _BodockIntegratedModuleViewState
 
     final packagePath =
         (file['localPath'] ?? file['filePath'] ?? '').toString().trim();
+    final explicitPageTurnMode =
+        (file['pageTurnMode'] ?? '').toString().trim();
 
     final isWeb = kIsWeb || BodockTbpViewerDialog.debugForceWebTbpBlock == true;
     await showDialog<void>(
@@ -3787,6 +3825,9 @@ class _BodockIntegratedModuleViewState
               title: title,
               url: resolvedUrl,
               packagePath: packagePath.isNotEmpty ? packagePath : null,
+              initialPageTurnMode: explicitPageTurnMode.isNotEmpty
+                  ? explicitPageTurnMode
+                  : null,
               onOpenExternal: () async {
                 if (!BodockTbpLink.isValidTbpUrl(resolvedUrl)) return;
                 await launchExternal(resolvedUrl);
