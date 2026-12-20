@@ -198,6 +198,11 @@ class _BodockClassShellState extends State<BodockClassShell>
     } else {
       _manager.stopClassroomAlertPolling();
     }
+    if (_ready && _manager.isClassTasksSyncConfigured) {
+      _manager.startClassTasksSync();
+    } else {
+      _manager.stopClassTasksSync();
+    }
   }
 
   /// Effective wallpaper precedence:

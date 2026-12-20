@@ -36,6 +36,7 @@ export 'src/runtime/bodock_web_platform_stub.dart'
 export 'src/services/bell_schedule_calculator.dart';
 export 'src/services/meal_dish_parser.dart';
 export 'src/services/task_quick_parser.dart';
+export 'src/services/bodock_class_task_sync.dart';
 export 'src/services/cp949_decoder.dart';
 export 'src/services/drive_write_service.dart';
 export 'src/services/document_tools_service.dart';

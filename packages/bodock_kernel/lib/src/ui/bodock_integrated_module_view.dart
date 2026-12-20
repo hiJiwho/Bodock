@@ -126,6 +126,8 @@ class _BodockIntegratedModuleViewState
   final List<Map<String, String>> _roomNotices = [];
   final List<Map<String, dynamic>> _assessments = [];
   String _assessmentFilter = '전체';
+  int _lastClassTasksVersion = -1;
+  bool _ownsClassTasksSync = false;
   String _taskPriority = '보통';
   String _msgPriority = '일반';
   String _msgFilter = '전체';
@@ -338,6 +340,10 @@ class _BodockIntegratedModuleViewState
   @override
   void dispose() {
     widget.manager.removeListener(_onManagerUpdated);
+    if (_ownsClassTasksSync) {
+      _ownsClassTasksSync = false;
+      widget.manager.stopClassTasksSync();
+    }
     _msgController.dispose();
     _noticeController.dispose();
     _taskSubjectController.dispose();
@@ -351,7 +357,19 @@ class _BodockIntegratedModuleViewState
   }
 
   void _onManagerUpdated() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    final tasksVer = widget.manager.classroomTasksVersion;
+    if (tasksVer != _lastClassTasksVersion && tasksVer > 0) {
+      _lastClassTasksVersion = tasksVer;
+      final latest = widget.manager.classroomTasks;
+      setState(() {
+        _assessments
+          ..clear()
+          ..addAll(latest);
+      });
+      return;
+    }
+    setState(() {});
   }
 
   Future<void> _bootstrapModuleData() async {
@@ -395,6 +413,11 @@ class _BodockIntegratedModuleViewState
       await _refreshTeacherHubStats(includeRemote: false);
     } else if (key == 'assessment' || key == 'taskdock') {
       await _loadAssessments();
+      if (widget.manager.isClassTasksSyncConfigured &&
+          !widget.manager.isClassTasksSyncRunning) {
+        _ownsClassTasksSync = true;
+        widget.manager.startClassTasksSync();
+      }
     }
   }
 
@@ -816,37 +839,27 @@ class _BodockIntegratedModuleViewState
 
   Future<void> _loadAssessments() async {
     try {
-      dynamic raw = await widget.manager.syscalls.kvGet('mod-assessment', 'items');
-      if (raw is! List || raw.isEmpty) {
-        final alt = await widget.manager.syscalls.kvGet(
-          'assessment',
-          'mod_assessment_items',
-        );
-        if (alt is List && alt.isNotEmpty) {
-          raw = alt;
-        }
-      }
-      if (raw is List && mounted) {
-        final parsed = raw
-            .whereType<Map>()
-            .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
-            .toList();
+      final loaded = await widget.manager.loadClassroomTasks(syncRemote: true);
+      if (mounted) {
+        _lastClassTasksVersion = widget.manager.classroomTasksVersion;
         setState(() {
           _assessments
             ..clear()
-            ..addAll(parsed);
+            ..addAll(loaded);
         });
       }
     } catch (_) {}
   }
 
-  Future<void> _persistAssessments() async {
+  Future<void> _persistAssessments({
+    Iterable<String> deletedIds = const <String>[],
+  }) async {
     try {
-      await widget.manager.syscalls.kvSet(
-        'mod-assessment',
-        'items',
+      await widget.manager.saveClassroomTasks(
         _assessments,
+        deletedIds: deletedIds,
       );
+      _lastClassTasksVersion = widget.manager.classroomTasksVersion;
     } catch (_) {}
   }
 
@@ -883,6 +896,7 @@ class _BodockIntegratedModuleViewState
         'dueDate': BodockTaskQuickParser.formatDueDateIso(resolvedDueDate),
       'priority': priority,
       'done': false,
+      'updatedAt': DateTime.now().millisecondsSinceEpoch,
     };
     setState(() {
       _assessments.insert(0, item);
@@ -893,25 +907,34 @@ class _BodockIntegratedModuleViewState
   }
 
   Future<void> _clearCompletedAssessments() async {
+    final completedIds = _assessments
+        .where((e) => e['done'] == true)
+        .map((e) => (e['id'] ?? '').toString().trim())
+        .where((id) => id.isNotEmpty)
+        .toList();
     if (!_assessments.any((e) => e['done'] == true)) return;
     setState(() {
       _assessments.removeWhere((e) => e['done'] == true);
     });
-    await _persistAssessments();
+    await _persistAssessments(deletedIds: completedIds);
   }
 
   Future<void> _toggleAssessmentDone(Map<String, dynamic> item) async {
     setState(() {
       item['done'] = !(item['done'] == true);
+      item['updatedAt'] = DateTime.now().millisecondsSinceEpoch;
     });
     await _persistAssessments();
   }
 
   Future<void> _deleteAssessment(Map<String, dynamic> item) async {
+    final deletedId = (item['id'] ?? '').toString().trim();
     setState(() {
       _assessments.remove(item);
     });
-    await _persistAssessments();
+    await _persistAssessments(
+      deletedIds: deletedId.isNotEmpty ? <String>[deletedId] : const <String>[],
+    );
   }
 
   Future<void> _showEditAssessmentDialog(Map<String, dynamic> item) async {
@@ -957,6 +980,7 @@ class _BodockIntegratedModuleViewState
         item['priority'] = const ['높음', '보통', '낮음'].contains(nextPriority)
             ? nextPriority
             : '보통';
+        item['updatedAt'] = DateTime.now().millisecondsSinceEpoch;
       });
       await _persistAssessments();
     }
@@ -5488,6 +5512,25 @@ class _BodockIntegratedModuleViewState
               color: BodockSurfaceTokens.success,
               bgColor: BodockSurfaceTokens.surfaceAlt,
             ),
+            if (widget.manager.isClassTasksSyncConfigured)
+              InkWell(
+                key: const Key('bodock_assessment_sync_badge'),
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => unawaited(_loadAssessments()),
+                child: _buildAssessmentStatPill(
+                  label: widget.manager.classTasksOfflineFallback
+                      ? '오프라인 로컬'
+                      : '학급 실시간 공유',
+                  value:
+                      '${widget.manager.grade}-${widget.manager.classNo}',
+                  color: widget.manager.classTasksOfflineFallback
+                      ? BodockSurfaceTokens.warning
+                      : BodockSurfaceTokens.accent,
+                  bgColor: widget.manager.classTasksOfflineFallback
+                      ? BodockSurfaceTokens.warning.withValues(alpha: 0.14)
+                      : BodockSurfaceTokens.accentSoft,
+                ),
+              ),
           ],
         ),
         if (total > 0) ...[

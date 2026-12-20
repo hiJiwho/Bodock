@@ -21,6 +21,7 @@ import '../evc/bodock_evc_runtime.dart'
 import '../evc/bodock_root_bridge.dart';
 import '../models/bodock_module.dart';
 import '../services/bodock_classroom_identity_service.dart';
+import '../services/bodock_class_task_sync.dart';
 import 'bodock_root_module_manifest.dart';
 import 'bodock_rtdb_config.dart';
 import '../theme/bodock_design_system.dart';
@@ -1336,6 +1337,30 @@ class BodockModuleManager extends ChangeNotifier {
   bool get isRtdbAuthBlocked => _sysRtdbAuthBlocked;
   final Set<String> _seenClassroomAlertIds = {};
   final Set<String> _dismissedClassroomAlertIds = {};
+
+  // Classroom TaskDock RTDB real-time shared sync state
+  final List<Map<String, dynamic>> _classroomTasks = [];
+  final Map<String, int> _classroomTaskTombstones = {};
+  int _classroomTasksVersion = 0;
+  bool _classTasksOfflineFallback = false;
+  Timer? _classTasksPollTimer;
+  http.Client? _ownedClassTasksSseClient;
+  StreamSubscription<BodockRtdbSseEvent>? _classTasksSseSubscription;
+  Timer? _classTasksSseReconnectTimer;
+  int _classTasksSseGeneration = 0;
+
+  List<Map<String, dynamic>> get classroomTasks => _classroomTasks
+      .map((e) => Map<String, dynamic>.from(e))
+      .toList(growable: false);
+  int get classroomTasksVersion => _classroomTasksVersion;
+  String? get classTasksRtdbPath => BodockClassTaskSync.buildRtdbPath(
+        schoolId: _schoolId,
+        grade: _grade,
+        classNo: _classNo,
+      );
+  bool get isClassTasksSyncConfigured => classTasksRtdbPath != null;
+  bool get classTasksOfflineFallback => _classTasksOfflineFallback;
+  bool get isClassTasksSyncRunning => _classTasksPollTimer != null;
   bool _disposed = false;
 
   BodockRegistry? get registry => _registry;
@@ -1417,6 +1442,7 @@ class BodockModuleManager extends ChangeNotifier {
       unawaited(_deleteCloudRtdbSession(activeSid));
     }
     stopClassroomAlertPolling();
+    stopClassTasksSync();
     if (_ownsEvcRuntime) {
       final ownedBridge = _evcRuntime?.bridge;
       _ownsEvcRuntime = false;
@@ -3401,6 +3427,121 @@ class BodockModuleManager extends ChangeNotifier {
           return await syscalls.ipcCall('sys-rtdb', 'remove', {
             'path': 'messages/$school/$targetClass/latest',
           });
+        case 'getClassTasks':
+          final rawSchool =
+              (params['schoolCode'] ?? params['schoolId'] ?? _schoolId)
+                  .toString()
+                  .trim()
+                  .toLowerCase();
+          final rawClassId = (params['classId'] ??
+                  params['targetClass'] ??
+                  (_grade > 0 && _classNo > 0 ? '$_grade-$_classNo' : ''))
+              .toString()
+              .trim();
+          if (rawSchool.isEmpty || rawClassId.isEmpty) {
+            return {'ok': false, 'unconfigured': true};
+          }
+          final taskPath = 'class_tasks/$rawSchool/$rawClassId';
+          final taskCacheKey = 'rtdb_cache_$taskPath';
+          if (!_sysRtdbAuthBlocked &&
+              !_rtdbUnauthorizedPaths.contains('$taskPath.json')) {
+            try {
+              final resp =
+                  await syscalls.netFetch(rtdbUrl(taskPath), method: 'GET');
+              final status = resp['status'] as int? ?? 500;
+              if (status == 401 || status == 403) {
+                _rtdbUnauthorizedPaths.add('$taskPath.json');
+                final cached = await syscalls.kvGet('sys-rtdb', taskCacheKey);
+                return {
+                  'ok': false,
+                  'status': status,
+                  'authBlocked': true,
+                  'offlineCached': true,
+                  'path': taskPath,
+                  'data': cached is Map ? cached['data'] : null,
+                };
+              } else if (status >= 200 && status < 300) {
+                final body = resp['body'] as String? ?? '';
+                final data =
+                    (body.isNotEmpty && body != 'null') ? jsonDecode(body) : null;
+                await syscalls.kvSet('sys-rtdb', taskCacheKey, {
+                  'ts': DateTime.now().millisecondsSinceEpoch,
+                  'data': data,
+                });
+                return {
+                  'ok': true,
+                  'status': status,
+                  'path': taskPath,
+                  'data': data,
+                };
+              }
+              final cached = await syscalls.kvGet('sys-rtdb', taskCacheKey);
+              return {
+                'ok': false,
+                'status': status,
+                'offlineCached': true,
+                'path': taskPath,
+                'data': cached is Map ? cached['data'] : null,
+              };
+            } catch (e) {
+              final cached = await syscalls.kvGet('sys-rtdb', taskCacheKey);
+              return {
+                'ok': false,
+                'offlineCached': true,
+                'error': e.toString(),
+                'path': taskPath,
+                'data': cached is Map ? cached['data'] : null,
+              };
+            }
+          }
+          final cachedTask = await syscalls.kvGet('sys-rtdb', taskCacheKey);
+          return {
+            'ok': false,
+            'authBlocked': true,
+            'offlineCached': true,
+            'path': taskPath,
+            'data': cachedTask is Map ? cachedTask['data'] : null,
+          };
+        case 'setClassTasks':
+          final rawSchool =
+              (params['schoolCode'] ?? params['schoolId'] ?? _schoolId)
+                  .toString()
+                  .trim()
+                  .toLowerCase();
+          final rawClassId = (params['classId'] ??
+                  params['targetClass'] ??
+                  (_grade > 0 && _classNo > 0 ? '$_grade-$_classNo' : ''))
+              .toString()
+              .trim();
+          if (rawSchool.isEmpty || rawClassId.isEmpty) {
+            return {'ok': false, 'unconfigured': true};
+          }
+          final taskPath = 'class_tasks/$rawSchool/$rawClassId';
+          final parsedItems = BodockClassTaskSync.parseItems(params['items']);
+          final parsedTombstones =
+              BodockClassTaskSync.parseTombstones(params['tombstones']);
+          final updatedBy =
+              (params['updatedBy'] ?? _userRole).toString().trim();
+          final updatedAt = (params['updatedAt'] as num?)?.toInt();
+          final payload = BodockClassTaskSync.buildRtdbPayload(
+            schoolCode: rawSchool,
+            classId: rawClassId,
+            items: parsedItems,
+            tombstones: parsedTombstones,
+            updatedBy: updatedBy.isNotEmpty ? updatedBy : 'bodock',
+            nowMs: updatedAt,
+          );
+          final setRes = await syscalls.ipcCall('sys-rtdb', 'set', {
+            'path': taskPath,
+            'value': payload,
+          });
+          if (setRes is Map) {
+            return <String, dynamic>{
+              ...setRes.map((k, v) => MapEntry(k.toString(), v)),
+              'path': taskPath,
+            };
+          }
+          return {'ok': true, 'path': taskPath};
         default:
           return {'ok': true, 'service': 'sys-rtdb', 'method': method};
       }
@@ -7515,6 +7656,354 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
   // ───────────────────────────────────────────────────────────────────────────
   // Wave 3A-1 B: Classroom RTDB Real-Time Alert Listener & Auto Check-in
   // ───────────────────────────────────────────────────────────────────────────
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // TaskDock Classroom RTDB Shared Sync (SSE + Polling + Offline Fallback)
+  // ───────────────────────────────────────────────────────────────────────────
+
+  Future<void> _readLocalClassroomTasksFromKv() async {
+    try {
+      dynamic raw = await syscalls.kvGet('mod-assessment', 'items');
+      if (raw is! List || raw.isEmpty) {
+        final alt = await syscalls.kvGet(
+          'assessment',
+          'mod_assessment_items',
+        );
+        if (alt is List && alt.isNotEmpty) {
+          raw = alt;
+        }
+      }
+      final parsed = BodockClassTaskSync.parseItems(raw);
+      final rawTombstones = await syscalls.kvGet('mod-assessment', 'tombstones');
+      final tombstones = BodockClassTaskSync.parseTombstones(rawTombstones);
+      _classroomTasks
+        ..clear()
+        ..addAll(parsed);
+      _classroomTaskTombstones
+        ..clear()
+        ..addAll(tombstones);
+    } catch (_) {}
+  }
+
+  Future<void> _persistLocalClassroomTasksToKv() async {
+    try {
+      await syscalls.kvSet('mod-assessment', 'items', _classroomTasks);
+      await syscalls.kvSet(
+        'mod-assessment',
+        'tombstones',
+        _classroomTaskTombstones,
+      );
+    } catch (_) {}
+  }
+
+  /// Loads TaskDock items from local KV and (when classroom identity is
+  /// configured and [syncRemote] is true) merges with RTDB
+  /// `class_tasks/{schoolCode}/{grade}-{classNo}`.
+  ///
+  /// Existing local-only tasks are preserved and automatically migrated to RTDB.
+  /// When RTDB is unconfigured or unreachable, safely falls back to local KV.
+  Future<List<Map<String, dynamic>>> loadClassroomTasks({
+    bool syncRemote = true,
+  }) async {
+    await _readLocalClassroomTasksFromKv();
+    if (_disposed) return classroomTasks;
+
+    if (!syncRemote || !isClassTasksSyncConfigured) {
+      if (!isClassTasksSyncConfigured) {
+        _classTasksOfflineFallback = false;
+      }
+      _classroomTasksVersion++;
+      _safeNotifyListeners();
+      return classroomTasks;
+    }
+
+    try {
+      final res = await syscalls.ipcCall(
+        'sys-rtdb',
+        'getClassTasks',
+        <String, dynamic>{
+          'schoolCode': _schoolId.trim().toLowerCase(),
+          'classId': '$_grade-$_classNo',
+        },
+      );
+      if (_disposed) return classroomTasks;
+      if (res is Map && res['ok'] == true && res['offlineCached'] != true) {
+        _classTasksOfflineFallback = false;
+        await ingestClassroomTasksSnapshot(
+          res['data'],
+          pushMergedIfNeeded: true,
+        );
+      } else {
+        _classTasksOfflineFallback = true;
+        _classroomTasksVersion++;
+        _safeNotifyListeners();
+      }
+    } catch (_) {
+      _classTasksOfflineFallback = true;
+      _classroomTasksVersion++;
+      _safeNotifyListeners();
+    }
+    return classroomTasks;
+  }
+
+  /// Merges a remote RTDB `class_tasks/{school}/{class}` payload into local state.
+  ///
+  /// Returns `true` if local items or tombstones changed.
+  Future<bool> ingestClassroomTasksSnapshot(
+    dynamic raw, {
+    bool pushMergedIfNeeded = false,
+  }) async {
+    if (_disposed) return false;
+    final snapshot = BodockClassTaskSync.parseRemoteSnapshot(raw);
+    final merged = BodockClassTaskSync.merge(
+      localItems: _classroomTasks,
+      localTombstones: _classroomTaskTombstones,
+      remote: snapshot,
+    );
+
+    if (merged.changedLocal) {
+      _classroomTasks
+        ..clear()
+        ..addAll(merged.items);
+      _classroomTaskTombstones
+        ..clear()
+        ..addAll(merged.tombstones);
+      await _persistLocalClassroomTasksToKv();
+      _classroomTasksVersion++;
+      _safeNotifyListeners();
+    }
+
+    if (pushMergedIfNeeded &&
+        merged.needsRemotePush &&
+        isClassTasksSyncConfigured &&
+        !_disposed) {
+      try {
+        final pushRes = await syscalls.ipcCall(
+          'sys-rtdb',
+          'setClassTasks',
+          <String, dynamic>{
+            'schoolCode': _schoolId.trim().toLowerCase(),
+            'classId': '$_grade-$_classNo',
+            'items': _classroomTasks,
+            'tombstones': _classroomTaskTombstones,
+            'updatedBy': _userRole,
+            'updatedAt': DateTime.now().millisecondsSinceEpoch,
+          },
+        );
+        final pushedOk = pushRes is Map &&
+            pushRes['ok'] == true &&
+            pushRes['offlineCached'] != true;
+        _classTasksOfflineFallback = !pushedOk;
+        _safeNotifyListeners();
+      } catch (_) {
+        _classTasksOfflineFallback = true;
+        _safeNotifyListeners();
+      }
+    }
+
+    return merged.changedLocal;
+  }
+
+  /// Saves TaskDock items locally (immediate) and syncs to RTDB when classroom
+  /// identity is configured. Pass [deletedIds] when removing tasks so deletions
+  /// propagate to other connected classroom/teacher clients.
+  Future<Map<String, dynamic>> saveClassroomTasks(
+    List<Map<String, dynamic>> items, {
+    Iterable<String> deletedIds = const <String>[],
+  }) async {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    for (final rawId in deletedIds) {
+      final id = rawId.trim();
+      if (id.isNotEmpty) {
+        _classroomTaskTombstones[id] = nowMs;
+      }
+    }
+    final pruned = BodockClassTaskSync.pruneTombstones(
+      _classroomTaskTombstones,
+      nowMs: nowMs,
+    );
+    _classroomTaskTombstones
+      ..clear()
+      ..addAll(pruned);
+
+    final normalized = items
+        .map((e) => BodockClassTaskSync.normalizeItem(e, defaultUpdatedAtMs: nowMs))
+        .toList();
+    _classroomTasks
+      ..clear()
+      ..addAll(normalized);
+    await _persistLocalClassroomTasksToKv();
+    _classroomTasksVersion++;
+    _safeNotifyListeners();
+
+    if (!isClassTasksSyncConfigured) {
+      _classTasksOfflineFallback = false;
+      return const <String, dynamic>{'ok': true, 'localOnly': true};
+    }
+
+    try {
+      final res = await syscalls.ipcCall(
+        'sys-rtdb',
+        'setClassTasks',
+        <String, dynamic>{
+          'schoolCode': _schoolId.trim().toLowerCase(),
+          'classId': '$_grade-$_classNo',
+          'items': _classroomTasks,
+          'tombstones': _classroomTaskTombstones,
+          'updatedBy': _userRole,
+          'updatedAt': nowMs,
+        },
+      );
+      if (res is Map) {
+        final syncedOnline = res['ok'] == true && res['offlineCached'] != true;
+        _classTasksOfflineFallback = !syncedOnline;
+        _safeNotifyListeners();
+        return res.map((k, v) => MapEntry(k.toString(), v));
+      }
+      _classTasksOfflineFallback = false;
+      _safeNotifyListeners();
+      return const <String, dynamic>{'ok': true};
+    } catch (e) {
+      _classTasksOfflineFallback = true;
+      _safeNotifyListeners();
+      return <String, dynamic>{
+        'ok': false,
+        'offlineCached': true,
+        'error': e.toString(),
+      };
+    }
+  }
+
+  /// Starts real-time RTDB SSE subscription + 6-second polling fallback for
+  /// TaskDock classroom sharing (`class_tasks/{school}/{grade}-{classNo}`).
+  /// Works bidirectionally for both teacher and classroom/student roles.
+  void startClassTasksSync() {
+    if (!isClassTasksSyncConfigured || _disposed) return;
+    stopClassTasksSync();
+    unawaited(startClassTasksSse());
+    unawaited(_pollClassTasks());
+    _classTasksPollTimer = Timer.periodic(
+      const Duration(seconds: 6),
+      (_) => unawaited(_pollClassTasks()),
+    );
+  }
+
+  void stopClassTasksSync() {
+    _classTasksPollTimer?.cancel();
+    _classTasksPollTimer = null;
+    stopClassTasksSse();
+  }
+
+  Future<void> _pollClassTasks() async {
+    if (_disposed || !isClassTasksSyncConfigured) return;
+    await loadClassroomTasks(syncRemote: true);
+  }
+
+  Future<void> startClassTasksSse() async {
+    final rtdbPath = classTasksRtdbPath;
+    if (rtdbPath == null || _disposed) return;
+    stopClassTasksSse();
+    final gen = ++_classTasksSseGeneration;
+
+    final sseRelPath = '$rtdbPath.json';
+    if (_rtdbUnauthorizedPaths.contains(sseRelPath)) return;
+
+    final baseUri = Uri.parse('$_rtdbBaseUrl/$sseRelPath');
+    final authToken = _classroomAuthIdToken;
+    final uri = (authToken != null && authToken.isNotEmpty)
+        ? baseUri.replace(
+            queryParameters: <String, String>{
+              ...baseUri.queryParameters,
+              'auth': authToken,
+            },
+          )
+        : baseUri;
+    final client = _classroomAlertHttpClientOverride ??
+        (_ownedClassTasksSseClient = http.Client());
+
+    try {
+      final req = http.Request('GET', uri);
+      req.headers['Accept'] = 'text/event-stream';
+      req.headers['Cache-Control'] = 'no-cache';
+
+      final resp = await client.send(req).timeout(const Duration(seconds: 10));
+      if (_disposed || gen != _classTasksSseGeneration) return;
+      if (resp.statusCode == 401 || resp.statusCode == 403) {
+        _rtdbUnauthorizedPaths.add(sseRelPath);
+        stopClassTasksSse();
+        return;
+      }
+      if (resp.statusCode != 200) {
+        _scheduleClassTasksSseReconnect();
+        return;
+      }
+
+      final lines = resp.stream
+          .transform(utf8.decoder)
+          .transform(const LineSplitter());
+      _classTasksSseSubscription =
+          BodockClassroomIdentityService.parseRtdbSseStream(lines).listen(
+        (evt) {
+          if (_disposed || gen != _classTasksSseGeneration) return;
+          if ((evt.event == 'put' || evt.event == 'patch') && evt.path == '/') {
+            _classTasksOfflineFallback = false;
+            unawaited(
+              ingestClassroomTasksSnapshot(
+                evt.data,
+                pushMergedIfNeeded: true,
+              ),
+            );
+          } else if (evt.event == 'put' || evt.event == 'patch') {
+            unawaited(_pollClassTasks());
+          }
+        },
+        onError: (_) {
+          if (!_disposed &&
+              gen == _classTasksSseGeneration &&
+              _classTasksPollTimer != null) {
+            _scheduleClassTasksSseReconnect();
+          }
+        },
+        onDone: () {
+          if (!_disposed &&
+              gen == _classTasksSseGeneration &&
+              _classTasksPollTimer != null) {
+            _scheduleClassTasksSseReconnect();
+          }
+        },
+        cancelOnError: true,
+      );
+    } catch (_) {
+      if (!_disposed &&
+          gen == _classTasksSseGeneration &&
+          _classTasksPollTimer != null) {
+        _scheduleClassTasksSseReconnect();
+      }
+    }
+  }
+
+  void _scheduleClassTasksSseReconnect() {
+    _classTasksSseReconnectTimer?.cancel();
+    if (_disposed || _classTasksPollTimer == null) return;
+    _classTasksSseReconnectTimer = Timer(const Duration(seconds: 5), () {
+      if (!_disposed && _classTasksPollTimer != null) {
+        unawaited(startClassTasksSse());
+      }
+    });
+  }
+
+  void stopClassTasksSse() {
+    _classTasksSseGeneration++;
+    _classTasksSseReconnectTimer?.cancel();
+    _classTasksSseReconnectTimer = null;
+    final sub = _classTasksSseSubscription;
+    _classTasksSseSubscription = null;
+    if (sub != null) {
+      unawaited(sub.cancel());
+    }
+    _ownedClassTasksSseClient?.close();
+    _ownedClassTasksSseClient = null;
+  }
 
   void startClassroomAlertPolling() {
     if (_userRole != 'class' || _schoolId.trim().isEmpty || _disposed) return;
