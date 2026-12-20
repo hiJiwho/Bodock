@@ -16,7 +16,7 @@
     {
       "id": "auth",
       "package": "auth",
-      "name": "Bo-dock Auth & Passkey Engine",
+      "name": "인증 서비스",
       "description": "Teacher Google OAuth loopback flow, Zero-Persistence QR/Passkey RTDB session polling, 6-digit Stegano & RFC6238 TOTP.",
       "version": "2.0.0",
       "tier": "system",
@@ -47,7 +47,7 @@
     {
       "id": "class-messaging",
       "package": "class_messaging",
-      "name": "Bo-dock Class Messaging & Meal Call",
+      "name": "교실 메시징 서비스",
       "description": "Firebase RTDB eat_calls (meal call) & classroom messages broadcast/subscribe + interactive banner notification builder.",
       "version": "2.0.0",
       "tier": "system",
@@ -75,7 +75,7 @@
     {
       "id": "cloud-core",
       "package": "cloud_core",
-      "name": "Bo-dock Cloud Core (Drive v3 & RTDB Zero-Waste)",
+      "name": "클라우드 코어",
       "description": "Google Drive API v3 list/download/upload/delete with 401 refresh-token auto-recovery and Firebase RTDB Zero-Waste 24h attendance & assessments.",
       "version": "2.0.0",
       "tier": "system",
@@ -104,7 +104,7 @@
     {
       "id": "files-core",
       "package": "files_core",
-      "name": "Bo-dock Files Core & Metadata Parser",
+      "name": "파일 코어",
       "description": "Local/USB directory scanner, extension router, .bstTBP (32-hex pointer/ZIP/hotspot) & .pen metadata parser.",
       "version": "2.0.0",
       "tier": "system",
@@ -133,7 +133,7 @@
     {
       "id": "neis",
       "package": "neis",
-      "name": "NEIS Open API Meals & Academic Calendar",
+      "name": "NEIS 연동 서비스",
       "description": "NEIS Open API daily & monthly meals, all 19 statutory allergy codes parser, and SchoolSchedule academic calendar with caching.",
       "version": "2.0.0",
       "tier": "system",
@@ -161,7 +161,7 @@
     {
       "id": "office-overlay",
       "package": "office_overlay",
-      "name": "Bo-dock Office Overlay (Windows PPT & HWP)",
+      "name": "오피스 오버레이",
       "description": "Windows-only module: launches PowerPoint / HWP (HWPX) EXE directly via os.launchProcess, tracks active doc & slide show via COM, and provides transparent always-on-top pen overlay toolbar.",
       "version": "2.0.0",
       "tier": "system",
@@ -191,7 +191,7 @@
     {
       "id": "pdf-viewer",
       "package": "pdf_viewer",
-      "name": "Bo-dock PDF Viewer & .file.pen Annotator",
+      "name": "PDF 뷰어",
       "description": "Local and Google Drive PDF viewer with page navigation, zoom/pan viewport, embedded pen-tools annotation overlay, and .file.pen sidecar save/load.",
       "version": "2.0.0",
       "tier": "system",
@@ -220,7 +220,7 @@
     {
       "id": "pen-tools",
       "package": "pen_tools",
-      "name": "Bo-dock Shared Pen Tools & Annotation Toolbar",
+      "name": "판서 도구 코어",
       "description": "Shared multi-page annotation controller & toolbar UI wrapping Root BodockNativePenEngine (pen, highlighter, eraser, palette, stroke width, undo/redo, JSON save/load).",
       "version": "2.0.0",
       "tier": "system",
@@ -249,7 +249,7 @@
     {
       "id": "scheduler",
       "package": "scheduler",
-      "name": "Bo-dock Bell Schedule, NTP & Sleep Scheduler",
+      "name": "스케줄러 서비스",
       "description": "HTTP Date RTT/2 NTP time offset sync, 13-field BellScheduleCalculator, and after-school automatic display/suspend sleep scheduler.",
       "version": "2.0.0",
       "tier": "system",
@@ -278,7 +278,7 @@
     {
       "id": "school",
       "package": "school",
-      "name": "Bo-dock School Profile & TimeSettings",
+      "name": "학교 정보 서비스",
       "description": "Boardest Control Firestore schoolId lookup, dedicated roomId, 13-field TimeSettings persistence, and legacy Boardest migration loader.",
       "version": "2.0.0",
       "tier": "system",
@@ -306,7 +306,7 @@
     {
       "id": "store",
       "package": "store",
-      "name": "Bo-dock Store & A/B Updater",
+      "name": "Bo-dock 스토어",
       "description": "Schema v3 store catalog, semver comparison, silent background A/B update planner, and module installation UI.",
       "version": "2.0.0",
       "tier": "system",
@@ -337,7 +337,7 @@
     {
       "id": "tbp-viewer",
       "package": "tbp_viewer",
-      "name": "Bo-dock TBP & Canva Unified Digital Textbook Viewer",
+      "name": "TBP 교안 뷰어",
       "description": "Unified .bstTBP, Canva, Google Slides, and MiriCanvas digital textbook viewer with URL normalization, hotspot navigation, embedded webview, and transparent pen overlay.",
       "version": "2.0.0",
       "tier": "system",
@@ -367,7 +367,7 @@
     {
       "id": "timetable",
       "package": "timetable",
-      "name": "Bo-dock Direct Comcigan Timetable Engine",
+      "name": "컴시간 시간표",
       "description": "Direct Comcigan client with CP949/EUC-KR decoder + mojibake repair, class/teacher/dedicated-room weekly timetable.",
       "version": "2.0.0",
       "tier": "system",
@@ -395,7 +395,7 @@
     {
       "id": "webview",
       "package": "webview",
-      "name": "Bo-dock WebView & BodockSDK Bridge",
+      "name": "웹뷰 런타임",
       "description": "Second/Third-party WebView helper wrapping Root BodockNativeWebView: loads .web.BDM HTML/URL, injects window.BodockSDK (+ widget API), enforces public-only permission gate, and relays JS<->IPC.",
       "version": "2.0.0",
       "tier": "system",
@@ -637,67 +637,6 @@
       "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/cloud.flutter.BDM",
       "sha256": "5a4f6239ef023baf86d5309d45af54d9ef3c7aa107578adb57f26981bca40573",
       "sizeBytes": 776362
-    },
-    {
-      "id": "drive-manager",
-      "package": "drive_manager",
-      "name": "DriveManager · 교사용 드라이브",
-      "description": "Boardest Teacher giant-card and list toggle Google Drive explorer with bst-save/bst-pen/bst-textbookpro tabs, one-click extension filters (PDF/PPTX/HWP/BSTTBP), search, upload/delete/new-folder, and TBP bundle actions.",
-      "version": "2.0.0",
-      "tier": "first",
-      "format": "flutter.BDM",
-      "encrypted": true,
-      "required": false,
-      "modes": [
-        "teacher"
-      ],
-      "entryLibrary": "package:drive_manager/main.dart",
-      "hasUi": true,
-      "hasBoot": false,
-      "hasWidget": false,
-      "permissions": [
-        "auth",
-        "cloud-core",
-        "pdf-viewer",
-        "tbp-viewer",
-        "files-core",
-        "kv",
-        "toast",
-        "theme"
-      ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/drive-manager.flutter.BDM",
-      "sha256": "35f357748a9443cbf2bd8c553f22e1f7f4b19ce252fdf5d7929d3d48d597872d",
-      "sizeBytes": 775779
-    },
-    {
-      "id": "files",
-      "package": "files",
-      "name": "FilesDock · 파일 탐색기",
-      "description": "Local and USB classroom file explorer with extension filters and smart routing to pdf-viewer, tbp-viewer, and office-overlay.",
-      "version": "2.0.0",
-      "tier": "first",
-      "format": "flutter.BDM",
-      "encrypted": true,
-      "required": false,
-      "modes": [
-        "classroom",
-        "teacher"
-      ],
-      "entryLibrary": "package:files/main.dart",
-      "hasUi": true,
-      "hasBoot": false,
-      "hasWidget": false,
-      "permissions": [
-        "files-core",
-        "pdf-viewer",
-        "tbp-viewer",
-        "kv",
-        "toast",
-        "theme"
-      ],
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/first/files.flutter.BDM",
-      "sha256": "15f5adeae5a5b9e5a1c66669fa2240fdfa3545a1fbfbb687e041b97b9fb69c51",
-      "sizeBytes": 775155
     },
     {
       "id": "meal",

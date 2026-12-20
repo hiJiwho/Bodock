@@ -324,7 +324,7 @@ class BodockModuleWindow extends StatelessWidget {
                 behavior: HitTestBehavior.opaque,
                 onPanUpdate: (d) => onHeaderDrag?.call(d.delta),
                 child: Container(
-                  height: headerHeight,
+                  height: headerHeight + 1.0,
                   decoration: const BoxDecoration(
                     color: BodockSurfaceTokens.surfaceAlt,
                     border: Border(
@@ -689,14 +689,16 @@ class _DesktopModuleWindowOverlayState
                           });
                           unawaited(_saveGeometry());
                         },
-                  body: Scaffold(
-                    backgroundColor: BodockSurfaceTokens.bg,
-                    body: BodockModuleView(
-                      manager: widget.manager,
-                      module: widget.module,
-                      initialParams: widget.params,
-                      hideHeader: true,
-                      onClose: widget.onClose,
+                  body: ScaffoldMessenger(
+                    child: Scaffold(
+                      backgroundColor: BodockSurfaceTokens.bg,
+                      body: BodockModuleView(
+                        manager: widget.manager,
+                        module: widget.module,
+                        initialParams: widget.params,
+                        hideHeader: true,
+                        onClose: widget.onClose,
+                      ),
                     ),
                   ),
                 ),
@@ -793,7 +795,7 @@ abstract final class BodockPopupModal {
                             children: [
                               Container(
                                 key: const Key('bodock_modal_header'),
-                                height: 52,
+                                height: 57,
                                 padding: const EdgeInsets.only(left: 16, right: 8),
                                 decoration: const BoxDecoration(
                                   color: BodockColors.surface,
@@ -856,8 +858,8 @@ abstract final class BodockPopupModal {
                                       const SizedBox(width: 8),
                                     ],
                                     SizedBox(
-                                      width: 44,
-                                      height: 40,
+                                      width: 56,
+                                      height: 56,
                                       child: Tooltip(
                                         message: '닫기',
                                         child: Material(

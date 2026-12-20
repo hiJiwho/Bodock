@@ -258,8 +258,8 @@ void main() {
           id: 'timer-web',
           name: 'TimerWeb',
           version: '1.0.0',
-          layer: BodockLayer.sysmod,
-          description: 'Second-party .web.BDM test',
+          layer: BodockLayer.thirdmod,
+          description: 'Third-party .web.BDM test',
           entry: 'index.html',
         );
 

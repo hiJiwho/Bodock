@@ -213,6 +213,17 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      final upgradeScrollable = find.descendant(
+        of: find.byKey(const Key('bodock_store_catalog_list')),
+        matching: find.byType(Scrollable),
+      );
+      await tester.scrollUntilVisible(
+        find.text('ClockDock  (v0.7.3.0 → v2.0.0)'),
+        200,
+        scrollable: upgradeScrollable.first,
+      );
+      await tester.pumpAndSettle();
+
       expect(find.text('ClockDock  (v0.7.3.0 → v2.0.0)'), findsOneWidget);
       expect(find.text('업데이트'), findsOneWidget);
       expect(find.text('업데이트 (v0.7.3.0 → v2.0.0)'), findsNothing);
@@ -228,6 +239,17 @@ void main() {
         MaterialApp(
           home: Scaffold(body: BodockStoreView(manager: downgradeManager)),
         ),
+      );
+      await tester.pumpAndSettle();
+
+      final downgradeScrollable = find.descendant(
+        of: find.byKey(const Key('bodock_store_catalog_list')),
+        matching: find.byType(Scrollable),
+      );
+      await tester.scrollUntilVisible(
+        find.text('ClockDock  (v2.0.0)'),
+        200,
+        scrollable: downgradeScrollable.first,
       );
       await tester.pumpAndSettle();
 

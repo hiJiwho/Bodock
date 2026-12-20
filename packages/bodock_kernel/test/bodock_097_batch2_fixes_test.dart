@@ -388,8 +388,9 @@ void main() {
     test('PenDock brand tagline & built-in description match implemented features', () {
       final brand = BodockPluginBrand.registry['mod-pendock'];
       expect(brand, isNotNull);
-      expect(brand!.tagline.contains('도형'), isFalse);
-      expect(brand.tagline.contains('레이저'), isFalse);
+      expect(brand!.tagline, contains('1·2·4분할'));
+      expect(brand.tagline, contains('도형'));
+      expect(brand.tagline, contains('레이저'));
     });
   });
 }

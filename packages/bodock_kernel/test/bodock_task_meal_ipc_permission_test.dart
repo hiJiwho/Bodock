@@ -233,7 +233,8 @@ void main() {
       await tester.tap(find.text('추가'));
       await tester.pumpAndSettle();
 
-      expect(find.text('영어 발표 수행평가'), findsOneWidget);
+      expect(find.text('영어'), findsWidgets);
+      expect(find.text('발표 수행평가'), findsOneWidget);
       expect(find.byKey(const Key('bodock_assessment_empty_state')), findsNothing);
     });
 

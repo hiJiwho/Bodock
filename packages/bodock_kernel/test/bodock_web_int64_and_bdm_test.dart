@@ -17,12 +17,15 @@ Uint8List _compileAndEncryptTestBdm(String moduleId) {
   final program = compiler.compile({
     'bodock_web_test': {
       'main.dart': '''
+import 'package:bodock_root/bridge.dart';
 import 'package:flutter/material.dart';
 
 Widget buildRoot(String payloadJson) {
-  return Material(
-    color: const Color(0xFF141824),
-    child: Container(
+  return bodockMaterial(
+    0xFF141824,
+    0.0,
+    0.0,
+    Container(
       padding: const EdgeInsets.all(12.0),
       child: Column(
         children: [

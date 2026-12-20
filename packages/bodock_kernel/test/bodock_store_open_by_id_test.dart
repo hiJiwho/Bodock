@@ -263,6 +263,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(await launchFuture, isTrue);
+        debugDefaultTargetPlatformOverride = null;
       },
     );
 

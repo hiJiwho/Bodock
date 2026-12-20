@@ -437,7 +437,7 @@ Future<String> callAuthBlocked() async {
         moduleId: 'neis',
         source: '''
 String handleIpc(String method, String payloadJson) {
-  return '{"source":"sys-bdm-v1","method":"' + method + '"}';
+  return '{"source":"sys-bdm-v1","origin":"neis","dishes":["Bibimbap"],"method":"' + method + '"}';
 }
 ''',
       );

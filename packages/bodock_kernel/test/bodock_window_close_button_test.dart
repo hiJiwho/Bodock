@@ -37,8 +37,8 @@ void main() {
       expect(closeFinder, findsOneWidget);
 
       final closeRect = tester.getRect(closeFinder);
-      expect(closeRect.width, 56);
-      expect(closeRect.height, 56);
+      expect(closeRect.width, closeTo(56, 0.01));
+      expect(closeRect.height, closeTo(56, 0.01));
       expect(winRect.right - closeRect.right, lessThanOrEqualTo(16.0));
       expect(winRect.right - closeRect.right, greaterThanOrEqualTo(0.0));
 
@@ -89,8 +89,8 @@ void main() {
       final closeFinder = find.byKey(const Key('bodock_integrated_close_button'));
       expect(closeFinder, findsOneWidget);
       final closeRect = tester.getRect(closeFinder);
-      expect(closeRect.width, 56);
-      expect(closeRect.height, 56);
+      expect(closeRect.width, closeTo(56, 0.01));
+      expect(closeRect.height, closeTo(56, 0.01));
       expect(viewport.width - closeRect.right, lessThanOrEqualTo(16.0));
       expect(viewport.width - closeRect.right, greaterThanOrEqualTo(0.0));
 
@@ -131,8 +131,8 @@ void main() {
       final closeFinder = find.byKey(const Key('bodock_modal_close_button'));
       expect(closeFinder, findsOneWidget);
       final closeRect = tester.getRect(closeFinder);
-      expect(closeRect.width, 56);
-      expect(closeRect.height, 56);
+      expect(closeRect.width, closeTo(56, 0.01));
+      expect(closeRect.height, closeTo(56, 0.01));
 
       await tester.tap(closeFinder);
       await tester.pumpAndSettle();

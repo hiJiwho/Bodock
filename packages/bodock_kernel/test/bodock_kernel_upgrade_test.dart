@@ -129,6 +129,7 @@ void main() {
       final ids = manager.allCatalogModules.map((m) => m.id).toSet();
       expect(ids, isNot(contains('mod-student')));
       expect(ids, isNot(contains('mod-timetable-student')));
+      expect(ids, isNot(contains('mod-filesdock')));
       expect(
         ids,
         containsAll([
@@ -139,13 +140,17 @@ void main() {
           'mod-assessment',
           'mod-pendock',
           'mod-randomdock',
-          'mod-filesdock',
           'mod-teacher',
           'mod-mealcall-teacher',
           'mod-msgdock-teacher',
-          'mod-assessment-teacher',
           'sys-hwp',
         ]),
+      );
+      final builtInIds =
+          BodockModuleManager.builtInCatalogModules.map((m) => m.id).toSet();
+      expect(
+        builtInIds,
+        containsAll(['mod-filesdock', 'mod-assessment-teacher']),
       );
 
       expect(bodockDisplayName('mod-clock'), 'ClockDock');
