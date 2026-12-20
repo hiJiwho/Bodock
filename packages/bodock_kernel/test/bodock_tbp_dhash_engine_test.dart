@@ -330,4 +330,113 @@ void main() {
       expect(engine.lastDetectedPage, 6);
     });
   });
+
+  group('Surface QA 2nd-round TBP page tracking & navigation regressions', () {
+    test('buildHashJsScript wires fast burst rescan, MutationObserver, iframe binding, and editable input guard', () {
+      final script = BodockTbpDhashEngine.buildHashJsScript();
+      expect(script, contains('window.__bstScheduleBurstCheck'));
+      expect(script, contains('MutationObserver'));
+      expect(script, contains('history.pushState'));
+      expect(script, contains('isEditableTarget'));
+      expect(script, contains("addEventListener('pointerup'"));
+      expect(script, contains('window.checkPage(true)'));
+      expect(script, contains('meta.content !== targetViewport'));
+    });
+
+    test('navigatePage generates guarded clickable selectors, viewer API probe, keydown+keyup, and gotoPage support', () async {
+      final evaluated = <String>[];
+      final webCtrl = BodockNativeWebViewController()
+        ..headlessJsEvaluator = (script) async {
+          evaluated.add(script);
+          return null;
+        };
+      addTearDown(webCtrl.dispose);
+
+      final engine = BodockTbpDhashEngine(
+        onDhashChanged: (_) {},
+        pollingInterval: const Duration(hours: 1),
+        isWebOverride: false,
+      );
+      addTearDown(engine.dispose);
+
+      engine.attachController(webCtrl);
+      await Future<void>.delayed(Duration.zero);
+      evaluated.clear();
+
+      // Next page uses guarded selectors, viewer API, and keydown+keyup fallback
+      await engine.navigatePage(isNext: true, pageTurnMode: 'pageUpDown');
+      expect(evaluated.length, 1);
+      final nextScript = evaluated.single;
+      expect(nextScript, contains('isClickable'));
+      expect(nextScript, contains('aria-disabled'));
+      expect(nextScript, contains('tryViewerApi'));
+      expect(nextScript, contains("KeyboardEvent('keydown'"));
+      expect(nextScript, contains("KeyboardEvent('keyup'"));
+      expect(nextScript, contains('window.__bstScheduleBurstCheck'));
+
+      // Lightweight burst checks fire after 50ms without re-injecting full script
+      await Future<void>.delayed(const Duration(milliseconds: 220));
+      final lightChecks = evaluated
+          .where((s) => s.contains('window.checkPage(false)'))
+          .toList();
+      expect(lightChecks.length, greaterThanOrEqualTo(2));
+      expect(lightChecks.every((s) => !s.contains('sync1536Scale')), isTrue);
+
+      // Direct targetPage jump (e.g. 160 + GO)
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      evaluated.clear();
+      await engine.navigatePage(
+        isNext: true,
+        pageTurnMode: 'pageUpDown',
+        targetPage: 160,
+      );
+      expect(evaluated.first, contains('var targetPage = 160;'));
+      expect(evaluated.first, contains('tryGotoInput'));
+    });
+
+    testWidgets(
+        'BodockTbpViewerDialog updates immediately from ui_home to ui_ebook_158_4003_1 without stale page drift',
+        (tester) async {
+      tester.view.physicalSize = const Size(1440, 1000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final webCtrl = BodockNativeWebViewController();
+      addTearDown(webCtrl.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BodockTbpViewerDialog(
+              title: '국어 2-1',
+              url: _kTestTbpUrl,
+              webViewController: webCtrl,
+              onOpenExternal: () async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // Home scene should not spuriously advance page number
+      webCtrl.dispatchJsMessage(
+        jsonEncode({'type': 'dhashResult', 'hash': 'ui_home'}),
+      );
+      await tester.pump();
+      expect(find.byKey(const Key('bodock_tbp_dhash_label')), findsOneWidget);
+      expect(find.text('ui_home'), findsOneWidget);
+
+      // TOC jump to page 158 updates both page label and dHash label immediately
+      webCtrl.dispatchJsMessage(
+        jsonEncode({'type': 'dhashResult', 'hash': 'ui_ebook_158_4003_1'}),
+      );
+      await tester.pump();
+      expect(find.text('158 쪽'), findsOneWidget);
+      expect(find.text('ui_ebook_158_4003_1'), findsOneWidget);
+    });
+  });
 }

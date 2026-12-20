@@ -1,7 +1,10 @@
+import 'dart:io';
 import 'dart:async';
 import 'dart:convert';
 
 import 'package:bodock_kernel/bodock_kernel.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -403,7 +406,8 @@ void main() {
                           'schoolName': '양동중학교',
                           'meals': const <String, dynamic>{},
                           'days': const <Map<String, dynamic>>[],
-                          'origin': 'offline',
+                          'origin': 'neis',
+                          'resultCode': 'INFO-200',
                         };
                       },
                     ),
@@ -500,5 +504,254 @@ void main() {
     );
     expect(find.text('1월에 등록된 급식 식단이 없습니다.'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'Monthly meal calendar distinguishes offline/error payload from true empty month and retries cleanly',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    var decAttempts = 0;
+    final openedAt = DateTime(2026, 12, 21, 12, 52);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: BodockMonthlyMealCalendarDialog(
+            schoolName: '양동중학교',
+            initialDate: openedAt,
+            today: openedAt,
+            onFetchMonth: (year, month) async {
+              if (year == 2026 && month == 12) {
+                decAttempts++;
+                if (decAttempts == 1) {
+                  return <String, dynamic>{
+                    'ok': false,
+                    'year': year,
+                    'month': month,
+                    'schoolName': '양동중학교',
+                    'meals': const <String, dynamic>{},
+                    'days': const <Map<String, dynamic>>[],
+                    'origin': 'offline',
+                    'error': 'NEIS 서버 응답 오류 (HTTP 500)',
+                  };
+                }
+                return <String, dynamic>{
+                  'year': year,
+                  'month': month,
+                  'schoolName': '양동중학교',
+                  'origin': 'neis',
+                  'meals': <String, dynamic>{
+                    '20261221': <String, dynamic>{
+                      'ymd': '20261221',
+                      'mealType': '중식',
+                      'mealCode': '2',
+                      'dishes': const <String>['현미밥', '된장국'],
+                      'calories': '767.4 Kcal',
+                    },
+                  },
+                  'days': const <Map<String, dynamic>>[],
+                };
+              }
+              return <String, dynamic>{
+                'year': year,
+                'month': month,
+                'schoolName': '양동중학교',
+                'origin': 'neis',
+                'resultCode': 'INFO-200',
+                'meals': const <String, dynamic>{},
+                'days': const <Map<String, dynamic>>[],
+              };
+            },
+          ),
+        ),
+      ),
+    );
+
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    // Must show error + retry, NEVER "등록된 급식 식단이 없습니다."
+    expect(find.byKey(const Key('bodock_month_calendar_error')), findsOneWidget);
+    expect(find.text('NEIS 서버 응답 오류 (HTTP 500)'), findsOneWidget);
+    expect(find.byKey(const Key('bodock_month_calendar_empty')), findsNothing);
+    expect(find.textContaining('등록된 급식 식단이 없습니다.'), findsNothing);
+
+    // Retry must NOT have been poisoned by _monthCache and should load 12/21 meal.
+    await tester.tap(
+      find.byKey(const Key('bodock_month_calendar_retry_button')),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(decAttempts, 2);
+    expect(find.byKey(const Key('bodock_month_calendar_error')), findsNothing);
+    expect(find.byKey(const Key('bodock_month_calendar_day_21')), findsOneWidget);
+    expect(find.text('현미밥'), findsOneWidget);
+  });
+
+  group('BodockModuleManager.fetchMonthMeals real NEIS HTTP & IPC fallback', () {
+    test('parses NEIS monthly response, prefers lunch, handles INFO-200 vs ERROR-500, and caches safely', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'bodock_oobe_profile_v1': jsonEncode(<String, dynamic>{
+          'schoolName': '양동중학교',
+          'atptCode': 'B10',
+          'sdSchulCode': '7010057',
+        }),
+      });
+
+      final seenUris = <Uri>[];
+      var mode = 'ok';
+      final client = MockClient((req) async {
+        seenUris.add(req.url);
+        if (mode == 'ok') {
+          return http.Response(
+            jsonEncode(<String, dynamic>{
+              'mealServiceDietInfo': [
+                {
+                  'head': [
+                    {'list_total_count': 2},
+                    {
+                      'RESULT': {'CODE': 'INFO-000', 'MESSAGE': '정상 처리되었습니다.'},
+                    },
+                  ],
+                },
+                {
+                  'row': [
+                    {
+                      'MLSV_YMD': '20261221',
+                      'MMEAL_SC_CODE': '1',
+                      'MMEAL_SC_NM': '조식',
+                      'DDISH_NM': '식빵<br/>우유',
+                      'CAL_INFO': '400.0 Kcal',
+                    },
+                    {
+                      'MLSV_YMD': '20261221',
+                      'MMEAL_SC_CODE': '2',
+                      'MMEAL_SC_NM': '중식',
+                      'DDISH_NM': '현미밥<br/>김치찌개',
+                      'CAL_INFO': '767.4 Kcal',
+                    },
+                  ],
+                },
+              ],
+            }),
+            200,
+            headers: const {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        if (mode == 'info200') {
+          return http.Response(
+            jsonEncode(<String, dynamic>{
+              'RESULT': {'CODE': 'INFO-200', 'MESSAGE': '해당하는 데이터가 없습니다.'},
+            }),
+            200,
+            headers: const {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        if (mode == 'neis_error') {
+          return http.Response(
+            jsonEncode(<String, dynamic>{
+              'RESULT': {'CODE': 'ERROR-500', 'MESSAGE': '서버 오류'},
+            }),
+            200,
+            headers: const {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        return http.Response('Internal Server Error', 500);
+      });
+
+      await http.runWithClient(() async {
+        final manager = BodockModuleManager();
+        await manager.initialize();
+
+        // 1. Valid December 2026 monthly fetch
+        final dec = await manager.fetchMonthMeals(year: 2026, month: 12);
+        expect(dec['origin'], 'neis');
+        expect(dec['ok'], isNot(false));
+        final meals = dec['meals'] as Map<String, dynamic>;
+        expect(meals.containsKey('20261221'), isTrue);
+        expect((meals['20261221'] as Map)['mealCode'], '2');
+        expect((meals['20261221'] as Map)['calories'], '767.4 Kcal');
+        expect(seenUris.last.queryParameters['ATPT_OFCDC_SC_CODE'], 'B10');
+        expect(seenUris.last.queryParameters['SD_SCHUL_CODE'], '7010057');
+        expect(seenUris.last.queryParameters['MLSV_FROM_YMD'], '20261201');
+        expect(seenUris.last.queryParameters['MLSV_TO_YMD'], '20261231');
+
+        // 2. Transient HTTP 500 on already-cached Dec falls back to cached data with fromCache: true
+        mode = 'http500';
+        final decCached = await manager.fetchMonthMeals(year: 2026, month: 12);
+        expect(decCached['fromCache'], isTrue);
+        expect((decCached['meals'] as Map).containsKey('20261221'), isTrue);
+
+        // 3. True empty month (NEIS INFO-200) -> origin: neis, no error
+        mode = 'info200';
+        final jan = await manager.fetchMonthMeals(year: 2027, month: 1);
+        expect(jan['origin'], 'neis');
+        expect(jan['resultCode'], 'INFO-200');
+        expect(jan['error'], isNull);
+        expect((jan['meals'] as Map), isEmpty);
+
+        // 4. NEIS ERROR-500 on uncached month -> ok: false + error (NOT cached as empty)
+        mode = 'neis_error';
+        final feb = await manager.fetchMonthMeals(year: 2027, month: 2);
+        expect(feb['ok'], isFalse);
+        expect(feb['error'].toString(), contains('ERROR-500'));
+      }, () => client);
+    });
+
+    test('BodockSyscalls falls back to built-in handler when bridge .sys.BDM returns error or stub for getMonthMeals', () async {
+      final tmp = await Directory.systemTemp.createTemp('bodock_neis_fb_');
+      addTearDown(() async {
+        if (await tmp.exists()) await tmp.delete(recursive: true);
+      });
+      final abStore = BodockAbSlotStore(tmp);
+      await abStore.init();
+      final bridge = BodockRootBridge();
+      await bridge.init();
+      // Simulate an older neis.sys.BDM registering a stub that lacks meals/days
+      bridge.registerIpc('neis.getMonthMeals', (_) {
+        return jsonEncode(<String, dynamic>{
+          'ok': true,
+          'service': 'sys-neis',
+          'method': 'getMonthMeals',
+        });
+      });
+      final runtime = BodockEvcRuntime(abStore: abStore, bridge: bridge);
+      final syscalls = BodockSyscalls();
+      syscalls.attachEvcRuntime(runtime);
+
+      var builtInCalled = false;
+      syscalls.registerService('sys-neis', (method, params) async {
+        if (method == 'getMonthMeals') {
+          builtInCalled = true;
+          return <String, dynamic>{
+            'origin': 'neis',
+            'meals': <String, dynamic>{
+              '20261221': <String, dynamic>{
+                'ymd': '20261221',
+                'dishes': const <String>['현미밥'],
+              },
+            },
+            'days': const <Map<String, dynamic>>[],
+          };
+        }
+        return const <String, dynamic>{};
+      });
+
+      final res = await syscalls.ipcCall('sys-neis', 'getMonthMeals', {
+        'year': 2026,
+        'month': 12,
+      });
+      expect(builtInCalled, isTrue);
+      expect(res, isA<Map>());
+      expect((res as Map)['origin'], 'neis');
+      expect((res['meals'] as Map).containsKey('20261221'), isTrue);
+    });
   });
 }

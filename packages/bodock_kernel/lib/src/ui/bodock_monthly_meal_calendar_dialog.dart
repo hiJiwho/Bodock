@@ -187,6 +187,31 @@ class _BodockMonthlyMealCalendarDialogState
     unawaited(_fetchMonthFromApi(_year, _month));
   }
 
+  static bool _isFailurePayload(
+    Map<String, dynamic> payload,
+    Map<int, BodockMonthMealDay> parsed,
+  ) {
+    if (payload.isEmpty) return true;
+    if (payload['ok'] == false) return true;
+    final rawError = payload['error']?.toString().trim() ?? '';
+    if (rawError.isNotEmpty) return true;
+    final origin = (payload['origin'] ?? '').toString().trim().toLowerCase();
+    if (parsed.isEmpty && (origin == 'offline' || origin == 'error')) {
+      return true;
+    }
+    return false;
+  }
+
+  static String _friendlyErrorMessage(Map<String, dynamic> payload) {
+    final raw = payload['error']?.toString().trim() ?? '';
+    if (raw.isNotEmpty &&
+        raw.length <= 120 &&
+        !_looksLikeRawJsonDish(raw)) {
+      return raw;
+    }
+    return '월간 급식 정보를 불러오지 못했습니다.';
+  }
+
   Future<void> _fetchMonthFromApi(int year, int month) async {
     final seq = ++_fetchSeq;
     try {
@@ -197,6 +222,17 @@ class _BodockMonthlyMealCalendarDialogState
         year: year,
         month: month,
       );
+      if (_isFailurePayload(payload, parsed)) {
+        final message = _friendlyErrorMessage(payload);
+        setState(() {
+          if (_year == year && _month == month) {
+            _days = const <int, BodockMonthMealDay>{};
+            _loading = false;
+            _error = message;
+          }
+        });
+        return;
+      }
       _monthCache['$year-$month'] = parsed;
       setState(() {
         if (_year == year && _month == month) {
