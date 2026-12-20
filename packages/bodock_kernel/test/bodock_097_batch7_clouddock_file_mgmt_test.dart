@@ -507,5 +507,133 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'Web guard SnackBar renders with 4s duration even without an ancestor flutter/material ScaffoldMessenger (material_ui host)',
+      (tester) async {
+        BodockIntegratedModuleView.debugForceWebCloudFileOps = true;
+        final webManager = _TestCloudManager(connected: true);
+        addTearDown(webManager.dispose);
+
+        var uploadCalls = 0;
+        var downloadCalls = 0;
+        webManager.syscalls.registerService('sys-drive', (method, _) async {
+          if (method == 'listFiles') {
+            return <String, dynamic>{
+              'ok': true,
+              'origin': 'drive',
+              'files': <Map<String, dynamic>>[
+                <String, dynamic>{
+                  'id': 'web_no_ms_f1',
+                  'name': '공유자료.pdf',
+                  'mimeType': 'application/pdf',
+                  'webViewLink': 'https://drive.google.com/file/d/web_no_ms_f1/view',
+                },
+                <String, dynamic>{
+                  'id': 'web_no_ms_f2',
+                  'name': '로컬전용.bin',
+                  'mimeType': 'application/octet-stream',
+                },
+              ],
+            };
+          }
+          if (method == 'uploadFile') uploadCalls++;
+          if (method == 'downloadFile') downloadCalls++;
+          return <String, dynamic>{'ok': true};
+        });
+
+        tester.view.physicalSize = const Size(1280, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        // Host inside WidgetsApp (no flutter/material ScaffoldMessenger ancestor),
+        // matching apps/bodock_class which uses package:material_ui's MaterialApp.
+        await tester.pumpWidget(
+          WidgetsApp(
+            key: const ValueKey('no_material_messenger_app'),
+            color: const Color(0xFF000000),
+            pageRouteBuilder: <T>(RouteSettings settings, WidgetBuilder builder) =>
+                PageRouteBuilder<T>(
+              settings: settings,
+              pageBuilder: (context, _, __) => builder(context),
+            ),
+            home: BodockModuleView(
+              key: const ValueKey('web_cloud_no_messenger_view'),
+              manager: webManager,
+              module: _kCloudMod,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1) Upload button -> web guard SnackBar (4s duration)
+        await tester.tap(find.byKey(const Key('bodock_cloud_upload_button')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(uploadCalls, 0);
+        expect(
+          find.text('웹 환경에서는 로컬 파일 업로드를 지원하지 않습니다. 데스크탑 앱을 이용해 주세요.'),
+          findsOneWidget,
+        );
+        final uploadSnack = tester.widget<SnackBar>(find.byType(SnackBar));
+        expect(uploadSnack.duration, const Duration(seconds: 4));
+
+        // Still visible at ~2.3s, dismissed after >4.5s
+        await tester.pump(const Duration(seconds: 2));
+        expect(
+          find.text('웹 환경에서는 로컬 파일 업로드를 지원하지 않습니다. 데스크탑 앱을 이용해 주세요.'),
+          findsOneWidget,
+        );
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpAndSettle();
+        expect(find.byType(SnackBar), findsNothing);
+
+        // 2) Download button with webViewLink -> opens external URL + SnackBar
+        await tester.tap(
+          find.byKey(const Key('bodock_cloud_file_download_button_web_no_ms_f1')),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(downloadCalls, 0);
+        expect(
+          webManager.openedExternalUrls,
+          ['https://drive.google.com/file/d/web_no_ms_f1/view'],
+        );
+        expect(
+          find.text('웹 환경에서는 외부 링크로 열기를 안내합니다.'),
+          findsOneWidget,
+        );
+        final linkSnack = tester.widget<SnackBar>(find.byType(SnackBar));
+        expect(linkSnack.duration, const Duration(seconds: 4));
+
+        // 3) Download button without webViewLink -> desktop-only SnackBar
+        await tester.tap(
+          find.byKey(const Key('bodock_cloud_file_download_button_web_no_ms_f2')),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(downloadCalls, 0);
+        expect(
+          find.text('웹 환경에서는 직접 다운로드를 지원하지 않습니다. 데스크탑 앱을 이용해 주세요.'),
+          findsOneWidget,
+        );
+
+        // 4) Non-TBP row tap without webViewLink -> desktop-only SnackBar
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const Key('bodock_cloud_file_row_web_no_ms_f2')),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(
+          find.text('웹 환경에서는 직접 다운로드를 지원하지 않습니다. 데스크탑 앱을 이용해 주세요.'),
+          findsOneWidget,
+        );
+      },
+    );
   });
 }
