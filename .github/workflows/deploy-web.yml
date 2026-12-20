@@ -51,6 +51,10 @@ jobs:
         with:
           node-version: 22
 
+      - name: Test Comcigan Worker
+        working-directory: Bodock/tools/comcigan_worker
+        run: node test_comcigan.mjs
+
       - name: Build Bo-dock Web (teach & fast.bodock)
         working-directory: Bodock/apps/bodock_class
         run: |

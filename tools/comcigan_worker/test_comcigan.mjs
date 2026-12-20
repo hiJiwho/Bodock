@@ -3,6 +3,8 @@ import worker, {
   toAnonymousTeacherKey,
   matchesTeacherName,
   decodeCellIndices,
+  parseCellValue,
+  resolveComciganStructure,
   parseTimetableGrid,
   extractTeacherPeriodsFromRaw,
   extractSchoolCodeDecoder,
@@ -478,6 +480,167 @@ await runTest('stale cached session auto-invalidates and retries once on corrupt
     assert.equal(b2.count, 1);
     assert.equal(bootstrapCalls, 2, 'Expected cache invalidation + 1 fresh bootstrap');
     assert.equal(postCalls, 3, 'Expected 1 retry POST after stale session failure');
+  } finally {
+    globalThis.fetch = originalFetch;
+    clearComciSessionCache();
+  }
+});
+
+
+// 6. Dynamic hourly-rotated [A-Z]{3}\d{3} keys & ">"-prefixed daily-change cells regression tests
+await runTest('parseCellValue handles numbers, ">"-prefixed daily changes, ">0" cancellations, and invalid values safely', () => {
+  assert.deepEqual(parseCellValue(21039), { value: 21039, explicitChange: false });
+  assert.deepEqual(parseCellValue('>26049'), { value: 26049, explicitChange: true });
+  assert.deepEqual(parseCellValue('>0'), { value: 0, explicitChange: true });
+  assert.deepEqual(parseCellValue('0'), { value: 0, explicitChange: false });
+  assert.deepEqual(parseCellValue(null), { value: 0, explicitChange: false });
+  assert.deepEqual(parseCellValue('101_과학실'), { value: 0, explicitChange: false });
+});
+
+const dynamicRotatedRaw = {
+  교사수: 4,
+  분리: 1000,
+  버젼: '2023.11.06',
+  열람제한일: '1899-12-30',
+  학기시작일자: '2026-08-01',
+  PYQ757: '2026-12-21',
+  ENY491: '2026-12-16 14:16:31',
+  // Bell times should NOT be mistaken for subjects or teachers
+  ZVA226: ['1(09:00)', '2(09:55)', '3(10:50)', '4(11:45)'],
+  // Dynamic teacher array: length === 교사수 + 1, index 0 is ''
+  GZC288: ['', '조현*', '김예*', '이미*', '박영*'],
+  // Dynamic subject array: index 0 is count (length - 1)
+  SXP602: [4, '진로', '과학2', '수학', '국어'],
+  // Room 4D grid (must be ignored by timetable grid detector)
+  JXC452: [
+    3,
+    [
+      null,
+      [null, [0, '101_진로실', '202_과학실', 0], [0], [0], [0], [0]],
+    ],
+  ],
+  // Orig 4D grid (pure numeric)
+  FQE218: [
+    3,
+    [
+      null,
+      [
+        null,
+        // Mon: 1교시 국어(4) 박영*(4)=4004, 2교시 과학2(2) 김예*(2)=2002, 3교시 수학(3) 이미*(3)=3003, 4교시 국어(4) 박영*(4)=4004
+        [4, 4004, 2002, 3003, 4004],
+        [0],
+        [0],
+        [0],
+        [0],
+      ],
+    ],
+  ],
+  // Daily 4D grid (with ">" change prefix and ">0" cancellation)
+  RJW555: [
+    3,
+    [
+      null,
+      [
+        null,
+        // Mon: 1교시 changed to 진로(1) 조현*(1)=">1001", 2교시 unchanged 2002, 3교시 0 -> fallback to FQE218 (3003), 4교시 cancelled ">0"
+        [4, '>1001', 2002, 0, '>0'],
+        [0],
+        [0],
+        [0],
+        [0],
+      ],
+    ],
+  ],
+};
+
+await runTest('resolveComciganStructure auto-detects dynamic [A-Z]{3}\d{3} keys and excludes room/bell arrays with 0-crash fallback', () => {
+  const detected = resolveComciganStructure(dynamicRotatedRaw);
+  assert.equal(detected.keys.subjectsKey, 'SXP602');
+  assert.equal(detected.keys.teachersKey, 'GZC288');
+  assert.equal(detected.keys.dailyKey, 'RJW555');
+  assert.equal(detected.keys.origKey, 'FQE218');
+  assert.equal(detected.keys.updatedAtKey, 'ENY491');
+  assert.equal(detected.updatedAt, '2026-12-16 14:16:31');
+
+  // Safe 0-crash fallback on malformed/empty objects
+  const emptyDetected = resolveComciganStructure(null);
+  assert.deepEqual(emptyDetected.subjects, []);
+  assert.deepEqual(emptyDetected.teachers, []);
+  assert.equal(emptyDetected.primaryGrid, null);
+  assert.equal(parseTimetableGrid({ foo: 'bar' }, 1, 1), null);
+});
+
+await runTest('parseTimetableGrid & extractTeacherPeriodsFromRaw map Korean subjects and teachers on dynamic [A-Z]{3}\d{3} layout', () => {
+  const parsed = parseTimetableGrid(dynamicRotatedRaw, 1, 1);
+  assert.ok(parsed);
+  assert.equal(parsed.updatedAt, '2026-12-16 14:16:31');
+  assert.equal(parsed.timetable['월'][0].subject, '진로');
+  assert.equal(parsed.timetable['월'][0].teacher, '조현*');
+  assert.equal(parsed.timetable['월'][0].teacherKey, '조현');
+  assert.equal(parsed.timetable['월'][1].subject, '과학2');
+  assert.equal(parsed.timetable['월'][1].teacher, '김예*');
+  assert.equal(parsed.timetable['월'][2].subject, '수학');
+  assert.equal(parsed.timetable['월'][2].teacher, '이미*');
+  // 4교시 was explicitly cancelled with ">0" in daily grid (must remain empty, not fallback to FQE218)
+  assert.equal(parsed.timetable['월'][3].subject, '');
+  assert.equal(parsed.timetable['월'][3].teacher, '');
+
+  const teacherRes = extractTeacherPeriodsFromRaw(dynamicRotatedRaw, '조현우');
+  assert.equal(teacherRes.anonymousMatchKey, '조현');
+  assert.equal(teacherRes.periods.length, 1);
+  assert.equal(teacherRes.periods[0].subject, '진로');
+  assert.equal(teacherRes.periods[0].teacher, '조현*');
+});
+
+await runTest('/api/comcigan/by-neis and /api/comcigan/by-teacher use dynamic key detection end-to-end without network calls', async () => {
+  clearComciSessionCache();
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes('open.neis.go.kr/hub/schoolInfo')) {
+      return new Response(
+        JSON.stringify({
+          schoolInfo: [
+            { head: [{ list_total_count: 1 }] },
+            { row: [{ ATPT_OFCDC_SC_NM: '서울특별시교육청', SCHUL_NM: '양동중학교' }] },
+          ],
+        }),
+        { status: 200 }
+      );
+    }
+    if (u.endsWith('/st')) {
+      return new Response("<html><script>window.__HourRequestToken='tok-dyn';</script></html>", { status: 200 });
+    }
+    // Search POST vs Timetable POST: inspect body not needed if we return both keys or check call order
+    return new Response(
+      JSON.stringify({
+        학교검색: [[0, '서울', '양동중학교', 44134]],
+        ...dynamicRotatedRaw,
+      }),
+      { status: 200 }
+    );
+  };
+  try {
+    const neisResp = await worker.fetch(
+      new Request('https://comcigan.753210.xyz/api/comcigan/by-neis?office=B10&neisCode=7081508&grade=1&class=1')
+    );
+    assert.equal(neisResp.status, 200);
+    const neisBody = await neisResp.json();
+    assert.equal(neisBody.ok, true);
+    assert.equal(neisBody.fallback, false);
+    assert.equal(neisBody.updatedAt, '2026-12-16 14:16:31');
+    assert.equal(neisBody.timetable['월'][0].subject, '진로');
+    assert.equal(neisBody.timetable['월'][0].teacher, '조현*');
+
+    const teacherResp = await worker.fetch(
+      new Request('https://comcigan.753210.xyz/api/comcigan/by-teacher?region=서울&school=양동중학교&teacher=김예진')
+    );
+    assert.equal(teacherResp.status, 200);
+    const teacherBody = await teacherResp.json();
+    assert.equal(teacherBody.ok, true);
+    assert.equal(teacherBody.fallback, false);
+    assert.equal(teacherBody.periods.length, 1);
+    assert.equal(teacherBody.periods[0].subject, '과학2');
+    assert.equal(teacherBody.periods[0].teacher, '김예*');
   } finally {
     globalThis.fetch = originalFetch;
     clearComciSessionCache();
