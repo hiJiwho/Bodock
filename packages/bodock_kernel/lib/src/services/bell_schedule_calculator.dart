@@ -43,6 +43,26 @@ class BodockTimeSettings {
       parsedStarts = rawStarts
           .map((e) => e == null ? '' : e.toString().trim())
           .toList(growable: false);
+    } else if (rawStarts is Map) {
+      var maxPeriod = 0;
+      final byPeriod = <int, String>{};
+      for (final entry in rawStarts.entries) {
+        final p = int.tryParse(entry.key.toString().trim());
+        if (p != null && p >= 1 && p <= 12) {
+          final v = entry.value == null ? '' : entry.value.toString().trim();
+          if (v.isNotEmpty) {
+            byPeriod[p] = v;
+            if (p > maxPeriod) maxPeriod = p;
+          }
+        }
+      }
+      parsedStarts = maxPeriod == 0
+          ? const <String>[]
+          : List<String>.generate(
+              maxPeriod,
+              (i) => byPeriod[i + 1] ?? '',
+              growable: false,
+            );
     } else {
       parsedStarts = const <String>[];
     }

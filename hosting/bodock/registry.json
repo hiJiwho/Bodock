@@ -537,6 +537,7 @@
       "encrypted": true,
       "required": false,
       "modes": [
+        "classroom",
         "teacher"
       ],
       "entryLibrary": "package:class_msg/main.dart",

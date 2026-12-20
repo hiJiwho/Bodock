@@ -178,6 +178,15 @@ class BodockSyscalls {
   /// Broadcast stream of local KV writes/removals for reactive UI updates.
   Stream<BodockKvChange> get kvChanges => _kvChangesController.stream;
 
+  /// Reloads SharedPreferences from underlying storage (e.g. localStorage
+  /// updated by another browser popup/tab on Flutter Web).
+  Future<void> reloadStorage() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+    } catch (_) {}
+  }
+
   Future<dynamic> kvGet(String namespace, String key) async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString('bodock_kv_${namespace}_$key');

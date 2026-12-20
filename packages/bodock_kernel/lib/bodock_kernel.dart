@@ -52,6 +52,11 @@ export 'src/ui/bodock_integrated_module_view.dart'
         bodockSanitizeDisplayText,
         kBodockDefaultSanitizedFallback;
 export 'src/ui/bodock_clock_timer_panel.dart';
+export 'src/ui/bodock_noise_meter_panel.dart';
+export 'src/ui/bodock_video_player_panel.dart';
+export 'src/ui/bodock_academic_calendar_panel.dart';
+export 'src/ui/bodock_memo_panel.dart';
+export 'src/ui/bodock_search_panel.dart';
 export 'src/ui/bodock_pen_dock_view.dart';
 export 'src/oobe/bodock_brand_identity.dart';
 export 'src/oobe/bodock_oobe_bridge.dart';

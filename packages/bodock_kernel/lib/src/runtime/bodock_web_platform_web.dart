@@ -731,7 +731,9 @@ Widget bodockWebEmbedIframe(
         ..style.width = '100%'
         ..style.height = '100%'
         ..style.backgroundColor = '#0A0D14'
-        ..allow = 'clipboard-read; clipboard-write; microphone; camera';
+        ..allowFullscreen = true
+        ..allow =
+            'accelerometer; autoplay; clipboard-read; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen; microphone; camera';
       return iframe;
     });
   }
@@ -750,6 +752,33 @@ bool bodockWebOpenExternalUrl(String url) {
   } catch (_) {
     return false;
   }
+}
+
+/// Subscribes to cross-tab/popup `localStorage` changes (`window.onStorage`).
+void Function() bodockWebListenStorageChanges(
+  void Function(String key) onChanged,
+) {
+  try {
+    final sub = html.window.onStorage.listen((event) {
+      final key = event.key;
+      if (key != null && key.isNotEmpty) {
+        onChanged(key);
+      }
+    });
+    return () {
+      sub.cancel();
+    };
+  } catch (_) {
+    return () {};
+  }
+}
+
+/// Triggers a cross-tab storage notification for [key] on Flutter Web.
+void bodockWebBroadcastStorageKey(String key) {
+  try {
+    html.window.localStorage['bodock_sync_ping_$key'] =
+        DateTime.now().microsecondsSinceEpoch.toString();
+  } catch (_) {}
 }
 
 /// Embeds raw HTML (e.g. a downloaded web .BDM module stored in browser storage)

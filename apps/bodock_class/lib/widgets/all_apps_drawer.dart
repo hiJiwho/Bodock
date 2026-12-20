@@ -316,10 +316,15 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
     String modId,
     BodockModuleManifest? manifest,
   ) {
-    if (manifest != null && manifest.resolvedTier == BodockTier.system) {
-      return true;
+    if (manifest != null) {
+      if (manifest.resolvedTier == BodockTier.system) return true;
+      if (!manifest.isService) return false;
     }
     final canonical = BodockModuleIds.canonicalize(modId);
+    if (bodockIsNativeIntegratedModule(modId) ||
+        bodockIsNativeIntegratedModule(canonical)) {
+      return false;
+    }
     if (BodockModuleIds.systemModules.contains(canonical)) {
       return true;
     }
@@ -402,8 +407,16 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
       if (modId == null) return false;
       if (modId.toLowerCase().contains(normalized)) return true;
       final manifest = _resolveManifest(manager, modId);
+      final brand = BodockPluginBrand.of(modId, fallbackName: manifest?.name);
+      if (brand.displayName.toLowerCase().contains(normalized) ||
+          brand.tagline.toLowerCase().contains(normalized)) {
+        return true;
+      }
       if (manifest != null) {
         if (manifest.name.toLowerCase().contains(normalized)) return true;
+        if (manifest.description.toLowerCase().contains(normalized)) {
+          return true;
+        }
         final dev = _developerLabel(manifest).toLowerCase();
         if (dev.isNotEmpty && dev.contains(normalized)) return true;
       }

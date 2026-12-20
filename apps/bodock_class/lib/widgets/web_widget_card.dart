@@ -491,16 +491,7 @@ class WebWidgetCard extends StatelessWidget {
   /// [BodockModuleManager.cachedTodayTimetable].
   _LiveScheduleSnapshot _computeLiveSchedule(DateTime time) {
     final ts = manager?.timeSettings ?? const <String, dynamic>{};
-    final firstStartStr = (ts['firstPeriodStart']?.toString() ?? '08:50').trim();
-    final parts = firstStartStr.split(':');
-    final startHour =
-        parts.isNotEmpty ? (int.tryParse(parts[0]) ?? 8).clamp(6, 12) : 8;
-    final startMinute =
-        parts.length > 1 ? (int.tryParse(parts[1]) ?? 50).clamp(0, 59) : 50;
-    final lessonDuration = _parsePositiveInt(ts['lessonDuration'], 45);
-    final breakDuration = _parsePositiveInt(ts['breakDuration'], 10);
-    final lunchDuration = _parsePositiveInt(ts['lunchDuration'], 50);
-    final lunchAfterPeriod = _parsePositiveInt(ts['lunchAfterPeriod'], 4);
+    final bellSettings = BodockTimeSettings.fromJson(ts);
 
     final rawTimetable = manager?.cachedTodayTimetable;
     final rawPeriods = rawTimetable?['periods'];
@@ -544,116 +535,78 @@ class WebWidgetCard extends StatelessWidget {
       (acc, e) => e.period > acc ? e.period : acc,
     );
 
-    final isWeekend = time.weekday >= DateTime.saturday;
-
-    DateTime? parseCustomPeriodStart(dynamic rawTimes, int period) {
-      String? raw;
-      if (rawTimes is Map) {
-        final v = rawTimes['$period'] ?? rawTimes[period];
-        if (v != null) raw = v.toString().trim();
-      } else if (rawTimes is List && period >= 1 && period <= rawTimes.length) {
-        final v = rawTimes[period - 1];
-        if (v != null) raw = v.toString().trim();
-      }
-      if (raw == null || raw.isEmpty) return null;
-      final segs = raw.split(':');
-      if (segs.length < 2) return null;
-      final h = int.tryParse(segs[0].trim());
-      final m = int.tryParse(segs[1].trim());
-      if (h == null || m == null || h < 0 || h > 23 || m < 0 || m > 59) {
-        return null;
-      }
-      return DateTime(time.year, time.month, time.day, h, m);
-    }
-
-    // Build timeline slots for periods 1..maxPeriod (honoring periodStartTimes when present)
-    final rawPeriodStartTimes = ts['periodStartTimes'];
-    final slots = <_PeriodSlot>[];
-    var cursor = DateTime(time.year, time.month, time.day, startHour, startMinute);
-    for (var p = 1; p <= maxPeriod; p++) {
-      final start = parseCustomPeriodStart(rawPeriodStartTimes, p) ?? cursor;
-      final end = start.add(Duration(minutes: lessonDuration));
-      slots.add(_PeriodSlot(period: p, start: start, end: end));
-      if (p == lunchAfterPeriod) {
-        cursor = end.add(Duration(minutes: lunchDuration));
-      } else {
-        cursor = end.add(Duration(minutes: breakDuration));
-      }
-    }
+    // Delegate to BodockBellScheduleCalculator so board ClockDock matches
+    // ClockDock module logic and avoids DateTime.utc vs local drift.
+    final live = BodockBellScheduleCalculator.evaluateNow(
+      time,
+      bellSettings,
+      periodCount: maxPeriod,
+    );
+    final isWeekend = live.isWeekend;
 
     int? activePeriod;
     int? nextPeriodNum;
     bool isInClass = false;
     bool isLunch = false;
     bool isBreak = false;
-    int remainSecTotal = 0;
-    double progress = 0.0;
-    String statusText = '일과 대기 중';
-    String shortRemain = '';
+    int remainSecTotal = live.remainingSeconds;
+    double progress = live.progress;
+    String statusText = live.label;
+    String shortRemain = live.label;
 
-    final firstStart = slots.first.start;
-    final lastEnd = slots.last.end;
-
-    if (isWeekend) {
+    if (live.isWeekend) {
       final dayLabel = time.weekday == DateTime.saturday ? '토요일' : '일요일';
       statusText = '주말 ($dayLabel) · 정규 수업 없음';
       shortRemain = '주말';
       progress = 0.0;
-    } else if (time.isBefore(firstStart)) {
-      final diff = firstStart.difference(time);
-      remainSecTotal = diff.inSeconds.clamp(0, 86400);
-      final rm = (remainSecTotal / 60).ceil();
+    } else if (live.status == 'before_school') {
       nextPeriodNum = 1;
-      statusText = '1교시 시작까지 $rm분';
-      shortRemain = '1교시 전';
-      progress = 0.05;
-    } else if (!time.isBefore(lastEnd)) {
+      statusText = '등교 전 · ${live.remainingLabel}';
+      shortRemain = '등교 전';
+      progress = 0.0;
+    } else if (live.status == 'after_school') {
       statusText = '오늘 정규 수업 종료';
       shortRemain = '방과 후';
       progress = 1.0;
-    } else {
-      for (var i = 0; i < slots.length; i++) {
-        final slot = slots[i];
-        if (!time.isBefore(slot.start) && time.isBefore(slot.end)) {
-          activePeriod = slot.period;
-          isInClass = true;
-          final totalSec = slot.end.difference(slot.start).inSeconds;
-          remainSecTotal = slot.end.difference(time).inSeconds.clamp(0, totalSec);
-          final rm = remainSecTotal ~/ 60;
-          final rs = remainSecTotal % 60;
-          progress = totalSec > 0
-              ? ((totalSec - remainSecTotal) / totalSec).clamp(0.02, 1.0)
-              : 0.5;
-          statusText =
-              '${slot.period}교시 종료까지 $rm분 ${rs.toString().padLeft(2, '0')}초';
-          shortRemain = '$rm분 남음';
-          if (i + 1 < slots.length) {
-            nextPeriodNum = slots[i + 1].period;
-          }
-          break;
-        }
-        if (i + 1 < slots.length) {
-          final nextSlot = slots[i + 1];
-          if (!time.isBefore(slot.end) && time.isBefore(nextSlot.start)) {
-            isLunch = slot.period == lunchAfterPeriod;
-            isBreak = !isLunch;
-            nextPeriodNum = nextSlot.period;
-            final totalSec = nextSlot.start.difference(slot.end).inSeconds;
-            remainSecTotal =
-                nextSlot.start.difference(time).inSeconds.clamp(0, totalSec);
-            final rm = remainSecTotal ~/ 60;
-            final rs = remainSecTotal % 60;
-            progress = totalSec > 0
-                ? ((totalSec - remainSecTotal) / totalSec).clamp(0.02, 1.0)
-                : 0.5;
-            statusText = isLunch
-                ? '점심시간 종료까지 $rm분 ${rs.toString().padLeft(2, '0')}초'
-                : '${nextSlot.period}교시 시작까지 $rm분 ${rs.toString().padLeft(2, '0')}초';
-            shortRemain = isLunch ? '점심 $rm분' : '쉬는시간 $rm분';
-            break;
-          }
-        }
+    } else if (live.isClassActive) {
+      activePeriod = live.period;
+      isInClass = true;
+      final rm = remainSecTotal ~/ 60;
+      final rs = remainSecTotal % 60;
+      statusText =
+          '${live.period}교시 종료까지 $rm분 ${rs.toString().padLeft(2, '0')}초';
+      shortRemain = '$rm분 남음';
+      if (live.period < maxPeriod) {
+        nextPeriodNum = live.period + 1;
       }
+    } else if (live.status == 'lunch') {
+      isLunch = true;
+      final rm = remainSecTotal ~/ 60;
+      final rs = remainSecTotal % 60;
+      nextPeriodNum = live.nextSlot?.period ?? (bellSettings.lunchAfterPeriod + 1);
+      statusText = '점심시간 종료까지 $rm분 ${rs.toString().padLeft(2, '0')}초';
+      shortRemain = '점심 $rm분';
+    } else if (live.status == 'break' || live.status == 'lunch_prep_break') {
+      isBreak = true;
+      final rm = remainSecTotal ~/ 60;
+      final rs = remainSecTotal % 60;
+      nextPeriodNum = live.nextSlot?.period;
+      final nextLabel = nextPeriodNum != null && nextPeriodNum >= 1
+          ? '$nextPeriodNum교시'
+          : (live.nextSlot?.label ?? '다음 수업');
+      statusText = '$nextLabel 시작까지 $rm분 ${rs.toString().padLeft(2, '0')}초';
+      shortRemain = '쉬는시간 $rm분';
+    } else if (live.status == 'morning_assembly') {
+      final rm = remainSecTotal ~/ 60;
+      final rs = remainSecTotal % 60;
+      nextPeriodNum = 1;
+      statusText = '조회 종료까지 $rm분 ${rs.toString().padLeft(2, '0')}초';
+      shortRemain = '조회 $rm분';
+    } else if (live.status == 'afternoon_assembly') {
+      final rm = remainSecTotal ~/ 60;
+      final rs = remainSecTotal % 60;
+      statusText = '종례 종료까지 $rm분 ${rs.toString().padLeft(2, '0')}초';
+      shortRemain = '종례 $rm분';
     }
 
     _LivePeriodEntry? findPeriod(int? p) {
@@ -671,10 +624,13 @@ class WebWidgetCard extends StatelessWidget {
         : (activeEntry ?? nextEntry ?? effectivePeriods.first);
 
     final timeRangeByPeriod = <int, String>{};
-    for (final s in slots) {
-      final sh = s.start.hour.toString().padLeft(2, '0');
-      final sm = s.start.minute.toString().padLeft(2, '0');
-      timeRangeByPeriod[s.period] = '$sh:$sm';
+    for (final s in BodockBellScheduleCalculator.generatePeriodRanges(
+      bellSettings,
+      periodCount: maxPeriod,
+    )) {
+      if (s.period >= 1) {
+        timeRangeByPeriod[s.period] = s.startText;
+      }
     }
 
     final schoolName = (manager?.schoolName ?? '').trim();
@@ -701,16 +657,6 @@ class WebWidgetCard extends StatelessWidget {
       schoolName: schoolName,
       classBadge: classBadge,
     );
-  }
-
-  int _parsePositiveInt(dynamic val, int fallback) {
-    if (val is int && val > 0) return val;
-    if (val is num && val > 0) return val.toInt();
-    if (val is String) {
-      final parsed = int.tryParse(val.trim());
-      if (parsed != null && parsed > 0) return parsed;
-    }
-    return fallback;
   }
 
   _LiveMealSnapshot _resolveLiveMeal({required bool isTomorrow, required DateTime now}) {
@@ -1469,7 +1415,7 @@ class WebWidgetCard extends StatelessWidget {
                               ),
                               FractionallySizedBox(
                                 alignment: Alignment.centerLeft,
-                                widthFactor: schedule.progress.clamp(0.02, 1.0),
+                                widthFactor: schedule.progress.clamp(0.0, 1.0),
                                 child: Container(
                                   decoration: BoxDecoration(
                                     gradient: LinearGradient(
@@ -3082,18 +3028,6 @@ class _LivePeriodEntry {
   final int period;
   final String subject;
   final String teacher;
-}
-
-class _PeriodSlot {
-  const _PeriodSlot({
-    required this.period,
-    required this.start,
-    required this.end,
-  });
-
-  final int period;
-  final DateTime start;
-  final DateTime end;
 }
 
 class _LiveScheduleSnapshot {
@@ -4949,6 +4883,7 @@ class _BodockAssessmentListBodyState extends State<_BodockAssessmentListBody> {
   void initState() {
     super.initState();
     widget.manager?.addListener(_onManagerChanged);
+    widget.manager?.ensureClassTasksCrossTabSync();
     _loadItems();
   }
 
@@ -5023,13 +4958,23 @@ class _BodockAssessmentListBodyState extends State<_BodockAssessmentListBody> {
             return BodockTaskQuickParser.compareByImminence(a, b, now: now);
           }))
         : const <Map<String, dynamic>>[];
-    final effective = sortedItems.isNotEmpty
-        ? sortedItems
-        : const <Map<String, dynamic>>[
-            {'subject': '수학', 'title': '함수 단원 수행평가', 'dday': 'D-2'},
-            {'subject': '영어', 'title': '리스닝 구술 평가', 'dday': 'D-5'},
-            {'subject': '과학', 'title': '실험 보고서 제출', 'dday': 'D-7'},
-          ];
+    if (sortedItems.isEmpty) {
+      return Center(
+        key: const Key('bodock_assessment_widget_empty_state'),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            '등록된 수행평가 · 과제가 없습니다',
+            style: TextStyle(
+              color: widget.style.secondaryTextColor,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              shadows: widget.style.textShadows,
+            ),
+          ),
+        ),
+      );
+    }
 
     return LayoutBuilder(
       builder: (context, c) {
@@ -5037,7 +4982,7 @@ class _BodockAssessmentListBodyState extends State<_BodockAssessmentListBody> {
         final bw = c.maxWidth;
         final ultraTight = bw < 92;
         final maxRows = (bh / 26.0).floor().clamp(1, 5);
-        final visible = effective.take(maxRows).toList();
+        final visible = sortedItems.take(maxRows).toList();
         return Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [

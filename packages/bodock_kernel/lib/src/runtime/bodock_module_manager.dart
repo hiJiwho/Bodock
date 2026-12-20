@@ -1198,7 +1198,7 @@ class BodockModuleManager extends ChangeNotifier {
       ui: BodockUiSpec(widgetFile: 'buildWidget', appFile: 'buildRoot'),
       icon: 'mark_chat_unread',
       accentColor: '#3B82F6',
-      roles: ['teacher'],
+      roles: ['class', 'teacher'],
     ),
     BodockModuleManifest(
       id: 'mod-assessment-teacher',
@@ -1487,6 +1487,8 @@ class BodockModuleManager extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _webStorageSyncDispose?.call();
+    _webStorageSyncDispose = null;
     final activeSid = _cloudSessionId;
     _stopCloudQrPolling();
     if (activeSid != null && activeSid.isNotEmpty) {
@@ -5858,10 +5860,10 @@ class BodockModuleManager extends ChangeNotifier {
       'mod-pendock',
       'mod-randomdock',
       'mod-noisedock',
+      'mod-msgdock-teacher',
       if (_userRole == 'teacher') ...[
         'mod-teacher',
         'mod-mealcall-teacher',
-        'mod-msgdock-teacher',
         'mod-assessment-teacher',
       ],
     ];
@@ -7828,6 +7830,30 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
   ///
   /// Existing local-only tasks are preserved and automatically migrated to RTDB.
   /// When RTDB is unconfigured or unreachable, safely falls back to local KV.
+  void Function()? _webStorageSyncDispose;
+
+  /// Ensures cross-tab/popup storage updates (e.g. from `?module=assessment`)
+  /// reload classroom tasks immediately on Flutter Web.
+  void ensureClassTasksCrossTabSync() {
+    if (_disposed || _webStorageSyncDispose != null) return;
+    _webStorageSyncDispose = bodockWebListenStorageChanges((key) {
+      if (_disposed) return;
+      if (key.contains('mod-assessment') ||
+          key.contains('bodock_sync_ping_mod-assessment')) {
+        unawaited(reloadClassroomTasksFromStorage(syncRemote: false));
+      }
+    });
+  }
+
+  /// Reloads SharedPreferences from backing storage before loading classroom
+  /// tasks, ensuring changes made in another browser popup/tab appear immediately.
+  Future<List<Map<String, dynamic>>> reloadClassroomTasksFromStorage({
+    bool syncRemote = true,
+  }) async {
+    await syscalls.reloadStorage();
+    return loadClassroomTasks(syncRemote: syncRemote);
+  }
+
   Future<List<Map<String, dynamic>>> loadClassroomTasks({
     bool syncRemote = true,
   }) async {
@@ -7959,6 +7985,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
       ..clear()
       ..addAll(normalized);
     await _persistLocalClassroomTasksToKv();
+    bodockWebBroadcastStorageKey('mod-assessment');
     _classroomTasksVersion++;
     _safeNotifyListeners();
 

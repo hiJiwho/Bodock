@@ -767,14 +767,19 @@ class _BodockMonthlyMealCalendarDialogState
                       hasMeal &&
                       dayMeal.calories.isNotEmpty)
                     Flexible(
-                      child: Text(
-                        _shortCalories(dayMeal.calories),
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.end,
-                        style: TextStyle(
-                          fontSize: 9,
-                          color: BodockSurfaceTokens.textSecondary
-                              .withValues(alpha: 0.85),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          _shortCalories(dayMeal.calories),
+                          maxLines: 1,
+                          softWrap: false,
+                          textAlign: TextAlign.end,
+                          style: TextStyle(
+                            fontSize: 9.5,
+                            color: BodockSurfaceTokens.textSecondary
+                                .withValues(alpha: 0.85),
+                          ),
                         ),
                       ),
                     ),
@@ -818,7 +823,9 @@ class _BodockMonthlyMealCalendarDialogState
   }
 
   String _shortCalories(String calories) {
-    return calories.replaceAll(RegExp('kcal', caseSensitive: false), 'k').trim();
+    final normalized = calories.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (normalized.isEmpty) return '';
+    return normalized.replaceAll(RegExp(r'\s*kcal', caseSensitive: false), ' kcal');
   }
 
   Widget _buildDishPreview(
