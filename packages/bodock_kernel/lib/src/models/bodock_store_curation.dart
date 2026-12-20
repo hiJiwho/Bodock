@@ -196,9 +196,8 @@ class BodockStoreCuration {
         '시계',
         'clock',
         'ntp',
-        '시간',
         '현재 시각',
-        '교시',
+        '종소리',
       ],
     ),
     BodockStoreTag(
@@ -388,9 +387,33 @@ class BodockStoreCuration {
 
   /// Defensive check: Bo-dock and Codock must remain strictly separated.
   static bool isExcludedCodockModule(BodockModuleManifest m) {
+    final displayName = bodockDisplayName(m.id, fallback: m.name);
+    final displayDesc = bodockDisplayDescription(m.id, fallback: m.description);
     final hay =
-        '${m.id} ${m.name} ${m.resolvedDeveloperName} ${m.category}'.toLowerCase();
-    return hay.contains('codock');
+        '${m.id} ${m.name} $displayName ${m.description} $displayDesc '
+        '${m.resolvedDeveloperName} ${m.category}'.toLowerCase();
+    return hay.contains('codock') ||
+        hay.contains('co-dock') ||
+        hay.contains('co_dock') ||
+        hay.contains('코독');
+  }
+
+  static final RegExp _shortAsciiSynPattern = RegExp(r'^[a-z0-9]{1,3}$');
+
+  static bool _matchesSynonym(String haystack, String rawSyn) {
+    final syn = rawSyn.toLowerCase().trim();
+    if (syn.isEmpty) return false;
+    if (syn == '시간') {
+      // Avoid false-tagging '시간표' (timetable) as '시계' (clock).
+      final withoutTimetable = haystack.replaceAll('시간표', '');
+      return withoutTimetable.contains('시간');
+    }
+    if (_shortAsciiSynPattern.hasMatch(syn)) {
+      return RegExp(
+        '(^|[^a-z0-9])${RegExp.escape(syn)}([^a-z0-9]|\$)',
+      ).hasMatch(haystack);
+    }
+    return haystack.contains(syn);
   }
 
   /// Returns all curated classroom-purpose tags for [m], combining the
@@ -415,7 +438,7 @@ class BodockStoreCuration {
     for (final tag in purposeTags) {
       if (matchedIds.contains(tag.id)) continue;
       for (final syn in tag.synonyms) {
-        if (haystack.contains(syn.toLowerCase())) {
+        if (_matchesSynonym(haystack, syn)) {
           matchedIds.add(tag.id);
           break;
         }

@@ -301,11 +301,71 @@ void main() {
           find.text(BodockConnectivityService.offlineNoCacheLabel),
           findsOneWidget,
         );
+        var retryTapped = false;
         expect(
           find.byKey(const Key('bodock_widget_offline_retry_button')),
           findsOneWidget,
         );
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 320,
+                height: 260,
+                child: WebWidgetCard(
+                  key: const ValueKey('offline_empty_meal_retry'),
+                  item: item,
+                  settings: const LauncherVisualSettings(),
+                  isResizing: false,
+                  onOpen: () {},
+                  onSecondaryTap: null,
+                  onResizeDelta: (_, _) {},
+                  onExitResize: () {},
+                  onRefresh: () => retryTapped = true,
+                  manager: manager,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const Key('bodock_widget_offline_retry_button')),
+        );
+        await tester.pump();
+        expect(retryTapped, isTrue);
       },
     );
+
+    test('guards corrupt preset JSON and retains store hotseat when 0 optional modules installed', () {
+      final corrupt = ClassroomRoutinePreset.fromJson(<String, dynamic>{
+        'id': 'corrupt_1',
+        'name': '손상 프리셋',
+        'countX': 0,
+        'countY': -3,
+        'screenOrder': ['bad', null],
+        'items': const [],
+        'hotseat': const [],
+      });
+      expect(corrupt.countX, greaterThanOrEqualTo(1));
+      expect(corrupt.countY, greaterThanOrEqualTo(1));
+      expect(corrupt.screenOrder, equals(const [0]));
+
+      final groupPreset = ClassroomRoutinePreset.builtInPresets
+          .firstWhere((p) => p.id == 'routine_group');
+      final plan = groupPreset.resolveForGrid(
+        targetCountX: 15,
+        targetCountY: 9,
+        hasVerticalHotseat: false,
+        hotseatCount: 6,
+        installedModuleIds: const <String>{},
+        isTeacherMode: false,
+      );
+      final hotseat = (plan.restoreMap['hotseat'] as List).cast<Map>();
+      expect(
+        hotseat.any((h) => h['url'] == 'bodock://store'),
+        isTrue,
+      );
+    });
   });
 }

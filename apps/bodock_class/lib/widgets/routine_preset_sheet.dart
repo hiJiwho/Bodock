@@ -76,7 +76,7 @@ class RoutinePresetSheet extends StatelessWidget {
         ],
       ),
     );
-    controller.dispose();
+    Future<void>.delayed(const Duration(milliseconds: 300), controller.dispose);
     if (name != null && name.isNotEmpty) {
       await onSaveCurrentAsPreset(name);
     }
@@ -117,7 +117,7 @@ class RoutinePresetSheet extends StatelessWidget {
         ],
       ),
     );
-    controller.dispose();
+    Future<void>.delayed(const Duration(milliseconds: 300), controller.dispose);
     if (newName != null && newName.isNotEmpty && newName != preset.name) {
       await onRenameCustomPreset(preset, newName);
     }
@@ -133,7 +133,8 @@ class RoutinePresetSheet extends StatelessWidget {
 
     return SafeArea(
       top: false,
-      child: Center(
+      child: Align(
+        alignment: Alignment.bottomCenter,
         child: Padding(
           padding: EdgeInsets.only(bottom: viewInsets.bottom),
           child: ConstrainedBox(
@@ -412,7 +413,7 @@ class RoutinePresetSheet extends StatelessWidget {
                   key: Key('routine_preset_rename_${preset.id}'),
                   style: TextButton.styleFrom(
                     foregroundColor: Colors.white70,
-                    minimumSize: const Size(0, 36),
+                    minimumSize: const Size(0, kMinTouchTarget),
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     visualDensity: VisualDensity.compact,
                   ),
@@ -424,11 +425,34 @@ class RoutinePresetSheet extends StatelessWidget {
                   key: Key('routine_preset_delete_${preset.id}'),
                   style: TextButton.styleFrom(
                     foregroundColor: Colors.redAccent,
-                    minimumSize: const Size(0, 36),
+                    minimumSize: const Size(0, kMinTouchTarget),
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     visualDensity: VisualDensity.compact,
                   ),
-                  onPressed: () async => onDeleteCustomPreset(preset),
+                  onPressed: () async {
+                    final confirmed = await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        insetPadding: responsiveDialogInsetPadding(ctx),
+                        title: const Text('프리셋 삭제'),
+                        content: Text("'${preset.name}' 프리셋을 삭제할까요?"),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.of(ctx).pop(false),
+                            child: const Text('취소'),
+                          ),
+                          FilledButton(
+                            key: const Key('routine_preset_delete_confirm_button'),
+                            onPressed: () => Navigator.of(ctx).pop(true),
+                            child: const Text('삭제'),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (confirmed == true) {
+                      await onDeleteCustomPreset(preset);
+                    }
+                  },
                   icon: const Icon(Icons.delete_outline_rounded, size: 15),
                   label: const Text('삭제', style: TextStyle(fontSize: 12)),
                 ),

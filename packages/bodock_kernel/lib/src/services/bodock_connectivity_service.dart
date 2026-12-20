@@ -146,6 +146,11 @@ class BodockConnectivityService extends ChangeNotifier {
   Future<bool> checkNow() async {
     if (_disposed) return false;
     if (_probeInFlight) return isOnline;
+    if (kIsWeb && _probeOverride == null) {
+      // On web, cross-origin HEAD probes are blocked by CORS; do not force
+      // offline state on manual retry — rely on actual HTTP/RTDB signals.
+      return !isOffline;
+    }
     _probeInFlight = true;
     try {
       final ok = await _runProbe();
@@ -284,6 +289,7 @@ class BodockConnectivityService extends ChangeNotifier {
       'fetchedAt',
       'timestamp',
       'savedAt',
+      'ts',
     ]) {
       final dt = parseCacheTimestamp(payload[key]);
       if (dt != null) return dt;

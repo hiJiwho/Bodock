@@ -89,6 +89,13 @@ Future<HomeOptionAction?> showHomeOptionsPopup(
         settings: settings,
       ),
       _aospPopupItem(
+        key: const Key('home_option_routine_presets'),
+        value: HomeOptionAction.routinePresets,
+        icon: Icons.dashboard_customize_outlined,
+        label: '수업 루틴 프리셋',
+        settings: settings,
+      ),
+      _aospPopupItem(
         key: const Key('home_option_widgets'),
         value: HomeOptionAction.widgets,
         icon: Icons.widgets_outlined,

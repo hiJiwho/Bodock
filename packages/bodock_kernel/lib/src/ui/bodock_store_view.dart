@@ -1558,8 +1558,8 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                   borderRadius: BorderRadius.circular(12),
                   onTap: () {
                     final installed = _findInstalledModule(mod);
-                    if (installed != null && widget.onOpenModule != null) {
-                      widget.onOpenModule!(installed);
+                    if (installed != null) {
+                      _openModule(installed);
                     } else if (!isInstalled) {
                       _installOrUpdate(mod, isUpdate: false);
                     }
@@ -1766,7 +1766,9 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                     : null;
                 final countLabel = hasQuery || hasActiveTag
                     ? '검색 결과 ${filtered.length}개${tagLabel != null ? ' · #$tagLabel' : ''}'
-                    : '전체 모듈 ${filtered.length}개';
+                    : (_filter != 'all'
+                        ? '필터 결과 ${filtered.length}개'
+                        : '전체 모듈 ${filtered.length}개');
                 return Row(
                   children: [
                     Expanded(
@@ -2379,7 +2381,9 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
                             ],
                           ),
                           const SizedBox(height: 16),
-                          Row(
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
                             children: [
                               ChoiceChip(
                                 avatar: Icon(

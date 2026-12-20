@@ -1472,9 +1472,18 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     if (_resizingItemId != null) {
       setState(() => _resizingItemId = null);
     }
+    final isLandscape = _workspaceState != null
+        ? _workspaceState!.countX > _workspaceState!.countY
+        : _isVerticalBarLayout;
     final custom = await WorkspacePersistenceService.loadCustomPresets();
+    final savedBackup = await WorkspacePersistenceService.loadUndoBackup(
+      isLandscape: isLandscape,
+    );
     if (!mounted) return;
-    setState(() => _customPresets = custom);
+    setState(() {
+      _customPresets = custom;
+      _lastPresetBackup = savedBackup;
+    });
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -1512,11 +1521,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
     final isLandscape = current.countX > current.countY;
     final backup = WorkspacePersistenceService.encodeState(current);
-    _lastPresetBackup = backup;
-    await WorkspacePersistenceService.saveUndoBackup(
-      current,
-      isLandscape: isLandscape,
-    );
 
     final plan = preset.resolveForGrid(
       targetCountX: current.countX,
@@ -1532,6 +1536,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       allowAutoInjectSystemApps: false,
     );
     if (!mounted || next == null) return;
+
+    _lastPresetBackup = backup;
+    await WorkspacePersistenceService.saveUndoBackup(
+      current,
+      isLandscape: isLandscape,
+    );
+    if (!mounted) return;
 
     setState(() {
       _workspaceState = next;

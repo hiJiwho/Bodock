@@ -66,6 +66,8 @@ class _BodockAcademicCalendarPanelState
   final Map<String, List<BodockAcademicEvent>> _monthCache =
       <String, List<BodockAcademicEvent>>{};
 
+  bool _wasOffline = false;
+
   @override
   void initState() {
     super.initState();
@@ -74,7 +76,29 @@ class _BodockAcademicCalendarPanelState
     _month = base.month;
     _selectedDay = base.day;
     _schoolName = widget.manager.schoolName;
+    _wasOffline = widget.manager.isOffline;
+    widget.manager.addListener(_onManagerChanged);
     unawaited(_loadMonth(_year, _month));
+  }
+
+  @override
+  void dispose() {
+    widget.manager.removeListener(_onManagerChanged);
+    super.dispose();
+  }
+
+  void _onManagerChanged() {
+    if (!mounted) return;
+    final nowOffline = widget.manager.isOffline;
+    if (_wasOffline && !nowOffline) {
+      _wasOffline = false;
+      unawaited(_loadMonth(_year, _month, force: true));
+      return;
+    }
+    if (_wasOffline != nowOffline) {
+      _wasOffline = nowOffline;
+      setState(() {});
+    }
   }
 
   String _monthKey(int y, int m) => '$y-${m.toString().padLeft(2, '0')}';
@@ -161,10 +185,14 @@ class _BodockAcademicCalendarPanelState
           Map<String, dynamic>.from(res),
         );
       }
-      _monthCache[key] = events;
+      final isOfflineEmpty =
+          events.isEmpty && (origin == 'offline' || widget.manager.isOffline);
+      if (!isOfflineEmpty) {
+        _monthCache[key] = events;
+      }
       setState(() {
         _origin = origin;
-        _cachedAt = cachedAt ?? (events.isNotEmpty ? DateTime.now() : null);
+        _cachedAt = cachedAt;
         _schoolName = schoolName;
         _loading = false;
         _error = null;

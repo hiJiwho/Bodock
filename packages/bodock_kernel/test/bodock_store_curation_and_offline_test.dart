@@ -307,6 +307,46 @@ void main() {
         BodockConnectivityService.formatCacheLabel(null),
         equals('캐시 데이터'),
       );
+      final tsMs = DateTime(2026, 12, 21, 14, 30).millisecondsSinceEpoch;
+      final extracted = BodockConnectivityService.extractCacheTimestamp(
+        <String, dynamic>{'ts': tsMs},
+      );
+      expect(extracted, isNotNull);
+      expect(
+        BodockConnectivityService.formatCacheLabel(extracted),
+        equals('캐시 데이터 · 14:30 기준'),
+      );
+    });
+
+    test('avoids false-positive substring tags and excludes Codock variants', () {
+      final timetableMod = BodockModuleManifest(
+        id: 'timetable',
+        name: '시간표',
+        version: '1.0.0',
+        layer: BodockLayer.firstmod,
+        category: 'classroom',
+        description: '교실 시간표 및 교사(teacher) 대시보드(dashboard) 열기(open)',
+        entry: 'index.html',
+      );
+      final tagIds = BodockStoreCuration.tagsForModule(timetableMod)
+          .map((t) => t.id)
+          .toSet();
+      expect(tagIds, contains('timetable'));
+      expect(tagIds, isNot(contains('clock')));
+      expect(tagIds, isNot(contains('meal')));
+      expect(tagIds, isNot(contains('noise')));
+      expect(tagIds, isNot(contains('board')));
+
+      final codockVariant = BodockModuleManifest(
+        id: 'editor-suite',
+        name: '코독 문서 편집기',
+        version: '1.0.0',
+        layer: BodockLayer.secondmod,
+        category: 'docs',
+        description: 'Co-Dock 연동',
+        entry: 'index.html',
+      );
+      expect(BodockStoreCuration.isExcludedCodockModule(codockVariant), isTrue);
     });
   });
 }

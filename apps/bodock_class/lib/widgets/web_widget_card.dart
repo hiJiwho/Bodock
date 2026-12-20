@@ -1581,6 +1581,56 @@ class WebWidgetCard extends StatelessWidget {
   }) {
     final periods = schedule.periods;
     if (periods.isEmpty) {
+      if (manager != null && manager!.isOffline) {
+        return Center(
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.cloud_off_rounded,
+                  size: 18,
+                  color: style.secondaryTextColor,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  BodockConnectivityService.offlineNoCacheLabel,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: style.secondaryTextColor,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    shadows: style.textShadows,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                TextButton.icon(
+                  key: const Key('bodock_timetable_offline_retry_button'),
+                  onPressed: () {
+                    onRefresh?.call();
+                    manager?.connectivity.checkNow();
+                  },
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    minimumSize: const Size(0, 28),
+                  ),
+                  icon: const Icon(Icons.refresh_rounded, size: 13),
+                  label: const Text(
+                    '다시 시도',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
       return Center(
         child: FittedBox(
           fit: BoxFit.scaleDown,

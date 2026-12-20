@@ -455,19 +455,21 @@ class ClassroomRoutinePreset {
   }
 
   factory ClassroomRoutinePreset.fromJson(Map<String, dynamic> json) {
+    final parsedScreens = ((json['screenOrder'] as List<dynamic>?) ?? const [0])
+        .whereType<num>()
+        .map((e) => e.toInt())
+        .toList(growable: false);
     return ClassroomRoutinePreset(
       id: (json['id'] as String?) ?? '',
       name: (json['name'] as String?) ?? '',
       description: json['description'] as String?,
       iconName: json['iconName'] as String?,
       isBuiltIn: (json['isBuiltIn'] as bool?) ?? false,
-      countX: (json['countX'] as num?)?.toInt() ?? 15,
-      countY: (json['countY'] as num?)?.toInt() ?? 9,
+      countX: math.max(1, (json['countX'] as num?)?.toInt() ?? 15),
+      countY: math.max(1, (json['countY'] as num?)?.toInt() ?? 9),
       hasVerticalHotseat: (json['hasVerticalHotseat'] as bool?) ?? false,
-      hotseatCount: (json['hotseatCount'] as num?)?.toInt() ?? 6,
-      screenOrder: ((json['screenOrder'] as List<dynamic>?) ?? const [0])
-          .map((e) => (e as num).toInt())
-          .toList(growable: false),
+      hotseatCount: math.max(1, (json['hotseatCount'] as num?)?.toInt() ?? 6),
+      screenOrder: parsedScreens.isEmpty ? const [0] : parsedScreens,
       items: ((json['items'] as List<dynamic>?) ?? const [])
           .whereType<Map>()
           .map((e) => PresetItemSpec.fromJson(Map<String, dynamic>.from(e)))
@@ -918,6 +920,16 @@ class ClassroomRoutinePreset {
           url: 'bodock://pendock',
           colorValue: 0xFF10B981,
           requiredModuleId: 'pendock',
+        ),
+        PresetItemSpec(
+          title: 'Bo-dock 스토어',
+          itemType: AospFavorites.itemTypeApplication,
+          container: AospFavorites.containerHotseat,
+          rank: 3,
+          packageName: 'bodock.module.sys-store',
+          url: 'bodock://store',
+          colorValue: 0xFF6366F1,
+          requiredModuleId: 'store',
         ),
       ],
     ),
