@@ -19,6 +19,7 @@ import '../services/task_quick_parser.dart';
 import '../theme/bodock_design_system.dart';
 import 'bodock_clock_timer_panel.dart';
 import 'bodock_custom_title_bar.dart';
+import 'bodock_monthly_meal_calendar_dialog.dart';
 import 'bodock_pen_dock_view.dart';
 import 'bodock_random_dice_panel.dart';
 import 'bodock_store_view.dart';
@@ -234,6 +235,18 @@ class _BodockIntegratedModuleViewState
     final d = int.tryParse(ymd.substring(6, 8));
     if (y == null || m == null || d == null) return null;
     return DateTime(y, m, d);
+  }
+
+  Future<void> _showMonthlyMealCalendar() async {
+    final today = _effectiveNow();
+    await BodockMonthlyMealCalendarDialog.show(
+      context,
+      schoolName: widget.manager.schoolName,
+      initialDate: today,
+      today: today,
+      onFetchMonth: (year, month) =>
+          widget.manager.fetchMonthMeals(year: year, month: month),
+    );
   }
 
   Future<void> _selectMealDayOffset(int nextOffset, {bool forceRefresh = false}) async {
@@ -4146,6 +4159,15 @@ class _BodockIntegratedModuleViewState
                         : BodockSurfaceTokens.textSecondary.withValues(alpha: 0.35),
                   ),
                 ),
+              ),
+              TextButton.icon(
+                key: const Key('bodock_meal_month_calendar_button'),
+                onPressed: _showMonthlyMealCalendar,
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 44),
+                ),
+                icon: const Icon(Icons.calendar_month_rounded, size: 16),
+                label: const Text('월간 달력'),
               ),
               TextButton.icon(
                 key: const Key('bodock_meal_refresh_button'),
