@@ -52,6 +52,7 @@ class HomeScreen extends StatefulWidget {
     this.onOpenBodockStore,
     this.onOpenBodockModule,
     this.onAllAppsClosed,
+    this.onAllAppsVisibilityChanged,
   });
 
   final PlatformLauncherService? launcherService;
@@ -68,6 +69,7 @@ class HomeScreen extends StatefulWidget {
   final VoidCallback? onOpenBodockStore;
   final ValueChanged<String>? onOpenBodockModule;
   final VoidCallback? onAllAppsClosed;
+  final ValueChanged<bool>? onAllAppsVisibilityChanged;
 
   /// Computes automatic classroom dashboard widgets to place on a fresh home
   /// workspace based on the first-party modules installed in [manager].
@@ -239,6 +241,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   bool _isHomeOptionsPopupOpen = false;
   List<ClassroomRoutinePreset> _customPresets = const <ClassroomRoutinePreset>[];
   String? _activeRoutinePresetId;
+  bool _isRoutinePresetSheetOpen = false;
   Map<String, dynamic>? _lastPresetBackup;
   bool _isFolderOpen = false;
   double _homeVerticalDragDelta = 0.0;
@@ -692,6 +695,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       _widgetsSheetController.reverse();
     }
     setState(() => _allAppsAutoFocusSearch = autoFocusSearch);
+    widget.onAllAppsVisibilityChanged?.call(true);
     _allAppsController.forward();
   }
 
@@ -704,6 +708,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     if (previous != null && previous.canRequestFocus) {
       previous.requestFocus();
     }
+    widget.onAllAppsVisibilityChanged?.call(false);
     widget.onAllAppsClosed?.call();
   }
 
@@ -714,6 +719,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     }
     if (_allAppsController.value > 0) {
       _allAppsController.reverse();
+      widget.onAllAppsVisibilityChanged?.call(false);
     }
     _widgetsSheetController.forward();
   }
@@ -1505,56 +1511,75 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     return ids;
   }
 
-  Future<void> _openRoutinePresetSheet() async {
+  void _showRoutineFeedback(String message, {Duration duration = const Duration(seconds: 3)}) {
     if (!mounted) return;
-    if (_resizingItemId != null) {
-      setState(() => _resizingItemId = null);
-    }
-    final isLandscape = _workspaceState != null
-        ? _workspaceState!.countX > _workspaceState!.countY
-        : _isVerticalBarLayout;
-    final custom = await WorkspacePersistenceService.loadCustomPresets();
-    final savedBackup = await WorkspacePersistenceService.loadUndoBackup(
-      isLandscape: isLandscape,
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.hideCurrentSnackBar();
+    messenger?.showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        margin: const EdgeInsets.fromLTRB(24, 0, 24, 72),
+        duration: duration,
+        content: Text(message, maxLines: 2, overflow: TextOverflow.ellipsis),
+      ),
     );
-    if (!mounted) return;
-    setState(() {
-      _customPresets = custom;
-      _lastPresetBackup = savedBackup;
-    });
+  }
+
+  Future<void> _openRoutinePresetSheet() async {
+    if (!mounted || _isRoutinePresetSheetOpen) return;
+    _isRoutinePresetSheetOpen = true;
     final previousFocus = FocusManager.instance.primaryFocus;
     try {
+      if (_resizingItemId != null) {
+        setState(() => _resizingItemId = null);
+      }
+      final isLandscape = _workspaceState != null
+          ? _workspaceState!.countX > _workspaceState!.countY
+          : _isVerticalBarLayout;
+      final custom = await WorkspacePersistenceService.loadCustomPresets();
+      final savedBackup = await WorkspacePersistenceService.loadUndoBackup(
+        isLandscape: isLandscape,
+      );
+      if (!mounted) return;
+      setState(() {
+        _customPresets = custom;
+        _lastPresetBackup = savedBackup;
+      });
       await showModalBottomSheet<void>(
         context: context,
+        useRootNavigator: true,
         isScrollControlled: true,
         sheetAnimationStyle: bodockSheetAnimationStyle(context),
         backgroundColor: Colors.transparent,
         builder: (_) => StatefulBuilder(
-        builder: (sheetCtx, setSheetState) => RoutinePresetSheet(
-          builtInPresets: ClassroomRoutinePreset.builtInPresets,
-          customPresets: _customPresets,
-          installedModuleIds: _installedPresetModuleIds(),
-          isTeacherMode: _isTeacherMode,
-          canUndo: _lastPresetBackup != null,
-          activePresetId: _activeRoutinePresetId,
-          onApplyPreset: _applyRoutinePreset,
-          onSaveCurrentAsPreset: (name) async {
-            await _saveCurrentAsCustomPreset(name);
-            setSheetState(() {});
-          },
-          onRenameCustomPreset: (preset, newName) async {
-            await _renameCustomPreset(preset, newName);
-            setSheetState(() {});
-          },
-          onDeleteCustomPreset: (preset) async {
-            await _deleteCustomPreset(preset);
-            setSheetState(() {});
-          },
-          onUndoLastApply: _undoLastPresetApply,
+          builder: (sheetCtx, setSheetState) => RoutinePresetSheet(
+            builtInPresets: ClassroomRoutinePreset.builtInPresets,
+            customPresets: _customPresets,
+            installedModuleIds: _installedPresetModuleIds(),
+            isTeacherMode: _isTeacherMode,
+            canUndo: _lastPresetBackup != null,
+            activePresetId: _activeRoutinePresetId,
+            onApplyPreset: _applyRoutinePreset,
+            onSaveCurrentAsPreset: (name) async {
+              await _saveCurrentAsCustomPreset(name);
+              if (sheetCtx.mounted) setSheetState(() {});
+            },
+            onRenameCustomPreset: (preset, newName) async {
+              await _renameCustomPreset(preset, newName);
+              if (sheetCtx.mounted) setSheetState(() {});
+            },
+            onDeleteCustomPreset: (preset) async {
+              await _deleteCustomPreset(preset);
+              if (sheetCtx.mounted) setSheetState(() {});
+            },
+            onUndoLastApply: _undoLastPresetApply,
+          ),
         ),
-      ),
-    );
+      );
+    } catch (_) {
+      _showRoutineFeedback('수업 루틴 프리셋을 열지 못했습니다. 다시 시도해 주세요.');
     } finally {
+      _isRoutinePresetSheetOpen = false;
       if (mounted && previousFocus != null && previousFocus.canRequestFocus) {
         previousFocus.requestFocus();
       }
@@ -1563,7 +1588,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   Future<void> _applyRoutinePreset(ClassroomRoutinePreset preset) async {
     final current = _workspaceState;
-    if (current == null) return;
+    if (current == null) {
+      _showRoutineFeedback('홈 화면을 불러오는 중입니다. 잠시 후 다시 시도해 주세요.');
+      return;
+    }
 
     final isLandscape = current.countX > current.countY;
     final backup = WorkspacePersistenceService.encodeState(current);
@@ -1581,7 +1609,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       plan.restoreMap,
       allowAutoInjectSystemApps: false,
     );
-    if (!mounted || next == null) return;
+    if (!mounted) return;
+    if (next == null) {
+      _showRoutineFeedback("'${preset.name}' 수업 루틴을 적용하지 못했습니다.");
+      return;
+    }
 
     _lastPresetBackup = backup;
     await WorkspacePersistenceService.saveUndoBackup(
@@ -1614,6 +1646,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     messenger?.showSnackBar(
       SnackBar(
         behavior: SnackBarBehavior.floating,
+        margin: const EdgeInsets.fromLTRB(24, 0, 24, 72),
         duration: const Duration(seconds: 6),
         content: Text(msg, maxLines: 2, overflow: TextOverflow.ellipsis),
         action: SnackBarAction(
@@ -1632,13 +1665,20 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         await WorkspacePersistenceService.loadUndoBackup(
           isLandscape: isLandscape,
         );
-    if (backup == null) return;
+    if (backup == null) {
+      _showRoutineFeedback('되돌릴 이전 화면 배치가 없습니다.');
+      return;
+    }
 
     final restored = await _engine.restoreSavedLayout(
       backup,
       allowAutoInjectSystemApps: false,
     );
-    if (!mounted || restored == null) return;
+    if (!mounted) return;
+    if (restored == null) {
+      _showRoutineFeedback('이전 화면 배치로 되돌리지 못했습니다.');
+      return;
+    }
 
     setState(() {
       _workspaceState = restored;
@@ -1662,6 +1702,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     messenger?.showSnackBar(
       const SnackBar(
         behavior: SnackBarBehavior.floating,
+        margin: EdgeInsets.fromLTRB(24, 0, 24, 72),
         duration: Duration(seconds: 3),
         content: Text('이전 화면 배치로 되돌렸습니다.'),
       ),
@@ -1683,6 +1724,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       _customPresets = updated;
       _activeRoutinePresetId = preset.id;
     });
+    _showRoutineFeedback("'${preset.name}' 프리셋이 저장되었습니다.");
   }
 
   Future<void> _renameCustomPreset(
@@ -1705,6 +1747,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         _activeRoutinePresetId = null;
       }
     });
+    _showRoutineFeedback("'${preset.name}' 프리셋이 삭제되었습니다.");
   }
 
   Future<void> _handleEmptySpaceMenu(Offset globalPos) async {
@@ -2582,32 +2625,29 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             ),
           ),
           SizedBox(width: 8.0 * s),
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: _openRoutinePresetSheet,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: verticalHitSlop),
-              child: Tooltip(
-                message: '수업 루틴 프리셋 (원클릭 위젯 묶음 전환)',
-                child: Semantics(
-                  label: '수업 루틴 프리셋 열기',
-                  button: true,
-                  child: Material(
-                    color: Colors.white.withValues(
-                      alpha: bodockHighContrastOf(context) ? 0.24 : 0.14,
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: verticalHitSlop),
+            child: Tooltip(
+              message: '수업 루틴 프리셋 (원클릭 위젯 묶음 전환)',
+              child: Semantics(
+                label: '수업 루틴 프리셋 열기',
+                button: true,
+                child: Material(
+                  color: Colors.white.withValues(
+                    alpha: bodockHighContrastOf(context) ? 0.24 : 0.14,
+                  ),
+                  shape: StadiumBorder(
+                    side: bodockBorderSide(
+                      context,
+                      Colors.white.withValues(alpha: 0.24),
+                      width: 1.0,
+                      highContrastColor: Colors.white,
+                      highContrastWidth: 2.0,
                     ),
-                    shape: StadiumBorder(
-                      side: bodockBorderSide(
-                        context,
-                        Colors.white.withValues(alpha: 0.24),
-                        width: 1.0,
-                        highContrastColor: Colors.white,
-                        highContrastWidth: 2.0,
-                      ),
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      key: const Key('routine_preset_button'),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    key: const Key('routine_preset_button'),
                     onTap: _openRoutinePresetSheet,
                     mouseCursor: SystemMouseCursors.click,
                     child: ConstrainedBox(
@@ -2646,7 +2686,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                       ),
                     ),
                   ),
-                ),
                 ),
               ),
             ),

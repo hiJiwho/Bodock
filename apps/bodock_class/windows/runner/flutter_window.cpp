@@ -238,7 +238,6 @@ bool FocusProcessWindowWin32(int pid) {
   }
   ::BringWindowToTop(target);
   ::SetForegroundWindow(target);
-  ::SetActiveWindow(target);
   return true;
 }
 
@@ -265,8 +264,32 @@ BOOL CALLBACK EnumChildProc(HWND hwnd, LPARAM lParam) {
 
 std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> g_overlay_channel;
 
+// Returns true only when no unrelated external app (e.g. PowerShell) currently
+// owns the foreground, so Bo-dock never steals keyboard/window focus from other
+// applications when a sub-window closes.
+bool IsSafeToRestoreHomeForeground(HWND home_hwnd) {
+  HWND fg = ::GetForegroundWindow();
+  if (fg == nullptr || fg == home_hwnd || fg == ::GetShellWindow()) {
+    return true;
+  }
+  DWORD fg_pid = 0;
+  ::GetWindowThreadProcessId(fg, &fg_pid);
+  if (fg_pid == ::GetCurrentProcessId()) {
+    return true;
+  }
+  wchar_t cls[64] = {0};
+  if (::GetClassNameW(fg, cls, 64) > 0) {
+    if (wcscmp(cls, L"Progman") == 0 ||
+        wcscmp(cls, L"WorkerW") == 0 ||
+        wcscmp(cls, L"Shell_TrayWnd") == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // mode: 0 = wallpaper (HWND_BOTTOM), 1 = clickable overlay, 2 = click-through overlay.
-void ApplyOverlayMode(HWND hwnd, int mode) {
+void ApplyOverlayMode(HWND hwnd, int mode, HWND flutter_view_hwnd = nullptr) {
   HMONITOR hmon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
   MONITORINFO mi = {sizeof(MONITORINFO)};
   if (!GetMonitorInfo(hmon, &mi)) return;
@@ -288,6 +311,12 @@ void ApplyOverlayMode(HWND hwnd, int mode) {
   } else {
     ex &= ~(WS_EX_LAYERED | WS_EX_TRANSPARENT);
     SetWindowLongPtr(hwnd, GWL_EXSTYLE, ex);
+    ::EnableWindow(hwnd, TRUE);
+    EnumChildData enum_data{flutter_view_hwnd, false};
+    EnumChildWindows(hwnd, EnumChildProc, reinterpret_cast<LPARAM>(&enum_data));
+    if (flutter_view_hwnd != nullptr && ::IsWindow(flutter_view_hwnd)) {
+      ::EnableWindow(flutter_view_hwnd, TRUE);
+    }
     SetWindowPos(hwnd, HWND_BOTTOM, mi.rcWork.left, mi.rcWork.top,
                  mi.rcWork.right - mi.rcWork.left,
                  mi.rcWork.bottom - mi.rcWork.top,
@@ -330,12 +359,12 @@ bool FlutterWindow::OnCreate() {
         SetWindowPos(hwnd, HWND_BOTTOM, mi.rcWork.left, mi.rcWork.top,
                      mi.rcWork.right - mi.rcWork.left,
                      mi.rcWork.bottom - mi.rcWork.top,
-                     SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+                     SWP_FRAMECHANGED | SWP_NOACTIVATE);
       }
     } else {
       // Borderless OS sub-window for a single Bo-dock module:
-      // Uses custom Flutter BodockCustomTitleBar and opens maximized by default.
-      ShowWindow(hwnd, SW_MAXIMIZE);
+      // Shown once on first frame (SetNextFrameCallback) to avoid double
+      // ShowWindow(SW_MAXIMIZE) stealing focus if user switched apps.
     }
   }
 
@@ -378,7 +407,7 @@ bool FlutterWindow::OnCreate() {
             if (auto v = std::get_if<int>(call.arguments())) mode = *v;
             else if (auto b = std::get_if<bool>(call.arguments())) mode = *b ? 1 : 0;
           }
-          ApplyOverlayMode(hwnd, mode);
+          ApplyOverlayMode(hwnd, mode, this->GetChildContent());
           result->Success();
         } else if (call.method_name() == "setWebviewClickThrough") {
           bool through = false;
@@ -490,24 +519,32 @@ bool FlutterWindow::OnCreate() {
             EnableWindow(hwnd, TRUE);
             HWND child = this->GetChildContent();
             LONG_PTR ex = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
-            if ((ex & WS_EX_TRANSPARENT) != 0) {
+            if ((ex & (WS_EX_LAYERED | WS_EX_TRANSPARENT)) != 0) {
               ex &= ~(WS_EX_LAYERED | WS_EX_TRANSPARENT);
               SetWindowLongPtr(hwnd, GWL_EXSTYLE, ex);
               SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
                            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
                                SWP_FRAMECHANGED);
-              EnumChildData enum_data{child, false};
-              EnumChildWindows(hwnd, EnumChildProc,
-                               reinterpret_cast<LPARAM>(&enum_data));
             }
-            if (IsIconic(hwnd)) {
-              ShowWindow(hwnd, SW_RESTORE);
-            }
-            SetForegroundWindow(hwnd);
-            SetActiveWindow(hwnd);
+            // Unconditionally restore child HWNDs (e.g. WebView2) so no child
+            // remains disabled or click-through after module exit.
+            EnumChildData enum_data{child, false};
+            EnumChildWindows(hwnd, EnumChildProc,
+                             reinterpret_cast<LPARAM>(&enum_data));
             if (child != nullptr && ::IsWindow(child)) {
               EnableWindow(child, TRUE);
-              SetFocus(child);
+            }
+            // Only reclaim foreground/keyboard focus when no unrelated external
+            // application (e.g. PowerShell) is currently foreground.
+            if (IsSafeToRestoreHomeForeground(hwnd)) {
+              if (IsIconic(hwnd)) {
+                ShowWindow(hwnd, SW_RESTORE);
+              }
+              SetForegroundWindow(hwnd);
+              SetActiveWindow(hwnd);
+              if (child != nullptr && ::IsWindow(child)) {
+                SetFocus(child);
+              }
             }
           }
           result->Success(flutter::EncodableValue(true));
@@ -552,6 +589,9 @@ LRESULT CALLBACK FlutterWindow::FlutterViewSubclassProc(
         ::EnableWindow(parent_hwnd, TRUE);
       }
       ::EnableWindow(hwnd, TRUE);
+      if (::GetFocus() != hwnd) {
+        ::SetFocus(hwnd);
+      }
       LRESULT res = ::DefSubclassProc(hwnd, message, wparam, lparam);
       // Never allow an inactive-window activating click to be eaten.
       if (res == MA_ACTIVATEANDEAT || res == MA_NOACTIVATEANDEAT) {
@@ -569,6 +609,9 @@ LRESULT CALLBACK FlutterWindow::FlutterViewSubclassProc(
         ::EnableWindow(parent_hwnd, TRUE);
       }
       ::EnableWindow(hwnd, TRUE);
+      if (::GetFocus() != hwnd) {
+        ::SetFocus(hwnd);
+      }
       ::DefSubclassProc(hwnd, message, wparam, lparam);
 #ifdef PA_ACTIVATE
       return PA_ACTIVATE;
@@ -588,6 +631,12 @@ LRESULT CALLBACK FlutterWindow::FlutterViewSubclassProc(
       }
       if (!::IsWindowEnabled(hwnd)) {
         ::EnableWindow(hwnd, TRUE);
+      }
+      return ::DefSubclassProc(hwnd, message, wparam, lparam);
+    }
+    case WM_KILLFOCUS: {
+      if (::GetCapture() == hwnd) {
+        ::ReleaseCapture();
       }
       return ::DefSubclassProc(hwnd, message, wparam, lparam);
     }
@@ -623,6 +672,39 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  // Pre-handle activation/deactivation capture & enablement BEFORE delegating
+  // to HandleTopLevelWindowProc so early returns never bypass cleanup.
+  if (message == WM_MOUSEACTIVATE
+#ifdef WM_POINTERACTIVATE
+      || message == WM_POINTERACTIVATE
+#endif
+  ) {
+    HWND child = GetChildContent();
+    HWND capture = ::GetCapture();
+    if (capture != nullptr && capture != hwnd && capture != child) {
+      ::ReleaseCapture();
+    }
+    ::EnableWindow(hwnd, TRUE);
+    if (child != nullptr && ::IsWindow(child)) {
+      ::EnableWindow(child, TRUE);
+      if (::GetFocus() != child) {
+        ::SetFocus(child);
+      }
+    }
+  } else if (message == WM_ACTIVATE && LOWORD(wparam) == WA_INACTIVE) {
+    HWND child = GetChildContent();
+    HWND capture = ::GetCapture();
+    if (capture == hwnd || (child != nullptr && capture == child)) {
+      ::ReleaseCapture();
+    }
+  } else if (message == WM_ACTIVATEAPP && wparam == FALSE) {
+    HWND child = GetChildContent();
+    HWND capture = ::GetCapture();
+    if (capture == hwnd || (child != nullptr && capture == child)) {
+      ::ReleaseCapture();
+    }
+  }
+
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =

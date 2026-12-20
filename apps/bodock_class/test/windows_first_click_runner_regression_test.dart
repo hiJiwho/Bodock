@@ -72,5 +72,27 @@ void main() {
       expect(flutterWindowCpp, contains('AllowSetForegroundWindow'));
       expect(flutterWindowCpp, contains('SetForegroundWindow(target)'));
     });
+
+    test(
+      'guards restoreHomeFocus against stealing foreground from external apps and releases capture on deactivation',
+      () {
+        expect(flutterWindowCpp, contains('IsSafeToRestoreHomeForeground('));
+        expect(flutterWindowCpp, contains('if (IsSafeToRestoreHomeForeground(hwnd))'));
+        expect(flutterWindowCpp, contains('WM_ACTIVATEAPP'));
+        expect(flutterWindowCpp, contains('case WM_KILLFOCUS:'));
+        // Borderless module sub-windows must include WS_MINIMIZEBOX | WS_SYSMENU
+        // so Windows taskbar thumbnail switching and z-order handoff work cleanly.
+        expect(win32WindowCpp, contains('WS_MINIMIZEBOX | WS_SYSMENU'));
+        // Pre-activation cleanup must run before HandleTopLevelWindowProc.
+        final preIdx = flutterWindowCpp.indexOf(
+          'Pre-handle activation/deactivation capture & enablement',
+        );
+        final topLevelIdx = flutterWindowCpp.indexOf(
+          'flutter_controller_->HandleTopLevelWindowProc',
+        );
+        expect(preIdx, greaterThan(-1));
+        expect(topLevelIdx, greaterThan(preIdx));
+      },
+    );
   });
 }
