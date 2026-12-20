@@ -1250,7 +1250,7 @@ class _BodockClassShellState extends State<BodockClassShell>
         barrierDismissible: true,
         barrierLabel: '모듈 빠른 검색 닫기',
         barrierColor: Colors.black.withValues(alpha: 0.58),
-        transitionDuration: const Duration(milliseconds: 160),
+        transitionDuration: bodockMotionDuration(context, const Duration(milliseconds: 160)),
         pageBuilder: (dialogCtx, _, _) => AnimatedBuilder(
           animation: _manager,
           builder: (dialogCtx, _) => StatefulBuilder(
@@ -1596,7 +1596,7 @@ class _BodockClassShellState extends State<BodockClassShell>
       barrierDismissible: true,
       barrierLabel: 'Bo-dock 설정 닫기',
       barrierColor: Colors.black.withValues(alpha: 0.62),
-      transitionDuration: const Duration(milliseconds: 180),
+      transitionDuration: bodockMotionDuration(context, const Duration(milliseconds: 180)),
       pageBuilder: (ctx, _, _) => StatefulBuilder(
         builder: (ctx, setDialogState) {
           final currentWallpaper = _customization.customWallpaperPath;
@@ -2727,7 +2727,7 @@ class _BodockClassShellState extends State<BodockClassShell>
             child: TweenAnimationBuilder<double>(
               key: ValueKey('rtdb_alert_${alert.id}'),
               tween: Tween<double>(begin: 0.0, end: 1.0),
-              duration: const Duration(milliseconds: 240),
+              duration: bodockMotionDuration(context, const Duration(milliseconds: 240)),
               curve: Curves.easeOutCubic,
               builder: (context, value, child) => Opacity(
                 opacity: value,
@@ -2885,11 +2885,21 @@ class _BodockClassShellState extends State<BodockClassShell>
     required Color color,
     required VoidCallback onTap,
   }) {
-    return Material(
-      color: Colors.white.withValues(alpha: 0.06),
-      borderRadius: BorderRadius.circular(99),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
+    final highContrast = bodockHighContrastOf(context);
+    return Tooltip(
+      message: '$label 열기',
+      child: Semantics(
+        label: '$label 열기',
+        button: true,
+        child: Material(
+          color: Colors.white.withValues(alpha: highContrast ? 0.14 : 0.06),
+          shape: StadiumBorder(
+            side: highContrast
+                ? BorderSide(color: Colors.white.withValues(alpha: 0.85), width: 1.5)
+                : BorderSide.none,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
         onTap: onTap,
         mouseCursor: SystemMouseCursors.click,
         child: ConstrainedBox(
@@ -2915,6 +2925,8 @@ class _BodockClassShellState extends State<BodockClassShell>
           ),
         ),
       ),
+    ),
+      ),
     );
   }
 
@@ -2923,17 +2935,28 @@ class _BodockClassShellState extends State<BodockClassShell>
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
       child: Align(
         alignment: Alignment.centerLeft,
-        child: Material(
+        child: Tooltip(
+          message: '오프라인 상태, 탭하여 연결 재확인',
+          child: Semantics(
+            label: '오프라인 상태, 탭하여 연결 재확인',
+            button: true,
+            child: Material(
           key: const Key('bodock_global_offline_badge'),
           color: const Color(0xFF92400E).withValues(alpha: 0.92),
-          shape: const StadiumBorder(
-            side: BorderSide(color: Color(0xFFF59E0B), width: 1),
+          shape: StadiumBorder(
+            side: bodockBorderSide(
+              context,
+              const Color(0xFFF59E0B),
+              width: 1,
+              highContrastColor: const Color(0xFFFDE68A),
+              highContrastWidth: 2,
+            ),
           ),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: () => unawaited(_manager.connectivity.checkNow()),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 36),
+              constraints: const BoxConstraints(minHeight: kMinTouchTarget),
               child: Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
@@ -2972,6 +2995,8 @@ class _BodockClassShellState extends State<BodockClassShell>
             ),
           ),
         ),
+          ),
+        ),
       ),
     );
   }
@@ -2993,7 +3018,10 @@ class _BodockClassShellState extends State<BodockClassShell>
                 child: BackdropFilter(
                   filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
                   child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
+                  duration: bodockMotionDuration(
+                    context,
+                    const Duration(milliseconds: 200),
+                  ),
                   curve: Curves.easeOutCubic,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
@@ -3002,9 +3030,14 @@ class _BodockClassShellState extends State<BodockClassShell>
                   decoration: BoxDecoration(
                     color: const Color(0xFF0A0F1A).withValues(alpha: 0.84),
                     borderRadius: BorderRadius.circular(99),
-                    border: Border.all(
-                      color: BodockColors.cyan.withValues(alpha: 0.35),
-                      width: 1.1,
+                    border: Border.fromBorderSide(
+                      bodockBorderSide(
+                        context,
+                        BodockColors.cyan.withValues(alpha: 0.35),
+                        width: 1.1,
+                        highContrastColor: BodockColors.cyan,
+                        highContrastWidth: 2.0,
+                      ),
                     ),
                     boxShadow: [
                       BoxShadow(
@@ -3097,7 +3130,13 @@ class _BodockClassShellState extends State<BodockClassShell>
                           message: _teacherQuickBarCollapsed
                               ? '교사 빠른 실행 바 펼치기'
                               : '교사 빠른 실행 바 접기',
-                          child: InkWell(
+                          child: Semantics(
+                            label: _teacherQuickBarCollapsed
+                                ? '교사 빠른 실행 바 펼치기'
+                                : '교사 빠른 실행 바 접기',
+                            button: true,
+                            expanded: !_teacherQuickBarCollapsed,
+                            child: InkWell(
                             borderRadius: BorderRadius.circular(99),
                             onTap: () => setState(() {
                               _teacherQuickBarCollapsed =
@@ -3121,6 +3160,7 @@ class _BodockClassShellState extends State<BodockClassShell>
                               ),
                             ),
                           ),
+                          ),
                         ),
                       ],
                     ),
@@ -3138,7 +3178,7 @@ class _BodockClassShellState extends State<BodockClassShell>
   void _openTeacherTools() {
     Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (ctx) => Theme(
-        data: BoardestTokens.dark,
+        data: BoardestTokens.darkFor(highContrast: bodockHighContrastOf(context), boldText: bodockBoldTextOf(context)),
         child: TeacherHome(
           manager: _manager,
           onOpenStore: () {
@@ -3213,7 +3253,7 @@ class _BodockClassShellState extends State<BodockClassShell>
 
     if (_manager.userRole == 'student') {
       return Theme(
-        data: BoardestTokens.dark,
+        data: BoardestTokens.darkFor(highContrast: bodockHighContrastOf(context), boldText: bodockBoldTextOf(context)),
         child: StudentHome(
           manager: _manager,
           onOpenStore: _openStore,
@@ -3246,6 +3286,11 @@ class _BodockClassShellState extends State<BodockClassShell>
         const SingleActivator(LogicalKeyboardKey.escape): () {
           if (_manager.activeClassroomAlert != null) {
             _manager.dismissClassroomAlert();
+            return;
+          }
+          if (_floatingController.windows.isNotEmpty) {
+            _floatingController.closeWindow(_floatingController.windows.last.id);
+            return;
           }
         },
       },

@@ -85,7 +85,7 @@ class LauncherIcon extends StatelessWidget {
                           item.type != LauncherItemType.folder)
                         AnimatedScale(
                           scale: 1.20,
-                          duration: const Duration(milliseconds: 150),
+                          duration: bodockMotionDuration(context, const Duration(milliseconds: 150)),
                           curve: Curves.easeOutCubic,
                           child: Container(
                             width: effectiveIconSize,
@@ -104,7 +104,7 @@ class LauncherIcon extends StatelessWidget {
                                 item.type == LauncherItemType.folder
                             ? 1.20
                             : 1.0,
-                        duration: const Duration(milliseconds: 150),
+                        duration: bodockMotionDuration(context, const Duration(milliseconds: 150)),
                         curve: Curves.easeOutCubic,
                         child: iconWidget,
                       ),

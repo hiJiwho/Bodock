@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'dart:math' as math;
 import 'dart:async';
 
@@ -198,6 +199,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   late final PageController _pageController;
   late final AnimationController _allAppsController;
   late final AnimationController _widgetsSheetController;
+  FocusNode? _allAppsPreviousFocus;
+  FocusNode? _widgetsSheetPreviousFocus;
 
   late LauncherVisualSettings _settings;
   late LauncherPreferences _preferences;
@@ -352,6 +355,20 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     }
     _bootstrap();
     unawaited(_loadRoutinePresetState());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final disableMotion = bodockDisableAnimationsOf(context);
+    _allAppsController.duration =
+        disableMotion ? Duration.zero : const Duration(milliseconds: 280);
+    _allAppsController.reverseDuration =
+        disableMotion ? Duration.zero : const Duration(milliseconds: 200);
+    _widgetsSheetController.duration =
+        disableMotion ? Duration.zero : const Duration(milliseconds: 280);
+    _widgetsSheetController.reverseDuration =
+        disableMotion ? Duration.zero : const Duration(milliseconds: 200);
   }
 
   @override
@@ -667,6 +684,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   // ---------------------------------------------------------------------------
 
   void _openAllAppsDrawer({bool autoFocusSearch = false}) {
+    _allAppsPreviousFocus = FocusManager.instance.primaryFocus;
     if (_resizingItemId != null) {
       setState(() => _resizingItemId = null);
     }
@@ -681,10 +699,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     FocusManager.instance.primaryFocus?.unfocus();
     FocusScope.of(context).unfocus();
     _allAppsController.reverse();
+    final previous = _allAppsPreviousFocus;
+    _allAppsPreviousFocus = null;
+    if (previous != null && previous.canRequestFocus) {
+      previous.requestFocus();
+    }
     widget.onAllAppsClosed?.call();
   }
 
   void _openWidgetsPickerSheet() {
+    _widgetsSheetPreviousFocus = FocusManager.instance.primaryFocus;
     if (_resizingItemId != null) {
       setState(() => _resizingItemId = null);
     }
@@ -697,6 +721,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   void _closeWidgetsPickerSheet() {
     FocusScope.of(context).unfocus();
     _widgetsSheetController.reverse();
+    final previous = _widgetsSheetPreviousFocus;
+    _widgetsSheetPreviousFocus = null;
+    if (previous != null && previous.canRequestFocus) {
+      previous.requestFocus();
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -937,6 +966,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       MediaQuery.sizeOf(context),
       MediaQuery.devicePixelRatioOf(context),
     );
+    final previousFocus = FocusManager.instance.primaryFocus;
+    final disableMotion = bodockDisableAnimationsOf(context);
     _isFolderOpen = true;
     try {
       await showGeneralDialog<void>(
@@ -944,7 +975,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       barrierDismissible: true,
       barrierLabel: '폴더 닫기',
       barrierColor: Colors.black54,
-      transitionDuration: AospThemeTokens.folderExpandDuration,
+      transitionDuration: bodockMotionDuration(
+        context,
+        AospThemeTokens.folderExpandDuration,
+      ),
       pageBuilder: (dialogContext, _, _) => FolderDialog(
         folder: folder,
         settings: effectiveSettings,
@@ -968,6 +1002,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       ),
       transitionBuilder:
           (dialogContext, animation, secondaryAnimation, child) {
+        if (disableMotion) return child;
         final curved = CurvedAnimation(
           parent: animation,
           curve: Curves.easeOutCubic,
@@ -997,6 +1032,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       );
     } finally {
       _isFolderOpen = false;
+      if (mounted && previousFocus != null && previousFocus.canRequestFocus) {
+        previousFocus.requestFocus();
+      }
     }
   }
 
@@ -1484,11 +1522,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       _customPresets = custom;
       _lastPresetBackup = savedBackup;
     });
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => StatefulBuilder(
+    final previousFocus = FocusManager.instance.primaryFocus;
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        sheetAnimationStyle: bodockSheetAnimationStyle(context),
+        backgroundColor: Colors.transparent,
+        builder: (_) => StatefulBuilder(
         builder: (sheetCtx, setSheetState) => RoutinePresetSheet(
           builtInPresets: ClassroomRoutinePreset.builtInPresets,
           customPresets: _customPresets,
@@ -1513,6 +1554,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         ),
       ),
     );
+    } finally {
+      if (mounted && previousFocus != null && previousFocus.canRequestFocus) {
+        previousFocus.requestFocus();
+      }
+    }
   }
 
   Future<void> _applyRoutinePreset(ClassroomRoutinePreset preset) async {
@@ -1743,15 +1789,21 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   }
 
   void _openWallpaperStyleSheet() {
+    final previousFocus = FocusManager.instance.primaryFocus;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      sheetAnimationStyle: bodockSheetAnimationStyle(context),
       backgroundColor: Colors.transparent,
       builder: (context) => WallpaperStyleSheet(
         settings: _settings,
         onSettingsChanged: (updated) => setState(() => _settings = updated),
       ),
-    );
+    ).whenComplete(() {
+      if (mounted && previousFocus != null && previousFocus.canRequestFocus) {
+        previousFocus.requestFocus();
+      }
+    });
   }
 
   Future<void> _openHomeSettingsScreen() async {
@@ -1890,8 +1942,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     }
     if (_currentPageIndex > 0) {
       if (_pageController.hasClients) {
-        _pageController.animateToPage(
+        bodockGoToPage(
+          _pageController,
           0,
+          context: context,
           duration: const Duration(milliseconds: 280),
           curve: Curves.easeOutCubic,
         );
@@ -1911,14 +1965,22 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       top: 12 * s,
       left: 16 * s,
       child: SafeArea(
-        child: Material(
+        child: Tooltip(
+          message: label,
+          child: Semantics(
+            label: label,
+            button: true,
+            child: Material(
           color: const Color(0xFF0A0D14).withValues(alpha: 0.88),
           elevation: 6,
           shadowColor: const Color(0xFF3B82F6).withValues(alpha: 0.45),
           shape: StadiumBorder(
-            side: BorderSide(
-              color: const Color(0xFF22D3EE).withValues(alpha: 0.65),
+            side: bodockBorderSide(
+              context,
+              const Color(0xFF22D3EE).withValues(alpha: 0.65),
               width: 1.2,
+              highContrastColor: const Color(0xFF22D3EE),
+              highContrastWidth: 2.0,
             ),
           ),
           clipBehavior: Clip.antiAlias,
@@ -1957,6 +2019,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             ),
           ),
         ),
+          ),
+        ),
       ),
     );
   }
@@ -1987,7 +2051,15 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           _handleSystemBack();
         }
       },
-      child: Listener(
+      child: FocusTraversalGroup(
+        policy: OrderedTraversalPolicy(),
+        child: CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.escape): _handleSystemBack,
+          },
+          child: Focus(
+            autofocus: true,
+            child: Listener(
       behavior: HitTestBehavior.translucent,
       onPointerMove: (event) {
         if (_externalDragItem != null) {
@@ -2098,6 +2170,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               ),
           ],
         ),
+      ),
+      ),
+          ),
       ),
       ),
     );
@@ -2378,33 +2453,58 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           children: [
             if (pageCount > 1) ...[
               for (var i = 0; i < pageCount; i++)
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () {
-                    if (_pageController.positions.length == 1) {
-                      _pageController.animateToPage(
-                        i,
-                        duration: Duration(milliseconds: isTablet ? 420 : 300),
-                        curve: Curves.easeOutCubic,
-                      );
-                    }
-                  },
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      minWidth: kMinTouchTarget,
-                      minHeight: kMinTouchTarget,
-                    ),
-                    child: Center(
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 150),
-                        curve: Curves.easeOutCubic,
-                        width: (i == _currentPageIndex ? 14.0 : 6.0) * s,
-                        height: 6.0 * s,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(3.0 * s),
-                          color: i == _currentPageIndex
-                              ? Colors.white
-                              : Colors.white.withValues(alpha: 0.5),
+                Tooltip(
+                  message: '홈 화면 페이지 ${i + 1} / $pageCount',
+                  child: Semantics(
+                    label: '홈 화면 페이지 ${i + 1} / $pageCount',
+                    button: true,
+                    selected: i == _currentPageIndex,
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(kMinTouchTarget / 2),
+                        onTap: () {
+                          if (_pageController.positions.length == 1) {
+                            bodockGoToPage(
+                              _pageController,
+                              i,
+                              context: context,
+                              duration: Duration(
+                                milliseconds: isTablet ? 420 : 300,
+                              ),
+                              curve: Curves.easeOutCubic,
+                            );
+                          }
+                        },
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            minWidth: kMinTouchTarget,
+                            minHeight: kMinTouchTarget,
+                          ),
+                          child: Center(
+                            child: AnimatedContainer(
+                              duration: bodockMotionDuration(
+                                context,
+                                const Duration(milliseconds: 150),
+                              ),
+                              curve: Curves.easeOutCubic,
+                              width: (i == _currentPageIndex ? 14.0 : 6.0) * s,
+                              height: 6.0 * s,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(3.0 * s),
+                                color: i == _currentPageIndex
+                                    ? Colors.white
+                                    : Colors.white.withValues(
+                                        alpha: bodockHighContrastOf(context)
+                                            ? 0.85
+                                            : 0.5,
+                                      ),
+                                border: bodockHighContrastOf(context)
+                                    ? Border.all(color: Colors.white, width: 1.0)
+                                    : null,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -2419,17 +2519,25 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               padding: const EdgeInsets.symmetric(vertical: verticalHitSlop),
               child: Tooltip(
                 message: '앱 서랍 열기 (전체 · Bo-dock 모듈 · 시스템 앱)',
-                child: Material(
-                  color: Colors.white.withValues(alpha: 0.14),
-                  shape: StadiumBorder(
-                    side: BorderSide(
-                      color: Colors.white.withValues(alpha: 0.24),
-                      width: 1.0,
+                child: Semantics(
+                  label: '앱 서랍 열기',
+                  button: true,
+                  child: Material(
+                    color: Colors.white.withValues(
+                      alpha: bodockHighContrastOf(context) ? 0.24 : 0.14,
                     ),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    key: const Key('all_apps_drawer_handle'),
+                    shape: StadiumBorder(
+                      side: bodockBorderSide(
+                        context,
+                        Colors.white.withValues(alpha: 0.24),
+                        width: 1.0,
+                        highContrastColor: Colors.white,
+                        highContrastWidth: 2.0,
+                      ),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      key: const Key('all_apps_drawer_handle'),
                     onTap: _openAllAppsDrawer,
                     mouseCursor: SystemMouseCursors.click,
                     child: ConstrainedBox(
@@ -2456,7 +2564,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                               style: TextStyle(
                                 color: Colors.white.withValues(alpha: 0.92),
                                 fontSize: 12.0 * s,
-                                fontWeight: FontWeight.w500,
+                                fontWeight: bodockBoostFontWeight(
+                                  FontWeight.w500,
+                                  boldText: bodockBoldTextOf(context),
+                                ),
                                 height: 1.1,
                               ),
                             ),
@@ -2465,6 +2576,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                       ),
                     ),
                   ),
+                ),
                 ),
               ),
             ),
@@ -2477,17 +2589,25 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               padding: const EdgeInsets.symmetric(vertical: verticalHitSlop),
               child: Tooltip(
                 message: '수업 루틴 프리셋 (원클릭 위젯 묶음 전환)',
-                child: Material(
-                  color: Colors.white.withValues(alpha: 0.14),
-                  shape: StadiumBorder(
-                    side: BorderSide(
-                      color: Colors.white.withValues(alpha: 0.24),
-                      width: 1.0,
+                child: Semantics(
+                  label: '수업 루틴 프리셋 열기',
+                  button: true,
+                  child: Material(
+                    color: Colors.white.withValues(
+                      alpha: bodockHighContrastOf(context) ? 0.24 : 0.14,
                     ),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    key: const Key('routine_preset_button'),
+                    shape: StadiumBorder(
+                      side: bodockBorderSide(
+                        context,
+                        Colors.white.withValues(alpha: 0.24),
+                        width: 1.0,
+                        highContrastColor: Colors.white,
+                        highContrastWidth: 2.0,
+                      ),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      key: const Key('routine_preset_button'),
                     onTap: _openRoutinePresetSheet,
                     mouseCursor: SystemMouseCursors.click,
                     child: ConstrainedBox(
@@ -2514,7 +2634,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                               style: TextStyle(
                                 color: Colors.white.withValues(alpha: 0.92),
                                 fontSize: 12.0 * s,
-                                fontWeight: FontWeight.w500,
+                                fontWeight: bodockBoostFontWeight(
+                                  FontWeight.w500,
+                                  boldText: bodockBoldTextOf(context),
+                                ),
                                 height: 1.1,
                               ),
                             ),
@@ -2523,6 +2646,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                       ),
                     ),
                   ),
+                ),
                 ),
               ),
             ),
@@ -2722,9 +2846,19 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   Widget _buildQsbPill(LauncherVisualSettings settings, {double? maxWidth}) {
     final s = settings.displayScale;
     final radius = 24.0 * s;
-    final pill = Material(
+    final pill = Tooltip(
+      message: '앱 및 모듈 검색',
+      child: Semantics(
+        label: '앱 및 모듈 검색',
+        button: true,
+        child: Material(
       color: settings.surfaceContainerHigh.withValues(alpha: 0.94),
-      borderRadius: BorderRadius.circular(radius),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(radius),
+        side: bodockHighContrastOf(context)
+            ? BorderSide(color: settings.onSurface, width: 2.0)
+            : BorderSide.none,
+      ),
       elevation: 2,
       shadowColor: Colors.black38,
       child: InkWell(
@@ -2757,15 +2891,19 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                     ),
                   ),
                 ),
-                Icon(
-                  Icons.mic_none_rounded,
-                  color: settings.onSurfaceVariant,
-                  size: 20 * s,
+                ExcludeSemantics(
+                  child: Icon(
+                    Icons.mic_none_rounded,
+                    color: settings.onSurfaceVariant,
+                    size: 20 * s,
+                  ),
                 ),
               ],
             ),
           ),
         ),
+      ),
+    ),
       ),
     );
 
@@ -2810,9 +2948,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                 excluding: t <= 0.05,
                 child: IgnorePointer(
                   ignoring: t <= 0.05,
-                  child: FractionalTranslation(
-                    translation: Offset(0, 1.0 - t),
-                    child: AllAppsDrawer(
+                  child: FocusTraversalGroup(
+                    policy: OrderedTraversalPolicy(),
+                    child: FractionalTranslation(
+                      translation: Offset(0, 1.0 - t),
+                      child: AllAppsDrawer(
                         apps: [...widget.bodockModuleItems, ..._installedApps],
                         bodockManager: widget.bodockManager,
                         onOpenBodockModule: widget.onOpenBodockModule,
@@ -2854,6 +2994,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   onUninstall: _handleUninstallApp,
                   onClose: _closeAllAppsDrawer,
                 ),
+                    ),
                   ),
                 ),
               ),
@@ -2902,8 +3043,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             ),
             Align(
               alignment: Alignment.bottomCenter,
-              child: FractionalTranslation(
-                translation: Offset(0, 1.0 - t),
+              child: ExcludeSemantics(
+                excluding: t <= 0.05,
+                child: IgnorePointer(
+                  ignoring: t <= 0.05,
+                  child: FocusTraversalGroup(
+                    policy: OrderedTraversalPolicy(),
+                    child: FractionalTranslation(
+                      translation: Offset(0, 1.0 - t),
                 child: FractionallySizedBox(
                   heightFactor: 0.88,
                   widthFactor: 1.0,
@@ -2967,6 +3114,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   ),
                 ),
               ),
+                    ),
+                  ),
+                ),
             ),
           ],
         );

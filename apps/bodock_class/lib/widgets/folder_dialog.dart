@@ -1,8 +1,10 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/launcher_item.dart';
 import '../theme/aosp_theme.dart';
 import '../utils/responsive.dart';
+import 'package:bodock_kernel/bodock_kernel.dart';
 import 'launcher_icon.dart';
 
 /// Authentic AOSP user_folder_icon_normalized.xml open folder surface:
@@ -101,9 +103,23 @@ class _FolderDialogState extends State<FolderDialog> {
     final gridHeight =
         visibleRows * cellHeight + (visibleRows - 1) * borderSpace + 12 * s;
 
+    final highContrast = bodockHighContrastOf(context);
+    final boldText = bodockBoldTextOf(context);
+
     return PopScope(
       onPopInvokedWithResult: (_, _) => _commitNameIfChanged(),
-      child: Dialog(
+      child: FocusTraversalGroup(
+        policy: OrderedTraversalPolicy(),
+        child: CallbackShortcuts(
+          bindings: <ShortcutActivator, VoidCallback>{
+            const SingleActivator(LogicalKeyboardKey.escape): () {
+              _commitNameIfChanged();
+              Navigator.of(context).maybePop();
+            },
+          },
+          child: Focus(
+            autofocus: true,
+            child: Dialog(
         backgroundColor: bg,
         insetPadding: isNarrowPhone
             ? EdgeInsets.symmetric(horizontal: 14 * s, vertical: 16 * s)
@@ -111,6 +127,9 @@ class _FolderDialogState extends State<FolderDialog> {
         shape: RoundedRectangleBorder(
           borderRadius:
               BorderRadius.circular(AospThemeTokens.folderCornerRadius * s),
+          side: highContrast
+              ? BorderSide(color: fg, width: 2.0)
+              : BorderSide.none,
         ),
         elevation: 8,
         child: ConstrainedBox(
@@ -121,6 +140,23 @@ class _FolderDialogState extends State<FolderDialog> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              Padding(
+                padding: EdgeInsets.fromLTRB(12 * s, 6 * s, 6 * s, 0),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    IconButton(
+                      key: const Key('folder_dialog_close_button'),
+                      tooltip: '폴더 닫기',
+                      icon: Icon(Icons.close_rounded, color: fg, size: 20 * s),
+                      onPressed: () {
+                        _commitNameIfChanged();
+                        Navigator.of(context).maybePop();
+                      },
+                    ),
+                  ],
+                ),
+              ),
               Flexible(
                 child: Padding(
                   padding: EdgeInsets.fromLTRB(8 * s, 20 * s, 8 * s, 4 * s),
@@ -216,7 +252,10 @@ class _FolderDialogState extends State<FolderDialog> {
                 child: Padding(
                   padding: EdgeInsets.symmetric(horizontal: 20 * s),
                   child: Center(
-                    child: TextField(
+                    child: Semantics(
+                      label: '폴더 이름 편집',
+                      textField: true,
+                      child: TextField(
                       key: const Key('folder_name_edit_field'),
                       controller: _nameController,
                       textAlign: TextAlign.center,
@@ -225,7 +264,7 @@ class _FolderDialogState extends State<FolderDialog> {
                       style: TextStyle(
                         color: fg,
                         fontSize: folderTextSize,
-                        fontWeight: FontWeight.w500,
+                        fontWeight: boldText ? FontWeight.w700 : FontWeight.w500,
                       ),
                       decoration: InputDecoration(
                         border: InputBorder.none,
@@ -235,11 +274,15 @@ class _FolderDialogState extends State<FolderDialog> {
                         contentPadding: EdgeInsets.symmetric(vertical: 8 * s),
                       ),
                       onSubmitted: (_) => _commitNameIfChanged(),
+                      ),
                     ),
                   ),
                 ),
               ),
             ],
+          ),
+        ),
+      ),
           ),
         ),
       ),

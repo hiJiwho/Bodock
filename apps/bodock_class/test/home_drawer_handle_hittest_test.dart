@@ -73,8 +73,10 @@ void main() {
         expect(rect.height, greaterThanOrEqualTo(32.0));
         expect(rect.width, greaterThanOrEqualTo(48.0));
 
-        // 24px outside the handle rect (horizontally & above) must NOT open drawer
-        await tapAndSettleDrawer(tester, Offset(rect.right + 24.0, rect.center.dy));
+        // 24px outside the handle rect (horizontally left & above) must NOT open drawer.
+        // Note: rect.right + 24.0 now lands on the adjacent routine_preset_button
+        // added in Track G (8px*s gap), which opens RoutinePresetSheet.
+        await tapAndSettleDrawer(tester, Offset(rect.left - 24.0, rect.center.dy));
         expect(isAllAppsDrawerOpen(tester), isFalse);
 
         await tapAndSettleDrawer(tester, Offset(rect.center.dx, rect.top - 24.0));

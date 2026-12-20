@@ -1,3 +1,4 @@
+import 'package:bodock_kernel/bodock_kernel.dart';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -42,10 +43,14 @@ class DropTargetBar extends StatelessWidget {
     final hasSecondary = showAppInfo && onAppInfoDrop != null;
     final s = settings.displayScale;
 
-    return IgnorePointer(
+    return ExcludeSemantics(
+      excluding: !visible,
+      child: ExcludeFocus(
+        excluding: !visible,
+        child: IgnorePointer(
       ignoring: !visible,
       child: AnimatedOpacity(
-        duration: const Duration(milliseconds: 150),
+        duration: bodockMotionDuration(context, const Duration(milliseconds: 150)),
         opacity: visible ? 1.0 : 0.0,
         child: ConstrainedBox(
           constraints: BoxConstraints(
@@ -102,6 +107,8 @@ class DropTargetBar extends StatelessWidget {
           ),
         ),
       ),
+    ),
+      ),
     );
   }
 }
@@ -127,7 +134,7 @@ class _DropTargetPill extends StatelessWidget {
     final s = settings.displayScale;
 
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 140),
+      duration: bodockMotionDuration(context, const Duration(milliseconds: 140)),
       constraints: const BoxConstraints(minHeight: kMinTouchTarget),
       padding: EdgeInsets.symmetric(horizontal: 16 * s, vertical: 10 * s),
       decoration: BoxDecoration(

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../theme/bodock_accessibility_theme.dart';
 import '../theme/bodock_design_system.dart';
 
 /// Unified desktop-style custom titlebar shared across Bo-dock windows,
@@ -180,36 +181,60 @@ class _BodockTitleBarButton extends StatefulWidget {
 
 class _BodockTitleBarButtonState extends State<_BodockTitleBarButton> {
   bool _hovered = false;
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
+    final active = _hovered || _focused;
     final bgColor =
-        _hovered ? widget.hoverBackgroundColor : Colors.transparent;
+        active ? widget.hoverBackgroundColor : Colors.transparent;
     final iconColor =
-        _hovered ? widget.hoverIconColor : BodockSurfaceTokens.textPrimary;
+        active ? widget.hoverIconColor : BodockSurfaceTokens.textPrimary;
 
     return Tooltip(
       message: widget.tooltip,
-      child: MouseRegion(
-        cursor: widget.onPressed != null
-            ? SystemMouseCursors.click
-            : SystemMouseCursors.basic,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          key: widget.buttonKey,
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onPressed,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 100),
-            width: 46,
-            height: widget.height,
-            color: bgColor,
-            alignment: Alignment.center,
-            child: Icon(
-              widget.icon,
-              size: 16,
-              color: iconColor,
+      child: Semantics(
+        label: widget.tooltip,
+        button: true,
+        enabled: widget.onPressed != null,
+        child: FocusableActionDetector(
+          enabled: widget.onPressed != null,
+          onShowHoverHighlight: (v) => setState(() => _hovered = v),
+          onShowFocusHighlight: (v) => setState(() => _focused = v),
+          mouseCursor: widget.onPressed != null
+              ? SystemMouseCursors.click
+              : SystemMouseCursors.basic,
+          actions: <Type, Action<Intent>>{
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                widget.onPressed?.call();
+                return null;
+              },
+            ),
+          },
+          child: GestureDetector(
+            key: widget.buttonKey,
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.onPressed,
+            child: AnimatedContainer(
+              duration: bodockMotionDuration(
+                context,
+                const Duration(milliseconds: 100),
+              ),
+              width: 46,
+              height: widget.height,
+              decoration: BoxDecoration(
+                color: bgColor,
+                border: _focused
+                    ? Border.all(color: BodockColors.cyan, width: 2.0)
+                    : null,
+              ),
+              alignment: Alignment.center,
+              child: Icon(
+                widget.icon,
+                size: 16,
+                color: iconColor,
+              ),
             ),
           ),
         ),

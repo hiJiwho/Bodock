@@ -214,6 +214,7 @@ class LauncherVisualSettings {
     this.gridColumns = 15,
     this.gridRows = 9,
     this.displayScale = 1.0,
+    this.highContrast = false,
   });
 
   final AospWallpaperPreset wallpaper;
@@ -221,6 +222,7 @@ class LauncherVisualSettings {
   final int gridColumns;
   final int gridRows;
   final double displayScale;
+  final bool highContrast;
 
   Color get surfaceColor => isDarkSurface
       ? AospThemeTokens.systemSurfaceDark
@@ -250,13 +252,17 @@ class LauncherVisualSettings {
       ? AospThemeTokens.systemOnSurfaceDark
       : AospThemeTokens.systemOnSurfaceLight;
 
-  Color get onSurfaceVariant => isDarkSurface
-      ? AospThemeTokens.systemOnSurfaceVariantDark
-      : AospThemeTokens.systemOnSurfaceVariantLight;
+  Color get onSurfaceVariant => highContrast
+      ? onSurface
+      : (isDarkSurface
+          ? AospThemeTokens.systemOnSurfaceVariantDark
+          : AospThemeTokens.systemOnSurfaceVariantLight);
 
-  Color get outlineVariant => isDarkSurface
-      ? AospThemeTokens.outlineVariantDark
-      : AospThemeTokens.outlineVariantLight;
+  Color get outlineVariant => highContrast
+      ? onSurface
+      : (isDarkSurface
+          ? AospThemeTokens.outlineVariantDark
+          : AospThemeTokens.outlineVariantLight);
 
   Color get allAppsScrim => isDarkSurface
       ? AospThemeTokens.allAppsScrimDark
@@ -372,6 +378,7 @@ class LauncherVisualSettings {
     int? gridColumns,
     int? gridRows,
     double? displayScale,
+    bool? highContrast,
   }) {
     return LauncherVisualSettings(
       wallpaper: wallpaper ?? this.wallpaper,
@@ -379,6 +386,7 @@ class LauncherVisualSettings {
       gridColumns: gridColumns ?? this.gridColumns,
       gridRows: gridRows ?? this.gridRows,
       displayScale: displayScale ?? this.displayScale,
+      highContrast: highContrast ?? this.highContrast,
     );
   }
 }

@@ -1,3 +1,5 @@
+import '../theme/boardest_theme.dart';
+import 'package:flutter/services.dart';
 import 'dart:math' as math;
 import 'dart:async';
 
@@ -614,9 +616,20 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
           widget.settings.isDarkSurface ? Brightness.dark : Brightness.light,
       colorSchemeSeed: widget.settings.primaryColor,
     );
+    final a11y = BodockAccessibilityFlags.of(context);
+    final effectiveLocalTheme = applyClassAccessibilityTheme(
+      localTheme,
+      highContrast: a11y.highContrast,
+      boldText: a11y.boldText,
+      accentColor: widget.settings.primaryColor,
+    );
     return Theme(
-      data: localTheme,
-      child: SizedBox.expand(
+      data: effectiveLocalTheme,
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): _dismissDrawer,
+        },
+        child: SizedBox.expand(
         child: Material(
           key: isTablet
               ? const Key('all_apps_tablet_sheet')
@@ -628,7 +641,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
             top: true,
             bottom: true,
             child: AnimatedPadding(
-              duration: const Duration(milliseconds: 120),
+              duration: bodockMotionDuration(context, const Duration(milliseconds: 120)),
               padding: EdgeInsets.only(
                 bottom: MediaQuery.viewInsetsOf(context).bottom,
               ),
@@ -751,6 +764,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
                                 suffixIcon: _query.isNotEmpty
                                     ? IconButton(
                                         key: const Key('all_apps_search_clear'),
+                                        tooltip: '검색어 지우기',
                                         onPressed: () {
                                           _searchController.clear();
                                           setState(() => _query = '');
@@ -1172,6 +1186,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
             ),
           ),
       ),
+      ),
     );
   }
 
@@ -1423,7 +1438,9 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
           _scrollToFraction(f, filtered, columns, hasHeader, cellHeight);
         }
 
-        return GestureDetector(
+        return Semantics(
+          label: '앱 빠른 스크롤',
+          child: GestureDetector(
           key: const Key('all_apps_fast_scroller'),
           behavior: HitTestBehavior.opaque,
           onVerticalDragStart: (d) => handleLocalY(d.localPosition.dy),
@@ -1456,7 +1473,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
                 Positioned(
                   top: thumbTop,
                   child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 90),
+                    duration: bodockMotionDuration(context, const Duration(milliseconds: 90)),
                     width: _isScrubbingFastScroll ? 8 : 6,
                     height: thumbHeight,
                     decoration: BoxDecoration(
@@ -1473,6 +1490,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
               ],
             ),
           ),
+        ),
         );
       },
     );
@@ -1625,7 +1643,7 @@ class _AllAppsDraggableTileState extends State<_AllAppsDraggableTile> {
             widget.onOpenMenu(details.globalPosition),
         child: AnimatedScale(
           scale: _holdActivated ? 1.06 : 1.0,
-          duration: const Duration(milliseconds: 110),
+          duration: bodockMotionDuration(context, const Duration(milliseconds: 110)),
           curve: Curves.easeOutCubic,
           child: Stack(
             clipBehavior: Clip.none,

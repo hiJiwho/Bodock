@@ -220,6 +220,7 @@ class _BodockSearchPanelState extends State<BodockSearchPanel> {
                         prefixIcon: const Icon(Icons.search_rounded),
                         suffixIcon: _query.isNotEmpty
                             ? IconButton(
+                                tooltip: '검색어 지우기',
                                 onPressed: () {
                                   _queryController.clear();
                                   setState(() => _query = '');

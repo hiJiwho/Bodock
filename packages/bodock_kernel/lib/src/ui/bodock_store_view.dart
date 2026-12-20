@@ -13,6 +13,7 @@ import '../services/bodock_connectivity_service.dart';
 import '../runtime/bodock_module_manager.dart';
 import '../runtime/bodock_web_platform_stub.dart'
     if (dart.library.html) '../runtime/bodock_web_platform_web.dart';
+import '../theme/bodock_accessibility_theme.dart';
 import '../theme/bodock_design_system.dart';
 import 'bodock_module_launcher.dart';
 
@@ -99,8 +100,10 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     final step = (pos.viewportDimension * 0.85).clamp(180.0, 900.0);
     final target =
         (controller.offset + step * direction).clamp(0.0, pos.maxScrollExtent);
-    controller.animateTo(
+    bodockScrollToOffset(
+      controller,
       target,
+      context: context,
       duration: const Duration(milliseconds: 180),
       curve: Curves.easeOutCubic,
     );
@@ -630,7 +633,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       barrierDismissible: true,
       barrierLabel: _safeBarrierLabel(context),
       barrierColor: Colors.black.withValues(alpha: 0.35),
-      transitionDuration: const Duration(milliseconds: 180),
+      transitionDuration: bodockMotionDuration(context, const Duration(milliseconds: 180)),
       pageBuilder: (dialogCtx, _, _) {
         return _wrapDialogHost(
           dialogCtx,
@@ -2370,6 +2373,7 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
                                 ),
                               ),
                               IconButton(
+                                tooltip: '닫기',
                                 onPressed: _submitting
                                     ? null
                                     : () => Navigator.maybeOf(context)?.pop(),

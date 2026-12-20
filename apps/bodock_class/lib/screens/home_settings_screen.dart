@@ -1,3 +1,6 @@
+import '../theme/boardest_theme.dart';
+import 'package:bodock_kernel/bodock_kernel.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/launcher_item.dart';
@@ -58,15 +61,25 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
   }
 
   ThemeData _buildLocalTheme() {
-    return ThemeData(
+    final a11y = BodockAccessibilityFlags.of(context);
+    final base = ThemeData(
       useMaterial3: true,
       brightness: _settings.isDarkSurface ? Brightness.dark : Brightness.light,
       colorSchemeSeed: _settings.primaryColor,
       scaffoldBackgroundColor: _settings.surfaceColor,
+      splashFactory: a11y.disableAnimations ? NoSplash.splashFactory : null,
+    );
+    return applyClassAccessibilityTheme(
+      base,
+      highContrast: a11y.highContrast,
+      boldText: a11y.boldText,
+      accentColor: _settings.primaryColor,
     );
   }
 
   Future<void> _showGridPickerDialog() async {
+    final previousFocus = FocusManager.instance.primaryFocus;
+    final highContrast = bodockHighContrastOf(context);
     final selected = await showDialog<LauncherGridOption>(
       context: context,
       builder: (dialogContext) => Theme(
@@ -75,6 +88,9 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
         backgroundColor: _settings.surfaceContainerHigh,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AospThemeTokens.dialogCornerRadius),
+          side: highContrast
+              ? BorderSide(color: _settings.onSurface, width: 2.0)
+              : BorderSide.none,
         ),
         title: Text(
           '홈 화면 격자',
@@ -85,8 +101,13 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               for (final option in LauncherGridOption.values)
-              InkWell(
+              Semantics(
+                button: true,
+                selected: _preferences.gridOption == option,
+                inMutuallyExclusiveGroup: true,
+                child: InkWell(
                 key: Key('grid_option_${option.columns}x${option.rows}'),
+                autofocus: _preferences.gridOption == option,
                 borderRadius: BorderRadius.circular(14),
                 onTap: () => Navigator.of(dialogContext).pop(option),
                 child: Padding(
@@ -135,6 +156,7 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
                   ),
                 ),
                 ),
+                ),
             ],
           ),
         ),
@@ -151,6 +173,9 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
       ),
     );
 
+    if (mounted && previousFocus != null && previousFocus.canRequestFocus) {
+      previousFocus.requestFocus();
+    }
     if (selected == null || !mounted) return;
     final nextPrefs = _preferences.copyWith(gridOption: selected);
     setState(() {
@@ -315,8 +340,18 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
 
     return Theme(
       data: _buildLocalTheme(),
-      child: Scaffold(
-        backgroundColor: _settings.surfaceColor,
+      child: FocusTraversalGroup(
+        policy: OrderedTraversalPolicy(),
+        child: CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.escape): () {
+              Navigator.of(context).maybePop();
+            },
+          },
+          child: Focus(
+            autofocus: true,
+            child: Scaffold(
+            backgroundColor: _settings.surfaceColor,
         body: SafeArea(
           child: Center(
             child: ConstrainedBox(
@@ -437,6 +472,9 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
           ),
         ),
       ),
+          ),
+      ),
+      ),
     );
   }
 
@@ -448,51 +486,76 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
     required double scale,
     required ValueChanged<bool> onChanged,
   }) {
-    return InkWell(
-      key: key,
-      onTap: () => onChanged(!value),
-      child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: 24.0 * scale,
-          vertical: 16.0 * scale,
+    final a11y = BodockAccessibilityFlags.of(context);
+    final summaryColor =
+        a11y.highContrast ? _settings.onSurface : _settings.onSurfaceVariant;
+    return MergeSemantics(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: a11y.highContrast
+              ? Border(
+                  bottom: BorderSide(
+                    color: _settings.onSurface.withValues(alpha: 0.45),
+                    width: 1.0,
+                  ),
+                )
+              : null,
         ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      color: _settings.onSurface,
-                      fontSize: 20.0 * scale,
-                      fontWeight: FontWeight.w400,
-                      height: 1.25,
+        child: InkWell(
+          key: key,
+          onTap: () => onChanged(!value),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: 24.0 * scale,
+              vertical: 16.0 * scale,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          color: _settings.onSurface,
+                          fontSize: 20.0 * scale,
+                          fontWeight: bodockBoostFontWeight(
+                            FontWeight.w400,
+                            boldText: a11y.boldText,
+                          ),
+                          height: 1.25,
+                        ),
+                      ),
+                      SizedBox(height: 4.0 * scale),
+                      Text(
+                        summary,
+                        style: TextStyle(
+                          color: summaryColor,
+                          fontSize: 14.0 * scale,
+                          fontWeight: bodockBoostFontWeight(
+                            FontWeight.w400,
+                            boldText: a11y.boldText,
+                          ),
+                          height: 1.3,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(width: 16.0 * scale),
+                ExcludeFocus(
+                  child: Transform.scale(
+                    scale: scale.clamp(1.0, 1.6),
+                    child: Switch(
+                      value: value,
+                      onChanged: onChanged,
                     ),
                   ),
-                  SizedBox(height: 4.0 * scale),
-                  Text(
-                    summary,
-                    style: TextStyle(
-                      color: _settings.onSurfaceVariant,
-                      fontSize: 14.0 * scale,
-                      fontWeight: FontWeight.w400,
-                      height: 1.3,
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
-            SizedBox(width: 16.0 * scale),
-            Transform.scale(
-              scale: scale.clamp(1.0, 1.6),
-              child: Switch(
-                value: value,
-                onChanged: onChanged,
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -506,38 +569,62 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
     required double scale,
     required VoidCallback onTap,
   }) {
-    return InkWell(
-      key: key,
-      onTap: onTap,
-      child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: 24.0 * scale,
-          vertical: 16.0 * scale,
+    final a11y = BodockAccessibilityFlags.of(context);
+    final summaryColor =
+        a11y.highContrast ? _settings.onSurface : _settings.onSurfaceVariant;
+    return Semantics(
+      button: true,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: a11y.highContrast
+              ? Border(
+                  bottom: BorderSide(
+                    color: _settings.onSurface.withValues(alpha: 0.45),
+                    width: 1.0,
+                  ),
+                )
+              : null,
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              title,
-              style: TextStyle(
-                color: _settings.onSurface,
-                fontSize: 20.0 * scale,
-                fontWeight: FontWeight.w400,
-                height: 1.25,
-              ),
+        child: InkWell(
+          key: key,
+          onTap: onTap,
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: 24.0 * scale,
+              vertical: 16.0 * scale,
             ),
-            SizedBox(height: 4.0 * scale),
-            Text(
-              summary,
-              key: summaryKey,
-              style: TextStyle(
-                color: _settings.onSurfaceVariant,
-                fontSize: 14.0 * scale,
-                fontWeight: FontWeight.w400,
-                height: 1.3,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    color: _settings.onSurface,
+                    fontSize: 20.0 * scale,
+                    fontWeight: bodockBoostFontWeight(
+                      FontWeight.w400,
+                      boldText: a11y.boldText,
+                    ),
+                    height: 1.25,
+                  ),
+                ),
+                SizedBox(height: 4.0 * scale),
+                Text(
+                  summary,
+                  key: summaryKey,
+                  style: TextStyle(
+                    color: summaryColor,
+                    fontSize: 14.0 * scale,
+                    fontWeight: bodockBoostFontWeight(
+                      FontWeight.w400,
+                      boldText: a11y.boldText,
+                    ),
+                    height: 1.3,
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

@@ -216,10 +216,10 @@ class _WorkspaceGridState extends State<WorkspaceGrid> {
         return AnimatedScale(
           scale: springActive ? AospThemeTokens.springLoadedScale : 1.0,
           alignment: Alignment.bottomCenter,
-          duration: const Duration(milliseconds: 150),
+          duration: bodockMotionDuration(context, const Duration(milliseconds: 150)),
           curve: Curves.easeOutCubic,
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 150),
+            duration: bodockMotionDuration(context, const Duration(milliseconds: 150)),
             padding: EdgeInsets.all(layoutPadding),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(24 * scale),
@@ -451,7 +451,7 @@ class _WorkspaceGridState extends State<WorkspaceGrid> {
     final height = spanY * cellH + ((spanY - 1) * gapY);
 
     return AnimatedPositioned(
-      duration: const Duration(milliseconds: 120),
+      duration: bodockMotionDuration(context, const Duration(milliseconds: 120)),
       curve: Curves.easeOutCubic,
       left: left,
       top: top,
@@ -522,7 +522,7 @@ class _WorkspaceGridState extends State<WorkspaceGrid> {
 
     return AnimatedPositioned(
       key: ValueKey('workspace_resize_overlay_${item.id}'),
-      duration: const Duration(milliseconds: 140),
+      duration: bodockMotionDuration(context, const Duration(milliseconds: 140)),
       curve: Curves.easeOutCubic,
       left: overlayLeft,
       top: overlayTop,
@@ -609,7 +609,7 @@ class _WorkspaceGridState extends State<WorkspaceGrid> {
     if (isResizing && item.isWidget) {
       return AnimatedPositioned(
         key: ValueKey('workspace_item_${item.id}'),
-        duration: const Duration(milliseconds: 140),
+        duration: bodockMotionDuration(context, const Duration(milliseconds: 140)),
         curve: Curves.easeOutCubic,
         left: left,
         top: top,
@@ -624,7 +624,7 @@ class _WorkspaceGridState extends State<WorkspaceGrid> {
 
     return AnimatedPositioned(
       key: ValueKey('workspace_item_${item.id}'),
-      duration: const Duration(milliseconds: 180),
+      duration: bodockMotionDuration(context, const Duration(milliseconds: 180)),
       curve: Curves.easeOutCubic,
       left: left,
       top: top,
@@ -1313,11 +1313,25 @@ class _WorkspaceResizeOverlayState extends State<_WorkspaceResizeOverlay> {
     required VoidCallback onTap,
     required double scale,
   }) {
-    return Material(
+    final isPlus = icon == Icons.add_rounded;
+    final keyStr = key.toString();
+    final axis = keyStr.contains('_h_') ? '세로' : '가로';
+    final label = '위젯 $axis 크기 ${isPlus ? "늘리기" : "줄이기"}';
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        label: label,
+        button: true,
+        enabled: enabled,
+        child: Material(
       color: enabled
           ? Colors.white.withValues(alpha: 0.14)
           : Colors.white.withValues(alpha: 0.05),
-      shape: const CircleBorder(),
+      shape: CircleBorder(
+        side: bodockHighContrastOf(context)
+            ? const BorderSide(color: Colors.white, width: 1.5)
+            : BorderSide.none,
+      ),
       child: InkWell(
         key: key,
         onTap: enabled ? onTap : null,
@@ -1332,6 +1346,8 @@ class _WorkspaceResizeOverlayState extends State<_WorkspaceResizeOverlay> {
           ),
         ),
       ),
+    ),
+      ),
     );
   }
 
@@ -1345,7 +1361,29 @@ class _WorkspaceResizeOverlayState extends State<_WorkspaceResizeOverlay> {
   }) {
     final pillW = (horizontal ? 11.0 : 28.0) * scale;
     final pillH = (horizontal ? 28.0 : 11.0) * scale;
-    return GestureDetector(
+    final edgeKeyStr = key.toString();
+    final edgeLabel = edgeKeyStr.contains('right')
+        ? '오른쪽 크기 조절 핸들'
+        : edgeKeyStr.contains('left')
+            ? '왼쪽 크기 조절 핸들'
+            : edgeKeyStr.contains('bottom')
+                ? '아래쪽 크기 조절 핸들'
+                : '위쪽 크기 조절 핸들';
+    return Tooltip(
+      message: edgeLabel,
+      child: Semantics(
+        label: edgeLabel,
+        button: true,
+        child: FocusableActionDetector(
+          actions: <Type, Action<Intent>>{
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                onTap();
+                return null;
+              },
+            ),
+          },
+          child: GestureDetector(
       key: key,
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
@@ -1383,6 +1421,9 @@ class _WorkspaceResizeOverlayState extends State<_WorkspaceResizeOverlay> {
           ),
         ),
       ),
+    ),
+        ),
+      ),
     );
   }
 
@@ -1394,7 +1435,29 @@ class _WorkspaceResizeOverlayState extends State<_WorkspaceResizeOverlay> {
     required VoidCallback onPanEnd,
   }) {
     final dotSize = 15.0 * scale;
-    return GestureDetector(
+    final cornerKeyStr = key.toString();
+    final cornerLabel = cornerKeyStr.contains('top_left')
+        ? '왼쪽 위 모서리 크기 조절 핸들'
+        : cornerKeyStr.contains('top_right')
+            ? '오른쪽 위 모서리 크기 조절 핸들'
+            : cornerKeyStr.contains('bottom_left')
+                ? '왼쪽 아래 모서리 크기 조절 핸들'
+                : '오른쪽 아래 모서리 크기 조절 핸들';
+    return Tooltip(
+      message: cornerLabel,
+      child: Semantics(
+        label: cornerLabel,
+        button: true,
+        child: FocusableActionDetector(
+          actions: <Type, Action<Intent>>{
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                onTap();
+                return null;
+              },
+            ),
+          },
+          child: GestureDetector(
       key: key,
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
@@ -1427,6 +1490,9 @@ class _WorkspaceResizeOverlayState extends State<_WorkspaceResizeOverlay> {
               ],
             ),
           ),
+        ),
+      ),
+    ),
         ),
       ),
     );
