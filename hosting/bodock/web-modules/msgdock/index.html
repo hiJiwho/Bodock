@@ -198,8 +198,24 @@
       const LOGIN_PORTAL = 'https://bodock-login.web.app';
       const STORAGE_KEY = 'bodock_web_msg_prefs_v1';
 
+      const AUTH_STORAGE_KEY = 'bodock_web_rtdb_id_token_v1';
       const $ = (id) => document.getElementById(id);
       const params = new URLSearchParams(location.search);
+
+      function resolveAuthToken() {
+        const fromQuery = (params.get('firebaseIdToken') || params.get('idToken') || params.get('auth') || '').trim();
+        if (fromQuery) {
+          try { sessionStorage.setItem(AUTH_STORAGE_KEY, fromQuery); } catch (_) {}
+          return fromQuery;
+        }
+        try { return (sessionStorage.getItem(AUTH_STORAGE_KEY) || '').trim(); } catch (_) { return ''; }
+      }
+
+      function withAuth(url) {
+        const token = resolveAuthToken();
+        if (!token) return url;
+        return url + (url.includes('?') ? '&' : '?') + 'auth=' + encodeURIComponent(token);
+      }
 
       function loadPrefs() {
         try {
@@ -297,15 +313,19 @@
 
         showStatus('info', targetClass + ' 대상으로 쪽지를 전송하는 중...');
         try {
-          const url = RTDB_BASE + '/messages/' + encodeURIComponent(school) + '/' +
-            encodeURIComponent(targetClass) + '/latest.json';
+          const url = withAuth(RTDB_BASE + '/messages/' + encodeURIComponent(school) + '/' +
+            encodeURIComponent(targetClass) + '/latest.json');
           const resp = await fetch(url, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload),
           });
           if (!resp.ok) {
-            showStatus('err', '전송 실패 (HTTP ' + resp.status + '). 학교 코드 또는 권한을 확인해 주세요.');
+            if (resp.status === 401 || resp.status === 403) {
+              showStatus('err', '인증 필요 (HTTP ' + resp.status + '). 상단 [교사 로그인]으로 인증 후 다시 시도해 주세요.');
+            } else {
+              showStatus('err', '전송 실패 (HTTP ' + resp.status + '). 학교 코드 또는 권한을 확인해 주세요.');
+            }
             return;
           }
           $('msgBody').value = '';

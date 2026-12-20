@@ -79,6 +79,38 @@ void main() {
       expect(fcmClassRule['.validate'].toString(), contains("'platform'"));
       expect(fcmClassRule['.validate'].toString(), contains("'updatedAt'"));
 
+
+      // 9-2: eat_calls, meal_calls, and messages must reject unauthenticated writes
+      // while preserving anonymous classroom reads (.read: true).
+      final eatCallsRule = rules['eat_calls'] as Map;
+      expect(eatCallsRule['.read'], isTrue);
+      final eatDocWrite = (eatCallsRule['\$doc_id'] as Map)['.write'].toString();
+      expect(
+        eatDocWrite,
+        startsWith('auth != null &&'),
+        reason: 'eat_calls/\$doc_id must require Firebase Auth ID token on write',
+      );
+      expect(eatDocWrite, contains("newData.hasChildren(['schoolCode', 'grade', 'classNum'])"));
+
+      final mealCallsLatest =
+          ((rules['meal_calls'] as Map)['\$school'] as Map)['latest'] as Map;
+      expect(mealCallsLatest['.read'], isTrue);
+      expect(
+        mealCallsLatest['.write'],
+        'auth != null',
+        reason: 'meal_calls/\$school/latest must require auth != null on write',
+      );
+
+      final messagesLatest =
+          (((rules['messages'] as Map)['\$school'] as Map)['\$class_id']
+              as Map)['latest'] as Map;
+      expect(messagesLatest['.read'], isTrue);
+      expect(
+        messagesLatest['.write'],
+        'auth != null',
+        reason: 'messages/\$school/\$class_id/latest must require auth != null on write',
+      );
+
       // Ensure no invalid RTDB rule helper such as .isMap() leaked into rules
       final rawText = rulesFile.readAsStringSync();
       expect(rawText.contains('.isMap('), isFalse);
@@ -110,6 +142,28 @@ void main() {
       expect(content, contains('meal_calls/{schoolCode}/latest.json'));
       expect(content, contains('messages/{schoolCode}/{targetClass}/latest.json'));
       expect(content, contains('class_tasks/{schoolCode}/{classId}.json'));
+    });
+
+    test('buildBodockRtdbUrl / buildBodockRtdbUri attaches ?auth=<idToken> only when non-empty', () {
+      expect(
+        buildBodockRtdbUrl(kBodockDefaultRtdbBaseUrl, 'eat_calls/7081508_1_1'),
+        'https://jiwhosboardest-default-rtdb.firebaseio.com/eat_calls/7081508_1_1.json',
+      );
+      expect(
+        buildBodockRtdbUrl(
+          kBodockDefaultRtdbBaseUrl,
+          '/eat_calls/7081508_1_1.json',
+          idToken: '  ',
+        ),
+        'https://jiwhosboardest-default-rtdb.firebaseio.com/eat_calls/7081508_1_1.json',
+      );
+      final authed = buildBodockRtdbUri(
+        kBodockDefaultRtdbBaseUrl,
+        'messages/7081508/1-1/latest',
+        idToken: 'eyJ_test+tok/123=',
+      );
+      expect(authed.path, '/messages/7081508/1-1/latest.json');
+      expect(authed.queryParameters['auth'], 'eyJ_test+tok/123=');
     });
   });
 }

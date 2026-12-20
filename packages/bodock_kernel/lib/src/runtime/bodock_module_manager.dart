@@ -1329,6 +1329,49 @@ class BodockModuleManager extends ChangeNotifier {
   void setClassroomAuthIdToken(String? idToken) {
     final cleaned = idToken?.trim();
     _classroomAuthIdToken = (cleaned == null || cleaned.isEmpty) ? null : cleaned;
+    if (_classroomAuthIdToken != null) {
+      _sysRtdbAuthBlocked = false;
+      _rtdbUnauthorizedPaths.clear();
+    }
+  }
+
+  /// Ensures a Firebase Auth ID token is available in [_classroomAuthIdToken]
+  /// by signing in (or signing up) with the deterministic hidden classroom
+  /// identity when [firebaseApiKey] (or `--dart-define=BODOCK_FIREBASE_API_KEY`)
+  /// is configured. Returns the active ID token, or `null` if unavailable.
+  Future<String?> ensureClassroomAuthIdToken({
+    String? firebaseApiKey,
+    BodockClassroomIdentityService? identityService,
+  }) async {
+    final existing = _classroomAuthIdToken;
+    if (existing != null && existing.isNotEmpty) return existing;
+    final apiKey = (firebaseApiKey ?? kBodockFirebaseApiKey).trim();
+    final cleanSchoolId = _schoolId.trim().toLowerCase();
+    if (_disposed || apiKey.isEmpty || cleanSchoolId.isEmpty) return null;
+
+    final identity = BodockClassroomIdentity(
+      schoolId: cleanSchoolId,
+      grade: _grade,
+      classNum: _classNo,
+    );
+    final svc = identityService ??
+        BodockClassroomIdentityService(client: _classroomAlertHttpClientOverride);
+    final ownsSvc = identityService == null;
+    try {
+      final session = await svc.signInOrSignUp(
+        identity,
+        firebaseApiKey: apiKey,
+      );
+      if (session != null && session.idToken.isNotEmpty) {
+        setClassroomAuthIdToken(session.idToken);
+        return session.idToken;
+      }
+      return null;
+    } catch (_) {
+      return null;
+    } finally {
+      if (ownsSvc) svc.dispose();
+    }
   }
 
   @visibleForTesting
@@ -3136,9 +3179,18 @@ class BodockModuleManager extends ChangeNotifier {
 
     // 4. sys-rtdb
     syscalls.registerService('sys-rtdb', (method, params) async {
-      String rtdbUrl(String path) {
-        final clean = path.replaceAll(RegExp(r'^/+|/+$'), '');
-        return '$_rtdbBaseUrl/$clean.json';
+      String? resolveAuthToken(Map<String, dynamic> p) {
+        final explicit = (p['idToken'] ?? p['auth'])?.toString().trim();
+        if (explicit != null && explicit.isNotEmpty) return explicit;
+        return _classroomAuthIdToken;
+      }
+
+      String rtdbUrl(String path, {String? authToken}) {
+        return buildBodockRtdbUrl(
+          _rtdbBaseUrl,
+          path,
+          idToken: authToken ?? resolveAuthToken(params),
+        );
       }
 
       switch (method) {
@@ -3299,9 +3351,11 @@ class BodockModuleManager extends ChangeNotifier {
               : (targetClass.toUpperCase() == 'ALL'
                   ? 'meal_calls/$school/latest'
                   : 'eat_calls/${school}_${g}_$c');
+          final explicitAuth = (params['idToken'] ?? params['auth'])?.toString().trim();
           return await syscalls.ipcCall('sys-rtdb', 'patch', {
             'path': rtdbPath,
             'value': payload,
+            if (explicitAuth != null && explicitAuth.isNotEmpty) 'idToken': explicitAuth,
           });
         case 'cancelMealCall':
           final rawSchool =
@@ -3341,9 +3395,11 @@ class BodockModuleManager extends ChangeNotifier {
               : (targetClass.toUpperCase() == 'ALL'
                   ? 'meal_calls/$school/latest'
                   : 'eat_calls/${school}_${g}_$c');
+          final explicitAuth = (params['idToken'] ?? params['auth'])?.toString().trim();
           return await syscalls.ipcCall('sys-rtdb', 'patch', {
             'path': rtdbPath,
             'value': payload,
+            if (explicitAuth != null && explicitAuth.isNotEmpty) 'idToken': explicitAuth,
           });
         case 'sendClassMessage':
           final rawSchool =
@@ -3394,9 +3450,11 @@ class BodockModuleManager extends ChangeNotifier {
                 parts.length == 2 ? (int.tryParse(parts[1]) ?? parts[1]) : null,
             'sentAt': nowMs,
           };
+          final explicitAuth = (params['idToken'] ?? params['auth'])?.toString().trim();
           return await syscalls.ipcCall('sys-rtdb', 'set', {
             'path': 'messages/$school/$targetClass/latest',
             'value': payload,
+            if (explicitAuth != null && explicitAuth.isNotEmpty) 'idToken': explicitAuth,
           });
         case 'updateClassMessagePin':
           final rawSchool =
@@ -3416,9 +3474,11 @@ class BodockModuleManager extends ChangeNotifier {
             if (msgId.isNotEmpty) 'id': msgId,
             if (msgId.isNotEmpty) 'messageId': msgId,
           };
+          final explicitAuth = (params['idToken'] ?? params['auth'])?.toString().trim();
           return await syscalls.ipcCall('sys-rtdb', 'patch', {
             'path': 'messages/$school/$targetClass/latest',
             'value': patchPayload,
+            if (explicitAuth != null && explicitAuth.isNotEmpty) 'idToken': explicitAuth,
           });
         case 'deleteClassMessage':
           final rawSchool =
@@ -3429,8 +3489,10 @@ class BodockModuleManager extends ChangeNotifier {
           final school = rawSchool.isNotEmpty ? rawSchool : 'demo';
           final rawTarget = params['targetClass']?.toString().trim() ?? '';
           final targetClass = rawTarget.isNotEmpty ? rawTarget : 'ALL';
+          final explicitAuth = (params['idToken'] ?? params['auth'])?.toString().trim();
           return await syscalls.ipcCall('sys-rtdb', 'remove', {
             'path': 'messages/$school/$targetClass/latest',
+            if (explicitAuth != null && explicitAuth.isNotEmpty) 'idToken': explicitAuth,
           });
         case 'getClassTasks':
           final rawSchool =
@@ -8200,7 +8262,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     final ownsSvc = identityService == null;
     try {
       String? idToken = _classroomAuthIdToken;
-      final apiKey = firebaseApiKey?.trim() ?? '';
+      final apiKey = (firebaseApiKey ?? kBodockFirebaseApiKey).trim();
       if ((idToken == null || idToken.isEmpty) && apiKey.isNotEmpty) {
         final session = await svc.signInOrSignUp(
           identity,
@@ -8474,9 +8536,14 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     }
 
     try {
+      final eatCallUri = buildBodockRtdbUri(
+        _rtdbBaseUrl,
+        'eat_calls/$targetDocId.json',
+        idToken: _classroomAuthIdToken,
+      );
       if (alert.type == 'meal_call') {
         await patchJson(
-          Uri.parse('$_rtdbBaseUrl/eat_calls/$targetDocId.json'),
+          eatCallUri,
           {
             'called': false,
             'response': response,
@@ -8485,7 +8552,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
         );
       } else {
         await patchJson(
-          Uri.parse('$_rtdbBaseUrl/eat_calls/$targetDocId.json'),
+          eatCallUri,
           {'acknowledged': true},
         );
         final respKey = Uri.encodeComponent(alert.messageId ?? alert.id);
@@ -8523,20 +8590,32 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
         (_lastClassroomCheckInAt == null ||
             now.difference(_lastClassroomCheckInAt!).inSeconds >= 60)) {
       _lastClassroomCheckInAt = now;
+      final checkInUri = buildBodockRtdbUri(
+        _rtdbBaseUrl,
+        checkInPath,
+        idToken: _classroomAuthIdToken,
+      );
+      final checkInBody = jsonEncode({
+        'schoolCode': cleanSchoolId,
+        'schoolName': _schoolName,
+        'grade': _grade,
+        'classNum': _classNo,
+        'isOnline': true,
+        'lastActive': nowMs,
+      });
+      final checkInClient = _classroomAlertHttpClientOverride;
       unawaited(
-        http
-            .patch(
-              Uri.parse('$_rtdbBaseUrl/$checkInPath'),
-              headers: const {'Content-Type': 'application/json'},
-              body: jsonEncode({
-                'schoolCode': cleanSchoolId,
-                'schoolName': _schoolName,
-                'grade': _grade,
-                'classNum': _classNo,
-                'isOnline': true,
-                'lastActive': nowMs,
-              }),
-            )
+        (checkInClient != null
+                ? checkInClient.patch(
+                    checkInUri,
+                    headers: const {'Content-Type': 'application/json'},
+                    body: checkInBody,
+                  )
+                : http.patch(
+                    checkInUri,
+                    headers: const {'Content-Type': 'application/json'},
+                    body: checkInBody,
+                  ))
             .timeout(const Duration(seconds: 5))
             .then((resp) {
               if (resp.statusCode == 401 || resp.statusCode == 403) {

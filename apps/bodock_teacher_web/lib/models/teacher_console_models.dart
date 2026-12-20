@@ -23,6 +23,7 @@ class TeacherSession {
     this.homeroomGrade = 2,
     this.homeroomClass = 3,
     this.enableRemoteSync = true,
+    this.rtdbAuthToken,
   });
 
   final String teacherName;
@@ -31,6 +32,15 @@ class TeacherSession {
   final int homeroomGrade;
   final int homeroomClass;
   final bool enableRemoteSync;
+  final String? rtdbAuthToken;
+
+  /// Builds an RTDB REST URI under [TeacherConsoleConstants.rtdbBaseUrl],
+  /// attaching `?auth=<rtdbAuthToken>` when a Firebase Auth ID token is present.
+  Uri rtdbUri(String relativePath) => buildBodockRtdbUri(
+        TeacherConsoleConstants.rtdbBaseUrl,
+        relativePath,
+        idToken: rtdbAuthToken,
+      );
 
   TeacherSession copyWith({
     String? teacherName,
@@ -39,6 +49,7 @@ class TeacherSession {
     int? homeroomGrade,
     int? homeroomClass,
     bool? enableRemoteSync,
+    String? rtdbAuthToken,
   }) {
     return TeacherSession(
       teacherName: teacherName ?? this.teacherName,
@@ -47,6 +58,7 @@ class TeacherSession {
       homeroomGrade: homeroomGrade ?? this.homeroomGrade,
       homeroomClass: homeroomClass ?? this.homeroomClass,
       enableRemoteSync: enableRemoteSync ?? this.enableRemoteSync,
+      rtdbAuthToken: rtdbAuthToken ?? this.rtdbAuthToken,
     );
   }
 }
