@@ -477,6 +477,209 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
     });
 
+    testWidgets(
+      'switches split layout 1 -> 2 -> 4 -> 1 (and 2 -> 1 from pane 1) via button taps',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1440, 960));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final ctrl = BodockPenController();
+        addTearDown(ctrl.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: BodockPenDockView(
+                controller: ctrl,
+                autoLoad: false,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Initial 1-split state
+        expect(find.byKey(const Key('pendock_pane_0')), findsOneWidget);
+        expect(find.byKey(const Key('pendock_pane_1')), findsNothing);
+        expect(find.byKey(const Key('pendock_pane_2')), findsNothing);
+        expect(find.byKey(const Key('pendock_pane_3')), findsNothing);
+        expect(find.textContaining('· 1분할 ·'), findsOneWidget);
+
+        // Add a stroke on pane 0 to ensure strokes survive split transitions
+        ctrl.beginStroke(const Offset(40, 40));
+        ctrl.appendPoint(const Offset(120, 90));
+        ctrl.endStroke();
+        await tester.pump();
+        expect(ctrl.strokes.length, 1);
+
+        // 1 -> 2 split via button tap, activate pane 1, then return 2 -> 1 via coordinate tapAt
+        await tester.tap(find.byKey(const Key('pendock_split_2')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('pendock_pane_0')), findsOneWidget);
+        expect(find.byKey(const Key('pendock_pane_1')), findsOneWidget);
+        expect(find.byKey(const Key('pendock_pane_2')), findsNothing);
+        expect(find.textContaining('· 2분할 ·'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('pendock_pane_1')));
+        await tester.pump();
+
+        final split1Center = tester.getCenter(find.byKey(const Key('pendock_split_1')));
+        await tester.tapAt(split1Center);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('pendock_pane_0')), findsOneWidget);
+        expect(find.byKey(const Key('pendock_pane_1')), findsNothing);
+        expect(find.byKey(const Key('pendock_canvas')), findsOneWidget);
+        expect(find.textContaining('· 1분할 ·'), findsOneWidget);
+        expect(ctrl.strokes.length, 1);
+
+        // Full cycle: 1 -> 2 -> 4 -> 1 via button taps
+        await tester.tap(find.byKey(const Key('pendock_split_2')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('pendock_pane_0')), findsOneWidget);
+        expect(find.byKey(const Key('pendock_pane_1')), findsOneWidget);
+        expect(find.byKey(const Key('pendock_pane_2')), findsNothing);
+        expect(find.textContaining('· 2분할 ·'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('pendock_split_4')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('pendock_pane_0')), findsOneWidget);
+        expect(find.byKey(const Key('pendock_pane_1')), findsOneWidget);
+        expect(find.byKey(const Key('pendock_pane_2')), findsOneWidget);
+        expect(find.byKey(const Key('pendock_pane_3')), findsOneWidget);
+        expect(find.textContaining('· 4분할 ·'), findsOneWidget);
+
+        // Activate pane 3 before collapsing back to 1-split
+        await tester.tap(find.byKey(const Key('pendock_pane_3')));
+        await tester.pump();
+
+        await tester.tap(find.byKey(const Key('pendock_split_1')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('pendock_pane_0')), findsOneWidget);
+        expect(find.byKey(const Key('pendock_pane_1')), findsNothing);
+        expect(find.byKey(const Key('pendock_pane_2')), findsNothing);
+        expect(find.byKey(const Key('pendock_pane_3')), findsNothing);
+        expect(find.byKey(const Key('pendock_canvas')), findsOneWidget);
+        expect(find.textContaining('· 1분할 ·'), findsOneWidget);
+        expect(ctrl.strokes.length, 1);
+
+        // Flush pending auto-save timer
+        await tester.pump(const Duration(seconds: 3));
+      },
+    );
+
+    testWidgets(
+      'opens export popup menu via tap and coordinate tapAt and selects all 4 PNG/SVG items',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1440, 960));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final exportedFiles =
+            <({String fileName, String mimeType, Uint8List bytes})>[];
+        final ctrl = BodockPenController();
+        addTearDown(ctrl.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: BodockPenDockView(
+                controller: ctrl,
+                autoLoad: false,
+                exportSaver: ({
+                  required bytes,
+                  required fileName,
+                  required mimeType,
+                }) async {
+                  exportedFiles.add(
+                    (fileName: fileName, mimeType: mimeType, bytes: bytes),
+                  );
+                  return fileName;
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Populate 2 pages so both current-page and all-page exports are exercised
+        ctrl.beginStroke(const Offset(25, 25));
+        ctrl.appendPoint(const Offset(95, 75));
+        ctrl.endStroke();
+        ctrl.addPage();
+        ctrl.beginStroke(const Offset(50, 50));
+        ctrl.appendPoint(const Offset(130, 110));
+        ctrl.endStroke();
+        await tester.pump();
+
+        final exportBtn = find.byKey(const Key('pendock_export_menu'));
+        expect(exportBtn, findsOneWidget);
+
+        // 1) Open menu via coordinate tapAt and verify all 4 items are rendered
+        await tester.tapAt(tester.getCenter(exportBtn));
+        await tester.pumpAndSettle();
+
+        final pngCurrentItem = find.byKey(const Key('pendock_export_png_current'));
+        final pngAllItem = find.byKey(const Key('pendock_export_png_all'));
+        final svgCurrentItem = find.byKey(const Key('pendock_export_svg_current'));
+        final svgAllItem = find.byKey(const Key('pendock_export_svg_all'));
+        expect(pngCurrentItem, findsOneWidget);
+        expect(pngAllItem, findsOneWidget);
+        expect(svgCurrentItem, findsOneWidget);
+        expect(svgAllItem, findsOneWidget);
+        expect(find.text('현재 페이지 PNG'), findsOneWidget);
+        expect(find.text('전체 페이지 PNG'), findsOneWidget);
+        expect(find.text('현재 페이지 SVG'), findsOneWidget);
+        expect(find.text('전체 페이지 SVG'), findsOneWidget);
+
+        // Select svg_current via coordinate tapAt
+        await tester.tapAt(tester.getCenter(svgCurrentItem));
+        await tester.pumpAndSettle();
+        expect(exportedFiles.length, 1);
+        expect(exportedFiles.last.fileName, endsWith('_p2.svg'));
+        expect(exportedFiles.last.mimeType, contains('image/svg+xml'));
+        expect(find.byKey(const Key('pendock_export_svg_current')), findsNothing);
+
+        // 2) Open menu via key tap and select svg_all
+        await tester.tap(exportBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(svgAllItem);
+        await tester.pumpAndSettle();
+        expect(exportedFiles.length, 2);
+        expect(exportedFiles.last.fileName, endsWith('_all_2p.svg'));
+        expect(exportedFiles.last.mimeType, contains('image/svg+xml'));
+
+        // 3) Open menu via coordinate tapAt and select png_current via coordinate tapAt
+        await tester.tapAt(tester.getCenter(exportBtn));
+        await tester.pumpAndSettle();
+        await tester.tapAt(tester.getCenter(pngCurrentItem));
+        await tester.runAsync(() async {
+          for (var i = 0; i < 40 && exportedFiles.length < 3; i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 25));
+          }
+        });
+        await tester.pumpAndSettle();
+        expect(exportedFiles.length, 3);
+        expect(exportedFiles.last.fileName, endsWith('_p2.png'));
+        expect(exportedFiles.last.mimeType, 'image/png');
+
+        // 4) Open menu via key tap and select png_all
+        await tester.tap(exportBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(pngAllItem);
+        await tester.runAsync(() async {
+          for (var i = 0; i < 40 && exportedFiles.length < 4; i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 25));
+          }
+        });
+        await tester.pumpAndSettle();
+        expect(exportedFiles.length, 4);
+        expect(exportedFiles.last.fileName, endsWith('_all_2p.png'));
+        expect(exportedFiles.last.mimeType, 'image/png');
+
+        // Flush pending auto-save / toast timers
+        await tester.pump(const Duration(seconds: 3));
+      },
+    );
+
     test('PenDock module description matches implemented capabilities (WEB-13)', () {
       final manifest = BodockModuleManager.builtInCatalogModules
           .firstWhere((m) => m.id == 'mod-pendock');
