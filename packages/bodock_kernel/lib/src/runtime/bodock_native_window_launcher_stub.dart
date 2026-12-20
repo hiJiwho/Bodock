@@ -9,12 +9,14 @@ class BodockNativeWindowLaunchResult {
     this.pid,
     this.error,
     this.args = const <String>[],
+    this.focusedExisting = false,
   });
 
   final bool launched;
   final int? pid;
   final String? error;
   final List<String> args;
+  final bool focusedExisting;
 }
 
 /// Web/non-IO stub for native OS module sub-window launcher.
@@ -29,6 +31,9 @@ class BodockNativeWindowLauncher {
 
   @visibleForTesting
   static Future<bool> Function(int pid)? isProcessAliveOverride;
+
+  @visibleForTesting
+  static Future<bool> Function(int pid)? focusProcessWindowOverride;
 
   @visibleForTesting
   static String? executablePathOverride;
@@ -73,6 +78,8 @@ class BodockNativeWindowLauncher {
   static Future<bool> closeNativeWindow() async => false;
 
   static Future<void> closeCurrentNativeWindow() async {}
+
+  static Future<bool> focusProcessWindow(int pid) async => false;
 
   static Future<void> restoreHomeFocus() async {}
 

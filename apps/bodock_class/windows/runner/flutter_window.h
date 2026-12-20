@@ -35,6 +35,16 @@ class FlutterWindow : public Win32Window {
   // Re-entrancy guard while clamping a restored sub-window to the work area.
   bool is_clamping_work_area_ = false;
 
+  // Subclass proc installed on the child FLUTTERVIEW HWND so inactive-window
+  // first clicks/touches never get eaten by MA_ACTIVATEANDEAT.
+  static LRESULT CALLBACK FlutterViewSubclassProc(HWND hwnd, UINT message,
+                                                  WPARAM wparam, LPARAM lparam,
+                                                  UINT_PTR subclass_id,
+                                                  DWORD_PTR ref_data) noexcept;
+
+  // Child FLUTTERVIEW HWND currently subclassed (cleaned up in OnDestroy).
+  HWND subclassed_child_hwnd_ = nullptr;
+
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
 };

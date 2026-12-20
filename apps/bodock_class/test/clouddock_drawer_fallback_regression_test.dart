@@ -1,0 +1,181 @@
+import 'package:bodock_class/models/launcher_item.dart';
+import 'package:bodock_class/screens/bodock_class_shell.dart';
+import 'package:bodock_class/theme/aosp_theme.dart';
+import 'package:bodock_class/widgets/all_apps_drawer.dart';
+import 'package:bodock_kernel/bodock_kernel.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+  });
+
+  List<LauncherItem> buildDrawerItemsFromManager(BodockModuleManager manager) {
+    final mods = BodockClassShell.collectDrawerModulesForManager(manager);
+    final items = <LauncherItem>[
+      const LauncherItem(
+        id: -100000,
+        title: 'Bo-dock 스토어',
+        itemType: AospFavorites.itemTypeApplication,
+        packageName: 'bodock.module.sys-store',
+        url: 'bodock://sys-store',
+      ),
+    ];
+    for (var i = 0; i < mods.length; i++) {
+      final mod = mods[i];
+      items.add(
+        LauncherItem(
+          id: -100001 - i,
+          title: bodockDisplayName(mod.id, fallback: mod.name),
+          itemType: AospFavorites.itemTypeApplication,
+          packageName: 'bodock.module.${mod.id}',
+          url: 'bodock://${mod.id}',
+        ),
+      );
+    }
+    return items;
+  }
+
+  group('Defect 2: CloudDock fallback when legacy DriveManager is hidden', () {
+    testWidgets(
+      'un-updated device with legacy drive-manager still exposes CloudDock and matches drive/드라이브/tbp search',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1280, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final manager = BodockModuleManager();
+        addTearDown(manager.dispose);
+
+        // Simulate un-updated device: legacy drive-manager + outdated sys-drive
+        // are installed, while official `cloud` v2.0.0 is NOT installed yet.
+        manager.seedStoreStateForTest(
+          installedModules: <BodockModuleManifest>[
+            BodockModuleManifest.fromJson(const <String, dynamic>{
+              'id': 'drive-manager',
+              'name': 'DriveManager',
+              'tier': 'first',
+              'version': '1.0.0',
+              'modes': <String>['classroom', 'teacher'],
+            }),
+            BodockModuleManifest.fromJson(const <String, dynamic>{
+              'id': 'sys-drive',
+              'name': 'Google 드라이브 브리지',
+              'tier': 'system',
+              'version': '1.0.0',
+              'modes': <String>['classroom', 'teacher'],
+            }),
+            BodockModuleManifest.fromJson(const <String, dynamic>{
+              'id': 'clock',
+              'name': 'ClockDock',
+              'tier': 'first',
+              'version': '2.0.0',
+              'modes': <String>['classroom', 'teacher'],
+            }),
+          ],
+        );
+
+        final collected =
+            BodockClassShell.collectDrawerModulesForManager(manager);
+        // Raw DriveManager must stay hidden, while CloudDock entry is rescued.
+        expect(
+          collected.any((m) => m.id.toLowerCase().contains('drive-manager')),
+          isFalse,
+        );
+        expect(
+          collected.where((m) => BodockModuleIds.canonicalize(m.id) == 'cloud'),
+          hasLength(1),
+        );
+
+        final items = buildDrawerItemsFromManager(manager);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: AllAppsDrawer(
+                apps: items,
+                settings: const LauncherVisualSettings(),
+                showSuggestions: false,
+                bodockManager: manager,
+                onLaunch: (_) {},
+                onPinToHome: (_) {},
+                onOpenBodockModule: (_) {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 전체 tab: CloudDock visible, raw DriveManager hidden, Codock excluded.
+        expect(find.text('CloudDock'), findsOneWidget);
+        expect(find.textContaining('DriveManager'), findsNothing);
+        expect(find.textContaining('Codock'), findsNothing);
+
+        // Search "drive" -> CloudDock found (never "해당하는 앱이 없습니다").
+        final searchField = find.byKey(const Key('all_apps_search_field'));
+        await tester.enterText(searchField, 'drive');
+        await tester.pumpAndSettle();
+        expect(find.text('CloudDock'), findsOneWidget);
+        expect(find.textContaining('해당하는 앱이 없습니다'), findsNothing);
+
+        // Search "드라이브" -> CloudDock found.
+        await tester.enterText(searchField, '드라이브');
+        await tester.pumpAndSettle();
+        expect(find.text('CloudDock'), findsOneWidget);
+        expect(find.textContaining('해당하는 앱이 없습니다'), findsNothing);
+
+        // Search "tbp" -> CloudDock found.
+        await tester.enterText(searchField, 'tbp');
+        await tester.pumpAndSettle();
+        expect(find.text('CloudDock'), findsOneWidget);
+        expect(find.textContaining('해당하는 앱이 없습니다'), findsNothing);
+
+        // Clear search and verify 시스템 앱 tab still shows Bo-dock 스토어 cleanly.
+        await tester.enterText(searchField, '');
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('시스템 앱'));
+        await tester.pumpAndSettle();
+        expect(find.text('Bo-dock 스토어'), findsOneWidget);
+      },
+    );
+
+    test(
+      'post-update device with official cloud v2.0.0 shows single official CloudDock without duplicates',
+      () {
+        final manager = BodockModuleManager();
+        addTearDown(manager.dispose);
+
+        manager.seedStoreStateForTest(
+          installedModules: <BodockModuleManifest>[
+            BodockModuleManifest.fromJson(const <String, dynamic>{
+              'id': 'drive-manager',
+              'name': 'DriveManager',
+              'tier': 'first',
+              'version': '1.0.0',
+              'modes': <String>['classroom', 'teacher'],
+            }),
+            BodockModuleManifest.fromJson(const <String, dynamic>{
+              'id': 'cloud',
+              'name': 'CloudDock',
+              'tier': 'first',
+              'version': '2.0.0',
+              'modes': <String>['classroom', 'teacher'],
+            }),
+          ],
+        );
+
+        final collected =
+            BodockClassShell.collectDrawerModulesForManager(manager);
+        final cloudMatches = collected
+            .where((m) => BodockModuleIds.canonicalize(m.id) == 'cloud')
+            .toList();
+        expect(cloudMatches, hasLength(1));
+        expect(cloudMatches.single.id, 'cloud');
+        expect(cloudMatches.single.version, '2.0.0');
+      },
+    );
+  });
+}

@@ -220,12 +220,14 @@ Win32Window::MessageHandler(HWND hwnd,
       return 0;
     }
 
-    case WM_ACTIVATE:
+    case WM_ACTIVATE: {
+      LRESULT result = DefWindowProc(window_handle_, message, wparam, lparam);
       if (LOWORD(wparam) != WA_INACTIVE && child_content_ != nullptr &&
           ::IsWindow(child_content_) && ::GetFocus() != child_content_) {
         ::SetFocus(child_content_);
       }
-      return 0;
+      return result;
+    }
 
     case WM_DWMCOLORIZATIONCOLORCHANGED:
       UpdateTheme(hwnd);
