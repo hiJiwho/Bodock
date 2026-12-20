@@ -4908,7 +4908,7 @@ class BodockModuleManager extends ChangeNotifier {
     if (code > 0) {
       try {
         final uri = Uri.parse(
-          '$_comciganBaseUrl/api/comcigan/lookup?code=$code&offset=$offset',
+          '$_comciganBaseUrl/api/comcigan/lookup?code=$code&offset=$offset&grade=$grade&class=$classNo',
         );
         final resp = await _comciganHttpGet(uri);
         if (resp.statusCode >= 200 && resp.statusCode < 300) {
@@ -5204,8 +5204,9 @@ class BodockModuleManager extends ChangeNotifier {
     return null;
   }
 
-  /// Parses Comcigan worker `__parsed__` structures or raw Comcigan numeric arrays
-  /// into normalized `[{period, subject, teacher}]` entries for [grade], [classNo], [weekday] (1=Mon..5=Fri).
+  /// Parses Comcigan worker `comcigan-v2` `timetable.{월~금}` maps, `__parsed__` structures,
+  /// or raw Comcigan numeric arrays into normalized `[{period, subject, teacher}]` entries
+  /// for [grade], [classNo], [weekday] (1=Mon..5=Fri).
   List<Map<String, dynamic>> _parseComciganTimetable(
     dynamic decoded, {
     required int grade,
@@ -5214,7 +5215,37 @@ class BodockModuleManager extends ChangeNotifier {
   }) {
     if (decoded is! Map<String, dynamic>) return const [];
 
-    // 1. Worker `__parsed__` / `data.parsed` format (supports map or list nesting)
+    // 1. Worker `comcigan-v2` top-level `timetable` map (keys: 월/화/수/목/금 -> [{period, subject, teacher, teacherKey}])
+    if (decoded['fallback'] != true && decoded['timetable'] is Map) {
+      const dayNames = ['', '월', '화', '수', '목', '금'];
+      if (weekday >= 1 && weekday <= 5) {
+        final dayList = (decoded['timetable'] as Map)[dayNames[weekday]];
+        if (dayList is List) {
+          final periods = <Map<String, dynamic>>[];
+          for (var i = 0; i < dayList.length; i++) {
+            final entry = dayList[i];
+            if (entry is! Map) continue;
+            final subject = (entry['subject'] ?? '').toString().trim();
+            if (subject.isEmpty) continue;
+            final teacher = (entry['teacher'] ?? '').toString().trim();
+            final parsedPeriod = _parseIntValue(entry['period']);
+            periods.add({
+              'period': parsedPeriod > 0 ? parsedPeriod : (i + 1),
+              'subject': subject,
+              'teacher': teacher,
+            });
+          }
+          if (periods.isNotEmpty) {
+            periods.sort(
+              (a, b) => (a['period'] as int).compareTo(b['period'] as int),
+            );
+            return periods;
+          }
+        }
+      }
+    }
+
+    // 2. Worker `__parsed__` / `data.parsed` format (supports map or list nesting)
     final parsed = decoded['__parsed__'] ??
         (decoded['data'] is Map ? (decoded['data'] as Map)['parsed'] : null);
     if (parsed != null) {
@@ -5227,7 +5258,7 @@ class BodockModuleManager extends ChangeNotifier {
       if (fromParsed.isNotEmpty) return fromParsed;
     }
 
-    // 2. Raw Comcigan arrays (`자료492` subjects, `자료446` teachers, `자료147` / `자료481` grid)
+    // 3. Raw Comcigan arrays (`자료492` subjects, `자료446` teachers, `자료147` / `자료481` grid)
     final subjects = (decoded['자료492'] as List<dynamic>? ?? const [])
         .map((e) => e?.toString() ?? '')
         .toList();
