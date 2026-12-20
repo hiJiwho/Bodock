@@ -108,6 +108,8 @@ class BodockIntegratedModuleView extends StatefulWidget {
 
 class _BodockIntegratedModuleViewState
     extends State<BodockIntegratedModuleView> {
+  final GlobalKey<ScaffoldMessengerState> _localScaffoldMessengerKey =
+      GlobalKey<ScaffoldMessengerState>();
   bool _loading = false;
   String? _statusMessage;
   bool _statusRequiresRetry = false;
@@ -1429,12 +1431,23 @@ class _BodockIntegratedModuleViewState
         bodyMedium: BodockTextStyles.subtitle,
       ),
     );
+    final needsLocalScaffoldMessenger =
+        ScaffoldMessenger.maybeOf(context) == null;
+    final materialBody = Material(
+      color: BodockSurfaceTokens.surface,
+      child: child,
+    );
     final themed = Theme(
       data: darkTheme,
-      child: Material(
-        color: BodockSurfaceTokens.surface,
-        child: child,
-      ),
+      child: needsLocalScaffoldMessenger
+          ? ScaffoldMessenger(
+              key: _localScaffoldMessengerKey,
+              child: Scaffold(
+                backgroundColor: BodockSurfaceTokens.bg,
+                body: materialBody,
+              ),
+            )
+          : materialBody,
     );
     if (Localizations.of<MaterialLocalizations>(
             context, MaterialLocalizations) !=
@@ -1540,7 +1553,7 @@ class _BodockIntegratedModuleViewState
     await widget.manager.saveTimeSettings(saved.toJson());
     if (!mounted) return;
     setState(() {});
-    ScaffoldMessenger.maybeOf(context)
+    _resolveScaffoldMessenger()
       ?..hideCurrentSnackBar()
       ..showSnackBar(
         const SnackBar(
@@ -3133,9 +3146,7 @@ class _BodockIntegratedModuleViewState
       });
     } else if (res is Map && res['error'] != null) {
       setState(() => _loading = false);
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(content: Text(res['error'].toString())),
-      );
+      _showCloudSnackBar(res['error'].toString());
     } else {
       setState(() => _loading = false);
     }
@@ -3183,14 +3194,20 @@ class _BodockIntegratedModuleViewState
   bool get _isWebCloudFileOps =>
       kIsWeb || BodockIntegratedModuleView.debugForceWebCloudFileOps == true;
 
+  ScaffoldMessengerState? _resolveScaffoldMessenger() {
+    return ScaffoldMessenger.maybeOf(context) ??
+        _localScaffoldMessengerKey.currentState;
+  }
+
   void _showCloudSnackBar(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.maybeOf(context)
+    _resolveScaffoldMessenger()
       ?..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
           content: Text(message),
           behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 4),
         ),
       );
   }
@@ -3519,11 +3536,7 @@ class _BodockIntegratedModuleViewState
         opened = await widget.manager.openExternalUrl(targetUrl);
       }
       if (!opened && mounted) {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          const SnackBar(
-            content: Text('외부 브라우저를 열 수 없습니다. 주소를 복사해 직접 열어 주세요.'),
-          ),
-        );
+        _showCloudSnackBar('외부 브라우저를 열 수 없습니다. 주소를 복사해 직접 열어 주세요.');
       }
     }
 
@@ -3532,6 +3545,12 @@ class _BodockIntegratedModuleViewState
           (file['webViewLink'] ?? file['url'] ?? tbpUrl).toString().trim();
       if (BodockTbpLink.isValidTbpUrl(externalUrl)) {
         await launchExternal(externalUrl);
+        return;
+      }
+      if (_isWebCloudFileOps) {
+        _showCloudSnackBar(
+          '웹 환경에서는 직접 다운로드를 지원하지 않습니다. 데스크탑 앱을 이용해 주세요.',
+        );
         return;
       }
       await widget.manager.openCloudFile(file);
