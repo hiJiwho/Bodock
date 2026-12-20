@@ -212,7 +212,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byKey(const Key('bodock_meal_origin_badge')), findsOneWidget);
-        expect(find.text('오프라인 캐시'), findsOneWidget);
+        expect(find.text('캐시 데이터 · 07:05 기준'), findsOneWidget);
         expect(find.text('07:05 조회'), findsOneWidget);
       },
     );

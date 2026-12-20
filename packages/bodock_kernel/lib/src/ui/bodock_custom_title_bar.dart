@@ -199,7 +199,6 @@ class _BodockTitleBarButtonState extends State<_BodockTitleBarButton> {
         enabled: widget.onPressed != null,
         child: FocusableActionDetector(
           enabled: widget.onPressed != null,
-          onShowHoverHighlight: (v) => setState(() => _hovered = v),
           onShowFocusHighlight: (v) => setState(() => _focused = v),
           mouseCursor: widget.onPressed != null
               ? SystemMouseCursors.click
@@ -212,28 +211,32 @@ class _BodockTitleBarButtonState extends State<_BodockTitleBarButton> {
               },
             ),
           },
-          child: GestureDetector(
-            key: widget.buttonKey,
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onPressed,
-            child: AnimatedContainer(
-              duration: bodockMotionDuration(
-                context,
-                const Duration(milliseconds: 100),
-              ),
-              width: 46,
-              height: widget.height,
-              decoration: BoxDecoration(
-                color: bgColor,
-                border: _focused
-                    ? Border.all(color: BodockColors.cyan, width: 2.0)
-                    : null,
-              ),
-              alignment: Alignment.center,
-              child: Icon(
-                widget.icon,
-                size: 16,
-                color: iconColor,
+          child: MouseRegion(
+            onEnter: (_) => setState(() => _hovered = true),
+            onExit: (_) => setState(() => _hovered = false),
+            child: GestureDetector(
+              key: widget.buttonKey,
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onPressed,
+              child: AnimatedContainer(
+                duration: bodockMotionDuration(
+                  context,
+                  const Duration(milliseconds: 100),
+                ),
+                width: 46,
+                height: widget.height,
+                decoration: BoxDecoration(
+                  color: bgColor,
+                  border: _focused
+                      ? Border.all(color: BodockColors.cyan, width: 2.0)
+                      : null,
+                ),
+                alignment: Alignment.center,
+                child: Icon(
+                  widget.icon,
+                  size: 16,
+                  color: iconColor,
+                ),
               ),
             ),
           ),
