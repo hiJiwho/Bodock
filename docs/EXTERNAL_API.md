@@ -35,7 +35,7 @@ Embedded `.web.BDM` modules load `https://bodock.web.app/sdk/bodock-sdk.js` (ser
 |---|---|---|
 | `BodockSDK` | `version` (`"2.0.0"`), `isNative` | `first`, `second`, `third` |
 | `BodockSDK.school` | `getProfile()` | `first`, `second`, `third` |
-| `BodockSDK.neis` | `getMeal(options?)`, `getMonthMeals(options?)`, `getSchedule(options?)` | `first`, `second`, `third` |
+| `BodockSDK.neis` | `getMeal({ offsetDays?, ymd? })`, `getMonthMeals({ year?, month? })`, `getSchedule({ year?, month? })` | `first`, `second`, `third` |
 | `BodockSDK.timetable` | `getToday(options?)`, `getWeek(options?)` | `first`, `second`, `third` |
 | `BodockSDK.kv` | `get(key)`, `set(key, value)`, `remove(key)` (module-scoped) | `first`, `second`, `third` |
 | `BodockSDK.storage` | `get(key)`, `set(key, value)`, `remove(key)`, `clear()` (module-scoped) | `first`, `second`, `third` |
