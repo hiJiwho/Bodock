@@ -29,6 +29,9 @@ jobs:
       - name: Analyze bodock_tools (Bo-dock Tools)
         working-directory: apps/bodock_tools
         run: flutter pub get && dart analyze
+      - name: Test bodock_kernel RTDB rules & workflow invariants
+        working-directory: packages/bodock_kernel
+        run: flutter test test/bodock_rtdb_config_and_rules_test.dart test/bodock_workflow_firebase_key_test.dart
 
   build-android:
     needs: analyze
@@ -44,7 +47,9 @@ jobs:
           channel: stable
       - name: Build Bo-dock Launcher APK
         working-directory: apps/bodock_class
-        run: flutter pub get && flutter build apk --release --no-tree-shake-icons
+        env:
+          BODOCK_FIREBASE_API_KEY: ${{ secrets.BODOCK_FIREBASE_API_KEY }}
+        run: flutter pub get && flutter build apk --release --no-tree-shake-icons --dart-define="BODOCK_FIREBASE_API_KEY=${BODOCK_FIREBASE_API_KEY:-}"
       - name: Build Bo-dock Tools APK
         working-directory: apps/bodock_tools
         run: flutter pub get && flutter build apk --release --no-tree-shake-icons
@@ -68,7 +73,9 @@ jobs:
           channel: stable
       - name: Build Bo-dock Launcher Windows
         working-directory: apps/bodock_class
-        run: flutter pub get && flutter build windows --release --no-tree-shake-icons
+        env:
+          BODOCK_FIREBASE_API_KEY: ${{ secrets.BODOCK_FIREBASE_API_KEY }}
+        run: flutter pub get && flutter build windows --release --no-tree-shake-icons --dart-define="BODOCK_FIREBASE_API_KEY=$env:BODOCK_FIREBASE_API_KEY"
       - name: Build Bo-dock Tools Windows
         working-directory: apps/bodock_tools
         run: flutter pub get && flutter build windows --release --no-tree-shake-icons
@@ -104,7 +111,9 @@ jobs:
           channel: stable
       - name: Build Bo-dock Launcher macOS
         working-directory: apps/bodock_class
-        run: flutter pub get && flutter build macos --release --no-tree-shake-icons
+        env:
+          BODOCK_FIREBASE_API_KEY: ${{ secrets.BODOCK_FIREBASE_API_KEY }}
+        run: flutter pub get && flutter build macos --release --no-tree-shake-icons --dart-define="BODOCK_FIREBASE_API_KEY=${BODOCK_FIREBASE_API_KEY:-}"
       - name: Build Bo-dock Tools macOS
         working-directory: apps/bodock_tools
         run: |

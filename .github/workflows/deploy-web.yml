@@ -62,11 +62,32 @@ jobs:
 
       - name: Build Bo-dock Web (teach & fast.bodock)
         working-directory: Bodock/apps/bodock_class
+        env:
+          BODOCK_FIREBASE_API_KEY: ${{ secrets.BODOCK_FIREBASE_API_KEY }}
         run: |
           flutter pub get
-          flutter build web --release --no-tree-shake-icons --no-wasm-dry-run
+          flutter build web --release --no-tree-shake-icons --no-wasm-dry-run --dart-define="BODOCK_FIREBASE_API_KEY=${BODOCK_FIREBASE_API_KEY:-}"
           grep -q "bodock-login\.web\.app" build/web/main.dart.js
           ! grep -q "login\.753210\.xyz" build/web/main.dart.js
+
+      - name: Verify BODOCK_FIREBASE_API_KEY in Bo-dock Web bundle
+        working-directory: Bodock/apps/bodock_class
+        env:
+          BODOCK_FIREBASE_API_KEY: ${{ secrets.BODOCK_FIREBASE_API_KEY }}
+        run: |
+          if [[ -z "${BODOCK_FIREBASE_API_KEY:-}" ]]; then
+            echo "Skipping BODOCK_FIREBASE_API_KEY check: secret is not set."
+            exit 0
+          fi
+          if [[ ! -f build/web/main.dart.js ]]; then
+            echo "::error::Expected build/web/main.dart.js not found."
+            exit 1
+          fi
+          if ! printf '%s' "${BODOCK_FIREBASE_API_KEY}" | grep -Fqf - build/web/main.dart.js; then
+            echo "::error::BODOCK_FIREBASE_API_KEY was not embedded in build/web/main.dart.js."
+            exit 1
+          fi
+          echo "Verified BODOCK_FIREBASE_API_KEY is embedded in build/web/main.dart.js."
 
       - name: Build Codock Web (edit.codock)
         working-directory: Codock

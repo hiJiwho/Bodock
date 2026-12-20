@@ -4,6 +4,16 @@ import 'dart:io';
 import 'package:bodock_kernel/bodock_kernel.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+File _loadRepoFile(List<String> candidates, String description) {
+  for (final path in candidates) {
+    final f = File(path);
+    if (f.existsSync()) {
+      return f;
+    }
+  }
+  fail('$description must exist at repo root (checked: ${candidates.join(', ')})');
+}
+
 void main() {
   group('RTDB single base URL constant & database.rules.json parity', () {
     test('kBodockDefaultRtdbBaseUrl is unified across kernel services without changing endpoint', () {
@@ -26,34 +36,30 @@ void main() {
     });
 
     test('database.rules.json parses cleanly and covers all active RTDB paths', () {
-      final candidates = <String>[
-        '../../database.rules.json',
+      final rulesFile = _loadRepoFile(
+        const ['../../database.rules.json', 'database.rules.json'],
         'database.rules.json',
-      ];
-      File? rulesFile;
-      for (final path in candidates) {
-        final f = File(path);
-        if (f.existsSync()) {
-          rulesFile = f;
-          break;
-        }
-      }
-      expect(rulesFile, isNotNull, reason: 'database.rules.json must exist at repo root');
+      );
 
-      final parsed = jsonDecode(rulesFile!.readAsStringSync()) as Map<String, dynamic>;
+      final parsed = jsonDecode(rulesFile.readAsStringSync()) as Map<String, dynamic>;
       final rules = parsed['rules'] as Map<String, dynamic>;
 
       expect(rules['.read'], isFalse);
       expect(rules['.write'], isFalse);
 
-      // Core + newly added paths must all be present and non-null
+      // Core + legacy jiwhosboardest + newly added paths must all be present and non-null
       const expectedTopLevel = <String>[
         'eat_calls',
         'messages',
         'class_tasks',
         'classrooms',
+        'demo_active_devices',
         'meal_votes',
+        'cloud_pair_sessions',
         'passkey',
+        'passkey_pairs',
+        'assessments',
+        'school_notices',
         'fcm_tokens',
         'meal_calls',
         'message_responses',
@@ -78,7 +84,6 @@ void main() {
       expect(fcmClassRule['.validate'].toString(), contains("'token'"));
       expect(fcmClassRule['.validate'].toString(), contains("'platform'"));
       expect(fcmClassRule['.validate'].toString(), contains("'updatedAt'"));
-
 
       // 9-2: eat_calls, meal_calls, and messages must reject unauthenticated writes
       // while preserving anonymous classroom reads (.read: true).
@@ -116,22 +121,109 @@ void main() {
       expect(rawText.contains('.isMap('), isFalse);
     });
 
-    test('docs/EXTERNAL_API.md references canonical RTDB URL and core schema paths', () {
-      final candidates = <String>[
-        '../../docs/EXTERNAL_API.md',
-        'docs/EXTERNAL_API.md',
-      ];
-      File? docFile;
-      for (final path in candidates) {
-        final f = File(path);
-        if (f.existsSync()) {
-          docFile = f;
-          break;
-        }
-      }
-      expect(docFile, isNotNull, reason: 'docs/EXTERNAL_API.md must exist at repo root');
+    test('database.rules.json defines class_tasks rule matching TaskDock RTDB sync payload', () {
+      final rulesFile = _loadRepoFile(
+        const ['../../database.rules.json', 'database.rules.json'],
+        'database.rules.json',
+      );
+      final parsed = jsonDecode(rulesFile.readAsStringSync()) as Map<String, dynamic>;
+      final rules = parsed['rules'] as Map<String, dynamic>;
 
-      final content = docFile!.readAsStringSync();
+      final classTasks = rules['class_tasks'] as Map<String, dynamic>;
+      final bySchool = classTasks[r'$school'] as Map<String, dynamic>;
+      final byClass = bySchool[r'$class_id'] as Map<String, dynamic>;
+
+      expect(byClass['.read'], isTrue);
+      expect(byClass['.write'], isTrue);
+
+      final validate = byClass['.validate'].toString();
+      expect(validate, contains('!newData.exists()'));
+      expect(
+        validate,
+        contains("newData.hasChildren(['schoolCode', 'classId', 'updatedAt'])"),
+      );
+      expect(validate, contains("newData.child('schoolCode').isString()"));
+      expect(validate, contains("newData.child('classId').isString()"));
+      expect(validate, contains("newData.child('updatedAt').isNumber()"));
+    });
+
+    test('database.rules.json preserves all legacy jiwhosboardest paths and indexes', () {
+      final rulesFile = _loadRepoFile(
+        const ['../../database.rules.json', 'database.rules.json'],
+        'database.rules.json',
+      );
+      final parsed = jsonDecode(rulesFile.readAsStringSync()) as Map<String, dynamic>;
+      final rules = parsed['rules'] as Map<String, dynamic>;
+
+      // eat_calls index & doc validation
+      final eatCalls = rules['eat_calls'] as Map<String, dynamic>;
+      expect(
+        eatCalls['.indexOn'],
+        containsAll(<String>['schoolCode', 'cafeteriaNum', 'isOnline', 'lastActive']),
+      );
+      final eatDoc = eatCalls[r'$doc_id'] as Map<String, dynamic>;
+      expect(
+        eatDoc['.validate'].toString(),
+        contains("newData.child('schoolCode').isString()"),
+      );
+
+      // demo_active_devices legacy path
+      final demoDevices = rules['demo_active_devices'] as Map<String, dynamic>;
+      expect(demoDevices['.read'], isTrue);
+      expect((demoDevices[r'$device_id'] as Map)['.write'], 'auth != null');
+
+      // meal_votes legacy path
+      final mealVotes = rules['meal_votes'] as Map<String, dynamic>;
+      expect(mealVotes['.read'], isTrue);
+      expect((mealVotes[r'$vote_key'] as Map)['.write'], 'auth != null');
+
+      // cloud_pair_sessions legacy path
+      final pairSession =
+          (rules['cloud_pair_sessions'] as Map)[r'$session_id'] as Map;
+      expect(pairSession['.read'], isTrue);
+      expect(pairSession['.write'].toString(), contains("status"));
+
+      // passkey legacy subtrees (sessions, vaults, auto_otp) & passkey_pairs
+      final passkey = rules['passkey'] as Map<String, dynamic>;
+      expect(passkey['.read'], isFalse);
+      expect(passkey['.write'], isFalse);
+      expect((passkey['sessions'] as Map).containsKey(r'$session_id'), isTrue);
+      expect((passkey['vaults'] as Map).containsKey(r'$teacher_key'), isTrue);
+      expect((passkey['auto_otp'] as Map).containsKey(r'$token'), isTrue);
+      expect((rules['passkey_pairs'] as Map).containsKey(r'$pair_id'), isTrue);
+
+      // assessments & school_notices legacy paths
+      final assessments = rules['assessments'] as Map<String, dynamic>;
+      expect(assessments['.read'], 'auth != null');
+      expect(assessments['.write'], 'auth != null');
+
+      final schoolNotices = rules['school_notices'] as Map<String, dynamic>;
+      expect(schoolNotices['.read'], isTrue);
+      expect(schoolNotices['.write'], 'auth != null');
+
+      // meal_calls & messages validation preserved
+      final mealCallsLatest =
+          ((rules['meal_calls'] as Map)[r'$school'] as Map)['latest'] as Map;
+      expect(
+        mealCallsLatest['.validate'].toString(),
+        contains("newData.hasChildren(['schoolCode', 'called'])"),
+      );
+      final messagesLatest =
+          (((rules['messages'] as Map)[r'$school'] as Map)[r'$class_id'] as Map)['latest']
+              as Map;
+      expect(
+        messagesLatest['.validate'].toString(),
+        contains("newData.hasChildren(['schoolCode', 'classId', 'text', 'sentAt'])"),
+      );
+    });
+
+    test('docs/EXTERNAL_API.md references canonical RTDB URL and core schema paths', () {
+      final docFile = _loadRepoFile(
+        const ['../../docs/EXTERNAL_API.md', 'docs/EXTERNAL_API.md'],
+        'docs/EXTERNAL_API.md',
+      );
+
+      final content = docFile.readAsStringSync();
       expect(content, contains(kBodockDefaultRtdbBaseUrl));
       expect(
         content.contains('bodock-4e0af-default-rtdb.firebaseio.com'),
