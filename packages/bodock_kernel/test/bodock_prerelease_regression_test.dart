@@ -520,4 +520,64 @@ void main() {
       expect(classApps, equals(['clock']));
     });
   });
+
+  group('Store mirror registry URL integrity', () {
+    const rawPrefix =
+        'https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/';
+    const brokenMirrorFragment = 'bodock.753210.xyz' '/store';
+
+    test(
+        'both registry.json mirrors use raw GitHub URLs and never reference broken mirror path',
+        () {
+      const paths = [
+        '../../hosting/bodock/registry.json',
+        '../../hosting/bodock/store/registry.json',
+      ];
+      final rawContents = <String>[];
+
+      for (final rel in paths) {
+        final file = File(rel);
+        expect(file.existsSync(), isTrue, reason: '$rel should exist');
+        final content = file.readAsStringSync();
+        rawContents.add(content);
+
+        final data = jsonDecode(content) as Map<String, dynamic>;
+        final bootstrapUrl = data['bootstrapUrl']?.toString() ?? '';
+        expect(
+          bootstrapUrl,
+          isNot(contains(brokenMirrorFragment)),
+          reason: '$rel bootstrapUrl must not point to broken mirror',
+        );
+        expect(
+          bootstrapUrl,
+          startsWith(rawPrefix),
+          reason: '$rel bootstrapUrl must start with $rawPrefix',
+        );
+
+        final modules = (data['modules'] as List<dynamic>)
+            .cast<Map<String, dynamic>>();
+        expect(modules, isNotEmpty, reason: '$rel must contain modules');
+        for (final mod in modules) {
+          final id = mod['id']?.toString() ?? '<unknown>';
+          final url = mod['url']?.toString() ?? '';
+          expect(
+            url,
+            isNot(contains(brokenMirrorFragment)),
+            reason: '$rel module "$id" url must not point to broken mirror',
+          );
+          expect(
+            url,
+            startsWith(rawPrefix),
+            reason: '$rel module "$id" url must start with $rawPrefix',
+          );
+        }
+      }
+
+      expect(
+        rawContents[0],
+        equals(rawContents[1]),
+        reason: 'hosting/bodock/registry.json and hosting/bodock/store/registry.json must be identical',
+      );
+    });
+  });
 }
