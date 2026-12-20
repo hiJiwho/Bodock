@@ -580,4 +580,84 @@ void main() {
       );
     });
   });
+
+  group('Defect #3: DriveManager variants hidden while preserving install/routing', () {
+    test(
+      'all DriveManager ID variants are hidden from catalog/installedAppsForCurrentRole while CloudDock stays visible and install/lookup remain intact',
+      () {
+        final manager = _createOfflineManager();
+        const cloud = BodockModuleManifest(
+          id: 'cloud',
+          name: 'CloudDock',
+          version: '2.0.0',
+          layer: BodockLayer.firstmod,
+          tier: BodockTier.first,
+          entry: 'logic.js',
+          category: 'classroom',
+          description: '교실 클라우드 드라이브 및 파일 관리',
+          roles: ['class', 'teacher'],
+        );
+
+        const variantIds = <String>[
+          'drive-manager',
+          'mod-drive-manager',
+          'drivemanager',
+          'mod-drivemanager',
+          'drive_manager',
+          'mod_drive_manager',
+          'DriveManager',
+          'DRIVE-MANAGER',
+          ' drive-manager ',
+        ];
+
+        final legacyManifests = [
+          for (final id in variantIds)
+            BodockModuleManifest(
+              id: id,
+              name: 'DriveManager',
+              version: '2.0.0',
+              layer: BodockLayer.firstmod,
+              tier: BodockTier.first,
+              entry: 'logic.js',
+              category: 'teacher',
+              description: '교사용 드라이브',
+              roles: ['class', 'teacher'],
+            ),
+        ];
+
+        manager.seedStoreStateForTest(
+          registryModules: [cloud, ...legacyManifests],
+          installedModules: [cloud, ...legacyManifests],
+        );
+
+        final catalogIds = manager.allCatalogModules.map((m) => m.id).toSet();
+        final visibleInstalledIds =
+            manager.installedAppsForCurrentRole.map((m) => m.id).toList();
+        final storeDedupedIds = BodockStoreView.dedupeCatalog(
+          [cloud, ...legacyManifests],
+          manager: manager,
+        ).map((m) => m.id).toList();
+
+        expect(catalogIds, contains('cloud'));
+        expect(visibleInstalledIds, equals(['cloud']));
+        expect(storeDedupedIds, equals(['cloud']));
+        for (final id in variantIds) {
+          expect(catalogIds, isNot(contains(id)));
+          expect(BodockModuleManager.isHiddenModuleId(id), isTrue);
+        }
+
+        // Installation record and lookup/routing remain intact.
+        final rawInstalledIds = manager.installedModules.map((m) => m.id).toSet();
+        expect(rawInstalledIds, contains('cloud'));
+        for (final id in variantIds) {
+          expect(rawInstalledIds, contains(id));
+          expect(manager.findModuleById(id), isNotNull);
+        }
+        expect(BodockModuleIds.canonicalize('drive-manager'), 'cloud');
+        expect(BodockModuleIds.canonicalize('drivemanager'), 'cloud');
+        expect(BodockModuleIds.canonicalize('mod-drivemanager'), 'cloud');
+        expect(BodockModuleIds.canonicalize('drive_manager'), 'cloud');
+      },
+    );
+  });
 }

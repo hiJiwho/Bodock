@@ -119,6 +119,21 @@ class _BodockIntegratedModuleViewState
   String? _statusMessage;
   bool _statusRequiresRetry = false;
   List<Map<String, dynamic>> _driveFiles = const [];
+  bool _lastTrackedDriveConnected = false;
+
+  bool get _isDriveConnected {
+    final email = widget.manager.teacherEmail.isNotEmpty
+        ? widget.manager.teacherEmail
+        : (widget.manager.cloudTeacherEmail ?? '');
+    return (email.isNotEmpty && widget.manager.teacherDriveToken.isNotEmpty) ||
+        widget.manager.cloudConnected ||
+        (widget.manager.cloudDriveToken?.isNotEmpty ?? false);
+  }
+
+  static bool _isLocalSavedTbpEntry(Map<String, dynamic> entry) =>
+      (entry['tbpUrl']?.toString().trim().isNotEmpty ?? false) ||
+      entry['isSavedTbpLink'] == true ||
+      entry['origin']?.toString() == 'local-cache';
   final TextEditingController _msgController = TextEditingController();
   final TextEditingController _noticeController = TextEditingController();
   final TextEditingController _taskSubjectController = TextEditingController();
@@ -447,6 +462,28 @@ class _BodockIntegratedModuleViewState
       }
       return;
     }
+    final driveConnected = _isDriveConnected;
+    if (_lastTrackedDriveConnected && !driveConnected) {
+      // Clear cached Drive files on disconnect while preserving explicit offline TBP links.
+      _driveFiles = _driveFiles.where(_isLocalSavedTbpEntry).toList();
+      _driveIsFallback = false;
+      _driveErrorMessage = null;
+      _statusRequiresRetry = false;
+      _statusMessage = null;
+    } else if (!_lastTrackedDriveConnected &&
+        driveConnected &&
+        !_isTeacherHubModule &&
+        _driveFiles.isEmpty) {
+      final modId = widget.module.id.trim().toLowerCase().replaceFirst('mod-', '');
+      if (modId == 'cloud' ||
+          modId == 'clouddock' ||
+          modId == 'drive-manager' ||
+          modId == 'files' ||
+          modId == 'filesdock') {
+        unawaited(_refreshDriveFiles());
+      }
+    }
+    _lastTrackedDriveConnected = driveConnected;
     if (_isTeacherHubModule) {
       final signedIn = widget.manager.isTeacherSignedIn;
       if (signedIn && !_lastTrackedTeacherSignedIn && _driveFiles.isEmpty) {
@@ -1430,22 +1467,21 @@ class _BodockIntegratedModuleViewState
   }
 
   Future<void> _refreshDriveFiles() async {
+    _lastTrackedDriveConnected = _isDriveConnected;
     List<Map<String, dynamic>> savedTbpLinks = const <Map<String, dynamic>>[];
     try {
       savedTbpLinks = await widget.manager.loadSavedTbpLinkEntries();
     } catch (_) {}
 
-    final email = widget.manager.teacherEmail.isNotEmpty
-        ? widget.manager.teacherEmail
-        : (widget.manager.cloudTeacherEmail ?? '');
-    final hasDriveSession = email.isNotEmpty ||
-        widget.manager.teacherDriveToken.isNotEmpty ||
-        widget.manager.cloudConnected ||
-        (widget.manager.cloudDriveToken?.isNotEmpty ?? false);
-    if (!hasDriveSession) {
+    if (!_isDriveConnected) {
+      // Do not call Drive API or expose stale/cached Drive files while disconnected.
       if (mounted) {
         setState(() {
-          _driveFiles = savedTbpLinks;
+          _driveFiles = savedTbpLinks.where(_isLocalSavedTbpEntry).toList();
+          _driveIsFallback = false;
+          _driveErrorMessage = null;
+          _statusRequiresRetry = false;
+          _statusMessage = null;
           _loading = false;
         });
       }
@@ -2597,10 +2633,7 @@ class _BodockIntegratedModuleViewState
     final email = widget.manager.teacherEmail.isNotEmpty
         ? widget.manager.teacherEmail
         : (widget.manager.cloudTeacherEmail ?? '');
-    final isConnected =
-        (email.isNotEmpty && widget.manager.teacherDriveToken.isNotEmpty) ||
-            widget.manager.cloudConnected ||
-            (widget.manager.cloudDriveToken?.isNotEmpty ?? false);
+    final isConnected = _isDriveConnected;
 
     const categories = <(String, String)>[
       ('all', '전체'),
@@ -2613,7 +2646,10 @@ class _BodockIntegratedModuleViewState
     ];
 
     final q = _cloudSearchQuery.trim().toLowerCase();
-    final filteredFiles = _driveFiles.where((f) {
+    final visibleSourceFiles = isConnected
+        ? _driveFiles
+        : _driveFiles.where(_isLocalSavedTbpEntry).toList();
+    final filteredFiles = visibleSourceFiles.where((f) {
       final cat = _classifyCloudFile(f);
       if (_cloudCategory != 'all' && cat != _cloudCategory) return false;
       if (q.isEmpty) return true;
@@ -2914,7 +2950,7 @@ class _BodockIntegratedModuleViewState
                     ),
                   ),
                 )
-              else if (_driveFiles.isEmpty)
+              else if (visibleSourceFiles.isEmpty)
                 Padding(
                   key: const Key('bodock_cloud_empty_state'),
                   padding: const EdgeInsets.symmetric(vertical: 24),
@@ -2941,7 +2977,7 @@ class _BodockIntegratedModuleViewState
                       Text(
                         isConnected
                             ? '표시할 파일이 없습니다. 동기화 버튼을 누르거나 TBP 링크 추가로 교과서를 등록해 주세요.'
-                            : '표시할 파일이 없습니다. 상단의 Google 계정 로그인 또는 교사 코드(OTP)로 연동하거나, TBP 링크 추가로 교과서를 등록해 주세요.',
+                            : '연결 후 동기화할 수 있습니다. 상단의 Google 계정 로그인 또는 교사 코드(OTP)로 연동하거나, TBP 링크 추가로 교과서를 등록해 주세요.',
                         textAlign: TextAlign.center,
                         style: const TextStyle(
                           color: BodockSurfaceTokens.textSecondary,
@@ -6696,7 +6732,7 @@ class _BodockIntegratedModuleViewState
         id: 'cloud',
         title: '클라우드 자료',
         subtitle: '드라이브 교안 · PDF',
-        badge: '${_driveFiles.length}개',
+        badge: _isDriveConnected ? '${_driveFiles.length}개' : '연결 필요',
         icon: Icons.cloud_done_rounded,
         color: const Color(0xFF3B82F6),
       ),

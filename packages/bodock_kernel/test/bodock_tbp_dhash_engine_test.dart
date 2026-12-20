@@ -302,4 +302,32 @@ void main() {
       },
     );
   });
+
+  group('Defect #4: Extended page number parsing & explicit JS page payload', () {
+    test('tryParsePageNumber parses extended publisher page hash formats', () {
+      expect(BodockTbpDhashEngine.tryParsePageNumber('page_12p'), 12);
+      expect(BodockTbpDhashEngine.tryParsePageNumber('page_12_of_30'), 12);
+      expect(BodockTbpDhashEngine.tryParsePageNumber('page_p7'), 7);
+      expect(BodockTbpDhashEngine.tryParsePageNumber('ui_study_14_m1_s2'), 14);
+      expect(BodockTbpDhashEngine.tryParsePageNumber('hash_page_5'), 5);
+      expect(BodockTbpDhashEngine.tryParsePageNumber('dhash_987654'), isNull);
+    });
+
+    test('onDhashMessage captures explicit numeric page even for opaque dhash', () {
+      final hashes = <String>[];
+      final engine = BodockTbpDhashEngine(
+        onDhashChanged: hashes.add,
+      );
+      addTearDown(engine.dispose);
+
+      engine.onDhashMessage('{"type":"dhashResult","hash":"dhash_111","page":5}');
+      expect(hashes, ['dhash_111']);
+      expect(engine.lastDetectedPage, 5);
+
+      // Same hash but updated explicit page still notifies callback.
+      engine.onDhashMessage('{"type":"dhashResult","hash":"dhash_111","page":6}');
+      expect(hashes, ['dhash_111', 'dhash_111']);
+      expect(engine.lastDetectedPage, 6);
+    });
+  });
 }

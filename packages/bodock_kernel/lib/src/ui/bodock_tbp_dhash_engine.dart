@@ -38,6 +38,8 @@ class BodockTbpDhashEngine {
 
   BodockNativeWebViewController? _controller;
   String _currentDhash = '';
+  int? _lastDetectedPage;
+  int? get lastDetectedPage => _lastDetectedPage;
   final Set<String> _knownHashes = <String>{};
   int _webVirtualPage = 1;
   DateTime? _lastNavTime;
@@ -98,14 +100,16 @@ class BodockTbpDhashEngine {
   static int? tryParsePageNumber(String hash) {
     final trimmed = hash.trim();
     if (trimmed.isEmpty) return null;
+    if (trimmed.toLowerCase().startsWith('dhash_')) return null;
     final patterns = <RegExp>[
-      RegExp(r'^page_(\d+)$', caseSensitive: false),
-      RegExp(r'^ebook_p(\d+)$', caseSensitive: false),
-      RegExp(r'^canva_p(\d+)$', caseSensitive: false),
-      RegExp(r'^frame_p(\d+)$', caseSensitive: false),
+      RegExp(r'^page_p?(\d+)(?:[/_-]|p|$)', caseSensitive: false),
+      RegExp(r'^ebook_p(\d+)(?:_|$)', caseSensitive: false),
+      RegExp(r'^canva_p(\d+)(?:_|$)', caseSensitive: false),
+      RegExp(r'^frame_p(\d+)(?:_|$)', caseSensitive: false),
       RegExp(r'^web_page_(\d+)$', caseSensitive: false),
       RegExp(r'^ui_[^_]+_(\d+)(?:_|$)', caseSensitive: false),
-      RegExp(r'^page_(\d+)[/_-]\d+$', caseSensitive: false),
+      RegExp(r'^ui_[a-z0-9]+(?:_[a-z][a-z0-9]*)?_(\d+)(?:_|$)', caseSensitive: false),
+      RegExp(r'^hash_.*?(?:page|p|slide|ebook)[/_=-]?(\d+)(?:[^0-9]|$)', caseSensitive: false),
     ];
     for (final re in patterns) {
       final m = re.firstMatch(trimmed);
@@ -460,12 +464,63 @@ class BodockTbpDhashEngine {
           detectedId = getFastHash(raw);
         }
 
-        if (detectedId && detectedId !== window.__bstLastPageId) {
+        var detectedPage = null;
+        try {
+          var extractNum = function(val) {
+            if (val === null || val === undefined) return null;
+            var s = String(val).trim();
+            var m = s.match(/^p?(\\d{1,5})(?:\\s*\\/\\s*\\d+|\\s*쪽|\\s*p)?\$/i);
+            if (!m) m = s.match(/(\\d{1,5})\\s*\\/\\s*\\d+/);
+            if (m && m[1]) {
+              var n = parseInt(m[1], 10);
+              if (!isNaN(n) && n >= 1) return n;
+            }
+            return null;
+          };
+          var probeWin = function(d, w) {
+            try {
+              if (w && w.Ui && w.Ui.now) {
+                var n1 = extractNum(w.Ui.now.ebook_pno || w.Ui.now.page || w.Ui.now.pageNo);
+                if (n1) return n1;
+              }
+              if (w && w.ebook) {
+                var n2 = extractNum(w.ebook.currentPage || w.ebook.pageNo);
+                if (n2) return n2;
+              }
+              if (d) {
+                var els = d.querySelectorAll('input[class*="page"], [class*="page-num"], [class*="current-page"], [class*="pageNum"], [id*="pageNum"], [class*="paging"]');
+                for (var pi = 0; pi < els.length; pi++) {
+                  var el = els[pi];
+                  if (el.offsetParent === null) continue;
+                  var n3 = extractNum(el.value || el.innerText || el.textContent);
+                  if (n3) return n3;
+                }
+              }
+            } catch(_) {}
+            return null;
+          };
+          detectedPage = probeWin(document, window);
+          if (!detectedPage) {
+            for (var pf = 0; pf < frames.length; pf++) {
+              try {
+                if (frames[pf].contentDocument) {
+                  detectedPage = probeWin(frames[pf].contentDocument, frames[pf].contentWindow);
+                  if (detectedPage) break;
+                }
+              } catch(_) {}
+            }
+          }
+        } catch(_) {}
+
+        if (detectedId && (detectedId !== window.__bstLastPageId || (detectedPage && detectedPage !== window.__bstLastPageNum))) {
           window.__bstLastPageId = detectedId;
-          postToFlutter({
+          if (detectedPage) window.__bstLastPageNum = detectedPage;
+          var payload = {
             type: 'dhashResult',
             hash: detectedId
-          });
+          };
+          if (detectedPage) payload.page = detectedPage;
+          postToFlutter(payload);
         }
       };
 
@@ -540,8 +595,23 @@ class BodockTbpDhashEngine {
       final type = data['type'];
       if (type == 'dhashResult') {
         final hash = data['hash']?.toString();
+        final rawPage = data['page'];
+        int? explicitPage;
+        if (rawPage is num) {
+          final p = rawPage.toInt();
+          if (p >= 1) explicitPage = p;
+        } else if (rawPage is String) {
+          final p = int.tryParse(rawPage.trim());
+          if (p != null && p >= 1) explicitPage = p;
+        }
+        final prevPage = _lastDetectedPage;
+        _lastDetectedPage = explicitPage ?? (hash != null ? tryParsePageNumber(hash) : null);
         if (hash != null && hash.isNotEmpty) {
-          _onNewHash(hash);
+          if (hash != _currentDhash) {
+            _onNewHash(hash);
+          } else if (explicitPage != null && explicitPage != prevPage) {
+            onDhashChanged(hash);
+          }
         }
       } else if (type == 'requestNavigation') {
         final isNext = data['isNext'] == true;
