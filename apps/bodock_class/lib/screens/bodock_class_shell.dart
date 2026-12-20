@@ -2888,6 +2888,64 @@ class _BodockClassShellState extends State<BodockClassShell>
     );
   }
 
+  Widget _buildGlobalOfflineBadge() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Material(
+          key: const Key('bodock_global_offline_badge'),
+          color: const Color(0xFF92400E).withValues(alpha: 0.92),
+          shape: const StadiumBorder(
+            side: BorderSide(color: Color(0xFFF59E0B), width: 1),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => unawaited(_manager.connectivity.checkNow()),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 36),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: const [
+                    Icon(
+                      Icons.cloud_off_rounded,
+                      size: 15,
+                      color: Color(0xFFFDE68A),
+                    ),
+                    SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        BodockConnectivityService.offlineBannerLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: 6),
+                    Icon(
+                      Icons.refresh_rounded,
+                      size: 14,
+                      color: Color(0xFFFDE68A),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildTeacherQuickBar() {
     final teacherLabel =
         '${_manager.teacherName.isNotEmpty ? _manager.teacherName : '교사'} 모드';
@@ -3252,6 +3310,7 @@ class _BodockClassShellState extends State<BodockClassShell>
                           ),
                           _buildSpecialRoomDashboardCard(),
                         ],
+                        if (_manager.isOffline) _buildGlobalOfflineBadge(),
                         if (isTeacherMode) _buildTeacherQuickBar(),
                         if (activeAlert != null)
                           _buildClassroomAlertBanner(activeAlert),

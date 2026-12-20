@@ -10,6 +10,7 @@ enum HomeOptionAction {
   bodockSettings,
   changeWallpaper,
   wallpaperAndStyle,
+  routinePresets,
   widgets,
   homeSettings,
 }
@@ -85,6 +86,13 @@ Future<HomeOptionAction?> showHomeOptionsPopup(
         value: HomeOptionAction.wallpaperAndStyle,
         icon: Icons.palette_outlined,
         label: '배경화면 및 스타일',
+        settings: settings,
+      ),
+      _aospPopupItem(
+        key: const Key('home_option_routine_presets'),
+        value: HomeOptionAction.routinePresets,
+        icon: Icons.dashboard_customize_outlined,
+        label: '수업 루틴 프리셋',
         settings: settings,
       ),
       _aospPopupItem(

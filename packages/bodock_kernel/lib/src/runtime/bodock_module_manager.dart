@@ -22,6 +22,7 @@ import '../evc/bodock_root_bridge.dart';
 import '../models/bodock_module.dart';
 import '../services/bodock_classroom_identity_service.dart';
 import '../services/bodock_class_task_sync.dart';
+import '../services/bodock_connectivity_service.dart';
 import 'bodock_root_module_manifest.dart';
 import 'bodock_domains.dart';
 import 'bodock_rtdb_config.dart';
@@ -747,6 +748,8 @@ class BodockModuleManager extends ChangeNotifier {
       installBodockHttpOverrides();
     }
     _registerBuiltInBridgeServices();
+    connectivity.addListener(_onConnectivityChanged);
+    connectivity.addOnRecoveredListener(_onConnectivityRecovered);
   }
 
   static const String kBodockAppVersion = '0.9.7';
@@ -1435,6 +1438,40 @@ class BodockModuleManager extends ChangeNotifier {
   bool get isClassTasksSyncRunning => _classTasksPollTimer != null;
   bool _disposed = false;
 
+  /// Lightweight online/offline connectivity tracker (signal-driven + gentle backoff probe).
+  final BodockConnectivityService connectivity = BodockConnectivityService();
+
+  DateTime? _registryFetchedAt;
+  DateTime? _lastRecoveryRefreshAt;
+
+  bool get isOffline => connectivity.isOffline;
+  DateTime? get registryFetchedAt => _registryFetchedAt;
+
+  void _onConnectivityChanged() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
+  void _onConnectivityRecovered() {
+    if (_disposed) return;
+    _classTasksOfflineFallback = false;
+    final now = DateTime.now();
+    if (_lastRecoveryRefreshAt != null &&
+        now.difference(_lastRecoveryRefreshAt!) < const Duration(seconds: 10)) {
+      notifyListeners();
+      return;
+    }
+    _lastRecoveryRefreshAt = now;
+    if (isClassTasksSyncConfigured) {
+      unawaited(_pollClassTasks());
+    }
+    if (_atptCode.isNotEmpty && _sdSchulCode.isNotEmpty) {
+      unawaited(fetchMeal(offsetDays: 0, forceRefresh: true).catchError((_) => <String, dynamic>{}));
+    }
+    notifyListeners();
+  }
+
   BodockRegistry? get registry => _registry;
   BodockRegistry? get sysmodRegistry => _sysmodRegistry;
   bool get bootstrapped => _bootstrapped;
@@ -1517,6 +1554,9 @@ class BodockModuleManager extends ChangeNotifier {
     }
     stopClassroomAlertPolling();
     stopClassTasksSync();
+    connectivity.removeListener(_onConnectivityChanged);
+    connectivity.removeOnRecoveredListener(_onConnectivityRecovered);
+    connectivity.dispose();
     if (_ownsEvcRuntime) {
       final ownedBridge = _evcRuntime?.bridge;
       _ownsEvcRuntime = false;
@@ -5902,9 +5942,12 @@ class BodockModuleManager extends ChangeNotifier {
       }
     }
     if (decoded == null) {
+      connectivity.reportFailure(source: 'store', error: lastErr);
       throw lastErr ?? StateError('Failed to load store registry');
     }
     _registry = BodockRegistry.fromJson(decoded);
+    _registryFetchedAt = DateTime.now();
+    connectivity.reportSuccess(source: 'store');
     notifyListeners();
     return _registry!;
   }

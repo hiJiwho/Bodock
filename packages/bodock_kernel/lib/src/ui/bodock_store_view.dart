@@ -8,6 +8,8 @@ import 'package:flutter/services.dart' show LogicalKeyboardKey;
 
 import '../evc/bodock_bdm_spec.dart' show BodockModKind;
 import '../models/bodock_module.dart';
+import '../models/bodock_store_curation.dart';
+import '../services/bodock_connectivity_service.dart';
 import '../runtime/bodock_module_manager.dart';
 import '../runtime/bodock_web_platform_stub.dart'
     if (dart.library.html) '../runtime/bodock_web_platform_web.dart';
@@ -57,6 +59,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
   final ScrollController _catalogScrollController = ScrollController();
   final ScrollController _updatesScrollController = ScrollController();
   String _searchQuery = '';
+  String? _selectedTagId;
   final Set<String> _busyIds = {};
   bool _loading = false;
   bool _updatingAll = false;
@@ -104,15 +107,24 @@ class _BodockStoreViewState extends State<BodockStoreView> {
   }
 
   bool _matchesSearch(BodockModuleManifest m) {
-    final q = _searchQuery.trim().toLowerCase();
+    if (BodockStoreCuration.isExcludedCodockModule(m)) return false;
+    final q = _searchQuery.trim();
     if (q.isEmpty) return true;
-    final displayName = bodockDisplayName(m.id, fallback: m.name).toLowerCase();
-    return m.name.toLowerCase().contains(q) ||
-        displayName.contains(q) ||
-        m.id.toLowerCase().contains(q) ||
-        m.description.toLowerCase().contains(q) ||
-        m.developer.toLowerCase().contains(q) ||
-        m.category.toLowerCase().contains(q);
+    return BodockStoreCuration.searchScore(
+          m,
+          q,
+          currentRole: widget.manager.userRole,
+        ) >
+        0;
+  }
+
+  void _resetSearchAndFilters() {
+    _searchController.clear();
+    setState(() {
+      _searchQuery = '';
+      _selectedTagId = null;
+      _filter = 'all';
+    });
   }
 
   static String _normalizeStoreModuleId(String rawId) {
@@ -1038,29 +1050,45 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: BodockSurfaceTokens.accent,
-                          backgroundColor: BodockSurfaceTokens.accentSoft,
-                          side: BorderSide(
-                            color: BodockSurfaceTokens.accent
-                                .withValues(alpha: 0.35),
-                          ),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
-                          ),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                        onPressed: _showThirdPartyInstallDialog,
-                        icon: const Icon(Icons.extension_rounded, size: 17),
-                        label: const Text(
-                          '서드파티 설치',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
+                      LayoutBuilder(
+                        builder: (context, _) {
+                          final narrow = MediaQuery.sizeOf(context).width < 460;
+                          if (narrow) {
+                            return IconButton(
+                              tooltip: '서드파티 설치',
+                              icon: const Icon(
+                                Icons.extension_rounded,
+                                color: BodockSurfaceTokens.accent,
+                                size: 20,
+                              ),
+                              onPressed: _showThirdPartyInstallDialog,
+                            );
+                          }
+                          return OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: BodockSurfaceTokens.accent,
+                              backgroundColor: BodockSurfaceTokens.accentSoft,
+                              side: BorderSide(
+                                color: BodockSurfaceTokens.accent
+                                    .withValues(alpha: 0.35),
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
+                              ),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            onPressed: _showThirdPartyInstallDialog,
+                            icon: const Icon(Icons.extension_rounded, size: 17),
+                            label: const Text(
+                              '서드파티 설치',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          );
+                        },
                       ),
                       const SizedBox(width: 4),
                       IconButton(
@@ -1088,7 +1116,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                     isDense: true,
                     filled: true,
                     fillColor: BodockSurfaceTokens.surfaceAlt,
-                    hintText: '모듈 이름, ID, 설명, 개발자, 카테고리 검색...',
+                    hintText: '모듈 이름, 수업 목적 태그(타이머·뽑기·급식·판서 등), 설명 검색...',
                     hintStyle: const TextStyle(
                       color: BodockSurfaceTokens.textSecondary,
                       fontSize: 13,
@@ -1191,10 +1219,73 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                   ],
                 ),
               ),
+              if (widget.manager.isOffline)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  child: _buildStoreOfflineBanner(),
+                ),
+              if (_filter != 'updates_sysmod')
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
+                  child: SingleChildScrollView(
+                    key: const Key('bodock_store_purpose_tags_row'),
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        FilterChip(
+                          key: const Key('bodock_store_tag_chip_all'),
+                          label: const Text(
+                            '전체 목적',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                          selected: _selectedTagId == null,
+                          onSelected: (_) =>
+                              setState(() => _selectedTagId = null),
+                          visualDensity: VisualDensity.compact,
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        for (final tag in BodockStoreCuration.purposeTags) ...[
+                          const SizedBox(width: 6),
+                          FilterChip(
+                            key: Key('bodock_store_tag_chip_${tag.id}'),
+                            avatar: Icon(
+                              tag.icon,
+                              size: 15,
+                              color: _selectedTagId == tag.id
+                                  ? BodockSurfaceTokens.accent
+                                  : BodockSurfaceTokens.textSecondary,
+                            ),
+                            label: Text(
+                              tag.label,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: _selectedTagId == tag.id
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                              ),
+                            ),
+                            selected: _selectedTagId == tag.id,
+                            selectedColor: BodockSurfaceTokens.accentSoft,
+                            onSelected: (selected) => setState(() {
+                              _selectedTagId = selected ? tag.id : null;
+                            }),
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
               if (_filter != 'updates_sysmod')
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                  child: Row(
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Chip(
                         avatar: const Icon(
@@ -1217,7 +1308,6 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                         ),
                         visualDensity: VisualDensity.compact,
                       ),
-                      const SizedBox(width: 8),
                       FilterChip(
                         label: Text(
                           '전체 역할 보기',
@@ -1345,52 +1435,300 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     );
   }
 
+  Widget _buildStoreOfflineBanner() {
+    final fetchedAt = widget.manager.registryFetchedAt;
+    final cacheSuffix = fetchedAt != null
+        ? ' · ${BodockConnectivityService.formatCacheLabel(fetchedAt)}'
+        : '';
+    return Container(
+      key: const Key('bodock_store_offline_banner'),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: BodockSurfaceTokens.warning.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: BodockSurfaceTokens.warning.withValues(alpha: 0.4),
+        ),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.cloud_off_rounded,
+            size: 16,
+            color: BodockSurfaceTokens.warning,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              '${BodockConnectivityService.offlineBannerLabel}$cacheSuffix',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: BodockSurfaceTokens.textPrimary,
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: _loading ? null : _refresh,
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            ),
+            child: const Text('다시 시도', style: TextStyle(fontSize: 12)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildQuickExploreSection(List<BodockModuleManifest> visibleCatalog) {
+    final byCanonical = <String, BodockModuleManifest>{};
+    for (final m in visibleCatalog) {
+      byCanonical.putIfAbsent(BodockStoreCuration.normalizeId(m.id), () => m);
+    }
+
+    final activeSections = <({
+      BodockStoreQuickSection section,
+      List<BodockModuleManifest> modules,
+    })>[];
+    for (final sec in BodockStoreCuration.quickExploreSections) {
+      final matched = <BodockModuleManifest>[];
+      for (final id in sec.moduleIds) {
+        final mod = byCanonical[id];
+        if (mod != null) matched.add(mod);
+      }
+      if (matched.length >= 2) {
+        activeSections.add((section: sec, modules: matched));
+      }
+    }
+    if (activeSections.isEmpty) return const SizedBox.shrink();
+
+    return Column(
+      key: const Key('bodock_store_quick_explore'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final entry in activeSections) ...[
+          Row(
+            children: [
+              Icon(
+                entry.section.icon,
+                size: 16,
+                color: BodockSurfaceTokens.accent,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  entry.section.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: BodockSurfaceTokens.textPrimary,
+                  ),
+                ),
+              ),
+              if (entry.section.tagId != null)
+                TextButton(
+                  onPressed: () =>
+                      setState(() => _selectedTagId = entry.section.tagId),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  child: const Text('전체 보기', style: TextStyle(fontSize: 12)),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          SizedBox(
+            height: 92,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: entry.modules.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (context, idx) {
+                final mod = entry.modules[idx];
+                final displayName =
+                    bodockDisplayName(mod.id, fallback: mod.name);
+                final isInstalled = _findInstalledModule(mod) != null;
+                return InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () {
+                    final installed = _findInstalledModule(mod);
+                    if (installed != null) {
+                      _openModule(installed);
+                    } else if (!isInstalled) {
+                      _installOrUpdate(mod, isUpdate: false);
+                    }
+                  },
+                  child: Container(
+                    width: 176,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: BodockSurfaceTokens.surface,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: BodockSurfaceTokens.outline),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Row(
+                          children: [
+                            BodockPluginLogo(moduleId: mod.id, size: 28),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                displayName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: BodockSurfaceTokens.textPrimary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                bodockDisplayDescription(
+                                  mod.id,
+                                  fallback: mod.description,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: BodockSurfaceTokens.textSecondary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              isInstalled ? '열기' : '설치',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: BodockSurfaceTokens.accent,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+      ],
+    );
+  }
+
   Widget _buildCatalogList(List<BodockModuleManifest> allCatalog) {
     final currentRole = widget.manager.userRole;
-    final filtered = _dedupeCatalog(allCatalog).where((m) {
-      if (_isHiddenModule(m)) {
-        return false;
-      }
-      if (_filter != 'all' && m.layer.name != _filter) {
-        return false;
-      }
+    final hasQuery = _searchQuery.trim().isNotEmpty;
+    final hasActiveTag = _selectedTagId != null && _selectedTagId!.isNotEmpty;
+
+    final baseVisible = _dedupeCatalog(allCatalog).where((m) {
+      if (_isHiddenModule(m)) return false;
+      if (BodockStoreCuration.isExcludedCodockModule(m)) return false;
+      if (_filter != 'all' && m.layer.name != _filter) return false;
       if (!_showAllRoles &&
-          _searchQuery.trim().isEmpty &&
+          !hasQuery &&
+          !hasActiveTag &&
           (m.layer == BodockLayer.firstmod || m.isThirdParty)) {
         if (!m.supportsRole(currentRole)) {
           return false;
         }
       }
-      return _matchesSearch(m);
+      return true;
     }).toList();
 
+    final filtered = BodockStoreCuration.filterAndRank(
+      baseVisible,
+      query: _searchQuery,
+      selectedTagId: _selectedTagId,
+      currentRole: currentRole,
+    );
+
     if (filtered.isEmpty) {
-      final hasQuery = _searchQuery.trim().isNotEmpty;
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              hasQuery
+      final hasAnyFilter = hasQuery || hasActiveTag || _filter != 'all';
+      final isOfflineEmpty = widget.manager.isOffline && allCatalog.isEmpty;
+      final selectedTagLabel = hasActiveTag
+          ? BodockStoreCuration.tagById(_selectedTagId!)?.label ??
+              _selectedTagId!
+          : null;
+      final emptyMessage = isOfflineEmpty
+          ? BodockConnectivityService.offlineNoCacheLabel
+          : hasQuery && selectedTagLabel != null
+              ? '"${_searchQuery.trim()}" · #$selectedTagLabel 조건에 해당하는 모듈이 없습니다.'
+              : hasQuery
                   ? '"${_searchQuery.trim()}"에 해당하는 모듈이 없습니다.'
-                  : '표시할 모듈이 없습니다.',
-              style: const TextStyle(color: BodockSurfaceTokens.textSecondary),
-            ),
-            if (hasQuery) ...[
-              const SizedBox(height: 8),
-              TextButton.icon(
-                onPressed: () {
-                  _searchController.clear();
-                  setState(() => _searchQuery = '');
-                },
-                icon: const Icon(Icons.close_rounded, size: 16),
-                label: const Text('검색어 지우기'),
+                  : selectedTagLabel != null
+                      ? '"$selectedTagLabel" 수업 목적에 해당하는 모듈이 없습니다.'
+                      : '표시할 모듈이 없습니다.';
+      return Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                isOfflineEmpty
+                    ? Icons.cloud_off_rounded
+                    : Icons.search_off_rounded,
+                size: 36,
+                color: BodockSurfaceTokens.textSecondary,
+              ),
+              const SizedBox(height: 10),
+              Text(
+                emptyMessage,
+                textAlign: TextAlign.center,
+                style:
+                    const TextStyle(color: BodockSurfaceTokens.textSecondary),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                alignment: WrapAlignment.center,
+                children: [
+                  if (hasAnyFilter)
+                    OutlinedButton.icon(
+                      key: const Key('bodock_store_reset_filters_button'),
+                      onPressed: _resetSearchAndFilters,
+                      icon: const Icon(Icons.restart_alt_rounded, size: 16),
+                      label: const Text('검색어/필터 초기화'),
+                    ),
+                  if (isOfflineEmpty)
+                    FilledButton.icon(
+                      key: const Key('bodock_store_offline_retry_button'),
+                      onPressed: _loading ? null : _refresh,
+                      icon: const Icon(Icons.refresh_rounded, size: 16),
+                      label: const Text('다시 시도'),
+                    ),
+                ],
               ),
             ],
-          ],
+          ),
         ),
       );
     }
+
+    final showQuickExplore =
+        _filter == 'all' && !hasQuery && !hasActiveTag && filtered.length >= 3;
+    final headerCount = showQuickExplore ? 2 : 1;
 
     return CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
@@ -1419,9 +1757,54 @@ class _BodockStoreViewState extends State<BodockStoreView> {
             physics: const AlwaysScrollableScrollPhysics(),
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             padding: const EdgeInsets.all(16),
-            itemCount: filtered.length,
+            itemCount: filtered.length + headerCount,
             separatorBuilder: (_, _) => const SizedBox(height: 10),
-            itemBuilder: (context, index) => _buildModuleCard(filtered[index]),
+            itemBuilder: (context, index) {
+              if (index == 0) {
+                final tagLabel = hasActiveTag
+                    ? BodockStoreCuration.tagById(_selectedTagId!)?.label
+                    : null;
+                final countLabel = hasQuery || hasActiveTag
+                    ? '검색 결과 ${filtered.length}개${tagLabel != null ? ' · #$tagLabel' : ''}'
+                    : (_filter != 'all'
+                        ? '필터 결과 ${filtered.length}개'
+                        : '전체 모듈 ${filtered.length}개');
+                return Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        countLabel,
+                        key: const Key('bodock_store_result_count'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: BodockSurfaceTokens.textSecondary,
+                        ),
+                      ),
+                    ),
+                    if (hasQuery || hasActiveTag || _filter != 'all')
+                      TextButton.icon(
+                        onPressed: _resetSearchAndFilters,
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        icon: const Icon(Icons.close_rounded, size: 14),
+                        label: const Text(
+                          '필터 초기화',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                      ),
+                  ],
+                );
+              }
+              if (showQuickExplore && index == 1) {
+                return _buildQuickExploreSection(baseVisible);
+              }
+              return _buildModuleCard(filtered[index - headerCount]);
+            },
           ),
         ),
       ),
@@ -1998,7 +2381,9 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
                             ],
                           ),
                           const SizedBox(height: 16),
-                          Row(
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
                             children: [
                               ChoiceChip(
                                 avatar: Icon(

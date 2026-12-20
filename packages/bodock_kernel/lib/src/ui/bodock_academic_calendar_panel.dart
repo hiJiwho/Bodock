@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../runtime/bodock_module_manager.dart';
+import '../services/bodock_connectivity_service.dart';
 import '../theme/bodock_design_system.dart';
 import 'bodock_integrated_module_view.dart';
 
@@ -58,11 +59,14 @@ class _BodockAcademicCalendarPanelState
   bool _loading = false;
   String? _error;
   String _origin = '';
+  DateTime? _cachedAt;
   String _schoolName = '';
   int _fetchSeq = 0;
 
   final Map<String, List<BodockAcademicEvent>> _monthCache =
       <String, List<BodockAcademicEvent>>{};
+
+  bool _wasOffline = false;
 
   @override
   void initState() {
@@ -72,7 +76,29 @@ class _BodockAcademicCalendarPanelState
     _month = base.month;
     _selectedDay = base.day;
     _schoolName = widget.manager.schoolName;
+    _wasOffline = widget.manager.isOffline;
+    widget.manager.addListener(_onManagerChanged);
     unawaited(_loadMonth(_year, _month));
+  }
+
+  @override
+  void dispose() {
+    widget.manager.removeListener(_onManagerChanged);
+    super.dispose();
+  }
+
+  void _onManagerChanged() {
+    if (!mounted) return;
+    final nowOffline = widget.manager.isOffline;
+    if (_wasOffline && !nowOffline) {
+      _wasOffline = false;
+      unawaited(_loadMonth(_year, _month, force: true));
+      return;
+    }
+    if (_wasOffline != nowOffline) {
+      _wasOffline = nowOffline;
+      setState(() {});
+    }
   }
 
   String _monthKey(int y, int m) => '$y-${m.toString().padLeft(2, '0')}';
@@ -153,9 +179,20 @@ class _BodockAcademicCalendarPanelState
           }
         }
       }
-      _monthCache[key] = events;
+      DateTime? cachedAt;
+      if (res is Map) {
+        cachedAt = BodockConnectivityService.extractCacheTimestamp(
+          Map<String, dynamic>.from(res),
+        );
+      }
+      final isOfflineEmpty =
+          events.isEmpty && (origin == 'offline' || widget.manager.isOffline);
+      if (!isOfflineEmpty) {
+        _monthCache[key] = events;
+      }
       setState(() {
         _origin = origin;
+        _cachedAt = cachedAt;
         _schoolName = schoolName;
         _loading = false;
         _error = null;
@@ -267,8 +304,9 @@ class _BodockAcademicCalendarPanelState
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                      if (_origin == 'offline')
+                      if (_origin == 'offline' || widget.manager.isOffline)
                         Container(
+                          key: const Key('bodock_calendar_offline_badge'),
                           padding: const EdgeInsets.symmetric(
                             horizontal: 8,
                             vertical: 3,
@@ -280,9 +318,14 @@ class _BodockAcademicCalendarPanelState
                               color: BodockSurfaceTokens.outline,
                             ),
                           ),
-                          child: const Text(
-                            '오프라인',
-                            style: TextStyle(
+                          child: Text(
+                            (_monthCache[_monthKey(_year, _month)]?.isNotEmpty ??
+                                    false)
+                                ? BodockConnectivityService.formatCacheLabel(
+                                    _cachedAt,
+                                  )
+                                : BodockConnectivityService.offlineNoCacheLabel,
+                            style: const TextStyle(
                               color: BodockSurfaceTokens.textSecondary,
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
