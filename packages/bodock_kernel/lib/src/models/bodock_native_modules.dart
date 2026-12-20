@@ -7,6 +7,8 @@
 /// `*.sys.mod.bodock.753210.xyz` hosts.
 library;
 
+import '../runtime/bodock_domains.dart';
+
 /// Canonical set of normalized module IDs that render natively in Dart via
 /// `BodockIntegratedModuleView` rather than external `.sys.mod` hosts or
 /// incomplete `.BDM` scaffolds.
@@ -110,10 +112,10 @@ const Set<String> bodockSystemApiOnlyModuleIds = <String>{
 String? bodockStandaloneHtmlModuleUrl(String rawId) {
   final norm = bodockNormalizeNativeModuleId(rawId);
   if (bodockStandaloneMealHtmlIds.contains(norm)) {
-    return 'https://bodock.web.app/web-modules/meal/';
+    return BodockDomains.standaloneMealModuleUrl;
   }
   if (bodockStandaloneMsgHtmlIds.contains(norm)) {
-    return 'https://bodock.web.app/web-modules/msgdock/';
+    return BodockDomains.standaloneMsgDockModuleUrl;
   }
   return null;
 }
@@ -136,5 +138,5 @@ String bodockResolveDirectModuleLink(String rawId) {
   }
   final htmlUrl = bodockStandaloneHtmlModuleUrl(norm);
   if (htmlUrl != null) return htmlUrl;
-  return 'https://bodock-class-753210.web.app/?module=${Uri.encodeComponent(norm)}';
+  return BodockDomains.moduleWebUrl(norm);
 }

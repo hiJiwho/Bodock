@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../evc/bodock_bdm_spec.dart';
+import '../runtime/bodock_domains.dart';
 import 'bodock_native_modules.dart';
 
 enum BodockLayer {
@@ -401,17 +402,14 @@ class BodockModuleManifest {
     final explicitWebUrl = (webUrl ?? raw['webUrl']?.toString() ?? '').trim();
     String resolved;
     if (explicitWebUrl.isNotEmpty &&
-        !explicitWebUrl.contains('.sys.mod.bodock.753210.xyz')) {
+        !BodockDomains.isDeprecatedSystemModuleUrl(explicitWebUrl)) {
       resolved = explicitWebUrl;
     } else {
       final htmlUrl = bodockStandaloneHtmlModuleUrl(cleanId);
       if (htmlUrl != null && !embed) {
         resolved = htmlUrl;
       } else {
-        final encodedId = Uri.encodeComponent(cleanId);
-        resolved = role == 'teacher'
-            ? 'https://bodock-class-753210.web.app/?role=teacher&module=$encodedId'
-            : 'https://bodock-class-753210.web.app/?module=$encodedId';
+        resolved = BodockDomains.moduleWebUrl(cleanId, role: role);
       }
     }
     return embed ? appendBodockEmbedParam(resolved) : resolved;
@@ -671,8 +669,9 @@ class BodockRegistry {
         .map(BodockModuleManifest.fromJson)
         .toList();
     return BodockRegistry(
-      portalUrl: json['portalUrl'] as String? ?? 'https://bodock.web.app',
-      cdnBaseUrl: json['cdnBaseUrl'] as String? ?? 'https://bdo.web.app/modules',
+      portalUrl: json['portalUrl'] as String? ?? BodockDomains.portalBaseUrl,
+      cdnBaseUrl:
+          json['cdnBaseUrl'] as String? ?? BodockDomains.modulesCdnBaseUrl,
       presets: presets,
       modules: modules,
       schemaVersion: (json['schemaVersion'] as num?)?.toInt() ?? 2,

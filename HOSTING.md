@@ -44,3 +44,20 @@
    - 죽은 도메인 `bst.ho.is-a.dev`, `boardest.jiwho.is-a.dev` 제거 및 `bdm` 301 리다이렉트 정리.
 4. **보류 항목 (사전 검증 후 진행)**:
    - `teach.753210.xyz → fast.bodock.753210.xyz` 및 `login.753210.xyz → login.bodock.753210.xyz` 301 전환은 Google OAuth 승인 리디렉션 URI · Firebase Auth 승인 도메인 확인과 앱 코드(`bodock_module.dart`의 `teach` 호스트 판별) 수정 완료 후로 보류.
+
+## 5. 앱 내부 `*.web.app` 기본화 정책 & OAuth 콘솔 설정 범위 (감사 P1)
+
+- **단일 상수 테이블**: 앱 코드(`packages/bodock_kernel`, `apps/bodock_class`, `apps/bodock_teacher_web`)의 모든 기본 도메인은 `packages/bodock_kernel/lib/src/runtime/bodock_domains.dart`의 `BodockDomains`로 일원화하며, 기본값은 Firebase Hosting `*.web.app`을 사용합니다.
+  - 포털/독립 HTML 모듈: `https://bodock.web.app` (외부 별칭 `bodock.753210.xyz`)
+  - Flutter 웹 런처: `https://bodock-class-753210.web.app` (외부 별칭 `fast.bodock.753210.xyz`, `teach.753210.xyz`)
+  - 통합 OAuth 포털: `https://bodock-login.web.app` (외부 별칭 `login.bodock.753210.xyz`)
+  - 단축 CDN / sysmod / 커널 버전: `https://bdo.web.app` (외부 별칭 `bdo.753210.xyz`)
+  - 컴시간 JSON API 프록시: `https://comcigan.753210.xyz` (Cloudflare Workers 전용 API 프록시, Firebase Hosting 미사용)
+- **하드코딩 방지 가드**: `packages/bodock_kernel/test/bodock_domains_guard_test.dart`가 `bodock_domains.dart` 외의 앱/커널 Dart 코드에서 `753210.xyz` 또는 `https://*.web.app` URL이 직접 하드코딩되지 않도록 검증합니다.
+- **Google Cloud Console / Firebase Console 수동 설정 필요 항목 (`bodock-login-753210.web.app` 전환 시)**:
+  - 현재 `.firebaserc`의 활성 호스팅 타깃은 `bodock-login` (`https://bodock-login.web.app`)이며, `hosting/bodock-login/index.html`은 `authDomain: bodock-4e0af.firebaseapp.com`으로 Firebase Auth Google OAuth를 수행합니다.
+  - 추후 `bodock-login-753210.web.app`을 OAuth 포털로 사용하려면 콘솔에서 다음 설정이 선행되어야 합니다(코드만으로 적용 불가):
+    1. Firebase Hosting 사이트 `bodock-login-753210` 생성 및 `.firebaserc` 타깃 연결
+    2. Firebase Console → Authentication → Settings → **승인된 도메인(Authorized domains)**에 `bodock-login-753210.web.app` 추가
+    3. Google Cloud Console → APIs & Services → Credentials → OAuth 2.0 Client ID에 **승인된 JavaScript 원본**(`https://bodock-login-753210.web.app`) 및 **승인된 리디렉션 URI**(`https://bodock-login-753210.web.app/__/auth/handler`, `authDomain` 유지 시 `https://bodock-4e0af.firebaseapp.com/__/auth/handler`) 등록
+    4. `tools/cloud_auth_worker`의 `ALLOWED_ORIGINS` 및 `.github/workflows/deploy-web.yml`의 검증 grep(`bodock-login.web.app`) 동기화

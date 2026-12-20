@@ -3,11 +3,13 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import '../runtime/bodock_domains.dart';
+
 /// Canonical Firebase Hosting authorized domain for Boardest CloudDock OAuth connect.
-const String kBoardestCloudConnectUrl = 'https://boardest-cloud-connect.web.app';
+const String kBoardestCloudConnectUrl = BodockDomains.legacyCloudConnectBaseUrl;
 
 /// Canonical Firebase Hosting authorized domain for Boardest Teacher OAuth login.
-const String kBoardestTeacherOAuthUrl = 'https://boardest-teacher-oauth.web.app';
+const String kBoardestTeacherOAuthUrl = BodockDomains.legacyTeacherOAuthBaseUrl;
 
 /// Canonical Cloudflare Worker endpoint for Google OAuth2 refresh token exchange.
 const String kBoardestTokenRefreshWorkerUrl =
