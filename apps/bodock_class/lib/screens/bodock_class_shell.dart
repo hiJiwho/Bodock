@@ -2085,10 +2085,8 @@ class _BodockClassShellState extends State<BodockClassShell>
           mod.id == 'second-layer' ||
           canonical == 'webview' ||
           mod.id.startsWith('sys-') ||
-          BodockModuleManager.hiddenStudentModuleIds.contains(mod.id) ||
-          BodockModuleManager.hiddenLegacyModuleIds.contains(mod.id) ||
-          BodockModuleManager.hiddenStudentModuleIds.contains(canonical) ||
-          BodockModuleManager.hiddenLegacyModuleIds.contains(canonical);
+          BodockModuleManager.isHiddenModuleId(mod.id) ||
+          BodockModuleManager.isHiddenModuleId(canonical);
     }
 
     void putPreferCanonical(BodockModuleManifest mod) {

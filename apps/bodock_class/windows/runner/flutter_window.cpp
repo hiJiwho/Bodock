@@ -506,24 +506,38 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       }
       break;
     case WM_MOUSEACTIVATE:
-      if (!is_sub_window_) {
-        HWND capture = GetCapture();
-        HWND child = GetChildContent();
-        if (capture != nullptr && capture != hwnd && capture != child) {
-          ReleaseCapture();
-        }
-        return MA_ACTIVATE;
+#ifdef WM_POINTERACTIVATE
+    case WM_POINTERACTIVATE:
+#endif
+    {
+      // Ensure inactive-window first click/touch activates and forwards the
+      // input event to FLUTTERVIEW for both main and sub-windows (e.g. PenDock).
+      HWND capture = ::GetCapture();
+      HWND child = GetChildContent();
+      if (capture != nullptr && capture != hwnd && capture != child) {
+        ::ReleaseCapture();
       }
-      break;
+#ifdef PA_ACTIVATE
+      return (message == WM_POINTERACTIVATE) ? PA_ACTIVATE : MA_ACTIVATE;
+#else
+      return MA_ACTIVATE;
+#endif
+    }
     case WM_ACTIVATE:
-      if (!is_sub_window_ && LOWORD(wparam) != WA_INACTIVE) {
-        ReleaseCapture();
-        EnableWindow(hwnd, TRUE);
+      if (LOWORD(wparam) != WA_INACTIVE) {
         HWND child = GetChildContent();
-        if (child != nullptr) {
-          EnableWindow(child, TRUE);
-          SetFocus(child);
+        HWND capture = ::GetCapture();
+        if (capture != nullptr && capture != hwnd && capture != child) {
+          ::ReleaseCapture();
         }
+        ::EnableWindow(hwnd, TRUE);
+        if (child != nullptr && ::IsWindow(child)) {
+          ::EnableWindow(child, TRUE);
+          if (::GetFocus() != child) {
+            ::SetFocus(child);
+          }
+        }
+        return 0;
       }
       break;
     case WM_SIZE:

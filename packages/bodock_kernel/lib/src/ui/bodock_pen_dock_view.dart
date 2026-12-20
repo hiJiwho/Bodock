@@ -1198,6 +1198,56 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
         BodockPenTool.laser => '레이저',
       };
 
+  Future<void> _confirmAndClearActivePage() async {
+    final ctrl = _activeController;
+    if (ctrl.strokes.isEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const Key('pendock_clear_confirm_dialog'),
+        backgroundColor: BodockSurfaceTokens.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: BodockSurfaceTokens.outline),
+        ),
+        title: const Text(
+          '현재 페이지 지우기',
+          style: TextStyle(
+            color: BodockSurfaceTokens.textPrimary,
+            fontSize: 16,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        content: const Text(
+          '현재 페이지의 판서를 모두 지울까요?',
+          style: TextStyle(
+            color: BodockSurfaceTokens.textPrimary,
+            fontSize: 13.5,
+          ),
+        ),
+        actions: [
+          TextButton(
+            key: const Key('pendock_clear_cancel'),
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('취소'),
+          ),
+          FilledButton(
+            key: const Key('pendock_clear_confirm'),
+            style: FilledButton.styleFrom(
+              backgroundColor: BodockSurfaceTokens.danger,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('지우기'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) {
+      ctrl.clear();
+    }
+  }
+
   Widget _toolbarGroup(List<Widget> children) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
@@ -1389,7 +1439,9 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
               icon: Icons.delete_sweep_rounded,
               tooltip: '현재 페이지 전체 지우기',
               label: '지우기',
-              onPressed: ctrl.strokes.isEmpty ? null : ctrl.clear,
+              onPressed: ctrl.strokes.isEmpty
+                  ? null
+                  : () => unawaited(_confirmAndClearActivePage()),
             ),
           ]),
 

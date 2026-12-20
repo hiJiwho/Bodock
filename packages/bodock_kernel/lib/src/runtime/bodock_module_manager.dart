@@ -1008,6 +1008,10 @@ class BodockModuleManager extends ChangeNotifier {
     // CloudDock 하나로 통합 노출 (DriveManager · FilesDock는 라우팅·설치 기록 유지)
     'drive-manager',
     'mod-drive-manager',
+    'drive_manager',
+    'mod_drive_manager',
+    'drivemanager',
+    'mod-drivemanager',
     'files',
     'mod-files',
     'filesdock',
@@ -1530,16 +1534,24 @@ class BodockModuleManager extends ChangeNotifier {
   List<BodockModuleManifest> get installedModules =>
       _installed.values.toList()..sort((a, b) => a.id.compareTo(b.id));
 
-  static bool _isHiddenModuleId(String id) {
+  static bool isHiddenModuleId(String id) {
     final normalized = id.trim().toLowerCase();
-    final canonical = BodockModuleIds.canonicalize(normalized);
+    final normalizedDash = normalized.replaceAll('_', '-');
+    final compact = normalizedDash.replaceAll('-', '');
+    final canonical = BodockModuleIds.canonicalize(normalizedDash);
     return hiddenStudentModuleIds.contains(id) ||
         hiddenLegacyModuleIds.contains(id) ||
         hiddenStudentModuleIds.contains(normalized) ||
         hiddenLegacyModuleIds.contains(normalized) ||
+        hiddenStudentModuleIds.contains(normalizedDash) ||
+        hiddenLegacyModuleIds.contains(normalizedDash) ||
+        hiddenStudentModuleIds.contains(compact) ||
+        hiddenLegacyModuleIds.contains(compact) ||
         hiddenStudentModuleIds.contains(canonical) ||
         hiddenLegacyModuleIds.contains(canonical);
   }
+
+  static bool _isHiddenModuleId(String id) => isHiddenModuleId(id);
 
   static List<BodockModuleManifest> _dedupeByCanonical(
     Iterable<BodockModuleManifest> source, {
@@ -3104,6 +3116,10 @@ class BodockModuleManager extends ChangeNotifier {
           _teacherDriveToken = '';
           _teacherEmail = '';
           _teacherName = '';
+          _cloudDriveToken = null;
+          _cloudConnected = false;
+          _cloudUsingLiveDrive = false;
+          _cloudDriveFiles.clear();
           await _removeAuthSessionKv();
           await _persistProfile();
           notifyListeners();

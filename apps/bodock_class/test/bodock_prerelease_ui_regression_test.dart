@@ -242,4 +242,44 @@ void main() {
       expect(find.text('Edit Name'), findsNothing);
     });
   });
+
+  group('Defect #3: AllAppsDrawer hides standalone DriveManager variants', () {
+    testWidgets(
+      'hides drive-manager and variants even when CloudDock is absent from apps list',
+      (tester) async {
+        final manager = await _createManager(tester, role: 'class');
+        addTearDown(manager.dispose);
+
+        final apps = [
+          _bodockAppItem(1, 'clock', 'ClockDock'),
+          _bodockAppItem(2, 'drive-manager', 'DriveManager'),
+          _bodockAppItem(3, 'mod-drive-manager', 'DriveManager (mod)'),
+          _bodockAppItem(4, 'drivemanager', 'DriveManager (compact)'),
+          _bodockAppItem(5, 'mod-drivemanager', 'DriveManager (mod compact)'),
+          _bodockAppItem(6, 'drive_manager', 'DriveManager (underscore)'),
+          _bodockAppItem(7, 'DRIVE-MANAGER', 'DriveManager (upper)'),
+        ];
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: AllAppsDrawer(
+                apps: apps,
+                settings: const LauncherVisualSettings(),
+                showSuggestions: false,
+                bodockManager: manager,
+                onLaunch: (_) {},
+                onPinToHome: (_) {},
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+
+        expect(find.text('ClockDock'), findsOneWidget);
+        expect(find.textContaining('DriveManager'), findsNothing);
+      },
+    );
+  });
 }

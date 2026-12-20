@@ -221,8 +221,9 @@ Win32Window::MessageHandler(HWND hwnd,
     }
 
     case WM_ACTIVATE:
-      if (LOWORD(wparam) != WA_INACTIVE && child_content_ != nullptr) {
-        SetFocus(child_content_);
+      if (LOWORD(wparam) != WA_INACTIVE && child_content_ != nullptr &&
+          ::IsWindow(child_content_) && ::GetFocus() != child_content_) {
+        ::SetFocus(child_content_);
       }
       return 0;
 

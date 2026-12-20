@@ -185,7 +185,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
 
   /// Extracts the pure, version-agnostic, canonical Bo-dock `module.id` from a [LauncherItem].
   /// Returns `null` for OS system apps (Windows `win:`/`WIN:`, macOS `mac:`, Android packages, `.exe`/`.lnk`/backslash paths).
-  String? _extractBodockModuleId(LauncherItem item) {
+  String? _extractRawBodockModuleId(LauncherItem item) {
     if (_isOsSystemApp(item)) {
       return null;
     }
@@ -197,7 +197,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
       final verIdx = id.indexOf('@');
       if (verIdx >= 0) id = id.substring(0, verIdx);
       id = id.replaceAll(RegExp(r'/+$'), '');
-      if (id.isNotEmpty) return BodockModuleLauncher.normalizeModuleId(id);
+      if (id.isNotEmpty) return id;
     }
     final pkg = item.packageName?.trim() ?? '';
     final pkgLower = pkg.toLowerCase();
@@ -206,16 +206,22 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
       final verIdx = id.indexOf('@');
       if (verIdx >= 0) id = id.substring(0, verIdx);
       id = id.replaceAll(RegExp(r'/+$'), '');
-      if (id.isNotEmpty) return BodockModuleLauncher.normalizeModuleId(id);
+      if (id.isNotEmpty) return id;
     }
     if (pkgLower.startsWith('bodock:')) {
       var id = pkg.substring('bodock:'.length).trim();
       final verIdx = id.indexOf('@');
       if (verIdx >= 0) id = id.substring(0, verIdx);
       id = id.replaceAll(RegExp(r'/+$'), '');
-      if (id.isNotEmpty) return BodockModuleLauncher.normalizeModuleId(id);
+      if (id.isNotEmpty) return id;
     }
     return null;
+  }
+
+  String? _extractBodockModuleId(LauncherItem item) {
+    final rawId = _extractRawBodockModuleId(item);
+    if (rawId == null) return null;
+    return BodockModuleLauncher.normalizeModuleId(rawId);
   }
 
   bool _isHiddenOrLegacyBodockItem(LauncherItem item) {
@@ -225,13 +231,24 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
         pkg == 'bodock.module.mod-board-tools') {
       return true;
     }
-    final modId = _extractBodockModuleId(item);
-    if (modId == null) return false;
+    final rawId = _extractRawBodockModuleId(item);
+    if (rawId == null) return false;
+    // Check raw ID BEFORE canonicalizing (e.g., `drive-manager` canonicalizes
+    // to `cloud`, so checking only canonical ID would bypass hiddenLegacyModuleIds).
+    if (BodockModuleManager.isHiddenModuleId(rawId)) {
+      return true;
+    }
+    final modId = BodockModuleLauncher.normalizeModuleId(rawId);
     final canonical = BodockModuleIds.canonicalize(modId);
-    if (BodockModuleManager.hiddenStudentModuleIds.contains(modId) ||
-        BodockModuleManager.hiddenLegacyModuleIds.contains(modId) ||
-        BodockModuleManager.hiddenStudentModuleIds.contains(canonical) ||
-        BodockModuleManager.hiddenLegacyModuleIds.contains(canonical)) {
+    if (BodockModuleManager.isHiddenModuleId(modId) ||
+        BodockModuleManager.isHiddenModuleId(canonical)) {
+      return true;
+    }
+    final compactTitle = item.title
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[\s_-]+'), '');
+    if (compactTitle == 'drivemanager' || compactTitle == 'filesdock') {
       return true;
     }
     if (modId == 'second-layer' ||

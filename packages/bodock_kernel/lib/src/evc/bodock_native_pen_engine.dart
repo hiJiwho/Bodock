@@ -200,13 +200,39 @@ void paintBodockPenShape(
   }
 }
 
+enum _PenHistoryKind { add, erase, clear }
+
+class _PenHistoryEntry {
+  const _PenHistoryEntry.add(BodockPenStroke stroke)
+      : kind = _PenHistoryKind.add,
+        strokes = const <BodockPenStroke>[],
+        stroke = stroke,
+        index = -1;
+
+  const _PenHistoryEntry.erase(BodockPenStroke stroke, this.index)
+      : kind = _PenHistoryKind.erase,
+        strokes = const <BodockPenStroke>[],
+        stroke = stroke;
+
+  const _PenHistoryEntry.clear(this.strokes)
+      : kind = _PenHistoryKind.clear,
+        stroke = null,
+        index = -1;
+
+  final _PenHistoryKind kind;
+  final List<BodockPenStroke> strokes;
+  final BodockPenStroke? stroke;
+  final int index;
+}
+
 /// Pure, domain-agnostic controller for [BodockNativePenEngine].
 ///
 /// Contains ZERO toolbar UI, ZERO file-format opinions, and ZERO cloud logic.
 /// `sys-pen-tools`, `mod-pendock`, and `mod-tbp` drive this controller.
 class BodockPenController extends ChangeNotifier {
   final List<List<BodockPenStroke>> _pages = [<BodockPenStroke>[]];
-  final List<List<BodockPenStroke>> _redoPages = [<BodockPenStroke>[]];
+  final List<List<_PenHistoryEntry>> _undoPages = [<_PenHistoryEntry>[]];
+  final List<List<_PenHistoryEntry>> _redoPages = [<_PenHistoryEntry>[]];
   int _currentPage = 0;
   List<Offset>? _activePoints;
 
@@ -231,18 +257,20 @@ class BodockPenController extends ChangeNotifier {
   }
 
   List<BodockPenStroke> get _strokes => _pages[_currentPage];
-  List<BodockPenStroke> get _redoStack => _redoPages[_currentPage];
+  List<_PenHistoryEntry> get _undoStack => _undoPages[_currentPage];
+  List<_PenHistoryEntry> get _redoStack => _redoPages[_currentPage];
 
   int get currentPage => _currentPage;
   int get pageCount => _pages.length;
   List<BodockPenStroke> get strokes => List.unmodifiable(_strokes);
   List<Offset>? get activePoints => _activePoints;
-  bool get canUndo => _strokes.isNotEmpty;
+  bool get canUndo => _undoStack.isNotEmpty || _strokes.isNotEmpty;
   bool get canRedo => _redoStack.isNotEmpty;
 
   void addPage() {
     _pages.add(<BodockPenStroke>[]);
-    _redoPages.add(<BodockPenStroke>[]);
+    _undoPages.add(<_PenHistoryEntry>[]);
+    _redoPages.add(<_PenHistoryEntry>[]);
     _currentPage = _pages.length - 1;
     _activePoints = null;
     notifyListeners();
@@ -266,6 +294,7 @@ class BodockPenController extends ChangeNotifier {
   void removePage(int index) {
     if (_pages.length <= 1 || index < 0 || index >= _pages.length) return;
     _pages.removeAt(index);
+    _undoPages.removeAt(index);
     _redoPages.removeAt(index);
     if (_currentPage >= _pages.length) {
       _currentPage = _pages.length - 1;
@@ -370,7 +399,9 @@ class BodockPenController extends ChangeNotifier {
     var removed = false;
     for (var i = _strokes.length - 1; i >= 0; i--) {
       if (bodockPenStrokeHitTest(_strokes[i], point, r)) {
-        _redoStack.add(_strokes.removeAt(i));
+        final erased = _strokes.removeAt(i);
+        _undoStack.add(_PenHistoryEntry.erase(erased, i));
+        _redoStack.clear();
         removed = true;
       }
     }
@@ -418,18 +449,18 @@ class BodockPenController extends ChangeNotifier {
       final points = isShape
           ? <Offset>[_activePoints!.first, _activePoints!.last]
           : List<Offset>.from(_activePoints!);
-      _strokes.add(
-        BodockPenStroke(
-          points: points,
-          colorValue: colorValue,
-          strokeWidth: (!isShape && highlighterMode)
-              ? strokeWidth * highlighterWidthMultiplier
-              : strokeWidth,
-          isEraser: !isShape && eraserMode,
-          isHighlighter: !isShape && highlighterMode && !eraserMode,
-          shapeType: shapeMode,
-        ),
+      final created = BodockPenStroke(
+        points: points,
+        colorValue: colorValue,
+        strokeWidth: (!isShape && highlighterMode)
+            ? strokeWidth * highlighterWidthMultiplier
+            : strokeWidth,
+        isEraser: !isShape && eraserMode,
+        isHighlighter: !isShape && highlighterMode && !eraserMode,
+        shapeType: shapeMode,
       );
+      _strokes.add(created);
+      _undoStack.add(_PenHistoryEntry.add(created));
       _redoStack.clear();
     }
     _activePoints = null;
@@ -437,41 +468,91 @@ class BodockPenController extends ChangeNotifier {
   }
 
   void undo() {
+    if (_undoStack.isNotEmpty) {
+      final entry = _undoStack.removeLast();
+      switch (entry.kind) {
+        case _PenHistoryKind.add:
+          if (_strokes.isNotEmpty) {
+            _strokes.removeLast();
+          }
+        case _PenHistoryKind.erase:
+          final restored = entry.stroke;
+          if (restored != null) {
+            final insertAt = entry.index.clamp(0, _strokes.length);
+            _strokes.insert(insertAt, restored);
+          }
+        case _PenHistoryKind.clear:
+          _strokes
+            ..clear()
+            ..addAll(entry.strokes);
+      }
+      _redoStack.add(entry);
+      notifyListeners();
+      return;
+    }
     if (_strokes.isEmpty) return;
-    _redoStack.add(_strokes.removeLast());
+    final popped = _strokes.removeLast();
+    _redoStack.add(_PenHistoryEntry.add(popped));
     notifyListeners();
   }
 
   void redo() {
     if (_redoStack.isEmpty) return;
-    _strokes.add(_redoStack.removeLast());
+    final entry = _redoStack.removeLast();
+    switch (entry.kind) {
+      case _PenHistoryKind.add:
+        final restored = entry.stroke;
+        if (restored != null) {
+          _strokes.add(restored);
+        }
+      case _PenHistoryKind.erase:
+        final removeAt = entry.index;
+        if (removeAt >= 0 && removeAt < _strokes.length) {
+          _strokes.removeAt(removeAt);
+        }
+      case _PenHistoryKind.clear:
+        _strokes.clear();
+    }
+    _undoStack.add(entry);
     notifyListeners();
   }
 
   void clear() {
-    _strokes.clear();
-    _redoStack.clear();
+    if (_strokes.isEmpty && _activePoints == null) return;
+    if (_strokes.isNotEmpty) {
+      _undoStack.add(
+        _PenHistoryEntry.clear(List<BodockPenStroke>.from(_strokes)),
+      );
+      _strokes.clear();
+      _redoStack.clear();
+    }
     _activePoints = null;
     notifyListeners();
   }
 
-  /// Replaces all pages, redo stacks, and current page index atomically.
+  /// Replaces all pages, undo/redo stacks, and current page index atomically.
   void loadPages(List<List<BodockPenStroke>> pages, {int currentPage = 0}) {
     if (pages.isEmpty) {
       _pages
         ..clear()
         ..add(<BodockPenStroke>[]);
+      _undoPages
+        ..clear()
+        ..add(<_PenHistoryEntry>[]);
       _redoPages
         ..clear()
-        ..add(<BodockPenStroke>[]);
+        ..add(<_PenHistoryEntry>[]);
       _currentPage = 0;
     } else {
       _pages
         ..clear()
         ..addAll(pages.map((pg) => List<BodockPenStroke>.from(pg)));
+      _undoPages
+        ..clear()
+        ..addAll(List.generate(_pages.length, (_) => <_PenHistoryEntry>[]));
       _redoPages
         ..clear()
-        ..addAll(List.generate(_pages.length, (_) => <BodockPenStroke>[]));
+        ..addAll(List.generate(_pages.length, (_) => <_PenHistoryEntry>[]));
       _currentPage = currentPage.clamp(0, _pages.length - 1);
     }
     _activePoints = null;
@@ -503,9 +584,12 @@ class BodockPenController extends ChangeNotifier {
               .whereType<Map>()
               .map((m) => BodockPenStroke.fromJson(Map<String, dynamic>.from(m)))
               .toList()));
+        _undoPages
+          ..clear()
+          ..addAll(List.generate(_pages.length, (_) => <_PenHistoryEntry>[]));
         _redoPages
           ..clear()
-          ..addAll(List.generate(_pages.length, (_) => <BodockPenStroke>[]));
+          ..addAll(List.generate(_pages.length, (_) => <_PenHistoryEntry>[]));
         _currentPage =
             ((decoded['page'] as num?)?.toInt() ?? 0).clamp(0, _pages.length - 1);
         notifyListeners();
@@ -520,6 +604,7 @@ class BodockPenController extends ChangeNotifier {
             .whereType<Map>()
             .map((m) => BodockPenStroke.fromJson(Map<String, dynamic>.from(m))),
       );
+    _undoStack.clear();
     _redoStack.clear();
     notifyListeners();
   }

@@ -700,6 +700,8 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
       widget.storageService ?? BodockTbpStorageService.instance;
 
   int _currentPage = 1;
+  int? _pendingNavDelta;
+  DateTime? _pendingNavAt;
   String _currentDhash = '';
   String _selectedClass = BodockTbpViewerStateData.defaultClassId;
   List<String> _availableClasses =
@@ -1349,13 +1351,27 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   }
 
   void _onDhashDetected(String newHash) {
-    if (!mounted || newHash.isEmpty || newHash == _currentDhash) return;
+    if (!mounted || newHash.isEmpty) return;
+    final explicitPage = _dhashEngine.lastDetectedPage;
+    final hashChanged = newHash != _currentDhash;
+    int? parsedPage = explicitPage ?? BodockTbpDhashEngine.tryParsePageNumber(newHash);
+    if (parsedPage == null &&
+        hashChanged &&
+        _pendingNavDelta != null &&
+        _pendingNavAt != null &&
+        DateTime.now().difference(_pendingNavAt!) <= const Duration(milliseconds: 2000)) {
+      parsedPage = (_currentPage + _pendingNavDelta!).clamp(1, 99999);
+    }
+    if (!hashChanged && (parsedPage == null || parsedPage == _currentPage)) {
+      return;
+    }
+    _pendingNavDelta = null;
+    _pendingNavAt = null;
     _isSwitchingPage = true;
     try {
       // Persist strokes for the previous page/hash/class before switching.
       _snapshotCurrentStrokesIntoMaps();
       final prevPage = _currentPage;
-      final parsedPage = BodockTbpDhashEngine.tryParsePageNumber(newHash);
       final pageChanged = parsedPage != null && parsedPage != prevPage;
 
       setState(() {
@@ -1484,6 +1500,8 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   Future<void> _onNavButtonPressed(bool isNext) async {
     _showFeedback(isNext ? '다음 슬라이드 ▶' : '◀ 이전 슬라이드');
     final beforeHash = _currentDhash;
+    _pendingNavDelta = isNext ? 1 : -1;
+    _pendingNavAt = DateTime.now();
     await _dhashEngine.navigatePage(
       isNext: isNext,
       pageTurnMode: _pageTurnMode,
