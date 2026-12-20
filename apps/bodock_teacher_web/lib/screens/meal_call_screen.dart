@@ -145,8 +145,8 @@ class _MealCallScreenState extends State<MealCallScreen> {
         };
         await client
             .put(
-              Uri.parse(
-                '${TeacherConsoleConstants.rtdbBaseUrl}/eat_calls/${Uri.encodeComponent('${widget.session.schoolCode}_$targetKey')}.json',
+              widget.session.rtdbUri(
+                'eat_calls/${Uri.encodeComponent('${widget.session.schoolCode}_$targetKey')}.json',
               ),
               headers: const {'Content-Type': 'application/json'},
               body: jsonEncode(payload),

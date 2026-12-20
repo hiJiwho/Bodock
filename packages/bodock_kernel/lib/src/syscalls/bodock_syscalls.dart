@@ -149,6 +149,9 @@ class BodockSyscalls {
     }
   }
 
+  /// Optional HTTP client override for deterministic mock testing of `netFetch`.
+  http.Client? httpClientOverride;
+
   // --- 1. sys.net ---
   Future<Map<String, dynamic>> netFetch(
     String url, {
@@ -160,7 +163,9 @@ class BodockSyscalls {
     final req = http.Request(method.toUpperCase(), uri);
     if (headers != null) req.headers.addAll(headers);
     if (body != null) req.body = body;
-    final streamed = await req.send().timeout(const Duration(seconds: 15));
+    final client = httpClientOverride;
+    final streamed = await (client != null ? client.send(req) : req.send())
+        .timeout(const Duration(seconds: 15));
     final resp = await http.Response.fromStream(streamed);
     return {
       'status': resp.statusCode,

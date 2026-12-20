@@ -51,7 +51,7 @@ https://bodock-login.web.app/?role=teacher&target=web&redirect=<encoded_return_u
 External authorized clients communicate with Bo-dock classroom devices via Firebase RTDB (`https://jiwhosboardest-default-rtdb.firebaseio.com`, defined by `kBodockDefaultRtdbBaseUrl` in `packages/bodock_kernel/lib/src/runtime/bodock_rtdb_config.dart` and governed by `database.rules.json`):
 
 - **Meal Call (`PATCH /eat_calls/{schoolCode}_{grade}_{classNum}.json`)**:
-  - **Rules (`database.rules.json`)**: `.read: true`; `.write` requires `schoolCode`, `grade`, `classNum` (or matching existing `schoolCode` / delete); `.validate` requires `schoolCode` (`string`).
+  - **Rules (`database.rules.json`)**: `.read: true`; `.write` requires `auth != null` (Firebase Auth ID token via `?auth=<idToken>`) plus `schoolCode`, `grade`, `classNum` (or matching existing `schoolCode` / delete); `.validate` requires `schoolCode` (`string`).
   - **Dispatch (`sendMealCall`)**:
     ```json
     {
@@ -81,9 +81,9 @@ External authorized clients communicate with Bo-dock classroom devices via Fireb
       "mealMessage": ""
     }
     ```
-  - **School-wide / Legacy Meal Call (`PATCH /meal_calls/{schoolCode}/latest.json`)**: Used when `targetClass` is `"ALL"` without a specific `grade`/`classNum`. Validated with required `schoolCode` (`string`) and `called`.
+  - **School-wide / Legacy Meal Call (`PATCH /meal_calls/{schoolCode}/latest.json`)**: Used when `targetClass` is `"ALL"` without a specific `grade`/`classNum`. `.read: true`, `.write: auth != null`; validated with required `schoolCode` (`string`) and `called`.
 - **Class Message (`PUT /messages/{schoolCode}/{targetClass}/latest.json`, `targetClass` = `"{grade}-{classNum}"` or `"ALL"`)**:
-  - **Rules (`database.rules.json`)**: `.read: true`, `.write: true`; `.validate` requires `schoolCode` (`string`), `classId`, `text` (`string`, `<= 1000` chars), and `sentAt` (`number`). `PATCH` is used for pin updates (`updateClassMessagePin`), and `DELETE` removes the latest banner (`deleteClassMessage`).
+  - **Rules (`database.rules.json`)**: `.read: true`, `.write: auth != null` (Firebase Auth ID token via `?auth=<idToken>`); `.validate` requires `schoolCode` (`string`), `classId`, `text` (`string`, `<= 1000` chars), and `sentAt` (`number`). `PATCH` is used for pin updates (`updateClassMessagePin`), and `DELETE` removes the latest banner (`deleteClassMessage`).
   ```json
   {
     "id": "msg_1766113200000",

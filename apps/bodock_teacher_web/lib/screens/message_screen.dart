@@ -192,8 +192,8 @@ class _MessageScreenState extends State<MessageScreen> {
             )
             .timeout(const Duration(seconds: 5));
 
-        final eatCallUri = Uri.parse(
-          '${TeacherConsoleConstants.rtdbBaseUrl}/eat_calls/${Uri.encodeComponent('${schoolCode}_$targetKey')}/lastNote.json',
+        final eatCallUri = widget.session.rtdbUri(
+          'eat_calls/${Uri.encodeComponent('${schoolCode}_$targetKey')}/lastNote.json',
         );
         final eatResp = await client
             .put(

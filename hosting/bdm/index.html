@@ -126,6 +126,7 @@
     (function bootstrapRoute() {
       const q = new URLSearchParams(location.search);
       const token = q.get('token');
+      const idToken = q.get('firebaseIdToken') || q.get('idToken') || q.get('auth');
       const classCode = q.get('class');
       const qRole = q.get('role');
       const qModule = q.get('module') || q.get('mod');
@@ -134,8 +135,8 @@
       if (embed === '1' || chrome === '0') {
         document.documentElement.classList.add('embed-mode');
       }
-      if (token || classCode || qRole) {
-        saveRuntimeSession({ ...(token ? { token } : {}), ...(classCode ? { classCode } : {}), ...(qRole ? { role: qRole } : {}) });
+      if (token || idToken || classCode || qRole) {
+        saveRuntimeSession({ ...(token ? { token } : {}), ...(idToken ? { idToken } : {}), ...(classCode ? { classCode } : {}), ...(qRole ? { role: qRole } : {}) });
       }
       const nextParams = new URLSearchParams();
       if (qRole && VALID_ROLES.has(qRole) && qRole !== 'sys') nextParams.set('role', qRole);
@@ -328,7 +329,8 @@
         document.getElementById('btnLoadMeal').onclick = () => void fetchMeal();
         if (role === 'teacher') {
           document.getElementById('btnSendMealCall').onclick = async () => {
-            await fetch(`${RTDB_BASE}/eat_calls/${roomKey}.json`, {
+            const mealAuth = session.idToken ? `?auth=${encodeURIComponent(session.idToken)}` : '';
+            await fetch(`${RTDB_BASE}/eat_calls/${roomKey}.json${mealAuth}`, {
               method: 'PATCH',
               body: JSON.stringify({ schoolCode, grade: gradeNum, classNum, called: true, mealMessage: '🍱 급식 시간입니다! 손을 씻고 급식실로 이동해 주세요.', lastCalledAt: Date.now(), calledBy: '교사' }),
             }).catch(() => {});
@@ -362,7 +364,8 @@
           document.getElementById('btnSendMsg').onclick = async () => {
             const v = document.getElementById('msgInput').value.trim();
             if (!v) return;
-            await fetch(`${RTDB_BASE}/messages/${msgPath}/latest.json`, {
+            const msgAuth = session.idToken ? `?auth=${encodeURIComponent(session.idToken)}` : '';
+            await fetch(`${RTDB_BASE}/messages/${msgPath}/latest.json${msgAuth}`, {
               method: 'PUT',
               body: JSON.stringify({ schoolCode, classId: _m ? `${gradeNum}-${classNum}` : 'ALL', text: v, message: v, sender: '교사', grade: gradeNum, classNum, sentAt: Date.now() }),
             });

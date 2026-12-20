@@ -11,7 +11,7 @@
         "lastActive"
       ],
       "$doc_id": {
-        ".write": "!newData.exists() || newData.hasChildren(['schoolCode', 'grade', 'classNum']) || (data.exists() && newData.child('schoolCode').val() == data.child('schoolCode').val())",
+        ".write": "auth != null && (!newData.exists() || newData.hasChildren(['schoolCode', 'grade', 'classNum']) || (data.exists() && newData.child('schoolCode').val() == data.child('schoolCode').val()))",
         ".validate": "!newData.exists() || (newData.hasChildren(['schoolCode']) && newData.child('schoolCode').isString())"
       }
     },
@@ -20,7 +20,7 @@
         "$class_id": {
           "latest": {
             ".read": true,
-            ".write": true,
+            ".write": "auth != null",
             ".validate": "!newData.exists() || (newData.hasChildren(['schoolCode', 'classId', 'text', 'sentAt']) && newData.child('schoolCode').isString() && newData.child('text').isString() && newData.child('text').val().length <= 1000 && newData.child('sentAt').isNumber())"
           }
         }
@@ -117,7 +117,7 @@
       "$school": {
         "latest": {
           ".read": true,
-          ".write": true,
+          ".write": "auth != null",
           ".validate": "!newData.exists() || (newData.hasChildren(['schoolCode', 'called']) && newData.child('schoolCode').isString())"
         }
       }
