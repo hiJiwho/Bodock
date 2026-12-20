@@ -423,14 +423,34 @@ async function fetchComciganRawTimetable(schoolCode, weekOffset = 0) {
   return { tt: json, ctx };
 }
 
-function decodeCellIndices(n, sep) {
+export function decodeCellIndices(n, sep = 1000) {
   if (sep === 100) {
     if (n >= 10000) {
-      return { subjIdx: Math.floor(n / 1000), teacherIdx: n % 100 };
+      return { subjIdx: Math.floor(n / 1000), teacherIdx: n % 100, groupPrefix: '' };
     }
-    return { teacherIdx: Math.floor(n / 100), subjIdx: n % 100 };
+    return { teacherIdx: Math.floor(n / 100), subjIdx: n % 100, groupPrefix: '' };
   }
-  return { subjIdx: n % sep, teacherIdx: Math.floor(n / sep) };
+  const sb = Math.floor(n / sep);
+  const groupIdx = Math.floor(sb / sep);
+  const groupPrefix =
+    groupIdx >= 1 && groupIdx <= 26 ? `${String.fromCharCode(groupIdx + 64)}_` : '';
+  return {
+    subjIdx: sb % sep,
+    teacherIdx: n % sep,
+    groupPrefix,
+  };
+}
+
+function resolveTimetableGrids(tt, grade = 1, classNo = 1) {
+  const isValidForClass = (arr) =>
+    Array.isArray(arr) && Array.isArray(arr[grade]) && Array.isArray(arr[grade][classNo]);
+  const daily = isValidForClass(tt['자료147']) ? tt['자료147'] : null;
+  const orig = isValidForClass(tt['자료481']) ? tt['자료481'] : null;
+  if (daily || orig) {
+    return { primary: daily || orig, fallback: daily && orig ? orig : null };
+  }
+  const dataKey = Object.keys(tt).find((k) => isValidForClass(tt[k]));
+  return dataKey ? { primary: tt[dataKey], fallback: null } : null;
 }
 
 export function parseTimetableGrid(tt, grade, classNo, xorKey = '') {
@@ -445,26 +465,33 @@ export function parseTimetableGrid(tt, grade, classNo, xorKey = '') {
     ? teachersRaw.map((t) => (typeof t === 'string' ? decodeXorEucKr(t, xorKey) : ''))
     : [];
 
-  const dataKey = Object.keys(tt).find(
-    (k) => Array.isArray(tt[k]) && Array.isArray(tt[k][grade]) && Array.isArray(tt[k][grade][classNo])
-  );
-  if (!dataKey) return null;
+  const grids = resolveTimetableGrids(tt, grade, classNo);
+  if (!grids) return null;
 
-  const cls = tt[dataKey][grade][classNo];
+  const cls = grids.primary[grade][classNo];
+  const fallbackCls = grids.fallback ? grids.fallback[grade][classNo] : null;
   const timetable = {};
   for (let d = 1; d <= 5; d++) {
-    const periods = (cls[d] || []).slice(1).map((val, idx) => {
-      const n = Number(val || 0);
-      if (!n) return { period: idx + 1, subject: '', teacher: '', teacherKey: '' };
-      const { subjIdx, teacherIdx } = decodeCellIndices(n, sep);
-      const teacher = teachers[teacherIdx] || '';
-      return {
-        period: idx + 1,
-        subject: subjects[subjIdx] || String(subjIdx),
+    const dayArr = Array.isArray(cls[d]) ? cls[d] : [];
+    const fallbackDayArr = fallbackCls && Array.isArray(fallbackCls[d]) ? fallbackCls[d] : [];
+    const maxLen = Math.max(dayArr.length, fallbackDayArr.length);
+    const periods = [];
+    for (let p = 1; p < maxLen; p++) {
+      const n = Number(dayArr[p] || 0) || Number(fallbackDayArr[p] || 0);
+      if (!n) {
+        periods.push({ period: p, subject: '', teacher: '', teacherKey: '' });
+        continue;
+      }
+      const { subjIdx, teacherIdx, groupPrefix } = decodeCellIndices(n, sep);
+      const rawSubject = (subjects[subjIdx] || '').trim();
+      const teacher = (teachers[teacherIdx] || '').trim();
+      periods.push({
+        period: p,
+        subject: rawSubject ? `${groupPrefix}${rawSubject}` : String(subjIdx),
         teacher,
         teacherKey: toAnonymousTeacherKey(teacher),
-      };
-    });
+      });
+    }
     timetable[DAY_NAMES[d - 1]] = periods;
   }
 
@@ -488,18 +515,21 @@ export function extractTeacherPeriodsFromRaw(tt, teacherQuery, xorKey = '') {
     ? teachersRaw.map((t) => (typeof t === 'string' ? decodeXorEucKr(t, xorKey) : ''))
     : [];
 
-  const preferredGrid = tt['자료147'] || tt['자료481'];
-  const grid = Array.isArray(preferredGrid)
-    ? preferredGrid
-    : tt[
-        Object.keys(tt).find(
-          (k) =>
-            Array.isArray(tt[k]) &&
-            Array.isArray(tt[k][1]) &&
-            Array.isArray(tt[k][1][1]) &&
-            Array.isArray(tt[k][1][1][1])
-        )
-      ];
+  const dailyGrid = Array.isArray(tt['자료147']) ? tt['자료147'] : null;
+  const origGrid = Array.isArray(tt['자료481']) ? tt['자료481'] : null;
+  const grid =
+    dailyGrid ||
+    origGrid ||
+    tt[
+      Object.keys(tt).find(
+        (k) =>
+          Array.isArray(tt[k]) &&
+          Array.isArray(tt[k][1]) &&
+          Array.isArray(tt[k][1][1]) &&
+          Array.isArray(tt[k][1][1][1])
+      )
+    ];
+  const fallbackGrid = dailyGrid && origGrid ? origGrid : null;
 
   if (!Array.isArray(grid)) {
     return { anonymousMatchKey, periods: [], timetable: emptyTimetable };
@@ -514,16 +544,22 @@ export function extractTeacherPeriodsFromRaw(tt, teacherQuery, xorKey = '') {
     for (let c = 1; c < gradeArr.length; c++) {
       const classArr = gradeArr[c];
       if (!Array.isArray(classArr)) continue;
+      const fbClassArr =
+        fallbackGrid && Array.isArray(fallbackGrid[g]) && Array.isArray(fallbackGrid[g][c])
+          ? fallbackGrid[g][c]
+          : null;
       for (let d = 1; d <= 5; d++) {
-        const dayArr = classArr[d];
-        if (!Array.isArray(dayArr)) continue;
+        const dayArr = Array.isArray(classArr[d]) ? classArr[d] : [];
+        const fbDayArr = fbClassArr && Array.isArray(fbClassArr[d]) ? fbClassArr[d] : [];
+        const maxLen = Math.max(dayArr.length, fbDayArr.length);
         const dayName = DAY_NAMES[d - 1];
-        for (let p = 1; p < dayArr.length; p++) {
-          const n = Number(dayArr[p] || 0);
+        for (let p = 1; p < maxLen; p++) {
+          const n = Number(dayArr[p] || 0) || Number(fbDayArr[p] || 0);
           if (!n) continue;
-          const { subjIdx, teacherIdx } = decodeCellIndices(n, sep);
-          const teacherName = teachers[teacherIdx] || '';
+          const { subjIdx, teacherIdx, groupPrefix } = decodeCellIndices(n, sep);
+          const teacherName = (teachers[teacherIdx] || '').trim();
           if (!teacherName || !matchesTeacherName(teacherName, teacherQuery)) continue;
+          const rawSubject = (subjects[subjIdx] || '').trim();
           const entry = {
             day: dayName,
             weekday: d,
@@ -531,7 +567,7 @@ export function extractTeacherPeriodsFromRaw(tt, teacherQuery, xorKey = '') {
             grade: g,
             classNo: c,
             classLabel: `${g}-${c}`,
-            subject: subjects[subjIdx] || String(subjIdx),
+            subject: rawSubject ? `${groupPrefix}${rawSubject}` : String(subjIdx),
             teacher: teacherName,
             anonymousMatchKey: toAnonymousTeacherKey(teacherName),
           };

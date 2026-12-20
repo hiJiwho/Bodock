@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import worker, {
   toAnonymousTeacherKey,
   matchesTeacherName,
+  decodeCellIndices,
   parseTimetableGrid,
   extractTeacherPeriodsFromRaw,
   extractSchoolCodeDecoder,
@@ -63,7 +64,7 @@ const sampleRawTimetable = {
   자료492: ['', '국어', '수학', '영어', '과학'],
   자료446: ['', '김철*', '남궁민*', '이*', '박영*'],
   자료244: '2026-12-16 09:00',
-  // [grade][class][day][period] -> val = teacherIdx * 1000 + subjIdx
+  // [grade][class][day][period] -> val = subjIdx * 1000 + teacherIdx
   자료147: [
     null,
     [
@@ -121,6 +122,79 @@ await runTest('extractTeacherPeriodsFromRaw matches 3-char, 4-char, 2-char, and 
   const resWild = extractTeacherPeriodsFromRaw(sampleRawTimetable, '김*');
   assert.equal(resWild.anonymousMatchKey, '김');
   assert.equal(resWild.periods.length, 2);
+});
+
+await runTest('decodeCellIndices decodes sep=1000 (subj*1000+teacher), simultaneous groups, and sep=100 accurately', () => {
+  // sep=1000: subjIdx=2, teacherIdx=39 (previously inverted -> subjIdx=39, teacherIdx=2)
+  assert.deepEqual(decodeCellIndices(2039, 1000), { subjIdx: 2, teacherIdx: 39, groupPrefix: '' });
+  // sep=1000 with simultaneous group A (1): ((1 * 1000) + 3) * 1000 + 39 = 1003039
+  assert.deepEqual(decodeCellIndices(1003039, 1000), { subjIdx: 3, teacherIdx: 39, groupPrefix: 'A_' });
+  // sep=100 (< 10000): teacherIdx=5, subjIdx=2
+  assert.deepEqual(decodeCellIndices(502, 100), { teacherIdx: 5, subjIdx: 2, groupPrefix: '' });
+  // sep=100 (>= 10000): subjIdx=12, teacherIdx=5
+  assert.deepEqual(decodeCellIndices(12005, 100), { subjIdx: 12, teacherIdx: 5, groupPrefix: '' });
+});
+
+await runTest('parseTimetableGrid & extractTeacherPeriodsFromRaw avoid numeric subject codes (e.g. "39") and empty teachers on asymmetric sep=1000 payloads', () => {
+  const teachers = Array.from({ length: 42 }, (_, idx) => (idx === 0 ? '' : `교사${idx}*`));
+  teachers[39] = '홍길*';
+  teachers[41] = '최민*';
+
+  const asymmetricRaw = {
+    분리: 1000,
+    자료492: ['', '국어', '수학', '영어', '과학'],
+    자료446: teachers,
+    자료244: '2026-12-20 08:30',
+    // Put 자료481 before 자료147 to verify 자료147 takes precedence and 자료481 is used as cell fallback
+    자료481: [
+      null,
+      [
+        null,
+        [
+          null,
+          // Mon: 1교시 국어(1) 최민*(41)=1041, 2교시 수학(2) 홍길*(39)=2039, 3교시 과학(4) 최민*(41)=4041
+          [0, 1041, 2039, 4041],
+          [0],
+          [0],
+          [0],
+          [0],
+        ],
+      ],
+    ],
+    자료147: [
+      null,
+      [
+        null,
+        [
+          null,
+          // Mon: 1교시 changed to 수학(2) 홍길*(39)=2039, 2교시 simultaneous group A 영어(3) 홍길*(39)=1003039, 3교시 0 -> falls back to 자료481 (4041)
+          [0, 2039, 1003039, 0],
+          [0],
+          [0],
+          [0],
+          [0],
+        ],
+      ],
+    ],
+  };
+
+  const parsed = parseTimetableGrid(asymmetricRaw, 1, 1);
+  assert.ok(parsed);
+  assert.equal(parsed.timetable['월'][0].subject, '수학');
+  assert.equal(parsed.timetable['월'][0].teacher, '홍길*');
+  assert.equal(parsed.timetable['월'][0].teacherKey, '홍길');
+  assert.equal(parsed.timetable['월'][1].subject, 'A_영어');
+  assert.equal(parsed.timetable['월'][1].teacher, '홍길*');
+  assert.equal(parsed.timetable['월'][2].subject, '과학');
+  assert.equal(parsed.timetable['월'][2].teacher, '최민*');
+
+  const teacherRes = extractTeacherPeriodsFromRaw(asymmetricRaw, '홍길동');
+  assert.equal(teacherRes.anonymousMatchKey, '홍길');
+  assert.equal(teacherRes.periods.length, 2);
+  assert.equal(teacherRes.periods[0].subject, '수학');
+  assert.equal(teacherRes.periods[0].teacher, '홍길*');
+  assert.equal(teacherRes.periods[1].subject, 'A_영어');
+  assert.equal(teacherRes.periods[1].teacher, '홍길*');
 });
 
 // 3. End-to-end /api/comcigan/by-teacher with mocked upstream
