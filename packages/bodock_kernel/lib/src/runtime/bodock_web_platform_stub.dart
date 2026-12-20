@@ -127,3 +127,13 @@ bool bodockWebOpenExternalUrl(String url) => false;
 Widget bodockWebEmbedHtml(String htmlContent, String viewId) {
   return const SizedBox.shrink();
 }
+
+/// Subscribes to cross-tab storage updates on Flutter Web (no-op on non-web).
+void Function() bodockWebListenStorageChanges(
+  void Function(String key) onChanged,
+) {
+  return () {};
+}
+
+/// Broadcasts a storage key update to sibling tabs/popups on Flutter Web.
+void bodockWebBroadcastStorageKey(String key) {}

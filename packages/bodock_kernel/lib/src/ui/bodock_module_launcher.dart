@@ -1044,11 +1044,20 @@ abstract final class BodockModuleLauncher {
         targetModule.id,
         fallback: targetModule.name,
       );
+      final isAssessmentPopup =
+          canonicalId == 'assessment' ||
+          canonicalId == 'taskdock' ||
+          targetModule.id == 'mod-assessment';
       // Must be called synchronously before any await to avoid popup blockers.
       final opened = bodockWebOpenModulePopup(
         moduleId: canonicalId,
         title: displayTitle,
         isSystemModule: isSysModule,
+        onClosed: isAssessmentPopup
+            ? () => unawaited(
+                  manager.reloadClassroomTasksFromStorage(syncRemote: true),
+                )
+            : null,
       );
       if (opened) return;
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(

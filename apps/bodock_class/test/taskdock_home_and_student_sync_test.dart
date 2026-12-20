@@ -169,6 +169,16 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 150));
 
+        // Defect 1: Empty state must NOT show 3 hardcoded sample tasks.
+        expect(
+          find.byKey(const Key('bodock_assessment_widget_empty_state')),
+          findsOneWidget,
+        );
+        expect(find.text('등록된 수행평가 · 과제가 없습니다'), findsOneWidget);
+        expect(find.text('함수 단원 수행평가'), findsNothing);
+        expect(find.text('리스닝 구술 평가'), findsNothing);
+        expect(find.text('실험 보고서 제출'), findsNothing);
+
         // Real-time update arrives from teacher via RTDB snapshot.
         await manager.ingestClassroomTasksSnapshot({
           'schoolCode': 'yangdong_ms',
@@ -189,6 +199,69 @@ void main() {
         await tester.pump(const Duration(milliseconds: 150));
 
         expect(find.text('요약 위젯 실시간 반영 테스트'), findsOneWidget);
+        expect(find.text('함수 단원 수행평가'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'Cross-window TaskDock popup save updates board widget via reloadClassroomTasksFromStorage',
+      (tester) async {
+        final boardManager = BodockModuleManager();
+        final popupManager = BodockModuleManager();
+        addTearDown(boardManager.dispose);
+        addTearDown(popupManager.dispose);
+
+        const item = LauncherItem(
+          id: 4202,
+          title: 'TaskDock · 수행평가',
+          itemType: AospFavorites.itemTypeCustomAppWidget,
+          url: 'widget://bodock_assessment_list',
+          packageName: 'bodock.module.mod-assessment',
+          spanX: 3,
+          spanY: 2,
+          colorValue: 0xFF6366F1,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 340,
+                height: 220,
+                child: WebWidgetCard(
+                  item: item,
+                  settings: const LauncherVisualSettings(),
+                  isResizing: false,
+                  onOpen: () {},
+                  onSecondaryTap: null,
+                  onResizeDelta: (_, _) {},
+                  onExitResize: () {},
+                  manager: boardManager,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 150));
+        expect(find.text('등록된 수행평가 · 과제가 없습니다'), findsOneWidget);
+
+        // Popup adds a task (local KV write)
+        await popupManager.saveClassroomTasks([
+          {
+            'id': 'math-calc-1',
+            'subject': '수학',
+            'title': '미적분 단원 평가',
+            'dday': 'D-2',
+            'done': false,
+          },
+        ]);
+
+        // Board reloads from shared storage on cross-tab event / popup close
+        await boardManager.reloadClassroomTasksFromStorage(syncRemote: false);
+        await tester.pump(const Duration(milliseconds: 150));
+
+        expect(find.text('미적분 단원 평가'), findsOneWidget);
+        expect(find.text('함수 단원 수행평가'), findsNothing);
       },
     );
   });

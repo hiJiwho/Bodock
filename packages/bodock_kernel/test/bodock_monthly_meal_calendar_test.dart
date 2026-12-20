@@ -244,7 +244,7 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.descendant(of: day24, matching: find.text('805.0 k')),
+      find.descendant(of: day24, matching: find.text('805.0 kcal')),
       findsOneWidget,
     );
     expect(

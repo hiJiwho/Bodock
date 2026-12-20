@@ -21,7 +21,12 @@ import 'bodock_clock_timer_panel.dart';
 import 'bodock_custom_title_bar.dart';
 import 'bodock_monthly_meal_calendar_dialog.dart';
 import 'bodock_pen_dock_view.dart';
+import 'bodock_academic_calendar_panel.dart';
+import 'bodock_memo_panel.dart';
+import 'bodock_noise_meter_panel.dart';
 import 'bodock_random_dice_panel.dart';
+import 'bodock_search_panel.dart';
+import 'bodock_video_player_panel.dart';
 import 'bodock_store_view.dart';
 import 'bodock_tbp_creator_dialog.dart';
 import 'bodock_tbp_viewer_dialog.dart';
@@ -1708,6 +1713,22 @@ class _BodockIntegratedModuleViewState
                             'clock' || 'clockdock' || 'timer' =>
                               _buildClockBody(),
                             'random' || 'randomdock' => _buildRandomBody(),
+                            'noise' || 'noisedock' =>
+                              const BodockNoiseMeterPanel(),
+                            'calendar' || 'calendardock' =>
+                              BodockAcademicCalendarPanel(
+                                manager: widget.manager,
+                                initialDate: DateTime.tryParse(
+                                  widget.initialParams['nowIso']?.toString() ??
+                                      '',
+                                ),
+                              ),
+                            'memo' || 'memodock' =>
+                              BodockMemoPanel(manager: widget.manager),
+                            'search' || 'searchdock' =>
+                              BodockSearchPanel(manager: widget.manager),
+                            'video' || 'videodock' =>
+                              const BodockVideoPlayerPanel(),
                             'teacher' || 'teacherdock' || 'teacher-hub' =>
                               _buildTeacherHubBody(),
                             _ => _buildGenericIntegratedBody(displayName),
@@ -1944,22 +1965,7 @@ class _BodockIntegratedModuleViewState
     );
     final periodSlots = _periodSlotMap(periodCount: 8);
 
-    final mins = now.hour * 60 + now.minute;
-    final currentPeriod = livePeriod.isClassActive
-        ? livePeriod.period
-        : (mins < 9 * 60 + 45
-            ? 1
-            : mins < 10 * 60 + 40
-                ? 2
-                : mins < 11 * 60 + 35
-                    ? 3
-                    : mins < 12 * 60 + 30
-                        ? 4
-                        : mins < 14 * 60 + 15
-                            ? 5
-                            : mins < 15 * 60 + 10
-                                ? 6
-                                : 7);
+    final currentPeriod = livePeriod.isClassActive ? livePeriod.period : -1;
 
     final ttErrorRaw = tt?['error']?.toString();
     final hasRawJsonPeriod = rawPeriods.any(
@@ -2198,7 +2204,9 @@ class _BodockIntegratedModuleViewState
                         ),
                       ),
                       child: Text(
-                        '현재 $currentPeriod교시 입실',
+                        currentPeriod >= 1
+                            ? '현재 $currentPeriod교시 입실'
+                            : livePeriod.label,
                         style: const TextStyle(
                           color: BodockSurfaceTokens.accent,
                           fontSize: 12,
@@ -2210,9 +2218,11 @@ class _BodockIntegratedModuleViewState
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  rawPeriods.length >= currentPeriod
-                      ? '현재 입실 반: ${_formatPeriodRow(rawPeriods[currentPeriod - 1], currentPeriod)}'
-                      : '현재 $currentPeriod교시 배정 학급 정보를 동기화하는 중입니다.',
+                  currentPeriod >= 1
+                      ? (rawPeriods.length >= currentPeriod
+                          ? '현재 입실 반: ${_formatPeriodRow(rawPeriods[currentPeriod - 1], currentPeriod)}'
+                          : '현재 $currentPeriod교시 배정 학급 정보를 동기화하는 중입니다.')
+                      : '현재 정규 수업 시간이 아닙니다 (${livePeriod.label}).',
                   style: const TextStyle(
                     color: BodockSurfaceTokens.textPrimary,
                     fontSize: 14,
@@ -2350,76 +2360,103 @@ class _BodockIntegratedModuleViewState
               if (_timetableWeeklyView) ...[
                 const SizedBox(height: 12),
                 Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
+                  spacing: 8,
+                  runSpacing: 8,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    IconButton(
-                      key: const Key('bodock_timetable_prev_week'),
-                      tooltip: '이전 주',
-                      onPressed: () =>
-                          _selectTimetableWeekOffset(_timetableWeekOffset - 1),
-                      icon: const Icon(Icons.chevron_left_rounded),
-                      style: IconButton.styleFrom(
-                        minimumSize: const Size(40, 40),
-                        backgroundColor: BodockSurfaceTokens.surfaceAlt,
-                        foregroundColor: BodockSurfaceTokens.textPrimary,
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: _timetableWeekOffset == 0
-                            ? BodockSurfaceTokens.accentSoft
-                            : BodockSurfaceTokens.surfaceAlt,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: _timetableWeekOffset == 0
-                              ? BodockSurfaceTokens.accent
-                                  .withValues(alpha: 0.45)
-                              : BodockSurfaceTokens.outline,
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          key: const Key('bodock_timetable_prev_week'),
+                          tooltip: '이전 주',
+                          onPressed: () => _selectTimetableWeekOffset(
+                            _timetableWeekOffset - 1,
+                          ),
+                          icon: const Icon(Icons.chevron_left_rounded, size: 20),
+                          style: IconButton.styleFrom(
+                            fixedSize: const Size(36, 36),
+                            minimumSize: const Size(36, 36),
+                            padding: EdgeInsets.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            visualDensity: VisualDensity.compact,
+                            backgroundColor: BodockSurfaceTokens.surfaceAlt,
+                            foregroundColor: BodockSurfaceTokens.textPrimary,
+                          ),
                         ),
-                      ),
-                      child: Text(
-                        _timetableWeekLabel(now, _timetableWeekOffset),
-                        key: const Key('bodock_timetable_week_label'),
-                        style: TextStyle(
-                          color: _timetableWeekOffset == 0
-                              ? BodockSurfaceTokens.accent
-                              : BodockSurfaceTokens.textPrimary,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: _timetableWeekOffset == 0
+                                  ? BodockSurfaceTokens.accentSoft
+                                  : BodockSurfaceTokens.surfaceAlt,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: _timetableWeekOffset == 0
+                                    ? BodockSurfaceTokens.accent
+                                        .withValues(alpha: 0.45)
+                                    : BodockSurfaceTokens.outline,
+                              ),
+                            ),
+                            child: Text(
+                              _timetableWeekLabel(now, _timetableWeekOffset),
+                              key: const Key('bodock_timetable_week_label'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: _timetableWeekOffset == 0
+                                    ? BodockSurfaceTokens.accent
+                                    : BodockSurfaceTokens.textPrimary,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                    IconButton(
-                      key: const Key('bodock_timetable_next_week'),
-                      tooltip: '다음 주',
-                      onPressed: () =>
-                          _selectTimetableWeekOffset(_timetableWeekOffset + 1),
-                      icon: const Icon(Icons.chevron_right_rounded),
-                      style: IconButton.styleFrom(
-                        minimumSize: const Size(40, 40),
-                        backgroundColor: BodockSurfaceTokens.surfaceAlt,
-                        foregroundColor: BodockSurfaceTokens.textPrimary,
-                      ),
+                        const SizedBox(width: 6),
+                        IconButton(
+                          key: const Key('bodock_timetable_next_week'),
+                          tooltip: '다음 주',
+                          onPressed: () => _selectTimetableWeekOffset(
+                            _timetableWeekOffset + 1,
+                          ),
+                          icon: const Icon(Icons.chevron_right_rounded, size: 20),
+                          style: IconButton.styleFrom(
+                            fixedSize: const Size(36, 36),
+                            minimumSize: const Size(36, 36),
+                            padding: EdgeInsets.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            visualDensity: VisualDensity.compact,
+                            backgroundColor: BodockSurfaceTokens.surfaceAlt,
+                            foregroundColor: BodockSurfaceTokens.textPrimary,
+                          ),
+                        ),
+                      ],
                     ),
                     if (_timetableWeekOffset != 0)
                       OutlinedButton.icon(
                         key: const Key('bodock_timetable_this_week_button'),
                         onPressed: () => _selectTimetableWeekOffset(0),
                         style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(0, 40),
+                          minimumSize: const Size(0, 36),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 0,
+                          ),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          visualDensity: VisualDensity.compact,
                           foregroundColor: BodockSurfaceTokens.accent,
                           side: BorderSide(
                             color: BodockSurfaceTokens.accent
                                 .withValues(alpha: 0.5),
                           ),
                         ),
-                        icon: const Icon(Icons.today_rounded, size: 16),
+                        icon: const Icon(Icons.today_rounded, size: 15),
                         label: const Text('이번 주'),
                       ),
                   ],
@@ -2454,7 +2491,8 @@ class _BodockIntegratedModuleViewState
                       Builder(
                         builder: (_) {
                           final periodNo = i + 1;
-                          final isCurrent = periodNo == currentPeriod;
+                          final isCurrent =
+                              livePeriod.isClassActive && periodNo == currentPeriod;
                           final rowText =
                               _formatPeriodRow(rawPeriods[i], periodNo);
                           final accent = _subjectAccentColor(rowText);
@@ -4035,17 +4073,27 @@ class _BodockIntegratedModuleViewState
     final fallbackDateLabel =
         '${effectiveDate.month}월 ${effectiveDate.day}일 (${weekdays[(effectiveDate.weekday - 1).clamp(0, 6)]})';
 
-    final calories = bodockSanitizeDisplayText(
-      (_mealDinnerTab
-              ? (meal?['dinnerCalories'] ?? '')
-              : (meal?['calories'] ?? ''))
-          .toString(),
-      fallback: '',
-    );
-    final nutrition = bodockSanitizeDisplayText(
-      (meal?['nutrition'] ?? meal?['ntrInfo'] ?? '').toString(),
-      fallback: '',
-    );
+    final hasDisplayedMeal = parsedDishes.isNotEmpty;
+    final calories = !hasDisplayedMeal
+        ? ''
+        : bodockSanitizeDisplayText(
+            (_mealDinnerTab
+                    ? (meal?['dinnerCalories'] ?? '')
+                    : (meal?['calories'] ?? ''))
+                .toString(),
+            fallback: '',
+          );
+    final nutrition = !hasDisplayedMeal
+        ? ''
+        : bodockSanitizeDisplayText(
+            (_mealDinnerTab
+                    ? (meal?['dinnerNutrition'] ??
+                        meal?['dinnerNtrInfo'] ??
+                        '')
+                    : (meal?['nutrition'] ?? meal?['ntrInfo'] ?? ''))
+                .toString(),
+            fallback: '',
+          );
     final dateLabel = bodockSanitizeDisplayText(
       (meal?['dateLabel'] ?? '').toString(),
       fallback: fallbackDateLabel,
@@ -4056,7 +4104,7 @@ class _BodockIntegratedModuleViewState
     );
     final mealOriginRaw = (meal?['origin'] ?? '').toString().trim().toLowerCase();
     final mealFromCache = meal?['fromCache'] == true || mealOriginRaw == 'cache';
-    final mealOriginLabel = meal == null
+    final mealOriginLabel = (meal == null || !hasDisplayedMeal)
         ? ''
         : (mealFromCache
             ? '오프라인 캐시'
@@ -4066,9 +4114,11 @@ class _BodockIntegratedModuleViewState
                 '' => '',
                 _ => '오프라인 캐시',
               });
-    final mealUpdatedLabel = _formatMealUpdatedAt(
-      meal?['updatedAt'] ?? meal?['fetchedAt'],
-    );
+    final mealUpdatedLabel = !hasDisplayedMeal
+        ? ''
+        : _formatMealUpdatedAt(
+            meal?['updatedAt'] ?? meal?['fetchedAt'],
+          );
     final showMealFallback =
         (mealErrorRaw != null && mealErrorRaw.trim().isNotEmpty) ||
         hasRawJsonDish;
@@ -4080,7 +4130,16 @@ class _BodockIntegratedModuleViewState
     }
     final sortedAllergyCodes = presentAllergyCodes.toList()..sort();
 
-    final nutritionItems = _extractNutritionItems(meal, calories);
+    final nutritionItems = !hasDisplayedMeal
+        ? const <Map<String, String>>[]
+        : (_mealDinnerTab
+            ? _extractNutritionItems(
+                <String, dynamic>{
+                  'nutrition': meal?['dinnerNutrition'] ?? meal?['dinnerNtrInfo'],
+                },
+                calories,
+              )
+            : _extractNutritionItems(meal, calories));
     final prevOffset = _stepSchoolDayOffset(now, _mealDayOffset, -1);
     final nextOffset = _stepSchoolDayOffset(now, _mealDayOffset, 1);
     final canGoPrev = prevOffset >= _minMealDayOffset;
@@ -4265,14 +4324,15 @@ class _BodockIntegratedModuleViewState
                       ),
                     ],
                   ),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      SizedBox(
-                        height: 44,
-                        child: FilterChip(
-                          key: const Key('bodock_meal_nutrition_toggle'),
+                  if (hasDisplayedMeal)
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        SizedBox(
+                          height: 44,
+                          child: FilterChip(
+                            key: const Key('bodock_meal_nutrition_toggle'),
                           avatar: const Icon(Icons.monitor_heart_outlined, size: 15),
                           label: const Text('영양 정보'),
                           selected: _showMealNutrition,
@@ -4399,7 +4459,7 @@ class _BodockIntegratedModuleViewState
                     ),
                   ),
                 ],
-                if (_showMealNutrition) ...[
+                if (hasDisplayedMeal && _showMealNutrition) ...[
                   const SizedBox(height: 10),
                   Container(
                     key: const Key('bodock_meal_nutrition_section'),
@@ -4473,7 +4533,7 @@ class _BodockIntegratedModuleViewState
                       ],
                     ),
                   ),
-                ] else if (nutrition.isNotEmpty) ...[
+                ] else if (hasDisplayedMeal && nutrition.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Text(
                     '영양 정보: $nutrition',

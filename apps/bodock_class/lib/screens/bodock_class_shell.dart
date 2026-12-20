@@ -2115,6 +2115,23 @@ class _BodockClassShellState extends State<BodockClassShell>
       }
     }
 
+    // 3. Ensure core first-party UI apps (TimetableDock, MsgDock) are never
+    // shadowed out of the drawer by system-tier engine entries with the same
+    // canonical ID.
+    for (final builtInId in const <String>[
+      'mod-timetable',
+      'mod-msgdock-teacher',
+    ]) {
+      final canonical = BodockModuleIds.canonicalize(builtInId);
+      if (byId.containsKey(canonical)) continue;
+      final candidate = _manager.findModuleById(builtInId);
+      if (candidate != null &&
+          !isHiddenModule(candidate) &&
+          candidate.supportsRole(_manager.userRole)) {
+        putPreferCanonical(candidate);
+      }
+    }
+
     final result = byId.values.toList()
       ..sort((a, b) {
         if (a.isThirdParty != b.isThirdParty) {

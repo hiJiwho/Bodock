@@ -45,6 +45,16 @@ const Set<String> bodockNativeIntegratedModuleIds = <String>{
   'filesdock',
   'random',
   'randomdock',
+  'noise',
+  'noisedock',
+  'calendar',
+  'calendardock',
+  'memo',
+  'memodock',
+  'search',
+  'searchdock',
+  'video',
+  'videodock',
 };
 
 /// Normalizes [rawId] for native-integrated module lookup:

@@ -948,7 +948,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
                   widget.module.id,
                   fallback: widget.module.name,
                 ),
-                subtitle: widget.module.description,
+                subtitle: bodockSanitizeDisplayText(widget.module.description, fallback: ''),
                 leading: BodockPluginLogo(
                   moduleId: widget.module.id,
                   size: 22,
