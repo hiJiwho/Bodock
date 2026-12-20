@@ -80,10 +80,11 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
           '홈 화면 격자',
           style: TextStyle(color: _settings.onSurface),
         ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final option in LauncherGridOption.values)
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final option in LauncherGridOption.values)
               InkWell(
                 key: Key('grid_option_${option.columns}x${option.rows}'),
                 borderRadius: BorderRadius.circular(14),
@@ -109,7 +110,7 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
                           option.isLandscapeProfile
                               ? '${option.label} (태블릿)'
                               : option.label,
-                          maxLines: 1,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: _settings.onSurface,
@@ -118,18 +119,24 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Text(
-                        '독 아이콘 ${option.hotseatCount}개',
-                        style: TextStyle(
-                          color: _settings.onSurfaceVariant,
-                          fontSize: 12,
+                      Flexible(
+                        flex: 0,
+                        child: Text(
+                          '독 아이콘 ${option.hotseatCount}개',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: _settings.onSurfaceVariant,
+                            fontSize: 12,
+                          ),
                         ),
                       ),
                     ],
                   ),
                 ),
-              ),
-          ],
+                ),
+            ],
+          ),
         ),
         actions: [
           TextButton(
@@ -176,10 +183,11 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
               '추천 항목',
               style: TextStyle(color: _settings.onSurface),
             ),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SwitchListTile(
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SwitchListTile(
                   key: const Key('pref_suggestions_home_switch'),
                   contentPadding: EdgeInsets.zero,
                   title: Text(
@@ -209,7 +217,8 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
                     );
                   },
                 ),
-              ],
+                ],
+              ),
             ),
             actions: [
               TextButton(
@@ -241,12 +250,13 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
             'Bo-dock 런처 정보',
             style: TextStyle(color: _settings.onSurface),
           ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'AOSP Launcher3 기반 커밋: 2663cf0',
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'AOSP Launcher3 기반 커밋: 2663cf0',
                 style: TextStyle(
                   color: _settings.onSurface,
                   fontSize: 14,
@@ -269,7 +279,8 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
                   fontSize: 13,
                 ),
               ),
-            ],
+              ],
+            ),
           ),
           actions: [
             TextButton(

@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:async';
 
 import 'package:bodock_kernel/bodock_kernel.dart';
@@ -10,6 +11,7 @@ import '../services/platform_launcher_service.dart';
 import '../services/wallpaper_luminance_service.dart';
 import '../services/workspace_persistence_service.dart';
 import '../theme/aosp_theme.dart';
+import '../utils/responsive.dart';
 import '../widgets/all_apps_drawer.dart';
 import '../widgets/aosp_popups.dart';
 import '../widgets/aosp_wallpaper.dart';
@@ -817,12 +819,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             ),
           ],
         ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '앱 정보',
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '앱 정보',
               style: TextStyle(
                 color: _settings.primaryColor,
                 fontSize: 13,
@@ -837,7 +840,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                 fontSize: 13,
               ),
             ),
-          ],
+            ],
+          ),
         ),
         actions: [
           TextButton(
@@ -1515,6 +1519,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   void _openWallpaperStyleSheet() {
     showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (context) => WallpaperStyleSheet(
         settings: _settings,
@@ -1671,6 +1676,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   }
 
   Widget _buildFloatingBackButton(LauncherVisualSettings settings) {
+    if (_isDragging) {
+      return const SizedBox.shrink();
+    }
     final s = settings.displayScale;
     final label = _resizingItemId != null ? '뒤로가기 · 크기 조절 종료' : '뒤로가기';
     return Positioned(
@@ -1692,11 +1700,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             key: const Key('home_floating_back_button'),
             onTap: _handleSystemBack,
             mouseCursor: SystemMouseCursors.click,
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: 12 * s,
-                vertical: 7 * s,
-              ),
+            child: ConstrainedBox(
+              constraints: minTouchConstraints(),
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: 12 * s,
+                  vertical: 8 * s,
+                ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -1716,6 +1726,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                     ),
                   ),
                 ],
+              ),
               ),
             ),
           ),
@@ -2134,37 +2145,47 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         : baseHeight;
     return ConstrainedBox(
       constraints: BoxConstraints(minHeight: minContainerHeight),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          if (pageCount > 1) ...[
-            for (var i = 0; i < pageCount; i++)
-              GestureDetector(
-                onTap: () {
-                  if (_pageController.positions.length == 1) {
-                    _pageController.animateToPage(
-                      i,
-                      duration: Duration(milliseconds: isTablet ? 420 : 300),
-                      curve: Curves.easeOutCubic,
-                    );
-                  }
-                },
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 150),
-                  curve: Curves.easeOutCubic,
-                  width: (i == _currentPageIndex ? 14.0 : 6.0) * s,
-                  height: 6.0 * s,
-                  margin: EdgeInsets.symmetric(horizontal: 5.0 * s),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(3.0 * s),
-                    color: i == _currentPageIndex
-                        ? Colors.white
-                        : Colors.white.withValues(alpha: 0.5),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (pageCount > 1) ...[
+              for (var i = 0; i < pageCount; i++)
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    if (_pageController.positions.length == 1) {
+                      _pageController.animateToPage(
+                        i,
+                        duration: Duration(milliseconds: isTablet ? 420 : 300),
+                        curve: Curves.easeOutCubic,
+                      );
+                    }
+                  },
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: kMinTouchTarget,
+                      minHeight: kMinTouchTarget,
+                    ),
+                    child: Center(
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 150),
+                        curve: Curves.easeOutCubic,
+                        width: (i == _currentPageIndex ? 14.0 : 6.0) * s,
+                        height: 6.0 * s,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(3.0 * s),
+                          color: i == _currentPageIndex
+                              ? Colors.white
+                              : Colors.white.withValues(alpha: 0.5),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            SizedBox(width: 10.0 * s),
-          ],
+              SizedBox(width: 6.0 * s),
+            ],
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: _openAllAppsDrawer,
@@ -2223,6 +2244,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             ),
           ),
         ],
+        ),
       ),
     );
   }
@@ -2245,7 +2267,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             borderRadius: BorderRadius.circular(20),
             side: const BorderSide(color: Color(0xFFE2E8F0)),
           ),
-          child: Padding(
+          child: SingleChildScrollView(
             padding: EdgeInsets.symmetric(
               horizontal: 22 * s,
               vertical: 20 * s,
@@ -2425,10 +2447,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         key: const Key('qsb_search_bar'),
         onTap: () => _openAllAppsDrawer(autoFocusSearch: false),
         borderRadius: BorderRadius.circular(radius),
-        child: SizedBox(
-          height: AospThemeTokens.qsbBarHeight * s,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: math.max(kMinTouchTarget, AospThemeTokens.qsbBarHeight * s),
+          ),
           child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16 * s),
+            padding: EdgeInsets.symmetric(horizontal: 16 * s, vertical: 8 * s),
             child: Row(
               children: [
                 Icon(
@@ -2689,8 +2713,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     final isFineGrid = _currentGridOption.isFineGrid;
     final previewSpanX = !isWidget && isFineGrid ? 2 : item.spanX;
     final previewSpanY = !isWidget && isFineGrid ? 2 : item.spanY;
+    final maxWidgetPreviewW = math.max(
+      110.0 * s,
+      math.min(560.0 * s, MediaQuery.sizeOf(context).width - 24.0),
+    );
     final width = isWidget
-        ? (previewSpanX * cellW).clamp(110.0 * s, 560.0 * s)
+        ? (previewSpanX * cellW).clamp(110.0 * s, maxWidgetPreviewW)
         : (previewSpanX * cellW).clamp(iconSize + 12.0 * s, iconSize + 40.0 * s);
     final height = isWidget
         ? (previewSpanY * cellH).clamp(64.0 * s, 420.0 * s)

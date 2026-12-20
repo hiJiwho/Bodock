@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/launcher_item.dart';
 import '../theme/aosp_theme.dart';
+import '../utils/responsive.dart';
 import 'package:bodock_kernel/bodock_kernel.dart';
 
 /// Authentic AOSP Launcher3 adaptive circular icon (IconShape.Circle) &
@@ -45,8 +46,11 @@ class LauncherIcon extends StatelessWidget {
     return RepaintBoundary(
       child: LayoutBuilder(
       builder: (context, constraints) {
+        final textScale = clampedTextScale(context, maxScale: 1.6);
         final labelReserve = showLabel
-            ? (drawablePadding + (labelFontSize * 1.25).ceilToDouble() + 8.0)
+            ? (drawablePadding +
+                (labelFontSize * 1.28 * textScale).ceilToDouble() +
+                8.0)
             : 4.0;
         var effectiveIconSize = constraints.hasBoundedHeight
             ? (constraints.maxHeight - labelReserve).clamp(28.0, iconSize)
@@ -129,19 +133,21 @@ class LauncherIcon extends StatelessWidget {
                   ),
                   if (showLabel) ...[
                     SizedBox(height: drawablePadding),
-                    Text(
-                      item.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: labelColor,
-                        fontSize: labelFontSize,
-                        height: 1.15,
-                        fontWeight: FontWeight.w400,
-                        shadows: labelColor == Colors.white
-                            ? AospThemeTokens.workspaceLabelShadows
-                            : null,
+                    Flexible(
+                      child: Text(
+                        item.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: labelColor,
+                          fontSize: labelFontSize,
+                          height: 1.22,
+                          fontWeight: FontWeight.w400,
+                          shadows: labelColor == Colors.white
+                              ? AospThemeTokens.workspaceLabelShadows
+                              : null,
+                        ),
                       ),
                     ),
                   ],
@@ -264,6 +270,7 @@ class LauncherIcon extends StatelessWidget {
                             target.title.trim().isNotEmpty
                         ? Text(
                             target.title.trim().characters.first.toUpperCase(),
+                            textScaler: TextScaler.noScaling,
                             style: TextStyle(
                               color: Colors.white,
                               fontSize: size * (showThirdPartyBadge ? 0.42 : 0.48),
@@ -298,6 +305,7 @@ class LauncherIcon extends StatelessWidget {
                 ),
                 child: Text(
                   badgeText,
+                  textScaler: TextScaler.noScaling,
                   style: TextStyle(
                     color: tint,
                     fontSize: size >= 40 ? 8.5 : 7.5,

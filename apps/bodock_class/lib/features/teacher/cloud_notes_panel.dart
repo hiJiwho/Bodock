@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../theme/boardest_theme.dart';
+import '../../utils/responsive.dart';
 
 /// Teacher Cloud Notes & Quick Drive panel (migrated from bodock_tools / boteach).
 class CloudNotesPanel extends StatefulWidget {
@@ -83,12 +84,12 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
       return const Center(child: CircularProgressIndicator());
     }
     return ListView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.all(16),
       children: [
         BoardestCard(
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
+          padding: const EdgeInsets.all(14),
+          child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const Text('수업 메모 · 클라우드 노트',
@@ -96,6 +97,7 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
                 const SizedBox(height: 10),
                 TextField(
                   controller: _titleCtrl,
+                  scrollPadding: const EdgeInsets.only(bottom: 120),
                   decoration: const InputDecoration(
                     hintText: '제목 (예: 3학년 2반 4교시 준비물)',
                     isDense: true,
@@ -105,6 +107,7 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
                 TextField(
                   controller: _bodyCtrl,
                   maxLines: 3,
+                  scrollPadding: const EdgeInsets.only(bottom: 120),
                   decoration: const InputDecoration(
                     hintText: '내용을 입력하세요...',
                     isDense: true,
@@ -114,6 +117,9 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
                 Align(
                   alignment: Alignment.centerRight,
                   child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, kMinTouchTarget),
+                    ),
                     onPressed: _addNote,
                     icon: const Icon(Icons.add_rounded, size: 18),
                     label: const Text('메모 저장'),
@@ -121,7 +127,6 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
                 ),
               ],
             ),
-          ),
         ),
         const SizedBox(height: 14),
         if (_notes.isEmpty)
@@ -136,11 +141,14 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: BoardestCard(
+                padding: EdgeInsets.zero,
                 child: ListTile(
                   title: Text(_notes[i]['title'] ?? ''),
                   subtitle: Text(_notes[i]['body'] ?? '',
                       maxLines: 3, overflow: TextOverflow.ellipsis),
                   trailing: IconButton(
+                    tooltip: '메모 삭제',
+                    constraints: minTouchConstraints(),
                     icon: const Icon(Icons.delete_outline_rounded),
                     onPressed: () => _deleteNote(i),
                   ),

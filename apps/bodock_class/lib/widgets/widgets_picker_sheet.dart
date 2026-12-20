@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:async';
 import 'dart:convert';
 
@@ -6,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/launcher_item.dart';
 import '../theme/aosp_theme.dart';
+import '../utils/responsive.dart';
 import 'package:bodock_kernel/bodock_kernel.dart';
 import 'web_widget_card.dart';
 
@@ -768,22 +770,21 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
         const SizedBox(height: 10),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              Align(
-                alignment: Alignment.centerLeft,
-                child: _buildBackPill(scale: 1.0),
-              ),
-              Text(
+          child: SizedBox(
+            height: 48,
+            child: NavigationToolbar(
+              leading: _buildBackPill(scale: 1.0),
+              middle: Text(
                 '위젯',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: widget.settings.widgetPickerTitle,
                   fontSize: 22,
                   fontWeight: FontWeight.w600,
                 ),
               ),
-            ],
+            ),
           ),
         ),
         const SizedBox(height: 16),
@@ -795,16 +796,30 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
         Expanded(
           child: !hasAny
               ? Center(
-                  child: Text(
-                    '사용 가능한 위젯이 없습니다',
-                    style: TextStyle(
-                      color: widget.settings.widgetPickerSubtitle,
-                      fontSize: 16,
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.fromLTRB(
+                      24,
+                      16,
+                      24,
+                      24 + MediaQuery.viewInsetsOf(context).bottom,
+                    ),
+                    child: Text(
+                      '사용 가능한 위젯이 없습니다',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: widget.settings.widgetPickerSubtitle,
+                        fontSize: 16,
+                      ),
                     ),
                   ),
                 )
               : ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    0,
+                    16,
+                    24 + MediaQuery.viewInsetsOf(context).bottom,
+                  ),
                   itemCount: totalItems,
                   itemBuilder: (context, index) {
                     final isFirst = index == 0;
@@ -875,27 +890,33 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
         GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: _dismissSheet,
-          child: Container(
-            width: AospThemeTokens.sheetHandleWidth * s,
-            height: AospThemeTokens.sheetHandleHeight * s,
-            decoration: BoxDecoration(
-              color: widget.settings.widgetPickerCollapseHandle,
-              borderRadius: BorderRadius.circular(2 * s),
+          child: ConstrainedBox(
+            constraints: minTouchConstraints(),
+            child: Center(
+              widthFactor: 1.0,
+              heightFactor: 1.0,
+              child: Container(
+                width: AospThemeTokens.sheetHandleWidth * s,
+                height: AospThemeTokens.sheetHandleHeight * s,
+                decoration: BoxDecoration(
+                  color: widget.settings.widgetPickerCollapseHandle,
+                  borderRadius: BorderRadius.circular(2 * s),
+                ),
+              ),
             ),
           ),
         ),
         SizedBox(height: 12 * s),
         Padding(
           padding: EdgeInsets.symmetric(horizontal: 24 * s),
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              Align(
-                alignment: Alignment.centerLeft,
-                child: _buildBackPill(scale: s),
-              ),
-              Text(
+          child: SizedBox(
+            height: math.max(44.0, 48.0 * s),
+            child: NavigationToolbar(
+              leading: _buildBackPill(scale: s),
+              middle: Text(
                 '위젯',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: widget.settings.widgetPickerTitle,
@@ -903,7 +924,7 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
                   fontWeight: FontWeight.w600,
                 ),
               ),
-            ],
+            ),
           ),
         ),
         SizedBox(height: 18 * s),
@@ -1063,11 +1084,13 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
         child: InkWell(
           key: const Key('widgets_picker_back_button'),
           onTap: _dismissSheet,
-          child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: 10 * scale,
-              vertical: 6 * scale,
-            ),
+          child: ConstrainedBox(
+            constraints: minTouchConstraints(),
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: 12 * scale,
+                vertical: 8 * scale,
+              ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -1086,6 +1109,7 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
                   ),
                 ),
               ],
+            ),
             ),
           ),
         ),
@@ -1472,8 +1496,8 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
   }
 
   Widget _buildSearchField({double scale = 1.0}) {
-    return SizedBox(
-      height: 48 * scale,
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: math.max(kMinTouchTarget, 48 * scale)),
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: widget.settings.widgetPickerSecondarySurface,
@@ -1749,8 +1773,10 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
               SizedBox(height: 12 * scale),
               Align(
                 alignment: Alignment.centerRight,
-                child: SizedBox(
-                  height: 44 * scale,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: math.max(kMinTouchTarget, 44 * scale),
+                  ),
                   child: FilledButton.icon(
                     key: Key('widget_add_${tpl.id}'),
                     style: FilledButton.styleFrom(

@@ -75,12 +75,13 @@ Map<int, BodockMonthMealDay> bodockParseMonthMealDays(
   }
 
   final prefix = '$year${month.toString().padLeft(2, '0')}';
+  final maxDayInMonth = DateTime(year, month + 1, 0).day;
   final result = <int, BodockMonthMealDay>{};
   for (final entry in byYmd.entries) {
     final ymd = entry.key;
     if (!ymd.startsWith(prefix)) continue;
     final dayNum = int.tryParse(ymd.substring(6, 8));
-    if (dayNum == null) continue;
+    if (dayNum == null || dayNum < 1 || dayNum > maxDayInMonth) continue;
 
     final rawDishes = entry.value['dishes'];
     final parsedDishes = rawDishes is List
@@ -93,10 +94,12 @@ Map<int, BodockMonthMealDay> bodockParseMonthMealDays(
             .toList()
         : const <BodockParsedDish>[];
 
+    final rawMealType = entry.value['mealType']?.toString().trim() ?? '';
+    final rawCalories = entry.value['calories']?.toString().trim() ?? '';
     result[dayNum] = BodockMonthMealDay(
       ymd: ymd,
-      mealType: entry.value['mealType']?.toString().trim() ?? '',
-      calories: entry.value['calories']?.toString().trim() ?? '',
+      mealType: _looksLikeRawJsonDish(rawMealType) ? '' : rawMealType,
+      calories: _looksLikeRawJsonDish(rawCalories) ? '' : rawCalories,
       dishes: parsedDishes,
     );
   }
@@ -193,9 +196,13 @@ class _BodockMonthlyMealCalendarDialogState
   ) {
     if (payload.isEmpty) return true;
     if (payload['ok'] == false) return true;
+    if (payload['stub'] == true || payload['isStub'] == true) return true;
     final rawError = payload['error']?.toString().trim() ?? '';
     if (rawError.isNotEmpty) return true;
     final origin = (payload['origin'] ?? '').toString().trim().toLowerCase();
+    if (origin == 'stub' || origin == 'mock' || origin == 'placeholder') {
+      return true;
+    }
     if (parsed.isEmpty && (origin == 'offline' || origin == 'error')) {
       return true;
     }
@@ -204,9 +211,15 @@ class _BodockMonthlyMealCalendarDialogState
 
   static String _friendlyErrorMessage(Map<String, dynamic> payload) {
     final raw = payload['error']?.toString().trim() ?? '';
+    final lower = raw.toLowerCase();
+    final looksTechnical = lower.contains('exception') ||
+        lower.contains('error:') ||
+        lower.contains('http://') ||
+        lower.contains('https://');
     if (raw.isNotEmpty &&
         raw.length <= 120 &&
-        !_looksLikeRawJsonDish(raw)) {
+        !_looksLikeRawJsonDish(raw) &&
+        !looksTechnical) {
       return raw;
     }
     return '월간 급식 정보를 불러오지 못했습니다.';

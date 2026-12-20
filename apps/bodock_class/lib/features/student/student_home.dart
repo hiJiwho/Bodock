@@ -4,6 +4,7 @@ import 'package:bodock_kernel/bodock_kernel.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme/boardest_theme.dart';
+import '../../utils/responsive.dart';
 import '../common/rtdb_payloads.dart';
 
 /// 학생 홈 — Boardest student style: banner + latest class message / eat call / shared TaskDock.
@@ -142,9 +143,8 @@ class _StudentHomeState extends State<StudentHome> {
 
     return BoardestCard(
       key: const Key('student_home_taskdock_card'),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        child: Column(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
@@ -179,9 +179,11 @@ class _StudentHomeState extends State<StudentHome> {
                   key: Key('student_home_task_${task['id'] ?? ''}'),
                   onTap: () => unawaited(_toggleTaskDone(task)),
                   borderRadius: BorderRadius.circular(8),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Row(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: kMinTouchTarget),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Row(
                       children: [
                         Icon(
                           task['done'] == true
@@ -210,31 +212,37 @@ class _StudentHomeState extends State<StudentHome> {
                           ),
                         ),
                         const SizedBox(width: 6),
-                        Text(
-                          () {
-                            if (task['done'] == true) return '완료';
-                            final live =
-                                BodockTaskQuickParser.computeDdayForItem(
-                              task,
-                              now: now,
-                            ).label;
-                            if (live.isNotEmpty) return live;
-                            return (task['subject'] ?? '').toString();
-                          }(),
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color: BoardestTokens.accent,
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 96),
+                          child: Text(
+                            () {
+                              if (task['done'] == true) return '완료';
+                              final live =
+                                  BodockTaskQuickParser.computeDdayForItem(
+                                task,
+                                now: now,
+                              ).label;
+                              if (live.isNotEmpty) return live;
+                              return (task['subject'] ?? '').toString();
+                            }(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.end,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: BoardestTokens.accent,
+                            ),
                           ),
                         ),
                       ],
+                    ),
                     ),
                   ),
                 ),
             ],
           ],
         ),
-      ),
     );
   }
 
@@ -244,7 +252,10 @@ class _StudentHomeState extends State<StudentHome> {
       onRefresh: _refresh,
       color: BoardestTokens.accent,
       backgroundColor: BoardestTokens.card,
-      child: ListView(padding: const EdgeInsets.all(16), children: [
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        children: [
         Container(
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
@@ -262,6 +273,7 @@ class _StudentHomeState extends State<StudentHome> {
         ),
         const SizedBox(height: 12),
         BoardestCard(
+          padding: EdgeInsets.zero,
           child: ListTile(
             leading: const Icon(Icons.restaurant_rounded,
                 color: BoardestTokens.secondary),
@@ -271,6 +283,7 @@ class _StudentHomeState extends State<StudentHome> {
         ),
         const SizedBox(height: 12),
         BoardestCard(
+          padding: EdgeInsets.zero,
           child: ListTile(
             leading: const Icon(Icons.mark_chat_unread_rounded,
                 color: BoardestTokens.accent),
@@ -290,6 +303,9 @@ class _StudentHomeState extends State<StudentHome> {
       _home(),
       Center(
         child: FilledButton.icon(
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(0, kMinTouchTarget),
+          ),
           onPressed: widget.onOpenStore,
           icon: const Icon(Icons.storefront_rounded),
           label: const Text('스토어 열기'),
@@ -297,6 +313,9 @@ class _StudentHomeState extends State<StudentHome> {
       ),
       Center(
         child: FilledButton.icon(
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(0, kMinTouchTarget),
+          ),
           onPressed: widget.onOpenSettings,
           icon: const Icon(Icons.settings_rounded),
           label: const Text('설정'),

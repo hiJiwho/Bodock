@@ -37,6 +37,7 @@ class _TeacherHomeState extends State<TeacherHome> {
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: BoardestCard(
+              padding: EdgeInsets.zero,
               child: ListTile(
                 leading: Icon(e.$1, color: BoardestTokens.accent),
                 title: Text(e.$2),

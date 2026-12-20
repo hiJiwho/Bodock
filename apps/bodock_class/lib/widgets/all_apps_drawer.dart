@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:async';
 
 import 'package:flutter/gestures.dart';
@@ -6,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/launcher_item.dart';
 import '../theme/aosp_theme.dart';
+import '../utils/responsive.dart';
 import 'aosp_popups.dart';
 import 'launcher_icon.dart';
 
@@ -560,9 +562,13 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
     final showCategorizedBodock =
         effectiveCategory == 1 && thirdPartyBodockItems.isNotEmpty;
 
+    final isVeryNarrowPhone = screenSize.width < 380.0;
     final columns = isTablet
         ? (screenSize.width / (148.0 * s)).floor().clamp(6, 10)
-        : widget.settings.gridColumns.clamp(4, 5);
+        : widget.settings.gridColumns.clamp(
+            isVeryNarrowPhone ? 3 : 4,
+            isVeryNarrowPhone ? 4 : 5,
+          );
     final cellHeight =
         isTablet ? 122.0 * s : AospThemeTokens.allAppsCellHeight + 6.0;
     final tileIconSize = isTablet ? 60.0 * s : widget.settings.iconSize;
@@ -599,7 +605,12 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
           child: SafeArea(
             top: true,
             bottom: true,
-            child: Column(
+            child: AnimatedPadding(
+              duration: const Duration(milliseconds: 120),
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(context).bottom,
+              ),
+              child: Column(
                 children: [
                   // Full-screen top navigation bar with explicit Back button
                   Padding(
@@ -627,11 +638,15 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
                           child: InkWell(
                             key: const Key('all_apps_back_button'),
                             onTap: _dismissDrawer,
-                            child: Padding(
-                              padding: EdgeInsets.symmetric(
-                                horizontal: 10 * s,
-                                vertical: 6 * s,
+                            child: ConstrainedBox(
+                              constraints: minTouchConstraints(
+                                minHeight: kMinTouchTarget,
                               ),
+                              child: Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: 12 * s,
+                                  vertical: 8 * s,
+                                ),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
@@ -650,6 +665,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
                                     ),
                                   ),
                                 ],
+                              ),
                               ),
                             ),
                           ),
@@ -670,8 +686,10 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
                         constraints: BoxConstraints(
                           maxWidth: isTablet ? 520.0 * s : double.infinity,
                         ),
-                        child: SizedBox(
-                          height: searchHeight,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            minHeight: math.max(kMinTouchTarget, searchHeight),
+                          ),
                           child: DecoratedBox(
                             decoration: BoxDecoration(
                               color: widget.settings.popupColorPrimary,
@@ -737,45 +755,71 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
                     ),
                   ),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                    padding: EdgeInsets.fromLTRB(
+                      isCompactMobileWidth(screenSize.width) ? 8 : 16,
+                      4,
+                      isCompactMobileWidth(screenSize.width) ? 8 : 16,
+                      8,
+                    ),
                     child: SegmentedButton<int>(
                       showSelectedIcon: false,
+                      style: ButtonStyle(
+                        visualDensity: isMobileWidth(screenSize.width)
+                            ? VisualDensity.compact
+                            : VisualDensity.standard,
+                        padding: WidgetStatePropertyAll(
+                          EdgeInsets.symmetric(
+                            horizontal:
+                                isCompactMobileWidth(screenSize.width)
+                                    ? 6
+                                    : 12,
+                          ),
+                        ),
+                      ),
                       segments: [
                         const ButtonSegment(
                           value: 0,
-                          label: Text(
-                            '전체',
-                            maxLines: 1,
-                            softWrap: false,
-                            overflow: TextOverflow.ellipsis,
+                          label: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              '전체',
+                              maxLines: 1,
+                              softWrap: false,
+                            ),
                           ),
                         ),
                         const ButtonSegment(
                           value: 1,
-                          label: Text(
-                            'Bo-dock 모듈',
-                            maxLines: 1,
-                            softWrap: false,
-                            overflow: TextOverflow.ellipsis,
+                          label: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              'Bo-dock 모듈',
+                              maxLines: 1,
+                              softWrap: false,
+                            ),
                           ),
                         ),
                         const ButtonSegment(
                           value: 2,
-                          label: Text(
-                            '시스템 앱',
-                            maxLines: 1,
-                            softWrap: false,
-                            overflow: TextOverflow.ellipsis,
+                          label: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              '시스템 앱',
+                              maxLines: 1,
+                              softWrap: false,
+                            ),
                           ),
                         ),
                         if (hasOsApps)
                           const ButtonSegment(
                             value: 3,
-                            label: Text(
-                              'Windows 앱',
-                              maxLines: 1,
-                              softWrap: false,
-                              overflow: TextOverflow.ellipsis,
+                            label: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                'Windows 앱',
+                                maxLines: 1,
+                                softWrap: false,
+                              ),
                             ),
                           ),
                       ],
@@ -801,9 +845,10 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
                         Positioned.fill(
                           child: filtered.isEmpty
                               ? Center(
-                                  child: Padding(
+                                  child: SingleChildScrollView(
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 24,
+                                      vertical: 16,
                                     ),
                                     child: Text(
                                       _query.trim().isNotEmpty
@@ -1101,6 +1146,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
                   ),
                 ],
               ),
+              ),
             ),
           ),
       ),
@@ -1202,30 +1248,35 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
         horizontalPad,
         6,
       ),
-      child: Row(
-        children: [
-          Icon(
-            Icons.widgets_rounded,
-            size: 15,
-            color: const Color(0xFF22D3EE),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              thirdPartyCount > 0
-                  ? '설치된 모듈 $totalModules개 · 서드파티 $thirdPartyCount개'
-                  : '설치된 Bo-dock 모듈 $totalModules개',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: widget.settings.onSurfaceVariant,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isNarrow = constraints.maxWidth < 380.0;
+          final labelRow = Row(
+            mainAxisSize: isNarrow ? MainAxisSize.max : MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.widgets_rounded,
+                size: 15,
+                color: Color(0xFF22D3EE),
               ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Material(
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  thirdPartyCount > 0
+                      ? '설치된 모듈 $totalModules개 · 서드파티 $thirdPartyCount개'
+                      : '설치된 Bo-dock 모듈 $totalModules개',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: widget.settings.onSurfaceVariant,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          );
+          final installButton = Material(
             color: const Color(0xFF10B981).withValues(alpha: 0.16),
             shape: StadiumBorder(
               side: BorderSide(
@@ -1237,23 +1288,44 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
             child: InkWell(
               key: const Key('all_apps_install_third_party_button'),
               onTap: onInstallThirdParty,
-              child: const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-                child: Text(
-                  '+ 서드파티 모듈 설치',
-                  maxLines: 1,
-                  softWrap: false,
-                  style: TextStyle(
-                    color: Color(0xFF34D399),
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w800,
-                    height: 1.1,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: kMinTouchTarget),
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  child: Center(
+                    widthFactor: 1.0,
+                    child: Text(
+                      '+ 서드파티 모듈 설치',
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(
+                        color: Color(0xFF34D399),
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        height: 1.1,
+                      ),
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-        ],
+          );
+          if (isNarrow) {
+            return Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [labelRow, installButton],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: labelRow),
+              const SizedBox(width: 8),
+              installButton,
+            ],
+          );
+        },
       ),
     );
   }

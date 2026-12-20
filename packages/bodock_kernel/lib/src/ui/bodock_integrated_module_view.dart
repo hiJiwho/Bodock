@@ -201,6 +201,7 @@ class _BodockIntegratedModuleViewState
   int _mealDayOffset = 0;
   int _mealFetchSeq = 0;
   final Map<int, Map<String, dynamic>> _extraMealsByOffset = {};
+  final Map<int, String> _offsetMealErrors = {};
   bool _loadingOffsetMeal = false;
   bool _mealDinnerTab = false;
   bool _showMealAllergens = true;
@@ -277,6 +278,7 @@ class _BodockIntegratedModuleViewState
     setState(() {
       _mealDayOffset = nextOffset;
       _highlightedAllergyCode = null;
+      _offsetMealErrors.remove(nextOffset);
       if (forceRefresh) {
         _extraMealsByOffset.remove(nextOffset);
       }
@@ -291,15 +293,30 @@ class _BodockIntegratedModuleViewState
       final res = await widget.manager.syscalls.ipcCall(
         'sys-neis',
         'getMeal',
-        <String, dynamic>{'offsetDays': nextOffset},
+        <String, dynamic>{
+          'offsetDays': nextOffset,
+          if (forceRefresh) 'forceRefresh': true,
+        },
       );
       if (mounted && fetchSeq == _mealFetchSeq && res is Map) {
+        final map = Map<String, dynamic>.from(res);
+        final err = map['error']?.toString().trim() ?? '';
         setState(() {
-          _extraMealsByOffset[nextOffset] = Map<String, dynamic>.from(res);
+          if (map['ok'] == false || err.isNotEmpty) {
+            _offsetMealErrors[nextOffset] =
+                err.isNotEmpty ? err : '급식 정보를 불러오지 못했습니다.';
+          } else {
+            _offsetMealErrors.remove(nextOffset);
+            _extraMealsByOffset[nextOffset] = map;
+          }
         });
       }
     } catch (_) {
-      // Ignore transient fetch errors; UI falls back to empty state.
+      if (mounted && fetchSeq == _mealFetchSeq) {
+        setState(() {
+          _offsetMealErrors[nextOffset] = '급식 정보를 불러오지 못했습니다.';
+        });
+      }
     } finally {
       if (mounted && fetchSeq == _mealFetchSeq) {
         setState(() => _loadingOffsetMeal = false);
@@ -4054,7 +4071,8 @@ class _BodockIntegratedModuleViewState
             ? (meal!['dishes'] as List)
             : const <dynamic>[]);
 
-    final mealErrorRaw = meal?['error']?.toString();
+    final mealErrorRaw =
+        _offsetMealErrors[_mealDayOffset] ?? meal?['error']?.toString();
     final hasRawJsonDish = rawDishes.any(
       (d) => bodockLooksLikeRawJson(d?.toString()),
     );
@@ -4065,9 +4083,9 @@ class _BodockIntegratedModuleViewState
         )
         .toList();
 
-    final isSubstitutedSchoolDay = meal?['isExactDate'] == false ||
-        (mealYmd.length == 8 && mealYmd != requestedYmd) ||
-        (isTargetWeekend && (meal == null || parsedDishes.isEmpty));
+    final isSubstitutedSchoolDay = (!_mealDinnerTab && meal?['isExactDate'] == false) ||
+        (!_mealDinnerTab && mealYmd.length == 8 && mealYmd != requestedYmd) ||
+        (!_mealDinnerTab && isTargetWeekend && (meal == null || parsedDishes.isEmpty));
     final effectiveDate = actualMealDate ??
         (isTargetWeekend ? _nextSchoolDay(targetDate) : targetDate);
     final fallbackDateLabel =
@@ -4111,8 +4129,8 @@ class _BodockIntegratedModuleViewState
             : switch (mealOriginRaw) {
                 'neis' => 'NEIS 연동',
                 'fallback' => '기본 식단',
-                '' => '',
-                _ => '오프라인 캐시',
+                'cache' || 'offline' => '오프라인 캐시',
+                _ => '',
               });
     final mealUpdatedLabel = !hasDisplayedMeal
         ? ''

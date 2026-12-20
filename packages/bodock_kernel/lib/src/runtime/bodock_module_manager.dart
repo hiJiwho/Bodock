@@ -792,6 +792,27 @@ class BodockModuleManager extends ChangeNotifier {
   http.Client? _moduleHttpClientOverride;
   Duration _comciganTimeout = _defaultComciganTimeout;
 
+  static const Duration _defaultMealCacheTtl = Duration(hours: 6);
+  DateTime Function()? _mealClockOverride;
+  Duration _mealCacheTtl = _defaultMealCacheTtl;
+  final Map<String, Future<Map<String, dynamic>>> _inFlightMealFetches =
+      <String, Future<Map<String, dynamic>>>{};
+  final Map<String, Future<Map<String, dynamic>>> _inFlightMonthMealFetches =
+      <String, Future<Map<String, dynamic>>>{};
+
+  DateTime _nowUtc() => _mealClockOverride?.call() ?? DateTime.now();
+
+  /// Test hook to inject a deterministic clock and/or cache TTL for meal &
+  /// nutrition cache testing.
+  @visibleForTesting
+  void configureMealForTest({
+    DateTime Function()? now,
+    Duration? cacheTtl,
+  }) {
+    _mealClockOverride = now;
+    _mealCacheTtl = cacheTtl ?? _defaultMealCacheTtl;
+  }
+
   /// Test hook to inject a mock [http.Client] for `.BDM` module downloads.
   @visibleForTesting
   void configureModuleHttpClientForTest(http.Client? httpClient) {
@@ -2042,6 +2063,8 @@ class BodockModuleManager extends ChangeNotifier {
         }
       }
 
+      final schoolChanged =
+          resolvedAtpt != _atptCode || resolvedSdSchul != _sdSchulCode;
       _schoolId = normalizedId;
       if (schoolName.isNotEmpty) _schoolName = schoolName;
       _comciganCode = parsedComcigan;
@@ -2049,6 +2072,14 @@ class BodockModuleManager extends ChangeNotifier {
       _sdSchulCode = resolvedSdSchul;
       _schoolKind = resolvedSchoolKind;
       _timeSettings = timeSettings;
+
+      if (schoolChanged) {
+        _cachedTodayMeal = null;
+        _cachedTomorrowMeal = null;
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove(_cacheTodayMealPrefKey);
+        await prefs.remove(_cacheTomorrowMealPrefKey);
+      }
 
       await _persistProfile();
       notifyListeners();
@@ -2528,12 +2559,21 @@ class BodockModuleManager extends ChangeNotifier {
   }
 
   /// Convenience helper for Home Widgets to fetch & cache today/tomorrow NEIS meal.
-  Future<Map<String, dynamic>> fetchMeal({int offsetDays = 0, String? ymd}) async {
+  Future<Map<String, dynamic>> fetchMeal({
+    int offsetDays = 0,
+    String? ymd,
+    String? mealCode,
+    bool forceRefresh = false,
+  }) async {
     final res = await syscalls.ipcCall('sys-neis', 'getMeal', {
       'offsetDays': offsetDays,
       'ymd': ?ymd,
+      'mealCode': ?mealCode,
+      if (forceRefresh) 'forceRefresh': true,
     });
-    return res is Map<String, dynamic> ? res : <String, dynamic>{};
+    if (res is Map<String, dynamic>) return res;
+    if (res is Map) return Map<String, dynamic>.from(res);
+    return <String, dynamic>{};
   }
 
   /// Convenience helper for Home Widgets to fetch & cache Comcigan timetable.
@@ -4296,7 +4336,9 @@ class BodockModuleManager extends ChangeNotifier {
     final m = int.tryParse(digits.substring(4, 6));
     final d = int.tryParse(digits.substring(6, 8));
     if (y == null || m == null || d == null) return null;
-    return DateTime(y, m, d);
+    final dt = DateTime(y, m, d);
+    if (dt.year != y || dt.month != m || dt.day != d) return null;
+    return dt;
   }
 
   static String _formatMonthDayWeekday(DateTime dt) {
@@ -4305,10 +4347,84 @@ class BodockModuleManager extends ChangeNotifier {
     return '$m/$d (${_koreanWeekday(dt.weekday)})';
   }
 
+  static String _normalizeMealCode(dynamic raw) {
+    final s = (raw ?? '').toString().trim();
+    if (s == '1' || s == '조식') return '1';
+    if (s == '3' || s == '석식') return '3';
+    return '2';
+  }
+
+  static bool _isValidMealCacheEntry(
+    dynamic raw, {
+    required String expectedOffice,
+    required String expectedSchool,
+    required String expectedYmd,
+    required String expectedMealCode,
+  }) {
+    if (raw is! Map) return false;
+    final map = Map<String, dynamic>.from(raw);
+    if (map['ok'] == false) return false;
+    if (map['stub'] == true || map['isStub'] == true) return false;
+    final err = map['error']?.toString().trim() ?? '';
+    if (err.isNotEmpty) return false;
+    final origin = (map['origin'] ?? '').toString().trim().toLowerCase();
+    if (origin != 'neis') return false;
+    final cachedOffice = (map['officeCode'] ?? '').toString().trim();
+    if (cachedOffice.isNotEmpty &&
+        expectedOffice.isNotEmpty &&
+        cachedOffice != expectedOffice) {
+      return false;
+    }
+    final cachedSchool = (map['schoolCode'] ?? '').toString().trim();
+    if (cachedSchool.isNotEmpty &&
+        expectedSchool.isNotEmpty &&
+        cachedSchool != expectedSchool) {
+      return false;
+    }
+    final cachedReqYmd = (map['requestedYmd'] ?? '').toString().trim();
+    if (cachedReqYmd.isNotEmpty && cachedReqYmd != expectedYmd) {
+      return false;
+    }
+    final cachedMealCode = (map['mealCode'] ?? '').toString().trim();
+    if (cachedMealCode.isNotEmpty && cachedMealCode != expectedMealCode) {
+      return false;
+    }
+    final dishes = map['dishes'];
+    final resultCode =
+        (map['resultCode'] ?? '').toString().trim().toUpperCase();
+    if (dishes is! List) return false;
+    if (dishes.isEmpty && resultCode != 'INFO-200') return false;
+    return true;
+  }
+
+  static bool _isValidMonthMealsCacheEntry(
+    dynamic raw, {
+    required String expectedYm,
+  }) {
+    if (raw is! Map) return false;
+    final map = Map<String, dynamic>.from(raw);
+    if (map['ok'] == false) return false;
+    if (map['stub'] == true || map['isStub'] == true) return false;
+    final err = map['error']?.toString().trim() ?? '';
+    if (err.isNotEmpty) return false;
+    final origin = (map['origin'] ?? '').toString().trim().toLowerCase();
+    if (origin != 'neis') return false;
+    final cachedYm = (map['ym'] ?? '').toString().trim();
+    if (cachedYm.isNotEmpty && cachedYm != expectedYm) return false;
+    final cachedMeals = map['meals'];
+    final cachedDays = map['days'];
+    final hasValidMeals = cachedMeals is Map &&
+        cachedMeals.values.any((v) => v is Map && v.isNotEmpty);
+    final hasValidDays =
+        cachedDays is List && cachedDays.any((v) => v is Map && v.isNotEmpty);
+    return hasValidMeals || hasValidDays;
+  }
+
   Future<Map<String, dynamic>> _handleGetMeal(
     Map<String, dynamic> params,
   ) async {
-    final now = DateTime.now().toUtc().add(const Duration(hours: 9));
+    final nowUtc = _nowUtc();
+    final now = nowUtc.toUtc().add(const Duration(hours: 9));
     final offsetDays = (params['offsetDays'] as num?)?.toInt() ?? 0;
     final targetDate = now.add(Duration(days: offsetDays));
     final todayYmd = _formatYmd(now);
@@ -4317,6 +4433,9 @@ class BodockModuleManager extends ChangeNotifier {
         ? params['ymd'].toString().trim()
         : _formatYmd(targetDate);
     final parsedTarget = _tryParseYmd(requestedYmd) ?? targetDate;
+    final requestedMealCode =
+        _normalizeMealCode(params['mealCode'] ?? params['mealType']);
+    final forceRefresh = params['forceRefresh'] == true;
 
     var officeCode =
         (params['atptCode'] ?? params['officeCode'])?.toString().trim() ?? '';
@@ -4339,8 +4458,79 @@ class BodockModuleManager extends ChangeNotifier {
       }
     }
 
-    final cacheKey =
-        'neis_meal_${officeCode.isNotEmpty ? officeCode : 'demo'}_${schoolCode.isNotEmpty ? schoolCode : 'demo'}_$requestedYmd';
+    final officeKey = officeCode.isNotEmpty ? officeCode : 'demo';
+    final schoolKey = schoolCode.isNotEmpty ? schoolCode : 'demo';
+    final cacheKey = requestedMealCode == '2'
+        ? 'neis_meal_${officeKey}_${schoolKey}_$requestedYmd'
+        : 'neis_meal_${officeKey}_${schoolKey}_${requestedMealCode}_$requestedYmd';
+    final flightKey = '$cacheKey|${forceRefresh ? 'force' : 'normal'}';
+
+    final existingFlight = _inFlightMealFetches[flightKey];
+    if (existingFlight != null) {
+      return existingFlight;
+    }
+
+    final future = _executeGetMeal(
+      params: params,
+      nowUtc: nowUtc,
+      offsetDays: offsetDays,
+      todayYmd: todayYmd,
+      tomorrowYmd: tomorrowYmd,
+      requestedYmd: requestedYmd,
+      parsedTarget: parsedTarget,
+      requestedMealCode: requestedMealCode,
+      forceRefresh: forceRefresh,
+      officeCode: officeCode,
+      schoolCode: schoolCode,
+      cacheKey: cacheKey,
+    );
+    _inFlightMealFetches[flightKey] = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_inFlightMealFetches[flightKey], future)) {
+        _inFlightMealFetches.remove(flightKey);
+      }
+    }
+  }
+
+  Future<Map<String, dynamic>> _executeGetMeal({
+    required Map<String, dynamic> params,
+    required DateTime nowUtc,
+    required int offsetDays,
+    required String todayYmd,
+    required String tomorrowYmd,
+    required String requestedYmd,
+    required DateTime parsedTarget,
+    required String requestedMealCode,
+    required bool forceRefresh,
+    required String officeCode,
+    required String schoolCode,
+    required String cacheKey,
+  }) async {
+    // 1. Same-day/same-key TTL cache check (also evicts poisoned entries).
+    final preCached = await syscalls.kvGet('sys-neis', cacheKey);
+    if (preCached != null) {
+      final validPreCache = _isValidMealCacheEntry(
+        preCached,
+        expectedOffice: officeCode,
+        expectedSchool: schoolCode,
+        expectedYmd: requestedYmd,
+        expectedMealCode: requestedMealCode,
+      );
+      if (!validPreCache) {
+        await syscalls.kvRemove('sys-neis', cacheKey);
+      } else if (!forceRefresh) {
+        final cachedMap = Map<String, dynamic>.from(preCached as Map);
+        final updatedAt = (cachedMap['updatedAt'] as num?)?.toInt() ?? 0;
+        final ageMs = nowUtc.millisecondsSinceEpoch - updatedAt;
+        if (updatedAt > 0 &&
+            ageMs >= 0 &&
+            ageMs < _mealCacheTtl.inMilliseconds) {
+          return <String, dynamic>{...cachedMap, 'fromCache': true};
+        }
+      }
+    }
 
     if (officeCode.isNotEmpty && schoolCode.isNotEmpty) {
       try {
@@ -4364,113 +4554,187 @@ class BodockModuleManager extends ChangeNotifier {
         final resp =
             await bodockHttpGet(uri, timeout: const Duration(seconds: 12));
         if (resp.statusCode >= 200 && resp.statusCode < 300) {
-          final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
-          final info = decoded['mealServiceDietInfo'] as List<dynamic>?;
-          if (info != null && info.length > 1) {
-            final rows =
-                (info[1] as Map<String, dynamic>)['row'] as List<dynamic>?;
-            if (rows != null && rows.isNotEmpty) {
-              // Group by MLSV_YMD, preferring lunch (MMEAL_SC_CODE == '2')
-              final byDate = <String, Map<String, dynamic>>{};
-              for (final rawRow in rows.whereType<Map<String, dynamic>>()) {
-                final rowYmd = rawRow['MLSV_YMD']?.toString().trim() ?? '';
-                if (rowYmd.length != 8) continue;
-                final mealCode =
-                    rawRow['MMEAL_SC_CODE']?.toString().trim() ?? '';
-                if (!byDate.containsKey(rowYmd) || mealCode == '2') {
-                  byDate[rowYmd] = rawRow;
-                }
+          final decoded = jsonDecode(resp.body);
+          if (decoded is Map<String, dynamic>) {
+            final info = decoded['mealServiceDietInfo'];
+            if (info == null) {
+              final resultObj = decoded['RESULT'];
+              final code = resultObj is Map
+                  ? (resultObj['CODE'] ?? '').toString().trim().toUpperCase()
+                  : '';
+              if (code == 'INFO-200') {
+                return <String, dynamic>{
+                  'ok': true,
+                  'ymd': requestedYmd,
+                  'requestedYmd': requestedYmd,
+                  'isExactDate': true,
+                  'dateLabel': '${_formatMonthDayWeekday(parsedTarget)} 급식',
+                  'offsetDays': offsetDays,
+                  'schoolName': _schoolName,
+                  'officeCode': officeCode,
+                  'schoolCode': schoolCode,
+                  'mealCode': requestedMealCode,
+                  'dishes': const <String>[],
+                  'calories': '',
+                  'ntrInfo': '',
+                  'nutrition': '',
+                  'nutritionItems': const <Map<String, String>>[],
+                  'origin': 'neis',
+                  'resultCode': 'INFO-200',
+                  'updatedAt': _nowUtc().millisecondsSinceEpoch,
+                };
               }
-
-              if (byDate.isNotEmpty) {
-                String chosenYmd;
-                bool isExactDate = false;
-                if (byDate.containsKey(requestedYmd)) {
-                  chosenYmd = requestedYmd;
-                  isExactDate = true;
-                } else {
-                  final sortedDates = byDate.keys.toList()..sort();
-                  final upcoming = sortedDates
-                      .where((d) => d.compareTo(requestedYmd) > 0)
-                      .toList();
-                  final past = sortedDates
-                      .where((d) => d.compareTo(requestedYmd) < 0)
-                      .toList();
-                  if (upcoming.isNotEmpty) {
-                    chosenYmd = upcoming.first;
-                  } else {
-                    chosenYmd = past.last;
+            } else if (info is List && info.length > 1 && info[1] is Map) {
+              final rows = (info[1] as Map)['row'];
+              if (rows is List && rows.isNotEmpty) {
+                // Group by MLSV_YMD, preferring requestedMealCode (and also
+                // capturing dinner row when fetching default lunch so EatDock
+                // can display dinner separately without cross-contamination).
+                final byDate = <String, Map<String, dynamic>>{};
+                final dinnerByDate = <String, Map<String, dynamic>>{};
+                for (final rawRow in rows.whereType<Map>()) {
+                  final rowMap = Map<String, dynamic>.from(rawRow);
+                  final rowYmd = rowMap['MLSV_YMD']?.toString().trim() ?? '';
+                  if (rowYmd.length != 8) continue;
+                  final mealCode =
+                      rowMap['MMEAL_SC_CODE']?.toString().trim() ?? '';
+                  if (mealCode == '3') {
+                    dinnerByDate[rowYmd] = rowMap;
+                  }
+                  if (requestedMealCode == '2') {
+                    if (!byDate.containsKey(rowYmd) || mealCode == '2') {
+                      byDate[rowYmd] = rowMap;
+                    }
+                  } else if (mealCode == requestedMealCode) {
+                    byDate[rowYmd] = rowMap;
                   }
                 }
 
-                final row = byDate[chosenYmd]!;
-                final dishes = (row['DDISH_NM']?.toString() ?? '')
-                    .split(RegExp(r'<br\s*/?>', caseSensitive: false))
-                    .map((s) => s.trim())
-                    .where((s) => s.isNotEmpty)
-                    .toList();
+                if (byDate.isNotEmpty) {
+                  String chosenYmd;
+                  bool isExactDate = false;
+                  if (byDate.containsKey(requestedYmd)) {
+                    chosenYmd = requestedYmd;
+                    isExactDate = true;
+                  } else {
+                    final sortedDates = byDate.keys.toList()..sort();
+                    final upcoming = sortedDates
+                        .where((d) => d.compareTo(requestedYmd) > 0)
+                        .toList();
+                    final past = sortedDates
+                        .where((d) => d.compareTo(requestedYmd) < 0)
+                        .toList();
+                    if (upcoming.isNotEmpty) {
+                      chosenYmd = upcoming.first;
+                    } else {
+                      chosenYmd = past.last;
+                    }
+                  }
 
-                final actualDate = _tryParseYmd(chosenYmd) ?? parsedTarget;
-                final isTargetWeekend =
-                    parsedTarget.weekday == DateTime.saturday ||
-                        parsedTarget.weekday == DateTime.sunday;
-                final String dateLabel;
-                if (isExactDate) {
-                  dateLabel = '${_formatMonthDayWeekday(actualDate)} 급식';
-                } else {
-                  final reason = isTargetWeekend ? '오늘은 주말' : '휴일 대체';
-                  dateLabel =
-                      '${_formatMonthDayWeekday(actualDate)} 급식 · $reason';
+                  final row = byDate[chosenYmd]!;
+                  final dishes = (row['DDISH_NM']?.toString() ?? '')
+                      .split(RegExp(r'<br\s*/?>', caseSensitive: false))
+                      .map((s) => s.trim())
+                      .where((s) => s.isNotEmpty)
+                      .toList();
+
+                  final actualDate = _tryParseYmd(chosenYmd) ?? parsedTarget;
+                  final isTargetWeekend =
+                      parsedTarget.weekday == DateTime.saturday ||
+                          parsedTarget.weekday == DateTime.sunday;
+                  final String dateLabel;
+                  if (isExactDate) {
+                    dateLabel = '${_formatMonthDayWeekday(actualDate)} 급식';
+                  } else {
+                    final reason = isTargetWeekend ? '오늘은 주말' : '휴일 대체';
+                    dateLabel =
+                        '${_formatMonthDayWeekday(actualDate)} 급식 · $reason';
+                  }
+
+                  final rawNtrInfo = row['NTR_INFO']?.toString().trim() ?? '';
+                  final nutritionItems = _parseNeisNutritionItems(rawNtrInfo);
+                  final nutritionSummary = nutritionItems
+                      .map((e) => '${e['label']} ${e['value']}'.trim())
+                      .join(' · ');
+
+                  final result = <String, dynamic>{
+                    'ymd': chosenYmd,
+                    'requestedYmd': requestedYmd,
+                    'isExactDate': isExactDate,
+                    'dateLabel': dateLabel,
+                    'offsetDays': offsetDays,
+                    'schoolName': _schoolName,
+                    'officeCode': officeCode,
+                    'schoolCode': schoolCode,
+                    'mealCode': requestedMealCode,
+                    'dishes': dishes,
+                    'calories': row['CAL_INFO']?.toString().trim() ?? '',
+                    'ntrInfo': rawNtrInfo,
+                    'nutrition': nutritionSummary,
+                    'nutritionItems': nutritionItems,
+                    'origin': 'neis',
+                    'updatedAt': _nowUtc().millisecondsSinceEpoch,
+                  };
+
+                  if (requestedMealCode == '2') {
+                    final dinnerRow = dinnerByDate[chosenYmd];
+                    if (dinnerRow != null) {
+                      final dinnerDishes =
+                          (dinnerRow['DDISH_NM']?.toString() ?? '')
+                              .split(RegExp(r'<br\s*/?>', caseSensitive: false))
+                              .map((s) => s.trim())
+                              .where((s) => s.isNotEmpty)
+                              .toList();
+                      final dinnerRawNtr =
+                          dinnerRow['NTR_INFO']?.toString().trim() ?? '';
+                      final dinnerNtrItems =
+                          _parseNeisNutritionItems(dinnerRawNtr);
+                      result['dinnerDishes'] = dinnerDishes;
+                      result['dinnerCalories'] =
+                          dinnerRow['CAL_INFO']?.toString().trim() ?? '';
+                      result['dinnerNtrInfo'] = dinnerRawNtr;
+                      result['dinnerNutrition'] = dinnerNtrItems
+                          .map((e) => '${e['label']} ${e['value']}'.trim())
+                          .join(' · ');
+                    }
+                  }
+
+                  await syscalls.kvSet('sys-neis', cacheKey, result);
+                  if (requestedMealCode == '2') {
+                    await _storeMealCache(
+                      result,
+                      requestedYmd,
+                      todayYmd,
+                      tomorrowYmd,
+                      offsetDays: offsetDays,
+                    );
+                  }
+                  return result;
                 }
-
-                final rawNtrInfo = row['NTR_INFO']?.toString().trim() ?? '';
-                final nutritionItems = _parseNeisNutritionItems(rawNtrInfo);
-                final nutritionSummary = nutritionItems
-                    .map((e) => '${e['label']} ${e['value']}'.trim())
-                    .join(' · ');
-
-                final result = <String, dynamic>{
-                  'ymd': chosenYmd,
-                  'requestedYmd': requestedYmd,
-                  'isExactDate': isExactDate,
-                  'dateLabel': dateLabel,
-                  'offsetDays': offsetDays,
-                  'schoolName': _schoolName,
-                  'dishes': dishes,
-                  'calories': row['CAL_INFO']?.toString().trim() ?? '',
-                  'ntrInfo': rawNtrInfo,
-                  'nutrition': nutritionSummary,
-                  'nutritionItems': nutritionItems,
-                  'origin': 'neis',
-                  'updatedAt': DateTime.now().millisecondsSinceEpoch,
-                };
-                await syscalls.kvSet('sys-neis', cacheKey, result);
-                await _storeMealCache(
-                  result,
-                  requestedYmd,
-                  todayYmd,
-                  tomorrowYmd,
-                  offsetDays: offsetDays,
-                );
-                return result;
               }
             }
           }
         }
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[BodockModuleManager] _handleGetMeal error ($requestedYmd): $e');
+      }
     }
 
     final cached = await syscalls.kvGet('sys-neis', cacheKey);
-    if (cached is Map<String, dynamic>) {
-      final cachedCopy = <String, dynamic>{...cached, 'fromCache': true};
-      await _storeMealCache(
-        cachedCopy,
-        requestedYmd,
-        todayYmd,
-        tomorrowYmd,
-        offsetDays: offsetDays,
-      );
+    if (_isValidMealCacheEntry(
+      cached,
+      expectedOffice: officeCode,
+      expectedSchool: schoolCode,
+      expectedYmd: requestedYmd,
+      expectedMealCode: requestedMealCode,
+    )) {
+      final cachedCopy = <String, dynamic>{
+        ...Map<String, dynamic>.from(cached as Map),
+        'fromCache': true,
+      };
       return cachedCopy;
+    } else if (cached != null) {
+      await syscalls.kvRemove('sys-neis', cacheKey);
     }
 
     final isTargetWeekend =
@@ -4517,7 +4781,10 @@ class BodockModuleManager extends ChangeNotifier {
     if (raw.trim().isEmpty) return const [];
     final normalized = raw
         .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
-        .replaceAll('·', '\n');
+        .replaceAll('·', '\n')
+        .replaceAll('：', ':')
+        .replaceAll('&nbsp;', ' ')
+        .replaceAll('&amp;', '&');
     final items = <Map<String, String>>[];
     for (final line in normalized.split('\n')) {
       final trimmed = line.trim();
@@ -4543,13 +4810,19 @@ class BodockModuleManager extends ChangeNotifier {
     String tomorrowYmd, {
     int? offsetDays,
   }) async {
+    // Re-evaluate current KST date at write time so a slow request spanning
+    // midnight cannot overwrite the new day's cache with yesterday's meal.
+    final liveNowKst = _nowUtc().toUtc().add(const Duration(hours: 9));
+    final liveTodayYmd = _formatYmd(liveNowKst);
+    final liveTomorrowYmd = _formatYmd(liveNowKst.add(const Duration(days: 1)));
+
     final prefs = await SharedPreferences.getInstance();
     var changed = false;
-    if (requestedYmd == todayYmd) {
+    if (requestedYmd == liveTodayYmd) {
       _cachedTodayMeal = result;
       await prefs.setString(_cacheTodayMealPrefKey, jsonEncode(result));
       changed = true;
-    } else if (requestedYmd == tomorrowYmd) {
+    } else if (requestedYmd == liveTomorrowYmd) {
       _cachedTomorrowMeal = result;
       await prefs.setString(_cacheTomorrowMealPrefKey, jsonEncode(result));
       changed = true;
@@ -4592,7 +4865,7 @@ class BodockModuleManager extends ChangeNotifier {
   Future<Map<String, dynamic>> _handleGetMonthMeals(
     Map<String, dynamic> params,
   ) async {
-    final nowKst = DateTime.now().toUtc().add(const Duration(hours: 9));
+    final nowKst = _nowUtc().toUtc().add(const Duration(hours: 9));
     final year = _parseOptionalInt(params['year']) ?? nowKst.year;
     final month = (_parseOptionalInt(params['month']) ?? nowKst.month).clamp(1, 12);
     final forceRefresh = params['forceRefresh'] == true;
@@ -4623,6 +4896,46 @@ class BodockModuleManager extends ChangeNotifier {
 
     final cacheKey =
         'neis_month_meals_${officeCode.isNotEmpty ? officeCode : 'demo'}_${schoolCode.isNotEmpty ? schoolCode : 'demo'}_$ym';
+    final flightKey = '$cacheKey|${forceRefresh ? 'force' : 'normal'}';
+    final existingFlight = _inFlightMonthMealFetches[flightKey];
+    if (existingFlight != null) {
+      return existingFlight;
+    }
+
+    final future = _executeGetMonthMeals(
+      params: params,
+      year: year,
+      month: month,
+      ym: ym,
+      fromYmd: fromYmd,
+      toYmd: toYmd,
+      forceRefresh: forceRefresh,
+      officeCode: officeCode,
+      schoolCode: schoolCode,
+      cacheKey: cacheKey,
+    );
+    _inFlightMonthMealFetches[flightKey] = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_inFlightMonthMealFetches[flightKey], future)) {
+        _inFlightMonthMealFetches.remove(flightKey);
+      }
+    }
+  }
+
+  Future<Map<String, dynamic>> _executeGetMonthMeals({
+    required Map<String, dynamic> params,
+    required int year,
+    required int month,
+    required String ym,
+    required String fromYmd,
+    required String toYmd,
+    required bool forceRefresh,
+    required String officeCode,
+    required String schoolCode,
+    required String cacheKey,
+  }) async {
     String? failureReason;
 
     if (officeCode.isEmpty || schoolCode.isEmpty) {
@@ -4647,7 +4960,8 @@ class BodockModuleManager extends ChangeNotifier {
           if (decoded is! Map<String, dynamic>) {
             failureReason = 'NEIS 응답 형식이 올바르지 않습니다.';
           } else {
-            final info = decoded['mealServiceDietInfo'] as List<dynamic>?;
+            final rawInfo = decoded['mealServiceDietInfo'];
+            final info = rawInfo is List ? rawInfo : null;
             if (info == null) {
               // NEIS returns HTTP 200 with a top-level `RESULT` envelope for
               // both true empty periods (`INFO-200`) and API errors (`ERROR-*`).
@@ -4657,6 +4971,7 @@ class BodockModuleManager extends ChangeNotifier {
                   : '';
               if (code == 'INFO-200') {
                 return <String, dynamic>{
+                  'ok': true,
                   'year': year,
                   'month': month,
                   'ym': ym,
@@ -4665,7 +4980,7 @@ class BodockModuleManager extends ChangeNotifier {
                   'days': const <Map<String, dynamic>>[],
                   'origin': 'neis',
                   'resultCode': 'INFO-200',
-                  'updatedAt': DateTime.now().millisecondsSinceEpoch,
+                  'updatedAt': _nowUtc().millisecondsSinceEpoch,
                 };
               }
               failureReason = code.isNotEmpty
@@ -4708,7 +5023,7 @@ class BodockModuleManager extends ChangeNotifier {
                 'meals': byDate,
                 'days': sortedKeys.map((k) => byDate[k]!).toList(),
                 'origin': 'neis',
-                'updatedAt': DateTime.now().millisecondsSinceEpoch,
+                'updatedAt': _nowUtc().millisecondsSinceEpoch,
               };
               if (byDate.isNotEmpty) {
                 await syscalls.kvSet('sys-neis', cacheKey, result);
@@ -4727,18 +5042,13 @@ class BodockModuleManager extends ChangeNotifier {
 
     if (!forceRefresh) {
       final cached = await syscalls.kvGet('sys-neis', cacheKey);
-      if (cached is Map) {
-        final cachedMap = Map<String, dynamic>.from(cached);
-        final cachedMeals = cachedMap['meals'];
-        final cachedDays = cachedMap['days'];
-        final hasCachedData = (cachedMeals is Map && cachedMeals.isNotEmpty) ||
-            (cachedDays is List && cachedDays.isNotEmpty);
-        if (hasCachedData) {
-          return <String, dynamic>{
-            ...cachedMap,
-            'fromCache': true,
-          };
-        }
+      if (_isValidMonthMealsCacheEntry(cached, expectedYm: ym)) {
+        return <String, dynamic>{
+          ...Map<String, dynamic>.from(cached as Map),
+          'fromCache': true,
+        };
+      } else if (cached != null) {
+        await syscalls.kvRemove('sys-neis', cacheKey);
       }
     }
 
