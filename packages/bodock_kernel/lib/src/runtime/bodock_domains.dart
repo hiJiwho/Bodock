@@ -125,6 +125,17 @@ abstract final class BodockDomains {
   // URL Builders & Compatibility Helpers
   // ---------------------------------------------------------------------------
 
+  /// Standalone student no-signup participation web page base URL.
+  static const String studentJoinBaseUrl = '$portalBaseUrl/join/';
+
+  /// Builds the canonical student no-signup participation URL for a 6-digit
+  /// [joinCode] (e.g. `https://bodock.web.app/join/?code=123456`).
+  static String studentJoinUrl(String joinCode) {
+    final digits = joinCode.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.isEmpty) return studentJoinBaseUrl;
+    return '$studentJoinBaseUrl?code=$digits';
+  }
+
   /// Builds the canonical `*.web.app` Flutter Web launcher URL for [moduleId].
   static String moduleWebUrl(String moduleId, {String role = 'class'}) {
     final encodedId = Uri.encodeComponent(moduleId.trim().toLowerCase());

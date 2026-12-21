@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
@@ -3718,16 +3720,59 @@ class _BodockRandomPickerBodyState extends State<_BodockRandomPickerBody> {
   }
 
   Future<void> _loadState() async {
-    final m = widget.manager;
-    if (m == null) return;
     try {
+      // 1) Prefer shared canonical RandomDock state key so home widget & module stay synced.
+      final prefs = await SharedPreferences.getInstance();
+      final sharedRaw = prefs.getString(kBodockRandomDockStateKey);
+      if (sharedRaw != null && sharedRaw.trim().isNotEmpty) {
+        final decoded = jsonDecode(sharedRaw);
+        if (mounted && decoded is Map) {
+          final savedMax = (decoded['maxNumber'] as num?)?.toInt();
+          final rawPickHistory = decoded['pickHistory'];
+          final parsedHistory = <int>[];
+          if (rawPickHistory is List) {
+            for (final item in rawPickHistory) {
+              final match = RegExp(r'^(\d+)').firstMatch(item.toString().trim());
+              if (match != null) {
+                final numVal = int.tryParse(match.group(1)!);
+                if (numVal != null) parsedHistory.add(numVal);
+              }
+            }
+          }
+          final rawMode = decoded['mode']?.toString();
+          final rawDice = decoded['diceValues'];
+          int? restoredDice;
+          if (rawDice is List && rawDice.isNotEmpty) {
+            restoredDice = (rawDice.first as num?)?.toInt().clamp(1, 6);
+          }
+          setState(() {
+            if (savedMax != null) {
+              _maxStudent = savedMax.clamp(1, 50);
+            }
+            _history
+              ..clear()
+              ..addAll(parsedHistory);
+            _isDiceMode = rawMode == 'dice';
+            if (_isDiceMode && restoredDice != null) {
+              _currentResult = restoredDice;
+            } else if (_history.isNotEmpty) {
+              _currentResult = _history.first;
+            }
+          });
+          return;
+        }
+      }
+
+      // 2) Legacy fallback via syscall KV.
+      final m = widget.manager;
+      if (m == null) return;
       final raw = await m.syscalls.kvGet(_kvNamespace, _kvKey);
       if (!mounted || raw is! Map) return;
       final savedMax = (raw['maxStudent'] ?? raw['maxNumber']) as num?;
       final savedHistory = (raw['drawHistory'] ?? raw['history']) as List?;
       setState(() {
         if (savedMax != null) {
-          _maxStudent = savedMax.toInt().clamp(1, 40);
+          _maxStudent = savedMax.toInt().clamp(1, 50);
         }
         if (savedHistory != null) {
           _history
@@ -3742,6 +3787,31 @@ class _BodockRandomPickerBodyState extends State<_BodockRandomPickerBody> {
   }
 
   Future<void> _persistState() async {
+    try {
+      // Merge into shared kBodockRandomDockStateKey without clobbering roster/groups.
+      final prefs = await SharedPreferences.getInstance();
+      final existingRaw = prefs.getString(kBodockRandomDockStateKey);
+      final payload = <String, dynamic>{};
+      if (existingRaw != null && existingRaw.trim().isNotEmpty) {
+        final decoded = jsonDecode(existingRaw);
+        if (decoded is Map) {
+          payload.addAll(Map<String, dynamic>.from(decoded));
+        }
+      }
+      final historyStrings = _history.map((n) => '$n번').toList(growable: false);
+      payload['maxNumber'] = _maxStudent;
+      payload['pickHistory'] = historyStrings;
+      payload['currentPicks'] = _history.isNotEmpty
+          ? <String>['${_history.first}번']
+          : const <String>[];
+      payload['mode'] = _isDiceMode ? 'dice' : 'picker';
+      if (_isDiceMode && _currentResult != null) {
+        payload['diceCount'] = 1;
+        payload['diceValues'] = <int>[_currentResult!.clamp(1, 6)];
+      }
+      await prefs.setString(kBodockRandomDockStateKey, jsonEncode(payload));
+    } catch (_) {}
+
     final m = widget.manager;
     if (m == null) return;
     try {
@@ -3765,6 +3835,32 @@ class _BodockRandomPickerBodyState extends State<_BodockRandomPickerBody> {
       _statusHint = null;
     });
     unawaited(_persistState());
+  }
+
+  Future<void> _confirmResetHistory() async {
+    if (widget.isResizing) return;
+    if (_history.isNotEmpty || _currentResult != null) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('뽑기 기록 초기화'),
+          content: const Text('홈 위젯과 뽑기 모듈의 최근 뽑기 기록을 모두 초기화할까요?'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('취소'),
+            ),
+            FilledButton(
+              key: const Key('bodock_widget_random_reset_confirm'),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('초기화'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+    _resetHistory();
   }
 
   void _resetHistory() {
@@ -3795,6 +3891,17 @@ class _BodockRandomPickerBodyState extends State<_BodockRandomPickerBody> {
     }
 
     final finalPick = pool[_secureRandom.nextInt(pool.length)];
+    if (bodockDisableAnimationsOf(context)) {
+      setState(() {
+        _isDiceMode = false;
+        _isSpinning = false;
+        _statusHint = null;
+        _currentResult = finalPick;
+        _history.insert(0, finalPick);
+      });
+      unawaited(_persistState());
+      return;
+    }
     setState(() {
       _isDiceMode = false;
       _isSpinning = true;
@@ -3828,6 +3935,16 @@ class _BodockRandomPickerBodyState extends State<_BodockRandomPickerBody> {
   void _rollDice() {
     if (widget.isResizing || _isSpinning) return;
     final finalRoll = _secureRandom.nextInt(6) + 1;
+    if (bodockDisableAnimationsOf(context)) {
+      setState(() {
+        _isDiceMode = true;
+        _isSpinning = false;
+        _statusHint = null;
+        _currentResult = finalRoll;
+      });
+      unawaited(_persistState());
+      return;
+    }
     setState(() {
       _isDiceMode = true;
       _isSpinning = true;
@@ -3852,6 +3969,7 @@ class _BodockRandomPickerBodyState extends State<_BodockRandomPickerBody> {
           _currentResult = finalRoll;
           _isSpinning = false;
         });
+        unawaited(_persistState());
       }
     });
   }
@@ -4133,7 +4251,7 @@ class _BodockRandomPickerBodyState extends State<_BodockRandomPickerBody> {
                       const SizedBox(width: 6),
                       GestureDetector(
                         behavior: HitTestBehavior.opaque,
-                        onTap: widget.isResizing ? null : _resetHistory,
+                        onTap: widget.isResizing ? null : () => unawaited(_confirmResetHistory()),
                         child: const Text(
                           '초기화',
                           style: TextStyle(
@@ -4227,7 +4345,7 @@ class _BodockRandomPickerBodyState extends State<_BodockRandomPickerBody> {
               const SizedBox(width: 6),
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: widget.isResizing ? null : _resetHistory,
+                onTap: widget.isResizing ? null : () => unawaited(_confirmResetHistory()),
                 child: Container(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 7, vertical: 3),

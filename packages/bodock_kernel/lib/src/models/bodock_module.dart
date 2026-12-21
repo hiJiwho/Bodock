@@ -172,6 +172,9 @@ class BodockModuleManifest {
     this.hasWidgetFlag,
     this.widget,
     this.category = 'tools',
+    this.subjects = const <String>[],
+    this.gradeBands = const <String>[],
+    this.lessonPhases = const <String>[],
     this.description = '',
     this.ui,
     this.icon = 'widgets',
@@ -205,7 +208,15 @@ class BodockModuleManifest {
   final bool hasBoot;
   final bool? hasWidgetFlag;
   final BodockWidgetSpec? widget;
+  static List<String> _parseStringList(dynamic raw) {
+    if (raw is! List) return const <String>[];
+    return raw.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList(growable: false);
+  }
+
   final String category;
+  final List<String> subjects;
+  final List<String> gradeBands;
+  final List<String> lessonPhases;
   final String description;
   final BodockUiSpec? ui;
   final String icon;
@@ -463,6 +474,9 @@ class BodockModuleManifest {
       hasWidgetFlag: hasWidgetFlag ?? this.hasWidgetFlag,
       widget: widget ?? this.widget,
       category: category,
+      subjects: subjects,
+      gradeBands: gradeBands,
+      lessonPhases: lessonPhases,
       description: description ?? this.description,
       ui: ui,
       icon: icon,
@@ -546,6 +560,9 @@ class BodockModuleManifest {
           json['entryLibrary']?.toString() ??
           'logic.js',
       category: json['category'] as String? ?? 'tools',
+      subjects: _parseStringList(json['subjects']),
+      gradeBands: _parseStringList(json['gradeBands']),
+      lessonPhases: _parseStringList(json['lessonPhases']),
       description: json['description'] as String? ?? '',
       ui: json['ui'] is Map<String, dynamic>
           ? BodockUiSpec.fromJson(json['ui'] as Map<String, dynamic>)

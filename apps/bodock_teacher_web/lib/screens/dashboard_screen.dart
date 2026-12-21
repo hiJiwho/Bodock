@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../models/teacher_console_models.dart';
+import '../widgets/backup_export_dialog.dart';
 import '../widgets/console_widgets.dart';
+import '../widgets/student_join_session_dialog.dart';
 
 /// Timetable view mode on Tab 1 (대시보드).
 enum DashboardTimetableMode {
@@ -234,6 +236,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
           const SizedBox(height: 18),
           _buildAuthAndConnectQuickLaunchRow(context),
           const SizedBox(height: 18),
+          _buildStudentJoinSessionCard(context),
+          const SizedBox(height: 18),
           _buildQuickActionsGrid(),
           const SizedBox(height: 18),
           _buildTodayTimetableSummary(),
@@ -417,6 +421,97 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+
+  Widget _buildStudentJoinSessionCard(BuildContext context) {
+    return ConsoleCard(
+      key: const Key('student_join_session_card'),
+      borderColor: BodockColors.success.withValues(alpha: 0.5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: BodockColors.success.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: const Icon(
+              Icons.qr_code_2_rounded,
+              color: BodockColors.success,
+              size: 26,
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    ConsoleBadge(
+                      label: 'STUDENT JOIN · 무가입',
+                      color: BodockColors.success,
+                      icon: Icons.groups_2_rounded,
+                    ),
+                    ConsoleBadge(
+                      label: '6자리 코드 · QR',
+                      color: BodockColors.primary,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  '학생 무가입 코드 · QR 실시간 참여 세션',
+                  style: TextStyle(
+                    color: BodockColors.textPrimary,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  '개인 Google 계정·실명 수집 없이 6자리 코드와 닉네임만으로 OX·객관식·단답형 투표와 손들기에 참여합니다. (${BodockDomains.studentJoinBaseUrl})',
+                  style: const TextStyle(
+                    color: BodockColors.textSecondary,
+                    fontSize: 12.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          FilledButton.icon(
+            key: const Key('open_student_join_session_button'),
+            onPressed: () {
+              showDialog<void>(
+                context: context,
+                builder: (_) => StudentJoinSessionDialog(
+                  session: widget.session,
+                ),
+              );
+            },
+            style: FilledButton.styleFrom(
+              backgroundColor: BodockColors.success,
+              foregroundColor: Colors.white,
+              minimumSize: const Size(48, 46),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            icon: const Icon(Icons.play_arrow_rounded, size: 18),
+            label: const Text(
+              '참여 세션 열기',
+              style: TextStyle(fontWeight: FontWeight.w800),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildQuickActionsGrid() {
     final items = <({
       int tabIndex,
@@ -474,6 +569,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
         icon: Icons.folder_copy_rounded,
         color: BodockColors.purple,
       ),
+      (
+        tabIndex: -1,
+        title: '데이터 백업 내보내기',
+        desc: '설정·평가·쪽지·보강 JSON/CSV',
+        icon: Icons.download_for_offline_rounded,
+        color: BodockColors.cyan,
+      ),
     ];
 
     return Column(
@@ -495,7 +597,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
             return SizedBox(
               width: 240,
               child: InkWell(
-                onTap: () => widget.onNavigateTab(item.tabIndex),
+                key: item.tabIndex == -1
+                    ? const Key('backup_export_action_card')
+                    : null,
+                onTap: () {
+                  if (item.tabIndex == -1) {
+                    showDialog<void>(
+                      context: context,
+                      builder: (_) => const BackupExportDialog(),
+                    );
+                  } else {
+                    widget.onNavigateTab(item.tabIndex);
+                  }
+                },
                 borderRadius: BorderRadius.circular(16),
                 child: Container(
                   padding: const EdgeInsets.all(15),

@@ -27,3 +27,18 @@ export 'package:bodock_kernel/src/theme/bodock_design_system.dart'
 
 export 'package:bodock_kernel/src/services/bodock_error_sanitizer.dart'
     show BodockErrorSanitizer, installBodockGlobalErrorHandlers;
+export 'package:bodock_kernel/src/runtime/bodock_domains.dart'
+    show BodockDomains;
+export 'package:bodock_kernel/src/services/bodock_class_session_service.dart'
+    show
+        BodockClassSessionParticipant,
+        BodockClassSessionPrompt,
+        BodockClassSessionPromptType,
+        BodockClassSessionResponse,
+        BodockClassSessionService,
+        BodockClassSessionSnapshot,
+        BodockClassSessionSummary;
+export 'package:bodock_kernel/src/ui/bodock_local_qr_view.dart'
+    show BodockLocalQrView, BodockQrMatrix;
+export 'package:bodock_kernel/src/services/bodock_backup_export_service.dart'
+    show BodockBackupExportService, BodockBackupSnapshot;

@@ -54,6 +54,8 @@ export 'src/ui/bodock_integrated_module_view.dart'
         kBodockDefaultSanitizedFallback;
 export 'src/ui/bodock_clock_timer_panel.dart';
 export 'src/ui/bodock_noise_meter_panel.dart';
+export 'src/ui/bodock_random_dice_panel.dart';
+export 'src/ui/bodock_team_scoreboard_panel.dart';
 export 'src/ui/bodock_video_player_panel.dart';
 export 'src/ui/bodock_academic_calendar_panel.dart';
 export 'src/ui/bodock_memo_panel.dart';
@@ -88,3 +90,5 @@ export 'src/ui/bodock_tbp_viewer_dialog.dart';
 export 'src/models/bodock_store_curation.dart';
 export 'src/services/bodock_connectivity_service.dart';
 export 'src/services/bodock_error_sanitizer.dart';
+export 'src/services/bodock_class_session_service.dart';
+export 'src/services/bodock_backup_export_service.dart';
