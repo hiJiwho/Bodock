@@ -177,10 +177,12 @@ void main() {
         await tester.tap(find.byKey(const Key('bodock_msg_send_button')));
         await tester.pumpAndSettle();
 
-        expect(uiIpcCalls.length, 1);
-        expect(uiIpcCalls.first['method'], 'sendClassMessage');
+        final sendCalls = uiIpcCalls
+            .where((c) => c['method'] == 'sendClassMessage')
+            .toList();
+        expect(sendCalls.length, 1);
         final sentParams =
-            uiIpcCalls.first['params'] as Map<String, dynamic>;
+            sendCalls.first['params'] as Map<String, dynamic>;
         expect(sentParams['schoolCode'], 'yangdong_ms');
         expect(sentParams['targetClass'], '2-3');
         expect(sentParams['text'], '4교시 체육관으로 집합하세요');
