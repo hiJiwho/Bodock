@@ -23,16 +23,19 @@ class BodockMessageAck {
   /// Human-readable Korean classroom label (e.g. `2-3` -> `2학년 3반`).
   String get displayLabel {
     final trimmed = classLabel.trim();
-    final match = RegExp(r'^(\d+)[-_](\d+)$').firstMatch(trimmed);
+    final match = RegExp(r'^0*(\d+)[-_]0*(\d+)$').firstMatch(trimmed);
     if (match != null) {
-      return '${match.group(1)}학년 ${match.group(2)}반';
+      return '${int.parse(match.group(1)!)}학년 ${int.parse(match.group(2)!)}반';
     }
     return trimmed.isNotEmpty ? trimmed : classKey;
   }
 
-  /// Local `HH:mm` timestamp string, or empty when timestamp is missing.
+  /// Maximum valid epoch milliseconds supported by Dart `DateTime`.
+  static const int maxValidEpochMs = 8640000000000000;
+
+  /// Local `HH:mm` timestamp string, or empty when timestamp is missing/out-of-range.
   String get formattedTime {
-    if (respondedAtMs <= 0) return '';
+    if (respondedAtMs <= 0 || respondedAtMs > maxValidEpochMs) return '';
     final dt = DateTime.fromMillisecondsSinceEpoch(respondedAtMs);
     final hh = dt.hour.toString().padLeft(2, '0');
     final mm = dt.minute.toString().padLeft(2, '0');
@@ -56,16 +59,16 @@ class BodockMessageAck {
     return 'message_responses/${Uri.encodeComponent(safe)}';
   }
 
-  /// Canonicalizes class keys (`1_1`, `1-1`, `1학년 1반` -> `1-1`).
+  /// Canonicalizes class keys (`1_1`, `01-01`, `1-1`, `1학년 1반` -> `1-1`).
   static String canonicalClassKey(String rawKey) {
     final trimmed = rawKey.trim();
-    final dashMatch = RegExp(r'^(\d+)[-_](\d+)$').firstMatch(trimmed);
+    final dashMatch = RegExp(r'^0*(\d+)\s*[-_/]\s*0*(\d+)$').firstMatch(trimmed);
     if (dashMatch != null) {
-      return '${dashMatch.group(1)}-${dashMatch.group(2)}';
+      return '${int.parse(dashMatch.group(1)!)}-${int.parse(dashMatch.group(2)!)}';
     }
-    final korMatch = RegExp(r'^(\d+)\s*학년\s*(\d+)\s*반$').firstMatch(trimmed);
+    final korMatch = RegExp(r'^0*(\d+)\s*학년\s*0*(\d+)\s*반$').firstMatch(trimmed);
     if (korMatch != null) {
-      return '${korMatch.group(1)}-${korMatch.group(2)}';
+      return '${int.parse(korMatch.group(1)!)}-${int.parse(korMatch.group(2)!)}';
     }
     return trimmed;
   }
@@ -82,19 +85,37 @@ class BodockMessageAck {
     final normalizedExpected = expectedSchoolCode.trim().toLowerCase();
     final byKey = <String, BodockMessageAck>{};
 
+    int parseCandidateTs(Object? v) {
+      if (v is int) {
+        return (v > 0 && v <= maxValidEpochMs) ? v : 0;
+      }
+      if (v is num) {
+        if (v.isNaN || v.isInfinite) return 0;
+        final asInt = v.toInt();
+        return (asInt > 0 && asInt <= maxValidEpochMs) ? asInt : 0;
+      }
+      if (v is String) {
+        final parsed = num.tryParse(v.trim());
+        if (parsed == null || parsed.isNaN || parsed.isInfinite) return 0;
+        final asInt = parsed.toInt();
+        return (asInt > 0 && asInt <= maxValidEpochMs) ? asInt : 0;
+      }
+      return 0;
+    }
+
     int parseTimestamp(Map<dynamic, dynamic> data) {
-      final tsRaw =
-          data['respondedAt'] ?? data['acknowledgedAt'] ?? data['timestamp'];
-      return tsRaw is int ? tsRaw : (tsRaw is num ? tsRaw.toInt() : 0);
+      for (final key in const ['respondedAt', 'acknowledgedAt', 'timestamp']) {
+        final ts = parseCandidateTs(data[key]);
+        if (ts > 0) return ts;
+      }
+      return 0;
     }
 
     void addEntry(String fallbackKey, Map<dynamic, dynamic> data) {
       final ts = parseTimestamp(data);
       if (ts <= 0) return;
       final school = (data['schoolCode'] ?? '').toString().trim().toLowerCase();
-      if (normalizedExpected.isNotEmpty &&
-          school.isNotEmpty &&
-          school != normalizedExpected) {
+      if (normalizedExpected.isNotEmpty && school != normalizedExpected) {
         return;
       }
       final rawLabel = (data['classLabel'] ?? data['classKey'] ?? fallbackKey)
@@ -112,7 +133,12 @@ class BodockMessageAck {
         responderName: (data['responderName'] ?? '').toString().trim(),
       );
       final prev = byKey[key];
-      if (prev == null || entry.respondedAtMs >= prev.respondedAtMs) {
+      if (prev == null ||
+          entry.respondedAtMs > prev.respondedAtMs ||
+          (entry.respondedAtMs == prev.respondedAtMs &&
+              (entry.responseText.length > prev.responseText.length ||
+                  (entry.responseText.length == prev.responseText.length &&
+                      entry.responderName.compareTo(prev.responderName) > 0)))) {
         byKey[key] = entry;
       }
     }
@@ -151,7 +177,8 @@ class BodockMessageAck {
           a[i].respondedAtMs != b[i].respondedAtMs ||
           a[i].response != b[i].response ||
           a[i].responseText != b[i].responseText ||
-          a[i].responderName != b[i].responderName) {
+          a[i].responderName != b[i].responderName ||
+          a[i].schoolCode != b[i].schoolCode) {
         return false;
       }
     }

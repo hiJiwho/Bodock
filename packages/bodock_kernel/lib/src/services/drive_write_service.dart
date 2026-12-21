@@ -45,6 +45,67 @@ class BodockTokenRefreshResult {
   final String? refreshToken;
 }
 
+/// Structured error parsed from `bdm_cloud_worker` (`{ ok: false, error: {...} }`)
+/// or direct Google Drive v3 API error responses.
+class BodockDriveError {
+  const BodockDriveError({
+    required this.code,
+    required this.message,
+    required this.statusCode,
+    this.retryAfterSeconds,
+    this.upstreamReason,
+  });
+
+  final String code;
+  final String message;
+  final int statusCode;
+  final int? retryAfterSeconds;
+  final String? upstreamReason;
+
+  bool get isAuthExpired => statusCode == 401 || code == 'UNAUTHORIZED';
+  bool get isForbidden => statusCode == 403 || code == 'FORBIDDEN';
+  bool get isQuotaExceeded => code == 'QUOTA_EXCEEDED';
+  bool get isNotFound => statusCode == 404 || code == 'NOT_FOUND';
+  bool get isRateLimited => statusCode == 429 || code == 'RATE_LIMITED';
+  bool get isRetryable =>
+      statusCode == 429 ||
+      (statusCode >= 500 && statusCode <= 599) ||
+      code == 'RATE_LIMITED' ||
+      code == 'SERVICE_UNAVAILABLE' ||
+      code == 'GATEWAY_TIMEOUT';
+
+  /// User-facing Korean recovery hint for CloudDock / Teacher Console UI.
+  String get userMessage {
+    if (isAuthExpired) {
+      return '구글 드라이브 인증이 만료되었습니다. 다시 연결해 주세요.';
+    }
+    if (isQuotaExceeded) {
+      return '구글 드라이브 저장 용량이 부족합니다. 용량을 확보한 뒤 다시 시도해 주세요.';
+    }
+    if (isForbidden) {
+      return '구글 드라이브 접근 권한이 부족합니다. 권한을 다시 허용해 주세요.';
+    }
+    if (isNotFound) {
+      return '요청한 클라우드 파일을 찾을 수 없습니다.';
+    }
+    if (isRateLimited) {
+      final sec = retryAfterSeconds;
+      return sec != null
+          ? '요청이 일시적으로 많습니다. 약 $sec초 후 다시 시도해 주세요.'
+          : '요청이 일시적으로 많습니다. 잠시 후 다시 시도해 주세요.';
+    }
+    if (statusCode == 504 || code == 'GATEWAY_TIMEOUT') {
+      return '클라우드 응답 시간이 초과되었습니다. 네트워크 상태를 확인 후 다시 시도해 주세요.';
+    }
+    if (statusCode >= 500) {
+      return '구글 드라이브 서버가 일시적으로 불안정합니다. 잠시 후 다시 시도해 주세요.';
+    }
+    return message.isNotEmpty
+        ? message
+        : '클라우드 요청 처리 중 오류가 발생했습니다 (HTTP $statusCode).';
+  }
+}
+
 /// Result of uploading or updating a `.pen` / `.file.pen` / `.tbp` file to Google Drive.
 class BodockDriveUploadResult {
   const BodockDriveUploadResult({
@@ -53,6 +114,9 @@ class BodockDriveUploadResult {
     this.name,
     this.mimeType,
     this.error,
+    this.errorCode,
+    this.statusCode,
+    this.retryAfterSeconds,
   });
 
   final bool ok;
@@ -60,6 +124,9 @@ class BodockDriveUploadResult {
   final String? name;
   final String? mimeType;
   final String? error;
+  final String? errorCode;
+  final int? statusCode;
+  final int? retryAfterSeconds;
 
   Map<String, dynamic> toJson() => {
         'ok': ok,
@@ -68,6 +135,9 @@ class BodockDriveUploadResult {
         if (name != null) 'name': name,
         if (mimeType != null) 'mimeType': mimeType,
         if (error != null) 'error': error,
+        if (errorCode != null) 'errorCode': errorCode,
+        if (statusCode != null) 'statusCode': statusCode,
+        if (retryAfterSeconds != null) 'retryAfterSeconds': retryAfterSeconds,
       };
 }
 
@@ -79,6 +149,9 @@ class BodockDriveRenameResult {
     this.name,
     this.mimeType,
     this.error,
+    this.errorCode,
+    this.statusCode,
+    this.retryAfterSeconds,
   });
 
   final bool ok;
@@ -86,6 +159,9 @@ class BodockDriveRenameResult {
   final String? name;
   final String? mimeType;
   final String? error;
+  final String? errorCode;
+  final int? statusCode;
+  final int? retryAfterSeconds;
 
   Map<String, dynamic> toJson() => {
         'ok': ok,
@@ -94,6 +170,9 @@ class BodockDriveRenameResult {
         if (name != null) 'name': name,
         if (mimeType != null) 'mimeType': mimeType,
         if (error != null) 'error': error,
+        if (errorCode != null) 'errorCode': errorCode,
+        if (statusCode != null) 'statusCode': statusCode,
+        if (retryAfterSeconds != null) 'retryAfterSeconds': retryAfterSeconds,
       };
 }
 
@@ -105,6 +184,8 @@ class BodockDriveCascadeDeleteResult {
     this.failedFileIds = const [],
     this.is32HexPointer = false,
     this.error,
+    this.errorCode,
+    this.statusCode,
   });
 
   final bool ok;
@@ -112,6 +193,8 @@ class BodockDriveCascadeDeleteResult {
   final List<String> failedFileIds;
   final bool is32HexPointer;
   final String? error;
+  final String? errorCode;
+  final int? statusCode;
 
   Map<String, dynamic> toJson() => {
         'ok': ok,
@@ -119,6 +202,8 @@ class BodockDriveCascadeDeleteResult {
         'failedFileIds': failedFileIds,
         'is32HexPointer': is32HexPointer,
         if (error != null) 'error': error,
+        if (errorCode != null) 'errorCode': errorCode,
+        if (statusCode != null) 'statusCode': statusCode,
       };
 }
 
@@ -131,7 +216,162 @@ class BodockDriveWriteService {
     this.oauthClientId,
     this.oauthClientSecret,
     this.customRefresher,
-  }) : _client = httpClient ?? http.Client();
+    Future<void> Function(Duration)? retryDelay,
+  })  : _client = httpClient ?? http.Client(),
+        _retryDelay = retryDelay ?? Future<void>.delayed;
+
+  final Future<void> Function(Duration) _retryDelay;
+
+  /// Parses an HTTP `Retry-After` header (integer seconds) clamped to 1..15s.
+  static int? parseRetryAfterSeconds(String? rawHeader, {int maxSeconds = 15}) {
+    if (rawHeader == null) return null;
+    final trimmed = rawHeader.trim();
+    if (trimmed.isEmpty) return null;
+    final parsed = int.tryParse(trimmed);
+    if (parsed != null) {
+      return parsed.clamp(1, maxSeconds);
+    }
+    return null;
+  }
+
+  /// Parses an error payload from either `bdm_cloud_worker` or Google Drive v3 API.
+  static BodockDriveError parseCloudError(
+    int statusCode,
+    String body, {
+    Map<String, String>? headers,
+  }) {
+    String? code;
+    String? message;
+    String? reason;
+    int? retryAfter = parseRetryAfterSeconds(
+      headers?['retry-after'] ?? headers?['Retry-After'],
+    );
+
+    if (body.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(body);
+        if (decoded is Map<String, dynamic>) {
+          final err = decoded['error'];
+          if (err is Map<String, dynamic>) {
+            if (err['code'] is String && (err['code'] as String).trim().isNotEmpty) {
+              code = (err['code'] as String).trim();
+            }
+            if (err['message'] is String &&
+                (err['message'] as String).trim().isNotEmpty) {
+              message = (err['message'] as String).trim();
+            }
+            final rawRetry = err['retryAfter'] ??
+                (err['details'] is Map ? (err['details'] as Map)['retryAfter'] : null);
+            if (rawRetry is num && rawRetry > 0) {
+              retryAfter ??= rawRetry.toInt().clamp(1, 15);
+            }
+            final errors = err['errors'];
+            if (errors is List && errors.isNotEmpty && errors.first is Map) {
+              reason = (errors.first as Map)['reason']?.toString();
+            }
+            final details = err['details'];
+            if (reason == null && details is Map && details['upstreamReason'] != null) {
+              reason = details['upstreamReason'].toString();
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (code == null) {
+      if (statusCode == 401) {
+        code = 'UNAUTHORIZED';
+      } else if (statusCode == 403) {
+        if (reason == 'storageQuotaExceeded' || reason == 'quotaExceeded') {
+          code = 'QUOTA_EXCEEDED';
+        } else if (reason == 'rateLimitExceeded' ||
+            reason == 'userRateLimitExceeded' ||
+            reason == 'dailyLimitExceeded') {
+          code = 'RATE_LIMITED';
+        } else {
+          code = 'FORBIDDEN';
+        }
+      } else if (statusCode == 404) {
+        code = 'NOT_FOUND';
+      } else if (statusCode == 429) {
+        code = 'RATE_LIMITED';
+      } else if (statusCode == 503) {
+        code = 'SERVICE_UNAVAILABLE';
+      } else if (statusCode == 504) {
+        code = 'GATEWAY_TIMEOUT';
+      } else if (statusCode >= 500) {
+        code = 'UPSTREAM_ERROR';
+      } else {
+        code = 'BAD_REQUEST';
+      }
+    }
+
+    return BodockDriveError(
+      code: code,
+      message: message ?? 'Google Drive request failed (HTTP $statusCode)',
+      statusCode: statusCode,
+      retryAfterSeconds: retryAfter,
+      upstreamReason: reason,
+    );
+  }
+
+  /// Deterministic duplicate resolution for Drive file lists:
+  /// keeps the entry with the latest `modifiedTime` per normalized filename,
+  /// tie-breaking by `id` ascending.
+  static List<Map<String, dynamic>> deduplicateByLatestModified(
+    List<Map<String, dynamic>> files,
+  ) {
+    final byName = <String, Map<String, dynamic>>{};
+    for (final file in files) {
+      final rawName = (file['name'] ?? file['title'] ?? file['id'] ?? '')
+          .toString()
+          .trim()
+          .toLowerCase();
+      if (rawName.isEmpty) continue;
+      final existing = byName[rawName];
+      if (existing == null) {
+        byName[rawName] = file;
+        continue;
+      }
+      final existingMs = _parseModifiedMs(existing['modifiedTime'] ?? existing['updatedAt']);
+      final candidateMs = _parseModifiedMs(file['modifiedTime'] ?? file['updatedAt']);
+      final existingId = (existing['id'] ?? '').toString();
+      final candidateId = (file['id'] ?? '').toString();
+      if (candidateMs > existingMs ||
+          (candidateMs == existingMs && candidateId.compareTo(existingId) < 0)) {
+        byName[rawName] = file;
+      }
+    }
+    final result = byName.values.toList();
+    result.sort((a, b) {
+      final aMs = _parseModifiedMs(a['modifiedTime'] ?? a['updatedAt']);
+      final bMs = _parseModifiedMs(b['modifiedTime'] ?? b['updatedAt']);
+      if (bMs != aMs) return bMs.compareTo(aMs);
+      final nameCmp =
+          (a['name'] ?? '').toString().compareTo((b['name'] ?? '').toString());
+      if (nameCmp != 0) return nameCmp;
+      return (a['id'] ?? '').toString().compareTo((b['id'] ?? '').toString());
+    });
+    return result;
+  }
+
+  static int _parseModifiedMs(Object? raw) {
+    if (raw is int) return raw;
+    if (raw is num) return raw.toInt();
+    if (raw is String && raw.trim().isNotEmpty) {
+      final asInt = int.tryParse(raw.trim());
+      if (asInt != null) return asInt;
+      final dt = DateTime.tryParse(raw.trim());
+      if (dt != null) return dt.millisecondsSinceEpoch;
+    }
+    return 0;
+  }
+
+  static int _parseExpiresIn(Object? raw) {
+    if (raw is num) return raw.toInt();
+    if (raw is String) return int.tryParse(raw.trim()) ?? 3600;
+    return 3600;
+  }
 
   static const String cloudConnectUrl = kBoardestCloudConnectUrl;
   static const String teacherOAuthUrl = kBoardestTeacherOAuthUrl;
@@ -284,8 +524,7 @@ class BodockDriveWriteService {
             return BodockTokenRefreshResult(
               accessToken: newAccess,
               expiresInSeconds:
-                  (json['expiresIn'] ?? json['expires_in'] as num?)?.toInt() ??
-                      3600,
+                  _parseExpiresIn(json['expiresIn'] ?? json['expires_in']),
               refreshToken:
                   (json['refreshToken'] ?? json['refresh_token'])?.toString(),
             );
@@ -296,14 +535,45 @@ class BodockDriveWriteService {
     return null;
   }
 
-  /// Executes a Drive HTTP call with automatic 1-time Refresh Token recovery on HTTP 401.
+  /// Retries an HTTP call with exponential backoff strictly on HTTP 429 or 5xx.
+  /// Never retries 400, 401, 403, or 404. Honors `Retry-After` headers.
+  Future<http.Response> executeWithRetry({
+    required Future<http.Response> Function() request,
+    int maxRetries = 2,
+    Duration initialBackoff = const Duration(milliseconds: 300),
+  }) async {
+    var attempt = 0;
+    while (true) {
+      final response = await request();
+      final status = response.statusCode;
+      final isRetryable = status == 429 || (status >= 500 && status <= 599);
+      if (!isRetryable || attempt >= maxRetries) {
+        return response;
+      }
+      final retryAfterSec = parseRetryAfterSeconds(
+        response.headers['retry-after'] ?? response.headers['Retry-After'],
+      );
+      final waitDuration = retryAfterSec != null
+          ? Duration(seconds: retryAfterSec)
+          : Duration(milliseconds: initialBackoff.inMilliseconds * (1 << attempt));
+      attempt++;
+      await _retryDelay(waitDuration);
+    }
+  }
+
+  /// Executes a Drive HTTP call with automatic 429/5xx exponential backoff AND
+  /// 1-time Refresh Token recovery on HTTP 401.
   Future<http.Response> executeWithAutoRefresh({
     required String accessToken,
     String? refreshToken,
     required Future<http.Response> Function(String token) request,
     Future<void> Function(BodockTokenRefreshResult refreshed)? onTokenRefreshed,
+    int maxRetries = 2,
   }) async {
-    var response = await request(accessToken);
+    var response = await executeWithRetry(
+      request: () => request(accessToken),
+      maxRetries: maxRetries,
+    );
     if (response.statusCode != 401) return response;
 
     final rt = refreshToken?.trim() ?? '';
@@ -316,7 +586,10 @@ class BodockDriveWriteService {
     if (onTokenRefreshed != null) {
       await onTokenRefreshed(refreshed);
     }
-    response = await request(refreshed.accessToken);
+    response = await executeWithRetry(
+      request: () => request(refreshed.accessToken),
+      maxRetries: maxRetries,
+    );
     return response;
   }
 
@@ -328,7 +601,8 @@ class BodockDriveWriteService {
     String? parentId,
     Future<void> Function(BodockTokenRefreshResult refreshed)? onTokenRefreshed,
   }) async {
-    final escapedName = folderName.replaceAll("'", "\\'");
+    final escapedName =
+        folderName.replaceAll(r'\', r'\\').replaceAll("'", r"\'");
     final parentClause =
         (parentId != null && parentId.isNotEmpty) ? " and '$parentId' in parents" : '';
     final q = Uri.encodeComponent(
@@ -346,10 +620,13 @@ class BodockDriveWriteService {
           .timeout(const Duration(seconds: 15)),
     );
 
-    if (listResp.statusCode == 200) {
-      final decoded = jsonDecode(listResp.body) as Map<String, dynamic>;
+    if (listResp.statusCode != 200) {
+      return null;
+    }
+    final decoded = jsonDecode(listResp.body);
+    if (decoded is Map<String, dynamic>) {
       final files = decoded['files'] as List<dynamic>? ?? const [];
-      if (files.isNotEmpty) {
+      if (files.isNotEmpty && files.first is Map) {
         final id = (files.first as Map)['id']?.toString();
         if (id != null && id.isNotEmpty) return id;
       }
@@ -444,40 +721,61 @@ class BodockDriveWriteService {
             '$_driveUploadApi?uploadType=multipart&fields=id,name,mimeType',
           );
 
-    final resp = await executeWithAutoRefresh(
-      accessToken: effectiveAccess,
-      refreshToken: refreshToken,
-      onTokenRefreshed: handleRefresh,
-      request: (tok) {
-        final headers = {
-          'Authorization': 'Bearer $tok',
-          'Content-Type': 'multipart/related; boundary=$boundary',
-        };
-        return isUpdate
-            ? _client
-                .patch(uri, headers: headers, body: payload)
-                .timeout(const Duration(seconds: 30))
-            : _client
-                .post(uri, headers: headers, body: payload)
-                .timeout(const Duration(seconds: 30));
-      },
-    );
+    try {
+      final resp = await executeWithAutoRefresh(
+        accessToken: effectiveAccess,
+        refreshToken: refreshToken,
+        onTokenRefreshed: handleRefresh,
+        request: (tok) {
+          final headers = {
+            'Authorization': 'Bearer $tok',
+            'Content-Type': 'multipart/related; boundary=$boundary',
+          };
+          return isUpdate
+              ? _client
+                  .patch(uri, headers: headers, body: payload)
+                  .timeout(const Duration(seconds: 30))
+              : _client
+                  .post(uri, headers: headers, body: payload)
+                  .timeout(const Duration(seconds: 30));
+        },
+      );
 
-    if (resp.statusCode >= 200 && resp.statusCode < 300) {
-      final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
+      if (resp.statusCode >= 200 && resp.statusCode < 300) {
+        final decoded = jsonDecode(resp.body);
+        final map = decoded is Map<String, dynamic>
+            ? decoded
+            : const <String, dynamic>{};
+        return BodockDriveUploadResult(
+          ok: true,
+          fileId: map['id']?.toString(),
+          name: map['name']?.toString() ?? fileName,
+          mimeType: map['mimeType']?.toString() ?? mimeType,
+          statusCode: resp.statusCode,
+        );
+      }
+
+      final parsedErr = parseCloudError(
+        resp.statusCode,
+        resp.body,
+        headers: resp.headers,
+      );
       return BodockDriveUploadResult(
-        ok: true,
-        fileId: decoded['id']?.toString(),
-        name: decoded['name']?.toString() ?? fileName,
-        mimeType: decoded['mimeType']?.toString() ?? mimeType,
+        ok: false,
+        name: fileName,
+        error: parsedErr.userMessage,
+        errorCode: parsedErr.code,
+        statusCode: parsedErr.statusCode,
+        retryAfterSeconds: parsedErr.retryAfterSeconds,
+      );
+    } catch (e) {
+      return BodockDriveUploadResult(
+        ok: false,
+        name: fileName,
+        error: 'Google Drive upload error: ${e.runtimeType}',
+        errorCode: 'NETWORK_ERROR',
       );
     }
-
-    return BodockDriveUploadResult(
-      ok: false,
-      name: fileName,
-      error: 'Google Drive upload failed (HTTP ${resp.statusCode})',
-    );
   }
 
   /// Renames a Google Drive file via `PATCH /drive/v3/files/{fileId}`.
@@ -537,11 +835,19 @@ class BodockDriveWriteService {
         );
       }
 
+      final parsedErr = parseCloudError(
+        resp.statusCode,
+        resp.body,
+        headers: resp.headers,
+      );
       return BodockDriveRenameResult(
         ok: false,
         fileId: trimmedId,
         name: trimmedName,
-        error: 'Google Drive rename failed (HTTP ${resp.statusCode})',
+        error: parsedErr.userMessage,
+        errorCode: parsedErr.code,
+        statusCode: parsedErr.statusCode,
+        retryAfterSeconds: parsedErr.retryAfterSeconds,
       );
     } catch (e) {
       return BodockDriveRenameResult(
@@ -569,7 +875,7 @@ class BodockDriveWriteService {
         onTokenRefreshed: onTokenRefreshed,
         request: (tok) => _client
             .delete(
-              Uri.parse('$_driveFilesApi/$trimmed'),
+              Uri.parse('$_driveFilesApi/${Uri.encodeComponent(trimmed)}'),
               headers: {'Authorization': 'Bearer $tok'},
             )
             .timeout(const Duration(seconds: 15)),
@@ -614,7 +920,7 @@ class BodockDriveWriteService {
           onTokenRefreshed: handleRefresh,
           request: (tok) => _client
               .get(
-                Uri.parse('$_driveFilesApi/$fileId?alt=media'),
+                Uri.parse('$_driveFilesApi/${Uri.encodeComponent(fileId)}?alt=media'),
                 headers: {'Authorization': 'Bearer $tok'},
               )
               .timeout(const Duration(seconds: 12)),
@@ -640,7 +946,9 @@ class BodockDriveWriteService {
 
     final deleted = <String>[];
     final failed = <String>[];
-    for (final targetId in orderedTargets) {
+    final childTargets =
+        orderedTargets.where((id) => id != fileId).toList(growable: false);
+    for (final targetId in childTargets) {
       final ok = await deleteFile(
         fileId: targetId,
         accessToken: effectiveAccess,
@@ -651,6 +959,21 @@ class BodockDriveWriteService {
         deleted.add(targetId);
       } else {
         failed.add(targetId);
+      }
+    }
+    // Only delete the pointer file itself if all referenced child assets were
+    // cleanly deleted (prevents orphaning child Drive files on partial failure).
+    if (failed.isEmpty) {
+      final pointerOk = await deleteFile(
+        fileId: fileId,
+        accessToken: effectiveAccess,
+        refreshToken: refreshToken,
+        onTokenRefreshed: handleRefresh,
+      );
+      if (pointerOk) {
+        deleted.add(fileId);
+      } else {
+        failed.add(fileId);
       }
     }
 

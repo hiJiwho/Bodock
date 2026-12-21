@@ -321,18 +321,25 @@ class BodockModuleManager extends ChangeNotifier {
             return jsonEncode({'ok': true, 'data': res});
           }
           // getMessages / setMessages: read or write classroom messages via sys-rtdb
-          final school = params['schoolCode']?.toString() ??
-              (_schoolId.isNotEmpty ? _schoolId : 'demo');
-          final classId = params['classId']?.toString() ?? '$_grade-$_classNo';
+          final rawSchool = params['schoolCode']?.toString().trim() ?? '';
+          final school = (rawSchool.isNotEmpty
+                  ? rawSchool
+                  : (_schoolId.trim().isNotEmpty ? _schoolId.trim() : 'demo'))
+              .toLowerCase();
+          final classId = params['classId']?.toString().trim().isNotEmpty == true
+              ? params['classId'].toString().trim()
+              : '$_grade-$_classNo';
+          final encodedSchool = Uri.encodeComponent(school);
+          final encodedClass = Uri.encodeComponent(classId);
           if (method == 'setMessages') {
             final res = await syscalls.ipcCall('sys-rtdb', 'set', {
-              'path': 'messages/$school/$classId',
+              'path': 'messages/$encodedSchool/$encodedClass/latest',
               'value': params['messages'] ?? params['value'] ?? const [],
             });
             return jsonEncode({'ok': true, 'data': res});
           }
           final raw = await syscalls.ipcCall('sys-rtdb', 'get', {
-            'path': 'messages/$school/$classId',
+            'path': 'messages/$encodedSchool/$encodedClass/latest',
           });
           final List<dynamic> messages;
           if (raw is List) {
@@ -1710,6 +1717,14 @@ class BodockModuleManager extends ChangeNotifier {
         final value = op['value'];
         try {
           final token = _classroomAuthIdToken;
+          if (path.startsWith('class_tasks/') && method == 'PUT') {
+            if (identical(_pendingRtdbWrites[path], op)) {
+              _pendingRtdbWrites.remove(path);
+            }
+            await loadClassroomTasks(syncRemote: true);
+            flushed++;
+            continue;
+          }
           var url = buildBodockRtdbUrl(_rtdbBaseUrl, path, idToken: token);
           var resp = await syscalls.netFetch(
             url,
@@ -3967,8 +3982,12 @@ class BodockModuleManager extends ChangeNotifier {
             }
             if (status == 401 || status == 403 || status == 429 || status >= 500) {
               _enqueuePendingRtdbWrite(path, 'PATCH', value);
+              final isEatCallPath =
+                  path.startsWith('eat_calls/') || path.startsWith('meal_calls/');
               if (status == 401 || status == 403) {
-                _sysRtdbAuthBlocked = true;
+                if (!isEatCallPath) {
+                  _sysRtdbAuthBlocked = true;
+                }
                 _classroomAuthNeedsRelogin = true;
                 _safeNotifyListeners();
               } else {
@@ -4096,7 +4115,24 @@ class BodockModuleManager extends ChangeNotifier {
           final rawMsg =
               (params['mealMessage'] ?? params['message'])?.toString().trim() ??
                   '';
+          if ((g.isEmpty || c.isEmpty) && targetClass.contains('_')) {
+            final parts = targetClass.split('_');
+            if (parts.length == 2) {
+              if (g.isEmpty) g = parts[0].trim();
+              if (c.isEmpty) c = parts[1].trim();
+            }
+          }
+          final upperTarget = targetClass.toUpperCase();
+          final isBroadcastTarget =
+              upperTarget == 'ALL' || upperTarget.startsWith('HALL_');
+          if ((g.isEmpty || c.isEmpty) && !isBroadcastTarget) {
+            return {'ok': false, 'error': 'invalid_target'};
+          }
           final nowMs = DateTime.now().millisecondsSinceEpoch;
+          final rawCallId = params['callId']?.toString().trim() ?? '';
+          final callId = rawCallId.isNotEmpty
+              ? rawCallId
+              : 'call_${school}_${isBroadcastTarget ? upperTarget : '${g}_$c'}_$nowMs';
           final payload = <String, dynamic>{
             'schoolCode': school,
             'grade': int.tryParse(g) ?? g,
@@ -4104,16 +4140,22 @@ class BodockModuleManager extends ChangeNotifier {
             'classNo': int.tryParse(c) ?? c,
             'called': true,
             'cancelled': false,
+            'cancelledAt': null,
+            'cancelledBy': null,
+            'acknowledged': false,
+            'acknowledgedAt': null,
+            'response': null,
+            'callId': callId,
             'mealMessage': rawMsg.isNotEmpty ? rawMsg : '급식실로 이동해 주세요!',
+            'message': rawMsg.isNotEmpty ? rawMsg : '급식실로 이동해 주세요!',
             'lastCalledAt': nowMs,
             'calledAt': nowMs,
+            'updatedAt': nowMs,
             'calledBy': sender,
           };
           final rtdbPath = (g.isNotEmpty && c.isNotEmpty)
-              ? 'eat_calls/${school}_${g}_$c'
-              : (targetClass.toUpperCase() == 'ALL'
-                  ? 'meal_calls/$school/latest'
-                  : 'eat_calls/${school}_${g}_$c');
+              ? 'eat_calls/${Uri.encodeComponent('${school}_${g}_$c')}'
+              : 'meal_calls/${Uri.encodeComponent(school)}/latest';
           final explicitAuth = (params['idToken'] ?? params['auth'])?.toString().trim();
           return await syscalls.ipcCall('sys-rtdb', 'patch', {
             'path': rtdbPath,
@@ -4135,12 +4177,19 @@ class BodockModuleManager extends ChangeNotifier {
               (params['classNum'] ?? params['classNo'])?.toString().trim() ??
                   '';
           final targetClass = params['targetClass']?.toString().trim() ?? '';
-          if ((g.isEmpty || c.isEmpty) && targetClass.contains('-')) {
-            final parts = targetClass.split('-');
+          if ((g.isEmpty || c.isEmpty) &&
+              (targetClass.contains('-') || targetClass.contains('_'))) {
+            final parts = targetClass.split(RegExp(r'[-_]'));
             if (parts.length == 2) {
               if (g.isEmpty) g = parts[0].trim();
               if (c.isEmpty) c = parts[1].trim();
             }
+          }
+          final upperCancelTarget = targetClass.toUpperCase();
+          final isCancelBroadcast = upperCancelTarget == 'ALL' ||
+              upperCancelTarget.startsWith('HALL_');
+          if ((g.isEmpty || c.isEmpty) && !isCancelBroadcast) {
+            return {'ok': false, 'error': 'invalid_target'};
           }
           final rawSender = params['sender']?.toString().trim() ?? '';
           final sender = rawSender.isNotEmpty ? rawSender : '교사';
@@ -4154,13 +4203,13 @@ class BodockModuleManager extends ChangeNotifier {
             'cancelled': true,
             'cancelledAt': nowMs,
             'cancelledBy': sender,
+            'updatedAt': nowMs,
             'mealMessage': '',
+            'message': '',
           };
           final rtdbPath = (g.isNotEmpty && c.isNotEmpty)
-              ? 'eat_calls/${school}_${g}_$c'
-              : (targetClass.toUpperCase() == 'ALL'
-                  ? 'meal_calls/$school/latest'
-                  : 'eat_calls/${school}_${g}_$c');
+              ? 'eat_calls/${Uri.encodeComponent('${school}_${g}_$c')}'
+              : 'meal_calls/${Uri.encodeComponent(school)}/latest';
           final explicitAuth = (params['idToken'] ?? params['auth'])?.toString().trim();
           return await syscalls.ipcCall('sys-rtdb', 'patch', {
             'path': rtdbPath,
@@ -4460,13 +4509,21 @@ class BodockModuleManager extends ChangeNotifier {
           String storageOrigin = 'local-cache';
           if (accessToken != null && accessToken.isNotEmpty) {
             try {
-              final writeSvc = BodockDriveWriteService();
-              final up = await writeSvc.uploadFile(
+              final up = await _driveWriteService.uploadFile(
                 accessToken: accessToken,
+                refreshToken: _cloudRefreshToken,
                 fileName: link.fileName,
                 bytes: utf8.encode(link.toTbpJsonString()),
                 mimeType: 'application/vnd.bodock.tbp',
                 parentFolderId: 'appDataFolder',
+                onTokenRefreshed: (refreshed) async {
+                  _cloudDriveToken = refreshed.accessToken;
+                  if (refreshed.refreshToken != null &&
+                      refreshed.refreshToken!.trim().isNotEmpty) {
+                    _cloudRefreshToken = refreshed.refreshToken!.trim();
+                  }
+                  notifyListeners();
+                },
               );
               uploadedDriveId = up.fileId ?? '';
               storageOrigin = 'drive-appdata';
@@ -4536,7 +4593,7 @@ class BodockModuleManager extends ChangeNotifier {
             try {
               await http
                   .delete(
-                    Uri.parse('$_driveApiBase/files/$deleteId'),
+                    Uri.parse('$_driveApiBase/files/${Uri.encodeComponent(deleteId)}'),
                     headers: {'Authorization': 'Bearer $accessToken'},
                   )
                   .timeout(const Duration(seconds: 8));
@@ -4718,6 +4775,10 @@ class BodockModuleManager extends ChangeNotifier {
             existingFileId: params['fileId']?.toString(),
             onTokenRefreshed: (refreshed) async {
               _cloudDriveToken = refreshed.accessToken;
+              if (refreshed.refreshToken != null &&
+                  refreshed.refreshToken!.trim().isNotEmpty) {
+                _cloudRefreshToken = refreshed.refreshToken!.trim();
+              }
               notifyListeners();
             },
           );
@@ -4744,6 +4805,10 @@ class BodockModuleManager extends ChangeNotifier {
                 : null,
             onTokenRefreshed: (refreshed) async {
               _cloudDriveToken = refreshed.accessToken;
+              if (refreshed.refreshToken != null &&
+                  refreshed.refreshToken!.trim().isNotEmpty) {
+                _cloudRefreshToken = refreshed.refreshToken!.trim();
+              }
               notifyListeners();
             },
           );
@@ -4769,6 +4834,10 @@ class BodockModuleManager extends ChangeNotifier {
             refreshToken: _cloudRefreshToken,
             onTokenRefreshed: (refreshed) async {
               _cloudDriveToken = refreshed.accessToken;
+              if (refreshed.refreshToken != null &&
+                  refreshed.refreshToken!.trim().isNotEmpty) {
+                _cloudRefreshToken = refreshed.refreshToken!.trim();
+              }
               notifyListeners();
             },
           );
@@ -8637,6 +8706,30 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
 
     final tbpEntityFolderRe = RegExp(r'^[0-9a-fA-F]{32}$');
 
+    var activeToken = accessToken;
+    Future<http.Response> driveGet(Uri uri, Duration timeout) async {
+      return _driveWriteService.executeWithAutoRefresh(
+        accessToken: activeToken,
+        refreshToken: _cloudRefreshToken,
+        onTokenRefreshed: (refreshed) async {
+          activeToken = refreshed.accessToken;
+          _cloudDriveToken = refreshed.accessToken;
+          headers['Authorization'] = 'Bearer ${refreshed.accessToken}';
+          if (refreshed.refreshToken != null &&
+              refreshed.refreshToken!.trim().isNotEmpty) {
+            _cloudRefreshToken = refreshed.refreshToken!.trim();
+          }
+          _safeNotifyListeners();
+        },
+        request: (tok) => http
+            .get(uri, headers: {
+              'Authorization': 'Bearer $tok',
+              'Accept': 'application/json',
+            })
+            .timeout(timeout),
+      );
+    }
+
     void handleUnauthorized() {
       _cloudDriveToken = null;
       _cloudConnected = false;
@@ -8659,9 +8752,10 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
         final folderUri = Uri.parse(
           '$_driveApiBase/files?spaces=$space&q=${Uri.encodeQueryComponent(folderQuery)}&fields=files(id,name)&pageSize=5',
         );
-        final folderResp = await http
-            .get(folderUri, headers: headers)
-            .timeout(const Duration(seconds: 10));
+        final folderResp = await driveGet(
+          folderUri,
+          const Duration(seconds: 10),
+        );
         if (folderResp.statusCode == 401) {
           handleUnauthorized();
         }
@@ -8689,21 +8783,27 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     final parsed = <Map<String, dynamic>>[];
 
     Future<void> queryAndCollect(String fileQuery, {String space = 'drive'}) async {
-      final filesUri = Uri.parse(
-        '$_driveApiBase/files?spaces=$space&q=${Uri.encodeQueryComponent(fileQuery)}&fields=files(id,name,mimeType,size,modifiedTime,webViewLink,description)&pageSize=50&orderBy=modifiedTime%20desc',
-      );
-      final filesResp = await http
-          .get(filesUri, headers: headers)
-          .timeout(const Duration(seconds: 12));
-      if (filesResp.statusCode == 401) {
-        handleUnauthorized();
-      }
-      if (filesResp.statusCode != 200) {
-        if (space == 'appDataFolder') return;
-        throw StateError('Drive files error (HTTP ${filesResp.statusCode})');
-      }
-      final decoded = jsonDecode(filesResp.body);
-      final rawFiles = decoded is Map ? decoded['files'] : null;
+      String? pageToken;
+      for (var page = 0; page < 5; page++) {
+        final tokenPart = (pageToken != null && pageToken.isNotEmpty)
+            ? '&pageToken=${Uri.encodeQueryComponent(pageToken)}'
+            : '';
+        final filesUri = Uri.parse(
+          '$_driveApiBase/files?spaces=$space&q=${Uri.encodeQueryComponent(fileQuery)}&fields=nextPageToken,files(id,name,mimeType,size,modifiedTime,webViewLink,description)&pageSize=50&orderBy=modifiedTime%20desc$tokenPart',
+        );
+        final filesResp = await driveGet(
+          filesUri,
+          const Duration(seconds: 12),
+        );
+        if (filesResp.statusCode == 401) {
+          handleUnauthorized();
+        }
+        if (filesResp.statusCode != 200) {
+          if (space == 'appDataFolder') return;
+          throw StateError('Drive files error (HTTP ${filesResp.statusCode})');
+        }
+        final decoded = jsonDecode(filesResp.body);
+        final rawFiles = decoded is Map ? decoded['files'] : null;
       if (rawFiles is List) {
         for (final item in rawFiles) {
           if (item is Map) {
@@ -8721,6 +8821,10 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
             }
           }
         }
+        }
+        final nextTok = decoded is Map ? decoded['nextPageToken']?.toString() : null;
+        if (nextTok == null || nextTok.isEmpty) break;
+        pageToken = nextTok;
       }
     }
 
@@ -8922,13 +9026,32 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
       final uri = Uri.parse(
         '$_driveApiBase/files/${Uri.encodeComponent(fileId)}?alt=media',
       );
-      final resp = await http
-          .get(uri, headers: {'Authorization': 'Bearer $token'})
-          .timeout(const Duration(seconds: 30));
+      final resp = await _driveWriteService.executeWithAutoRefresh(
+        accessToken: token,
+        refreshToken: _cloudRefreshToken,
+        onTokenRefreshed: (refreshed) async {
+          _cloudDriveToken = refreshed.accessToken;
+          if (refreshed.refreshToken != null &&
+              refreshed.refreshToken!.trim().isNotEmpty) {
+            _cloudRefreshToken = refreshed.refreshToken!.trim();
+          }
+          _safeNotifyListeners();
+        },
+        request: (tok) => http
+            .get(uri, headers: {'Authorization': 'Bearer $tok'})
+            .timeout(const Duration(seconds: 30)),
+      );
       if (resp.statusCode < 200 || resp.statusCode >= 300) {
+        final parsedErr = BodockDriveWriteService.parseCloudError(
+          resp.statusCode,
+          resp.body,
+          headers: resp.headers,
+        );
         return {
           'ok': false,
-          'error': 'Drive 다운로드 실패 (HTTP ${resp.statusCode})',
+          'status': resp.statusCode,
+          'errorCode': parsedErr.code,
+          'error': parsedErr.userMessage,
         };
       }
 
@@ -9843,19 +9966,25 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
           primary['updatedAt'] ??
           primary['timestamp'],
     );
-    final sentAtMs = rawSent > 0 ? rawSent : effectiveNowMs;
+    if (rawSent <= 0) {
+      return null;
+    }
+    final sentAtMs = rawSent;
     if (effectiveNowMs - sentAtMs > staleWindowMs) {
       return null;
     }
     final effectiveDocId = docId ??
         '${_schoolId.trim().toLowerCase()}_${_grade}_$_classNo';
+    final rawCallId = primary['callId']?.toString().trim() ?? '';
     final rawTitle = primary['title']?.toString().trim() ?? '';
     final rawBody =
         (primary['mealMessage'] ?? primary['message'])?.toString().trim() ?? '';
     final rawFrom =
         (primary['calledBy'] ?? primary['sender'])?.toString().trim() ?? '';
     return BodockClassroomAlert(
-      id: 'meal_${effectiveDocId}_$sentAtMs',
+      id: rawCallId.isNotEmpty
+          ? 'meal_$rawCallId'
+          : 'meal_${effectiveDocId}_$sentAtMs',
       type: 'meal_call',
       title: rawTitle.isNotEmpty ? rawTitle : '급식 호출',
       body: rawBody.isNotEmpty
@@ -9993,7 +10122,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
         await withAuthRetry((token) {
           final eatCallUri = buildBodockRtdbUri(
             _rtdbBaseUrl,
-            'eat_calls/$targetDocId.json',
+            'eat_calls/${Uri.encodeComponent(targetDocId)}.json',
             idToken: token,
           );
           return patchJson(
@@ -10012,7 +10141,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
             await withAuthRetry((token) {
               final eatCallUri = buildBodockRtdbUri(
                 _rtdbBaseUrl,
-                'eat_calls/$targetDocId.json',
+                'eat_calls/${Uri.encodeComponent(targetDocId)}.json',
                 idToken: token,
               );
               return patchJson(eatCallUri, {'acknowledged': true});
@@ -10034,6 +10163,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
           'respondedAt': nowMs,
           'classLabel': classLabel,
           'schoolCode': normalizedSchool,
+          'responderName': '$_grade학년 $_classNo반',
         };
         await withAuthRetry((token) {
           final msgRespUri = buildBodockRtdbUri(
@@ -10069,7 +10199,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     const staleWindowMs = 2 * 60 * 60 * 1000;
 
     // Periodic classroom presence check-in (every 60s)
-    final checkInPath = 'eat_calls/$docId.json';
+    final checkInPath = 'eat_calls/${Uri.encodeComponent(docId)}.json';
     if (!_rtdbUnauthorizedPaths.contains(checkInPath) &&
         (_lastClassroomCheckInAt == null ||
             now.difference(_lastClassroomCheckInAt!).inSeconds >= 60)) {

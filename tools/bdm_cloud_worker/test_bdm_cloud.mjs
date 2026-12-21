@@ -10,6 +10,11 @@ import worker, {
   classifyAndEnrichFile,
   decodeBase64ToBytes,
   createBdmCloudHandler,
+  buildContentDisposition,
+  deduplicateFilesByLatest,
+  parseRetryAfterSeconds,
+  sanitizeFileName,
+  sanitizeMimeType,
 } from './src/index.js';
 
 let passed = 0;
@@ -526,6 +531,312 @@ await runTest('Upstream Drive 401/403/404, network errors, 405, and 404 map to s
   // Verify buildCorsHeaders helper directly
   const cors = buildCorsHeaders('https://bodock.web.app');
   assert.equal(cors['Access-Control-Allow-Origin'], 'https://bodock.web.app');
+});
+
+
+// 12. Track AD-1: Drive 429 Retry-After, 403 quota vs rate-limit, 503/504, and CORS preservation
+await runTest('Drive 429/403-quota/403-rate/503/504 map cleanly with Retry-After, Cache-Control, and CORS', async () => {
+  const cases = [
+    {
+      name: '429 numeric Retry-After',
+      status: 429,
+      headers: { 'Retry-After': '17' },
+      body: { error: { message: 'Too many requests' } },
+      expectStatus: 429,
+      expectCode: 'RATE_LIMITED',
+      expectRetryAfter: '17',
+    },
+    {
+      name: '403 storageQuotaExceeded',
+      status: 403,
+      headers: {},
+      body: { error: { message: 'Quota full', errors: [{ reason: 'storageQuotaExceeded' }] } },
+      expectStatus: 403,
+      expectCode: 'QUOTA_EXCEEDED',
+      expectRetryAfter: null,
+    },
+    {
+      name: '403 userRateLimitExceeded',
+      status: 403,
+      headers: { 'Retry-After': '9' },
+      body: { error: { message: 'User rate limit', errors: [{ reason: 'userRateLimitExceeded' }] } },
+      expectStatus: 429,
+      expectCode: 'RATE_LIMITED',
+      expectRetryAfter: '9',
+    },
+    {
+      name: '503 Service Unavailable',
+      status: 503,
+      headers: { 'Retry-After': '12' },
+      body: { error: { message: 'Backend down' } },
+      expectStatus: 503,
+      expectCode: 'SERVICE_UNAVAILABLE',
+      expectRetryAfter: '12',
+    },
+    {
+      name: '504 Gateway Timeout',
+      status: 504,
+      headers: {},
+      body: { error: { message: 'Upstream timed out' } },
+      expectStatus: 504,
+      expectCode: 'GATEWAY_TIMEOUT',
+      expectRetryAfter: '5',
+    },
+  ];
+
+  for (const tc of cases) {
+    const handler = createBdmCloudHandler({
+      fetchImpl: async () =>
+        new Response(JSON.stringify(tc.body), {
+          status: tc.status,
+          headers: { 'Content-Type': 'application/json', ...tc.headers },
+        }),
+    });
+    const res = await handler.fetch(
+      new Request('https://cloud.bodock.753210.xyz/api/bdm-cloud/files', {
+        headers: {
+          Authorization: 'Bearer tok',
+          Origin: 'https://bodock-teacher.web.app',
+        },
+      })
+    );
+    assert.strictEqual(res.status, tc.expectStatus, tc.name);
+    assert.strictEqual(res.headers.get('Access-Control-Allow-Origin'), 'https://bodock-teacher.web.app');
+    assert.strictEqual(res.headers.get('Cache-Control'), 'no-store');
+    assert.ok(res.headers.get('Access-Control-Expose-Headers').includes('Retry-After'));
+    if (tc.expectRetryAfter) {
+      assert.strictEqual(res.headers.get('Retry-After'), tc.expectRetryAfter, tc.name);
+    }
+    const json = await res.json();
+    assert.strictEqual(json.ok, false, tc.name);
+    assert.strictEqual(json.error.code, tc.expectCode, tc.name);
+  }
+});
+
+// 13. Track AD-1: Upstream timeout maps to 504 GATEWAY_TIMEOUT and malformed URI maps to 400
+await runTest('Upstream timeout returns 504 GATEWAY_TIMEOUT and malformed URI returns 400 BAD_REQUEST', async () => {
+  const slowHandler = createBdmCloudHandler({
+    timeoutMs: 25,
+    fetchImpl: (_url, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          const e = new Error('aborted');
+          e.name = 'AbortError';
+          reject(e);
+        });
+      }),
+  });
+  const timeoutRes = await slowHandler.fetch(
+    new Request('https://cloud.bodock.753210.xyz/api/bdm-cloud/files', {
+      headers: { Authorization: 'Bearer tok', Origin: 'https://bodock.web.app' },
+    })
+  );
+  assert.strictEqual(timeoutRes.status, 504);
+  assert.strictEqual(timeoutRes.headers.get('Access-Control-Allow-Origin'), 'https://bodock.web.app');
+  const timeoutJson = await timeoutRes.json();
+  assert.strictEqual(timeoutJson.error.code, 'GATEWAY_TIMEOUT');
+  assert.strictEqual(timeoutJson.error.retryAfter, 5);
+
+  const badUriRes = await slowHandler.fetch(
+    new Request('https://cloud.bodock.753210.xyz/api/bdm-cloud/files/%E0%A4%A', {
+      headers: { Authorization: 'Bearer tok', Origin: 'https://evil.example.com' },
+    })
+  );
+  assert.strictEqual(badUriRes.status, 400);
+  assert.strictEqual(badUriRes.headers.get('Access-Control-Allow-Origin'), null);
+});
+
+// 14. Track AD-1: Defensive input validation (bad JSON, invalid/oversize base64, filename sanitization, Korean/Unicode, CRLF MIME)
+await runTest('Defensive upload/download validation guards bad JSON, base64, filenames, Korean RFC5987, and MIME CRLF', async () => {
+  let capturedBodyText = '';
+  const handler = createBdmCloudHandler({
+    fetchImpl: async (url, init) => {
+      if (String(url).includes('alt=media')) {
+        return new Response('pdf-bytes', {
+          status: 200,
+          headers: { 'Content-Type': 'application/pdf' },
+        });
+      }
+      if (init?.body instanceof Uint8Array) {
+        capturedBodyText = new TextDecoder().decode(init.body);
+      }
+      return new Response(
+        JSON.stringify({
+          id: 'file_kr_1',
+          name: '국어_1단원_학습지.pdf',
+          mimeType: 'application/pdf',
+          size: '12',
+          modifiedTime: '2026-12-21T00:00:00Z',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    },
+  });
+
+  // Non-object JSON body
+  const arrRes = await handler.fetch(
+    new Request('https://cloud.bodock.753210.xyz/api/bdm-cloud/files', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer tok', 'Content-Type': 'application/json' },
+      body: JSON.stringify(['not', 'object']),
+    })
+  );
+  assert.strictEqual(arrRes.status, 400);
+
+  // Invalid base64
+  const badB64Res = await handler.fetch(
+    new Request('https://cloud.bodock.753210.xyz/api/bdm-cloud/files', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer tok', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'a.bin', encoding: 'base64', content: '@@@not-base64!!!' }),
+    })
+  );
+  assert.strictEqual(badB64Res.status, 400);
+
+  // Oversize base64 caught pre-decode
+  const hugeB64 = 'AAAA'.repeat(Math.ceil((MAX_UPLOAD_BYTES + 1024) / 3));
+  const bigRes = await handler.fetch(
+    new Request('https://cloud.bodock.753210.xyz/api/bdm-cloud/files', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer tok', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'big.bin', encoding: 'base64', content: hugeB64 }),
+    })
+  );
+  assert.strictEqual(bigRes.status, 413);
+  const bigJson = await bigRes.json();
+  assert.strictEqual(bigJson.error.code, 'PAYLOAD_TOO_LARGE');
+
+  // Control chars / traversal sanitization & CRLF MIME guard
+  const sanitized = sanitizeFileName('../a/b\\c\u0000.txt');
+  assert.ok(!sanitized.includes('/'));
+  assert.ok(!sanitized.includes('\\'));
+  assert.ok(!sanitized.includes('..'));
+  assert.strictEqual(sanitizeMimeType('application/pdf\r\nX-Injected: 1'), 'application/octet-stream');
+
+  // Korean filename upload with CRLF-tainted MIME falls back safely
+  const krRes = await handler.fetch(
+    new Request('https://cloud.bodock.753210.xyz/api/bdm-cloud/files', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer tok', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: '국어_1단원_학습지.pdf',
+        mimeType: 'application/pdf\r\nEvil: header',
+        encoding: 'utf8',
+        content: 'hello korean',
+      }),
+    })
+  );
+  assert.strictEqual(krRes.status, 201);
+  assert.ok(!capturedBodyText.includes('Evil: header'));
+
+  // Korean filename download emits RFC 5987 filename*
+  const dlRes = await handler.fetch(
+    new Request('https://cloud.bodock.753210.xyz/api/bdm-cloud/files/file_kr_1?download=1&filename=%EA%B5%AD%EC%96%B4_%ED%95%99%EC%8A%B5%EC%A7%80.pdf', {
+      headers: { Authorization: 'Bearer tok' },
+    })
+  );
+  assert.strictEqual(dlRes.status, 200);
+  const disp = dlRes.headers.get('Content-Disposition');
+  assert.ok(disp.includes("filename*=UTF-8''%EA%B5%AD%EC%96%B4_%ED%95%99%EC%8A%B5%EC%A7%80.pdf"));
+  assert.strictEqual(buildContentDisposition('plain.pdf'), 'attachment; filename="plain.pdf"');
+  assert.strictEqual(parseRetryAfterSeconds('30'), 30);
+  assert.strictEqual(parseRetryAfterSeconds('999'), 120);
+});
+
+// 15. Track AD-1: Pagination (pageToken/nextPageToken), q escaping, dedupe=latest, onConflict=replace, and RTDB/TBP partial failure
+await runTest('Pagination, Drive q escaping, dedupe=latest, onConflict=replace, and RTDB/TBP partial failure work deterministically', async () => {
+  const seenUrls = [];
+  let uploadMethod = '';
+  const handler = createBdmCloudHandler({
+    fetchImpl: async (url, init) => {
+      const urlStr = String(url);
+      seenUrls.push(urlStr);
+      if (urlStr.includes('/cloud_notes/')) {
+        return new Response('RTDB error', { status: 503 });
+      }
+      if (urlStr.includes('alt=media')) {
+        return new Response('broken', { status: 500 });
+      }
+      if (init?.method === 'PATCH') {
+        uploadMethod = 'PATCH';
+        return new Response(
+          JSON.stringify({ id: 'newer_id', name: 'note.txt', mimeType: 'text/plain', modifiedTime: '2026-12-21T02:00:00Z' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          nextPageToken: 'next_tok_2',
+          files: [
+            { id: 'older_id', name: 'note.txt', mimeType: 'text/plain', modifiedTime: '2026-12-20T01:00:00Z' },
+            { id: 'newer_id', name: 'note.txt', mimeType: 'text/plain', modifiedTime: '2026-12-21T01:00:00Z' },
+            { id: 'tbp_1', name: 'math.tbp', mimeType: 'application/vnd.bodock.tbp', modifiedTime: '2026-12-21T00:00:00Z' },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    },
+  });
+
+  // Files list with q escaping, pageToken, dedupe=latest
+  const listRes = await handler.fetch(
+    new Request("https://cloud.bodock.753210.xyz/api/bdm-cloud/files?pageToken=tok_1&dedupe=latest&q=O'Reilly\\book", {
+      headers: { Authorization: 'Bearer tok' },
+    })
+  );
+  assert.strictEqual(listRes.status, 200);
+  const listJson = await listRes.json();
+  assert.strictEqual(listJson.nextPageToken, 'next_tok_2');
+  assert.strictEqual(listJson.files.length, 2);
+  assert.strictEqual(listJson.files.find((f) => f.name === 'note.txt').id, 'newer_id');
+  assert.ok((new URL(seenUrls[0]).searchParams.get('q') || '').includes("O\\'Reilly\\\\book"));
+
+  // Upload with onConflict=replace -> PATCH latest existing file
+  const replaceRes = await handler.fetch(
+    new Request('https://cloud.bodock.753210.xyz/api/bdm-cloud/files?onConflict=replace', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer tok', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'note.txt', content: 'updated body' }),
+    })
+  );
+  assert.strictEqual(replaceRes.status, 200);
+  assert.strictEqual(uploadMethod, 'PATCH');
+  const replaceJson = await replaceRes.json();
+  assert.strictEqual(replaceJson.replaced, true);
+  assert.strictEqual(replaceJson.file.id, 'newer_id');
+
+  // TBP links pagination + partialFailure warning when alt=media fails
+  const tbpRes = await handler.fetch(
+    new Request('https://cloud.bodock.753210.xyz/api/bdm-cloud/tbp-links?pageToken=tbp_p1', {
+      headers: { Authorization: 'Bearer tok' },
+    })
+  );
+  assert.strictEqual(tbpRes.status, 200);
+  const tbpJson = await tbpRes.json();
+  assert.strictEqual(tbpJson.nextPageToken, 'next_tok_2');
+  assert.strictEqual(tbpJson.partialFailure, true);
+  assert.ok(Array.isArray(tbpJson.warnings) && tbpJson.warnings.length > 0);
+
+  // Class shared files with RTDB failure fallback
+  const sharedRes = await handler.fetch(
+    new Request('https://cloud.bodock.753210.xyz/api/bdm-cloud/classes/demo_school/3-2/shared?includeNotes=1&pageToken=sh_p1', {
+      headers: { Authorization: 'Bearer tok' },
+    })
+  );
+  assert.strictEqual(sharedRes.status, 200);
+  const sharedJson = await sharedRes.json();
+  assert.strictEqual(sharedJson.nextPageToken, 'next_tok_2');
+  assert.strictEqual(sharedJson.notesStatus, 'error');
+  assert.strictEqual(sharedJson.partialFailure, true);
+  assert.deepStrictEqual(sharedJson.notes, []);
+
+  // Deterministic tie-breaking helper
+  const deduped = deduplicateFilesByLatest([
+    { id: 'b', name: 'same.pdf', modifiedTime: '2026-12-21T00:00:00Z' },
+    { id: 'a', name: 'same.pdf', modifiedTime: '2026-12-21T00:00:00Z' },
+  ]);
+  assert.strictEqual(deduped.length, 1);
+  assert.strictEqual(deduped[0].id, 'a');
 });
 
 console.log(`\nAll ${passed} BDM Cloud Worker tests passed!`);

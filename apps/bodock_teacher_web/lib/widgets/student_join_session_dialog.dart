@@ -43,6 +43,7 @@ class _StudentJoinSessionDialogState extends State<StudentJoinSessionDialog> {
   BodockClassSessionPromptType _promptType = BodockClassSessionPromptType.ox;
   BodockClassSessionSnapshot? _activeSession;
   bool _busy = false;
+  int _sessionGeneration = 0;
   String? _statusMessage;
   bool _statusIsError = false;
   Timer? _pollTimer;
@@ -103,10 +104,11 @@ class _StudentJoinSessionDialogState extends State<StudentJoinSessionDialog> {
   }
 
   Future<void> _startSession() async {
+    ++_sessionGeneration;
     setState(() => _busy = true);
     try {
       final created = await _service.createSession(
-        schoolCode: widget.session.schoolCode,
+        schoolCode: widget.session.normalizedSchoolCode,
         classKey: _classKey,
         title: _titleController.text.trim(),
         promptType: _promptType,
@@ -133,6 +135,7 @@ class _StudentJoinSessionDialogState extends State<StudentJoinSessionDialog> {
   Future<void> _refreshSession({bool silent = false}) async {
     final current = _activeSession;
     if (current == null) return;
+    final gen = _sessionGeneration;
     if (!silent) setState(() => _busy = true);
     try {
       final fresh = await _service.fetchSession(
@@ -140,8 +143,8 @@ class _StudentJoinSessionDialogState extends State<StudentJoinSessionDialog> {
         current.classKey,
         authToken: widget.session.activeRtdbAuthToken,
       );
-      if (!mounted) return;
-      if (fresh != null) {
+      if (!mounted || gen != _sessionGeneration) return;
+      if (fresh != null && fresh.sessionId == current.sessionId) {
         setState(() => _activeSession = fresh);
         if (!silent) _setStatus('참가자 및 응답 현황을 새로고침했습니다.');
       }
@@ -257,6 +260,7 @@ class _StudentJoinSessionDialogState extends State<StudentJoinSessionDialog> {
   Future<void> _endSession() async {
     final current = _activeSession;
     if (current == null) return;
+    _sessionGeneration++;
     setState(() => _busy = true);
     try {
       final ended = await _service.endSession(

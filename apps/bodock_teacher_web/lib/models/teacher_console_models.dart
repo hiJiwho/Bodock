@@ -318,6 +318,8 @@ class AssessmentItem {
     required this.targetClass,
     required this.dueDate,
     this.note = '',
+    this.done = false,
+    this.updatedAt = 0,
   });
 
   final String id;
@@ -326,6 +328,8 @@ class AssessmentItem {
   final String targetClass;
   final String dueDate; // YYYY-MM-DD
   final String note;
+  final bool done;
+  final int updatedAt;
 
   /// Computes D-Day label relative to [referenceDate] (defaults to today).
   String dDayLabel([DateTime? referenceDate]) {
@@ -347,9 +351,17 @@ class AssessmentItem {
         'targetClass': targetClass,
         'dueDate': dueDate,
         'note': note,
+        'done': done,
+        if (updatedAt > 0) 'updatedAt': updatedAt,
       };
 
   factory AssessmentItem.fromJson(Map<String, dynamic> json) {
+    final rawUpdated = json['updatedAt'];
+    final updatedAt = rawUpdated is int
+        ? rawUpdated
+        : (rawUpdated is num && !rawUpdated.isNaN && !rawUpdated.isInfinite
+            ? rawUpdated.toInt()
+            : int.tryParse(rawUpdated?.toString() ?? '') ?? 0);
     return AssessmentItem(
       id: json['id']?.toString() ?? '',
       subject: json['subject']?.toString() ?? '',
@@ -357,6 +369,8 @@ class AssessmentItem {
       targetClass: json['targetClass']?.toString() ?? '전체',
       dueDate: json['dueDate']?.toString() ?? '',
       note: json['note']?.toString() ?? '',
+      done: json['done'] == true,
+      updatedAt: updatedAt > 0 ? updatedAt : 0,
     );
   }
 }
@@ -536,7 +550,9 @@ class MessageAckEntry {
   }
 
   String get formattedTime {
-    if (respondedAtMs <= 0) return '';
+    if (respondedAtMs <= 0 || respondedAtMs > BodockMessageAck.maxValidEpochMs) {
+      return '';
+    }
     final dt = DateTime.fromMillisecondsSinceEpoch(respondedAtMs);
     final hh = dt.hour.toString().padLeft(2, '0');
     final mm = dt.minute.toString().padLeft(2, '0');

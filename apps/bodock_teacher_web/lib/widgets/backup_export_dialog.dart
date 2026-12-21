@@ -21,6 +21,7 @@ class _BackupExportDialogState extends State<BackupExportDialog> {
   bool _loading = true;
   String _format = 'json';
   String? _feedback;
+  bool _feedbackIsError = false;
 
   @override
   void initState() {
@@ -43,6 +44,7 @@ class _BackupExportDialogState extends State<BackupExportDialog> {
       if (!mounted) return;
       setState(() {
         _loading = false;
+        _feedbackIsError = true;
         _feedback =
             '백업 데이터를 불러오지 못했습니다: ${BodockErrorSanitizer.sanitize(err)}';
       });
@@ -170,8 +172,10 @@ class _BackupExportDialogState extends State<BackupExportDialog> {
                 const SizedBox(height: 10),
                 Text(
                   _feedback!,
-                  style: const TextStyle(
-                    color: BodockColors.success,
+                  style: TextStyle(
+                    color: _feedbackIsError
+                        ? BodockColors.danger
+                        : BodockColors.success,
                     fontSize: 12.5,
                     fontWeight: FontWeight.w700,
                   ),

@@ -46,7 +46,7 @@ class BodockClassroomIdentity {
 
   /// RTDB path where Web/Mobile/macOS classroom clients register their FCM token.
   String get fcmTokenRtdbPath =>
-      'fcm_tokens/${Uri.encodeComponent(schoolId.trim())}/$classKey';
+      'fcm_tokens/${Uri.encodeComponent(schoolId.trim().toLowerCase())}/$classKey';
 
   /// RTDB path monitored by Windows SSE background listener & classroom polling.
   String get mealCallRtdbPath =>

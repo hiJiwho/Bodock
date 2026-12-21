@@ -41,6 +41,7 @@ class _AssessmentNoticeScreenState extends State<AssessmentNoticeScreen> {
   String _noticeCategory = '공지';
 
   final List<AssessmentItem> _assessments = [];
+  final Map<String, int> _assessmentTombstones = <String, int>{};
   final List<SchoolNoticeItem> _notices = [];
   int _lastPrunedCount = 0;
 
@@ -147,8 +148,8 @@ class _AssessmentNoticeScreenState extends State<AssessmentNoticeScreen> {
             'title': a.title,
             'dueDate': a.dueDate,
             'targetClass': a.targetClass,
-            'done': false,
-            'updatedAt': nowMs,
+            'done': a.done,
+            'updatedAt': a.updatedAt > 0 ? a.updatedAt : nowMs,
           },
         )
         .toList();
@@ -156,6 +157,7 @@ class _AssessmentNoticeScreenState extends State<AssessmentNoticeScreen> {
       schoolCode: schoolCode,
       classId: classId,
       items: taskItems,
+      tombstones: _assessmentTombstones,
       updatedBy: widget.session.teacherName,
       nowMs: nowMs,
     );
@@ -202,14 +204,16 @@ class _AssessmentNoticeScreenState extends State<AssessmentNoticeScreen> {
     final due = _dueDateCtrl.text.trim();
     if (subject.isEmpty || title.isEmpty) return;
 
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
     final item = AssessmentItem(
-      id: 'asmt_${DateTime.now().millisecondsSinceEpoch}',
+      id: 'asmt_$nowMs',
       subject: subject,
       title: title,
       targetClass: _targetClassCtrl.text.trim().isEmpty
           ? '전체'
           : _targetClassCtrl.text.trim(),
       dueDate: due,
+      updatedAt: nowMs,
     );
 
     setState(() {
@@ -221,6 +225,7 @@ class _AssessmentNoticeScreenState extends State<AssessmentNoticeScreen> {
   }
 
   Future<void> _deleteAssessment(String id) async {
+    _assessmentTombstones[id] = DateTime.now().millisecondsSinceEpoch;
     setState(() => _assessments.removeWhere((e) => e.id == id));
     await _saveData();
   }

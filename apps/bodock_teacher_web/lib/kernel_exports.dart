@@ -5,6 +5,7 @@ export 'package:bodock_kernel/src/services/document_tools_service.dart'
 export 'package:bodock_kernel/src/services/drive_write_service.dart'
     show
         BodockDriveCascadeDeleteResult,
+        BodockDriveError,
         BodockDriveUploadResult,
         BodockDriveWriteService,
         BodockTokenRefreshResult;
@@ -44,6 +45,10 @@ export 'package:bodock_kernel/src/services/bodock_backup_export_service.dart'
     show BodockBackupExportService, BodockBackupSnapshot;
 export 'package:bodock_kernel/src/models/bodock_message_ack.dart'
     show BodockMessageAck;
+export 'package:bodock_kernel/src/runtime/bodock_rtdb_paths.dart'
+    show BodockRtdbPaths;
+export 'package:bodock_kernel/src/services/bodock_class_task_sync.dart'
+    show BodockClassTaskMergeResult, BodockClassTasksSnapshot, BodockClassTaskSync;
 export 'package:bodock_kernel/src/runtime/bodock_rtdb_config.dart'
     show buildBodockRtdbUri, kBodockDefaultRtdbBaseUrl, kBodockFirebaseApiKey;
 export 'package:bodock_kernel/src/runtime/bodock_web_platform_stub.dart'
