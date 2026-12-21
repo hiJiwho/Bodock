@@ -70,7 +70,7 @@ void main() {
       expect(requests.first.body['acknowledged'], isTrue);
     });
 
-    test('teacher message confirm PATCHes eat_calls acknowledged:true and PUTs message_responses', () async {
+    test('teacher message confirm PATCHes eat_calls acknowledged:true and PATCHes message_responses', () async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
       final tmpDir = await Directory.systemTemp.createTemp('bodock_confirm_msg_');
       final evc = BodockEvcRuntime(

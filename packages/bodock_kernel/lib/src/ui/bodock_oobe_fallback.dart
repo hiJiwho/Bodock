@@ -2,7 +2,6 @@ import 'dart:math' as math;
 import 'dart:async';
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../evc/bodock_bdm_spec.dart' show BodockModuleIds;
 import '../models/bodock_module.dart';
@@ -1949,15 +1948,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
         ),
         const SizedBox(height: 16),
         FocusTraversalGroup(
-          child: CallbackShortcuts(
-            bindings: <ShortcutActivator, VoidCallback>{
-              const SingleActivator(LogicalKeyboardKey.enter): () {
-                if (!_savingProfile) {
-                  unawaited(_installChosenModules());
-                }
-              },
-            },
-            child: Row(
+          child: Row(
               children: [
                 OutlinedButton(
                   key: const Key('oobe-step3-prev-btn'),
@@ -2027,7 +2018,6 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
                 ),
               ],
             ),
-          ),
         ),
       ],
     );

@@ -29,9 +29,24 @@ jobs:
       - name: Analyze bodock_tools (Bo-dock Tools)
         working-directory: apps/bodock_tools
         run: flutter pub get && dart analyze
-      - name: Test bodock_kernel RTDB rules & workflow invariants
+      - name: Analyze bodock_teacher_web
+        working-directory: apps/bodock_teacher_web
+        run: flutter pub get && dart analyze
+      - name: Analyze boteach
+        working-directory: apps/boteach
+        run: flutter pub get && dart analyze
+      - name: Test bodock_kernel (full suite)
         working-directory: packages/bodock_kernel
-        run: flutter test test/bodock_rtdb_config_and_rules_test.dart test/bodock_workflow_firebase_key_test.dart
+        run: flutter test
+      - name: Test bodock_class (full suite)
+        working-directory: apps/bodock_class
+        run: flutter test
+      - name: Test bodock_teacher_web (full suite)
+        working-directory: apps/bodock_teacher_web
+        run: flutter test
+      - name: Test boteach (full suite)
+        working-directory: apps/boteach
+        run: flutter test
 
   build-android:
     needs: analyze

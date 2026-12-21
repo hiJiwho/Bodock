@@ -545,9 +545,26 @@ class MessageAckEntry {
     final normalizedExpected = expectedSchoolCode.trim().toLowerCase();
     final byKey = <String, MessageAckEntry>{};
 
+    String canonicalClassKey(String rawKey) {
+      final trimmed = rawKey.trim();
+      final dashMatch = RegExp(r'^(\d+)[-_](\d+)$').firstMatch(trimmed);
+      if (dashMatch != null) {
+        return '${dashMatch.group(1)}-${dashMatch.group(2)}';
+      }
+      final korMatch = RegExp(r'^(\d+)\s*학년\s*(\d+)\s*반$').firstMatch(trimmed);
+      if (korMatch != null) {
+        return '${korMatch.group(1)}-${korMatch.group(2)}';
+      }
+      return trimmed;
+    }
+
+    int parseTimestamp(Map<dynamic, dynamic> data) {
+      final tsRaw = data['respondedAt'] ?? data['acknowledgedAt'] ?? data['timestamp'];
+      return tsRaw is int ? tsRaw : (tsRaw is num ? tsRaw.toInt() : 0);
+    }
+
     void addEntry(String fallbackKey, Map<dynamic, dynamic> data) {
-      final tsRaw = data['respondedAt'];
-      final ts = tsRaw is int ? tsRaw : (tsRaw is num ? tsRaw.toInt() : 0);
+      final ts = parseTimestamp(data);
       if (ts <= 0) return;
       final school = (data['schoolCode'] ?? '').toString().trim().toLowerCase();
       if (normalizedExpected.isNotEmpty &&
@@ -555,11 +572,14 @@ class MessageAckEntry {
           school != normalizedExpected) {
         return;
       }
-      final label = (data['classLabel'] ?? fallbackKey).toString().trim();
-      final key = label.isNotEmpty ? label : fallbackKey;
+      final rawLabel = (data['classLabel'] ?? data['classKey'] ?? fallbackKey)
+          .toString()
+          .trim();
+      final keySource = rawLabel.isNotEmpty ? rawLabel : fallbackKey;
+      final key = canonicalClassKey(keySource);
       final entry = MessageAckEntry(
         classKey: key,
-        classLabel: label.isNotEmpty ? label : key,
+        classLabel: rawLabel.isNotEmpty ? rawLabel : key,
         response: (data['response'] ?? 'confirmed').toString().trim(),
         responseText: (data['responseText'] ?? '').toString().trim(),
         respondedAtMs: ts,
@@ -573,7 +593,8 @@ class MessageAckEntry {
     }
 
     final nested = raw['byClass'];
-    if (nested is Map) {
+    final hasNestedEntries = nested is Map && nested.isNotEmpty;
+    if (hasNestedEntries) {
       nested.forEach((k, v) {
         if (v is Map) {
           addEntry(k.toString(), v);
@@ -581,8 +602,11 @@ class MessageAckEntry {
       });
     }
 
-    if (byKey.isEmpty && raw['respondedAt'] is num) {
-      addEntry((raw['classLabel'] ?? '교실').toString(), raw);
+    if (!hasNestedEntries && parseTimestamp(raw) > 0) {
+      addEntry(
+        (raw['classLabel'] ?? raw['classKey'] ?? '교실').toString(),
+        raw,
+      );
     }
 
     final list = byKey.values.toList()

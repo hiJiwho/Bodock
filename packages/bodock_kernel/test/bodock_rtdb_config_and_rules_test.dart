@@ -71,6 +71,8 @@ void main() {
         'bodock_schools',
         'bodock_teachers',
         'bodock_admins',
+        'class_sessions',
+        'class_session_codes',
       ];
       for (final key in expectedTopLevel) {
         expect(rules.containsKey(key), isTrue, reason: 'Missing RTDB rule node: $key');
@@ -234,6 +236,81 @@ void main() {
       expect(content, contains('meal_calls/{schoolCode}/latest.json'));
       expect(content, contains('messages/{schoolCode}/{targetClass}/latest.json'));
       expect(content, contains('class_tasks/{schoolCode}/{classId}.json'));
+    });
+
+    test('Track S-3: class_session_codes, class_sessions, message_responses, class_tasks, messages, eat_calls hardened', () {
+      final repoRoot = Directory.current.path.endsWith('bodock_kernel')
+          ? Directory.current.parent.parent
+          : Directory.current;
+      final rulesFile = File('${repoRoot.path}/database.rules.json');
+      final rules = (jsonDecode(rulesFile.readAsStringSync()) as Map<String, dynamic>)['rules']
+          as Map<String, dynamic>;
+
+      // 1. class_session_codes: no root .read (anti-enumeration), 6-digit regex, ownership guard, $other: false
+      final codesNode = rules['class_session_codes'] as Map<String, dynamic>;
+      expect(codesNode.containsKey('.read'), isFalse);
+      final joinCodeRule = codesNode[r'$join_code'] as Map<String, dynamic>;
+      expect(joinCodeRule['.read'], isTrue);
+      expect(joinCodeRule['.write'].toString(), contains('auth != null'));
+      expect(joinCodeRule['.write'].toString(), contains('teacherUid'));
+      expect(joinCodeRule['.validate'].toString(), contains(r'/^[0-9]{6}$/'));
+      expect(joinCodeRule['.validate'].toString(), contains("'active'"));
+      expect(joinCodeRule['.validate'].toString(), contains("'ended'"));
+      expect((joinCodeRule[r'$other'] as Map<String, dynamic>)['.validate'], isFalse);
+
+      // 2. class_sessions: teacher ownership guard, post-end student write block, $other: false
+      final sessClass = ((rules['class_sessions'] as Map)[r'$school'] as Map)[r'$class_id']
+          as Map<String, dynamic>;
+      expect(sessClass['.read'], 'auth != null');
+      expect(sessClass['.write'].toString(), contains('teacherUid'));
+      final metaRule = sessClass['meta'] as Map<String, dynamic>;
+      expect(metaRule['.read'], isTrue);
+      expect(metaRule['.write'].toString(), contains('teacherUid'));
+      expect(metaRule['.validate'].toString(), contains(r'/^[0-9]{6}$/'));
+      expect((metaRule[r'$other'] as Map<String, dynamic>)['.validate'], isFalse);
+      final qRule = sessClass['active_question'] as Map<String, dynamic>;
+      expect(qRule['.read'], isTrue);
+      expect(qRule['.write'].toString(), contains('teacherUid'));
+      expect((qRule[r'$other'] as Map<String, dynamic>)['.validate'], isFalse);
+      final partItem = (sessClass['participants'] as Map)[r'$participant_id'] as Map<String, dynamic>;
+      expect(partItem['.write'].toString(), contains("meta/status').val() == 'active'"));
+      expect((partItem[r'$other'] as Map<String, dynamic>)['.validate'], isFalse);
+      final respItem = (sessClass['responses'] as Map)[r'$participant_id'] as Map<String, dynamic>;
+      expect(respItem['.write'].toString(), contains("meta/status').val() == 'active'"));
+      expect((respItem['nickname'] as Map<String, dynamic>)['.validate'].toString(), contains('>= 1'));
+      expect((respItem[r'$other'] as Map<String, dynamic>)['.validate'], isFalse);
+
+      // 3. message_responses & byClass: length caps + $other: false preserving all 5 client keys
+      final msgResp = (rules['message_responses'] as Map)[r'$resp_key'] as Map<String, dynamic>;
+      expect((msgResp['responseText'] as Map)['.validate'].toString(), contains('<= 500'));
+      expect((msgResp[r'$other'] as Map)['.validate'], isFalse);
+      final byClass = (msgResp['byClass'] as Map)[r'$class_key'] as Map<String, dynamic>;
+      expect((byClass['classLabel'] as Map)['.validate'].toString(), contains('<= 32'));
+      expect((byClass[r'$other'] as Map)['.validate'], isFalse);
+
+      // 4. class_tasks: $other: false + field length caps
+      final tasksNode = ((rules['class_tasks'] as Map)[r'$school'] as Map)[r'$class_id']
+          as Map<String, dynamic>;
+      expect((tasksNode['updatedBy'] as Map)['.validate'].toString(), contains('<= 64'));
+      expect((tasksNode[r'$other'] as Map)['.validate'], isFalse);
+
+      // 5. messages: schoolCode == $school binding + length caps
+      final msgLatest = (((rules['messages'] as Map)[r'$school'] as Map)[r'$class_id'] as Map)['latest']
+          as Map<String, dynamic>;
+      expect(msgLatest['.validate'].toString(), contains(r'== $school'));
+      expect((msgLatest['title'] as Map)['.validate'].toString(), contains('<= 200'));
+      expect((msgLatest['body'] as Map)['.validate'].toString(), contains('<= 1000'));
+
+      // 6. eat_calls: length caps preserved alongside auth != null
+      final eatDoc = (rules['eat_calls'] as Map)[r'$doc_id'] as Map<String, dynamic>;
+      expect(eatDoc['.write'].toString(), startsWith('auth != null &&'));
+      expect((eatDoc['mealMessage'] as Map)['.validate'].toString(), contains('<= 500'));
+
+      // 7. RTDB_RULES_DEPLOYMENT.md documents Track O/Q paths
+      final docText = File('${repoRoot.path}/docs/RTDB_RULES_DEPLOYMENT.md').readAsStringSync();
+      expect(docText, contains('class_sessions'));
+      expect(docText, contains('class_session_codes'));
+      expect(docText, contains('byClass'));
     });
 
     test('buildBodockRtdbUrl / buildBodockRtdbUri attaches ?auth=<idToken> only when non-empty', () {

@@ -67,6 +67,7 @@ class BodockBackupExportService {
     'bodock_scoreboard_state_v1',
     // Classroom tasks / assessments / timetable / special rooms / notes
     'bodock_kv_mod-assessment_items',
+    'bodock_kv_mod-memo_notes_v1',
     'bodock_timetable_adjustments_v1',
     'bodock_special_room_type_v1',
     'bodock_special_room_name_v1',
@@ -287,6 +288,7 @@ class BodockBackupExportService {
         sections['assessments_and_notices']![key] = value;
       } else if (key.contains('messages') ||
           key.contains('cloud_notes') ||
+          key.contains('mod-memo') ||
           key.contains('files_archive')) {
         sections['messages_and_notes']![key] = value;
       } else if (key.contains('timetable') ||

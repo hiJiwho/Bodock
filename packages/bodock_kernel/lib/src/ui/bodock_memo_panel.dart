@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../runtime/bodock_module_manager.dart';
+import '../syscalls/bodock_syscalls.dart';
 import '../theme/bodock_design_system.dart';
 import 'bodock_integrated_module_view.dart';
 
@@ -550,11 +551,37 @@ class _BodockMemoHomeWidgetState extends State<BodockMemoHomeWidget> {
 
   List<_BodockMemoItem> _notes = const <_BodockMemoItem>[];
   bool _loading = true;
+  StreamSubscription<BodockKvChange>? _kvSub;
 
   @override
   void initState() {
     super.initState();
+    _subscribeKvChanges();
     unawaited(_loadNotes());
+  }
+
+  @override
+  void didUpdateWidget(covariant BodockMemoHomeWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.manager != widget.manager) {
+      _kvSub?.cancel();
+      _subscribeKvChanges();
+      unawaited(_loadNotes());
+    }
+  }
+
+  void _subscribeKvChanges() {
+    _kvSub = widget.manager.syscalls.kvChanges.listen((event) {
+      if (event.namespace == _kvNamespace && event.key == _kvKey) {
+        unawaited(_loadNotes());
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _kvSub?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadNotes() async {
@@ -586,7 +613,12 @@ class _BodockMemoHomeWidgetState extends State<BodockMemoHomeWidget> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final visible = _notes.take(3).toList(growable: false);
-    return Container(
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => widget.manager.syscalls.openModule('memo'),
+        child: Container(
       key: const Key('bodock_memo_home_widget'),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -696,6 +728,8 @@ class _BodockMemoHomeWidgetState extends State<BodockMemoHomeWidget> {
                       ),
           ),
         ],
+      ),
+        ),
       ),
     );
   }

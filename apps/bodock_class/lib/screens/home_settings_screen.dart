@@ -59,6 +59,9 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
     if (oldWidget.settings != widget.settings) {
       _settings = widget.settings;
     }
+    if (oldWidget.lowSpecMode != widget.lowSpecMode) {
+      _lowSpecMode = widget.lowSpecMode;
+    }
   }
 
   void _updatePreferences(LauncherPreferences next) {

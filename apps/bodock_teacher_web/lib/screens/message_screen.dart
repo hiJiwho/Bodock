@@ -134,7 +134,9 @@ class _MessageScreenState extends State<MessageScreen> {
               (i) =>
                   prev[i].classKey == next[i].classKey &&
                   prev[i].respondedAtMs == next[i].respondedAtMs &&
-                  prev[i].response == next[i].response,
+                  prev[i].response == next[i].response &&
+                  prev[i].responseText == next[i].responseText &&
+                  prev[i].responderName == next[i].responderName,
             ).every((v) => v);
         if (!identical) {
           _acksByMessageId[entry.key] = next;

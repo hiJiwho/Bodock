@@ -77,7 +77,7 @@ void main() {
         await manager.ingestClassroomTasksSnapshot({
           'schoolCode': 'yangdong_ms',
           'classId': '2-3',
-          'updatedAt': DateTime.now().millisecondsSinceEpoch,
+          'updatedAt': DateTime(2026, 12, 21, 9, 0).millisecondsSinceEpoch,
           'items': {
             'task-home-1': {
               'id': 'task-home-1',
@@ -86,7 +86,7 @@ void main() {
               'dday': 'D-2',
               'priority': '높음',
               'done': false,
-              'updatedAt': DateTime.now().millisecondsSinceEpoch,
+              'updatedAt': DateTime(2026, 12, 21, 9, 0).millisecondsSinceEpoch,
             },
           },
         });
@@ -183,7 +183,7 @@ void main() {
         await manager.ingestClassroomTasksSnapshot({
           'schoolCode': 'yangdong_ms',
           'classId': '2-3',
-          'updatedAt': DateTime.now().millisecondsSinceEpoch,
+          'updatedAt': DateTime(2026, 12, 21, 9, 0).millisecondsSinceEpoch,
           'items': {
             'task-widget-1': {
               'id': 'task-widget-1',
@@ -192,7 +192,7 @@ void main() {
               'dday': 'D-1',
               'priority': '높음',
               'done': false,
-              'updatedAt': DateTime.now().millisecondsSinceEpoch,
+              'updatedAt': DateTime(2026, 12, 21, 9, 0).millisecondsSinceEpoch,
             },
           },
         });
