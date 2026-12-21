@@ -160,8 +160,10 @@ class _AssessmentNoticeScreenState extends State<AssessmentNoticeScreen> {
       nowMs: nowMs,
     );
     final client = widget.httpClient ?? http.Client();
+    var ok = false;
+    int? statusCode;
     try {
-      await widget.session.rtdbRequestWithRetry(
+      final resp = await widget.session.rtdbRequestWithRetry(
         client,
         method: 'PUT',
         relativePath:
@@ -169,9 +171,28 @@ class _AssessmentNoticeScreenState extends State<AssessmentNoticeScreen> {
         headers: const {'Content-Type': 'application/json'},
         body: jsonEncode(payload),
       );
+      statusCode = resp.statusCode;
+      ok = resp.statusCode >= 200 && resp.statusCode < 300;
     } catch (_) {
+      ok = false;
     } finally {
       if (widget.httpClient == null) client.close();
+    }
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '수행평가 원격 동기화 실패${statusCode != null ? ' (HTTP $statusCode)' : ' (네트워크 확인)'} — 로컬에는 저장됨',
+          ),
+          backgroundColor: BodockColors.warning,
+          behavior: SnackBarBehavior.floating,
+          action: SnackBarAction(
+            label: '재시도',
+            textColor: Colors.white,
+            onPressed: _syncAssessmentsToRtdb,
+          ),
+        ),
+      );
     }
   }
 

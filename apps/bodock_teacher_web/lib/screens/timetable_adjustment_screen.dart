@@ -140,6 +140,7 @@ class _TimetableAdjustmentScreenState extends State<TimetableAdjustmentScreen> {
       schoolCode: widget.session.enableRemoteSync
           ? widget.session.schoolCode
           : null,
+      idToken: widget.session.activeRtdbAuthToken,
     );
 
     if (!mounted) return;
@@ -169,6 +170,7 @@ class _TimetableAdjustmentScreenState extends State<TimetableAdjustmentScreen> {
           : null,
       grade: item.grade,
       classNo: item.classNo,
+      idToken: widget.session.activeRtdbAuthToken,
     );
     if (!mounted) return;
     setState(() => _adjustments = updated);

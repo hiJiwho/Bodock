@@ -298,9 +298,10 @@ class LauncherItem {
       colorValue: (json['colorValue'] as num?)?.toInt() ?? 0xFF4285F4,
       badgeCount: (json['badgeCount'] as num?)?.toInt() ?? 0,
       folderItems: rawChildren
-          .map((e) => LauncherItem.fromJson(Map<String, dynamic>.from(e as Map)))
+          .whereType<Map>()
+          .map((e) => LauncherItem.fromJson(Map<String, dynamic>.from(e)))
           .toList(),
-      previewItemIds: rawPreview.map((e) => (e as num).toInt()).toList(),
+      previewItemIds: rawPreview.whereType<num>().map((e) => e.toInt()).toList(),
       folderCountX: (json['folderCountX'] as num?)?.toInt() ?? 2,
       folderCountY: (json['folderCountY'] as num?)?.toInt() ?? 2,
     );
@@ -423,17 +424,20 @@ class EngineWorkspaceState {
     final rawItems = json['items'] as List<dynamic>? ?? const [];
     final rawHotseat = json['hotseatItems'] as List<dynamic>? ?? const [];
     final parsedHotseat = rawHotseat
-        .map((e) => LauncherItem.fromJson(Map<String, dynamic>.from(e as Map)))
+        .whereType<Map>()
+        .map((e) => LauncherItem.fromJson(Map<String, dynamic>.from(e)))
         .toList();
+    final parsedScreens = rawScreens.whereType<num>().map((e) => e.toInt()).toList();
 
     return EngineWorkspaceState(
       countX: (json['countX'] as num?)?.toInt() ?? 4,
       countY: (json['countY'] as num?)?.toInt() ?? 5,
       cellWidth: (json['cellWidth'] as num?)?.toInt() ?? 96,
       cellHeight: (json['cellHeight'] as num?)?.toInt() ?? 110,
-      screenOrder: rawScreens.map((e) => (e as num).toInt()).toList(),
+      screenOrder: parsedScreens.isNotEmpty ? parsedScreens : const [0],
       items: rawItems
-          .map((e) => LauncherItem.fromJson(Map<String, dynamic>.from(e as Map)))
+          .whereType<Map>()
+          .map((e) => LauncherItem.fromJson(Map<String, dynamic>.from(e)))
           .toList(),
       hotseatItems: parsedHotseat,
       backend: backend,

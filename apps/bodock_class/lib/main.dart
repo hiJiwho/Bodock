@@ -11,6 +11,7 @@ import 'theme/boardest_theme.dart';
 
 void main(List<String> args) {
   WidgetsFlutterBinding.ensureInitialized();
+  installBodockGlobalErrorHandlers(appTag: 'Bo-dock Class');
   installBodockHttpOverrides();
 
   final subWindowArgs = BodockSubWindowArgs.tryParse(args);

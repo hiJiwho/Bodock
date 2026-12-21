@@ -254,13 +254,33 @@ class BodockAbSlotStore {
       await _persistIndex();
     }
 
-    if (isWebStore) {
-      final slotKey = _webSlotKey(moduleId, targetSlot);
-      _webSlotBytes[slotKey] = Uint8List.fromList(encryptedBytes);
-      await bodockWebSaveModulePackage(slotKey, base64Encode(encryptedBytes));
-    } else {
-      final file = _slotFile(moduleId, targetSlot, tier: tier);
-      await file.writeAsBytes(encryptedBytes, flush: true);
+    try {
+      if (isWebStore) {
+        final slotKey = _webSlotKey(moduleId, targetSlot);
+        await bodockWebSaveModulePackage(slotKey, base64Encode(encryptedBytes));
+        _webSlotBytes[slotKey] = Uint8List.fromList(encryptedBytes);
+      } else {
+        final file = _slotFile(moduleId, targetSlot, tier: tier);
+        final tmpFile = File('${file.path}.tmp');
+        try {
+          await tmpFile.writeAsBytes(encryptedBytes, flush: true);
+          await tmpFile.rename(file.path);
+        } catch (_) {
+          try {
+            if (await tmpFile.exists()) await tmpFile.delete();
+          } catch (_) {}
+          rethrow;
+        }
+      }
+    } catch (_) {
+      // Roll back enabled flag so the previous active slot remains usable.
+      if (existing != null) {
+        _records[moduleId] = existing;
+        try {
+          await _persistIndex();
+        } catch (_) {}
+      }
+      rethrow;
     }
 
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -364,6 +384,26 @@ class BodockAbSlotStore {
     );
     await _persistIndex();
     return true;
+  }
+
+  /// Removes all A/B slot records, cached bytecode, and slot files for [moduleId].
+  Future<void> removeModule(String moduleId) async {
+    final rec = _records.remove(moduleId);
+    _decryptedCache.remove(moduleId);
+    if (isWebStore) {
+      _webSlotBytes.remove(_webSlotKey(moduleId, 'a'));
+      _webSlotBytes.remove(_webSlotKey(moduleId, 'b'));
+    } else if (rec != null) {
+      for (final slot in const ['a', 'b']) {
+        try {
+          final f = _slotFile(moduleId, slot, tier: rec.tier);
+          if (await f.exists()) await f.delete();
+        } catch (_) {}
+      }
+    }
+    try {
+      await _persistIndex();
+    } catch (_) {}
   }
 
   Future<void> _persistIndex() async {

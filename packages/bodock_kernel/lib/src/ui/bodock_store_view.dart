@@ -672,7 +672,11 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         await widget.manager.updateModule(module);
         final updated = _findInstalledModule(module) ?? module;
         if (widget.onModuleInstalled != null) {
-          await widget.onModuleInstalled!(updated);
+          try {
+            await widget.onModuleInstalled!(updated);
+          } catch (cbErr) {
+            debugPrint('[BodockStoreView] onModuleInstalled(${module.id}) error: $cbErr');
+          }
         }
         if (mounted) {
           ScaffoldMessenger.maybeOf(context)?.showSnackBar(
@@ -684,7 +688,11 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       } else {
         final installed = await widget.manager.installModule(module);
         if (widget.onModuleInstalled != null) {
-          await widget.onModuleInstalled!(installed);
+          try {
+            await widget.onModuleInstalled!(installed);
+          } catch (cbErr) {
+            debugPrint('[BodockStoreView] onModuleInstalled(${module.id}) error: $cbErr');
+          }
         }
         if (mounted) {
           ScaffoldMessenger.maybeOf(context)?.showSnackBar(
@@ -697,7 +705,16 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          SnackBar(content: Text('${isUpdate ? '업데이트' : '설치'} 실패: $e')),
+          SnackBar(
+            content: Text('${isUpdate ? '업데이트' : '설치'} 실패: $e'),
+            backgroundColor: BodockSurfaceTokens.danger,
+            behavior: SnackBarBehavior.floating,
+            action: SnackBarAction(
+              label: '재시도',
+              textColor: Colors.white,
+              onPressed: () => _installOrUpdate(module, isUpdate: isUpdate),
+            ),
+          ),
         );
       }
     } finally {
@@ -705,16 +722,17 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     }
   }
 
-  Future<void> _updateAll() async {
+  Future<void> _updateAll({List<BodockModuleManifest>? targets}) async {
     final allCatalog = widget.manager.allCatalogModules.isNotEmpty
         ? widget.manager.allCatalogModules
         : widget.manager.installedModules;
-    final pending = _resolveEffectiveUpdates(allCatalog);
+    final pending = targets ?? _resolveEffectiveUpdates(allCatalog);
     if (pending.isEmpty) return;
 
     setState(() => _updatingAll = true);
     final updated = <BodockModuleManifest>[];
-    final failed = <String>[];
+    final failedMods = <BodockModuleManifest>[];
+    final failedLabels = <String>[];
     try {
       for (final mod in pending) {
         try {
@@ -722,25 +740,32 @@ class _BodockStoreViewState extends State<BodockStoreView> {
           final installed = _findInstalledModule(mod) ?? mod;
           updated.add(installed);
           if (widget.onModuleInstalled != null) {
-            await widget.onModuleInstalled!(installed);
+            try {
+              await widget.onModuleInstalled!(installed);
+            } catch (cbErr) {
+              debugPrint('[BodockStoreView] onModuleInstalled(${mod.id}) error: $cbErr');
+            }
           }
         } catch (err) {
           debugPrint('[BodockStoreView] updateModule(${mod.id}) failed: $err');
-          failed.add(bodockDisplayName(mod.id, fallback: mod.name));
+          failedMods.add(mod);
+          failedLabels.add(
+            '${bodockDisplayName(mod.id, fallback: mod.name)} (${err.runtimeType})',
+          );
         }
       }
       if (!mounted) return;
       final String message;
       final Color? bgColor;
-      if (updated.isNotEmpty && failed.isEmpty) {
+      if (updated.isNotEmpty && failedMods.isEmpty) {
         message = '모듈 ${updated.length}개 업데이트 완료!';
         bgColor = null;
-      } else if (updated.isNotEmpty && failed.isNotEmpty) {
+      } else if (updated.isNotEmpty && failedMods.isNotEmpty) {
         message =
-            '${updated.length}개 업데이트 완료, ${failed.length}개 실패 (${failed.join(', ')})';
+            '${updated.length}개 업데이트 완료, ${failedMods.length}개 실패 (${failedLabels.join(', ')})';
         bgColor = BodockSurfaceTokens.warning;
       } else {
-        message = '모듈 업데이트 실패 (${failed.join(', ')})';
+        message = '모듈 업데이트 실패 (${failedLabels.join(', ')})';
         bgColor = BodockSurfaceTokens.danger;
       }
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
@@ -748,6 +773,13 @@ class _BodockStoreViewState extends State<BodockStoreView> {
           content: Text(message),
           backgroundColor: bgColor,
           behavior: SnackBarBehavior.floating,
+          action: failedMods.isNotEmpty
+              ? SnackBarAction(
+                  label: '실패 항목 재시도',
+                  textColor: Colors.white,
+                  onPressed: () => _updateAll(targets: failedMods),
+                )
+              : null,
         ),
       );
     } catch (e) {

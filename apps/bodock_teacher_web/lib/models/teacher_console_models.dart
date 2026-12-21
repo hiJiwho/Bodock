@@ -15,6 +15,61 @@ abstract final class TeacherConsoleConstants {
   static const List<String> weekdayLabels = ['월', '화', '수', '목', '금'];
 }
 
+/// Coordinates single-flight Firebase Auth ID token refreshes and re-login
+/// state for [TeacherSession] without breaking `const TeacherSession()`.
+class TeacherAuthRefreshCoordinator {
+  TeacherAuthRefreshCoordinator({String? initialToken})
+      : _activeToken = initialToken;
+
+  String? _activeToken;
+  Future<String?>? _inFlightRefresh;
+
+  /// Notifies the shell UI when token refresh fails or a retried request still
+  /// returns HTTP 401/403 so the teacher is prompted to re-authenticate.
+  final ValueNotifier<bool> needsReauth = ValueNotifier<bool>(false);
+
+  String? get activeToken => _activeToken;
+
+  void updateToken(String? token) {
+    final clean = token?.trim();
+    if (clean != null && clean.isNotEmpty) {
+      _activeToken = clean;
+      if (needsReauth.value) needsReauth.value = false;
+    }
+  }
+
+  void markReauthRequired() {
+    if (!needsReauth.value) needsReauth.value = true;
+  }
+
+  Future<String?> refreshSingleFlight(
+    Future<String?> Function() refresher, {
+    Duration timeout = const Duration(seconds: 8),
+  }) {
+    final existing = _inFlightRefresh;
+    if (existing != null) return existing;
+    final future = () async {
+      try {
+        final refreshed = (await refresher().timeout(timeout))?.trim();
+        if (refreshed != null && refreshed.isNotEmpty) {
+          _activeToken = refreshed;
+          if (needsReauth.value) needsReauth.value = false;
+          return refreshed;
+        }
+        markReauthRequired();
+        return null;
+      } catch (_) {
+        markReauthRequired();
+        return null;
+      } finally {
+        _inFlightRefresh = null;
+      }
+    }();
+    _inFlightRefresh = future;
+    return future;
+  }
+}
+
 /// Active teacher session profile shared across all 8 console tabs.
 class TeacherSession {
   const TeacherSession({
@@ -26,7 +81,12 @@ class TeacherSession {
     this.enableRemoteSync = true,
     this.rtdbAuthToken,
     this.onRefreshAuthToken,
+    this.authCoordinator,
+    this.onAuthExpired,
   });
+
+  static final Expando<TeacherAuthRefreshCoordinator> _fallbackCoordinators =
+      Expando<TeacherAuthRefreshCoordinator>('TeacherSessionCoordinator');
 
   final String teacherName;
   final String schoolName;
@@ -36,6 +96,22 @@ class TeacherSession {
   final bool enableRemoteSync;
   final String? rtdbAuthToken;
   final Future<String?> Function()? onRefreshAuthToken;
+  final TeacherAuthRefreshCoordinator? authCoordinator;
+  final VoidCallback? onAuthExpired;
+
+  TeacherAuthRefreshCoordinator get effectiveAuthCoordinator {
+    if (authCoordinator != null) return authCoordinator!;
+    return _fallbackCoordinators[this] ??=
+        TeacherAuthRefreshCoordinator(initialToken: rtdbAuthToken);
+  }
+
+  /// Active RTDB ID token (prefers the latest single-flight refreshed token).
+  String? get activeRtdbAuthToken =>
+      effectiveAuthCoordinator.activeToken ?? rtdbAuthToken;
+
+  /// Reactive flag indicating the teacher session expired and needs re-login.
+  ValueNotifier<bool> get needsReauthListenable =>
+      effectiveAuthCoordinator.needsReauth;
 
   String get normalizedSchoolCode => schoolCode.trim().toLowerCase();
 
@@ -45,11 +121,11 @@ class TeacherSession {
       buildBodockRtdbUri(
         TeacherConsoleConstants.rtdbBaseUrl,
         relativePath,
-        idToken: idTokenOverride ?? rtdbAuthToken,
+        idToken: idTokenOverride ?? activeRtdbAuthToken,
       );
 
-  /// Sends an authenticated RTDB REST request and retries once after refreshing
-  /// the token via [onRefreshAuthToken] when HTTP 401/403 is returned.
+  /// Sends an authenticated RTDB REST request and retries once after a
+  /// single-flight token refresh via [onRefreshAuthToken] on HTTP 401/403.
   Future<http.Response> rtdbRequestWithRetry(
     http.Client client, {
     required String method,
@@ -79,12 +155,30 @@ class TeacherSession {
       }
     }
 
+    final coordinator = effectiveAuthCoordinator;
     var resp = await dispatch(null);
-    if ((resp.statusCode == 401 || resp.statusCode == 403) &&
-        onRefreshAuthToken != null) {
-      final refreshed = (await onRefreshAuthToken!())?.trim();
-      if (refreshed != null && refreshed.isNotEmpty) {
-        resp = await dispatch(refreshed);
+    if (resp.statusCode == 401 || resp.statusCode == 403) {
+      if (onRefreshAuthToken != null) {
+        final refreshed = await coordinator.refreshSingleFlight(
+          onRefreshAuthToken!,
+          timeout: timeout,
+        );
+        if (refreshed != null && refreshed.isNotEmpty) {
+          resp = await dispatch(refreshed);
+          if (resp.statusCode == 401 || resp.statusCode == 403) {
+            coordinator.markReauthRequired();
+            onAuthExpired?.call();
+          }
+        } else {
+          onAuthExpired?.call();
+        }
+      } else {
+        coordinator.markReauthRequired();
+        onAuthExpired?.call();
+      }
+    } else if (resp.statusCode >= 200 && resp.statusCode < 300) {
+      if (coordinator.needsReauth.value) {
+        coordinator.needsReauth.value = false;
       }
     }
     return resp;
@@ -99,6 +193,8 @@ class TeacherSession {
     bool? enableRemoteSync,
     String? rtdbAuthToken,
     Future<String?> Function()? onRefreshAuthToken,
+    TeacherAuthRefreshCoordinator? authCoordinator,
+    VoidCallback? onAuthExpired,
   }) {
     return TeacherSession(
       teacherName: teacherName ?? this.teacherName,
@@ -109,6 +205,8 @@ class TeacherSession {
       enableRemoteSync: enableRemoteSync ?? this.enableRemoteSync,
       rtdbAuthToken: rtdbAuthToken ?? this.rtdbAuthToken,
       onRefreshAuthToken: onRefreshAuthToken ?? this.onRefreshAuthToken,
+      authCoordinator: authCoordinator ?? this.authCoordinator,
+      onAuthExpired: onAuthExpired ?? this.onAuthExpired,
     );
   }
 }

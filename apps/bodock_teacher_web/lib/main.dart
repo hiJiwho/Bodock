@@ -13,6 +13,7 @@ import 'screens/timetable_adjustment_screen.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  installBodockGlobalErrorHandlers(appTag: 'Bo-dock Teacher Web');
   runApp(const BodockTeacherWebApp());
 }
 
@@ -174,6 +175,56 @@ class _TeacherConsoleShellState extends State<TeacherConsoleShell> {
     }
   }
 
+  Widget _wrapWithReauthBanner(Widget child) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: widget.session.needsReauthListenable,
+      builder: (context, needsReauth, _) {
+        if (!needsReauth) return child;
+        return Column(
+          children: [
+            Material(
+              color: BodockColors.warning.withValues(alpha: 0.16),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.lock_clock_rounded,
+                      color: BodockColors.warning,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        '인증 세션이 만료되어 원격 동기화가 중지되었습니다. 다시 로그인해 주세요.',
+                        style: TextStyle(
+                          color: BodockColors.textPrimary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    if (widget.session.onRefreshAuthToken != null)
+                      TextButton(
+                        onPressed: () {
+                          widget.session.effectiveAuthCoordinator
+                              .refreshSingleFlight(
+                            widget.session.onRefreshAuthToken!,
+                          );
+                        },
+                        child: const Text('세션 갱신'),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            Expanded(child: child),
+          ],
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
@@ -189,7 +240,7 @@ class _TeacherConsoleShellState extends State<TeacherConsoleShell> {
                 _buildDesktopSidebar(),
                 Expanded(
                   child: SafeArea(
-                    child: _buildActiveScreen(),
+                    child: _wrapWithReauthBanner(_buildActiveScreen()),
                   ),
                 ),
               ],
@@ -240,7 +291,7 @@ class _TeacherConsoleShellState extends State<TeacherConsoleShell> {
               child: Divider(height: 1, color: BodockColors.border),
             ),
           ),
-          body: SafeArea(child: _buildActiveScreen()),
+          body: SafeArea(child: _wrapWithReauthBanner(_buildActiveScreen())),
           bottomNavigationBar: _buildMobileBottomBar(),
         );
       },

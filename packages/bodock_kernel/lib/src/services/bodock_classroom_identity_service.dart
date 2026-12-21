@@ -119,12 +119,52 @@ class BodockClassroomIdentityService {
       'https://securetoken.googleapis.com/v1';
   static const Duration _authTimeout = Duration(seconds: 8);
 
+  String? _lastAuthErrorCode;
+  int? _lastAuthStatusCode;
+
+  /// Last Firebase Auth REST error code (e.g. `USER_DISABLED`, `TOKEN_EXPIRED`,
+  /// `INVALID_REFRESH_TOKEN`, `TOO_MANY_ATTEMPTS_TRY_LATER`) from the most
+  /// recent auth/refresh attempt, or `null` when succeeded.
+  String? get lastAuthErrorCode => _lastAuthErrorCode;
+
+  /// Last HTTP status code from the most recent auth/refresh attempt.
+  int? get lastAuthStatusCode => _lastAuthStatusCode;
+
+  /// True when the last auth error should NOT trigger blind fallback/retry
+  /// (disabled account, rate-limited, server failure, or invalid refresh token).
+  bool get isNonRetryableAuthFailure {
+    final code = _lastAuthErrorCode ?? '';
+    final st = _lastAuthStatusCode ?? 0;
+    if (st == 429 || st >= 500) return true;
+    return code == 'USER_DISABLED' ||
+        code == 'TOO_MANY_ATTEMPTS_TRY_LATER' ||
+        code == 'OPERATION_NOT_ALLOWED';
+  }
+
+  static String? parseFirebaseErrorCode(String rawBody) {
+    try {
+      final decoded = jsonDecode(rawBody);
+      if (decoded is Map) {
+        final err = decoded['error'];
+        if (err is Map && err['message'] != null) {
+          return err['message'].toString().trim().split(':').first.trim();
+        }
+        if (err is String && err.trim().isNotEmpty) {
+          return err.trim();
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
   /// Signs in with the deterministic hidden classroom account, creating it via
   /// `accounts:signUp` automatically if it does not exist yet.
   Future<BodockClassroomAuthSession?> signInOrSignUp(
     BodockClassroomIdentity identity, {
     required String firebaseApiKey,
   }) async {
+    _lastAuthErrorCode = null;
+    _lastAuthStatusCode = null;
     final key = firebaseApiKey.trim();
     if (key.isEmpty) return null;
 
@@ -135,32 +175,57 @@ class BodockClassroomIdentityService {
     });
     const headers = {'Content-Type': 'application/json'};
 
-    final signInResp = await _client
-        .post(
-          Uri.parse('$_identityBase/accounts:signInWithPassword?key=$key'),
-          headers: headers,
-          body: body,
-        )
-        .timeout(_authTimeout);
+    http.Response signInResp;
+    try {
+      signInResp = await _client
+          .post(
+            Uri.parse('$_identityBase/accounts:signInWithPassword?key=$key'),
+            headers: headers,
+            body: body,
+          )
+          .timeout(_authTimeout);
+    } catch (_) {
+      _lastAuthErrorCode = 'NETWORK_ERROR';
+      return null;
+    }
+    _lastAuthStatusCode = signInResp.statusCode;
     if (signInResp.statusCode >= 200 && signInResp.statusCode < 300) {
+      _lastAuthErrorCode = null;
       return _parseAuthResponse(signInResp.body, identity.hiddenEmail);
     }
 
-    // Do not blindly attempt sign-up on transient server/rate-limit failures.
-    if (signInResp.statusCode == 429 || signInResp.statusCode >= 500) {
+    final signInErr = parseFirebaseErrorCode(signInResp.body);
+    _lastAuthErrorCode = signInErr ?? 'HTTP_${signInResp.statusCode}';
+
+    // Do not blindly attempt sign-up on transient server/rate-limit or disabled-account failures.
+    if (signInResp.statusCode == 429 ||
+        signInResp.statusCode >= 500 ||
+        signInErr == 'USER_DISABLED' ||
+        signInErr == 'TOO_MANY_ATTEMPTS_TRY_LATER' ||
+        signInErr == 'OPERATION_NOT_ALLOWED') {
       return null;
     }
 
-    final signUpResp = await _client
-        .post(
-          Uri.parse('$_identityBase/accounts:signUp?key=$key'),
-          headers: headers,
-          body: body,
-        )
-        .timeout(_authTimeout);
+    http.Response signUpResp;
+    try {
+      signUpResp = await _client
+          .post(
+            Uri.parse('$_identityBase/accounts:signUp?key=$key'),
+            headers: headers,
+            body: body,
+          )
+          .timeout(_authTimeout);
+    } catch (_) {
+      _lastAuthErrorCode = 'NETWORK_ERROR';
+      return null;
+    }
+    _lastAuthStatusCode = signUpResp.statusCode;
     if (signUpResp.statusCode >= 200 && signUpResp.statusCode < 300) {
+      _lastAuthErrorCode = null;
       return _parseAuthResponse(signUpResp.body, identity.hiddenEmail);
     }
+    _lastAuthErrorCode =
+        parseFirebaseErrorCode(signUpResp.body) ?? 'HTTP_${signUpResp.statusCode}';
     return null;
   }
 
@@ -172,19 +237,32 @@ class BodockClassroomIdentityService {
     String fallbackEmail = '',
     String fallbackUid = '',
   }) async {
+    _lastAuthErrorCode = null;
+    _lastAuthStatusCode = null;
     final key = firebaseApiKey.trim();
     final rt = refreshToken.trim();
     if (key.isEmpty || rt.isEmpty) return null;
 
-    final resp = await _client
-        .post(
-          Uri.parse('$_secureTokenBase/token?key=$key'),
-          headers: const {'Content-Type': 'application/x-www-form-urlencoded'},
-          body:
-              'grant_type=refresh_token&refresh_token=${Uri.encodeQueryComponent(rt)}',
-        )
-        .timeout(_authTimeout);
-    if (resp.statusCode < 200 || resp.statusCode >= 300) return null;
+    http.Response resp;
+    try {
+      resp = await _client
+          .post(
+            Uri.parse('$_secureTokenBase/token?key=$key'),
+            headers: const {'Content-Type': 'application/x-www-form-urlencoded'},
+            body:
+                'grant_type=refresh_token&refresh_token=${Uri.encodeQueryComponent(rt)}',
+          )
+          .timeout(_authTimeout);
+    } catch (_) {
+      _lastAuthErrorCode = 'NETWORK_ERROR';
+      return null;
+    }
+    _lastAuthStatusCode = resp.statusCode;
+    if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      _lastAuthErrorCode =
+          parseFirebaseErrorCode(resp.body) ?? 'HTTP_${resp.statusCode}';
+      return null;
+    }
     final decoded = jsonDecode(resp.body);
     if (decoded is! Map) return null;
     final idToken =
@@ -250,19 +328,24 @@ class BodockClassroomIdentityService {
     final uri = Uri.parse(
       '$cleanBase/${identity.fcmTokenRtdbPath}.json$authQuery',
     );
-    final resp = await _client
-        .put(
-          uri,
-          headers: const {'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'token': cleanToken,
-            'platform': platform.trim().isNotEmpty ? platform.trim() : 'unknown',
-            'classKey': identity.classKey,
-            'updatedAt': DateTime.now().millisecondsSinceEpoch,
-          }),
-        )
-        .timeout(_authTimeout);
-    return resp.statusCode >= 200 && resp.statusCode < 300;
+    try {
+      final resp = await _client
+          .put(
+            uri,
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'token': cleanToken,
+              'platform':
+                  platform.trim().isNotEmpty ? platform.trim() : 'unknown',
+              'classKey': identity.classKey,
+              'updatedAt': DateTime.now().millisecondsSinceEpoch,
+            }),
+          )
+          .timeout(_authTimeout);
+      return resp.statusCode >= 200 && resp.statusCode < 300;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Parses Firebase RTDB `text/event-stream` lines into structured SSE events

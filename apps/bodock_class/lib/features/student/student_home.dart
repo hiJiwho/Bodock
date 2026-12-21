@@ -29,6 +29,7 @@ class _StudentHomeState extends State<StudentHome> {
   Map<String, dynamic>? _eat;
   List<Map<String, dynamic>> _tasks = const <Map<String, dynamic>>[];
   int _lastTasksVersion = -1;
+  bool _refreshing = false;
   Timer? _poll;
 
   @override
@@ -83,33 +84,39 @@ class _StudentHomeState extends State<StudentHome> {
   }
 
   Future<void> _refresh() async {
-    final m = widget.manager;
-    final loadedTasks = await m.loadClassroomTasks(syncRemote: true);
-    if (m.isRtdbAuthBlocked) {
-      _poll?.cancel();
-      _poll = null;
-      if (mounted) {
-        setState(() {
-          _tasks = loadedTasks;
-          _lastTasksVersion = m.classroomTasksVersion;
-        });
+    if (_refreshing) return;
+    _refreshing = true;
+    try {
+      final m = widget.manager;
+      final loadedTasks = await m.loadClassroomTasks(syncRemote: true);
+      if (m.isRtdbAuthBlocked) {
+        _poll?.cancel();
+        _poll = null;
+        if (mounted) {
+          setState(() {
+            _tasks = loadedTasks;
+            _lastTasksVersion = m.classroomTasksVersion;
+          });
+        }
+        return;
       }
-      return;
+      final s = RtdbPayloads.school(m);
+      final msg = await _get('messages/$s/${m.grade}-${m.classNo}/latest');
+      final eat = await _get('eat_calls/${s}_${m.grade}_${m.classNo}');
+      if (m.isRtdbAuthBlocked) {
+        _poll?.cancel();
+        _poll = null;
+      }
+      if (!mounted) return;
+      setState(() {
+        if (msg != null || !m.isOffline) _message = msg;
+        if (eat != null || !m.isOffline) _eat = eat;
+        _tasks = loadedTasks;
+        _lastTasksVersion = m.classroomTasksVersion;
+      });
+    } finally {
+      _refreshing = false;
     }
-    final s = RtdbPayloads.school(m);
-    final msg = await _get('messages/$s/${m.grade}-${m.classNo}/latest');
-    final eat = await _get('eat_calls/${s}_${m.grade}_${m.classNo}');
-    if (m.isRtdbAuthBlocked) {
-      _poll?.cancel();
-      _poll = null;
-    }
-    if (!mounted) return;
-    setState(() {
-      _message = msg;
-      _eat = eat;
-      _tasks = loadedTasks;
-      _lastTasksVersion = m.classroomTasksVersion;
-    });
   }
 
   Future<void> _toggleTaskDone(Map<String, dynamic> task) async {

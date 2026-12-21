@@ -46,29 +46,37 @@ class BodockCustomizationService extends ChangeNotifier {
   BodockItemCustomization? getFor(String targetId) => _items[targetId];
 
   Future<void> load() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_prefKey);
-    if (raw != null && raw.isNotEmpty) {
-      try {
-        final decoded = jsonDecode(raw) as Map<String, dynamic>;
-        decoded.forEach((k, v) {
-          if (v is Map<String, dynamic>) {
-            _items[k] = BodockItemCustomization.fromJson(v);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_prefKey);
+      if (raw != null && raw.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(raw);
+          if (decoded is Map) {
+            decoded.forEach((k, v) {
+              if (v is Map) {
+                try {
+                  _items[k.toString()] = BodockItemCustomization.fromJson(
+                    Map<String, dynamic>.from(v),
+                  );
+                } catch (_) {}
+              }
+            });
           }
-        });
-      } catch (_) {}
-    }
-    final rawPhotos = prefs.getStringList(_photoWidgetsKey);
-    if (rawPhotos != null) {
-      _photoWidgetPaths
-        ..clear()
-        ..addAll(rawPhotos);
-    }
-    final savedWallpaper = prefs.getString(_customWallpaperKey);
-    _customWallpaperPath =
-        (savedWallpaper != null && savedWallpaper.trim().isNotEmpty)
-            ? savedWallpaper.trim()
-            : null;
+        } catch (_) {}
+      }
+      final rawPhotos = prefs.getStringList(_photoWidgetsKey);
+      if (rawPhotos != null) {
+        _photoWidgetPaths
+          ..clear()
+          ..addAll(rawPhotos);
+      }
+      final savedWallpaper = prefs.getString(_customWallpaperKey);
+      _customWallpaperPath =
+          (savedWallpaper != null && savedWallpaper.trim().isNotEmpty)
+              ? savedWallpaper.trim()
+              : null;
+    } catch (_) {}
     notifyListeners();
   }
 

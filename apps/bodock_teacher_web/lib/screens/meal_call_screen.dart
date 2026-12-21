@@ -182,9 +182,10 @@ class _MealCallScreenState extends State<MealCallScreen> {
               'title': '$targetLabel 급식 호출',
             }),
           );
-          if (broadcastResp.statusCode >= 200 && broadcastResp.statusCode < 300) {
-            synced = true;
-          }
+          final broadcastOk = broadcastResp.statusCode >= 200 &&
+              broadcastResp.statusCode < 300;
+          synced = synced && broadcastOk;
+          if (!broadcastOk) lastStatus = broadcastResp.statusCode;
         }
       } catch (_) {
         synced = false;
@@ -220,6 +221,18 @@ class _MealCallScreenState extends State<MealCallScreen> {
             ? BodockColors.warning
             : (active ? BodockColors.orange : BodockColors.primary),
         behavior: SnackBarBehavior.floating,
+        action: !synced
+            ? SnackBarAction(
+                label: '재시도',
+                textColor: Colors.white,
+                onPressed: () => _dispatchCall(
+                  targetKey: targetKey,
+                  targetLabel: targetLabel,
+                  cafeteria: cafeteria,
+                  active: active,
+                ),
+              )
+            : null,
       ),
     );
   }

@@ -614,11 +614,20 @@ class BodockModuleManifest {
       jsonEncode(items.map((e) => e.toJson()).toList());
 
   static List<BodockModuleManifest> decodeList(String raw) {
-    final decoded = jsonDecode(raw) as List<dynamic>;
-    return decoded
-        .whereType<Map<String, dynamic>>()
-        .map(BodockModuleManifest.fromJson)
-        .toList();
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      final out = <BodockModuleManifest>[];
+      for (final item in decoded) {
+        if (item is! Map) continue;
+        try {
+          out.add(BodockModuleManifest.fromJson(Map<String, dynamic>.from(item)));
+        } catch (_) {}
+      }
+      return out;
+    } catch (_) {
+      return const [];
+    }
   }
 }
 

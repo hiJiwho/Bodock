@@ -311,7 +311,8 @@ class BodockSyscalls {
     final client = httpClientOverride;
     final streamed = await (client != null ? client.send(req) : req.send())
         .timeout(const Duration(seconds: 15));
-    final resp = await http.Response.fromStream(streamed);
+    final resp = await http.Response.fromStream(streamed)
+        .timeout(const Duration(seconds: 15));
     return {
       'status': resp.statusCode,
       'headers': resp.headers,

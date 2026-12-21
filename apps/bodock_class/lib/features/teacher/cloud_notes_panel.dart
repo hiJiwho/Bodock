@@ -37,23 +37,30 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
   }
 
   Future<void> _load() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_prefKey);
-    if (raw != null && raw.isNotEmpty) {
-      try {
-        final decoded = jsonDecode(raw) as List<dynamic>;
-        _notes = decoded
-            .whereType<Map>()
-            .map((m) => m.map((k, v) => MapEntry(k.toString(), v.toString())))
-            .toList();
-      } catch (_) {}
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_prefKey);
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) {
+          _notes = decoded
+              .whereType<Map>()
+              .map((m) => m.map((k, v) => MapEntry(k.toString(), v.toString())))
+              .toList();
+        }
+      }
+    } catch (_) {
+      _notes = [];
+    } finally {
+      if (mounted) setState(() => _loading = false);
     }
-    if (mounted) setState(() => _loading = false);
   }
 
   Future<void> _save() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_prefKey, jsonEncode(_notes));
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_prefKey, jsonEncode(_notes));
+    } catch (_) {}
   }
 
   Future<void> _addNote() async {
@@ -74,6 +81,7 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
   }
 
   Future<void> _deleteNote(int index) async {
+    if (index < 0 || index >= _notes.length) return;
     setState(() => _notes.removeAt(index));
     await _save();
   }

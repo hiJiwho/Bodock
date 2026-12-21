@@ -24,3 +24,6 @@ export 'package:bodock_kernel/src/services/teacher_parity_service.dart'
         BodockTimetableAdjustmentService;
 export 'package:bodock_kernel/src/theme/bodock_design_system.dart'
     show BodockColors, bodockThemeData;
+
+export 'package:bodock_kernel/src/services/bodock_error_sanitizer.dart'
+    show BodockErrorSanitizer, installBodockGlobalErrorHandlers;
