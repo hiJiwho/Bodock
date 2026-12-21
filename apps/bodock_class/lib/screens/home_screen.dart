@@ -1857,6 +1857,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           settings: _settings,
           preferences: _preferences,
           backend: backend,
+          lowSpecMode: widget.bodockManager?.lowSpecMode ?? false,
+          onLowSpecModeChanged: widget.bodockManager == null
+              ? null
+              : (v) => unawaited(widget.bodockManager!.setLowSpecMode(v)),
           onPreferencesChanged: (updated) {
             if (mounted) {
               setState(() => _preferences = updated);
@@ -2451,6 +2455,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         return AnimatedBuilder(
           animation: _pageController,
           builder: (context, child) {
+            if (bodockDisableAnimationsOf(context)) return child!;
             var dist = 0.0;
             if (_pageController.positions.length == 1 &&
                 _pageController.position.hasContentDimensions) {

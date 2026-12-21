@@ -28,14 +28,48 @@ class BodockAccessibilityFlags {
     return BodockAccessibilityFlags(
       highContrast: MediaQuery.maybeHighContrastOf(context) ?? false,
       boldText: MediaQuery.maybeBoldTextOf(context) ?? false,
-      disableAnimations: MediaQuery.maybeDisableAnimationsOf(context) ?? false,
+      disableAnimations:
+          (MediaQuery.maybeDisableAnimationsOf(context) ?? false) ||
+          bodockLowSpecModeOf(context),
     );
   }
 }
 
-/// Returns `true` when the platform or user requests reduced/disabled motion.
+/// Inherited scope exposing Bo-dock's persisted low-spec / performance mode.
+///
+/// When [enabled] is `true`, [bodockLowSpecModeOf] and [bodockDisableAnimationsOf]
+/// both return `true`, disabling heavy animations, blurs, and frequent timers
+/// consistently across the kernel and shell without breaking core classroom flows.
+class BodockLowSpecScope extends InheritedWidget {
+  const BodockLowSpecScope({
+    super.key,
+    required this.enabled,
+    required super.child,
+  });
+
+  final bool enabled;
+
+  static bool of(BuildContext context) {
+    final scope =
+        context.dependOnInheritedWidgetOfExactType<BodockLowSpecScope>();
+    return scope?.enabled ?? false;
+  }
+
+  @override
+  bool updateShouldNotify(BodockLowSpecScope oldWidget) =>
+      oldWidget.enabled != enabled;
+}
+
+/// Returns `true` when Bo-dock's low-spec / performance mode is active.
+bool bodockLowSpecModeOf(BuildContext context) {
+  return BodockLowSpecScope.of(context);
+}
+
+/// Returns `true` when the platform or user requests reduced/disabled motion
+/// or when Bo-dock's low-spec / performance mode is active.
 bool bodockDisableAnimationsOf(BuildContext context) {
-  return MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+  return (MediaQuery.maybeDisableAnimationsOf(context) ?? false) ||
+      bodockLowSpecModeOf(context);
 }
 
 /// Returns `true` when high-contrast mode is active.

@@ -198,8 +198,9 @@ class ConsoleNumberStepper extends StatelessWidget {
           const SizedBox(width: 6),
           IconButton(
             onPressed: value > min ? () => onChanged(value - 1) : null,
+            tooltip: '$label 감소',
             icon: const Icon(Icons.remove_rounded, size: 16),
-            constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+            constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
             padding: EdgeInsets.zero,
             color: BodockColors.textPrimary,
           ),
@@ -216,8 +217,9 @@ class ConsoleNumberStepper extends StatelessWidget {
           ),
           IconButton(
             onPressed: value < max ? () => onChanged(value + 1) : null,
+            tooltip: '$label 증가',
             icon: const Icon(Icons.add_rounded, size: 16),
-            constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+            constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
             padding: EdgeInsets.zero,
             color: BodockColors.textPrimary,
           ),

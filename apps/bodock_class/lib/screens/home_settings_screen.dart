@@ -20,6 +20,8 @@ class HomeSettingsScreen extends StatefulWidget {
     required this.onPreferencesChanged,
     required this.onGridChanged,
     required this.onOpenWallpaperStyle,
+    this.lowSpecMode = false,
+    this.onLowSpecModeChanged,
   });
 
   final LauncherVisualSettings settings;
@@ -28,6 +30,8 @@ class HomeSettingsScreen extends StatefulWidget {
   final ValueChanged<LauncherPreferences> onPreferencesChanged;
   final void Function(int cols, int rows) onGridChanged;
   final VoidCallback onOpenWallpaperStyle;
+  final bool lowSpecMode;
+  final ValueChanged<bool>? onLowSpecModeChanged;
 
   @override
   State<HomeSettingsScreen> createState() => _HomeSettingsScreenState();
@@ -36,12 +40,14 @@ class HomeSettingsScreen extends StatefulWidget {
 class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
   late LauncherPreferences _preferences;
   late LauncherVisualSettings _settings;
+  late bool _lowSpecMode;
 
   @override
   void initState() {
     super.initState();
     _preferences = widget.preferences;
     _settings = widget.settings;
+    _lowSpecMode = widget.lowSpecMode;
   }
 
   @override
@@ -453,6 +459,18 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
                         scale: s,
                         onTap: widget.onOpenWallpaperStyle,
                       ),
+                      if (widget.onLowSpecModeChanged != null)
+                        _buildSwitchPreference(
+                          key: const Key('pref_low_spec_mode'),
+                          title: '저사양 · 성능 모드',
+                          summary: '블러·그림자·애니메이션 축소 및 폴링 주기 완화',
+                          value: _lowSpecMode,
+                          scale: s,
+                          onChanged: (v) {
+                            setState(() => _lowSpecMode = v);
+                            widget.onLowSpecModeChanged?.call(v);
+                          },
+                        ),
                       // 8. About Launcher3 (verbatim commit 2663cf0 + backend info)
                       _buildTapPreference(
                         key: const Key('pref_about_launcher3'),

@@ -2147,6 +2147,29 @@ class _BodockClassShellState extends State<BodockClassShell>
                                         Icons.tune_rounded,
                                       ),
                                       _buildSettingsSectionCard([
+                                        SwitchListTile(
+                                          key: const Key('bodock_settings_low_spec_mode_toggle'),
+                                          title: const Text(
+                                            '저사양 / 성능 모드',
+                                            style: TextStyle(color: Colors.white),
+                                          ),
+                                          subtitle: const Text(
+                                            '애니메이션·블러·폴링을 줄여 저사양 기기 성능을 개선합니다. (쪽지·급식호출·수행평가·CloudDock 정상 유지)',
+                                            style: TextStyle(
+                                              color: Color(0xFF94A3B8),
+                                              fontSize: 12.5,
+                                            ),
+                                          ),
+                                          value: _manager.lowSpecMode,
+                                          onChanged: (v) async {
+                                            await _manager.setLowSpecMode(v);
+                                            if (mounted) setState(() {});
+                                            if (ctx.mounted) {
+                                              setDialogState(() {});
+                                            }
+                                          },
+                                        ),
+                                        const Divider(color: Color(0x1FFFFFFF), height: 1),
                                         if (isWindows)
                                           SwitchListTile(
                                             title: const Text(
@@ -3144,8 +3167,8 @@ class _BodockClassShellState extends State<BodockClassShell>
                 style: TextButton.styleFrom(
                   foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  minimumSize: const Size(kMinTouchTarget, kMinTouchTarget),
+                  tapTargetSize: MaterialTapTargetSize.padded,
                 ),
                 child: const Text('다시 연결'),
               ),
@@ -3190,7 +3213,7 @@ class _BodockClassShellState extends State<BodockClassShell>
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
-                  children: const [
+                  children: [
                     Icon(
                       Icons.cloud_off_rounded,
                       size: 15,
@@ -3199,10 +3222,12 @@ class _BodockClassShellState extends State<BodockClassShell>
                     SizedBox(width: 6),
                     Flexible(
                       child: Text(
-                        BodockConnectivityService.offlineBannerLabel,
+                        _manager.lastSyncAt != null
+                            ? '${BodockConnectivityService.offlineBannerLabel} · ${BodockConnectivityService.formatCacheLabel(_manager.lastSyncAt)}'
+                            : BodockConnectivityService.offlineBannerLabel,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
+                        style: const TextStyle(
                           color: Colors.white,
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
@@ -3489,7 +3514,9 @@ class _BodockClassShellState extends State<BodockClassShell>
       );
     }
 
-    return CallbackShortcuts(
+    return BodockLowSpecScope(
+      enabled: _manager.lowSpecMode,
+      child: CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
         const SingleActivator(LogicalKeyboardKey.keyK, control: true):
             _openQuickModuleSearchDialog,
@@ -3653,6 +3680,7 @@ class _BodockClassShellState extends State<BodockClassShell>
             );
           },
         ),
+      ),
       ),
     );
   }
