@@ -19,5 +19,11 @@ dev_dependencies:
     sdk: flutter
   flutter_lints: ^6.0.0
 
+dependency_overrides:
+  dart_eval:
+    path: ../../third_party/dart_eval
+  flutter_eval:
+    path: ../../third_party/flutter_eval
+
 flutter:
   uses-material-design: true
