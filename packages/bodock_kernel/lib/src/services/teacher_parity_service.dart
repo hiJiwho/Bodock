@@ -111,6 +111,7 @@ class BodockTimetableAdjustmentService {
   static Future<List<BodockTimetableAdjustment>> upsertAdjustment(
     BodockTimetableAdjustment item, {
     String? schoolCode,
+    String? idToken,
     http.Client? httpClient,
     String rtdbBase = defaultRtdbBase,
   }) async {
@@ -139,8 +140,10 @@ class BodockTimetableAdjustmentService {
       try {
         await client
             .put(
-              Uri.parse(
-                '$rtdbBase/timetable_adjustments/$code/${enriched.grade}_${enriched.classNo}/${enriched.slotKey}.json',
+              buildBodockRtdbUri(
+                rtdbBase,
+                'timetable_adjustments/$code/${enriched.grade}_${enriched.classNo}/${enriched.slotKey}.json',
+                idToken: idToken,
               ),
               headers: const {'Content-Type': 'application/json'},
               body: jsonEncode(enriched.toJson()),
@@ -159,6 +162,7 @@ class BodockTimetableAdjustmentService {
     String? schoolCode,
     int? grade,
     int? classNo,
+    String? idToken,
     http.Client? httpClient,
     String rtdbBase = defaultRtdbBase,
   }) async {
@@ -172,8 +176,10 @@ class BodockTimetableAdjustmentService {
       try {
         await client
             .delete(
-              Uri.parse(
-                '$rtdbBase/timetable_adjustments/$code/${grade}_$classNo/$slotKey.json',
+              buildBodockRtdbUri(
+                rtdbBase,
+                'timetable_adjustments/$code/${grade}_$classNo/$slotKey.json',
+                idToken: idToken,
               ),
             )
             .timeout(const Duration(seconds: 6));
@@ -189,6 +195,7 @@ class BodockTimetableAdjustmentService {
     required String schoolCode,
     required int grade,
     required int classNo,
+    String? idToken,
     http.Client? httpClient,
     String rtdbBase = defaultRtdbBase,
   }) async {
@@ -198,13 +205,24 @@ class BodockTimetableAdjustmentService {
     try {
       final resp = await client
           .get(
-            Uri.parse(
-              '$rtdbBase/timetable_adjustments/$code/${grade}_$classNo.json',
+            buildBodockRtdbUri(
+              rtdbBase,
+              'timetable_adjustments/$code/${grade}_$classNo.json',
+              idToken: idToken,
             ),
           )
           .timeout(const Duration(seconds: 6));
       if (resp.statusCode >= 200 && resp.statusCode < 300) {
-        final decoded = jsonDecode(resp.body);
+        final trimmed = resp.body.trim();
+        if (trimmed.isEmpty || trimmed == 'null') {
+          await saveLocal(const []);
+          return const [];
+        }
+        final decoded = jsonDecode(trimmed);
+        if (decoded == null) {
+          await saveLocal(const []);
+          return const [];
+        }
         if (decoded is Map) {
           final remote = decoded.values
               .whereType<Map>()
@@ -214,10 +232,8 @@ class BodockTimetableAdjustmentService {
                 ),
               )
               .toList();
-          if (remote.isNotEmpty) {
-            await saveLocal(remote);
-            return remote;
-          }
+          await saveLocal(remote);
+          return remote;
         }
       }
     } catch (_) {
@@ -367,6 +383,7 @@ class BodockSpecialRoomService {
   static Future<List<BodockSpecialRoomReservation>> addReservation(
     BodockSpecialRoomReservation res, {
     String? schoolCode,
+    String? idToken,
     http.Client? httpClient,
     String rtdbBase = defaultRtdbBase,
   }) async {
@@ -394,8 +411,10 @@ class BodockSpecialRoomService {
       try {
         await client
             .put(
-              Uri.parse(
-                '$rtdbBase/special_rooms/$code/${res.roomId}/reservations/${res.id}.json',
+              buildBodockRtdbUri(
+                rtdbBase,
+                'special_rooms/$code/${res.roomId}/reservations/${res.id}.json',
+                idToken: idToken,
               ),
               headers: const {'Content-Type': 'application/json'},
               body: jsonEncode(res.toJson()),
@@ -413,6 +432,7 @@ class BodockSpecialRoomService {
     String id, {
     String? schoolCode,
     String? roomId,
+    String? idToken,
     http.Client? httpClient,
     String rtdbBase = defaultRtdbBase,
   }) async {
@@ -434,8 +454,10 @@ class BodockSpecialRoomService {
       try {
         await client
             .delete(
-              Uri.parse(
-                '$rtdbBase/special_rooms/$code/$roomId/reservations/$id.json',
+              buildBodockRtdbUri(
+                rtdbBase,
+                'special_rooms/$code/$roomId/reservations/$id.json',
+                idToken: idToken,
               ),
             )
             .timeout(const Duration(seconds: 6));
@@ -445,6 +467,61 @@ class BodockSpecialRoomService {
       }
     }
     return list;
+  }
+
+  /// Fetches remote special-room reservations from RTDB and updates local cache.
+  static Future<List<BodockSpecialRoomReservation>> fetchReservationsRemote({
+    required String schoolCode,
+    required String roomId,
+    String? idToken,
+    http.Client? httpClient,
+    String rtdbBase = defaultRtdbBase,
+  }) async {
+    final code = schoolCode.trim();
+    final cleanRoom = roomId.trim();
+    if (code.isEmpty || cleanRoom.isEmpty) return loadReservations();
+    final client = httpClient ?? http.Client();
+    try {
+      final resp = await client
+          .get(
+            buildBodockRtdbUri(
+              rtdbBase,
+              'special_rooms/$code/$cleanRoom/reservations.json',
+              idToken: idToken,
+            ),
+          )
+          .timeout(const Duration(seconds: 6));
+      if (resp.statusCode >= 200 && resp.statusCode < 300) {
+        final trimmed = resp.body.trim();
+        final remote = <BodockSpecialRoomReservation>[];
+        if (trimmed.isNotEmpty && trimmed != 'null') {
+          final decoded = jsonDecode(trimmed);
+          if (decoded is Map) {
+            for (final v in decoded.values) {
+              if (v is Map) {
+                remote.add(
+                  BodockSpecialRoomReservation.fromJson(
+                    Map<String, dynamic>.from(v),
+                  ),
+                );
+              }
+            }
+          }
+        }
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString(
+            _prefReservations,
+            jsonEncode(remote.map((e) => e.toJson()).toList()),
+          );
+        } catch (_) {}
+        return remote;
+      }
+    } catch (_) {
+    } finally {
+      if (httpClient == null) client.close();
+    }
+    return loadReservations();
   }
 }
 
@@ -843,6 +920,7 @@ class BodockMealVoteService {
     required String dateKey,
     required String dishName,
     String? schoolCode,
+    String? idToken,
     http.Client? httpClient,
     String rtdbBase = defaultRtdbBase,
   }) async {
@@ -863,7 +941,11 @@ class BodockMealVoteService {
       try {
         await client
             .put(
-              Uri.parse('$rtdbBase/meal_votes/$code/$dateKey/$safeDish.json'),
+              buildBodockRtdbUri(
+                rtdbBase,
+                'meal_votes/$code/$dateKey/$safeDish.json',
+                idToken: idToken,
+              ),
               headers: const {'Content-Type': 'application/json'},
               body: jsonEncode(nextCount),
             )

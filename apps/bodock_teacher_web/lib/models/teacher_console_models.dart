@@ -1,5 +1,6 @@
 import 'package:bodock_kernel/bodock_kernel.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 
 /// Shared endpoints and constants for Bo-dock Teacher Web Console.
 abstract final class TeacherConsoleConstants {
@@ -24,6 +25,7 @@ class TeacherSession {
     this.homeroomClass = 3,
     this.enableRemoteSync = true,
     this.rtdbAuthToken,
+    this.onRefreshAuthToken,
   });
 
   final String teacherName;
@@ -33,14 +35,60 @@ class TeacherSession {
   final int homeroomClass;
   final bool enableRemoteSync;
   final String? rtdbAuthToken;
+  final Future<String?> Function()? onRefreshAuthToken;
+
+  String get normalizedSchoolCode => schoolCode.trim().toLowerCase();
 
   /// Builds an RTDB REST URI under [TeacherConsoleConstants.rtdbBaseUrl],
-  /// attaching `?auth=<rtdbAuthToken>` when a Firebase Auth ID token is present.
-  Uri rtdbUri(String relativePath) => buildBodockRtdbUri(
+  /// attaching `?auth=<idToken>` when a Firebase Auth ID token is present.
+  Uri rtdbUri(String relativePath, {String? idTokenOverride}) =>
+      buildBodockRtdbUri(
         TeacherConsoleConstants.rtdbBaseUrl,
         relativePath,
-        idToken: rtdbAuthToken,
+        idToken: idTokenOverride ?? rtdbAuthToken,
       );
+
+  /// Sends an authenticated RTDB REST request and retries once after refreshing
+  /// the token via [onRefreshAuthToken] when HTTP 401/403 is returned.
+  Future<http.Response> rtdbRequestWithRetry(
+    http.Client client, {
+    required String method,
+    required String relativePath,
+    Map<String, String>? headers,
+    Object? body,
+    Duration timeout = const Duration(seconds: 5),
+  }) async {
+    Future<http.Response> dispatch(String? tokenOverride) {
+      final uri = rtdbUri(relativePath, idTokenOverride: tokenOverride);
+      switch (method.toUpperCase()) {
+        case 'GET':
+          return client.get(uri, headers: headers).timeout(timeout);
+        case 'POST':
+          return client
+              .post(uri, headers: headers, body: body)
+              .timeout(timeout);
+        case 'PATCH':
+          return client
+              .patch(uri, headers: headers, body: body)
+              .timeout(timeout);
+        case 'DELETE':
+          return client.delete(uri, headers: headers).timeout(timeout);
+        case 'PUT':
+        default:
+          return client.put(uri, headers: headers, body: body).timeout(timeout);
+      }
+    }
+
+    var resp = await dispatch(null);
+    if ((resp.statusCode == 401 || resp.statusCode == 403) &&
+        onRefreshAuthToken != null) {
+      final refreshed = (await onRefreshAuthToken!())?.trim();
+      if (refreshed != null && refreshed.isNotEmpty) {
+        resp = await dispatch(refreshed);
+      }
+    }
+    return resp;
+  }
 
   TeacherSession copyWith({
     String? teacherName,
@@ -50,6 +98,7 @@ class TeacherSession {
     int? homeroomClass,
     bool? enableRemoteSync,
     String? rtdbAuthToken,
+    Future<String?> Function()? onRefreshAuthToken,
   }) {
     return TeacherSession(
       teacherName: teacherName ?? this.teacherName,
@@ -59,6 +108,7 @@ class TeacherSession {
       homeroomClass: homeroomClass ?? this.homeroomClass,
       enableRemoteSync: enableRemoteSync ?? this.enableRemoteSync,
       rtdbAuthToken: rtdbAuthToken ?? this.rtdbAuthToken,
+      onRefreshAuthToken: onRefreshAuthToken ?? this.onRefreshAuthToken,
     );
   }
 }

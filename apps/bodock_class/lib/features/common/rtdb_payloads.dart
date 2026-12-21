@@ -4,10 +4,12 @@ import 'package:bodock_kernel/bodock_kernel.dart';
 ///  - eat_calls/{school}_{g}_{c}
 ///  - messages/{school}/{g}-{c}/latest
 class RtdbPayloads {
-  static String school(BodockModuleManager m) =>
-      m.schoolCode.isNotEmpty
-          ? m.schoolCode
-          : (m.schoolId.isNotEmpty ? m.schoolId : 'demo');
+  static String school(BodockModuleManager m) {
+    final raw = m.schoolCode.trim().isNotEmpty
+        ? m.schoolCode.trim()
+        : (m.schoolId.trim().isNotEmpty ? m.schoolId.trim() : 'demo');
+    return raw.toLowerCase();
+  }
 
   static Map<String, dynamic> _base(
       String schoolCode, int grade, int classNum, String text) {
@@ -24,9 +26,12 @@ class RtdbPayloads {
   static Future<void> sendEatCall(
       BodockModuleManager m, int grade, int classNum, String text) async {
     final s = school(m);
-    await m.syscalls.ipcCall('sys-rtdb', 'set', {
-      'path': 'eat_calls/${s}_${grade}_$classNum',
-      'value': _base(s, grade, classNum, text),
+    await m.syscalls.ipcCall('sys-rtdb', 'sendMealCall', {
+      'schoolCode': s,
+      'grade': grade,
+      'classNum': classNum,
+      'mealMessage': text,
+      'message': text,
     });
   }
 
@@ -39,12 +44,21 @@ class RtdbPayloads {
     bool urgent = false,
   }) async {
     final s = school(m);
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
     await m.syscalls.ipcCall('sys-rtdb', 'set', {
       'path': 'messages/$s/$grade-$classNum/latest',
       'value': {
         ..._base(s, grade, classNum, text),
+        'id': 'msg_$nowMs',
+        'messageId': 'msg_$nowMs',
+        'title': urgent ? '[긴급] 선생님 메시지' : '선생님 메시지',
+        'body': text,
+        'message': text,
+        'from': sender,
         'sender': sender,
         'urgent': urgent,
+        'priority': urgent ? '긴급' : '일반',
+        'pinned': false,
       },
     });
   }
