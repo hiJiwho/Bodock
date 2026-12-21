@@ -239,9 +239,10 @@ void main() {
       final mockClient = MockClient((req) async {
         if (req.method == 'GET' &&
             req.url.path.contains('/message_responses/msg_ack_1.json')) {
-          return http.Response(
-            jsonEncode(<String, dynamic>{
-              'respondedAt': ackTs2,
+          return http.Response.bytes(
+            utf8.encode(
+              jsonEncode(<String, dynamic>{
+                'respondedAt': ackTs2,
               'byClass': <String, dynamic>{
                 '2-3': <String, dynamic>{
                   'response': 'confirmed',
@@ -266,7 +267,9 @@ void main() {
                 },
               },
             }),
+            ),
             200,
+            headers: const {'content-type': 'application/json; charset=utf-8'},
           );
         }
         return http.Response('{}', 200);
