@@ -45,51 +45,82 @@ abstract final class BodockSurfaceTokens {
   static const Color onAccent = BodockColors.background;
 }
 
+/// Offline-bundled Korean font family registered in `bodock_kernel` (`NotoSansKR-Regular.otf`).
+/// Prevents CanvasKit on web from lazily fetching 121 Noto Sans KR chunks from `fonts.gstatic.com`,
+/// which caused first-frame tofu (`□`) or permanent tofu behind school firewalls.
+const String bodockKoreanFontFamily = 'packages/bodock_kernel/BodockNotoSansKR';
+
+/// Ordered Korean-capable fallback chain used by both kernel and app themes.
+const List<String> bodockKoreanFontFallback = <String>[
+  'packages/bodock_kernel/BodockNotoSansKR',
+  'SiwonhanSeolreim',
+  'Noto Sans KR',
+  'Malgun Gothic',
+  'Apple SD Gothic Neo',
+  'sans-serif',
+];
+
 /// Shared typography scale tailored for classroom interactive displays and tablets.
 abstract final class BodockTextStyles {
   static const TextStyle titleLarge = TextStyle(
+    fontFamily: bodockKoreanFontFamily,
+    fontFamilyFallback: bodockKoreanFontFallback,
     color: BodockSurfaceTokens.textPrimary,
     fontSize: 28,
     fontWeight: FontWeight.w700,
     height: 1.25,
   );
   static const TextStyle title = TextStyle(
+    fontFamily: bodockKoreanFontFamily,
+    fontFamilyFallback: bodockKoreanFontFallback,
     color: BodockSurfaceTokens.textPrimary,
     fontSize: 24,
     fontWeight: FontWeight.w700,
     height: 1.25,
   );
   static const TextStyle sectionTitle = TextStyle(
+    fontFamily: bodockKoreanFontFamily,
+    fontFamilyFallback: bodockKoreanFontFallback,
     color: BodockSurfaceTokens.textPrimary,
     fontSize: 18,
     fontWeight: FontWeight.w700,
     height: 1.3,
   );
   static const TextStyle body = TextStyle(
+    fontFamily: bodockKoreanFontFamily,
+    fontFamilyFallback: bodockKoreanFontFallback,
     color: BodockSurfaceTokens.textPrimary,
     fontSize: 18,
     fontWeight: FontWeight.w400,
     height: 1.45,
   );
   static const TextStyle bodyMuted = TextStyle(
+    fontFamily: bodockKoreanFontFamily,
+    fontFamilyFallback: bodockKoreanFontFallback,
     color: BodockSurfaceTokens.textSecondary,
     fontSize: 18,
     fontWeight: FontWeight.w400,
     height: 1.45,
   );
   static const TextStyle subtitle = TextStyle(
+    fontFamily: bodockKoreanFontFamily,
+    fontFamilyFallback: bodockKoreanFontFallback,
     color: BodockSurfaceTokens.textSecondary,
     fontSize: 14,
     fontWeight: FontWeight.w500,
     height: 1.35,
   );
   static const TextStyle label = TextStyle(
+    fontFamily: bodockKoreanFontFamily,
+    fontFamilyFallback: bodockKoreanFontFallback,
     color: BodockSurfaceTokens.textPrimary,
     fontSize: 14,
     fontWeight: FontWeight.w600,
     height: 1.25,
   );
   static const TextStyle caption = TextStyle(
+    fontFamily: bodockKoreanFontFamily,
+    fontFamilyFallback: bodockKoreanFontFallback,
     color: BodockSurfaceTokens.textSecondary,
     fontSize: 12,
     fontWeight: FontWeight.w500,
@@ -105,6 +136,8 @@ ThemeData bodockThemeData({
   final base = ThemeData(
     useMaterial3: true,
     brightness: Brightness.dark,
+    fontFamily: bodockKoreanFontFamily,
+    fontFamilyFallback: bodockKoreanFontFallback,
     colorScheme: ColorScheme.fromSeed(
       seedColor: BodockColors.primary,
       brightness: Brightness.dark,

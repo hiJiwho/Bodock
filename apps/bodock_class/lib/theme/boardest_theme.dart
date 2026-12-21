@@ -11,6 +11,13 @@ class BoardestTokens {
   static const secondary = Color(0xFF2EC4B6);
   static const accent = Color(0xFF00F5D4);
   static const fontFamily = 'SiwonhanSeolreim';
+  static const List<String> fontFamilyFallback = <String>[
+    bodockKoreanFontFamily,
+    'Noto Sans KR',
+    'Malgun Gothic',
+    'Apple SD Gothic Neo',
+    'sans-serif',
+  ];
 
   static ThemeData get dark {
     final scheme = ColorScheme.fromSeed(
@@ -24,6 +31,7 @@ class BoardestTokens {
       colorScheme: scheme,
       scaffoldBackgroundColor: bg,
       fontFamily: fontFamily,
+      fontFamilyFallback: fontFamilyFallback,
       cardTheme: CardThemeData(
         elevation: 4,
         color: card,

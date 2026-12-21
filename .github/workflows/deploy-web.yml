@@ -69,6 +69,9 @@ jobs:
           flutter build web --release --no-tree-shake-icons --no-wasm-dry-run --dart-define="BODOCK_FIREBASE_API_KEY=${BODOCK_FIREBASE_API_KEY:-}"
           grep -q "bodock-login\.web\.app" build/web/main.dart.js
           ! grep -q "login\.753210\.xyz" build/web/main.dart.js
+          grep -q "NotoSansKR-Regular\.otf" build/web/assets/FontManifest.json
+          grep -q "SEOLEIMcool\.ttf" build/web/assets/FontManifest.json
+          test -s build/web/assets/packages/bodock_kernel/assets/fonts/NotoSansKR-Regular.otf
 
       - name: Verify BODOCK_FIREBASE_API_KEY in Bo-dock Web bundle
         working-directory: Bodock/apps/bodock_class

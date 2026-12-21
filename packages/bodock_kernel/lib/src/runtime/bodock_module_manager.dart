@@ -1959,6 +1959,22 @@ class BodockModuleManager extends ChangeNotifier {
   bool get bootstrapped => _bootstrapped;
 
   String get userRole => _userRole;
+
+  /// Switches the active runtime role (`'class'` or `'teacher'`) without wiping
+  /// OOBE school/class setup or requiring a full reset.
+  Future<void> switchUserRole(String role) async {
+    final normalized = role.trim().toLowerCase();
+    if (normalized != 'class' && normalized != 'teacher') return;
+    if (_userRole == normalized) return;
+    _userRole = normalized;
+    if (_userRole == 'teacher') {
+      stopClassroomAlertPolling();
+    }
+    try {
+      await syscalls.kvSet('sys-school', 'user_role', _userRole);
+    } catch (_) {}
+    notifyListeners();
+  }
   String get schoolId => _schoolId;
   String get schoolName => _schoolName;
   int get comciganCode => _comciganCode;

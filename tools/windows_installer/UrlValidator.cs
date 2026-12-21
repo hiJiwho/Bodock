@@ -5,7 +5,7 @@ namespace BodockInstaller;
 internal static class UrlValidator
 {
     private static readonly Regex AllowedOriginRegex = new(
-        @"\Ahttps://([a-z0-9-]+\.)*install\.753210\.xyz\z",
+        @"\Ahttps://(([a-z0-9-]+\.)*install\.753210\.xyz|bodock-install\.web\.app)\z",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     private static readonly Regex AllowedGitHubPathRegex = new(

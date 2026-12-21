@@ -59,7 +59,7 @@ DEFAULT_PORT = 54321
 DEFAULT_APPS_JSON_URL = "https://install.753210.xyz/apps.json"
 
 ALLOWED_APP_IDS = ("bodock", "codock")
-ORIGIN_PROD_RE = re.compile(r"\Ahttps://([a-z0-9-]+\.)*install\.753210\.xyz\Z")
+ORIGIN_PROD_RE = re.compile(r"\Ahttps://(([a-z0-9-]+\.)*install\.753210\.xyz|bodock-install\.web\.app)\Z")
 ORIGIN_LOCAL_RE = re.compile(r"\Ahttp://(127\.0\.0\.1|localhost)(:[1-9][0-9]{0,4})?\Z")
 GITHUB_PATH_RE = re.compile(r"\A/hiJiwho/(Bodock-releases|Bodock|Codock)/")
 

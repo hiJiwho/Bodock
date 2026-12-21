@@ -14,7 +14,7 @@ $MaxRequestBytes = 65536
 $MaxDownloadBytes = 524288000
 $MaxRedirects = 5
 
-$OriginProdPattern = '\Ahttps://([a-z0-9-]+\.)*install\.753210\.xyz\z'
+$OriginProdPattern = '\Ahttps://(([a-z0-9-]+\.)*install\.753210\.xyz|bodock-install\.web\.app)\z'
 $OriginLocalPattern = '\Ahttp://(127\.0\.0\.1|localhost)(:[1-9][0-9]{0,4})?\z'
 $HostHeaderPattern = '\A(127\.0\.0\.1|localhost):54321\z'
 
