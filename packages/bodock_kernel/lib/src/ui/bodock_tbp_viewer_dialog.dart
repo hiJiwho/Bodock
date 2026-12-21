@@ -1514,13 +1514,22 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     if (_isClosing) return;
     setState(() => _isClosing = true);
     try {
-      await _saveCurrentState().timeout(const Duration(milliseconds: 300));
+      await _saveCurrentState().timeout(const Duration(milliseconds: 250));
     } catch (_) {
       // Never block closing the viewer if persistence I/O stalls or throws.
-    } finally {
-      if (mounted) {
-        Navigator.of(context).pop();
+    }
+    if (!mounted) return;
+    final localNav = Navigator.of(context);
+    if (localNav.canPop()) {
+      localNav.pop();
+    } else {
+      final rootNav = Navigator.of(context, rootNavigator: true);
+      if (rootNav.canPop()) {
+        rootNav.pop();
       }
+    }
+    if (mounted) {
+      setState(() => _isClosing = false);
     }
   }
 
@@ -1540,8 +1549,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
       return;
     }
     _pageJumpFocusNode.unfocus();
-    _pageJumpController.clear();
-    _pageJumpDraft = '';
+    _pendingNavDelta = 0;
     final beforeHash = _currentDhash;
     final acted = await _dhashEngine.navigatePage(
       isNext: target >= _currentPage,
@@ -1552,14 +1560,16 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     if (_keyboardFocus.canRequestFocus) {
       _keyboardFocus.requestFocus();
     }
+    if (!acted) {
+      _showFeedback('$target쪽으로 이동하지 못했습니다. (현재 $_currentPage쪽)');
+      return;
+    }
+    _pageJumpController.clear();
+    _pageJumpDraft = '';
     if (_webViewController.engineName == 'headless' &&
         _currentDhash == beforeHash) {
       await _goToPage(target);
       _showFeedback('$target쪽으로 이동');
-      return;
-    }
-    if (!acted) {
-      _showFeedback('$target쪽으로 이동하지 못했습니다. (현재 $_currentPage쪽)');
       return;
     }
     _showFeedback('$target쪽으로 이동');
@@ -1574,6 +1584,10 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
       pageTurnMode: _pageTurnMode,
     );
     if (!mounted) return;
+    if (!acted) {
+      _showFeedback('페이지를 이동하지 못했습니다. (현재 $_currentPage쪽)');
+      return;
+    }
     // In headless/test environments without a live DOM WebView, fall back to
     // manual page stepping so the button still updates page state & strokes.
     if (_webViewController.engineName == 'headless' &&
@@ -1585,9 +1599,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
       _showFeedback(isNext ? '다음 슬라이드 ▶' : '◀ 이전 슬라이드');
       return;
     }
-    if (acted) {
-      _showFeedback(isNext ? '다음 슬라이드 ▶' : '◀ 이전 슬라이드');
-    }
+    _showFeedback(isNext ? '다음 슬라이드 ▶' : '◀ 이전 슬라이드');
   }
 
   Future<void> _goToPage(int targetPage) async {
@@ -2080,6 +2092,14 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
 
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      if (_pageJumpFocusNode.hasFocus) {
+        _pageJumpFocusNode.unfocus();
+      }
+      unawaited(_handleClosePressed());
+      return KeyEventResult.handled;
+    }
+
     // Do not hijack key presses while typing inside a text field.
     if (_pageJumpFocusNode.hasFocus) {
       return KeyEventResult.ignored;
@@ -2265,11 +2285,17 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     final isEraserActive = isDrawMode && _penController.partialEraserMode;
     final pageHotspots = _activeHotspots;
 
-    return Focus(
-      focusNode: _keyboardFocus,
-      autofocus: true,
-      onKeyEvent: _onKeyEvent,
-      child: Dialog(
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.escape): () {
+          unawaited(_handleClosePressed());
+        },
+      },
+      child: Focus(
+        focusNode: _keyboardFocus,
+        autofocus: true,
+        onKeyEvent: _onKeyEvent,
+        child: Dialog(
         key: const Key('bodock_tbp_viewer_dialog'),
         insetPadding: _isFullscreen ? EdgeInsets.zero : const EdgeInsets.all(12),
         shape: RoundedRectangleBorder(
@@ -3046,6 +3072,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
         ),
       ),
     ),
+      ),
     );
   }
 

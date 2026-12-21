@@ -356,11 +356,11 @@ class BodockTbpDhashEngine {
         try {
           var w = win || window;
           if (w.Ui && w.Ui.now) {
-            var scene = w.Ui.scene || 'home';
-            if (scene === 'home') return 'ui_home';
-            var pno = w.Ui.now.ebook_pno || '';
+            var pno = w.Ui.now.ebook_pno || w.Ui.now.page || w.Ui.now.pageNo || '';
             var mcode = w.Ui.now.mcode || '';
             var pseq = w.Ui.now.std_pseq || '';
+            var scene = w.Ui.scene || (pno ? 'ebook' : 'home');
+            if (scene === 'home' && !pno) return 'ui_home';
             if (pno || mcode || pseq) {
               return 'ui_' + scene + '_' + pno + '_' + mcode + '_' + pseq;
             }
@@ -669,23 +669,24 @@ class BodockTbpDhashEngine {
             };
           }
         } catch(_) {}
+      }
+      if (!window.__bstMutationObserverBound && typeof MutationObserver !== 'undefined' && document.body) {
         try {
-          if (typeof MutationObserver !== 'undefined' && document.body) {
-            var mutTimer = null;
-            var mo = new MutationObserver(function() {
-              if (mutTimer) return;
-              mutTimer = setTimeout(function() {
-                mutTimer = null;
-                if (window.checkPage) window.checkPage(false);
-              }, 120);
-            });
-            mo.observe(document.body, {
-              childList: true,
-              subtree: true,
-              attributes: true,
-              attributeFilter: ['class', 'style', 'src', 'data-page', 'aria-current']
-            });
-          }
+          window.__bstMutationObserverBound = true;
+          var mutTimer = null;
+          var mo = new MutationObserver(function() {
+            if (mutTimer) return;
+            mutTimer = setTimeout(function() {
+              mutTimer = null;
+              if (window.checkPage) window.checkPage(false);
+            }, 120);
+          });
+          mo.observe(document.body, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: ['class', 'style', 'src', 'data-page', 'aria-current']
+          });
         } catch(_) {}
       }
     })();
@@ -859,11 +860,14 @@ class BodockTbpDhashEngine {
         : (isNext ? 'ArrowRight' : 'ArrowLeft');
     final keyCode = isPageUpDown ? (isNext ? 34 : 33) : (isNext ? 39 : 37);
     final exactSel = isNext
-        ? '.btn_next, .btn-next, .btnNext, .page-next, .page_next, .next_page, .nextPage, button.next, a.next, [title*="다음"], [aria-label*="다음"], [aria-label*="Next"]'
-        : '.btn_prev, .btn-prev, .btnPrev, .page-prev, .page_prev, .prev_page, .prevPage, button.prev, a.prev, [title*="이전"], [aria-label*="이전"], [aria-label*="Previous"]';
+        ? '.btn_next, .btn-next, .btnNext, .page-next, .page_next, .next_page, .nextPage, .arrow_next, .ico_next, .btn_r, button.next, a.next, [title*="다음"], [title*="Next" i], [aria-label*="다음"], [aria-label*="Next" i]'
+        : '.btn_prev, .btn-prev, .btnPrev, .page-prev, .page_prev, .prev_page, .prevPage, .arrow_prev, .ico_prev, .btn_l, button.prev, a.prev, [title*="이전"], [title*="Prev" i], [aria-label*="이전"], [aria-label*="Previous" i]';
     final looseSel = isNext
         ? 'button[class*="next" i], a[class*="next" i], [role="button"][class*="next" i], button[id*="next" i], a[id*="next" i], [role="button"][id*="next" i]'
         : 'button[class*="prev" i], a[class*="prev" i], [role="button"][class*="prev" i], button[id*="prev" i], a[id*="prev" i], [role="button"][id*="prev" i]';
+    final exactSelJs = jsonEncode(exactSel);
+    final looseSelJs = jsonEncode(looseSel);
+    final keyJs = jsonEncode(key);
     final targetPageJs = targetPage != null && targetPage >= 1 ? '$targetPage' : 'null';
 
     final script = '''
@@ -915,7 +919,7 @@ class BodockTbpDhashEngine {
         function isClickable(b, win, allowToc) {
           if (!b || typeof b.click !== 'function') return false;
           if (!allowToc && isInsideTocOrSidebar(b)) return false;
-          if (b.disabled || b.getAttribute('aria-disabled') === 'true') return false;
+          if (b.disabled || (b.getAttribute && b.getAttribute('aria-disabled') === 'true')) return false;
           if (b.classList && (b.classList.contains('disabled') || b.classList.contains('off') || b.classList.contains('inactive'))) return false;
           if (b.offsetParent === null && !(b.getClientRects && b.getClientRects().length > 0)) return false;
           try {
@@ -925,64 +929,112 @@ class BodockTbpDhashEngine {
           return true;
         }
 
+        function readWindowPage(w) {
+          try {
+            if (w && w.Ui && w.Ui.now) {
+              var p = Number(w.Ui.now.ebook_pno || w.Ui.now.page || w.Ui.now.pageNo);
+              if (p >= 1) return p;
+            }
+            if (w && w.ebook) {
+              var ep = Number(w.ebook.currentPage || w.ebook.page || w.ebook.pageNo);
+              if (ep >= 1) return ep;
+            }
+          } catch(_) {}
+          return null;
+        }
+
         var docs = [];
         collectDocs(document, 0, docs);
         var searchDocs = docs.length > 1 ? docs.slice(1).concat([docs[0]]) : docs;
         var acted = false;
 
-        function tryViewerApi(w) {
+        function tryViewerApi(w, allowHomeUi) {
           if (!w || acted) return false;
-          try {
-            if (targetPage) {
-              var gotoTargets = [w.Ui, w.ebook];
-              var gotoMethods = ['goPage', 'movePage', 'setPage', 'gotoPage'];
-              for (var g = 0; g < gotoTargets.length; g++) {
-                var obj = gotoTargets[g];
-                if (!obj) continue;
-                if (obj === w.Ui && w.Ui.scene === 'home') continue;
-                for (var m = 0; m < gotoMethods.length; m++) {
-                  if (typeof obj[gotoMethods[m]] === 'function') {
+          if (targetPage) {
+            try {
+              if (w.PDFViewerApplication && typeof w.PDFViewerApplication.page === 'number') {
+                w.PDFViewerApplication.page = targetPage;
+                acted = true;
+                return true;
+              }
+            } catch(_) {}
+            var gotoTargets = [w.Ui, w.ebook, w.Book, w.Viewer, w.EBook, w.ebookViewer];
+            var gotoMethods = ['goPage', 'movePage', 'setPage', 'gotoPage'];
+            for (var g = 0; g < gotoTargets.length; g++) {
+              var obj = gotoTargets[g];
+              if (!obj) continue;
+              if (!allowHomeUi && obj === w.Ui && w.Ui.scene === 'home') continue;
+              for (var m = 0; m < gotoMethods.length; m++) {
+                if (typeof obj[gotoMethods[m]] === 'function') {
+                  try {
+                    var beforePno = readWindowPage(w);
                     var apiRes = obj[gotoMethods[m]](targetPage);
                     if (apiRes === false) continue;
+                    var afterPno = readWindowPage(w);
+                    if (apiRes === undefined && beforePno !== null && afterPno !== null && afterPno === beforePno && beforePno !== targetPage) {
+                      continue;
+                    }
                     acted = true;
                     return true;
-                  }
+                  } catch(_) {}
                 }
               }
-            } else {
-              var stepTargets = [w.Ui, w.ebook];
-              var stepMethods = isNext
-                ? ['nextPage', 'ebookNext', 'goNextPage', 'next']
-                : ['prevPage', 'ebookPrev', 'goPrevPage', 'prev'];
-              for (var s = 0; s < stepTargets.length; s++) {
-                var sobj = stepTargets[s];
-                if (!sobj) continue;
-                if (sobj === w.Ui && w.Ui.scene === 'home') continue;
-                for (var sm = 0; sm < stepMethods.length; sm++) {
-                  if (typeof sobj[stepMethods[sm]] === 'function') {
+            }
+          } else {
+            var stepTargets = [w.Ui, w.ebook, w.Book, w.Viewer, w.EBook, w.ebookViewer];
+            var stepMethods = isNext
+              ? ['nextPage', 'ebookNext', 'goNextPage', 'next']
+              : ['prevPage', 'ebookPrev', 'goPrevPage', 'prev'];
+            for (var s = 0; s < stepTargets.length; s++) {
+              var sobj = stepTargets[s];
+              if (!sobj) continue;
+              if (!allowHomeUi && sobj === w.Ui && w.Ui.scene === 'home') continue;
+              for (var sm = 0; sm < stepMethods.length; sm++) {
+                if (typeof sobj[stepMethods[sm]] === 'function') {
+                  try {
                     var stepRes = sobj[stepMethods[sm]]();
                     if (stepRes !== false) {
                       acted = true;
                       return true;
                     }
-                  }
+                  } catch(_) {}
                 }
               }
             }
-          } catch(_) {}
+          }
           return false;
+        }
+
+        function findGoButton(inp, scope, win) {
+          if (scope && typeof scope.querySelector === 'function') {
+            var explicit = scope.querySelector('input[type="submit"], button[type="submit"], [class*="go" i], [id*="go" i], [title*="이동"], [aria-label*="이동"], [title*="GO" i], [aria-label*="GO" i]');
+            if (explicit && isClickable(explicit, win, true)) return explicit;
+            var candidates = scope.querySelectorAll('button, a, input[type="button"], [role="button"]');
+            for (var c = 0; c < candidates.length; c++) {
+              var el = candidates[c];
+              if (!isClickable(el, win, true)) continue;
+              var label = String(el.textContent || el.value || '').trim();
+              if (/^(go|이동|확인)\$/i.test(label)) return el;
+            }
+          }
+          var sib = inp && inp.nextElementSibling;
+          if (sib && isClickable(sib, win, true)) {
+            var tag = String(sib.tagName || '').toLowerCase();
+            if (tag === 'button' || tag === 'a' || tag === 'input') return sib;
+          }
+          return null;
         }
 
         function tryGotoInput(doc) {
           if (!doc || !targetPage || acted) return false;
           try {
-            var inputs = doc.querySelectorAll('input.page, input[class*="page" i], input[id*="page" i], input[name*="page" i]');
+            var inputs = doc.querySelectorAll('input.page, input[class*="page" i], input[id*="page" i], input[name*="page" i], input[id*="pno" i], input[class*="pno" i], input[aria-label*="쪽"], input[placeholder*="쪽"], .footer input[type="text"], .footer input[type="number"], .toolbar input[type="text"], .toolbar input[type="number"], .paging input[type="text"], .paging input[type="number"]');
             var win = doc.defaultView || window;
             for (var i = 0; i < inputs.length; i++) {
               var inp = inputs[i];
               if (inp.disabled || inp.readOnly) continue;
               if (inp.offsetParent === null && !(inp.getClientRects && inp.getClientRects().length > 0)) continue;
-              inp.focus();
+              if (typeof inp.focus === 'function') inp.focus();
               var nativeSetter = null;
               try {
                 var desc = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value');
@@ -995,9 +1047,9 @@ class BodockTbpDhashEngine {
               }
               inp.dispatchEvent(new Event('input', { bubbles: true }));
               inp.dispatchEvent(new Event('change', { bubbles: true }));
-              var scope = (inp.closest && inp.closest('form, .page_box, .page-box, .paging, .page_nav, .page-nav')) || inp.parentElement;
-              var goBtn = scope && scope.querySelector('input[type="submit"], button[type="submit"], [class*="go" i], [id*="go" i], [title*="이동"], [aria-label*="이동"]');
-              if (goBtn && isClickable(goBtn, win, true)) {
+              var scope = (inp.closest && inp.closest('form, .page_box, .page-box, .paging, .page_nav, .page-nav, .footer, .toolbar, [class*="footer" i], [class*="toolbar" i], [class*="control" i]')) || inp.parentElement;
+              var goBtn = findGoButton(inp, scope, win);
+              if (goBtn) {
                 goBtn.click();
               } else if (inp.form && typeof inp.form.requestSubmit === 'function') {
                 inp.form.requestSubmit();
@@ -1020,6 +1072,9 @@ class BodockTbpDhashEngine {
                 });
                 enterUp.__bstSynthetic = true;
                 inp.dispatchEvent(enterUp);
+                if (inp.form && typeof inp.form.dispatchEvent === 'function') {
+                  inp.form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+                }
               }
               acted = true;
               return true;
@@ -1041,12 +1096,51 @@ class BodockTbpDhashEngine {
           return false;
         }
 
+        function dispatchNavKeys(doc) {
+          if (!doc) return false;
+          var win = doc.defaultView || window;
+          var el = doc.body || doc;
+          var dispatched = false;
+          try {
+            var downEvt = new KeyboardEvent('keydown', {
+              bubbles: true, cancelable: true, view: win,
+              key: $keyJs, code: $keyJs,
+              keyCode: $keyCode, which: $keyCode
+            });
+            downEvt.__bstSynthetic = true;
+            el.dispatchEvent(downEvt);
+            var upEvt = new KeyboardEvent('keyup', {
+              bubbles: true, cancelable: true, view: win,
+              key: $keyJs, code: $keyJs,
+              keyCode: $keyCode, which: $keyCode
+            });
+            upEvt.__bstSynthetic = true;
+            el.dispatchEvent(upEvt);
+            dispatched = true;
+          } catch(_) {}
+          try {
+            var winDown = new KeyboardEvent('keydown', {
+              bubbles: true, cancelable: true, view: win,
+              key: $keyJs, code: $keyJs,
+              keyCode: $keyCode, which: $keyCode
+            });
+            winDown.__bstSynthetic = true;
+            win.dispatchEvent(winDown);
+            dispatched = true;
+          } catch(_) {}
+          return dispatched;
+        }
+
         if (targetPage) {
           for (var i = 0; i < searchDocs.length && !acted; i++) {
-            tryViewerApi(searchDocs[i].defaultView || window);
+            tryViewerApi(searchDocs[i].defaultView || window, false);
           }
           for (var i = 0; i < searchDocs.length && !acted; i++) {
             tryGotoInput(searchDocs[i]);
+          }
+          // If still unacted on cover/home scene, allow w.Ui goto API directly.
+          for (var i = 0; i < searchDocs.length && !acted; i++) {
+            tryViewerApi(searchDocs[i].defaultView || window, true);
           }
         } else {
           if (window.Ui && window.Ui.scene === 'home' && isNext) {
@@ -1061,41 +1155,24 @@ class BodockTbpDhashEngine {
           // Prefer publisher viewer JS API first so TOC/sidebar arrows are
           // never mistaken for textbook page-turn controls.
           for (var i = 0; i < searchDocs.length && !acted; i++) {
-            tryViewerApi(searchDocs[i].defaultView || window);
+            tryViewerApi(searchDocs[i].defaultView || window, false);
           }
           for (var i = 0; i < searchDocs.length && !acted; i++) {
-            tryClickBtn(searchDocs[i], '$exactSel');
+            tryClickBtn(searchDocs[i], $exactSelJs);
           }
           for (var i = 0; i < searchDocs.length && !acted; i++) {
-            tryClickBtn(searchDocs[i], '$looseSel');
+            tryClickBtn(searchDocs[i], $looseSelJs);
+          }
+          // Fallback: if on home/cover scene and no chapter/button matched, try w.Ui step API.
+          for (var i = 0; i < searchDocs.length && !acted; i++) {
+            tryViewerApi(searchDocs[i].defaultView || window, true);
           }
           if (!acted) {
             var targetDoc = searchDocs[0] || document;
-            var targetWin = targetDoc.defaultView || window;
-            var el = targetDoc.body || targetDoc;
-            var downEvt = new KeyboardEvent('keydown', {
-              bubbles: true, cancelable: true, view: targetWin,
-              key: '$key', code: '$key',
-              keyCode: $keyCode, which: $keyCode
-            });
-            downEvt.__bstSynthetic = true;
-            el.dispatchEvent(downEvt);
-            var upEvt = new KeyboardEvent('keyup', {
-              bubbles: true, cancelable: true, view: targetWin,
-              key: '$key', code: '$key',
-              keyCode: $keyCode, which: $keyCode
-            });
-            upEvt.__bstSynthetic = true;
-            el.dispatchEvent(upEvt);
-            try {
-              var winDown = new KeyboardEvent('keydown', {
-                bubbles: true, cancelable: true, view: targetWin,
-                key: '$key', code: '$key',
-                keyCode: $keyCode, which: $keyCode
-              });
-              winDown.__bstSynthetic = true;
-              targetWin.dispatchEvent(winDown);
-            } catch(_) {}
+            if (dispatchNavKeys(targetDoc)) acted = true;
+            if (targetDoc !== document) {
+              if (dispatchNavKeys(document)) acted = true;
+            }
           }
         }
 
@@ -1106,12 +1183,40 @@ class BodockTbpDhashEngine {
           setTimeout(window.checkPage, 150);
           setTimeout(window.checkPage, 300);
         }
-        return acted;
+        return JSON.stringify({ acted: acted });
       })();
     ''';
 
-    await _executeScript(script);
+    final rawResult = await _executeScript(script);
     triggerBurstCapture(immediate: false);
+    return _parseNavActedResult(rawResult);
+  }
+
+  /// Parses the JS return value from [navigatePage].
+  /// Returns `true` when [raw] is null/empty (e.g. headless test controller
+  /// without an evaluator) to preserve headless fallback behavior, and `false`
+  /// when JS explicitly returns `false` or `{"acted": false}`.
+  static bool _parseNavActedResult(String? raw) {
+    if (raw == null) return true;
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty || trimmed == 'null' || trimmed == 'undefined') {
+      return true;
+    }
+    if (trimmed == 'true' || trimmed == '"true"') return true;
+    if (trimmed == 'false' || trimmed == '"false"') return false;
+    try {
+      dynamic decoded = jsonDecode(trimmed);
+      if (decoded is String) {
+        final inner = decoded.trim();
+        if (inner == 'true') return true;
+        if (inner == 'false') return false;
+        decoded = jsonDecode(inner);
+      }
+      if (decoded is bool) return decoded;
+      if (decoded is Map && decoded.containsKey('acted')) {
+        return decoded['acted'] == true;
+      }
+    } catch (_) {}
     return true;
   }
 
@@ -1145,12 +1250,14 @@ class BodockTbpDhashEngine {
     }
   }
 
-  Future<void> _executeScript(String script) async {
+  Future<String?> _executeScript(String script) async {
     final ctrl = _controller;
-    if (ctrl == null || _disposed) return;
+    if (ctrl == null || _disposed) return null;
     try {
-      await ctrl.evaluateJavascript(script);
-    } catch (_) {}
+      return await ctrl.evaluateJavascript(script);
+    } catch (_) {
+      return null;
+    }
   }
 
   void dispose() {
