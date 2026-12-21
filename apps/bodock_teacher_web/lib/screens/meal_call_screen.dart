@@ -104,8 +104,9 @@ class _MealCallScreenState extends State<MealCallScreen> {
       dateKey: _todayKey,
       dishName: dishName,
       schoolCode: widget.session.enableRemoteSync
-          ? widget.session.schoolCode
+          ? widget.session.normalizedSchoolCode
           : null,
+      idToken: widget.session.rtdbAuthToken,
       httpClient: widget.httpClient,
     );
     if (!mounted) return;
@@ -123,36 +124,70 @@ class _MealCallScreenState extends State<MealCallScreen> {
         : _callMessageCtrl.text.trim();
     setState(() => _sendingCall = true);
 
+    var synced = !widget.session.enableRemoteSync;
+    int? lastStatus;
     if (widget.session.enableRemoteSync) {
       final client = widget.httpClient ?? http.Client();
       try {
+        final schoolCode = widget.session.normalizedSchoolCode;
+        final nowMs = DateTime.now().millisecondsSinceEpoch;
         final parts = targetKey.split(RegExp(r'[_-]'));
         final parsedGrade = parts.isNotEmpty ? (int.tryParse(parts[0]) ?? 0) : 0;
         final parsedClass = parts.length >= 2 ? (int.tryParse(parts[1]) ?? 0) : 0;
-        final payload = {
-          'schoolCode': widget.session.schoolCode,
-          'schoolId': widget.session.schoolCode,
+        final payload = <String, dynamic>{
+          'schoolCode': schoolCode,
+          'schoolId': schoolCode,
           'grade': parsedGrade,
           'classNum': parsedClass,
+          'classNo': parsedClass,
           'target': targetKey,
           'targetLabel': targetLabel,
           'cafeteria': cafeteria,
+          'mealMessage': active ? msg : '',
           'message': active ? msg : '',
           'active': active,
           'called': active,
+          'cancelled': !active,
           'sender': widget.session.teacherName,
-          'updatedAt': DateTime.now().millisecondsSinceEpoch,
+          'updatedAt': nowMs,
+          if (active) 'calledAt': nowMs,
+          if (active) 'lastCalledAt': nowMs,
+          if (active) 'calledBy': widget.session.teacherName,
+          if (!active) 'cancelledAt': nowMs,
+          if (!active) 'cancelledBy': widget.session.teacherName,
         };
-        await client
-            .put(
-              widget.session.rtdbUri(
-                'eat_calls/${Uri.encodeComponent('${widget.session.schoolCode}_$targetKey')}.json',
-              ),
-              headers: const {'Content-Type': 'application/json'},
-              body: jsonEncode(payload),
-            )
-            .timeout(const Duration(seconds: 5));
+        // Use PATCH so classroom presence fields (isOnline, lastActive) are preserved.
+        final resp = await widget.session.rtdbRequestWithRetry(
+          client,
+          method: 'PATCH',
+          relativePath:
+              'eat_calls/${Uri.encodeComponent('${schoolCode}_$targetKey')}.json',
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode(payload),
+        );
+        lastStatus = resp.statusCode;
+        synced = resp.statusCode >= 200 && resp.statusCode < 300;
+
+        // Broadcast calls (ALL / HALL_n) must also mirror to meal_calls/{school}/latest.json
+        // so classroom pollers receive whole-school / cafeteria-hall alerts.
+        if (targetKey == 'ALL' || targetKey.startsWith('HALL_')) {
+          final broadcastResp = await widget.session.rtdbRequestWithRetry(
+            client,
+            method: 'PATCH',
+            relativePath: 'meal_calls/${Uri.encodeComponent(schoolCode)}/latest.json',
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              ...payload,
+              'sentAt': nowMs,
+              'title': '$targetLabel 급식 호출',
+            }),
+          );
+          if (broadcastResp.statusCode >= 200 && broadcastResp.statusCode < 300) {
+            synced = true;
+          }
+        }
       } catch (_) {
+        synced = false;
       } finally {
         if (widget.httpClient == null) client.close();
       }
@@ -167,7 +202,7 @@ class _MealCallScreenState extends State<MealCallScreen> {
       _sendingCall = false;
       _callLogs.insert(
         0,
-        '[$hhmm] $targetLabel ($cafeteria급식실) ${active ? '호출 전송' : '호출 취소'}',
+        '[$hhmm] $targetLabel ($cafeteria급식실) ${active ? '호출 전송' : '호출 취소'}${synced ? '' : ' [동기화 실패${lastStatus != null ? ' $lastStatus' : ''}]'}',
       );
       if (_callLogs.length > 15) _callLogs.removeLast();
     });
@@ -175,9 +210,15 @@ class _MealCallScreenState extends State<MealCallScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          active ? '$targetLabel 급식 호출을 전송했습니다.' : '$targetLabel 급식 호출을 취소했습니다.',
+          synced
+              ? (active
+                  ? '$targetLabel 급식 호출을 전송했습니다.'
+                  : '$targetLabel 급식 호출을 취소했습니다.')
+              : '$targetLabel 급식 호출 RTDB 동기화 실패${lastStatus != null ? ' (HTTP $lastStatus)' : ' (네트워크/인증 확인)'}',
         ),
-        backgroundColor: active ? BodockColors.orange : BodockColors.primary,
+        backgroundColor: !synced
+            ? BodockColors.warning
+            : (active ? BodockColors.orange : BodockColors.primary),
         behavior: SnackBarBehavior.floating,
       ),
     );

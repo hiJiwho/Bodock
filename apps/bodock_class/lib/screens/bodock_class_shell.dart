@@ -105,6 +105,7 @@ class _BodockClassShellState extends State<BodockClassShell>
         .removeListener(_onSubWindowsChanged);
     _manager.removeListener(_onManagerChanged);
     _manager.stopClassroomAlertPolling();
+    _manager.stopClassTasksSync();
     _floatingController.dispose();
     _shellFocusNode.dispose();
     _sleepScheduler.dispose();
@@ -145,12 +146,16 @@ class _BodockClassShellState extends State<BodockClassShell>
       }
       return;
     }
-    if (!kIsWeb &&
-        (defaultTargetPlatform == TargetPlatform.windows ||
-            defaultTargetPlatform == TargetPlatform.macOS ||
-            defaultTargetPlatform == TargetPlatform.linux) &&
-        state == AppLifecycleState.resumed) {
-      _restoreShellFocus();
+    if (state == AppLifecycleState.resumed) {
+      if (_ready && _manager.userRole == 'class') {
+        unawaited(_manager.ensureClassroomAuthIdToken());
+      }
+      if (!kIsWeb &&
+          (defaultTargetPlatform == TargetPlatform.windows ||
+              defaultTargetPlatform == TargetPlatform.macOS ||
+              defaultTargetPlatform == TargetPlatform.linux)) {
+        _restoreShellFocus();
+      }
     }
   }
 
@@ -191,7 +196,15 @@ class _BodockClassShellState extends State<BodockClassShell>
 
   void _syncClassroomAlertPolling({String? fcmToken, String? firebaseApiKey}) {
     if (_ready && _manager.userRole == 'class') {
+      // Acquire or refresh hidden classroom Firebase Auth token on all platforms
+      // (including Windows desktop without FCM) before/alongside RTDB polling.
+      unawaited(
+        _manager.ensureClassroomAuthIdToken(firebaseApiKey: firebaseApiKey),
+      );
       _manager.startClassroomAlertPolling();
+      if (_isSpecialRoomActive) {
+        unawaited(_loadSpecialRoomNotice());
+      }
       final isWindows =
           !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
       if (BodockClassroomIdentity.supportsNativeFcm(

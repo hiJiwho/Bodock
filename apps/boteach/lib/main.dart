@@ -630,8 +630,10 @@ class _BoteachWorkspaceScreenState extends State<BoteachWorkspaceScreen> {
     try {
       final res = await _manager.syscalls.ipcCall('sys-auth', 'getSession', {});
       if (res is Map && mounted) {
+        final sessionMap = res['session'] is Map ? res['session'] as Map : null;
+        final email = (sessionMap?['email'] ?? res['email'] ?? '').toString();
         setState(() {
-          _teacherEmail = (res['email'] ?? '').toString();
+          _teacherEmail = email;
         });
       }
     } catch (_) {}
@@ -645,9 +647,10 @@ class _BoteachWorkspaceScreenState extends State<BoteachWorkspaceScreen> {
         'listOnlineClassrooms',
         {'schoolCode': school},
       );
-      if (res is Map && res['classrooms'] is List && mounted) {
+      final rawList = res is Map ? (res['online'] ?? res['classrooms']) : null;
+      if (rawList is List && mounted) {
         setState(() {
-          _onlineClassrooms = (res['classrooms'] as List)
+          _onlineClassrooms = rawList
               .whereType<Map>()
               .map((e) => Map<String, dynamic>.from(e))
               .toList();

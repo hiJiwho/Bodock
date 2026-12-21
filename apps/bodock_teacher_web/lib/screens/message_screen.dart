@@ -104,10 +104,13 @@ class _MessageScreenState extends State<MessageScreen> {
     if (mounted) setState(() => _loadingOnline = true);
     final found = <String>[];
     final client = widget.httpClient ?? http.Client();
+    final targetSchool = widget.session.normalizedSchoolCode;
     try {
-      final resp = await client
-          .get(Uri.parse('${TeacherConsoleConstants.rtdbBaseUrl}/eat_calls.json'))
-          .timeout(const Duration(seconds: 5));
+      final resp = await widget.session.rtdbRequestWithRetry(
+        client,
+        method: 'GET',
+        relativePath: 'eat_calls.json',
+      );
       if (resp.statusCode >= 200 &&
           resp.statusCode < 300 &&
           resp.body.isNotEmpty &&
@@ -116,6 +119,16 @@ class _MessageScreenState extends State<MessageScreen> {
         if (decoded is Map) {
           decoded.forEach((_, value) {
             if (value is Map) {
+              final entrySchool =
+                  (value['schoolCode'] ?? value['schoolId'] ?? '')
+                      .toString()
+                      .trim()
+                      .toLowerCase();
+              if (targetSchool.isNotEmpty &&
+                  entrySchool.isNotEmpty &&
+                  entrySchool != targetSchool) {
+                return;
+              }
               final g = (value['grade'] as num?)?.toInt();
               final c = (value['classNo'] as num?)?.toInt() ??
                   (value['classNum'] as num?)?.toInt();
@@ -160,19 +173,31 @@ class _MessageScreenState extends State<MessageScreen> {
     final hhmm =
         '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
     final targetKey = _allClasses ? 'ALL' : '${_grade}_$_classNo';
+    final canonicalClassId = _allClasses ? 'ALL' : '$_grade-$_classNo';
     final targetLabel = _allClasses ? '전체 학급' : '$_grade학년 $_classNo반';
-    final schoolCode = widget.session.schoolCode;
+    final schoolCode = widget.session.normalizedSchoolCode;
+    final msgId = 'msg_${now.millisecondsSinceEpoch}';
+    final resolvedTitle = title.isNotEmpty ? title : '교실 안내 쪽지';
+    final resolvedText = body.isNotEmpty ? body : resolvedTitle;
+    final isUrgent = _priority == 'urgent' || _priority == '긴급';
 
     final payload = <String, dynamic>{
-      'id': 'msg_${now.millisecondsSinceEpoch}',
+      'id': msgId,
+      'messageId': msgId,
       'schoolId': schoolCode,
+      'schoolCode': schoolCode,
+      'classId': canonicalClassId,
       'target': targetKey,
       'targetLabel': targetLabel,
-      'title': title.isNotEmpty ? title : '교실 안내 쪽지',
+      'title': resolvedTitle,
       'body': body,
-      'message': body.isNotEmpty ? body : title,
-      'priority': _priority,
+      'text': resolvedText,
+      'message': resolvedText,
+      'priority': isUrgent ? '긴급' : '일반',
+      'urgent': isUrgent,
+      'pinned': false,
       'sender': widget.session.teacherName,
+      'from': widget.session.teacherName,
       'sentAt': now.millisecondsSinceEpoch,
       'timeLabel': hhmm,
     };
@@ -181,29 +206,37 @@ class _MessageScreenState extends State<MessageScreen> {
     if (widget.session.enableRemoteSync) {
       final client = widget.httpClient ?? http.Client();
       try {
-        final inboxUri = Uri.parse(
-          '${TeacherConsoleConstants.rtdbBaseUrl}/teacher_inbox/${Uri.encodeComponent(schoolCode)}/$targetKey.json',
+        // 1. Canonical classroom message path read by BodockModuleManager
+        final latestResp = await widget.session.rtdbRequestWithRetry(
+          client,
+          method: 'PUT',
+          relativePath:
+              'messages/${Uri.encodeComponent(schoolCode)}/$canonicalClassId/latest.json',
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode(payload),
         );
-        final inboxResp = await client
-            .post(
-              inboxUri,
-              headers: const {'Content-Type': 'application/json'},
-              body: jsonEncode(payload),
-            )
-            .timeout(const Duration(seconds: 5));
 
-        final eatCallUri = widget.session.rtdbUri(
-          'eat_calls/${Uri.encodeComponent('${schoolCode}_$targetKey')}/lastNote.json',
+        // 2. Teacher inbox audit log (authenticated)
+        await widget.session.rtdbRequestWithRetry(
+          client,
+          method: 'POST',
+          relativePath:
+              'teacher_inbox/${Uri.encodeComponent(schoolCode)}/$targetKey.json',
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode(payload),
         );
-        final eatResp = await client
-            .put(
-              eatCallUri,
-              headers: const {'Content-Type': 'application/json'},
-              body: jsonEncode(payload),
-            )
-            .timeout(const Duration(seconds: 5));
 
-        synced = (inboxResp.statusCode >= 200 && inboxResp.statusCode < 300) ||
+        // 3. Legacy eat_calls lastNote mirror (authenticated)
+        final eatResp = await widget.session.rtdbRequestWithRetry(
+          client,
+          method: 'PUT',
+          relativePath:
+              'eat_calls/${Uri.encodeComponent('${schoolCode}_$targetKey')}/lastNote.json',
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode(payload),
+        );
+
+        synced = (latestResp.statusCode >= 200 && latestResp.statusCode < 300) ||
             (eatResp.statusCode >= 200 && eatResp.statusCode < 300);
       } catch (_) {
         synced = false;

@@ -54,7 +54,7 @@ class BodockClassroomIdentity {
 
   /// RTDB path for classroom announcements (MsgDock).
   String get classMessageRtdbPath =>
-      'messages/${Uri.encodeComponent(schoolId.trim())}/$classKey/latest.json';
+      'messages/${Uri.encodeComponent(schoolId.trim().toLowerCase())}/$classKey/latest.json';
 
   /// Returns true on platforms that support native Firebase Cloud Messaging.
   /// Windows desktop uses RTDB SSE + local tray notification instead.
@@ -82,6 +82,12 @@ class BodockClassroomAuthSession {
   final String refreshToken;
   final String email;
   final int expiresAtMs;
+
+  /// Returns true when the ID token is expired or within [bufferMs] of expiry.
+  bool isExpiringSoon({int bufferMs = 5 * 60 * 1000, int? nowMs}) {
+    final effectiveNow = nowMs ?? DateTime.now().millisecondsSinceEpoch;
+    return expiresAtMs <= 0 || effectiveNow + bufferMs >= expiresAtMs;
+  }
 }
 
 /// Parsed Firebase RTDB Server-Sent Events (`text/event-stream`) frame.
@@ -109,6 +115,9 @@ class BodockClassroomIdentityService {
 
   static const String _identityBase =
       'https://identitytoolkit.googleapis.com/v1';
+  static const String _secureTokenBase =
+      'https://securetoken.googleapis.com/v1';
+  static const Duration _authTimeout = Duration(seconds: 8);
 
   /// Signs in with the deterministic hidden classroom account, creating it via
   /// `accounts:signUp` automatically if it does not exist yet.
@@ -126,24 +135,80 @@ class BodockClassroomIdentityService {
     });
     const headers = {'Content-Type': 'application/json'};
 
-    final signInResp = await _client.post(
-      Uri.parse('$_identityBase/accounts:signInWithPassword?key=$key'),
-      headers: headers,
-      body: body,
-    );
+    final signInResp = await _client
+        .post(
+          Uri.parse('$_identityBase/accounts:signInWithPassword?key=$key'),
+          headers: headers,
+          body: body,
+        )
+        .timeout(_authTimeout);
     if (signInResp.statusCode >= 200 && signInResp.statusCode < 300) {
       return _parseAuthResponse(signInResp.body, identity.hiddenEmail);
     }
 
-    final signUpResp = await _client.post(
-      Uri.parse('$_identityBase/accounts:signUp?key=$key'),
-      headers: headers,
-      body: body,
-    );
+    // Do not blindly attempt sign-up on transient server/rate-limit failures.
+    if (signInResp.statusCode == 429 || signInResp.statusCode >= 500) {
+      return null;
+    }
+
+    final signUpResp = await _client
+        .post(
+          Uri.parse('$_identityBase/accounts:signUp?key=$key'),
+          headers: headers,
+          body: body,
+        )
+        .timeout(_authTimeout);
     if (signUpResp.statusCode >= 200 && signUpResp.statusCode < 300) {
       return _parseAuthResponse(signUpResp.body, identity.hiddenEmail);
     }
     return null;
+  }
+
+  /// Exchanges a Firebase Auth [refreshToken] for a fresh ID token via
+  /// `securetoken.googleapis.com/v1/token`.
+  Future<BodockClassroomAuthSession?> refreshAuthToken({
+    required String refreshToken,
+    required String firebaseApiKey,
+    String fallbackEmail = '',
+    String fallbackUid = '',
+  }) async {
+    final key = firebaseApiKey.trim();
+    final rt = refreshToken.trim();
+    if (key.isEmpty || rt.isEmpty) return null;
+
+    final resp = await _client
+        .post(
+          Uri.parse('$_secureTokenBase/token?key=$key'),
+          headers: const {'Content-Type': 'application/x-www-form-urlencoded'},
+          body:
+              'grant_type=refresh_token&refresh_token=${Uri.encodeQueryComponent(rt)}',
+        )
+        .timeout(_authTimeout);
+    if (resp.statusCode < 200 || resp.statusCode >= 300) return null;
+    final decoded = jsonDecode(resp.body);
+    if (decoded is! Map) return null;
+    final idToken =
+        (decoded['id_token'] ?? decoded['idToken'])?.toString().trim() ?? '';
+    final uid =
+        (decoded['user_id'] ?? decoded['localId'] ?? fallbackUid)
+            .toString()
+            .trim();
+    if (idToken.isEmpty || uid.isEmpty) return null;
+    final nextRefresh =
+        (decoded['refresh_token'] ?? decoded['refreshToken'] ?? rt)
+            .toString()
+            .trim();
+    final expiresInSec =
+        int.tryParse((decoded['expires_in'] ?? decoded['expiresIn'])?.toString() ?? '') ??
+            3600;
+    return BodockClassroomAuthSession(
+      uid: uid,
+      idToken: idToken,
+      refreshToken: nextRefresh.isNotEmpty ? nextRefresh : rt,
+      email: fallbackEmail,
+      expiresAtMs:
+          DateTime.now().millisecondsSinceEpoch + (expiresInSec * 1000),
+    );
   }
 
   BodockClassroomAuthSession? _parseAuthResponse(
@@ -185,16 +250,18 @@ class BodockClassroomIdentityService {
     final uri = Uri.parse(
       '$cleanBase/${identity.fcmTokenRtdbPath}.json$authQuery',
     );
-    final resp = await _client.put(
-      uri,
-      headers: const {'Content-Type': 'application/json'},
-      body: jsonEncode({
-        'token': cleanToken,
-        'platform': platform.trim().isNotEmpty ? platform.trim() : 'unknown',
-        'classKey': identity.classKey,
-        'updatedAt': DateTime.now().millisecondsSinceEpoch,
-      }),
-    );
+    final resp = await _client
+        .put(
+          uri,
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'token': cleanToken,
+            'platform': platform.trim().isNotEmpty ? platform.trim() : 'unknown',
+            'classKey': identity.classKey,
+            'updatedAt': DateTime.now().millisecondsSinceEpoch,
+          }),
+        )
+        .timeout(_authTimeout);
     return resp.statusCode >= 200 && resp.statusCode < 300;
   }
 

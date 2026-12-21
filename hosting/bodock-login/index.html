@@ -417,7 +417,10 @@
             teacherId: payload.teacherId || '',
             schoolId: payload.schoolId || '',
             schoolName: payload.schoolName || '',
-          }, '*');
+            isHomeroom: Boolean(payload.isHomeroom),
+            grade: payload.grade || '',
+            classNo: payload.classNo || '',
+          }, (() => { try { return new URL(activeRedirect).origin; } catch { return '*'; } })());
           statusEl.textContent = `${payload.name} (${payload.email}) 로그인 완료! 창을 닫습니다...`;
           setTimeout(() => { try { window.close(); } catch {} }, 400);
           return;
@@ -436,6 +439,9 @@
       if (payload.teacherId) dest.searchParams.set('teacherId', payload.teacherId);
       if (payload.schoolId) dest.searchParams.set('schoolId', payload.schoolId);
       if (payload.schoolName) dest.searchParams.set('schoolName', payload.schoolName);
+      if (payload.isHomeroom) dest.searchParams.set('isHomeroom', '1');
+      if (payload.grade) dest.searchParams.set('grade', String(payload.grade));
+      if (payload.classNo) dest.searchParams.set('classNo', String(payload.classNo));
       location.replace(dest.toString());
     }
 
@@ -447,32 +453,42 @@
       if (!accessToken) {
         throw new Error('Google OAuth access token을 받지 못했습니다. 다시 로그인해 주세요.');
       }
-      const idToken = (credential && credential.idToken) || '';
+      let firebaseIdToken = '';
+      try {
+        if (result.user && typeof result.user.getIdToken === 'function') {
+          firebaseIdToken = await result.user.getIdToken();
+        }
+      } catch {}
+      const idToken = firebaseIdToken || (credential && credential.idToken) || '';
       const uid = result.user.uid;
       const isSignup = Boolean(meta && meta.isSignup);
       let schoolId = (meta && meta.schoolId) || '';
       let schoolName = (meta && meta.schoolName) || '';
       let teacherId = (meta && meta.teacherId) || '';
       const teacherName = (meta && meta.teacherName) || '';
-      const isHomeroom = Boolean(meta && meta.isHomeroom);
-      const grade = (meta && meta.grade) || '';
-      const classNo = (meta && meta.classNo) || '';
+      let isHomeroom = Boolean(meta && meta.isHomeroom);
+      let grade = (meta && meta.grade) || '';
+      let classNo = (meta && meta.classNo) || '';
       const name = teacherName || result.user.displayName || '교사';
       const email = result.user.email || '';
+      const authQuery = firebaseIdToken ? `?auth=${encodeURIComponent(firebaseIdToken)}` : '';
 
       if (isSignup) {
-        await fetch(`${RTDB_BASE}/bodock_teachers/${encodeURIComponent(uid)}.json`, {
+        await fetch(`${RTDB_BASE}/bodock_teachers/${encodeURIComponent(uid)}.json${authQuery}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ uid, teacherId, name, email, schoolId, schoolName, isHomeroom, grade, classNo, createdAt: Date.now() }),
         }).catch(() => {});
       } else {
         try {
-          const prof = await fetch(`${RTDB_BASE}/bodock_teachers/${encodeURIComponent(uid)}.json`).then(r => r.json());
+          const prof = await fetch(`${RTDB_BASE}/bodock_teachers/${encodeURIComponent(uid)}.json${authQuery}`).then(r => r.json());
           if (prof) {
             if (prof.schoolId) schoolId = prof.schoolId;
             if (prof.schoolName) schoolName = prof.schoolName;
             if (prof.teacherId) teacherId = prof.teacherId;
+            if (prof.isHomeroom !== undefined) isHomeroom = Boolean(prof.isHomeroom);
+            if (prof.grade) grade = String(prof.grade);
+            if (prof.classNo) classNo = String(prof.classNo);
           }
         } catch {}
       }
@@ -486,6 +502,9 @@
         teacherId,
         schoolId,
         schoolName,
+        isHomeroom,
+        grade,
+        classNo,
         target: (meta && meta.target) || target,
         port: (meta && meta.port) || port,
         redirect: (meta && meta.redirect) || redirect,

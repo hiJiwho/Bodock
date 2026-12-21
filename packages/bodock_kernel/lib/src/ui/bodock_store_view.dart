@@ -724,7 +724,8 @@ class _BodockStoreViewState extends State<BodockStoreView> {
           if (widget.onModuleInstalled != null) {
             await widget.onModuleInstalled!(installed);
           }
-        } catch (_) {
+        } catch (err) {
+          debugPrint('[BodockStoreView] updateModule(${mod.id}) failed: $err');
           failed.add(bodockDisplayName(mod.id, fallback: mod.name));
         }
       }
@@ -818,6 +819,9 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     setState(() => _busyIds.add(mod.id));
     try {
       await widget.manager.uninstallModule(mod.id);
+      if (widget.onModuleInstalled != null) {
+        await widget.onModuleInstalled!(mod);
+      }
       if (mounted) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
           SnackBar(

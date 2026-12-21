@@ -1,7 +1,8 @@
 import 'dart:convert';
 
-import 'package:bodock_teacher_web/kernel_exports.dart';
+import 'package:bodock_kernel/bodock_kernel.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/teacher_console_models.dart';
@@ -14,9 +15,11 @@ class AssessmentNoticeScreen extends StatefulWidget {
   const AssessmentNoticeScreen({
     super.key,
     required this.session,
+    this.httpClient,
   });
 
   final TeacherSession session;
+  final http.Client? httpClient;
 
   @override
   State<AssessmentNoticeScreen> createState() => _AssessmentNoticeScreenState();
@@ -126,6 +129,50 @@ class _AssessmentNoticeScreenState extends State<AssessmentNoticeScreen> {
         jsonEncode(_notices.map((e) => e.toJson()).toList()),
       );
     } catch (_) {}
+    await _syncAssessmentsToRtdb();
+  }
+
+  Future<void> _syncAssessmentsToRtdb() async {
+    if (!widget.session.enableRemoteSync) return;
+    final schoolCode = widget.session.normalizedSchoolCode;
+    final classId =
+        '${widget.session.homeroomGrade}-${widget.session.homeroomClass}';
+    if (schoolCode.isEmpty) return;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final taskItems = _assessments
+        .map(
+          (a) => <String, dynamic>{
+            'id': a.id,
+            'subject': a.subject,
+            'title': a.title,
+            'dueDate': a.dueDate,
+            'targetClass': a.targetClass,
+            'done': false,
+            'updatedAt': nowMs,
+          },
+        )
+        .toList();
+    final payload = BodockClassTaskSync.buildRtdbPayload(
+      schoolCode: schoolCode,
+      classId: classId,
+      items: taskItems,
+      updatedBy: widget.session.teacherName,
+      nowMs: nowMs,
+    );
+    final client = widget.httpClient ?? http.Client();
+    try {
+      await widget.session.rtdbRequestWithRetry(
+        client,
+        method: 'PUT',
+        relativePath:
+            'class_tasks/${Uri.encodeComponent(schoolCode)}/$classId.json',
+        headers: const {'Content-Type': 'application/json'},
+        body: jsonEncode(payload),
+      );
+    } catch (_) {
+    } finally {
+      if (widget.httpClient == null) client.close();
+    }
   }
 
   Future<void> _addAssessment() async {
