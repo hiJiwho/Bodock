@@ -249,7 +249,7 @@ class BodockModuleIds {
     'mod_drive_manager': 'cloud',
     'drivemanager': 'cloud',
     'mod-drivemanager': 'cloud',
-    'teacherdock': 'teacher',
+    'teacherdock': 'teacher-hub',
     'mealcalldock': 'meal-call',
     'mealcall': 'meal-call',
     'eatcall': 'meal-call',

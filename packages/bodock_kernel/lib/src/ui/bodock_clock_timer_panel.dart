@@ -324,6 +324,7 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
           content: const Text('타이머가 종료되었습니다!'),
           duration: const Duration(seconds: 6),
           behavior: SnackBarBehavior.floating,
+          persist: false,
           action: SnackBarAction(
             label: '확인',
             onPressed: _dismissFinishedAlert,

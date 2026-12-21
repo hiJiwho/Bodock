@@ -410,6 +410,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
         SnackBar(
           content: const Text(msg),
           backgroundColor: const Color(0xFF991B1B),
+          persist: false,
           action: SnackBarAction(
             label: 'Google 로그인',
             textColor: Colors.white,
@@ -434,6 +435,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
           content: Text(msg),
           backgroundColor: const Color(0xFF991B1B),
           duration: const Duration(seconds: 5),
+          persist: false,
           action: isTeacher
               ? SnackBarAction(
                   label: '학교 나중에 등록',

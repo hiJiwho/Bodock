@@ -117,6 +117,9 @@ class _BodockClassShellState extends State<BodockClassShell>
     final nextCount = BodockNativeWindowLauncher.openModuleIds.value.length;
     final closedAny = nextCount < _lastOpenSubWindowCount;
     _lastOpenSubWindowCount = nextCount;
+    if (closedAny) {
+      unawaited(_manager.reloadMemoStorageAndNotify());
+    }
     if (closedAny && nextCount == 0) {
       _restoreShellFocus();
     }
@@ -147,6 +150,9 @@ class _BodockClassShellState extends State<BodockClassShell>
       return;
     }
     if (state == AppLifecycleState.resumed) {
+      if (_ready) {
+        unawaited(_manager.reloadMemoStorageAndNotify());
+      }
       if (_ready && _manager.userRole == 'class') {
         unawaited(_manager.ensureClassroomAuthIdToken());
       }

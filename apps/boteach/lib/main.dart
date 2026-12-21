@@ -11,7 +11,7 @@ String? parseBoteachModuleArg(List<String> args) {
   for (var i = 0; i < args.length; i++) {
     final arg = args[i].trim();
     if (arg.isEmpty) continue;
-    if (arg.startsWith('boteach://')) {
+    if (arg.toLowerCase().startsWith('boteach://')) {
       final parsed = parseBoteachDeepLink(arg);
       if (parsed != null && parsed.isNotEmpty) return parsed;
     }

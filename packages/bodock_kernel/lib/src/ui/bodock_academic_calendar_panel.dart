@@ -139,8 +139,15 @@ class _BodockAcademicCalendarPanelState
       final events = <BodockAcademicEvent>[];
       var origin = '';
       var schoolName = widget.manager.schoolName;
+      String? responseError;
       if (res is Map) {
         origin = (res['origin'] ?? '').toString().trim();
+        if (res['ok'] == false || origin == 'error') {
+          final rawErr = res['error']?.toString().trim() ?? '';
+          responseError = rawErr.isNotEmpty
+              ? rawErr
+              : '학사일정을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.';
+        }
         final sn = bodockSanitizeDisplayText(
           res['schoolName']?.toString(),
           fallback: '',
@@ -186,7 +193,11 @@ class _BodockAcademicCalendarPanelState
         );
       }
       final isOfflineEmpty =
-          events.isEmpty && (origin == 'offline' || widget.manager.isOffline);
+          events.isEmpty &&
+          (origin == 'offline' ||
+              origin == 'error' ||
+              responseError != null ||
+              widget.manager.isOffline);
       if (!isOfflineEmpty) {
         _monthCache[key] = events;
       }
@@ -195,7 +206,7 @@ class _BodockAcademicCalendarPanelState
         _cachedAt = cachedAt;
         _schoolName = schoolName;
         _loading = false;
-        _error = null;
+        _error = events.isEmpty ? responseError : null;
       });
     } catch (_) {
       if (!mounted || seq != _fetchSeq) return;

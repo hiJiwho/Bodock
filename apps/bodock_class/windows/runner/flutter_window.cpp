@@ -249,15 +249,19 @@ struct EnumChildData {
 BOOL CALLBACK EnumChildProc(HWND hwnd, LPARAM lParam) {
   EnumChildData* data = reinterpret_cast<EnumChildData*>(lParam);
   if (hwnd != data->flutterViewHwnd) {
-    EnableWindow(hwnd, data->clickThrough ? FALSE : TRUE);
-    LONG ex = GetWindowLong(hwnd, GWL_EXSTYLE);
-    if (data->clickThrough) {
-      SetWindowLong(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED | WS_EX_TRANSPARENT);
-    } else {
-      SetWindowLong(hwnd, GWL_EXSTYLE, ex & ~(WS_EX_LAYERED | WS_EX_TRANSPARENT));
+    const BOOL desired_enabled = data->clickThrough ? FALSE : TRUE;
+    if (::IsWindowEnabled(hwnd) != desired_enabled) {
+      EnableWindow(hwnd, desired_enabled);
     }
-    SetWindowPos(hwnd, NULL, 0, 0, 0, 0,
-                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+    LONG ex = GetWindowLong(hwnd, GWL_EXSTYLE);
+    LONG next_ex = data->clickThrough
+        ? (ex | WS_EX_LAYERED | WS_EX_TRANSPARENT)
+        : (ex & ~(WS_EX_LAYERED | WS_EX_TRANSPARENT));
+    if (next_ex != ex) {
+      SetWindowLong(hwnd, GWL_EXSTYLE, next_ex);
+      SetWindowPos(hwnd, NULL, 0, 0, 0, 0,
+                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+    }
   }
   return TRUE;
 }
@@ -268,7 +272,9 @@ std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> g_overlay_chann
 // enabled, not click-through, and free of stale thread mouse capture.
 void EnsureWindowInputReady(HWND hwnd, HWND child, bool is_sub_window) {
   if (hwnd == nullptr || !::IsWindow(hwnd)) return;
-  if (::GetCapture() != nullptr) {
+  HWND captured = ::GetCapture();
+  if (captured != nullptr && captured != hwnd && captured != child &&
+      !::IsChild(hwnd, captured)) {
     ::ReleaseCapture();
   }
   ::EnableWindow(hwnd, TRUE);
@@ -542,6 +548,11 @@ bool FlutterWindow::OnCreate() {
         } else if (call.method_name() == "restoreHomeFocus") {
           if (hwnd != nullptr && !this->is_sub_window_) {
             HWND child = this->GetChildContent();
+            if (::GetForegroundWindow() == hwnd &&
+                child != nullptr && ::GetFocus() == child) {
+              result->Success(flutter::EncodableValue(true));
+              return;
+            }
             EnsureWindowInputReady(hwnd, child, false);
             // Only reclaim foreground/keyboard focus when no unrelated external
             // application (e.g. PowerShell) is currently foreground.
@@ -701,15 +712,10 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     }
   } else if ((message == WM_ACTIVATE && LOWORD(wparam) == WA_INACTIVE) ||
              (message == WM_ACTIVATEAPP && wparam == FALSE)) {
-    // Unconditionally clear any thread mouse capture (including grandchildren)
-    // and cancel stuck modal/tracking loops when switching away via taskbar.
+    // Synchronously release any stale capture on deactivation without posting
+    // async WM_CANCELMODE that could race with fast Task View re-activation.
     if (::GetCapture() != nullptr) {
       ::ReleaseCapture();
-    }
-    ::PostMessage(hwnd, WM_CANCELMODE, 0, 0);
-    HWND child = GetChildContent();
-    if (child != nullptr && ::IsWindow(child)) {
-      ::PostMessage(child, WM_CANCELMODE, 0, 0);
     }
   } else if (message == WM_SETFOCUS) {
     HWND child = GetChildContent();

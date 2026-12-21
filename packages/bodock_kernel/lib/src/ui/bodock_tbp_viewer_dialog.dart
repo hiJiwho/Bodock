@@ -1366,7 +1366,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     }
     final hashChanged = newHash != _currentDhash;
     final hashParsedPage = BodockTbpDhashEngine.tryParsePageNumber(newHash);
-    int? parsedPage = hashParsedPage ?? explicitPage;
+    int? parsedPage = explicitPage ?? hashParsedPage;
     if (parsedPage == null &&
         hashChanged &&
         newHash != 'ui_home' &&
@@ -1540,9 +1540,6 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
       return;
     }
     _pageJumpFocusNode.unfocus();
-    if (_keyboardFocus.canRequestFocus) {
-      _keyboardFocus.requestFocus();
-    }
     _pageJumpController.clear();
     _pageJumpDraft = '';
     final beforeHash = _currentDhash;
@@ -1552,6 +1549,9 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
       targetPage: target,
     );
     if (!mounted) return;
+    if (_keyboardFocus.canRequestFocus) {
+      _keyboardFocus.requestFocus();
+    }
     if (_webViewController.engineName == 'headless' &&
         _currentDhash == beforeHash) {
       await _goToPage(target);
@@ -1566,11 +1566,10 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   }
 
   Future<void> _onNavButtonPressed(bool isNext) async {
-    _showFeedback(isNext ? '다음 슬라이드 ▶' : '◀ 이전 슬라이드');
     final beforeHash = _currentDhash;
     _pendingNavDelta = isNext ? 1 : -1;
     _pendingNavAt = DateTime.now();
-    await _dhashEngine.navigatePage(
+    final acted = await _dhashEngine.navigatePage(
       isNext: isNext,
       pageTurnMode: _pageTurnMode,
     );
@@ -1583,6 +1582,11 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
       if (target >= 1) {
         await _goToPage(target);
       }
+      _showFeedback(isNext ? '다음 슬라이드 ▶' : '◀ 이전 슬라이드');
+      return;
+    }
+    if (acted) {
+      _showFeedback(isNext ? '다음 슬라이드 ▶' : '◀ 이전 슬라이드');
     }
   }
 
@@ -2428,6 +2432,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                                           _penController.colorValue =
                                               _palette[i].$2;
                                           _penController.passThrough = false;
+                                          _inputMode = BodockTbpInputMode.pen;
                                         });
                                       },
                                       child: Container(
@@ -2587,7 +2592,12 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                                           builder: (context, constraints) {
                                             final surfW = constraints.maxWidth;
                                             final surfH = constraints.maxHeight;
-                                            _applyZoomFactorForWidth(surfW);
+                                            WidgetsBinding.instance
+                                                .addPostFrameCallback((_) {
+                                              if (mounted) {
+                                                _applyZoomFactorForWidth(surfW);
+                                              }
+                                            });
                                             return Listener(
                                               behavior:
                                                   HitTestBehavior.translucent,

@@ -719,6 +719,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
             content: Text('${isUpdate ? '업데이트' : '설치'} 실패: $e'),
             backgroundColor: BodockSurfaceTokens.danger,
             behavior: SnackBarBehavior.floating,
+            persist: false,
             action: SnackBarAction(
               label: '재시도',
               textColor: Colors.white,
@@ -783,6 +784,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
           content: Text(message),
           backgroundColor: bgColor,
           behavior: SnackBarBehavior.floating,
+          persist: false,
           action: failedMods.isNotEmpty
               ? SnackBarAction(
                   label: '실패 항목 재시도',
@@ -1795,6 +1797,34 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     );
   }
 
+  List<String> _activeFilterLabels() {
+    final labels = <String>[];
+    if (_favoritesOnly) labels.add('즐겨찾기');
+    if (_recentOnly) labels.add('최근 사용');
+    final tagId = _selectedTagId?.trim();
+    if (tagId != null && tagId.isNotEmpty) {
+      labels.add('#${BodockStoreCuration.tagById(tagId)?.label ?? tagId}');
+    }
+    final subjId = _selectedSubjectId?.trim();
+    if (subjId != null && subjId.isNotEmpty) {
+      labels.add(BodockStoreCuration.subjectById(subjId)?.label ?? subjId);
+    }
+    final gradeId = _selectedGradeBandId?.trim();
+    if (gradeId != null && gradeId.isNotEmpty) {
+      labels.add(BodockStoreCuration.gradeBandById(gradeId)?.label ?? gradeId);
+    }
+    final phaseId = _selectedLessonPhaseId?.trim();
+    if (phaseId != null && phaseId.isNotEmpty) {
+      labels.add(BodockStoreCuration.lessonPhaseById(phaseId)?.label ?? phaseId);
+    }
+    if (_filter != 'all') {
+      labels.add(_filter == 'sysmod'
+          ? '시스템'
+          : (_filter == 'firstmod' ? '기본 모듈' : '서드파티'));
+    }
+    return labels;
+  }
+
   Widget _buildCatalogList(List<BodockModuleManifest> allCatalog) {
     final currentRole = widget.manager.userRole;
     final hasQuery = _searchQuery.trim().isNotEmpty;
@@ -1847,19 +1877,32 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     if (filtered.isEmpty) {
       final hasAnyFilter = hasQuery || hasActiveTag || _filter != 'all';
       final isOfflineEmpty = widget.manager.isOffline && allCatalog.isEmpty;
-      final selectedTagLabel = hasActiveTag
-          ? BodockStoreCuration.tagById(_selectedTagId!)?.label ??
-              _selectedTagId!
+      final activeLabels = _activeFilterLabels();
+      final onlyPurposeTag = !hasQuery &&
+          !_favoritesOnly &&
+          !_recentOnly &&
+          (_selectedSubjectId == null || _selectedSubjectId!.isEmpty) &&
+          (_selectedGradeBandId == null || _selectedGradeBandId!.isEmpty) &&
+          (_selectedLessonPhaseId == null || _selectedLessonPhaseId!.isEmpty) &&
+          _filter == 'all' &&
+          _selectedTagId != null &&
+          _selectedTagId!.isNotEmpty;
+      final tagLabelOnly = onlyPurposeTag
+          ? (BodockStoreCuration.tagById(_selectedTagId!)?.label ??
+              _selectedTagId!)
           : null;
+      final filterSummary = activeLabels.join(' · ');
       final emptyMessage = isOfflineEmpty
           ? BodockConnectivityService.offlineNoCacheLabel
-          : hasQuery && selectedTagLabel != null
-              ? '"${_searchQuery.trim()}" · #$selectedTagLabel 조건에 해당하는 모듈이 없습니다.'
+          : hasQuery && filterSummary.isNotEmpty
+              ? '"${_searchQuery.trim()}" · $filterSummary 조건에 해당하는 모듈이 없습니다.'
               : hasQuery
                   ? '"${_searchQuery.trim()}"에 해당하는 모듈이 없습니다.'
-                  : selectedTagLabel != null
-                      ? '"$selectedTagLabel" 수업 목적에 해당하는 모듈이 없습니다.'
-                      : '표시할 모듈이 없습니다.';
+                  : tagLabelOnly != null
+                      ? '"$tagLabelOnly" 수업 목적에 해당하는 모듈이 없습니다.'
+                      : filterSummary.isNotEmpty
+                          ? '$filterSummary 조건에 해당하는 모듈이 없습니다.'
+                          : '표시할 모듈이 없습니다.';
       return Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
@@ -1943,13 +1986,14 @@ class _BodockStoreViewState extends State<BodockStoreView> {
             separatorBuilder: (_, _) => const SizedBox(height: 10),
             itemBuilder: (context, index) {
               if (index == 0) {
-                final tagLabel = hasActiveTag
-                    ? BodockStoreCuration.tagById(_selectedTagId!)?.label
-                    : null;
+                final activeLabels = _activeFilterLabels();
+                final filterSuffix = activeLabels.isNotEmpty
+                    ? ' · ${activeLabels.join(' · ')}'
+                    : '';
                 final countLabel = hasQuery || hasActiveTag
-                    ? '검색 결과 ${filtered.length}개${tagLabel != null ? ' · #$tagLabel' : ''}'
+                    ? '검색 결과 ${filtered.length}개$filterSuffix'
                     : (_filter != 'all'
-                        ? '필터 결과 ${filtered.length}개'
+                        ? '필터 결과 ${filtered.length}개$filterSuffix'
                         : '전체 모듈 ${filtered.length}개');
                 return Row(
                   children: [

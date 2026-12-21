@@ -755,7 +755,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       final atIdx = modId.indexOf('@');
       if (atIdx >= 0) modId = modId.substring(0, atIdx);
       modId = BodockModuleLauncher.normalizeModuleId(modId);
-      if (modId == 'sys-store') {
+      if (modId == 'store' || modId == 'sys-store') {
         widget.onOpenBodockStore?.call();
       } else if (modId.isNotEmpty) {
         widget.onOpenBodockModule?.call(modId);
@@ -768,7 +768,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       final atIdx = modId.indexOf('@');
       if (atIdx >= 0) modId = modId.substring(0, atIdx);
       modId = BodockModuleLauncher.normalizeModuleId(modId);
-      if (modId == 'sys-store') {
+      if (modId == 'store' || modId == 'sys-store') {
         widget.onOpenBodockStore?.call();
       } else if (modId.isNotEmpty) {
         widget.onOpenBodockModule?.call(modId);
@@ -1648,6 +1648,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         behavior: SnackBarBehavior.floating,
         margin: const EdgeInsets.fromLTRB(24, 0, 24, 72),
         duration: const Duration(seconds: 6),
+        persist: false,
         content: Text(msg, maxLines: 2, overflow: TextOverflow.ellipsis),
         action: SnackBarAction(
           label: '되돌리기',

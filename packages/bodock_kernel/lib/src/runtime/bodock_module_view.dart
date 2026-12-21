@@ -458,7 +458,10 @@ class _BodockModuleViewState extends State<BodockModuleView> {
           return;
         }
         final text = utf8.decode(raw, allowMalformed: true).trim();
-        String url = widget.module.url ?? BodockDomains.portalBaseUrl;
+        final rawModuleUrl = widget.module.url?.trim() ?? '';
+        String url = BodockModuleManager.isWebBdmArchiveUrl(rawModuleUrl)
+            ? ''
+            : rawModuleUrl;
         String html = '';
         String title =
             widget.initialParams['title']?.toString() ?? widget.module.name;
@@ -494,6 +497,19 @@ class _BodockModuleViewState extends State<BodockModuleView> {
             text.startsWith('<html') ||
             text.startsWith('<')) {
           html = text;
+        }
+
+        if (BodockModuleManager.isWebBdmArchiveUrl(url)) {
+          url = '';
+        }
+        if (html.isEmpty && url.isEmpty) {
+          if (mounted) {
+            setState(() {
+              _loadingBdm = false;
+              _error = '웹 모듈($resolvedId)의 시작 HTML 또는 실행 URL을 찾을 수 없습니다.';
+            });
+          }
+          return;
         }
 
         Widget? webWidget;
@@ -922,7 +938,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
             const SingleActivator(LogicalKeyboardKey.escape): handleEsc,
           },
           child: Focus(
-            autofocus: true,
+            autofocus: !widget.isWidgetMode,
             onKeyEvent: (_, event) {
               if (event is KeyDownEvent &&
                   event.logicalKey == LogicalKeyboardKey.escape) {
@@ -967,7 +983,6 @@ class _BodockModuleViewState extends State<BodockModuleView> {
       Container(
         color:
             widget.isWidgetMode ? Colors.transparent : BodockColors.background,
-        padding: EdgeInsets.all(widget.isWidgetMode ? 12 : 20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisAlignment: MainAxisAlignment.center,
@@ -993,7 +1008,9 @@ class _BodockModuleViewState extends State<BodockModuleView> {
                 },
               ),
             Expanded(
-              child: Center(
+              child: Padding(
+                padding: EdgeInsets.all(widget.isWidgetMode ? 12 : 20),
+                child: Center(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -1024,6 +1041,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
                     ),
                   ],
                 ),
+              ),
               ),
             ),
           ],
