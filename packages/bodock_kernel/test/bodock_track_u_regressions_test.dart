@@ -13,7 +13,7 @@ Uint8List _zipBytes(Map<String, String> files) {
     final bytes = utf8.encode(content);
     archive.addFile(ArchiveFile(name, bytes.length, bytes));
   });
-  return Uint8List.fromList(ZipEncoder().encode(archive)!);
+  return Uint8List.fromList(ZipEncoder().encode(archive));
 }
 
 void main() {
@@ -28,8 +28,7 @@ void main() {
       'favorites-only with 0 items + reset does not throw null-check and restores catalog',
       (tester) async {
         final manager = BodockModuleManager();
-        await manager.init();
-        await manager.setUserRole('class');
+        await manager.initialize();
 
         await tester.pumpWidget(
           MaterialApp(
@@ -105,6 +104,7 @@ void main() {
         id: 'score-counter',
         name: '칠판 점수 카운터',
         version: '1.0.0',
+        layer: BodockLayer.thirdmod,
         format: 'web.BDM',
         entry: 'app.html',
         url: 'https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/third/score-counter.web.BDM',
@@ -143,7 +143,7 @@ void main() {
           onOpenModule: (id, _) async => opened.add(id),
         );
         final manager = BodockModuleManager(syscalls: syscalls);
-        await manager.init();
+        await manager.initialize();
 
         await tester.pumpWidget(
           MaterialApp(
@@ -212,7 +212,7 @@ void main() {
       'BodockAcademicCalendarPanel shows error instead of empty text on NEIS error response',
       (tester) async {
         final manager = BodockModuleManager();
-        await manager.init();
+        await manager.initialize();
         manager.syscalls.registerService('sys-neis', (method, params) async {
           if (method == 'getSchedule') {
             return <String, dynamic>{

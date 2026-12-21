@@ -1807,15 +1807,33 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     }
     final subjId = _selectedSubjectId?.trim();
     if (subjId != null && subjId.isNotEmpty) {
-      labels.add(BodockStoreCuration.subjectById(subjId)?.label ?? subjId);
+      labels.add(
+        BodockStoreCuration.subjectTags
+                .where((t) => t.id == subjId)
+                .firstOrNull
+                ?.label ??
+            subjId,
+      );
     }
     final gradeId = _selectedGradeBandId?.trim();
     if (gradeId != null && gradeId.isNotEmpty) {
-      labels.add(BodockStoreCuration.gradeBandById(gradeId)?.label ?? gradeId);
+      labels.add(
+        BodockStoreCuration.gradeBandTags
+                .where((t) => t.id == gradeId)
+                .firstOrNull
+                ?.label ??
+            gradeId,
+      );
     }
     final phaseId = _selectedLessonPhaseId?.trim();
     if (phaseId != null && phaseId.isNotEmpty) {
-      labels.add(BodockStoreCuration.lessonPhaseById(phaseId)?.label ?? phaseId);
+      labels.add(
+        BodockStoreCuration.lessonPhaseTags
+                .where((t) => t.id == phaseId)
+                .firstOrNull
+                ?.label ??
+            phaseId,
+      );
     }
     if (_filter != 'all') {
       labels.add(_filter == 'sysmod'
