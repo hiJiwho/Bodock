@@ -1602,6 +1602,142 @@ class _BodockClassShellState extends State<BodockClassShell>
     );
   }
 
+  Future<void> _openBackupExportDialog() async {
+    final snap = await BodockBackupExportService.buildSnapshot(
+      appLabel: 'Bo-dock Class',
+    );
+    if (!mounted) return;
+    var format = 'json';
+    String? feedback;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (dialogCtx, setModalState) {
+          final activeContent = format == 'csv' ? snap.csvText : snap.jsonText;
+          return AlertDialog(
+            backgroundColor: const Color(0xFF141824),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+              side: BorderSide(color: Colors.white.withValues(alpha: 0.14)),
+            ),
+            title: const Text(
+              '데이터 백업 · 내보내기 (JSON / CSV)',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            content: SizedBox(
+              width: 560,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    '총 ${snap.totalItems}건의 로컬 데이터를 내보냅니다. (인증 토큰·비밀번호 자동 제외)',
+                    style: const TextStyle(
+                      color: Color(0xFF94A3B8),
+                      fontSize: 12.5,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('JSON'),
+                        selected: format == 'json',
+                        onSelected: (_) =>
+                            setModalState(() => format = 'json'),
+                      ),
+                      ChoiceChip(
+                        label: const Text('CSV (엑셀 호환)'),
+                        selected: format == 'csv',
+                        onSelected: (_) =>
+                            setModalState(() => format = 'csv'),
+                      ),
+                    ],
+                  ),
+                  if (feedback != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      feedback!,
+                      style: const TextStyle(
+                        color: Color(0xFF34D399),
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  Container(
+                    height: 240,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0B0E17),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.12),
+                      ),
+                    ),
+                    child: SingleChildScrollView(
+                      child: SelectableText(
+                        activeContent,
+                        style: const TextStyle(
+                          color: Color(0xFFE2E8F0),
+                          fontFamily: 'monospace',
+                          fontSize: 11.5,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogCtx).pop(),
+                child: const Text('닫기'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: activeContent));
+                  setModalState(() {
+                    feedback = '${format.toUpperCase()} 백업을 클립보드에 복사했습니다.';
+                  });
+                },
+                icon: const Icon(Icons.copy_rounded, size: 16),
+                label: const Text('복사'),
+              ),
+              if (BodockBackupExportService.supportsDirectFileSave)
+                FilledButton.icon(
+                  onPressed: () async {
+                    final filename = BodockBackupExportService.buildFilename(
+                      extension: format,
+                    );
+                    final saved =
+                        await BodockBackupExportService.saveToLocalFile(
+                      filename: filename,
+                      content: activeContent,
+                    );
+                    setModalState(() {
+                      feedback = saved != null
+                          ? '파일로 저장되었습니다: $saved'
+                          : '파일 저장을 지원하지 않는 환경입니다. 복사 기능을 이용해 주세요.';
+                    });
+                  },
+                  icon: const Icon(Icons.save_alt_rounded, size: 16),
+                  label: const Text('파일 저장'),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _openBodockSettings() async {
     final isWindows = !kIsWeb && Platform.isWindows;
     final isAndroid = !kIsWeb && Platform.isAndroid;
@@ -2070,6 +2206,30 @@ class _BodockClassShellState extends State<BodockClassShell>
                                                   .openHomeSettings();
                                             },
                                           ),
+                                        ListTile(
+                                          key: const Key(
+                                              'bodock_settings_backup_export_tile'),
+                                          leading: const Icon(
+                                            Icons.download_for_offline_rounded,
+                                            color: Color(0xFF38BDF8),
+                                          ),
+                                          title: const Text(
+                                            '데이터 백업 · 내보내기 (JSON / CSV)',
+                                            style:
+                                                TextStyle(color: Colors.white),
+                                          ),
+                                          subtitle: const Text(
+                                            '학급 설정·루틴 프리셋·할 일·시간표 보강·메모 백업',
+                                            style: TextStyle(
+                                              color: Color(0xFF94A3B8),
+                                              fontSize: 12.5,
+                                            ),
+                                          ),
+                                          onTap: () {
+                                            Navigator.pop(ctx);
+                                            _openBackupExportDialog();
+                                          },
+                                        ),
                                         ListTile(
                                           leading: const Icon(
                                             Icons.system_update_alt_rounded,

@@ -61,6 +61,11 @@ class _BodockStoreViewState extends State<BodockStoreView> {
   final ScrollController _updatesScrollController = ScrollController();
   String _searchQuery = '';
   String? _selectedTagId;
+  String? _selectedSubjectId;
+  String? _selectedGradeBandId;
+  String? _selectedLessonPhaseId;
+  bool _favoritesOnly = false;
+  bool _recentOnly = false;
   final Set<String> _busyIds = {};
   bool _loading = false;
   bool _updatingAll = false;
@@ -126,6 +131,11 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     setState(() {
       _searchQuery = '';
       _selectedTagId = null;
+      _selectedSubjectId = null;
+      _selectedGradeBandId = null;
+      _selectedLessonPhaseId = null;
+      _favoritesOnly = false;
+      _recentOnly = false;
       _filter = 'all';
     });
   }
@@ -1320,6 +1330,117 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                 ),
               if (_filter != 'updates_sysmod')
                 Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                  child: SingleChildScrollView(
+                    key: const Key('bodock_store_curation_facets_row'),
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        FilterChip(
+                          key: const Key('bodock_store_filter_favorites'),
+                          avatar: Icon(
+                            _favoritesOnly
+                                ? Icons.star_rounded
+                                : Icons.star_outline_rounded,
+                            size: 15,
+                            color: _favoritesOnly
+                                ? BodockSurfaceTokens.warning
+                                : BodockSurfaceTokens.textSecondary,
+                          ),
+                          label: Text(
+                            '즐겨찾기 (${widget.manager.favoriteModuleIds.length})',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          selected: _favoritesOnly,
+                          onSelected: (selected) => setState(() {
+                            _favoritesOnly = selected;
+                            if (selected) _recentOnly = false;
+                          }),
+                          visualDensity: VisualDensity.compact,
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        const SizedBox(width: 6),
+                        FilterChip(
+                          key: const Key('bodock_store_filter_recent'),
+                          avatar: const Icon(
+                            Icons.history_rounded,
+                            size: 15,
+                            color: BodockSurfaceTokens.textSecondary,
+                          ),
+                          label: Text(
+                            '최근 사용 (${widget.manager.recentModuleIds.length})',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          selected: _recentOnly,
+                          onSelected: (selected) => setState(() {
+                            _recentOnly = selected;
+                            if (selected) _favoritesOnly = false;
+                          }),
+                          visualDensity: VisualDensity.compact,
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        for (final subj in BodockStoreCuration.subjectTags
+                            .where((t) => t.id != 'all_subjects')) ...[
+                          const SizedBox(width: 6),
+                          FilterChip(
+                            key: Key('bodock_store_subject_chip_${subj.id}'),
+                            label: Text(
+                              '교과·${subj.label}',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                            selected: _selectedSubjectId == subj.id,
+                            onSelected: (selected) => setState(() {
+                              _selectedSubjectId = selected ? subj.id : null;
+                            }),
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                          ),
+                        ],
+                        for (final grade in BodockStoreCuration.gradeBandTags
+                            .where((t) => t.id != 'all_grades')) ...[
+                          const SizedBox(width: 6),
+                          FilterChip(
+                            key: Key('bodock_store_grade_chip_${grade.id}'),
+                            label: Text(
+                              grade.label,
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                            selected: _selectedGradeBandId == grade.id,
+                            onSelected: (selected) => setState(() {
+                              _selectedGradeBandId = selected ? grade.id : null;
+                            }),
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                          ),
+                        ],
+                        for (final phase in BodockStoreCuration.lessonPhaseTags) ...[
+                          const SizedBox(width: 6),
+                          FilterChip(
+                            key: Key('bodock_store_phase_chip_${phase.id}'),
+                            label: Text(
+                              phase.label,
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                            selected: _selectedLessonPhaseId == phase.id,
+                            onSelected: (selected) => setState(() {
+                              _selectedLessonPhaseId =
+                                  selected ? phase.id : null;
+                            }),
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              if (_filter != 'updates_sysmod')
+                Padding(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
                   child: Wrap(
                     spacing: 8,
@@ -1677,7 +1798,12 @@ class _BodockStoreViewState extends State<BodockStoreView> {
   Widget _buildCatalogList(List<BodockModuleManifest> allCatalog) {
     final currentRole = widget.manager.userRole;
     final hasQuery = _searchQuery.trim().isNotEmpty;
-    final hasActiveTag = _selectedTagId != null && _selectedTagId!.isNotEmpty;
+    final hasActiveTag = (_selectedTagId != null && _selectedTagId!.isNotEmpty) ||
+        (_selectedSubjectId != null && _selectedSubjectId!.isNotEmpty) ||
+        (_selectedGradeBandId != null && _selectedGradeBandId!.isNotEmpty) ||
+        (_selectedLessonPhaseId != null && _selectedLessonPhaseId!.isNotEmpty) ||
+        _favoritesOnly ||
+        _recentOnly;
 
     final baseVisible = _dedupeCatalog(allCatalog).where((m) {
       if (_isHiddenModule(m)) return false;
@@ -1694,12 +1820,29 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       return true;
     }).toList();
 
-    final filtered = BodockStoreCuration.filterAndRank(
+    var filtered = BodockStoreCuration.filterAndRank(
       baseVisible,
       query: _searchQuery,
       selectedTagId: _selectedTagId,
+      selectedSubjectId: _selectedSubjectId,
+      selectedGradeBandId: _selectedGradeBandId,
+      selectedLessonPhaseId: _selectedLessonPhaseId,
       currentRole: currentRole,
     );
+    if (_favoritesOnly) {
+      filtered = filtered
+          .where((m) => widget.manager.isFavoriteModule(m.id))
+          .toList(growable: false);
+    } else if (_recentOnly) {
+      final recents = widget.manager.recentModuleIds;
+      final byId = <String, BodockModuleManifest>{
+        for (final m in filtered) _normalizeStoreModuleId(m.id): m,
+      };
+      filtered = recents
+          .map((id) => byId[id])
+          .whereType<BodockModuleManifest>()
+          .toList(growable: false);
+    }
 
     if (filtered.isEmpty) {
       final hasAnyFilter = hasQuery || hasActiveTag || _filter != 'all';

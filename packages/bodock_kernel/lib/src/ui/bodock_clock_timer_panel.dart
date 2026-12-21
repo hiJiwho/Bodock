@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/bell_schedule_calculator.dart';
+import '../theme/bodock_accessibility_theme.dart';
 import '../theme/bodock_design_system.dart';
 import 'bodock_clock_chime_stub.dart'
     if (dart.library.js_interop) 'bodock_clock_chime_web.dart';
@@ -261,6 +262,10 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
   }
 
   void _startFinishPulse() {
+    if (mounted && bodockDisableAnimationsOf(context)) {
+      setState(() => _finishPulseHigh = true);
+      return;
+    }
     _finishPulseTimer?.cancel();
     _finishPulseHigh = true;
     _finishPulseTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
@@ -445,6 +450,34 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
     unawaited(_saveState());
   }
 
+  Future<void> _confirmResetTimer() async {
+    final hasProgress =
+        !_timerFinished &&
+        (_timerRunning || _timerRemainingSeconds != _timerTotalSeconds);
+    if (hasProgress) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('타이머 초기화'),
+          content: const Text('진행 중인 타이머 시간을 초기 설정값으로 되돌릴까요?'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('취소'),
+            ),
+            FilledButton(
+              key: const Key('bodock_timer_reset_confirm'),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('초기화'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+    _resetTimer();
+  }
+
   void _resetTimer() {
     _userInteracted = true;
     _stopFinishPulse();
@@ -491,6 +524,31 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
       }
     });
     unawaited(_saveState());
+  }
+
+  Future<void> _confirmResetStopwatch() async {
+    if (_stopwatchRunning || _stopwatchElapsedMs > 0 || _laps.isNotEmpty) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('스톱워치 초기화'),
+          content: const Text('기록된 스톱워치 시간과 랩 기록을 모두 초기화할까요?'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('취소'),
+            ),
+            FilledButton(
+              key: const Key('bodock_stopwatch_reset_confirm'),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('초기화'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+    _resetStopwatch();
   }
 
   void _resetStopwatch() {
@@ -876,7 +934,7 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
                 Center(
                   child: AnimatedContainer(
                     key: const Key('bodock_clock_finished_highlight'),
-                    duration: const Duration(milliseconds: 280),
+                    duration: bodockMotionDuration(context, const Duration(milliseconds: 280)),
                     width: 226,
                     height: 226,
                     decoration: BoxDecoration(
@@ -1056,7 +1114,7 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
                       height: 48,
                       child: OutlinedButton.icon(
                         key: const Key('bodock_clock_reset_button'),
-                        onPressed: _resetTimer,
+                        onPressed: () => unawaited(_confirmResetTimer()),
                         style: OutlinedButton.styleFrom(
                           foregroundColor: BodockSurfaceTokens.danger,
                           side: BorderSide(
@@ -1137,7 +1195,7 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
                       height: 48,
                       child: OutlinedButton.icon(
                         key: const Key('bodock_stopwatch_reset_button'),
-                        onPressed: _resetStopwatch,
+                        onPressed: () => unawaited(_confirmResetStopwatch()),
                         style: OutlinedButton.styleFrom(
                           foregroundColor: BodockSurfaceTokens.danger,
                           side: BorderSide(

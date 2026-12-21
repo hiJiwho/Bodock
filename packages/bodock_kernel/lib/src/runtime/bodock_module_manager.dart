@@ -757,6 +757,8 @@ class BodockModuleManager extends ChangeNotifier {
   static const String kernelVersion = '0.9.7';
 
   static const String _installedPrefKey = 'bodock_installed_modules_v1';
+  static const String _favoriteModulesPrefKey = 'bodock_favorite_modules_v1';
+  static const String _recentModulesPrefKey = 'bodock_recent_modules_v1';
   static const String _customIconsPrefKey = 'bodock_custom_icons_v1';
   static const String _oobeProfilePrefKey = 'bodock_oobe_profile_v1';
   static const String _sysSchoolProfileKvKey = 'sys_school_profile_v1';
@@ -799,6 +801,73 @@ class BodockModuleManager extends ChangeNotifier {
   static const Duration _defaultMealCacheTtl = Duration(hours: 6);
   DateTime Function()? _mealClockOverride;
   Duration _mealCacheTtl = _defaultMealCacheTtl;
+  final List<String> _favoriteModuleIds = <String>[];
+  final List<String> _recentModuleIds = <String>[];
+
+  List<String> get favoriteModuleIds =>
+      List<String>.unmodifiable(_favoriteModuleIds);
+
+  List<String> get recentModuleIds =>
+      List<String>.unmodifiable(_recentModuleIds);
+
+  bool isFavoriteModule(String moduleId) {
+    final norm = _normalizeCurationId(moduleId);
+    return _favoriteModuleIds.contains(norm);
+  }
+
+  Future<void> toggleFavoriteModule(String moduleId) async {
+    final norm = _normalizeCurationId(moduleId);
+    if (norm.isEmpty) return;
+    if (_favoriteModuleIds.contains(norm)) {
+      _favoriteModuleIds.remove(norm);
+    } else {
+      _favoriteModuleIds.insert(0, norm);
+    }
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_favoriteModulesPrefKey, _favoriteModuleIds);
+    } catch (_) {}
+  }
+
+  Future<void> recordRecentModule(String moduleId) async {
+    final norm = _normalizeCurationId(moduleId);
+    if (norm.isEmpty) return;
+    _recentModuleIds.remove(norm);
+    _recentModuleIds.insert(0, norm);
+    if (_recentModuleIds.length > 12) {
+      _recentModuleIds.removeRange(12, _recentModuleIds.length);
+    }
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_recentModulesPrefKey, _recentModuleIds);
+    } catch (_) {}
+  }
+
+  Future<void> _loadCurationPrefs(SharedPreferences prefs) async {
+    final favs = prefs.getStringList(_favoriteModulesPrefKey);
+    if (favs != null) {
+      _favoriteModuleIds
+        ..clear()
+        ..addAll(favs.map(_normalizeCurationId).where((e) => e.isNotEmpty));
+    }
+    final recents = prefs.getStringList(_recentModulesPrefKey);
+    if (recents != null) {
+      _recentModuleIds
+        ..clear()
+        ..addAll(recents.map(_normalizeCurationId).where((e) => e.isNotEmpty));
+    }
+  }
+
+  static String _normalizeCurationId(String raw) {
+    return raw
+        .trim()
+        .toLowerCase()
+        .replaceAll('_', '-')
+        .replaceFirst(RegExp(r'^(mod-|sys-|first-|second-|third-)'), '');
+  }
+
   final Map<String, Future<Map<String, dynamic>>> _inFlightMealFetches =
       <String, Future<Map<String, dynamic>>>{};
   final Map<String, Future<Map<String, dynamic>>> _inFlightMonthMealFetches =
@@ -3291,6 +3360,7 @@ class BodockModuleManager extends ChangeNotifier {
 
   Future<void> loadLocalState() async {
     final prefs = await SharedPreferences.getInstance();
+    await _loadCurationPrefs(prefs);
     final raw = prefs.getString(_installedPrefKey);
     if (raw != null && raw.isNotEmpty) {
       try {

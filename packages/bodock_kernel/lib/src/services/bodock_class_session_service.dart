@@ -1,0 +1,830 @@
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:http/http.dart' as http;
+
+import '../runtime/bodock_domains.dart';
+import '../runtime/bodock_rtdb_config.dart';
+
+/// Prompt interaction modes supported by a no-signup classroom session.
+enum BodockClassSessionPromptType {
+  ox,
+  choice,
+  shortAnswer,
+  handRaise;
+
+  String get wireValue => switch (this) {
+    BodockClassSessionPromptType.ox => 'ox',
+    BodockClassSessionPromptType.choice => 'choice',
+    BodockClassSessionPromptType.shortAnswer => 'short_answer',
+    BodockClassSessionPromptType.handRaise => 'hand_raise',
+  };
+
+  String get label => switch (this) {
+    BodockClassSessionPromptType.ox => 'O / X 투표',
+    BodockClassSessionPromptType.choice => '객관식 퀴즈',
+    BodockClassSessionPromptType.shortAnswer => '단답형 응답',
+    BodockClassSessionPromptType.handRaise => '손들기 · 확인',
+  };
+
+  static BodockClassSessionPromptType fromWire(String? raw) {
+    switch ((raw ?? '').trim().toLowerCase()) {
+      case 'choice':
+        return BodockClassSessionPromptType.choice;
+      case 'short_answer':
+      case 'shortanswer':
+        return BodockClassSessionPromptType.shortAnswer;
+      case 'hand_raise':
+      case 'handraise':
+        return BodockClassSessionPromptType.handRaise;
+      case 'ox':
+      default:
+        return BodockClassSessionPromptType.ox;
+    }
+  }
+}
+
+/// Active question / interaction prompt shown to joined students.
+class BodockClassSessionPrompt {
+  const BodockClassSessionPrompt({
+    required this.id,
+    required this.type,
+    required this.question,
+    required this.options,
+    required this.updatedAt,
+  });
+
+  final String id;
+  final BodockClassSessionPromptType type;
+  final String question;
+  final List<String> options;
+  final int updatedAt;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'id': id,
+    'type': type.wireValue,
+    'question': question,
+    'options': options,
+    'updatedAt': updatedAt,
+  };
+
+  factory BodockClassSessionPrompt.fromJson(Map<String, dynamic> json) {
+    final rawOptions = json['options'];
+    final options = <String>[];
+    if (rawOptions is List) {
+      for (final item in rawOptions) {
+        final text = item.toString().trim();
+        if (text.isNotEmpty) options.add(text);
+      }
+    }
+    return BodockClassSessionPrompt(
+      id: (json['id'] ?? '').toString().trim(),
+      type: BodockClassSessionPromptType.fromWire(json['type']?.toString()),
+      question: (json['question'] ?? '').toString().trim(),
+      options: List<String>.unmodifiable(options),
+      updatedAt: _parseInt(json['updatedAt']),
+    );
+  }
+}
+
+/// Privacy-minimal student participant record (nickname or seat number only).
+class BodockClassSessionParticipant {
+  const BodockClassSessionParticipant({
+    required this.participantId,
+    required this.nickname,
+    required this.joinedAt,
+    this.handRaised = false,
+    this.handRaisedAt = 0,
+  });
+
+  final String participantId;
+  final String nickname;
+  final int joinedAt;
+  final bool handRaised;
+  final int handRaisedAt;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'nickname': nickname,
+    'joinedAt': joinedAt,
+    'handRaised': handRaised,
+    'handRaisedAt': handRaisedAt,
+  };
+
+  factory BodockClassSessionParticipant.fromJson(
+    String participantId,
+    Map<String, dynamic> json,
+  ) {
+    return BodockClassSessionParticipant(
+      participantId: participantId,
+      nickname: (json['nickname'] ?? '').toString().trim(),
+      joinedAt: _parseInt(json['joinedAt']),
+      handRaised: json['handRaised'] == true,
+      handRaisedAt: _parseInt(json['handRaisedAt']),
+    );
+  }
+}
+
+/// Student response to the current active prompt.
+class BodockClassSessionResponse {
+  const BodockClassSessionResponse({
+    required this.participantId,
+    required this.nickname,
+    required this.answer,
+    required this.promptId,
+    required this.submittedAt,
+  });
+
+  final String participantId;
+  final String nickname;
+  final String answer;
+  final String promptId;
+  final int submittedAt;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'nickname': nickname,
+    'answer': answer,
+    'promptId': promptId,
+    'submittedAt': submittedAt,
+  };
+
+  factory BodockClassSessionResponse.fromJson(
+    String participantId,
+    Map<String, dynamic> json,
+  ) {
+    return BodockClassSessionResponse(
+      participantId: participantId,
+      nickname: (json['nickname'] ?? '').toString().trim(),
+      answer: (json['answer'] ?? '').toString().trim(),
+      promptId: (json['promptId'] ?? '').toString().trim(),
+      submittedAt: _parseInt(json['submittedAt']),
+    );
+  }
+}
+
+/// Aggregated tally for teacher console display.
+class BodockClassSessionSummary {
+  const BodockClassSessionSummary({
+    required this.participantCount,
+    required this.responseCount,
+    required this.handRaisedCount,
+    required this.optionCounts,
+    required this.shortAnswers,
+  });
+
+  final int participantCount;
+  final int responseCount;
+  final int handRaisedCount;
+  final Map<String, int> optionCounts;
+  final List<BodockClassSessionResponse> shortAnswers;
+}
+
+/// Snapshot of a classroom no-signup participation session.
+class BodockClassSessionSnapshot {
+  const BodockClassSessionSnapshot({
+    required this.schoolCode,
+    required this.classKey,
+    required this.sessionId,
+    required this.joinCode,
+    required this.title,
+    required this.status,
+    required this.createdAt,
+    required this.updatedAt,
+    required this.prompt,
+    required this.participants,
+    required this.responses,
+  });
+
+  final String schoolCode;
+  final String classKey;
+  final String sessionId;
+  final String joinCode;
+  final String title;
+  final String status;
+  final int createdAt;
+  final int updatedAt;
+  final BodockClassSessionPrompt prompt;
+  final List<BodockClassSessionParticipant> participants;
+  final List<BodockClassSessionResponse> responses;
+
+  bool get isActive => status == 'active';
+
+  String get joinUrl => BodockDomains.studentJoinUrl(joinCode);
+
+  BodockClassSessionSnapshot copyWith({
+    String? joinCode,
+    String? title,
+    String? status,
+    int? updatedAt,
+    BodockClassSessionPrompt? prompt,
+    List<BodockClassSessionParticipant>? participants,
+    List<BodockClassSessionResponse>? responses,
+  }) {
+    return BodockClassSessionSnapshot(
+      schoolCode: schoolCode,
+      classKey: classKey,
+      sessionId: sessionId,
+      joinCode: joinCode ?? this.joinCode,
+      title: title ?? this.title,
+      status: status ?? this.status,
+      createdAt: createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      prompt: prompt ?? this.prompt,
+      participants: participants ?? this.participants,
+      responses: responses ?? this.responses,
+    );
+  }
+}
+
+/// RTDB-backed no-signup classroom participation service (O-1).
+///
+/// Uses dedicated paths:
+/// - `class_sessions/{schoolCode}/{classKey}/meta`
+/// - `class_sessions/{schoolCode}/{classKey}/active_question`
+/// - `class_sessions/{schoolCode}/{classKey}/participants/{participantId}`
+/// - `class_sessions/{schoolCode}/{classKey}/responses/{participantId}`
+/// - `class_session_codes/{joinCode}` (6-digit lookup index)
+///
+/// Privacy-by-design: never collects real names, emails, or phone numbers;
+/// students join with only a short nickname or seat number (max 24 chars).
+class BodockClassSessionService {
+  BodockClassSessionService({
+    http.Client? client,
+    Random? random,
+    DateTime Function()? clock,
+  }) : _client = client ?? http.Client(),
+       _ownsClient = client == null,
+       _random = random ?? Random.secure(),
+       _clock = clock ?? DateTime.now;
+
+  final http.Client _client;
+  final bool _ownsClient;
+  final Random _random;
+  final DateTime Function() _clock;
+
+  static const int maxNicknameLength = 24;
+  static const int maxAnswerLength = 200;
+  static const int maxQuestionLength = 240;
+
+  void dispose() {
+    if (_ownsClient) {
+      _client.close();
+    }
+  }
+
+  /// Generates a 6-digit numeric join code (`100000`–`999999`).
+  String generateJoinCode() {
+    final code = 100000 + _random.nextInt(900000);
+    return code.toString();
+  }
+
+  /// Sanitizes a school code or class key into a safe RTDB path segment.
+  static String sanitizePathSegment(String raw, {required String fallback}) {
+    final cleaned = raw
+        .trim()
+        .replaceAll(RegExp(r'[^0-9A-Za-z_-]'), '-')
+        .replaceAll(RegExp(r'-{2,}'), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    if (cleaned.isEmpty) return fallback;
+    return cleaned.length > 48 ? cleaned.substring(0, 48) : cleaned;
+  }
+
+  /// Builds a canonical `{grade}-{classNum}` class key.
+  static String buildClassKey(int grade, int classNum) {
+    final g = grade.clamp(1, 12);
+    final c = classNum.clamp(1, 30);
+    return '$g-$c';
+  }
+
+  /// Sanitizes a student nickname / seat number (no PII, <= 24 chars).
+  static String sanitizeNickname(String raw) {
+    final collapsed = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (collapsed.isEmpty) return '';
+    return collapsed.length > maxNicknameLength
+        ? collapsed.substring(0, maxNicknameLength)
+        : collapsed;
+  }
+
+  /// Sanitizes a 6-digit join code.
+  static String sanitizeJoinCode(String raw) {
+    final digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
+    return digits.length == 6 ? digits : '';
+  }
+
+  /// Default options for a given prompt type.
+  static List<String> defaultOptionsFor(BodockClassSessionPromptType type) {
+    switch (type) {
+      case BodockClassSessionPromptType.ox:
+        return const <String>['O', 'X'];
+      case BodockClassSessionPromptType.choice:
+        return const <String>['1번', '2번', '3번', '4번'];
+      case BodockClassSessionPromptType.shortAnswer:
+        return const <String>[];
+      case BodockClassSessionPromptType.handRaise:
+        return const <String>['확인했어요'];
+    }
+  }
+
+  /// Starts a new active classroom participation session and registers its
+  /// 6-digit code index in `class_session_codes/{joinCode}`.
+  Future<BodockClassSessionSnapshot> createSession({
+    required String schoolCode,
+    required String classKey,
+    String title = '실시간 학급 참여',
+    BodockClassSessionPromptType promptType = BodockClassSessionPromptType.ox,
+    String question = '준비가 되었으면 O를 눌러 주세요!',
+    List<String>? options,
+    String? authToken,
+    String? preferredJoinCode,
+  }) async {
+    final safeSchool = sanitizePathSegment(schoolCode, fallback: 'school');
+    final safeClass = sanitizePathSegment(classKey, fallback: '1-1');
+    final nowMs = _clock().millisecondsSinceEpoch;
+    final joinCode =
+        preferredJoinCode != null &&
+            sanitizeJoinCode(preferredJoinCode).isNotEmpty
+        ? sanitizeJoinCode(preferredJoinCode)
+        : generateJoinCode();
+    final sessionId = 'sess_${safeSchool}_${safeClass}_$nowMs';
+    final cleanTitle = title.trim().isEmpty ? '실시간 학급 참여' : title.trim();
+    final cleanQuestion = _clip(question, maxQuestionLength);
+    final resolvedOptions = (options == null || options.isEmpty)
+        ? defaultOptionsFor(promptType)
+        : options
+              .map((o) => o.trim())
+              .where((o) => o.isNotEmpty)
+              .take(6)
+              .toList(growable: false);
+
+    final prompt = BodockClassSessionPrompt(
+      id: 'q_$nowMs',
+      type: promptType,
+      question: cleanQuestion,
+      options: resolvedOptions,
+      updatedAt: nowMs,
+    );
+
+    final sessionPayload = <String, dynamic>{
+      'meta': <String, dynamic>{
+        'sessionId': sessionId,
+        'schoolCode': safeSchool,
+        'classKey': safeClass,
+        'joinCode': joinCode,
+        'title': cleanTitle,
+        'status': 'active',
+        'createdAt': nowMs,
+        'updatedAt': nowMs,
+      },
+      'active_question': prompt.toJson(),
+    };
+
+    await _putJson(
+      'class_sessions/$safeSchool/$safeClass',
+      sessionPayload,
+      authToken: authToken,
+    );
+
+    await _putJson(
+      'class_session_codes/$joinCode',
+      <String, dynamic>{
+        'schoolCode': safeSchool,
+        'classKey': safeClass,
+        'sessionId': sessionId,
+        'status': 'active',
+        'updatedAt': nowMs,
+      },
+      authToken: authToken,
+    );
+
+    return BodockClassSessionSnapshot(
+      schoolCode: safeSchool,
+      classKey: safeClass,
+      sessionId: sessionId,
+      joinCode: joinCode,
+      title: cleanTitle,
+      status: 'active',
+      createdAt: nowMs,
+      updatedAt: nowMs,
+      prompt: prompt,
+      participants: const <BodockClassSessionParticipant>[],
+      responses: const <BodockClassSessionResponse>[],
+    );
+  }
+
+  /// Replaces the 6-digit join code for an existing session.
+  Future<BodockClassSessionSnapshot> regenerateCode({
+    required BodockClassSessionSnapshot session,
+    String? authToken,
+    String? nextJoinCode,
+  }) async {
+    final nowMs = _clock().millisecondsSinceEpoch;
+    String newCode =
+        nextJoinCode != null && sanitizeJoinCode(nextJoinCode).isNotEmpty
+        ? sanitizeJoinCode(nextJoinCode)
+        : generateJoinCode();
+    if (newCode == session.joinCode) {
+      final numeric = int.tryParse(newCode) ?? 100000;
+      newCode = (100000 + ((numeric - 100000 + 137) % 900000)).toString();
+    }
+
+    if (session.joinCode.isNotEmpty) {
+      await _delete(
+        'class_session_codes/${session.joinCode}',
+        authToken: authToken,
+      );
+    }
+
+    await _patchJson(
+      'class_sessions/${session.schoolCode}/${session.classKey}/meta',
+      <String, dynamic>{
+        'joinCode': newCode,
+        'updatedAt': nowMs,
+      },
+      authToken: authToken,
+    );
+
+    await _putJson(
+      'class_session_codes/$newCode',
+      <String, dynamic>{
+        'schoolCode': session.schoolCode,
+        'classKey': session.classKey,
+        'sessionId': session.sessionId,
+        'status': session.status,
+        'updatedAt': nowMs,
+      },
+      authToken: authToken,
+    );
+
+    return session.copyWith(joinCode: newCode, updatedAt: nowMs);
+  }
+
+  /// Updates the active question/poll prompt (and optionally clears prior responses).
+  Future<BodockClassSessionSnapshot> updatePrompt({
+    required BodockClassSessionSnapshot session,
+    required BodockClassSessionPromptType type,
+    required String question,
+    List<String>? options,
+    bool clearResponses = true,
+    String? authToken,
+  }) async {
+    final nowMs = _clock().millisecondsSinceEpoch;
+    final resolvedOptions = (options == null || options.isEmpty)
+        ? defaultOptionsFor(type)
+        : options
+              .map((o) => o.trim())
+              .where((o) => o.isNotEmpty)
+              .take(6)
+              .toList(growable: false);
+
+    final nextPrompt = BodockClassSessionPrompt(
+      id: 'q_$nowMs',
+      type: type,
+      question: _clip(question, maxQuestionLength),
+      options: resolvedOptions,
+      updatedAt: nowMs,
+    );
+
+    await _putJson(
+      'class_sessions/${session.schoolCode}/${session.classKey}/active_question',
+      nextPrompt.toJson(),
+      authToken: authToken,
+    );
+
+    await _patchJson(
+      'class_sessions/${session.schoolCode}/${session.classKey}/meta',
+      <String, dynamic>{'updatedAt': nowMs},
+      authToken: authToken,
+    );
+
+    if (clearResponses) {
+      await _delete(
+        'class_sessions/${session.schoolCode}/${session.classKey}/responses',
+        authToken: authToken,
+      );
+    }
+
+    return session.copyWith(
+      prompt: nextPrompt,
+      updatedAt: nowMs,
+      responses: clearResponses ? const <BodockClassSessionResponse>[] : null,
+    );
+  }
+
+  /// Resolves a 6-digit join code and fetches the active session snapshot.
+  Future<BodockClassSessionSnapshot?> fetchSessionByCode(
+    String rawJoinCode, {
+    String? authToken,
+  }) async {
+    final code = sanitizeJoinCode(rawJoinCode);
+    if (code.isEmpty) return null;
+    final codeEntry = await _getJson(
+      'class_session_codes/$code',
+      authToken: authToken,
+    );
+    if (codeEntry is! Map) return null;
+    final status = (codeEntry['status'] ?? '').toString().trim();
+    if (status != 'active') return null;
+    final schoolCode = (codeEntry['schoolCode'] ?? '').toString().trim();
+    final classKey = (codeEntry['classKey'] ?? '').toString().trim();
+    if (schoolCode.isEmpty || classKey.isEmpty) return null;
+    return fetchSession(schoolCode, classKey, authToken: authToken);
+  }
+
+  /// Fetches the full session snapshot for a classroom.
+  Future<BodockClassSessionSnapshot?> fetchSession(
+    String schoolCode,
+    String classKey, {
+    String? authToken,
+  }) async {
+    final safeSchool = sanitizePathSegment(schoolCode, fallback: 'school');
+    final safeClass = sanitizePathSegment(classKey, fallback: '1-1');
+    final data = await _getJson(
+      'class_sessions/$safeSchool/$safeClass',
+      authToken: authToken,
+    );
+    if (data is! Map) return null;
+    final metaRaw = data['meta'];
+    if (metaRaw is! Map) return null;
+    final meta = Map<String, dynamic>.from(metaRaw);
+
+    final promptRaw = data['active_question'];
+    final prompt = promptRaw is Map
+        ? BodockClassSessionPrompt.fromJson(Map<String, dynamic>.from(promptRaw))
+        : const BodockClassSessionPrompt(
+            id: '',
+            type: BodockClassSessionPromptType.ox,
+            question: '',
+            options: <String>['O', 'X'],
+            updatedAt: 0,
+          );
+
+    final participants = <BodockClassSessionParticipant>[];
+    final participantsRaw = data['participants'];
+    if (participantsRaw is Map) {
+      participantsRaw.forEach((key, value) {
+        if (value is Map) {
+          participants.add(
+            BodockClassSessionParticipant.fromJson(
+              key.toString(),
+              Map<String, dynamic>.from(value),
+            ),
+          );
+        }
+      });
+      participants.sort((a, b) => a.joinedAt.compareTo(b.joinedAt));
+    }
+
+    final responses = <BodockClassSessionResponse>[];
+    final responsesRaw = data['responses'];
+    if (responsesRaw is Map) {
+      responsesRaw.forEach((key, value) {
+        if (value is Map) {
+          responses.add(
+            BodockClassSessionResponse.fromJson(
+              key.toString(),
+              Map<String, dynamic>.from(value),
+            ),
+          );
+        }
+      });
+      responses.sort((a, b) => b.submittedAt.compareTo(a.submittedAt));
+    }
+
+    return BodockClassSessionSnapshot(
+      schoolCode: (meta['schoolCode'] ?? safeSchool).toString(),
+      classKey: (meta['classKey'] ?? safeClass).toString(),
+      sessionId: (meta['sessionId'] ?? '').toString(),
+      joinCode: (meta['joinCode'] ?? '').toString(),
+      title: (meta['title'] ?? '실시간 학급 참여').toString(),
+      status: (meta['status'] ?? 'ended').toString(),
+      createdAt: _parseInt(meta['createdAt']),
+      updatedAt: _parseInt(meta['updatedAt']),
+      prompt: prompt,
+      participants: List<BodockClassSessionParticipant>.unmodifiable(
+        participants,
+      ),
+      responses: List<BodockClassSessionResponse>.unmodifiable(responses),
+    );
+  }
+
+  /// Registers a student into an active session using only a nickname/seat number.
+  Future<BodockClassSessionParticipant> submitStudentJoin({
+    required String schoolCode,
+    required String classKey,
+    required String nickname,
+    String? participantId,
+    bool handRaised = false,
+  }) async {
+    final safeSchool = sanitizePathSegment(schoolCode, fallback: 'school');
+    final safeClass = sanitizePathSegment(classKey, fallback: '1-1');
+    final cleanNick = sanitizeNickname(nickname);
+    if (cleanNick.isEmpty) {
+      throw ArgumentError('닉네임 또는 번호를 입력해 주세요.');
+    }
+    final nowMs = _clock().millisecondsSinceEpoch;
+    final pid = sanitizePathSegment(
+      participantId ?? 'st_${nowMs}_${_random.nextInt(9000) + 1000}',
+      fallback: 'st_$nowMs',
+    );
+    final participant = BodockClassSessionParticipant(
+      participantId: pid,
+      nickname: cleanNick,
+      joinedAt: nowMs,
+      handRaised: handRaised,
+      handRaisedAt: handRaised ? nowMs : 0,
+    );
+    await _putJson(
+      'class_sessions/$safeSchool/$safeClass/participants/$pid',
+      participant.toJson(),
+    );
+    return participant;
+  }
+
+  /// Submits a student's response (and optionally updates hand-raise status).
+  Future<BodockClassSessionResponse> submitStudentResponse({
+    required String schoolCode,
+    required String classKey,
+    required String participantId,
+    required String nickname,
+    required String promptId,
+    required String answer,
+    bool? handRaised,
+  }) async {
+    final safeSchool = sanitizePathSegment(schoolCode, fallback: 'school');
+    final safeClass = sanitizePathSegment(classKey, fallback: '1-1');
+    final safePid = sanitizePathSegment(participantId, fallback: 'student');
+    final cleanNick = sanitizeNickname(nickname);
+    final cleanAnswer = _clip(answer, maxAnswerLength);
+    if (cleanNick.isEmpty || cleanAnswer.isEmpty) {
+      throw ArgumentError('닉네임과 응답 내용을 입력해 주세요.');
+    }
+    final nowMs = _clock().millisecondsSinceEpoch;
+    final response = BodockClassSessionResponse(
+      participantId: safePid,
+      nickname: cleanNick,
+      answer: cleanAnswer,
+      promptId: promptId.trim(),
+      submittedAt: nowMs,
+    );
+    await _putJson(
+      'class_sessions/$safeSchool/$safeClass/responses/$safePid',
+      response.toJson(),
+    );
+    if (handRaised != null) {
+      await _patchJson(
+        'class_sessions/$safeSchool/$safeClass/participants/$safePid',
+        <String, dynamic>{
+          'handRaised': handRaised,
+          'handRaisedAt': handRaised ? nowMs : 0,
+        },
+      );
+    }
+    return response;
+  }
+
+  /// Clears all student responses (and optionally lowers raised hands).
+  Future<void> resetResponses({
+    required String schoolCode,
+    required String classKey,
+    List<BodockClassSessionParticipant> participants =
+        const <BodockClassSessionParticipant>[],
+    String? authToken,
+  }) async {
+    final safeSchool = sanitizePathSegment(schoolCode, fallback: 'school');
+    final safeClass = sanitizePathSegment(classKey, fallback: '1-1');
+    await _delete(
+      'class_sessions/$safeSchool/$safeClass/responses',
+      authToken: authToken,
+    );
+    for (final p in participants.where((item) => item.handRaised)) {
+      await _patchJson(
+        'class_sessions/$safeSchool/$safeClass/participants/${p.participantId}',
+        const <String, dynamic>{'handRaised': false, 'handRaisedAt': 0},
+        authToken: authToken,
+      );
+    }
+  }
+
+  /// Ends the session and deletes its 6-digit code lookup entry.
+  Future<BodockClassSessionSnapshot> endSession({
+    required BodockClassSessionSnapshot session,
+    String? authToken,
+  }) async {
+    final nowMs = _clock().millisecondsSinceEpoch;
+    await _patchJson(
+      'class_sessions/${session.schoolCode}/${session.classKey}/meta',
+      <String, dynamic>{'status': 'ended', 'updatedAt': nowMs},
+      authToken: authToken,
+    );
+    if (session.joinCode.isNotEmpty) {
+      await _delete(
+        'class_session_codes/${session.joinCode}',
+        authToken: authToken,
+      );
+    }
+    return session.copyWith(status: 'ended', updatedAt: nowMs);
+  }
+
+  /// Aggregates live responses and hand-raise counts for display.
+  static BodockClassSessionSummary aggregateResponses(
+    BodockClassSessionSnapshot session,
+  ) {
+    final optionCounts = <String, int>{
+      for (final opt in session.prompt.options) opt: 0,
+    };
+    final matchingResponses = session.responses.where((r) {
+      if (session.prompt.id.isEmpty) return true;
+      return r.promptId.isEmpty || r.promptId == session.prompt.id;
+    }).toList(growable: false);
+
+    final shortAnswers = <BodockClassSessionResponse>[];
+    for (final r in matchingResponses) {
+      if (session.prompt.type == BodockClassSessionPromptType.shortAnswer) {
+        shortAnswers.add(r);
+      } else {
+        optionCounts[r.answer] = (optionCounts[r.answer] ?? 0) + 1;
+      }
+    }
+
+    final handRaisedCount = session.participants
+        .where((p) => p.handRaised)
+        .length;
+
+    return BodockClassSessionSummary(
+      participantCount: session.participants.length,
+      responseCount: matchingResponses.length,
+      handRaisedCount: handRaisedCount,
+      optionCounts: Map<String, int>.unmodifiable(optionCounts),
+      shortAnswers: List<BodockClassSessionResponse>.unmodifiable(shortAnswers),
+    );
+  }
+
+  Future<dynamic> _getJson(String path, {String? authToken}) async {
+    final uri = buildBodockRtdbUri(kBodockDefaultRtdbBaseUrl, path, idToken: authToken);
+    final res = await _client.get(uri).timeout(const Duration(seconds: 8));
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw StateError('RTDB GET failed (${res.statusCode})');
+    }
+    if (res.body.trim().isEmpty || res.body.trim() == 'null') return null;
+    return jsonDecode(res.body);
+  }
+
+  Future<void> _putJson(
+    String path,
+    Map<String, dynamic> body, {
+    String? authToken,
+  }) async {
+    final uri = buildBodockRtdbUri(kBodockDefaultRtdbBaseUrl, path, idToken: authToken);
+    final res = await _client
+        .put(
+          uri,
+          headers: const <String, String>{
+            'Content-Type': 'application/json; charset=utf-8',
+          },
+          body: jsonEncode(body),
+        )
+        .timeout(const Duration(seconds: 8));
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw StateError('RTDB PUT failed (${res.statusCode})');
+    }
+  }
+
+  Future<void> _patchJson(
+    String path,
+    Map<String, dynamic> body, {
+    String? authToken,
+  }) async {
+    final uri = buildBodockRtdbUri(kBodockDefaultRtdbBaseUrl, path, idToken: authToken);
+    final res = await _client
+        .patch(
+          uri,
+          headers: const <String, String>{
+            'Content-Type': 'application/json; charset=utf-8',
+          },
+          body: jsonEncode(body),
+        )
+        .timeout(const Duration(seconds: 8));
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw StateError('RTDB PATCH failed (${res.statusCode})');
+    }
+  }
+
+  Future<void> _delete(String path, {String? authToken}) async {
+    final uri = buildBodockRtdbUri(kBodockDefaultRtdbBaseUrl, path, idToken: authToken);
+    final res = await _client.delete(uri).timeout(const Duration(seconds: 8));
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw StateError('RTDB DELETE failed (${res.statusCode})');
+    }
+  }
+
+  static String _clip(String raw, int maxLen) {
+    final trimmed = raw.trim();
+    if (trimmed.length <= maxLen) return trimmed;
+    return trimmed.substring(0, maxLen);
+  }
+}
+
+int _parseInt(dynamic raw) {
+  if (raw is int) return raw;
+  if (raw is num) return raw.toInt();
+  return int.tryParse(raw?.toString() ?? '') ?? 0;
+}

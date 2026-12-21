@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../theme/bodock_accessibility_theme.dart';
 import '../theme/bodock_design_system.dart';
 
 /// SharedPreferences key used to persist RandomDock roster, history, and groups.
@@ -160,6 +161,24 @@ class _BodockRandomDicePanelState extends State<BodockRandomDicePanel> {
           _diceCount = savedDiceCount;
           _diceValues = List<int>.filled(savedDiceCount, 1);
         }
+        if (decoded['currentPicks'] is List) {
+          _currentPicks = (decoded['currentPicks'] as List)
+              .map((e) => e.toString().trim())
+              .where((e) => e.isNotEmpty)
+              .toList();
+        } else if (_pickHistory.isNotEmpty) {
+          _currentPicks = <String>[_pickHistory.first];
+        }
+        if (decoded['diceValues'] is List) {
+          final parsedDice = (decoded['diceValues'] as List)
+              .map((e) => (e as num?)?.toInt() ?? 1)
+              .map((v) => v.clamp(1, 6))
+              .toList();
+          if (parsedDice.length == _diceCount) {
+            _diceValues = parsedDice;
+          }
+        }
+
       });
     } catch (_) {
       // Ignore storage errors in restricted environments.
@@ -175,10 +194,13 @@ class _BodockRandomDicePanelState extends State<BodockRandomDicePanel> {
         'maxNumber': _maxNumber,
         'pickCount': _pickCount,
         'excludePicked': _excludePicked,
+        'currentPicks': _currentPicks,
         'pickHistory': _pickHistory,
         'groupCount': _groupCount,
         'groups': _groups,
         'diceCount': _diceCount,
+        'diceValues': _diceValues,
+        'mode': _mode.name,
       };
       await prefs.setString(kBodockRandomDockStateKey, jsonEncode(payload));
     } catch (_) {
@@ -216,6 +238,31 @@ class _BodockRandomDicePanelState extends State<BodockRandomDicePanel> {
     );
   }
 
+  Future<void> _confirmClearRoster() async {
+    if (_roster.isNotEmpty || _rosterController.text.trim().isNotEmpty) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('학생 명단 비우기'),
+          content: const Text('저장된 학생 명단과 뽑기 기록을 모두 지울까요?'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('취소'),
+            ),
+            FilledButton(
+              key: const Key('bodock_random_clear_roster_confirm'),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('비우기'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+    _clearRoster();
+  }
+
   void _clearRoster() {
     _userInteracted = true;
     _rosterController.clear();
@@ -249,6 +296,31 @@ class _BodockRandomDicePanelState extends State<BodockRandomDicePanel> {
       }
     });
     unawaited(_saveState());
+  }
+
+  Future<void> _confirmResetPicker() async {
+    if (_pickHistory.isNotEmpty || _currentPicks.isNotEmpty) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('뽑기 기록 초기화'),
+          content: const Text('최근 뽑기 결과와 제외 기록을 모두 초기화할까요?'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('취소'),
+            ),
+            FilledButton(
+              key: const Key('bodock_random_reset_confirm'),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('초기화'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+    _resetPicker();
   }
 
   void _resetPicker() {
@@ -325,7 +397,7 @@ class _BodockRandomDicePanelState extends State<BodockRandomDicePanel> {
                     setState(() => _showRosterEditor = !_showRosterEditor),
                 style: TextButton.styleFrom(
                   foregroundColor: BodockSurfaceTokens.accent,
-                  visualDensity: VisualDensity.compact,
+                  minimumSize: const Size(48, 48),
                 ),
                 icon: Icon(
                   _showRosterEditor
@@ -361,7 +433,7 @@ class _BodockRandomDicePanelState extends State<BodockRandomDicePanel> {
                 if (_roster.isNotEmpty)
                   OutlinedButton(
                     key: const Key('bodock_random_roster_clear'),
-                    onPressed: _clearRoster,
+                    onPressed: () => unawaited(_confirmClearRoster()),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: BodockSurfaceTokens.danger,
                       side: BorderSide(
@@ -513,7 +585,7 @@ class _BodockRandomDicePanelState extends State<BodockRandomDicePanel> {
                         ),
                       ),
                       child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 220),
+                        duration: bodockMotionDuration(context, const Duration(milliseconds: 220)),
                         child: _currentPicks.isEmpty
                             ? const Column(
                                 key: ValueKey('empty_pick'),
@@ -772,7 +844,7 @@ class _BodockRandomDicePanelState extends State<BodockRandomDicePanel> {
                             onPressed: (_currentPicks.isEmpty &&
                                     _pickHistory.isEmpty)
                                 ? null
-                                : _resetPicker,
+                                : () => unawaited(_confirmResetPicker()),
                             style: OutlinedButton.styleFrom(
                               foregroundColor: BodockSurfaceTokens.textPrimary,
                               side: const BorderSide(
@@ -915,7 +987,7 @@ class _BodockRandomDicePanelState extends State<BodockRandomDicePanel> {
                       )
                     else
                       AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 220),
+                        duration: bodockMotionDuration(context, const Duration(milliseconds: 220)),
                         child: Wrap(
                           key: ValueKey('groups_$_groupEpoch'),
                           spacing: 12,
@@ -1027,7 +1099,7 @@ class _BodockRandomDicePanelState extends State<BodockRandomDicePanel> {
                     ),
                     const SizedBox(height: 24),
                     AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 200),
+                      duration: bodockMotionDuration(context, const Duration(milliseconds: 200)),
                       child: Wrap(
                         key: ValueKey('dice_$_diceEpoch'),
                         spacing: 16,

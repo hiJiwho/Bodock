@@ -185,6 +185,75 @@
           ".validate": "!newData.exists() || (newData.hasChildren(['schoolCode', 'classId', 'updatedAt']) && newData.child('schoolCode').isString() && newData.child('classId').isString() && newData.child('updatedAt').isNumber())"
         }
       }
+    },
+    "class_session_codes": {
+      "$join_code": {
+        ".read": true,
+        ".write": "auth != null",
+        ".validate": "!newData.exists() || (newData.hasChildren(['schoolCode', 'classKey', 'status', 'updatedAt']) && newData.child('schoolCode').isString() && newData.child('classKey').isString() && newData.child('status').isString() && newData.child('updatedAt').isNumber())"
+      }
+    },
+    "class_sessions": {
+      "$school": {
+        "$class_id": {
+          ".read": "auth != null",
+          ".write": "auth != null",
+          "meta": {
+            ".read": true,
+            ".write": "auth != null",
+            ".validate": "!newData.exists() || (newData.hasChildren(['sessionId', 'schoolCode', 'classKey', 'joinCode', 'status', 'updatedAt']) && newData.child('sessionId').isString() && newData.child('schoolCode').isString() && newData.child('classKey').isString() && newData.child('joinCode').isString() && newData.child('joinCode').val().length == 6 && newData.child('status').isString() && newData.child('updatedAt').isNumber())"
+          },
+          "active_question": {
+            ".read": true,
+            ".write": "auth != null",
+            ".validate": "!newData.exists() || (newData.hasChildren(['id', 'type', 'question', 'updatedAt']) && newData.child('id').isString() && newData.child('type').isString() && newData.child('question').isString() && newData.child('question').val().length <= 240 && newData.child('updatedAt').isNumber())"
+          },
+          "participants": {
+            ".read": "auth != null",
+            "$participant_id": {
+              ".write": "auth != null || (data.parent().parent().child('meta/status').val() == 'active' && newData.exists())",
+              ".validate": "!newData.exists() || (newData.hasChildren(['nickname', 'joinedAt']) && newData.child('nickname').isString() && newData.child('nickname').val().length >= 1 && newData.child('nickname').val().length <= 24 && newData.child('joinedAt').isNumber())",
+              "nickname": {
+                ".validate": "newData.isString() && newData.val().length <= 24"
+              },
+              "joinedAt": {
+                ".validate": "newData.isNumber()"
+              },
+              "handRaised": {
+                ".validate": "newData.isBoolean()"
+              },
+              "handRaisedAt": {
+                ".validate": "newData.isNumber()"
+              },
+              "$other": {
+                ".validate": false
+              }
+            }
+          },
+          "responses": {
+            ".read": "auth != null",
+            "$participant_id": {
+              ".write": "auth != null || (data.parent().parent().child('meta/status').val() == 'active' && newData.exists())",
+              ".validate": "!newData.exists() || (newData.hasChildren(['nickname', 'answer', 'submittedAt']) && newData.child('nickname').isString() && newData.child('nickname').val().length <= 24 && newData.child('answer').isString() && newData.child('answer').val().length >= 1 && newData.child('answer').val().length <= 200 && newData.child('submittedAt').isNumber())",
+              "nickname": {
+                ".validate": "newData.isString() && newData.val().length <= 24"
+              },
+              "answer": {
+                ".validate": "newData.isString() && newData.val().length <= 200"
+              },
+              "promptId": {
+                ".validate": "newData.isString() && newData.val().length <= 64"
+              },
+              "submittedAt": {
+                ".validate": "newData.isNumber()"
+              },
+              "$other": {
+                ".validate": false
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

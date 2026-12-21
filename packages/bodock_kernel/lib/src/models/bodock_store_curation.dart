@@ -46,6 +46,133 @@ class BodockStoreQuickSection {
 class BodockStoreCuration {
   const BodockStoreCuration._();
 
+
+  /// Subject curation tags (교과).
+  static const List<BodockStoreTag> subjectTags = <BodockStoreTag>[
+    BodockStoreTag(
+      id: 'all_subjects',
+      label: '전과목',
+      icon: Icons.apps_rounded,
+      synonyms: <String>['전과목', '공통', '전체'],
+    ),
+    BodockStoreTag(
+      id: 'korean_english',
+      label: '국어·영어',
+      icon: Icons.menu_book_rounded,
+      synonyms: <String>['국어', '영어', '읽기', '문서', '한글'],
+    ),
+    BodockStoreTag(
+      id: 'math_science',
+      label: '수학·과학',
+      icon: Icons.calculate_rounded,
+      synonyms: <String>['수학', '과학', '계산', '주사위', '점수'],
+    ),
+    BodockStoreTag(
+      id: 'creative_homeroom',
+      label: '창체·학급',
+      icon: Icons.groups_rounded,
+      synonyms: <String>['창체', '학급', '담임', '모둠', '급식', '자리'],
+    ),
+  ];
+
+  /// Grade-band curation tags (학년).
+  static const List<BodockStoreTag> gradeBandTags = <BodockStoreTag>[
+    BodockStoreTag(
+      id: 'all_grades',
+      label: '전학년',
+      icon: Icons.school_rounded,
+      synonyms: <String>['전학년', '전체'],
+    ),
+    BodockStoreTag(
+      id: 'elementary',
+      label: '초등',
+      icon: Icons.child_care_rounded,
+      synonyms: <String>['초등', '초등학교'],
+    ),
+    BodockStoreTag(
+      id: 'middle',
+      label: '중등',
+      icon: Icons.menu_book_outlined,
+      synonyms: <String>['중등', '중학교'],
+    ),
+    BodockStoreTag(
+      id: 'high',
+      label: '고등',
+      icon: Icons.workspace_premium_rounded,
+      synonyms: <String>['고등', '고등학교'],
+    ),
+  ];
+
+  /// Lesson-phase curation tags (차시·용도).
+  static const List<BodockStoreTag> lessonPhaseTags = <BodockStoreTag>[
+    BodockStoreTag(
+      id: 'intro',
+      label: '도입',
+      icon: Icons.play_circle_outline_rounded,
+      synonyms: <String>['도입', '출석', '시작', '발표자'],
+    ),
+    BodockStoreTag(
+      id: 'activity',
+      label: '전개·활동',
+      icon: Icons.bolt_rounded,
+      synonyms: <String>['전개', '활동', '수업', '타이머', '판서', '모둠'],
+    ),
+    BodockStoreTag(
+      id: 'wrap_up',
+      label: '정리·과제',
+      icon: Icons.checklist_rounded,
+      synonyms: <String>['정리', '과제', '수행평가', '메모'],
+    ),
+    BodockStoreTag(
+      id: 'always_on',
+      label: '상시·학급',
+      icon: Icons.dashboard_rounded,
+      synonyms: <String>['상시', '시간표', '급식', '시계'],
+    ),
+  ];
+
+  /// Returns subject IDs for [m], falling back to module-ID heuristics when
+  /// manifest JSON omits `subjects`.
+  static List<String> subjectsForModule(BodockModuleManifest m) {
+    if (m.subjects.isNotEmpty) return m.subjects;
+    final id = normalizeId(m.id);
+    if (id.contains('random') || id.contains('meal') || id.contains('noise') || id.contains('assessment')) {
+      return const <String>['all_subjects', 'creative_homeroom'];
+    }
+    if (id.contains('hwp') || id.contains('pdf') || id.contains('textbook')) {
+      return const <String>['all_subjects', 'korean_english'];
+    }
+    if (id.contains('scoreboard')) {
+      return const <String>['all_subjects', 'math_science'];
+    }
+    return const <String>['all_subjects'];
+  }
+
+  /// Returns grade-band IDs for [m].
+  static List<String> gradeBandsForModule(BodockModuleManifest m) {
+    if (m.gradeBands.isNotEmpty) return m.gradeBands;
+    final id = normalizeId(m.id);
+    if (id.contains('noise') || id.contains('random') || id.contains('scoreboard')) {
+      return const <String>['all_grades', 'elementary', 'middle'];
+    }
+    if (id.contains('pomodoro') || id.contains('assessment') || id.contains('hwp')) {
+      return const <String>['all_grades', 'middle', 'high'];
+    }
+    return const <String>['all_grades', 'elementary', 'middle', 'high'];
+  }
+
+  /// Returns lesson-phase IDs for [m].
+  static List<String> lessonPhasesForModule(BodockModuleManifest m) {
+    if (m.lessonPhases.isNotEmpty) return m.lessonPhases;
+    final id = normalizeId(m.id);
+    if (id.contains('clock') || id.contains('timetable') || id.contains('meal')) {
+      return const <String>['always_on'];
+    }
+    if (id.contains('random')) return const <String>['intro', 'activity'];
+    if (id.contains('assessment') || id.contains('memo')) return const <String>['wrap_up'];
+    return const <String>['activity'];
+  }
+
   /// Curated classroom-purpose tags in teacher-friendly priority order.
   static const List<BodockStoreTag> purposeTags = <BodockStoreTag>[
     BodockStoreTag(
@@ -560,6 +687,9 @@ class BodockStoreCuration {
     List<BodockModuleManifest> modules, {
     String query = '',
     String? selectedTagId,
+    String? selectedSubjectId,
+    String? selectedGradeBandId,
+    String? selectedLessonPhaseId,
     String? currentRole,
   }) {
     final trimmedQuery = query.trim();
@@ -570,6 +700,21 @@ class BodockStoreCuration {
       if (selectedTagId != null &&
           selectedTagId.isNotEmpty &&
           !moduleHasTag(m, selectedTagId)) {
+        continue;
+      }
+      if (selectedSubjectId != null &&
+          selectedSubjectId.isNotEmpty &&
+          !subjectsForModule(m).contains(selectedSubjectId)) {
+        continue;
+      }
+      if (selectedGradeBandId != null &&
+          selectedGradeBandId.isNotEmpty &&
+          !gradeBandsForModule(m).contains(selectedGradeBandId)) {
+        continue;
+      }
+      if (selectedLessonPhaseId != null &&
+          selectedLessonPhaseId.isNotEmpty &&
+          !lessonPhasesForModule(m).contains(selectedLessonPhaseId)) {
         continue;
       }
       if (trimmedQuery.isNotEmpty) {

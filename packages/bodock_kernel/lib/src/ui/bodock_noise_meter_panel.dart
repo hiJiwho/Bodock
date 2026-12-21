@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/services.dart';
+import '../theme/bodock_accessibility_theme.dart';
 import '../theme/bodock_design_system.dart';
 import 'bodock_noise_audio_stub.dart'
     if (dart.library.js_interop) 'bodock_noise_audio_web.dart';
@@ -61,6 +63,7 @@ class _BodockNoiseMeterPanelState extends State<BodockNoiseMeterPanel> {
   bool _wasOverLimit = false;
   String? _statusNotice;
   List<String> _peakLog = <String>[];
+  bool _userInteracted = false;
 
   @override
   void initState() {
@@ -81,11 +84,19 @@ class _BodockNoiseMeterPanelState extends State<BodockNoiseMeterPanel> {
       if (raw == null || raw.isEmpty) return;
       final decoded = jsonDecode(raw);
       if (decoded is! Map) return;
-      if (!mounted) return;
+      if (!mounted || _userInteracted) return;
       setState(() {
         final savedThreshold = (decoded['thresholdDb'] as num?)?.toDouble();
         if (savedThreshold != null) {
           _thresholdDb = savedThreshold.clamp(30.0, 100.0);
+        }
+        final savedPeak = (decoded['peakDb'] as num?)?.toDouble();
+        if (savedPeak != null) {
+          _peakDb = savedPeak.clamp(25.0, 110.0);
+        }
+        final savedOver = (decoded['overLimitCount'] as num?)?.toInt();
+        if (savedOver != null && savedOver >= 0) {
+          _overLimitCount = savedOver;
         }
         final savedLog = decoded['peakLog'];
         if (savedLog is List) {
@@ -106,6 +117,8 @@ class _BodockNoiseMeterPanelState extends State<BodockNoiseMeterPanel> {
         _prefsKey,
         jsonEncode(<String, dynamic>{
           'thresholdDb': _thresholdDb,
+          'peakDb': _peakDb,
+          'overLimitCount': _overLimitCount,
           'peakLog': _peakLog.take(8).toList(),
         }),
       );
@@ -166,18 +179,51 @@ class _BodockNoiseMeterPanelState extends State<BodockNoiseMeterPanel> {
   }
 
   void _setThreshold(double value) {
+    _userInteracted = true;
     setState(() {
       _thresholdDb = value.clamp(30.0, 100.0);
     });
     unawaited(_saveState());
   }
 
+  Future<void> _confirmResetStats() async {
+    if (_peakLog.isNotEmpty || _overLimitCount > 0 || _peakDb > 30) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('소음 기록 초기화'),
+          content: const Text('최고 소음과 기준 초과 기록을 모두 초기화할까요?'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('취소'),
+            ),
+            FilledButton(
+              key: const Key('bodock_noise_reset_confirm'),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('초기화'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+    _resetStats();
+  }
+
   void _resetStats() {
+    _userInteracted = true;
     setState(() {
       _peakDb = _currentDb;
       _overLimitCount = 0;
       _peakLog = <String>[];
     });
+    unawaited(_saveState());
+  }
+
+  void _simulateDb(double db) {
+    _userInteracted = true;
+    _onDecibelSample(db);
     unawaited(_saveState());
   }
 
@@ -201,7 +247,20 @@ class _BodockNoiseMeterPanelState extends State<BodockNoiseMeterPanel> {
     final gaugeRatio = ((_currentDb - 20.0) / 90.0).clamp(0.0, 1.0);
     final thresholdRatio = ((_thresholdDb - 20.0) / 90.0).clamp(0.0, 1.0);
 
-    return ListView(
+    return FocusTraversalGroup(
+      child: CallbackShortcuts(
+        bindings: <ShortcutActivator, VoidCallback>{
+          const SingleActivator(LogicalKeyboardKey.space): () => unawaited(_toggleListening()),
+          const SingleActivator(LogicalKeyboardKey.keyR): () => unawaited(_confirmResetStats()),
+          const SingleActivator(LogicalKeyboardKey.arrowUp): () => _setThreshold(_thresholdDb + 5),
+          const SingleActivator(LogicalKeyboardKey.arrowDown): () => _setThreshold(_thresholdDb - 5),
+          const SingleActivator(LogicalKeyboardKey.digit1): () => _setThreshold(_presets[0].thresholdDb),
+          const SingleActivator(LogicalKeyboardKey.digit2): () => _setThreshold(_presets[1].thresholdDb),
+          const SingleActivator(LogicalKeyboardKey.digit3): () => _setThreshold(_presets[2].thresholdDb),
+        },
+        child: Focus(
+          autofocus: false,
+          child: ListView(
       key: const Key('bodock_noise_meter_panel'),
       padding: const EdgeInsets.only(top: 24, bottom: 28),
       children: [
@@ -307,6 +366,70 @@ class _BodockNoiseMeterPanelState extends State<BodockNoiseMeterPanel> {
                     ],
                   ),
                 ),
+                const SizedBox(height: 10),
+                Container(
+                  key: const Key('bodock_noise_fallback_panel'),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: BodockSurfaceTokens.surfaceAlt,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.fromBorderSide(
+                      bodockBorderSide(context, BodockSurfaceTokens.outline),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        '마이크 없음 · 무음 환경 폴백 안내',
+                        style: TextStyle(
+                          color: BodockSurfaceTokens.textPrimary,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        '마이크 권한이 없거나 무음 장치일 때는 브라우저 마이크 권한을 허용하거나 아래 테스트 버튼으로 소음 알림을 시연할 수 있습니다.',
+                        style: TextStyle(
+                          color: BodockSurfaceTokens.textSecondary,
+                          fontSize: 12,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          OutlinedButton(
+                            key: const Key('bodock_noise_sim_quiet'),
+                            onPressed: () => _simulateDb(40),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(48, 44),
+                            ),
+                            child: const Text('조용 40dB'),
+                          ),
+                          OutlinedButton(
+                            key: const Key('bodock_noise_sim_warn'),
+                            onPressed: () => _simulateDb((_thresholdDb - 5).clamp(30, 100)),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(48, 44),
+                            ),
+                            child: const Text('주의 테스트'),
+                          ),
+                          FilledButton(
+                            key: const Key('bodock_noise_sim_over'),
+                            onPressed: () => _simulateDb((_thresholdDb + 8).clamp(35, 105)),
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(48, 44),
+                            ),
+                            child: const Text('초과 테스트'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
               ],
               const SizedBox(height: 20),
               Center(
@@ -371,7 +494,7 @@ class _BodockNoiseMeterPanelState extends State<BodockNoiseMeterPanel> {
                           ),
                         ),
                         AnimatedContainer(
-                          duration: const Duration(milliseconds: 110),
+                          duration: bodockMotionDuration(context, const Duration(milliseconds: 110)),
                           height: 14,
                           width: width * gaugeRatio,
                           decoration: BoxDecoration(
@@ -447,7 +570,7 @@ class _BodockNoiseMeterPanelState extends State<BodockNoiseMeterPanel> {
                   ),
                   TextButton.icon(
                     key: const Key('bodock_noise_reset_button'),
-                    onPressed: _resetStats,
+                    onPressed: () => unawaited(_confirmResetStats()),
                     icon: const Icon(Icons.refresh_rounded, size: 16),
                     label: const Text('기록 초기화'),
                   ),
@@ -533,6 +656,9 @@ class _BodockNoiseMeterPanelState extends State<BodockNoiseMeterPanel> {
           ),
         ),
       ],
+          ),
+        ),
+      ),
     );
   }
 }
