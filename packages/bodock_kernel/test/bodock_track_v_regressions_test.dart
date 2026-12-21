@@ -193,13 +193,6 @@ void main() {
           };
         addTearDown(webCtrl.dispose);
 
-        final engine = BodockTbpDhashEngine(
-          onDhashChanged: (_) {},
-          pollingInterval: const Duration(hours: 1),
-          isWebOverride: false,
-        );
-        addTearDown(engine.dispose);
-
         await tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
@@ -214,7 +207,6 @@ void main() {
                           url: 'https://tsol.jihak.co.kr/tsol/22_m/kor2-1/korm2_1.html',
                           onOpenExternal: () async {},
                           webViewController: webCtrl,
-                          dhashEngine: engine,
                         ),
                       );
                     },
@@ -232,7 +224,7 @@ void main() {
         expect(find.byKey(const Key('bodock_tbp_viewer_dialog')), findsOneWidget);
 
         // Seed totalPages=180 & cover page=158 via dHash message
-        engine.onDhashMessage(
+        webCtrl.onJsMessage?.call(
           jsonEncode(<String, dynamic>{
             'type': 'dhashResult',
             'hash': 'ui_ebook_158_4003_1',
@@ -252,6 +244,9 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
         expect(find.text('100 쪽'), findsOneWidget);
 
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 380)),
+        );
         // 2. Enter forward from 100 -> 145
         await tester.enterText(inputFinder, '145');
         await tester.testTextInput.receiveAction(TextInputAction.go);
@@ -259,6 +254,9 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
         expect(find.text('145 쪽'), findsOneWidget);
 
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 380)),
+        );
         // 3. Enter backward from 145 -> 75
         await tester.enterText(inputFinder, '75');
         await tester.testTextInput.receiveAction(TextInputAction.go);
@@ -273,6 +271,9 @@ void main() {
         expect(find.text('1~180 사이의 쪽수를 입력해 주세요.'), findsOneWidget);
         expect(find.text('75 쪽'), findsOneWidget);
 
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 380)),
+        );
         // 5. Honest failure when JS returns {"acted": false}: keeps input & shows error toast
         jsReturn = '{"acted": false}';
         await tester.enterText(inputFinder, '99');

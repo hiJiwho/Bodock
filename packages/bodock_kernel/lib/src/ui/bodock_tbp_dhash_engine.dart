@@ -865,9 +865,6 @@ class BodockTbpDhashEngine {
     final looseSel = isNext
         ? 'button[class*="next" i], a[class*="next" i], [role="button"][class*="next" i], button[id*="next" i], a[id*="next" i], [role="button"][id*="next" i]'
         : 'button[class*="prev" i], a[class*="prev" i], [role="button"][class*="prev" i], button[id*="prev" i], a[id*="prev" i], [role="button"][id*="prev" i]';
-    final exactSelJs = jsonEncode(exactSel);
-    final looseSelJs = jsonEncode(looseSel);
-    final keyJs = jsonEncode(key);
     final targetPageJs = targetPage != null && targetPage >= 1 ? '$targetPage' : 'null';
 
     final script = '''
@@ -1104,14 +1101,14 @@ class BodockTbpDhashEngine {
           try {
             var downEvt = new KeyboardEvent('keydown', {
               bubbles: true, cancelable: true, view: win,
-              key: $keyJs, code: $keyJs,
+              key: '$key', code: '$key',
               keyCode: $keyCode, which: $keyCode
             });
             downEvt.__bstSynthetic = true;
             el.dispatchEvent(downEvt);
             var upEvt = new KeyboardEvent('keyup', {
               bubbles: true, cancelable: true, view: win,
-              key: $keyJs, code: $keyJs,
+              key: '$key', code: '$key',
               keyCode: $keyCode, which: $keyCode
             });
             upEvt.__bstSynthetic = true;
@@ -1121,7 +1118,7 @@ class BodockTbpDhashEngine {
           try {
             var winDown = new KeyboardEvent('keydown', {
               bubbles: true, cancelable: true, view: win,
-              key: $keyJs, code: $keyJs,
+              key: '$key', code: '$key',
               keyCode: $keyCode, which: $keyCode
             });
             winDown.__bstSynthetic = true;
@@ -1133,7 +1130,7 @@ class BodockTbpDhashEngine {
 
         if (targetPage) {
           for (var i = 0; i < searchDocs.length && !acted; i++) {
-            tryViewerApi(searchDocs[i].defaultView || window, false);
+            tryViewerApi(searchDocs[i].defaultView || window);
           }
           for (var i = 0; i < searchDocs.length && !acted; i++) {
             tryGotoInput(searchDocs[i]);
@@ -1155,13 +1152,13 @@ class BodockTbpDhashEngine {
           // Prefer publisher viewer JS API first so TOC/sidebar arrows are
           // never mistaken for textbook page-turn controls.
           for (var i = 0; i < searchDocs.length && !acted; i++) {
-            tryViewerApi(searchDocs[i].defaultView || window, false);
+            tryViewerApi(searchDocs[i].defaultView || window);
           }
           for (var i = 0; i < searchDocs.length && !acted; i++) {
-            tryClickBtn(searchDocs[i], $exactSelJs);
+            tryClickBtn(searchDocs[i], '$exactSel');
           }
           for (var i = 0; i < searchDocs.length && !acted; i++) {
-            tryClickBtn(searchDocs[i], $looseSelJs);
+            tryClickBtn(searchDocs[i], '$looseSel');
           }
           // Fallback: if on home/cover scene and no chapter/button matched, try w.Ui step API.
           for (var i = 0; i < searchDocs.length && !acted; i++) {

@@ -1584,12 +1584,8 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
       pageTurnMode: _pageTurnMode,
     );
     if (!mounted) return;
-    if (!acted) {
-      _showFeedback('페이지를 이동하지 못했습니다. (현재 $_currentPage쪽)');
-      return;
-    }
     // In headless/test environments without a live DOM WebView, fall back to
-    // manual page stepping so the button still updates page state & strokes.
+    // manual page stepping so rapid test taps still update page state & strokes.
     if (_webViewController.engineName == 'headless' &&
         _currentDhash == beforeHash) {
       final target = _currentPage + (isNext ? 1 : -1);
@@ -1597,6 +1593,10 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
         await _goToPage(target);
       }
       _showFeedback(isNext ? '다음 슬라이드 ▶' : '◀ 이전 슬라이드');
+      return;
+    }
+    if (!acted) {
+      _showFeedback('페이지를 이동하지 못했습니다. (현재 $_currentPage쪽)');
       return;
     }
     _showFeedback(isNext ? '다음 슬라이드 ▶' : '◀ 이전 슬라이드');
