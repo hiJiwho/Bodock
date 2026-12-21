@@ -79,9 +79,7 @@ class BoteachApp extends StatelessWidget {
     return MaterialApp(
       title: 'Bo-teach — 모듈형 교사 허브 워크스페이스',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        brightness: Brightness.dark,
+      theme: bodockThemeData().copyWith(
         scaffoldBackgroundColor: const Color(0xFF0A0D14),
         colorScheme: const ColorScheme.dark(
           primary: Color(0xFF6366F1),
@@ -89,6 +87,7 @@ class BoteachApp extends StatelessWidget {
           surface: Color(0xFF111827),
         ),
       ),
+      highContrastTheme: bodockThemeData(highContrast: true),
       home: BoteachWorkspaceScreen(
         manager: manager,
         initialModuleId: initialModuleId,

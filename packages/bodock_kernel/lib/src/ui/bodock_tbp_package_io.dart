@@ -153,7 +153,8 @@ Future<BodockTbpPackageInfo?> resolveTbpPackageInfoImpl(
       ),
     );
     final stampFile = File(_joinPath(extractDir.path, '.extract_stamp'));
-    if (raw.toLowerCase().endsWith('.bsttbp') &&
+    if ((raw.toLowerCase().endsWith('.bsttbp') ||
+            raw.toLowerCase().endsWith('.tbp')) &&
         extractDir.existsSync() &&
         stampFile.existsSync()) {
       try {

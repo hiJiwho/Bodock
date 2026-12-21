@@ -705,6 +705,8 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
       brightness:
           widget.settings.isDarkSurface ? Brightness.dark : Brightness.light,
       colorSchemeSeed: widget.settings.primaryColor,
+      fontFamily: bodockKoreanFontFamily,
+      fontFamilyFallback: bodockKoreanFontFallback,
     );
 
     final sheetMaxWidth = isTwoPane

@@ -76,6 +76,8 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
       brightness: _settings.isDarkSurface ? Brightness.dark : Brightness.light,
       colorSchemeSeed: _settings.primaryColor,
       scaffoldBackgroundColor: _settings.surfaceColor,
+      fontFamily: BoardestTokens.fontFamily,
+      fontFamilyFallback: BoardestTokens.fontFamilyFallback,
       splashFactory: a11y.disableAnimations ? NoSplash.splashFactory : null,
     );
     return applyClassAccessibilityTheme(
