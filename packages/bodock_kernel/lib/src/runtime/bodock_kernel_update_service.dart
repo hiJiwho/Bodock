@@ -231,7 +231,7 @@ class BodockKernelUpdateService {
       'bodock_kernel_installed_published_at_v1';
 
   static Future<BodockKernelUpdateInfo?> checkForUpdate({
-    required String edition, // 'launcher' or 'tools'
+    required String edition, // 'launcher'
     String versionUrl = defaultVersionUrl,
     http.Client? client,
     String? currentVersionOverride,

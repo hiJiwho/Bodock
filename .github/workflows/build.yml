@@ -26,9 +26,6 @@ jobs:
       - name: Analyze bodock_class (Bo-dock Launcher)
         working-directory: apps/bodock_class
         run: flutter pub get && dart analyze
-      - name: Analyze bodock_tools (Bo-dock Tools)
-        working-directory: apps/bodock_tools
-        run: flutter pub get && dart analyze
       - name: Analyze bodock_teacher_web
         working-directory: apps/bodock_teacher_web
         run: flutter pub get && dart analyze
@@ -46,9 +43,6 @@ jobs:
         run: flutter test --timeout 90s
       - name: Test boteach (full suite)
         working-directory: apps/boteach
-        run: flutter test --timeout 90s
-      - name: Test bodock_tools (full suite)
-        working-directory: apps/bodock_tools
         run: flutter test --timeout 90s
       - name: Test unified installer (Web UI, bridge, shell & PowerShell syntax)
         run: |
@@ -83,14 +77,10 @@ jobs:
         env:
           BODOCK_FIREBASE_API_KEY: ${{ secrets.BODOCK_FIREBASE_API_KEY }}
         run: flutter pub get && flutter build apk --release --no-tree-shake-icons --dart-define="BODOCK_FIREBASE_API_KEY=${BODOCK_FIREBASE_API_KEY:-}"
-      - name: Build Bo-dock Tools APK
-        working-directory: apps/bodock_tools
-        run: flutter pub get && flutter build apk --release --no-tree-shake-icons
-      - name: Stage Android APKs
+      - name: Stage Android APK
         run: |
           mkdir -p release-assets
           cp apps/bodock_class/build/app/outputs/flutter-apk/app-release.apk release-assets/bodock-launcher-android.apk
-          cp apps/bodock_tools/build/app/outputs/flutter-apk/app-release.apk release-assets/bodock-tools-android.apk
       - uses: actions/upload-artifact@v4
         with:
           name: bodock-android
@@ -109,15 +99,11 @@ jobs:
         env:
           BODOCK_FIREBASE_API_KEY: ${{ secrets.BODOCK_FIREBASE_API_KEY }}
         run: flutter pub get && flutter build windows --release --no-tree-shake-icons --dart-define="BODOCK_FIREBASE_API_KEY=$env:BODOCK_FIREBASE_API_KEY"
-      - name: Build Bo-dock Tools Windows
-        working-directory: apps/bodock_tools
-        run: flutter pub get && flutter build windows --release --no-tree-shake-icons
-      - name: Package Windows ZIPs
+      - name: Package Windows ZIP
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path release-assets | Out-Null
           Compress-Archive -Path apps/bodock_class/build/windows/x64/runner/Release/* -DestinationPath release-assets/bodock-launcher-windows.zip -Force
-          Compress-Archive -Path apps/bodock_tools/build/windows/x64/runner/Release/* -DestinationPath release-assets/bodock-tools-windows.zip -Force
       - name: Build Windows Online Installer (.exe)
         shell: pwsh
         run: |
@@ -156,16 +142,10 @@ jobs:
         env:
           BODOCK_FIREBASE_API_KEY: ${{ secrets.BODOCK_FIREBASE_API_KEY }}
         run: flutter pub get && flutter build macos --release --no-tree-shake-icons --dart-define="BODOCK_FIREBASE_API_KEY=${BODOCK_FIREBASE_API_KEY:-}"
-      - name: Build Bo-dock Tools macOS
-        working-directory: apps/bodock_tools
-        run: |
-          if [ ! -d macos ]; then flutter create --platforms=macos .; fi
-          flutter pub get && flutter build macos --release --no-tree-shake-icons
-      - name: Package macOS ZIPs
+      - name: Package macOS ZIP
         run: |
           mkdir -p release-assets
           ditto -c -k --sequesterRsrc --keepParent apps/bodock_class/build/macos/Build/Products/Release/*.app release-assets/bodock-launcher-macos.zip
-          ditto -c -k --sequesterRsrc --keepParent apps/bodock_tools/build/macos/Build/Products/Release/*.app release-assets/bodock-tools-macos.zip
       - name: Build macOS Online Installer (.app.zip)
         continue-on-error: true
         run: |
@@ -197,7 +177,7 @@ jobs:
           RELEASE_REPO: hiJiwho/Bodock-releases
           RELEASE_TAG: v0.9.7
           RELEASE_TITLE: "Bo-dock v0.9.7 Beta (Android · Windows · macOS)"
-          RELEASE_NOTES: "Direct download builds & Online Installers for Bo-dock Launcher and Bo-dock Tools v0.9.7 (Android APK, Windows ZIP & Online Installer .exe, macOS ZIP & Online Installer .app.zip)."
+          RELEASE_NOTES: "Direct download builds & Online Installers for Bo-dock Launcher v0.9.7 (Android APK, Windows ZIP & Online Installer .exe, macOS ZIP & Online Installer .app.zip)."
         run: |
           set -euo pipefail
           if [ "${GITHUB_REF:-}" = "refs/heads/main" ]; then
@@ -237,7 +217,7 @@ jobs:
           RELEASE_REPO: hiJiwho/Bodock-releases
           RELEASE_TAG: latest
           RELEASE_TITLE: "Bo-dock Latest (v0.9.7 Beta · Android · Windows · macOS)"
-          RELEASE_NOTES: "Rolling latest direct download builds & Online Installers for Bo-dock Launcher and Bo-dock Tools v0.9.7 (Android APK, Windows ZIP & Online Installer .exe, macOS ZIP & Online Installer .app.zip)."
+          RELEASE_NOTES: "Rolling latest direct download builds & Online Installers for Bo-dock Launcher v0.9.7 (Android APK, Windows ZIP & Online Installer .exe, macOS ZIP & Online Installer .app.zip)."
         run: |
           set -euo pipefail
           if [ "${GITHUB_REF:-}" = "refs/heads/main" ]; then
@@ -275,7 +255,7 @@ jobs:
           RELEASE_REPO: hiJiwho/Bodock
           RELEASE_TAG: latest
           RELEASE_TITLE: "Bo-dock Latest (v0.9.7 Beta · Android · Windows · macOS)"
-          RELEASE_NOTES: "Rolling latest direct download builds & Online Installers for Bo-dock Launcher and Bo-dock Tools v0.9.7 (Android APK, Windows ZIP & Online Installer .exe, macOS ZIP & Online Installer .app.zip)."
+          RELEASE_NOTES: "Rolling latest direct download builds & Online Installers for Bo-dock Launcher v0.9.7 (Android APK, Windows ZIP & Online Installer .exe, macOS ZIP & Online Installer .app.zip)."
         run: |
           set -euo pipefail
           if [ "${GITHUB_REF:-}" = "refs/heads/main" ]; then

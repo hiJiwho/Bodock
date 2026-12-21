@@ -134,7 +134,7 @@ class BodockTeacherAuthResult {
 /// from both the Layer 1A system module registry (`https://bdo.web.app/sysmod/registry.json`)
 /// and the public store registry (`https://bodock.web.app/store/registry.json`,
 /// with fallback to `https://hijiwho.github.io/Bodock-store/registry.json`)
-/// without reinstalling the launcher or tools binary.
+/// without reinstalling the Bo-dock binary.
 /// Lightweight immutable alert pushed from Firebase RTDB to a classroom Bo-dock client
 /// (e.g. meal call or teacher message).
 class BodockClassroomAlert {
@@ -2718,7 +2718,7 @@ class BodockModuleManager extends ChangeNotifier {
   }
 
   /// Launches Bo-dock Teacher Google OAuth (defaults to [BodockDomains.loginPortalBaseUrl];
-  /// callers such as `apps/bodock_tools` may pass [BodockDomains.loginPortalFallbackUrl])
+  /// callers such as `apps/bodock_class` may pass [BodockDomains.loginPortalFallbackUrl])
   /// with a local loopback callback server (`127.0.0.1:1217`, fallback ephemeral port),
   /// persists teacher credentials, and auto-runs [lookupSchoolById] when `schoolId` is returned.
   Future<BodockTeacherAuthResult> startTeacherGoogleLogin({

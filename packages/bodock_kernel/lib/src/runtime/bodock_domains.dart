@@ -35,7 +35,7 @@ abstract final class BodockDomains {
 
   /// Authorized fallback login portal host when `bodock-login.web.app` returns
   /// `auth/unauthorized-domain` before Firebase Console Authorized domains update.
-  /// Also passed explicitly by `apps/bodock_tools` desktop OAuth flows while
+  /// Also passed explicitly by `apps/bodock_class` desktop OAuth flows while
   /// kernel defaults remain on `*.web.app`.
   static const String loginPortalFallbackUrl = 'https://login.bodock.753210.xyz';
 

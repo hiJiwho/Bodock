@@ -3,7 +3,7 @@
 /// - 4-Tier `.BDM` Spec, Encrypted A/B Slot Store, Root Bridge, `dart_eval` EVC Runtime
 /// - Module models, syscalls, hot-swap manager, and L0 Kernel Auto-Updater
 /// - Pure `dart_eval` Module Renderer ([BodockModuleView]), Web Container, Launcher, Store & OOBE
-/// - Minimal shared host services required by Launcher / Tools / Teacher Web shells
+/// - Minimal shared host services required by Bo-dock / Teacher Web shells
 library;
 
 export 'src/theme/bodock_design_system.dart';

@@ -39,7 +39,7 @@ String _extractStepBlock(String yaml, String stepName) {
 
 void main() {
   group('CI workflow BODOCK_FIREBASE_API_KEY dart-define invariants', () {
-    test('build.yml passes BODOCK_FIREBASE_API_KEY only to bodock_class builds and excludes bodock_tools', () {
+    test('build.yml passes BODOCK_FIREBASE_API_KEY to bodock_class builds and omits removed apps/bodock_tools', () {
       final root = _findRepoRoot();
       final buildYml = File('${root.path}/.github/workflows/build.yml').readAsStringSync();
 
@@ -67,24 +67,8 @@ void main() {
         );
       }
 
-      const bodockToolsSteps = <String>[
-        'Build Bo-dock Tools APK',
-        'Build Bo-dock Tools Windows',
-        'Build Bo-dock Tools macOS',
-      ];
-      for (final stepName in bodockToolsSteps) {
-        final block = _extractStepBlock(buildYml, stepName);
-        expect(
-          block,
-          contains('working-directory: apps/bodock_tools'),
-          reason: '$stepName must target apps/bodock_tools',
-        );
-        expect(
-          block,
-          isNot(contains('BODOCK_FIREBASE_API_KEY')),
-          reason: '$stepName must NOT receive BODOCK_FIREBASE_API_KEY (out of scope)',
-        );
-      }
+      expect(buildYml, isNot(contains('apps/bodock_tools')));
+      expect(buildYml, isNot(contains('bodock-tools-')));
     });
 
     test('deploy-web.yml passes BODOCK_FIREBASE_API_KEY to Bo-dock Web build and safely verifies main.dart.js', () {

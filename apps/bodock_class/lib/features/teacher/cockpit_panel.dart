@@ -1,11 +1,12 @@
 import 'dart:async';
 
 import 'package:bodock_kernel/bodock_kernel.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme/boardest_theme.dart';
 
-/// 교사 콕핏 — clock, identity, school/class summary.
+/// 교사 콕핏 — clock, identity, school/class summary, and Google OAuth action.
 class CockpitPanel extends StatefulWidget {
   const CockpitPanel({super.key, required this.manager});
   final BodockModuleManager manager;
@@ -17,6 +18,7 @@ class CockpitPanel extends StatefulWidget {
 class _CockpitPanelState extends State<CockpitPanel> {
   late final Timer _t;
   DateTime _now = DateTime.now();
+  bool _signingIn = false;
 
   @override
   void initState() {
@@ -32,6 +34,44 @@ class _CockpitPanelState extends State<CockpitPanel> {
   }
 
   String _two(int v) => v.toString().padLeft(2, '0');
+
+  Future<void> _handleTeacherGoogleLogin() async {
+    if (_signingIn) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (kIsWeb) {
+      messenger?.showSnackBar(
+        const SnackBar(
+          content: Text('웹 환경에서는 교사 웹 콘솔(login.bodock.753210.xyz)에서 로그인해 주세요.'),
+        ),
+      );
+      return;
+    }
+
+    setState(() => _signingIn = true);
+    try {
+      await widget.manager.startTeacherGoogleLogin(
+        loginPortalBaseUrl: BodockDomains.loginPortalFallbackUrl,
+      );
+      if (!mounted) return;
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(
+            widget.manager.isTeacherSignedIn
+                ? '교사 Google 계정이 연결되었습니다.'
+                : 'Google 로그인이 취소되었거나 완료되지 않았습니다.',
+          ),
+        ),
+      );
+      setState(() {});
+    } catch (e) {
+      if (!mounted) return;
+      messenger?.showSnackBar(
+        SnackBar(content: Text('Google 로그인 오류: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _signingIn = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -72,7 +112,30 @@ class _CockpitPanelState extends State<CockpitPanel> {
           const SizedBox(height: 8),
           Text('학교 코드: ${m.schoolCode.isNotEmpty ? m.schoolCode : m.schoolId}'),
           if (m.grade > 0) Text('기본 학급: ${m.grade}학년 ${m.classNo}반'),
-          Text('Google 계정: ${m.isTeacherSignedIn ? '연결됨' : '미연결'}'),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Google 계정: ${m.isTeacherSignedIn ? '연결됨' : '미연결'}',
+                ),
+              ),
+              TextButton.icon(
+                onPressed: _signingIn ? null : _handleTeacherGoogleLogin,
+                icon: Icon(
+                  m.isTeacherSignedIn
+                      ? Icons.refresh_rounded
+                      : Icons.login_rounded,
+                  size: 18,
+                ),
+                label: Text(
+                  _signingIn
+                      ? '연결 중...'
+                      : (m.isTeacherSignedIn ? '재인증' : 'Google 로그인'),
+                ),
+              ),
+            ],
+          ),
         ]),
       ),
     ]);

@@ -402,7 +402,7 @@ final class InstallerController: NSObject, NSApplicationDelegate, NSWindowDelega
 
     // MARK: - Stage 1: Kill running Bo-dock processes
     private func handleKillProcesses(reqId: String) {
-        let targets = ["bo-dock", "bodock", "launcher3_app", "bodock_class", "bodock_tools"]
+        let targets = ["bo-dock", "bodock", "launcher3_app", "bodock_class"]
         let myPid = ProcessInfo.processInfo.processIdentifier
 
         for app in NSWorkspace.shared.runningApplications {

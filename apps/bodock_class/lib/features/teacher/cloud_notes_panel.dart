@@ -7,7 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../theme/boardest_theme.dart';
 import '../../utils/responsive.dart';
 
-/// Teacher Cloud Notes & Quick Drive panel (migrated from bodock_tools / boteach).
+/// Teacher Cloud Notes & Quick Drive panel (migrated from bodock_class / boteach).
 class CloudNotesPanel extends StatefulWidget {
   const CloudNotesPanel({super.key, required this.manager});
   final BodockModuleManager manager;

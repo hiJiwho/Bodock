@@ -105,7 +105,7 @@ firebase deploy --only database --project bodock
    - Name: `BODOCK_FIREBASE_API_KEY`
    - Value: **`jiwhosboardest` 프로젝트**의 Web API Key (Firebase Console → 프로젝트 설정 → 일반 → 웹 API 키). `bodock` 프로젝트 키를 넣으면 `jiwhosboardest-default-rtdb` 쓰기 시 토큰 프로젝트 불일치로 거부됩니다.
 2. **CI 자동 주입 범위**:
-   - `.github/workflows/build.yml`: `apps/bodock_class`의 Android APK / Windows / macOS 빌드 스텝에만 `--dart-define="BODOCK_FIREBASE_API_KEY=..."`가 주입됩니다(`apps/bodock_tools`는 범위 제외).
+   - `.github/workflows/build.yml`: `apps/bodock_class`의 Android APK / Windows / macOS 빌드 스텝에만 `--dart-define="BODOCK_FIREBASE_API_KEY=..."`가 주입됩니다.
    - `.github/workflows/deploy-web.yml`: `Bodock/apps/bodock_class`의 `flutter build web` 스텝에 동일 define이 주입됩니다.
    - 시크릿이 미설정된 상태에서는 빈 문자열(`""`)로 컴파일되어 기존과 동일하게 빌드 실패 없이 통과합니다.
 3. **Web 번들 반영 검증**:
