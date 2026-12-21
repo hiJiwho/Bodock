@@ -73,6 +73,7 @@ class BodockClassSessionPrompt {
     final options = <String>[];
     if (rawOptions is List) {
       for (final item in rawOptions) {
+        if (item == null || item is Map || item is List) continue;
         final text = item.toString().trim();
         if (text.isNotEmpty) options.add(text);
       }
@@ -189,6 +190,7 @@ class BodockClassSessionSnapshot {
     required this.status,
     required this.createdAt,
     required this.updatedAt,
+    this.expiresAt = 0,
     required this.prompt,
     required this.participants,
     required this.responses,
@@ -202,11 +204,17 @@ class BodockClassSessionSnapshot {
   final String status;
   final int createdAt;
   final int updatedAt;
+  final int expiresAt;
   final BodockClassSessionPrompt prompt;
   final List<BodockClassSessionParticipant> participants;
   final List<BodockClassSessionResponse> responses;
 
   bool get isActive => status == 'active';
+  bool isExpiredAt([int? nowMs]) {
+    if (expiresAt <= 0) return false;
+    final current = nowMs ?? DateTime.now().millisecondsSinceEpoch;
+    return current >= expiresAt;
+  }
 
   String get joinUrl => BodockDomains.studentJoinUrl(joinCode);
 
@@ -215,6 +223,7 @@ class BodockClassSessionSnapshot {
     String? title,
     String? status,
     int? updatedAt,
+    int? expiresAt,
     BodockClassSessionPrompt? prompt,
     List<BodockClassSessionParticipant>? participants,
     List<BodockClassSessionResponse>? responses,
@@ -228,6 +237,7 @@ class BodockClassSessionSnapshot {
       status: status ?? this.status,
       createdAt: createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      expiresAt: expiresAt ?? this.expiresAt,
       prompt: prompt ?? this.prompt,
       participants: participants ?? this.participants,
       responses: responses ?? this.responses,
@@ -278,10 +288,13 @@ class BodockClassSessionService {
   }
 
   /// Sanitizes a school code or class key into a safe RTDB path segment.
+  /// Normalizes to lowercase and preserves Korean/Unicode characters while
+  /// stripping Firebase RTDB forbidden characters (`. # $ [ ] /` and whitespace).
   static String sanitizePathSegment(String raw, {required String fallback}) {
     final cleaned = raw
         .trim()
-        .replaceAll(RegExp(r'[^0-9A-Za-z_-]'), '-')
+        .toLowerCase()
+        .replaceAll(RegExp(r'[.#$\[\]/\s]+'), '-')
         .replaceAll(RegExp(r'-{2,}'), '-')
         .replaceAll(RegExp(r'^-+|-+$'), '');
     if (cleaned.isEmpty) return fallback;
@@ -451,27 +464,16 @@ class BodockClassSessionService {
       newCode = (100000 + ((numeric - 100000 + 137) % 900000)).toString();
     }
 
-    if (session.joinCode.isNotEmpty) {
-      await _delete(
-        'class_session_codes/${session.joinCode}',
-        authToken: authToken,
-      );
-    }
-
-    await _patchJson(
-      'class_sessions/${session.schoolCode}/${session.classKey}/meta',
-      <String, dynamic>{
-        'joinCode': newCode,
-        'updatedAt': nowMs,
-      },
-      authToken: authToken,
-    );
+    final safeSchool = sanitizePathSegment(session.schoolCode, fallback: 'school');
+    final safeClass = sanitizePathSegment(session.classKey, fallback: '1-1');
+    final encodedSchool = Uri.encodeComponent(safeSchool);
+    final encodedClass = Uri.encodeComponent(safeClass);
 
     await _putJson(
       'class_session_codes/$newCode',
       <String, dynamic>{
-        'schoolCode': session.schoolCode,
-        'classKey': session.classKey,
+        'schoolCode': safeSchool,
+        'classKey': safeClass,
         'sessionId': session.sessionId,
         'status': session.status,
         'updatedAt': nowMs,
@@ -481,7 +483,31 @@ class BodockClassSessionService {
       authToken: authToken,
     );
 
-    return session.copyWith(joinCode: newCode, updatedAt: nowMs);
+    await _patchJson(
+      'class_sessions/$encodedSchool/$encodedClass/meta',
+      <String, dynamic>{
+        'joinCode': newCode,
+        'updatedAt': nowMs,
+        'expiresAt': expiresAtMs,
+      },
+      authToken: authToken,
+    );
+
+    final oldCode = sanitizeJoinCode(session.joinCode);
+    if (oldCode.isNotEmpty && oldCode != newCode) {
+      try {
+        await _delete(
+          'class_session_codes/$oldCode',
+          authToken: authToken,
+        );
+      } catch (_) {}
+    }
+
+    return session.copyWith(
+      joinCode: newCode,
+      updatedAt: nowMs,
+      expiresAt: expiresAtMs,
+    );
   }
 
   /// Updates the active question/poll prompt (and optionally clears prior responses).

@@ -3269,7 +3269,7 @@ class _BodockIntegratedModuleViewState
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (_driveIsFallback)
+                    if (_driveIsFallback || (_driveErrorMessage != null && _driveErrorMessage!.isNotEmpty && !(_statusMessage != null && (_statusRequiresRetry || bodockLooksLikeRawJson(_statusMessage)))))
                       Container(
                         key: const Key('bodock_cloud_fallback_banner'),
                         margin: const EdgeInsets.only(bottom: 12),
@@ -3312,8 +3312,8 @@ class _BodockIntegratedModuleViewState
                                           borderRadius:
                                               BorderRadius.circular(999),
                                         ),
-                                        child: const Text(
-                                          '샘플(오프라인)',
+                                        child: Text(
+                                          _driveIsFallback ? '샘플(오프라인)' : '동기화 오류',
                                           style: TextStyle(
                                             color: BodockSurfaceTokens.warning,
                                             fontSize: 11,

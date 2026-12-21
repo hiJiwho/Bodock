@@ -60,7 +60,13 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_prefKey, jsonEncode(_notes));
-    } catch (_) {}
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('클라우드 메모 저장 중 오류가 발생했습니다. 다시 시도해 주세요.')),
+        );
+      }
+    }
   }
 
   Future<void> _addNote() async {
@@ -69,7 +75,7 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
     if (title.isEmpty && body.isEmpty) return;
     setState(() {
       _notes.insert(0, {
-        'id': DateTime.now().millisecondsSinceEpoch.toString(),
+        'id': DateTime.now().microsecondsSinceEpoch.toString(),
         'title': title.isEmpty ? '빠른 메모' : title,
         'body': body,
         'updatedAt': DateTime.now().toIso8601String(),

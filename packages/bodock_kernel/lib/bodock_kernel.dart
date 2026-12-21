@@ -87,6 +87,7 @@ export 'src/services/bodock_classroom_identity_service.dart';
 export 'src/runtime/bodock_root_module_manifest.dart';
 export 'src/runtime/bodock_domains.dart';
 export 'src/runtime/bodock_rtdb_config.dart';
+export 'src/runtime/bodock_rtdb_paths.dart';
 export 'src/services/bodock_tbp_link_service.dart';
 export 'src/services/bodock_tbp_storage_service.dart';
 export 'src/ui/bodock_monthly_meal_calendar_dialog.dart';

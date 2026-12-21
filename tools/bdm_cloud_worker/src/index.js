@@ -42,10 +42,12 @@ export const DEFAULT_ALLOWED_ORIGINS = [
   'https://edit.codock.753210.xyz',
 ];
 
+export const DEFAULT_UPSTREAM_TIMEOUT_MS = 12_000;
 const LOCAL_DEV_ORIGIN_RE = /^https?:\/\/(localhost|127\.0\.0\.1|127\.0\.0\.2)(:\d{1,5})?$/i;
 const DRIVE_FILE_ID_RE = /^[A-Za-z0-9._-]{1,128}$/;
-const SCHOOL_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
-const CLASS_ID_RE = /^[A-Za-z0-9가-힣._-]{1,64}$/;
+const SCHOOL_ID_RE = /^[A-Za-z0-9가-힣_-]{1,64}$/;
+const CLASS_ID_RE = /^[A-Za-z0-9가-힣_-]{1,64}$/;
+const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
 const DRIVE_FILE_FIELDS =
   'id,name,mimeType,size,modifiedTime,createdTime,description,appProperties,parents';
 
@@ -75,7 +77,7 @@ export function buildCorsHeaders(origin, env = {}) {
   const headers = {
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Bodock-Client',
-    'Access-Control-Expose-Headers': 'Content-Disposition, Content-Type, X-Bodock-Api-Version',
+    'Access-Control-Expose-Headers': 'Content-Disposition, Content-Type, Retry-After, X-Bodock-Api-Version',
     'Access-Control-Max-Age': '86400',
     'X-Bodock-Api-Version': API_VERSION,
     'Vary': 'Origin',
@@ -103,12 +105,23 @@ export function jsonResponse(payload, status = 200, corsHeaders = {}) {
 /**
  * Creates a standard BDM Cloud error JSON response.
  */
-export function errorResponse(code, message, status = 400, corsHeaders = {}, details = undefined) {
+export function errorResponse(
+  code,
+  message,
+  status = 400,
+  corsHeaders = {},
+  details = undefined,
+  extraHeaders = undefined
+) {
   const error = { code, message, status };
   if (details !== undefined) {
     error.details = details;
+    if (typeof details?.retryAfter === 'number' && Number.isFinite(details.retryAfter)) {
+      error.retryAfter = details.retryAfter;
+    }
   }
-  return jsonResponse({ ok: false, error }, status, corsHeaders);
+  const mergedHeaders = extraHeaders ? { ...corsHeaders, ...extraHeaders } : corsHeaders;
+  return jsonResponse({ ok: false, error }, status, mergedHeaders);
 }
 
 /**
@@ -288,10 +301,30 @@ function escapeDriveQueryLiteral(value) {
 }
 
 /**
- * Decodes a Base64 string into a Uint8Array without Node-only Buffer dependency.
+ * Estimates decoded byte length of a cleaned Base64 string before decoding.
  */
-export function decodeBase64ToBytes(base64) {
+export function estimateBase64Bytes(cleanedBase64) {
+  if (!cleanedBase64) return 0;
+  let padding = 0;
+  if (cleanedBase64.endsWith('==')) padding = 2;
+  else if (cleanedBase64.endsWith('=')) padding = 1;
+  return Math.max(0, Math.floor((cleanedBase64.length * 3) / 4) - padding);
+}
+
+/**
+ * Decodes a Base64 string into a Uint8Array without Node-only Buffer dependency.
+ * Rejects malformed characters or invalid padding and guards maxBytes pre-decode.
+ */
+export function decodeBase64ToBytes(base64, { maxBytes } = {}) {
   const cleaned = String(base64 || '').replace(/\s+/g, '');
+  if (cleaned.length > 0 && (cleaned.length % 4 !== 0 || !BASE64_RE.test(cleaned))) {
+    throw new TypeError('Invalid base64 encoding');
+  }
+  if (typeof maxBytes === 'number' && estimateBase64Bytes(cleaned) > maxBytes) {
+    const err = new RangeError(`Payload exceeds max size of ${maxBytes} bytes`);
+    err.code = 'PAYLOAD_TOO_LARGE';
+    throw err;
+  }
   const binary = atob(cleaned);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) {
@@ -301,9 +334,138 @@ export function decodeBase64ToBytes(base64) {
 }
 
 /**
+ * Sanitizes an upload or download filename:
+ * - strips ASCII control chars (0x00..0x1F, 0x7F)
+ * - replaces path separators (/ and \\) and traversal segments (..)
+ * - preserves Korean and other Unicode characters
+ */
+export function sanitizeFileName(raw) {
+  if (typeof raw !== 'string') return '';
+  let name = raw.replace(/[\u0000-\u001F\u007F]/g, '').trim();
+  if (!name) return '';
+  name = name.replace(/[\\/]+/g, '_');
+  name = name.replace(/\.\./g, '_');
+  name = name.replace(/^\.+$/, '');
+  return name.trim();
+}
+
+/**
+ * Sanitizes MIME type to prevent header CRLF injection in multipart bodies.
+ */
+export function sanitizeMimeType(raw) {
+  const cleaned = String(raw || 'application/octet-stream')
+    .replace(/[\r\n\u0000-\u001F\u007F]/g, '')
+    .trim();
+  if (!cleaned || !/^[A-Za-z0-9!#$&^_.+-]+\/[A-Za-z0-9!#$&^_.+-]+(\s*;.*)?$/.test(cleaned)) {
+    return 'application/octet-stream';
+  }
+  return cleaned;
+}
+
+/**
+ * Builds an RFC 5987 compliant Content-Disposition header supporting Korean/Unicode names.
+ */
+export function buildContentDisposition(rawName, fallbackId = 'download') {
+  const safeName = sanitizeFileName(rawName) || sanitizeFileName(fallbackId) || 'download';
+  const isPureSafeAscii = /^[\x20-\x7E]+$/.test(safeName) && !/["\\;]/.test(safeName);
+  if (isPureSafeAscii) {
+    return `attachment; filename="${safeName}"`;
+  }
+  const asciiFallback = safeName
+    .replace(/[^\x20-\x7E]/g, '_')
+    .replace(/["\\;]/g, '_')
+    .trim() || 'download';
+  const encodedUtf8 = encodeURIComponent(safeName).replace(/['()*]/g, (c) =>
+    `%${c.charCodeAt(0).toString(16).toUpperCase()}`
+  );
+  return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodedUtf8}`;
+}
+
+/**
+ * Parses an HTTP Retry-After header (integer seconds or HTTP-date) into clamped seconds (1..120).
+ */
+export function parseRetryAfterSeconds(rawHeader, defaultSeconds = 5) {
+  if (rawHeader === null || rawHeader === undefined) return defaultSeconds;
+  const trimmed = String(rawHeader).trim();
+  if (!trimmed) return defaultSeconds;
+  if (/^\d+$/.test(trimmed)) {
+    const secs = Number.parseInt(trimmed, 10);
+    return Math.min(120, Math.max(1, secs));
+  }
+  const dateMs = Date.parse(trimmed);
+  if (Number.isFinite(dateMs)) {
+    const diffSecs = Math.ceil((dateMs - Date.now()) / 1000);
+    return Math.min(120, Math.max(1, diffSecs));
+  }
+  return defaultSeconds;
+}
+
+/**
+ * Deterministic file deduplication/sorting by latest modifiedTime per filename.
+ * Tie-breaks deterministically by name asc, then id asc.
+ */
+export function deduplicateFilesByLatest(files) {
+  if (!Array.isArray(files)) return [];
+  const byName = new Map();
+  for (const file of files) {
+    if (!file || typeof file !== 'object') continue;
+    const key = String(file.name || file.id || '').trim().toLowerCase();
+    const existing = byName.get(key);
+    if (!existing) {
+      byName.set(key, file);
+      continue;
+    }
+    const existingMs = Date.parse(existing.modifiedTime || '') || 0;
+    const candidateMs = Date.parse(file.modifiedTime || '') || 0;
+    if (
+      candidateMs > existingMs ||
+      (candidateMs === existingMs && String(file.id || '') < String(existing.id || ''))
+    ) {
+      byName.set(key, file);
+    }
+  }
+  return Array.from(byName.values()).sort((a, b) => {
+    const aMs = Date.parse(a.modifiedTime || '') || 0;
+    const bMs = Date.parse(b.modifiedTime || '') || 0;
+    if (bMs !== aMs) return bMs - aMs;
+    const nameCmp = String(a.name || '').localeCompare(String(b.name || ''));
+    if (nameCmp !== 0) return nameCmp;
+    return String(a.id || '').localeCompare(String(b.id || ''));
+  });
+}
+
+/**
+ * Wraps upstream fetch with AbortController timeout so hung upstream calls fail cleanly.
+ */
+async function fetchWithTimeout(doFetch, url, init = {}, timeoutMs = DEFAULT_UPSTREAM_TIMEOUT_MS) {
+  if (!timeoutMs || timeoutMs <= 0) {
+    return await doFetch(url, init);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    const err = new Error(`Upstream request timed out after ${timeoutMs}ms`);
+    err.name = 'TimeoutError';
+    controller.abort(err);
+  }, timeoutMs);
+  try {
+    return await doFetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (controller.signal.aborted || err?.name === 'AbortError' || err?.name === 'TimeoutError') {
+      const timeoutErr = new Error(`Upstream request timed out after ${timeoutMs}ms`);
+      timeoutErr.name = 'TimeoutError';
+      throw timeoutErr;
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * Encodes a multipart/related body for Google Drive v3 uploads.
  */
 function buildMultipartRelatedBody(metadata, contentBytes, mimeType) {
+  const safeMime = sanitizeMimeType(mimeType);
   const boundary = `bodock_bdm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
   const encoder = new TextEncoder();
   const metaPart = encoder.encode(
@@ -311,7 +473,7 @@ function buildMultipartRelatedBody(metadata, contentBytes, mimeType) {
     `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
     `${JSON.stringify(metadata)}\r\n` +
     `--${boundary}\r\n` +
-    `Content-Type: ${mimeType}\r\n\r\n`
+    `Content-Type: ${safeMime}\r\n\r\n`
   );
   const closing = encoder.encode(`\r\n--${boundary}--\r\n`);
 
@@ -332,10 +494,14 @@ function buildMultipartRelatedBody(metadata, contentBytes, mimeType) {
  */
 async function mapDriveError(resp, corsHeaders) {
   let upstreamMessage = `Google Drive API returned HTTP ${resp.status}`;
+  let upstreamReason = '';
   try {
     const body = await resp.json();
     if (body?.error?.message) {
       upstreamMessage = String(body.error.message);
+    }
+    if (Array.isArray(body?.error?.errors) && body.error.errors[0]?.reason) {
+      upstreamReason = String(body.error.errors[0].reason);
     }
   } catch {
     // Ignore JSON parse failures on upstream error bodies.
@@ -347,16 +513,38 @@ async function mapDriveError(resp, corsHeaders) {
       'Google OAuth access token is expired or invalid.',
       401,
       corsHeaders,
-      { upstreamStatus: 401, upstreamMessage }
+      { upstreamStatus: 401, upstreamMessage, ...(upstreamReason ? { upstreamReason } : {}) }
     );
   }
   if (resp.status === 403) {
+    const quotaReasons = new Set(['storageQuotaExceeded', 'quotaExceeded']);
+    const rateReasons = new Set(['rateLimitExceeded', 'userRateLimitExceeded', 'dailyLimitExceeded']);
+    if (quotaReasons.has(upstreamReason)) {
+      return errorResponse(
+        'QUOTA_EXCEEDED',
+        'Google Drive storage quota exceeded.',
+        403,
+        corsHeaders,
+        { upstreamStatus: 403, upstreamMessage, upstreamReason }
+      );
+    }
+    if (rateReasons.has(upstreamReason)) {
+      const retryAfter = parseRetryAfterSeconds(resp.headers?.get?.('Retry-After'), 5);
+      return errorResponse(
+        'RATE_LIMITED',
+        'Google Drive API rate limit exceeded. Please retry after backoff.',
+        429,
+        corsHeaders,
+        { upstreamStatus: 403, upstreamMessage, upstreamReason, retryAfter },
+        { 'Retry-After': String(retryAfter) }
+      );
+    }
     return errorResponse(
       'FORBIDDEN',
       'Insufficient Google Drive permissions (ensure drive.appdata scope is granted).',
       403,
       corsHeaders,
-      { upstreamStatus: 403, upstreamMessage }
+      { upstreamStatus: 403, upstreamMessage, ...(upstreamReason ? { upstreamReason } : {}) }
     );
   }
   if (resp.status === 404) {
@@ -365,7 +553,40 @@ async function mapDriveError(resp, corsHeaders) {
       'Requested BDM Cloud file was not found.',
       404,
       corsHeaders,
-      { upstreamStatus: 404, upstreamMessage }
+      { upstreamStatus: 404, upstreamMessage, ...(upstreamReason ? { upstreamReason } : {}) }
+    );
+  }
+  if (resp.status === 429) {
+    const retryAfter = parseRetryAfterSeconds(resp.headers?.get?.('Retry-After'), 5);
+    return errorResponse(
+      'RATE_LIMITED',
+      'Google Drive API rate limit exceeded. Please retry later.',
+      429,
+      corsHeaders,
+      { upstreamStatus: 429, upstreamMessage, retryAfter },
+      { 'Retry-After': String(retryAfter) }
+    );
+  }
+  if (resp.status === 503) {
+    const retryAfter = parseRetryAfterSeconds(resp.headers?.get?.('Retry-After'), 5);
+    return errorResponse(
+      'SERVICE_UNAVAILABLE',
+      upstreamMessage,
+      503,
+      corsHeaders,
+      { upstreamStatus: 503, upstreamMessage, retryAfter },
+      { 'Retry-After': String(retryAfter) }
+    );
+  }
+  if (resp.status === 504) {
+    const retryAfter = parseRetryAfterSeconds(resp.headers?.get?.('Retry-After'), 5);
+    return errorResponse(
+      'GATEWAY_TIMEOUT',
+      upstreamMessage,
+      504,
+      corsHeaders,
+      { upstreamStatus: 504, upstreamMessage, retryAfter },
+      { 'Retry-After': String(retryAfter) }
     );
   }
   return errorResponse(
@@ -373,7 +594,7 @@ async function mapDriveError(resp, corsHeaders) {
     upstreamMessage,
     502,
     corsHeaders,
-    { upstreamStatus: resp.status }
+    { upstreamStatus: resp.status, upstreamMessage }
   );
 }
 
@@ -381,8 +602,9 @@ async function mapDriveError(resp, corsHeaders) {
  * Factory creating the BDM Cloud Worker fetch handler with injectable `fetchImpl`
  * for zero-network unit tests.
  */
-export function createBdmCloudHandler({ fetchImpl } = {}) {
-  const doFetch = (...args) => (fetchImpl || globalThis.fetch)(...args);
+export function createBdmCloudHandler({ fetchImpl, timeoutMs = DEFAULT_UPSTREAM_TIMEOUT_MS } = {}) {
+  const rawFetch = (...args) => (fetchImpl || globalThis.fetch)(...args);
+  const doFetch = (url, init = {}) => fetchWithTimeout(rawFetch, url, init, timeoutMs);
 
   return {
     async fetch(request, env = {}) {
@@ -461,7 +683,12 @@ export function createBdmCloudHandler({ fetchImpl } = {}) {
               corsHeaders
             );
           }
-          const fileId = decodeURIComponent(fileMatch[1]);
+          let fileId;
+          try {
+            fileId = decodeURIComponent(fileMatch[1]);
+          } catch {
+            return errorResponse('BAD_REQUEST', 'Malformed percent-encoding in file ID.', 400, corsHeaders);
+          }
           if (!DRIVE_FILE_ID_RE.test(fileId)) {
             return errorResponse('BAD_REQUEST', 'Invalid file ID format.', 400, corsHeaders);
           }
@@ -492,8 +719,14 @@ export function createBdmCloudHandler({ fetchImpl } = {}) {
               corsHeaders
             );
           }
-          const school = decodeURIComponent(classMatch[1]).trim().toLowerCase();
-          const classId = decodeURIComponent(classMatch[2]).trim();
+          let school;
+          let classId;
+          try {
+            school = decodeURIComponent(classMatch[1]).trim().toLowerCase();
+            classId = decodeURIComponent(classMatch[2]).trim();
+          } catch {
+            return errorResponse('BAD_REQUEST', 'Malformed percent-encoding in path parameters.', 400, corsHeaders);
+          }
           if (!SCHOOL_ID_RE.test(school) || !CLASS_ID_RE.test(classId)) {
             return errorResponse(
               'BAD_REQUEST',
@@ -507,6 +740,16 @@ export function createBdmCloudHandler({ fetchImpl } = {}) {
 
         return errorResponse('NOT_FOUND', `Unknown endpoint: ${pathname}`, 404, corsHeaders);
       } catch (err) {
+        if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+          return errorResponse(
+            'GATEWAY_TIMEOUT',
+            'Upstream storage request timed out.',
+            504,
+            corsHeaders,
+            { reason: err instanceof Error ? err.message : String(err), retryAfter: 5 },
+            { 'Retry-After': '5' }
+          );
+        }
         return errorResponse(
           'UPSTREAM_ERROR',
           'Failed to communicate with upstream storage service.',
@@ -582,6 +825,11 @@ async function handleListFiles(url, authHeaders, corsHeaders, doFetch) {
     }
   }
 
+  const dedupeMode = (url.searchParams.get('dedupe') || '').trim().toLowerCase();
+  if (dedupeMode === 'latest') {
+    files = deduplicateFilesByLatest(files);
+  }
+
   return jsonResponse(
     {
       ok: true,
@@ -614,8 +862,8 @@ async function handleGetFile(fileId, url, authHeaders, corsHeaders, doFetch) {
       ...corsHeaders,
     };
     if (download) {
-      const requestedName = (url.searchParams.get('filename') || `${fileId}`).replace(/["\r\n\\]/g, '_');
-      outHeaders['Content-Disposition'] = `attachment; filename="${requestedName}"`;
+      const requestedName = url.searchParams.get('filename') || `${fileId}`;
+      outHeaders['Content-Disposition'] = buildContentDisposition(requestedName, fileId);
     }
     return new Response(mediaResp.body, { status: 200, headers: outHeaders });
   }
@@ -657,8 +905,16 @@ async function handleUploadFile(request, authHeaders, corsHeaders, doFetch) {
     if (!uploaded || typeof uploaded === 'string') {
       return errorResponse('BAD_REQUEST', 'Multipart field "file" (Blob/File) is required.', 400, corsHeaders);
     }
-    fileName = String(form.get('name') || uploaded.name || '').trim();
-    mimeType = String(form.get('mimeType') || uploaded.type || 'application/octet-stream').trim();
+    if (typeof uploaded.size === 'number' && uploaded.size > MAX_UPLOAD_BYTES) {
+      return errorResponse(
+        'PAYLOAD_TOO_LARGE',
+        `File exceeds maximum upload size of ${MAX_UPLOAD_BYTES} bytes.`,
+        413,
+        corsHeaders
+      );
+    }
+    fileName = sanitizeFileName(String(form.get('name') || uploaded.name || ''));
+    mimeType = sanitizeMimeType(String(form.get('mimeType') || uploaded.type || 'application/octet-stream'));
     const descField = form.get('description');
     if (typeof descField === 'string' && descField.trim()) {
       description = descField.trim();
@@ -667,9 +923,10 @@ async function handleUploadFile(request, authHeaders, corsHeaders, doFetch) {
     if (typeof appPropsField === 'string' && appPropsField.trim()) {
       try {
         const parsedProps = JSON.parse(appPropsField);
-        if (parsedProps && typeof parsedProps === 'object' && !Array.isArray(parsedProps)) {
-          appProperties = parsedProps;
+        if (!parsedProps || typeof parsedProps !== 'object' || Array.isArray(parsedProps)) {
+          return errorResponse('BAD_REQUEST', 'appProperties must be valid JSON object.', 400, corsHeaders);
         }
+        appProperties = parsedProps;
       } catch {
         return errorResponse('BAD_REQUEST', 'appProperties must be valid JSON object.', 400, corsHeaders);
       }
@@ -682,23 +939,37 @@ async function handleUploadFile(request, authHeaders, corsHeaders, doFetch) {
     } catch {
       return errorResponse('BAD_REQUEST', 'Invalid JSON request body.', 400, corsHeaders);
     }
-    fileName = String(body?.name || '').trim();
-    mimeType = String(body?.mimeType || 'application/octet-stream').trim();
-    if (typeof body?.description === 'string' && body.description.trim()) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return errorResponse('BAD_REQUEST', 'JSON request body must be an object.', 400, corsHeaders);
+    }
+    fileName = sanitizeFileName(typeof body.name === 'string' ? body.name : '');
+    mimeType = sanitizeMimeType(typeof body.mimeType === 'string' ? body.mimeType : 'application/octet-stream');
+    if (typeof body.description === 'string' && body.description.trim()) {
       description = body.description.trim();
     }
-    if (body?.appProperties && typeof body.appProperties === 'object' && !Array.isArray(body.appProperties)) {
+    if (body.appProperties !== undefined) {
+      if (!body.appProperties || typeof body.appProperties !== 'object' || Array.isArray(body.appProperties)) {
+        return errorResponse('BAD_REQUEST', 'appProperties must be a JSON object.', 400, corsHeaders);
+      }
       appProperties = body.appProperties;
     }
-    const encoding = String(body?.encoding || 'utf8').trim().toLowerCase();
-    const rawContent = body?.content;
+    const encoding = String(body.encoding || 'utf8').trim().toLowerCase();
+    const rawContent = body.content;
     if (typeof rawContent !== 'string') {
       return errorResponse('BAD_REQUEST', 'Field "content" (string) is required.', 400, corsHeaders);
     }
     if (encoding === 'base64') {
       try {
-        contentBytes = decodeBase64ToBytes(rawContent);
-      } catch {
+        contentBytes = decodeBase64ToBytes(rawContent, { maxBytes: MAX_UPLOAD_BYTES });
+      } catch (err) {
+        if (err?.code === 'PAYLOAD_TOO_LARGE') {
+          return errorResponse(
+            'PAYLOAD_TOO_LARGE',
+            `File exceeds maximum upload size of ${MAX_UPLOAD_BYTES} bytes.`,
+            413,
+            corsHeaders
+          );
+        }
         return errorResponse('BAD_REQUEST', 'Invalid base64 content.', 400, corsHeaders);
       }
     } else if (encoding === 'utf8') {
@@ -720,11 +991,40 @@ async function handleUploadFile(request, authHeaders, corsHeaders, doFetch) {
     );
   }
 
-  const metadata = {
-    name: fileName,
-    mimeType,
-    parents: ['appDataFolder'],
-  };
+  const reqUrl = new URL(request.url);
+  const onConflict = (reqUrl.searchParams.get('onConflict') || 'allow').trim().toLowerCase();
+  let existingFileId = (reqUrl.searchParams.get('fileId') || '').trim();
+  if (existingFileId && !DRIVE_FILE_ID_RE.test(existingFileId)) {
+    return errorResponse('BAD_REQUEST', 'Invalid fileId query parameter.', 400, corsHeaders);
+  }
+
+  if (!existingFileId && onConflict === 'replace') {
+    const findParams = new URLSearchParams({
+      spaces: 'appDataFolder',
+      q: `name='${escapeDriveQueryLiteral(fileName)}' and trashed=false`,
+      fields: 'files(id,name,modifiedTime)',
+      pageSize: '10',
+      orderBy: 'modifiedTime desc',
+    });
+    const findResp = await doFetch(`${DRIVE_API_BASE}/files?${findParams.toString()}`, {
+      method: 'GET',
+      headers: authHeaders,
+    });
+    if (!findResp.ok) {
+      return await mapDriveError(findResp, corsHeaders);
+    }
+    const foundData = await findResp.json();
+    const candidates = Array.isArray(foundData?.files) ? foundData.files : [];
+    if (candidates.length > 0) {
+      const winner = deduplicateFilesByLatest(candidates)[0];
+      if (winner?.id) existingFileId = String(winner.id);
+    }
+  }
+
+  const isUpdate = Boolean(existingFileId);
+  const metadata = isUpdate
+    ? { name: fileName, mimeType }
+    : { name: fileName, mimeType, parents: ['appDataFolder'] };
   if (description !== undefined) metadata.description = description;
   if (appProperties !== undefined) metadata.appProperties = appProperties;
 
@@ -734,8 +1034,12 @@ async function handleUploadFile(request, authHeaders, corsHeaders, doFetch) {
     fields: DRIVE_FILE_FIELDS,
   });
 
-  const resp = await doFetch(`${DRIVE_UPLOAD_API_BASE}/files?${uploadParams.toString()}`, {
-    method: 'POST',
+  const targetUrl = isUpdate
+    ? `${DRIVE_UPLOAD_API_BASE}/files/${encodeURIComponent(existingFileId)}?${uploadParams.toString()}`
+    : `${DRIVE_UPLOAD_API_BASE}/files?${uploadParams.toString()}`;
+
+  const resp = await doFetch(targetUrl, {
+    method: isUpdate ? 'PATCH' : 'POST',
     headers: {
       Authorization: authHeaders.Authorization,
       'Content-Type': multipart.contentType,
@@ -750,18 +1054,22 @@ async function handleUploadFile(request, authHeaders, corsHeaders, doFetch) {
 
   const created = await resp.json();
   const file = classifyAndEnrichFile(created, 'appDataFolder');
-  return jsonResponse({ ok: true, file }, 201, corsHeaders);
+  return jsonResponse({ ok: true, file, replaced: isUpdate }, isUpdate ? 200 : 201, corsHeaders);
 }
 
 async function handleListTbpLinks(url, authHeaders, corsHeaders, doFetch) {
   const resolveMedia = url.searchParams.get('resolveMedia') !== 'false';
+  const pageToken = (url.searchParams.get('pageToken') || '').trim();
   const params = new URLSearchParams({
     spaces: 'appDataFolder',
     q: "(name contains '.tbp' or mimeType='application/vnd.bodock.tbp') and trashed=false",
-    fields: `files(${DRIVE_FILE_FIELDS})`,
+    fields: `nextPageToken,files(${DRIVE_FILE_FIELDS})`,
     pageSize: '50',
     orderBy: 'modifiedTime desc',
   });
+  if (pageToken) {
+    params.set('pageToken', pageToken);
+  }
 
   const resp = await doFetch(`${DRIVE_API_BASE}/files?${params.toString()}`, {
     method: 'GET',
@@ -774,6 +1082,7 @@ async function handleListTbpLinks(url, authHeaders, corsHeaders, doFetch) {
   const data = await resp.json();
   const rawFiles = Array.isArray(data?.files) ? data.files : [];
   const links = [];
+  const warnings = [];
 
   for (const raw of rawFiles) {
     const enriched = classifyAndEnrichFile(raw, 'appDataFolder');
@@ -788,9 +1097,14 @@ async function handleListTbpLinks(url, authHeaders, corsHeaders, doFetch) {
         if (mediaResp.ok) {
           const text = await mediaResp.text();
           tbp = parseTbpDescriptor(text, enriched.name);
+        } else {
+          warnings.push({ fileId: enriched.id, reason: `HTTP ${mediaResp.status}` });
         }
-      } catch {
-        // Skip media resolution failures for individual entries.
+      } catch (err) {
+        warnings.push({
+          fileId: enriched.id,
+          reason: err instanceof Error ? err.message : String(err),
+        });
       }
     }
 
@@ -805,11 +1119,22 @@ async function handleListTbpLinks(url, authHeaders, corsHeaders, doFetch) {
     });
   }
 
-  return jsonResponse({ ok: true, count: links.length, links }, 200, corsHeaders);
+  return jsonResponse(
+    {
+      ok: true,
+      count: links.length,
+      links,
+      nextPageToken: data?.nextPageToken || null,
+      ...(warnings.length > 0 ? { partialFailure: true, warnings } : {}),
+    },
+    200,
+    corsHeaders
+  );
 }
 
 async function handleClassSharedFiles(school, classId, url, env, authHeaders, corsHeaders, doFetch) {
   const includeNotes = url.searchParams.get('includeNotes') === '1' || url.searchParams.get('includeNotes') === 'true';
+  const pageToken = (url.searchParams.get('pageToken') || '').trim();
   const escapedSchool = escapeDriveQueryLiteral(school);
   const escapedClass = escapeDriveQueryLiteral(classId);
 
@@ -821,10 +1146,13 @@ async function handleClassSharedFiles(school, classId, url, env, authHeaders, co
   const params = new URLSearchParams({
     spaces: 'appDataFolder',
     q,
-    fields: `files(${DRIVE_FILE_FIELDS})`,
+    fields: `nextPageToken,files(${DRIVE_FILE_FIELDS})`,
     pageSize: '50',
     orderBy: 'modifiedTime desc',
   });
+  if (pageToken) {
+    params.set('pageToken', pageToken);
+  }
 
   const resp = await doFetch(`${DRIVE_API_BASE}/files?${params.toString()}`, {
     method: 'GET',
@@ -839,6 +1167,8 @@ async function handleClassSharedFiles(school, classId, url, env, authHeaders, co
   const files = rawFiles.map((f) => classifyAndEnrichFile(f, 'appDataFolder'));
 
   let notes = [];
+  let notesStatus = includeNotes ? 'empty' : 'skipped';
+  let partialFailure = false;
   if (includeNotes) {
     const rtdbBase = String(env?.RTDB_BASE_URL || DEFAULT_RTDB_BASE_URL).replace(/\/+$/, '');
     const roomKey = encodeURIComponent(`${school}_${classId}`);
@@ -850,11 +1180,19 @@ async function handleClassSharedFiles(school, classId, url, env, authHeaders, co
       if (notesResp.ok) {
         const notesData = await notesResp.json();
         if (notesData && typeof notesData === 'object') {
-          notes = Array.isArray(notesData) ? notesData : Object.values(notesData);
+          notes = (Array.isArray(notesData) ? notesData : Object.values(notesData)).filter(Boolean);
+          notesStatus = notes.length > 0 ? 'ok' : 'empty';
+        } else {
+          notesStatus = 'empty';
         }
+      } else {
+        notesStatus = 'error';
+        partialFailure = true;
       }
     } catch {
       // Non-fatal: RTDB notes are optional enrichment.
+      notesStatus = 'error';
+      partialFailure = true;
     }
   }
 
@@ -866,6 +1204,9 @@ async function handleClassSharedFiles(school, classId, url, env, authHeaders, co
       count: files.length,
       files,
       notes,
+      notesStatus,
+      nextPageToken: data?.nextPageToken || null,
+      ...(partialFailure ? { partialFailure: true } : {}),
     },
     200,
     corsHeaders

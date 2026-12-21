@@ -242,7 +242,7 @@ class _FilesArchiveScreenState extends State<FilesArchiveScreen> {
               : 'Drive 파일 삭제 완료 (${item.fileName})';
         } else {
           final reason = result.failedFileIds.isNotEmpty
-              ? '${result.failedFileIds.length}개 항목 삭제 실패'
+              ? '${result.deletedFileIds.length}개 삭제, ${result.failedFileIds.length}개 실패'
               : '권한 또는 네트워크 오류';
           summary = 'Drive 파일 삭제 실패 (${item.fileName}): $reason';
         }
@@ -260,8 +260,8 @@ class _FilesArchiveScreenState extends State<FilesArchiveScreen> {
         setState(() {
           if (ok) {
             _items.removeWhere((e) => e.id == item.id);
-            _lastCascadeSummary = summary;
           }
+          _lastCascadeSummary = summary;
           _isBusy = false;
         });
       }

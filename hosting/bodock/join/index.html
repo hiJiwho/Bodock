@@ -493,7 +493,7 @@
             Array.prototype.forEach.call(choiceArea.querySelectorAll('button'), function (b) {
               b.disabled = true;
             });
-            Array.prototype.forEach.call(shortAnswerForm.querySelectorAll('input, button'), function (el) {
+            Array.prototype.forEach.call(shortAnswerForm.querySelectorAll('input, textarea, button'), function (el) {
               el.disabled = true;
             });
             setFeedback(sessionFeedback, '선생님이 참여 세션을 종료했습니다.', true);
@@ -567,7 +567,7 @@
           Array.prototype.forEach.call(choiceArea.querySelectorAll('button'), function (b) {
             b.disabled = false;
           });
-          Array.prototype.forEach.call(shortAnswerForm.querySelectorAll('input, button'), function (el) {
+          Array.prototype.forEach.call(shortAnswerForm.querySelectorAll('input, textarea, button'), function (el) {
             el.disabled = false;
           });
 
@@ -608,7 +608,7 @@
         Array.prototype.forEach.call(choiceArea.querySelectorAll('button'), function (b) {
           b.disabled = false;
         });
-        Array.prototype.forEach.call(shortAnswerForm.querySelectorAll('input, button'), function (el) {
+        Array.prototype.forEach.call(shortAnswerForm.querySelectorAll('input, textarea, button'), function (el) {
           el.disabled = false;
         });
         handBtn.setAttribute('aria-pressed', 'false');

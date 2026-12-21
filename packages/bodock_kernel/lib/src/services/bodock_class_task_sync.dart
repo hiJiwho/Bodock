@@ -64,9 +64,22 @@ class BodockClassTaskSync {
     return cleaned;
   }
 
+  /// Deterministic 32-bit FNV-1a hash stable across VM/Web isolates.
+  static int _fnv1a32(String input) {
+    var hash = 0x811c9dc5;
+    for (var i = 0; i < input.length; i++) {
+      hash ^= input.codeUnitAt(i);
+      hash = (hash * 0x01000193) & 0xffffffff;
+    }
+    return hash;
+  }
+
   static int _parseInt(dynamic v) {
     if (v is int) return v;
-    if (v is num) return v.toInt();
+    if (v is num) {
+      if (v.isNaN || v.isInfinite) return 0;
+      return v.toInt();
+    }
     if (v is String) return int.tryParse(v.trim()) ?? 0;
     return 0;
   }
@@ -81,7 +94,7 @@ class BodockClassTaskSync {
     final rawId = (map['id'] ?? fallbackId ?? '').toString().trim();
     final id = rawId.isNotEmpty
         ? rawId
-        : 'task_${(map['title'] ?? '').toString().hashCode.abs()}';
+        : 'task_${_fnv1a32('${map['subject'] ?? ''}|${map['title'] ?? map['name'] ?? ''}|${map['dday'] ?? ''}')}';
     map['id'] = id;
     map['subject'] = (map['subject'] ?? '공통').toString();
     map['title'] = (map['title'] ?? map['name'] ?? '').toString();
@@ -156,6 +169,18 @@ class BodockClassTaskSync {
       );
     }
     if (raw is Map) {
+      if (raw.isNotEmpty &&
+          !raw.containsKey('items') &&
+          !raw.containsKey('tombstones') &&
+          !raw.containsKey('updatedAt') &&
+          !raw.containsKey('schoolCode') &&
+          !raw.containsKey('classId')) {
+        return const BodockClassTasksSnapshot(
+          exists: false,
+          items: <Map<String, dynamic>>[],
+          tombstones: <String, int>{},
+        );
+      }
       final updatedAt = _parseInt(raw['updatedAt']);
       final updatedBy = (raw['updatedBy'] ?? '').toString();
       final itemsRaw = raw.containsKey('items') ? raw['items'] : null;
@@ -228,8 +253,11 @@ class BodockClassTaskSync {
     for (final raw in localItems) {
       final item = normalizeItem(raw);
       final id = item['id'].toString();
-      localById[id] = item;
-      localOrder.add(id);
+      final prev = localById[id];
+      if (prev == null || _parseInt(item['updatedAt']) >= _parseInt(prev['updatedAt'])) {
+        localById[id] = item;
+      }
+      if (!localOrder.contains(id)) localOrder.add(id);
     }
 
     final remoteById = <String, Map<String, dynamic>>{};
@@ -237,15 +265,31 @@ class BodockClassTaskSync {
     for (final raw in remote.items) {
       final item = normalizeItem(raw);
       final id = item['id'].toString();
-      remoteById[id] = item;
-      remoteOrder.add(id);
+      final prev = remoteById[id];
+      if (prev == null || _parseInt(item['updatedAt']) >= _parseInt(prev['updatedAt'])) {
+        remoteById[id] = item;
+      }
+      if (!remoteOrder.contains(id)) remoteOrder.add(id);
     }
 
-    final combinedTombstones = <String, int>{};
+    final sanitizedLocalTombstones = <String, int>{};
     for (final entry in localTombstones.entries) {
-      combinedTombstones[entry.key] = entry.value;
+      final safeKey = sanitizeRtdbKey(entry.key);
+      final prev = sanitizedLocalTombstones[safeKey] ?? 0;
+      if (entry.value > prev) {
+        sanitizedLocalTombstones[safeKey] = entry.value;
+      }
     }
+    final sanitizedRemoteTombstones = <String, int>{};
     for (final entry in remote.tombstones.entries) {
+      final safeKey = sanitizeRtdbKey(entry.key);
+      final prev = sanitizedRemoteTombstones[safeKey] ?? 0;
+      if (entry.value > prev) {
+        sanitizedRemoteTombstones[safeKey] = entry.value;
+      }
+    }
+    final combinedTombstones = <String, int>{...sanitizedLocalTombstones};
+    for (final entry in sanitizedRemoteTombstones.entries) {
       final prev = combinedTombstones[entry.key] ?? 0;
       if (entry.value > prev) {
         combinedTombstones[entry.key] = entry.value;
@@ -272,12 +316,14 @@ class BodockClassTaskSync {
 
       final winnerTs = _parseInt(winner['updatedAt']);
       final safeId = sanitizeRtdbKey(id);
-      final tombTs = combinedTombstones[id] ?? combinedTombstones[safeId];
-      if (tombTs != null && tombTs >= winnerTs) {
+      final t1 = combinedTombstones[id] ?? 0;
+      final t2 = combinedTombstones[safeId] ?? 0;
+      final tombTs = t1 >= t2 ? t1 : t2;
+      if (tombTs > 0 && tombTs >= winnerTs) {
         // Deleted more recently than the item's last edit.
         continue;
       }
-      if (tombTs != null && winnerTs > tombTs) {
+      if (tombTs > 0 && winnerTs > tombTs) {
         combinedTombstones.remove(id);
         combinedTombstones.remove(safeId);
       }
@@ -294,7 +340,7 @@ class BodockClassTaskSync {
     ];
 
     bool changedLocal = mergedById.length != localById.length ||
-        prunedTombstones.length != localTombstones.length;
+        prunedTombstones.length != sanitizedLocalTombstones.length;
     if (!changedLocal) {
       for (final entry in mergedById.entries) {
         final loc = localById[entry.key];
@@ -306,7 +352,7 @@ class BodockClassTaskSync {
     }
     if (!changedLocal) {
       for (final entry in prunedTombstones.entries) {
-        if (localTombstones[entry.key] != entry.value) {
+        if (sanitizedLocalTombstones[entry.key] != entry.value) {
           changedLocal = true;
           break;
         }
@@ -317,7 +363,7 @@ class BodockClassTaskSync {
     if (!remote.exists) {
       needsRemotePush = mergedItems.isNotEmpty || prunedTombstones.isNotEmpty;
     } else if (mergedById.length != remoteById.length ||
-        prunedTombstones.length != remote.tombstones.length) {
+        prunedTombstones.length != sanitizedRemoteTombstones.length) {
       needsRemotePush = true;
     } else {
       for (final entry in mergedById.entries) {
@@ -329,7 +375,7 @@ class BodockClassTaskSync {
       }
       if (!needsRemotePush) {
         for (final entry in prunedTombstones.entries) {
-          if (remote.tombstones[entry.key] != entry.value) {
+          if (sanitizedRemoteTombstones[entry.key] != entry.value) {
             needsRemotePush = true;
             break;
           }
