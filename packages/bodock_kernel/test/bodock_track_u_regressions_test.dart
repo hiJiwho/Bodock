@@ -16,6 +16,25 @@ Uint8List _zipBytes(Map<String, String> files) {
   return Uint8List.fromList(ZipEncoder().encode(archive));
 }
 
+class _TrackUStoreTestManager extends BodockModuleManager {
+  _TrackUStoreTestManager(this._catalog) : super() {
+    seedStoreStateForTest(registryModules: _catalog);
+  }
+
+  final List<BodockModuleManifest> _catalog;
+
+  @override
+  Future<BodockRegistry> fetchRegistry({bool force = false}) async {
+    return BodockRegistry(
+      portalUrl: 'https://bodock.753210.xyz',
+      cdnBaseUrl: 'https://bodock.web.app/store',
+      presets: const <String, BodockPreset>{},
+      modules: _catalog,
+      schemaVersion: 3,
+    );
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -27,8 +46,27 @@ void main() {
     testWidgets(
       'favorites-only with 0 items + reset does not throw null-check and restores catalog',
       (tester) async {
-        final manager = BodockModuleManager();
-        await manager.initialize();
+        final manager = _TrackUStoreTestManager([
+          BodockModuleManifest.fromJson(const <String, dynamic>{
+            'id': 'clock',
+            'name': '시계·타이머',
+            'version': '1.3.0',
+            'layer': 'firstmod',
+            'category': 'classroom',
+            'description': '수업 타이머와 시계',
+            'roles': <String>['classroom', 'teacher'],
+          }),
+          BodockModuleManifest.fromJson(const <String, dynamic>{
+            'id': 'meal',
+            'name': '급식 정보',
+            'version': '1.3.0',
+            'layer': 'firstmod',
+            'category': 'classroom',
+            'description': '오늘의 급식',
+            'roles': <String>['classroom', 'teacher'],
+          }),
+        ]);
+        addTearDown(manager.dispose);
 
         await tester.pumpWidget(
           MaterialApp(
@@ -41,14 +79,17 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
 
         final favChip = find.textContaining('즐겨찾기');
         expect(favChip, findsWidgets);
         await tester.tap(favChip.first);
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 150));
 
         expect(tester.takeException(), isNull);
+        expect(find.textContaining('즐겨찾기'), findsWidgets);
         expect(
           find.byKey(const Key('bodock_store_reset_filters_button')),
           findsOneWidget,
@@ -57,14 +98,13 @@ void main() {
         await tester.tap(
           find.byKey(const Key('bodock_store_reset_filters_button')),
         );
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 150));
         expect(tester.takeException(), isNull);
         expect(
           find.byKey(const Key('bodock_store_catalog_list')),
           findsOneWidget,
         );
-
-        manager.dispose();
       },
     );
   });
@@ -84,7 +124,9 @@ void main() {
         isTrue,
       );
       expect(
-        BodockModuleManager.isWebBdmArchiveUrl('https://bodock.web.app/web-modules/meal/'),
+        BodockModuleManager.isWebBdmArchiveUrl(
+          'https://bodock.web.app/web-modules/meal/',
+        ),
         isFalse,
       );
       expect(BodockModuleManager.isWebBdmArchiveUrl(''), isFalse);
@@ -143,7 +185,7 @@ void main() {
           onOpenModule: (id, _) async => opened.add(id),
         );
         final manager = BodockModuleManager(syscalls: syscalls);
-        await manager.initialize();
+        addTearDown(manager.dispose);
 
         await tester.pumpWidget(
           MaterialApp(
@@ -156,32 +198,33 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
 
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString(
-          'bodock_kv_mod-memo_notes_v1',
-          jsonEncode([
-            {
-              'id': 'n1',
-              'title': '내일 준비물',
-              'body': '색연필과 가위',
-              'pinned': true,
-              'updatedAt': DateTime.now().millisecondsSinceEpoch,
-            },
-          ]),
-        );
-
-        await manager.reloadMemoStorageAndNotify();
-        await tester.pumpAndSettle();
+        await tester.runAsync(() async {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString(
+            'bodock_kv_mod-memo_notes_v1',
+            jsonEncode([
+              {
+                'id': 'n1',
+                'title': '내일 준비물',
+                'body': '색연필과 가위',
+                'pinned': true,
+                'updatedAt': DateTime.now().millisecondsSinceEpoch,
+              },
+            ]),
+          );
+          await manager.reloadMemoStorageAndNotify();
+        });
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
 
         expect(find.text('내일 준비물'), findsOneWidget);
 
         await tester.tap(find.byKey(const Key('bodock_memo_home_widget')));
         await tester.pump();
         expect(opened, contains('memo'));
-
-        manager.dispose();
       },
     );
   });
@@ -212,7 +255,7 @@ void main() {
       'BodockAcademicCalendarPanel shows error instead of empty text on NEIS error response',
       (tester) async {
         final manager = BodockModuleManager();
-        await manager.initialize();
+        addTearDown(manager.dispose);
         manager.syscalls.registerService('sys-neis', (method, params) async {
           if (method == 'getSchedule') {
             return <String, dynamic>{
@@ -237,10 +280,10 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 150));
 
         expect(find.textContaining('ERROR-337'), findsOneWidget);
-        manager.dispose();
       },
     );
   });
@@ -249,6 +292,11 @@ void main() {
     testWidgets(
       'BodockModuleSubWindowApp boots cleanly with owned manager & onOpenModule',
       (tester) async {
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
         await tester.pumpWidget(
           const BodockModuleSubWindowApp(
             args: BodockSubWindowArgs(
@@ -257,8 +305,12 @@ void main() {
             ),
           ),
         );
-        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 150));
         expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
       },
     );
   });
@@ -313,7 +365,8 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
 
       final closeFinder = find.byKey(const Key('bodock_titlebar_close'));
       expect(closeFinder, findsOneWidget);
