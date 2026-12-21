@@ -4,6 +4,7 @@ import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show MethodChannel, MissingPluginException;
 
 import '../models/bodock_module.dart';
 import 'bodock_local_html_host.dart';
@@ -67,6 +68,10 @@ class BodockNativeWebViewController extends ChangeNotifier {
   String get engineName => _engineName;
   String? get currentUrl => _currentUrl;
   String? get currentHtml => _currentHtml;
+  static const MethodChannel _windowOverlayChannel =
+      MethodChannel('com.bodock/window_overlay');
+
+  bool get isDisposed => _disposed;
   String? get lastError => _lastError;
   String? get hostedHtmlUrl => _hostedHtmlHandle?.url;
   bool get isLoopbackHostedHtml => _hostedHtmlHandle?.isLoopbackHttp ?? false;
@@ -333,13 +338,51 @@ class BodockNativeWebViewController extends ChangeNotifier {
     return null;
   }
 
+  /// Explicitly tears down the underlying platform WebView controller and
+  /// hosted HTML server so callers (such as modal viewers) can await clean
+  /// Win32 WebView2 disposal before popping or reopening.
+  Future<void> disposePlatformWebView() async {
+    _windowsReady = false;
+    _isReady = false;
+    final wc = _windowsController;
+    _windowsController = null;
+    _flutterController = null;
+    _safeNotifyListeners();
+    await releaseHostedHtml();
+    if (wc != null) {
+      try {
+        await wc.dispose();
+      } catch (_) {}
+    }
+  }
+
+  /// Reclaims native host keyboard focus from an embedded WebView2 child HWND
+  /// back to the Flutter view (and blurs any active DOM element inside the page).
+  Future<void> reclaimHostFocus() async {
+    try {
+      await evaluateJavascript(
+        'try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (_) {}',
+      );
+    } catch (_) {}
+    if (!kIsWeb && Platform.isWindows) {
+      try {
+        await _windowOverlayChannel.invokeMethod<bool>('focusFlutterView');
+      } on MissingPluginException {
+        // Ignore in headless/test environments without the native runner channel.
+      } catch (_) {}
+    }
+  }
+
   @override
   void dispose() {
     _disposed = true;
+    _windowsReady = false;
+    _isReady = false;
     unawaited(releaseHostedHtml());
-    if (_windowsController != null) {
-      unawaited(_windowsController!.dispose());
-      _windowsController = null;
+    final wc = _windowsController;
+    _windowsController = null;
+    if (wc != null) {
+      unawaited(wc.dispose());
     }
     _flutterController = null;
     super.dispose();
@@ -391,6 +434,7 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
   late final BodockNativeWebViewController _controller;
   late final bool _ownsController;
   StreamSubscription<dynamic>? _windowsMsgSub;
+  int _initGeneration = 0;
   StreamSubscription<ww.LoadingState>? _windowsLoadingSub;
   Timer? _loadTimeoutTimer;
   bool _pageFinished = false;
@@ -525,10 +569,20 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
     }
 
     if (Platform.isWindows) {
+      final gen = ++_initGeneration;
+      ww.WebviewController? wc;
       try {
-        final wc = ww.WebviewController();
+        wc = ww.WebviewController();
         await wc.initialize();
+        if (!mounted || _controller.isDisposed || gen != _initGeneration) {
+          await wc.dispose();
+          return;
+        }
         await wc.setBackgroundColor(widget.backgroundColor);
+        if (!mounted || _controller.isDisposed || gen != _initGeneration) {
+          await wc.dispose();
+          return;
+        }
         _windowsMsgSub = wc.webMessage.listen((msg) {
           final raw = msg is Map || msg is List
               ? jsonEncode(msg)
@@ -557,6 +611,12 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
         if (mounted) setState(() {});
         return;
       } catch (e) {
+        if (wc != null && _controller._windowsController != wc) {
+          try {
+            await wc.dispose();
+          } catch (_) {}
+        }
+        if (!mounted || _controller.isDisposed) return;
         await _mountHeadless(error: e.toString());
         return;
       }

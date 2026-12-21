@@ -67,6 +67,7 @@ ALLOWED_STATIC_HOSTS = frozenset({
     "objects.githubusercontent.com",
     "release-assets.githubusercontent.com",
     "install.753210.xyz",
+    "bodock-install.web.app",
 })
 
 MAX_REQUEST_BYTES = 64 * 1024

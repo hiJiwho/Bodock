@@ -170,7 +170,7 @@
     "message_responses": {
       "$resp_key": {
         ".read": true,
-        ".write": true,
+        ".write": "auth != null",
         ".validate": "!newData.exists() || (newData.hasChildren(['respondedAt']) && newData.child('respondedAt').isNumber())",
         "response": {
           ".validate": "newData.isString() && newData.val().length <= 64"
@@ -193,7 +193,7 @@
         "byClass": {
           "$class_key": {
             ".read": true,
-            ".write": true,
+            ".write": "auth != null",
             ".validate": "!newData.exists() || (newData.hasChildren(['respondedAt', 'classLabel']) && newData.child('respondedAt').isNumber() && newData.child('classLabel').isString())",
             "response": {
               ".validate": "newData.isString() && newData.val().length <= 64"
@@ -227,7 +227,7 @@
       "$school": {
         "$target_key": {
           ".read": true,
-          ".write": true,
+          ".write": "auth != null",
           "$msg_key": {
             ".validate": "!newData.exists() || (newData.hasChildren(['schoolId', 'sentAt']) && newData.child('schoolId').isString() && newData.child('sentAt').isNumber())"
           }
@@ -238,7 +238,7 @@
       "$school": {
         "$class_key": {
           ".read": true,
-          ".write": true,
+          ".write": "auth != null",
           "$slot_key": {
             ".validate": "!newData.exists() || (newData.hasChildren(['grade', 'classNo', 'weekdayIndex', 'period']) && newData.child('grade').isNumber() && newData.child('classNo').isNumber() && newData.child('weekdayIndex').isNumber() && newData.child('period').isNumber())"
           }
@@ -250,7 +250,7 @@
         "$room_id": {
           "reservations": {
             ".read": true,
-            ".write": true,
+            ".write": "auth != null",
             "$reservation_id": {
               ".validate": "!newData.exists() || newData.hasChildren(['id'])"
             }
@@ -275,7 +275,7 @@
       "$school": {
         "$class_id": {
           ".read": true,
-          ".write": true,
+          ".write": "auth != null",
           ".validate": "!newData.exists() || (newData.hasChildren(['schoolCode', 'classId', 'updatedAt']) && newData.child('schoolCode').isString() && newData.child('schoolCode').val().length <= 48 && newData.child('classId').isString() && newData.child('classId').val().length <= 48 && newData.child('updatedAt').isNumber())",
           "schoolCode": {
             ".validate": "newData.isString() && newData.val().length <= 48"

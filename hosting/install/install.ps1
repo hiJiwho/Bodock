@@ -105,7 +105,8 @@ function Test-AllowedDownloadUrl {
     }
     if ($hostLower -eq 'objects.githubusercontent.com' -or
         $hostLower -eq 'release-assets.githubusercontent.com' -or
-        $hostLower -eq 'install.753210.xyz') {
+        $hostLower -eq 'install.753210.xyz' -or
+        $hostLower -eq 'bodock-install.web.app') {
         return $true
     }
     return $false

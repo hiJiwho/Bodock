@@ -17,6 +17,7 @@ internal static class UrlValidator
         "objects.githubusercontent.com",
         "release-assets.githubusercontent.com",
         "install.753210.xyz",
+        "bodock-install.web.app",
     };
 
     public static bool IsAllowedOrigin(string? urlOrOrigin)

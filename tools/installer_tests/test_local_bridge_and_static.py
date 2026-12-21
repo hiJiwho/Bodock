@@ -355,6 +355,7 @@ class StaticContractAndSyntaxTests(unittest.TestCase):
         self.assertIn("AreHostObjectsAllowed = false", main_form)
 
         self.assertIn(r"install\.753210\.xyz", url_val)
+        self.assertIn("bodock-install.web.app", url_val)
         self.assertIn("Bodock-releases|Bodock|Codock", url_val)
         self.assertIn('["bodock"]', catalog)
         self.assertIn('["codock"]', catalog)

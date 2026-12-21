@@ -100,7 +100,7 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
           child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text('수업 메모 · 클라우드 노트',
+                const Text('수업 메모 (이 기기에 저장)',
                     style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
                 const SizedBox(height: 10),
                 TextField(

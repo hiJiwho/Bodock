@@ -582,16 +582,25 @@ void main() {
         for (final mod in modules) {
           final id = mod['id']?.toString() ?? '<unknown>';
           final url = mod['url']?.toString() ?? '';
+          final isPendingNative = mod['pending'] == true && id == 'oobe';
           expect(
             url,
             isNot(contains(brokenMirrorFragment)),
             reason: '$rel module "$id" url must not point to broken mirror',
           );
-          expect(
-            url,
-            startsWith(rawPrefix),
-            reason: '$rel module "$id" url must start with $rawPrefix',
-          );
+          if (isPendingNative) {
+            expect(
+              url,
+              isEmpty,
+              reason: '$rel Flutter-native pending module "$id" should not point to a 404 sysmod archive',
+            );
+          } else {
+            expect(
+              url,
+              startsWith(rawPrefix),
+              reason: '$rel module "$id" url must start with $rawPrefix',
+            );
+          }
         }
       }
 

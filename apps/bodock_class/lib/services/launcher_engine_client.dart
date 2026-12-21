@@ -60,8 +60,8 @@ class LauncherEngineClient {
           {'request': jsonEncode({'method': 'ping'})},
         );
         if (raw != null) {
-          final parsed = jsonDecode(raw) as Map<String, dynamic>;
-          if (parsed['ok'] == true) {
+          final parsed = _decodeJsonObject(raw);
+          if (parsed != null && parsed['ok'] == true) {
             _backend = EngineBackend.androidJava;
             _initialized = true;
             return await getState();
@@ -89,28 +89,55 @@ class LauncherEngineClient {
     return _fallback.state(_backend);
   }
 
+  static Map<String, dynamic>? _decodeJsonObject(String? raw) {
+    if (raw == null) return null;
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(trimmed);
+      if (decoded is Map) {
+        return Map<String, dynamic>.from(decoded);
+      }
+    } catch (_) {
+      return null;
+    }
+    return null;
+  }
+
   Future<Map<String, dynamic>> _callRpc(Map<String, dynamic> request) async {
     final encoded = jsonEncode(request);
     if (_customTransport != null) {
-      final raw = await _customTransport(encoded);
-      return Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      try {
+        final raw = await _customTransport(encoded);
+        final parsed = _decodeJsonObject(raw);
+        if (parsed != null) return parsed;
+      } catch (_) {}
+      return _fallback.handle(request, _backend);
     }
 
     if (_backend == EngineBackend.androidJava) {
-      final raw = await _channel.invokeMethod<String>(
-        'callEngine',
-        {'request': encoded},
-      );
-      return Map<String, dynamic>.from(jsonDecode(raw ?? '{}') as Map);
+      try {
+        final raw = await _channel.invokeMethod<String>(
+          'callEngine',
+          {'request': encoded},
+        );
+        final parsed = _decodeJsonObject(raw);
+        if (parsed != null) return parsed;
+      } catch (_) {}
+      return _fallback.handle(request, _backend);
     }
 
     if (_backend == EngineBackend.jvmStdio) {
       final process = _jvmProcess;
       if (process == null) {
-        throw StateError('JVM engine process not running');
+        return _fallback.handle(request, _backend);
       }
-      final raw = await process.sendLine(encoded);
-      return Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      try {
+        final raw = await process.sendLine(encoded);
+        final parsed = _decodeJsonObject(raw);
+        if (parsed != null) return parsed;
+      } catch (_) {}
+      return _fallback.handle(request, _backend);
     }
 
     return _fallback.handle(request, _backend);

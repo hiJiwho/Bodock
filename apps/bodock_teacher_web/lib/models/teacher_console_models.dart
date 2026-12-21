@@ -76,7 +76,9 @@ class TeacherSession {
   const TeacherSession({
     this.teacherName = '선생님',
     this.schoolName = '우리학교',
-    this.schoolCode = 'bodock_demo',
+    this.schoolCode = '',
+    this.officeCode = '',
+    this.comciganCode = '',
     this.homeroomGrade = 2,
     this.homeroomClass = 3,
     this.enableRemoteSync = true,
@@ -92,7 +94,11 @@ class TeacherSession {
   final String teacherName;
   final String schoolName;
   final String schoolCode;
+  final String officeCode;
+  final String comciganCode;
   final int homeroomGrade;
+
+  bool get hasSchoolProfile => normalizedSchoolCode.isNotEmpty;
   final int homeroomClass;
   final bool enableRemoteSync;
   final String? rtdbAuthToken;

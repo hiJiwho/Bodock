@@ -40,7 +40,7 @@ class _CockpitPanelState extends State<CockpitPanel> {
     setState(() => _signingIn = true);
     try {
       final result = await widget.manager.startTeacherGoogleLogin(
-        loginPortalBaseUrl: BodockDomains.loginPortalFallbackUrl,
+        loginPortalBaseUrl: BodockDomains.loginPortalBaseUrl,
       );
       if (!mounted) return;
       final ok = result.success || widget.manager.isTeacherSignedIn;
@@ -49,7 +49,19 @@ class _CockpitPanelState extends State<CockpitPanel> {
           : (result.error?.trim().isNotEmpty == true
               ? result.error!.trim()
               : 'Google 로그인이 취소되었거나 완료되지 않았습니다.');
-      messenger?.showSnackBar(SnackBar(content: Text(msg)));
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(msg),
+          action: ok
+              ? null
+              : SnackBarAction(
+                  label: '열기',
+                  onPressed: () {
+                    bodockWebOpenExternalUrl(BodockDomains.loginPortalBaseUrl);
+                  },
+                ),
+        ),
+      );
       setState(() {});
     } catch (e) {
       if (!mounted) return;

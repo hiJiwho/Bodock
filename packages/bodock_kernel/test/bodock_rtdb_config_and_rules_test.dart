@@ -136,7 +136,7 @@ void main() {
       final byClass = bySchool[r'$class_id'] as Map<String, dynamic>;
 
       expect(byClass['.read'], isTrue);
-      expect(byClass['.write'], isTrue);
+      expect(byClass['.write'], 'auth != null');
 
       final validate = byClass['.validate'].toString();
       expect(validate, contains('!newData.exists()'));
@@ -287,7 +287,7 @@ void main() {
       expect((rules['message_responses'] as Map).containsKey('.write'), isFalse);
       final msgResp = (rules['message_responses'] as Map)[r'$resp_key'] as Map<String, dynamic>;
       expect(msgResp['.read'], isTrue);
-      expect(msgResp['.write'], isTrue);
+      expect(msgResp['.write'], 'auth != null');
       expect(msgResp['.validate'].toString(), contains("newData.hasChildren(['respondedAt'])"));
       expect((msgResp['response'] as Map)['.validate'].toString(), contains('<= 64'));
       expect((msgResp['responseText'] as Map)['.validate'].toString(), contains('<= 500'));
@@ -298,7 +298,7 @@ void main() {
       expect((msgResp[r'$other'] as Map)['.validate'], isFalse);
       final byClass = (msgResp['byClass'] as Map)[r'$class_key'] as Map<String, dynamic>;
       expect(byClass['.read'], isTrue);
-      expect(byClass['.write'], isTrue);
+      expect(byClass['.write'], 'auth != null');
       expect(byClass['.validate'].toString(), contains("newData.hasChildren(['respondedAt', 'classLabel'])"));
       expect((byClass['response'] as Map)['.validate'].toString(), contains('<= 64'));
       expect((byClass['responseText'] as Map)['.validate'].toString(), contains('<= 500'));
