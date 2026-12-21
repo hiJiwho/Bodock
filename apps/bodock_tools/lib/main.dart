@@ -57,9 +57,16 @@ class BodockToolsApp extends StatelessWidget {
 }
 
 class BodockToolsHome extends StatefulWidget {
-  const BodockToolsHome({super.key, this.initialModuleId});
+  const BodockToolsHome({
+    super.key,
+    this.initialModuleId,
+    this.debugManager,
+    this.debugStartReady = false,
+  });
 
   final String? initialModuleId;
+  final BodockModuleManager? debugManager;
+  final bool debugStartReady;
 
   @override
   State<BodockToolsHome> createState() => _BodockToolsHomeState();
@@ -196,10 +203,12 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
     unawaited(pcSyncService.load());
     unawaited(trayService.initialize());
     unawaited(_syncDeepLinkProtocolStatus());
+    _ready = widget.debugStartReady;
     _launchTargetId = widget.initialModuleId;
-    _manager = BodockModuleManager(
-      syscalls: BodockSyscalls(onOpenModule: _openModuleById),
-    );
+    _manager = widget.debugManager ??
+        BodockModuleManager(
+          syscalls: BodockSyscalls(onOpenModule: _openModuleById),
+        );
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted || !_ready) return;
       final now = DateTime.now();
@@ -241,7 +250,9 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
     _adminSchoolQueryController.dispose();
     _adminTextbookSubjectController.dispose();
     _adminTextbookUrlController.dispose();
-    _manager.dispose();
+    if (widget.debugManager == null) {
+      _manager.dispose();
+    }
     super.dispose();
   }
 
@@ -1059,6 +1070,7 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
     final badgeLabel = Text('$updateCount');
 
     return Container(
+      width: extended ? 236 : 78,
       decoration: const BoxDecoration(
         color: BodockColors.surface,
         border: Border(

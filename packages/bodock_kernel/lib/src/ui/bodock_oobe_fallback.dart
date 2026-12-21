@@ -621,8 +621,9 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
   }
 
   void _continueOffline() {
+    final allowEmptySchool = widget.manager.userRole == 'teacher';
     if (!widget.manager.oobeCompleted ||
-        widget.manager.schoolId.trim().isEmpty) {
+        (!allowEmptySchool && widget.manager.schoolId.trim().isEmpty)) {
       setState(() {
         _error = null;
         _subStatus = null;
@@ -1909,7 +1910,9 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
             resolvedSchoolCode.isNotEmpty &&
             _schoolNameController.text.trim() != resolvedSchoolCode
         ? '${_schoolNameController.text.trim()} · NEIS 코드($resolvedSchoolCode)'
-        : 'NEIS 코드($resolvedSchoolCode)';
+        : (resolvedSchoolCode.isNotEmpty
+            ? 'NEIS 코드($resolvedSchoolCode)'
+            : '학교 미등록 (나중에 등록)');
     const visibleWithoutScroll = 6;
     final overflowCount = _roleMatchedCandidates.length > visibleWithoutScroll
         ? _roleMatchedCandidates.length - visibleWithoutScroll
