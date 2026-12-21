@@ -579,18 +579,34 @@ bool FlutterWindow::OnCreate() {
             HWND fg = ::GetForegroundWindow();
             DWORD cur_tid = ::GetCurrentThreadId();
             DWORD fg_tid = fg ? ::GetWindowThreadProcessId(fg, nullptr) : 0;
-            bool attached = false;
-            if (fg_tid != 0 && fg_tid != cur_tid) {
-              attached = (::AttachThreadInput(cur_tid, fg_tid, TRUE) != FALSE);
+            GUITHREADINFO gti{};
+            gti.cbSize = sizeof(GUITHREADINFO);
+            DWORD focus_tid = 0;
+            if (::GetGUIThreadInfo(fg_tid, &gti) && gti.hwndFocus != nullptr) {
+              focus_tid = ::GetWindowThreadProcessId(gti.hwndFocus, nullptr);
             }
-            ::BringWindowToTop(hwnd);
-            ::SetForegroundWindow(hwnd);
-            ::SetActiveWindow(hwnd);
+            bool attached_fg = false;
+            bool attached_focus = false;
+            if (fg_tid != 0 && fg_tid != cur_tid) {
+              attached_fg = (::AttachThreadInput(cur_tid, fg_tid, TRUE) != FALSE);
+            }
+            if (focus_tid != 0 && focus_tid != cur_tid && focus_tid != fg_tid) {
+              attached_focus =
+                  (::AttachThreadInput(cur_tid, focus_tid, TRUE) != FALSE);
+            }
+            if (fg != hwnd) {
+              ::BringWindowToTop(hwnd);
+              ::SetForegroundWindow(hwnd);
+              ::SetActiveWindow(hwnd);
+            }
             if (child != nullptr && ::IsWindow(child)) {
               ::SetFocus(child);
               focused = (::GetFocus() == child);
             }
-            if (attached) {
+            if (attached_focus) {
+              ::AttachThreadInput(cur_tid, focus_tid, FALSE);
+            }
+            if (attached_fg) {
               ::AttachThreadInput(cur_tid, fg_tid, FALSE);
             }
           }

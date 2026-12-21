@@ -45,6 +45,8 @@ class BodockNativeWebViewController extends ChangeNotifier {
   wf.WebViewController? _flutterController;
   ww.WebviewController? _windowsController;
   BodockHostedHtmlHandle? _hostedHtmlHandle;
+  int _loadGeneration = 0;
+  int _disposeGeneration = 0;
   bool _windowsReady = false;
   bool _isReady = false;
   bool _disposed = false;
@@ -196,7 +198,9 @@ class BodockNativeWebViewController extends ChangeNotifier {
   }
 
   Future<void> loadHtmlString(String html, {String? baseUrl}) async {
+    final loadGen = ++_loadGeneration;
     await releaseHostedHtml();
+    if (_disposed || loadGen != _loadGeneration) return;
     _currentHtml = html;
     _baseUrl = baseUrl;
     _currentUrl = baseUrl;
@@ -213,7 +217,7 @@ class BodockNativeWebViewController extends ChangeNotifier {
       Object? loopbackError;
       try {
         final handle = await _localHtmlHost.hostViaLoopbackHttp(html);
-        if (_disposed) {
+        if (_disposed || loadGen != _loadGeneration) {
           await handle.dispose();
           return;
         }
@@ -230,7 +234,7 @@ class BodockNativeWebViewController extends ChangeNotifier {
       Object? fileError;
       try {
         final handle = await _localHtmlHost.hostViaTempFile(html);
-        if (_disposed) {
+        if (_disposed || loadGen != _loadGeneration) {
           await handle.dispose();
           return;
         }
@@ -268,12 +272,33 @@ class BodockNativeWebViewController extends ChangeNotifier {
 
   Future<void> reload() async {
     if (_flutterController != null) {
-      await _flutterController!.reload();
-      return;
+      try {
+        await _flutterController!.reload();
+        return;
+      } catch (_) {}
     }
     if (_windowsReady && _windowsController != null) {
-      await _windowsController!.reload();
-      return;
+      // If we know the target URL/HTML, prefer explicit re-navigation on error
+      // or if reload fails so a blank/stuck WebView2 page actually recovers.
+      try {
+        if (_currentHtml != null) {
+          await loadHtmlString(_currentHtml!, baseUrl: _baseUrl);
+          return;
+        }
+        if (_currentUrl != null &&
+            _currentUrl!.isNotEmpty &&
+            _currentUrl != 'about:blank') {
+          await loadUrl(_currentUrl!);
+          return;
+        }
+        await _windowsController!.reload();
+        return;
+      } catch (e) {
+        _lastError = e.toString();
+        onError?.call(_lastError!);
+        _safeNotifyListeners();
+        return;
+      }
     }
     if (_currentHtml != null) {
       await loadHtmlString(_currentHtml!, baseUrl: _baseUrl);
@@ -364,6 +389,8 @@ class BodockNativeWebViewController extends ChangeNotifier {
   }
 
   Future<void> disposePlatformWebView() async {
+    _disposeGeneration++;
+    _loadGeneration++;
     _windowsReady = false;
     _isReady = false;
     final cancelSubs = _onCancelWindowsSubs;
@@ -505,9 +532,16 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
   void _handleRetry() {
     _pageFinished = false;
     _controller.clearError();
+    final targetUrl =
+        _controller.currentUrl ?? widget.initialUrl ?? widget.baseUrl ?? 'about:blank';
+    widget.onPageStarted?.call(targetUrl);
     _startLoadTimeout();
     if (widget.onRetry != null) {
       widget.onRetry!();
+      return;
+    }
+    if (!kIsWeb && Platform.isWindows && !_controller._hasTransport) {
+      unawaited(_initPlatformWebView());
       return;
     }
     unawaited(_controller.reload());
@@ -601,21 +635,33 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
 
     if (Platform.isWindows) {
       final gen = ++_initGeneration;
+      final disposeGen = _controller._disposeGeneration;
       await BodockNativeWebViewController._awaitPendingWindowsDispose();
-      if (!mounted || _controller.isDisposed || gen != _initGeneration) {
+      if (!mounted ||
+          _controller.isDisposed ||
+          gen != _initGeneration ||
+          disposeGen != _controller._disposeGeneration) {
         return;
       }
       ww.WebviewController? wc;
       try {
         wc = ww.WebviewController();
-        await wc.initialize();
-        if (!mounted || _controller.isDisposed || gen != _initGeneration) {
-          await wc.dispose();
+        await wc.initialize().timeout(const Duration(seconds: 8));
+        if (!mounted ||
+            _controller.isDisposed ||
+            gen != _initGeneration ||
+            disposeGen != _controller._disposeGeneration) {
+          await BodockNativeWebViewController._enqueueWindowsDispose(wc);
           return;
         }
-        await wc.setBackgroundColor(widget.backgroundColor);
-        if (!mounted || _controller.isDisposed || gen != _initGeneration) {
-          await wc.dispose();
+        await wc
+            .setBackgroundColor(widget.backgroundColor)
+            .timeout(const Duration(seconds: 2));
+        if (!mounted ||
+            _controller.isDisposed ||
+            gen != _initGeneration ||
+            disposeGen != _controller._disposeGeneration) {
+          await BodockNativeWebViewController._enqueueWindowsDispose(wc);
           return;
         }
         _windowsMsgSub = wc.webMessage.listen((msg) {
@@ -629,8 +675,16 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
           final activeUrl =
               _controller.currentUrl ?? widget.baseUrl ?? 'about:blank';
           if (state == ww.LoadingState.loading) {
+            _pageFinished = false;
+            _startLoadTimeout();
             widget.onPageStarted?.call(activeUrl);
           } else if (state == ww.LoadingState.navigationCompleted) {
+            final expectsRealUrl = widget.initialUrl != null &&
+                widget.initialUrl!.isNotEmpty &&
+                widget.initialUrl != 'about:blank';
+            if (expectsRealUrl && activeUrl == 'about:blank') {
+              return;
+            }
             _markPageFinished(activeUrl);
           }
         });
@@ -643,6 +697,9 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
           if (identical(_windowsLoadingSub, loadingSub)) _windowsLoadingSub = null;
         };
         _controller._attachWindows(wc);
+        // Start the load timeout now that WebView2 init & prior teardown finished.
+        _pageFinished = false;
+        _startLoadTimeout();
         if (widget.initialHtml != null) {
           await _controller.loadHtmlString(
             widget.initialHtml!,
@@ -656,7 +713,7 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
       } catch (e) {
         if (wc != null && _controller._windowsController != wc) {
           try {
-            await wc.dispose();
+            await BodockNativeWebViewController._enqueueWindowsDispose(wc);
           } catch (_) {}
         }
         if (!mounted || _controller.isDisposed) return;

@@ -46,6 +46,7 @@ class BodockTbpDhashEngine {
   int _webVirtualPage = 1;
   DateTime? _lastNavTime;
   Timer? _focusPollingTimer;
+  bool _checkInFlight = false;
   final List<Timer> _burstTimers = <Timer>[];
   bool _disposed = false;
 
@@ -217,7 +218,7 @@ class BodockTbpDhashEngine {
             styleEl.id = styleId;
             document.head.appendChild(styleEl);
           }
-          var targetCss = 'html, body { width: 100% !important; height: 100% !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; background-color: #0F0E17 !important; box-sizing: border-box !important; }';
+          var targetCss = 'html, body { width: 100% !important; height: 100% !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; box-sizing: border-box !important; }';
           if (styleEl && styleEl.textContent !== targetCss) {
             styleEl.textContent = targetCss;
           }
@@ -259,6 +260,18 @@ class BodockTbpDhashEngine {
       }
 
       function interceptNavKey(e) {
+        if (e && (e.key === 'Escape' || e.keyCode === 27)) {
+          if (e.repeat) return;
+          try {
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+          } catch (_) {}
+          if (e.type === 'keydown') {
+            postToFlutter({ type: 'bodock_tbp_escape' });
+          }
+          return;
+        }
         if (isEditableTarget(e.target)) return;
         if (['ArrowRight', 'ArrowLeft', 'PageDown', 'PageUp', 'Space', ' '].indexOf(e.key) !== -1 ||
             [39, 37, 34, 33, 32].indexOf(e.keyCode) !== -1) {
@@ -649,7 +662,7 @@ class BodockTbpDhashEngine {
 
       if (!window.__boardestDhashInjected) {
         window.__boardestDhashInjected = true;
-        setInterval(function() { window.checkPage(false); }, 250);
+        window.__bstIntervalId = setInterval(function() { window.checkPage(false); }, 1000);
         window.addEventListener('hashchange', window.__bstScheduleBurstCheck);
         window.addEventListener('popstate', window.__bstScheduleBurstCheck);
         window.addEventListener('click', window.__bstScheduleBurstCheck, true);
@@ -690,6 +703,16 @@ class BodockTbpDhashEngine {
             attributes: true,
             attributeFilter: ['class', 'style', 'src', 'data-page', 'aria-current']
           });
+          window.__bstMutationObserver = mo;
+          window.__bstCleanup = function() {
+            try { if (window.__bstIntervalId) { clearInterval(window.__bstIntervalId); window.__bstIntervalId = null; } } catch(_) {}
+            try { if (window.__bstMutationObserver) { window.__bstMutationObserver.disconnect(); window.__bstMutationObserver = null; } } catch(_) {}
+            try {
+              var timers = window.__bstBurstTimers || [];
+              for (var i = 0; i < timers.length; i++) clearTimeout(timers[i]);
+              window.__bstBurstTimers = [];
+            } catch(_) {}
+          };
         } catch(_) {}
       }
     })();
@@ -1512,7 +1535,13 @@ class BodockTbpDhashEngine {
   }
 
   Future<void> _runLightweightCheck({bool force = false}) async {
-    await _executeScript(buildLightweightCheckJsScript(force: force));
+    if (_checkInFlight && !force) return;
+    _checkInFlight = true;
+    try {
+      await _executeScript(buildLightweightCheckJsScript(force: force));
+    } finally {
+      _checkInFlight = false;
+    }
   }
 
   void _onNewHash(String newHash) {
@@ -1535,10 +1564,19 @@ class BodockTbpDhashEngine {
   }
 
   void dispose() {
+    final ctrl = _controller;
     _disposed = true;
     _focusPollingTimer?.cancel();
     _focusPollingTimer = null;
     _cancelBurstTimers();
     _controller = null;
+    if (ctrl != null && !ctrl.isDisposed) {
+      unawaited(
+        ctrl
+            .evaluateJavascript('if (window.__bstCleanup) { window.__bstCleanup(); }')
+            .timeout(const Duration(milliseconds: 120))
+            .catchError((_) => null),
+      );
+    }
   }
 }

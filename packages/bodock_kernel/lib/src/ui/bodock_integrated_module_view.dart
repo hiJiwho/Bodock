@@ -31,6 +31,7 @@ import 'bodock_search_panel.dart';
 import 'bodock_video_player_panel.dart';
 import 'bodock_store_view.dart';
 import 'bodock_tbp_creator_dialog.dart';
+import 'bodock_modal_overlay_registry.dart';
 import 'bodock_tbp_viewer_dialog.dart';
 
 
@@ -1867,7 +1868,7 @@ class _BodockIntegratedModuleViewState
           if (event is KeyDownEvent &&
               event.logicalKey == LogicalKeyboardKey.escape) {
             if (_shouldIgnoreEscapeForModal()) {
-              return KeyEventResult.ignored;
+              return KeyEventResult.handled;
             }
             _handleClose();
             return KeyEventResult.handled;
@@ -1939,12 +1940,8 @@ class _BodockIntegratedModuleViewState
   }
 
   bool _shouldIgnoreEscapeForModal() {
+    if (BodockModalOverlayRegistry.instance.isEscapeBlocked) return true;
     if (_tbpDialogOpen) return true;
-    final closedAt = _tbpDialogClosedAt;
-    if (closedAt != null &&
-        DateTime.now().difference(closedAt) < const Duration(milliseconds: 350)) {
-      return true;
-    }
     final route = ModalRoute.of(context);
     if (route != null && !route.isCurrent) return true;
     return false;
@@ -2052,7 +2049,6 @@ class _BodockIntegratedModuleViewState
 
   bool _isFullscreen = false;
   bool _tbpDialogOpen = false;
-  DateTime? _tbpDialogClosedAt;
   final FocusNode _moduleFocusNode = FocusNode(debugLabel: 'bodock_integrated_module_focus');
 
   Future<void> _handleToggleFullscreen() async {
@@ -4109,6 +4105,7 @@ class _BodockIntegratedModuleViewState
     final isWeb = kIsWeb || BodockTbpViewerDialog.debugForceWebTbpBlock == true;
     final previousFocus = FocusManager.instance.primaryFocus;
     _tbpDialogOpen = true;
+    final overlayToken = BodockModalOverlayRegistry.instance.acquire();
     try {
       await showDialog<void>(
         context: context,
@@ -4137,7 +4134,10 @@ class _BodockIntegratedModuleViewState
       );
     } finally {
       _tbpDialogOpen = false;
-      _tbpDialogClosedAt = DateTime.now();
+      BodockModalOverlayRegistry.instance.release(
+        overlayToken,
+        deferThroughCurrentFrame: true,
+      );
       if (mounted) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;

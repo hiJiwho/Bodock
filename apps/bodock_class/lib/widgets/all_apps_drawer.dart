@@ -618,6 +618,8 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
       brightness:
           widget.settings.isDarkSurface ? Brightness.dark : Brightness.light,
       colorSchemeSeed: widget.settings.primaryColor,
+      fontFamily: BoardestTokens.fontFamily,
+      fontFamilyFallback: BoardestTokens.fontFamilyFallback,
     );
     final a11y = BodockAccessibilityFlags.of(context);
     final effectiveLocalTheme = applyClassAccessibilityTheme(

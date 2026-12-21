@@ -14,6 +14,7 @@ import '../runtime/bodock_native_window_launcher_stub.dart'
 import '../runtime/bodock_sub_window_args.dart';
 import '../syscalls/bodock_syscalls.dart';
 import '../theme/bodock_design_system.dart';
+import 'bodock_modal_overlay_registry.dart';
 import 'bodock_custom_title_bar.dart';
 import 'bodock_module_launcher.dart';
 
@@ -52,19 +53,21 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
   bool _loading = true;
   bool _closing = false;
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
-  DateTime? _lastOverlayPoppedAt;
+  bool _overlayPopFrameGuard = false;
   late final _SubWindowOverlayObserver _overlayObserver =
       _SubWindowOverlayObserver(
-        onOverlayPopped: () => _lastOverlayPoppedAt = DateTime.now(),
+        onOverlayPopped: () {
+          _overlayPopFrameGuard = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            _overlayPopFrameGuard = false;
+          });
+        },
       );
 
   bool get _shouldIgnoreEscapeForOverlay {
+    if (BodockModalOverlayRegistry.instance.isEscapeBlocked) return true;
+    if (_overlayPopFrameGuard) return true;
     if (_navigatorKey.currentState?.canPop() == true) return true;
-    final poppedAt = _lastOverlayPoppedAt;
-    if (poppedAt != null &&
-        DateTime.now().difference(poppedAt) < const Duration(milliseconds: 350)) {
-      return true;
-    }
     return false;
   }
 
@@ -307,9 +310,7 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
   @override
   Widget build(BuildContext context) {
     final effectiveTheme = widget.theme ??
-        ThemeData(
-          useMaterial3: true,
-          brightness: Brightness.dark,
+        bodockThemeData().copyWith(
           scaffoldBackgroundColor: BodockSurfaceTokens.bg,
         );
 
@@ -325,7 +326,7 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
             if (event is KeyDownEvent &&
                 event.logicalKey == LogicalKeyboardKey.escape) {
               if (_shouldIgnoreEscapeForOverlay) {
-                return KeyEventResult.ignored;
+                return KeyEventResult.handled;
               }
               _handleEscapeClose();
               return KeyEventResult.handled;
@@ -393,6 +394,12 @@ class _SubWindowOverlayObserver extends NavigatorObserver {
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
     super.didPop(route, previousRoute);
+    onOverlayPopped();
+  }
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    super.didRemove(route, previousRoute);
     onOverlayPopped();
   }
 }

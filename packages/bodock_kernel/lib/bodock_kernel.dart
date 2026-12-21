@@ -74,6 +74,7 @@ export 'src/ui/bodock_bootstrap_screen.dart';
 export 'src/ui/bodock_local_qr_view.dart';
 export 'src/ui/bodock_module_launcher.dart';
 export 'src/ui/bodock_module_sub_window_app.dart';
+export 'src/ui/bodock_modal_overlay_registry.dart';
 export 'src/evc/bodock_bdm_spec.dart';
 export 'src/evc/bodock_module_crypto.dart';
 export 'src/evc/bodock_ab_slot_store.dart';

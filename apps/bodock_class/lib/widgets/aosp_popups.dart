@@ -304,6 +304,8 @@ class WallpaperStyleSheet extends StatelessWidget {
         useMaterial3: true,
         brightness: settings.isDarkSurface ? Brightness.dark : Brightness.light,
         colorSchemeSeed: settings.primaryColor,
+        fontFamily: BoardestTokens.fontFamily,
+        fontFamilyFallback: BoardestTokens.fontFamilyFallback,
       ),
       highContrast: a11y.highContrast,
       boldText: a11y.boldText,

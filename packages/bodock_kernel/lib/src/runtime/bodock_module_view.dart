@@ -13,6 +13,7 @@ import '../evc/bodock_evc_runtime.dart'
 import '../models/bodock_module.dart';
 import '../models/bodock_native_modules.dart';
 import '../theme/bodock_design_system.dart';
+import '../ui/bodock_modal_overlay_registry.dart';
 import 'bodock_web_platform_stub.dart'
     if (dart.library.html) 'bodock_web_platform_web.dart';
 import 'bodock_domains.dart';
@@ -924,6 +925,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
 
     if (_bdmWidget != null) {
       void handleEsc() {
+        if (BodockModalOverlayRegistry.instance.isEscapeBlocked) return;
         final route = ModalRoute.of(context);
         if (route != null && !route.isCurrent) return;
         if (Navigator.of(context, rootNavigator: true).canPop()) return;
@@ -941,12 +943,15 @@ class _BodockModuleViewState extends State<BodockModuleView> {
           onKeyEvent: (_, event) {
             if (event is KeyDownEvent &&
                 event.logicalKey == LogicalKeyboardKey.escape) {
+              if (BodockModalOverlayRegistry.instance.isEscapeBlocked) {
+                return KeyEventResult.handled;
+              }
               final route = ModalRoute.of(context);
               if (route != null && !route.isCurrent) {
-                return KeyEventResult.ignored;
+                return KeyEventResult.handled;
               }
               if (Navigator.of(context, rootNavigator: true).canPop()) {
-                return KeyEventResult.ignored;
+                return KeyEventResult.handled;
               }
               handleEsc();
               return KeyEventResult.handled;

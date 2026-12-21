@@ -15,6 +15,7 @@ import '../services/bodock_tbp_link_service.dart';
 import '../services/bodock_tbp_storage_service.dart';
 import 'bodock_tbp_capture_stub.dart'
     if (dart.library.io) 'bodock_tbp_capture_io.dart';
+import 'bodock_modal_overlay_registry.dart';
 import 'bodock_tbp_dhash_engine.dart';
 import 'bodock_tbp_package_stub.dart'
     if (dart.library.io) 'bodock_tbp_package_io.dart';
@@ -693,6 +694,10 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   int? _totalPages;
   bool _isClosing = false;
   bool _webViewPageLoaded = false;
+  bool _webViewError = false;
+  bool _autoRetriedOnce = false;
+  int _webViewReloadNonce = 0;
+  Object? _modalOverlayToken;
   DateTime? _lastReclaimFocusAt;
   final List<Timer> _postJumpCheckTimers = <Timer>[];
   final FocusNode _pageJumpGoFocusNode = FocusNode(canRequestFocus: false);
@@ -797,6 +802,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
             unawaited(_handleDownloadRequest(downloadUrl, filename));
           },
         );
+    _modalOverlayToken = BodockModalOverlayRegistry.instance.acquire();
     _webViewController.onJsMessage = _onWebViewJsMessage;
     _pageJumpFocusNode.addListener(_onPageJumpFocusChanged);
     if (!kIsWeb) {
@@ -868,7 +874,12 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     _pageJumpFocusNode.dispose();
     _pageJumpGoFocusNode.dispose();
     _penController.removeListener(_onPenChanged);
-    unawaited(_saveCurrentState());
+    if (_webViewController.onJsMessage == _onWebViewJsMessage) {
+      _webViewController.onJsMessage = null;
+    }
+    if (!_isClosing) {
+      unawaited(_saveCurrentState());
+    }
     if (_ownsDhashEngine) {
       _dhashEngine.dispose();
     }
@@ -877,6 +888,14 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     }
     if (_ownsPenController) {
       _penController.dispose();
+    }
+    final overlayToken = _modalOverlayToken;
+    _modalOverlayToken = null;
+    if (overlayToken != null) {
+      BodockModalOverlayRegistry.instance.release(
+        overlayToken,
+        deferThroughCurrentFrame: true,
+      );
     }
     super.dispose();
   }
@@ -1518,24 +1537,48 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     );
   }
 
-  void _reclaimHostFocusThrottled() {
+  Future<void> _reclaimHostFocus({bool force = false}) async {
     final now = DateTime.now();
-    if (_lastReclaimFocusAt != null &&
+    if (!force &&
+        _lastReclaimFocusAt != null &&
         now.difference(_lastReclaimFocusAt!) < const Duration(milliseconds: 120)) {
       return;
     }
     _lastReclaimFocusAt = now;
-    unawaited(_webViewController.reclaimHostFocus());
+    try {
+      await _webViewController.reclaimHostFocus();
+    } catch (_) {}
+  }
+
+  void _reclaimHostFocusThrottled() {
+    unawaited(_reclaimHostFocus(force: false));
+  }
+
+  void _focusPageJumpInputOnPointerDown() {
+    if (!_pageJumpFocusNode.hasFocus && _pageJumpFocusNode.canRequestFocus) {
+      _pageJumpFocusNode.requestFocus();
+    }
+    if (mounted) setState(() {});
+    unawaited(() async {
+      await _reclaimHostFocus(force: true);
+      if (!mounted || _isClosing) return;
+      if (!_pageJumpFocusNode.hasFocus && _pageJumpFocusNode.canRequestFocus) {
+        _pageJumpFocusNode.requestFocus();
+      }
+      if (mounted) setState(() {});
+    }());
   }
 
   void _onPageJumpFocusChanged() {
     if (_pageJumpFocusNode.hasFocus) {
       _reclaimHostFocusThrottled();
     }
+    if (mounted) setState(() {});
   }
 
   void _onWebViewJsMessage(String raw) {
     if (raw.contains('bodock_tbp_escape')) {
+      if (_isClosing) return;
       unawaited(_handleClosePressed());
       return;
     }
@@ -1545,22 +1588,69 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   Future<void> _installWebViewEscapeBridge() async {
     const script = '''
 (function() {
-  if (window.__bodockTbpEscInstalled) return;
-  window.__bodockTbpEscInstalled = true;
-  window.addEventListener('keydown', function(e) {
+  function postEsc() {
+    var payload = JSON.stringify({ type: 'bodock_tbp_escape' });
+    try {
+      if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
+        window.chrome.webview.postMessage(payload);
+        return;
+      }
+    } catch (_) {}
+    try {
+      if (window.BodockNativeChannel && window.BodockNativeChannel.postMessage) {
+        window.BodockNativeChannel.postMessage(payload);
+        return;
+      }
+    } catch (_) {}
+    try {
+      if (window.BodockBridge && window.BodockBridge.postMessage) {
+        window.BodockBridge.postMessage(payload);
+      }
+    } catch (_) {}
+  }
+  function onEscKey(e) {
     if (e && (e.key === 'Escape' || e.keyCode === 27)) {
       if (e.repeat) return;
-      try { e.preventDefault(); e.stopPropagation(); } catch (_) {}
-      var payload = JSON.stringify({ type: 'bodock_tbp_escape' });
       try {
-        if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
-          window.chrome.webview.postMessage(payload);
-        } else if (window.BodockBridge && window.BodockBridge.postMessage) {
-          window.BodockBridge.postMessage(payload);
-        }
+        e.preventDefault(); e.stopPropagation();
+        if (e.stopImmediatePropagation) e.stopImmediatePropagation();
       } catch (_) {}
+      postEsc();
     }
-  }, true);
+  }
+  function bindTarget(win, doc) {
+    if (win && !win.__bodockTbpEscBound) {
+      win.__bodockTbpEscBound = true;
+      try { win.addEventListener('keydown', onEscKey, true); } catch (_) {}
+    }
+    if (doc && !doc.__bodockTbpEscBound) {
+      doc.__bodockTbpEscBound = true;
+      try { doc.addEventListener('keydown', onEscKey, true); } catch (_) {}
+    }
+    if (!doc || !doc.querySelectorAll) return;
+    try {
+      var frames = doc.querySelectorAll('iframe');
+      for (var i = 0; i < frames.length; i++) {
+        (function(f) {
+          try {
+            if (f.contentWindow || f.contentDocument) {
+              bindTarget(f.contentWindow, f.contentDocument);
+            }
+          } catch (_) {}
+          if (!f.__bodockTbpEscLoadBound) {
+            f.__bodockTbpEscLoadBound = true;
+            try {
+              f.addEventListener('load', function() {
+                try { bindTarget(f.contentWindow, f.contentDocument); } catch (_) {}
+              });
+            } catch (_) {}
+          }
+        })(frames[i]);
+      }
+    } catch (_) {}
+  }
+  window.__bodockTbpEscInstalled = true;
+  bindTarget(window, document);
 })();
 ''';
     try {
@@ -1568,15 +1658,42 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     } catch (_) {}
   }
 
+  void _handleWebViewRetry({bool isAuto = false}) {
+    if (!mounted || _isClosing) return;
+    final activeUrl = _resolvedUrl.trim();
+    setState(() {
+      _webViewPageLoaded = false;
+      _webViewError = false;
+      _lastAppliedZoom = -1.0;
+      _webViewReloadNonce++;
+    });
+    _webViewController.clearError();
+    if (isAuto) {
+      _showFeedback('교과서 화면을 다시 불러오는 중입니다...');
+    }
+    if (activeUrl.isNotEmpty && _webViewController.engineName == 'headless') {
+      unawaited(_webViewController.loadUrl(activeUrl));
+    }
+  }
+
   Future<void> _handleClosePressed() async {
     if (_isClosing) return;
     final dialogRoute = ModalRoute.of(context);
     final routeNav = dialogRoute?.navigator ?? Navigator.of(context);
     setState(() => _isClosing = true);
+    _longPressTimer?.cancel();
+    _longPressTimer = null;
+    _laserFadeTimer?.cancel();
+    _laserFadeTimer = null;
+    _feedbackTimer?.cancel();
+    _feedbackTimer = null;
     for (final t in _postJumpCheckTimers) {
       t.cancel();
     }
     _postJumpCheckTimers.clear();
+    if (_ownsDhashEngine) {
+      _dhashEngine.dispose();
+    }
     try {
       await _saveCurrentState().timeout(const Duration(milliseconds: 250));
     } catch (_) {
@@ -1590,21 +1707,25 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     try {
       await _webViewController
           .disposePlatformWebView()
-          .timeout(const Duration(milliseconds: 1200));
+          .timeout(const Duration(milliseconds: 1800));
     } catch (_) {
       // Never block closing the viewer if WebView2 teardown stalls.
     }
     if (!mounted) return;
+    var popped = false;
     if (dialogRoute != null && dialogRoute.isActive) {
       if (dialogRoute.isCurrent && routeNav.canPop()) {
         routeNav.pop();
+        popped = true;
       } else {
         routeNav.removeRoute(dialogRoute);
+        popped = true;
       }
     } else if (routeNav.canPop()) {
       routeNav.pop();
+      popped = true;
     }
-    if (mounted) {
+    if (!popped && mounted) {
       setState(() => _isClosing = false);
     }
   }
@@ -1634,6 +1755,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
       targetPage: target,
     );
     if (!mounted) return;
+    unawaited(_reclaimHostFocus(force: true));
     if (_keyboardFocus.canRequestFocus) {
       _keyboardFocus.requestFocus();
     }
@@ -2799,7 +2921,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                                                         if (!kIsWeb && !_isClosing)
                                                           BodockNativeWebView(
                                                             key: ValueKey(
-                                                              'bodock_tbp_webview_${activeUrl.hashCode}',
+                                                              'bodock_tbp_webview_${activeUrl.hashCode}_$_webViewReloadNonce',
                                                             ),
                                                             controller:
                                                                 _webViewController,
@@ -2807,18 +2929,31 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                                                                 activeUrl,
                                                             onJsMessage:
                                                                 _onWebViewJsMessage,
+                                                            onRetry: () =>
+                                                                _handleWebViewRetry(
+                                                              isAuto: false,
+                                                            ),
                                                             loadTimeout: const Duration(
                                                               seconds: 15,
                                                             ),
                                                             onPageStarted: (_) {
-                                                              if (mounted && _webViewPageLoaded) {
-                                                                setState(() => _webViewPageLoaded = false);
+                                                              if (mounted &&
+                                                                  (_webViewPageLoaded || _webViewError)) {
+                                                                setState(() {
+                                                                  _webViewPageLoaded = false;
+                                                                  _webViewError = false;
+                                                                });
                                                               }
                                                             },
                                                             onPageFinished:
                                                                 (_) {
-                                                              if (mounted && !_webViewPageLoaded) {
-                                                                setState(() => _webViewPageLoaded = true);
+                                                              _autoRetriedOnce = false;
+                                                              if (mounted &&
+                                                                  (!_webViewPageLoaded || _webViewError)) {
+                                                                setState(() {
+                                                                  _webViewPageLoaded = true;
+                                                                  _webViewError = false;
+                                                                });
                                                               }
                                                               _dhashEngine
                                                                   .requestHashNow(
@@ -2837,14 +2972,23 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                                                               );
                                                             },
                                                             onError: (_) {
-                                                              if (mounted && !_webViewPageLoaded) {
-                                                                setState(() => _webViewPageLoaded = true);
+                                                              if (!mounted || _isClosing) return;
+                                                              if (!_autoRetriedOnce) {
+                                                                _autoRetriedOnce = true;
+                                                                _handleWebViewRetry(
+                                                                  isAuto: true,
+                                                                );
+                                                                return;
                                                               }
+                                                              setState(() {
+                                                                _webViewPageLoaded = true;
+                                                                _webViewError = true;
+                                                              });
                                                             },
                                                             backgroundColor:
                                                                 Colors.white,
                                                           ),
-                                                        if (!kIsWeb && !_isClosing && !_webViewPageLoaded && _webViewController.engineName != 'headless')
+                                                        if (!kIsWeb && !_isClosing && !_webViewPageLoaded && !_webViewError && _webViewController.engineName != 'headless')
                                                           IgnorePointer(
                                                             child: ColoredBox(
                                                               key: const Key('bodock_tbp_loading_overlay'),
@@ -3145,32 +3289,51 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                     label: const Text('다음 쪽'),
                   ),
                   const SizedBox(width: 14),
-                  SizedBox(
-                    width: 68,
-                    height: 34,
-                    child: TextField(
-                      key: const Key('bodock_tbp_page_input'),
-                      controller: _pageJumpController,
-                      focusNode: _pageJumpFocusNode,
-                      keyboardType: TextInputType.number,
-                      textInputAction: TextInputAction.go,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 13),
-                      decoration: InputDecoration(
-                        hintText: '$_currentPage',
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 7,
+                  Listener(
+                    key: const Key('bodock_tbp_page_input_listener'),
+                    behavior: HitTestBehavior.translucent,
+                    onPointerDown: (_) => _focusPageJumpInputOnPointerDown(),
+                    child: SizedBox(
+                      width: 68,
+                      height: 34,
+                      child: TextField(
+                        key: const Key('bodock_tbp_page_input'),
+                        controller: _pageJumpController,
+                        focusNode: _pageJumpFocusNode,
+                        keyboardType: TextInputType.number,
+                        textInputAction: TextInputAction.go,
+                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 13),
+                        decoration: InputDecoration(
+                          hintText: '$_currentPage',
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 7,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide: BorderSide(
+                              color: Theme.of(context).colorScheme.outline,
+                              width: 1.0,
+                            ),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide: BorderSide(
+                              color: Theme.of(context).colorScheme.primary,
+                              width: 2.0,
+                            ),
+                          ),
                         ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
+                        onTap: () => unawaited(_reclaimHostFocus(force: true)),
+                        onChanged: (value) => _pageJumpDraft = value,
+                        onSubmitted: _onPageJumpSubmitted,
                       ),
-                      onTap: _reclaimHostFocusThrottled,
-                      onChanged: (value) => _pageJumpDraft = value,
-                      onSubmitted: _onPageJumpSubmitted,
                     ),
                   ),
                   const SizedBox(width: 6),
