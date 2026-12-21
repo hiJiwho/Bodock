@@ -924,6 +924,9 @@ class _BodockModuleViewState extends State<BodockModuleView> {
 
     if (_bdmWidget != null) {
       void handleEsc() {
+        final route = ModalRoute.of(context);
+        if (route != null && !route.isCurrent) return;
+        if (Navigator.of(context, rootNavigator: true).canPop()) return;
         if (widget.onClose != null) {
           widget.onClose!();
           return;
@@ -933,22 +936,24 @@ class _BodockModuleViewState extends State<BodockModuleView> {
 
       return _wrapMaterialHost(
         context,
-        CallbackShortcuts(
-          bindings: <ShortcutActivator, VoidCallback>{
-            const SingleActivator(LogicalKeyboardKey.escape): handleEsc,
-          },
-          child: Focus(
-            autofocus: !widget.isWidgetMode,
-            onKeyEvent: (_, event) {
-              if (event is KeyDownEvent &&
-                  event.logicalKey == LogicalKeyboardKey.escape) {
-                handleEsc();
-                return KeyEventResult.handled;
+        Focus(
+          autofocus: !widget.isWidgetMode,
+          onKeyEvent: (_, event) {
+            if (event is KeyDownEvent &&
+                event.logicalKey == LogicalKeyboardKey.escape) {
+              final route = ModalRoute.of(context);
+              if (route != null && !route.isCurrent) {
+                return KeyEventResult.ignored;
               }
-              return KeyEventResult.ignored;
-            },
-            child: _bdmWidget!,
-          ),
+              if (Navigator.of(context, rootNavigator: true).canPop()) {
+                return KeyEventResult.ignored;
+              }
+              handleEsc();
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
+          },
+          child: _bdmWidget!,
         ),
       );
     }

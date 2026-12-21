@@ -569,19 +569,32 @@ bool FlutterWindow::OnCreate() {
           }
           result->Success(flutter::EncodableValue(true));
         } else if (call.method_name() == "focusFlutterView") {
+          bool focused = false;
           if (hwnd != nullptr && ::IsWindow(hwnd)) {
             HWND child = this->GetChildContent();
-            EnsureWindowInputReady(hwnd, child, false);
+            EnsureWindowInputReady(hwnd, child, this->is_sub_window_);
             if (IsIconic(hwnd)) {
               ShowWindow(hwnd, SW_RESTORE);
             }
-            SetForegroundWindow(hwnd);
-            SetActiveWindow(hwnd);
+            HWND fg = ::GetForegroundWindow();
+            DWORD cur_tid = ::GetCurrentThreadId();
+            DWORD fg_tid = fg ? ::GetWindowThreadProcessId(fg, nullptr) : 0;
+            bool attached = false;
+            if (fg_tid != 0 && fg_tid != cur_tid) {
+              attached = (::AttachThreadInput(cur_tid, fg_tid, TRUE) != FALSE);
+            }
+            ::BringWindowToTop(hwnd);
+            ::SetForegroundWindow(hwnd);
+            ::SetActiveWindow(hwnd);
             if (child != nullptr && ::IsWindow(child)) {
-              SetFocus(child);
+              ::SetFocus(child);
+              focused = (::GetFocus() == child);
+            }
+            if (attached) {
+              ::AttachThreadInput(cur_tid, fg_tid, FALSE);
             }
           }
-          result->Success(flutter::EncodableValue(true));
+          result->Success(flutter::EncodableValue(focused));
         } else {
           result->NotImplemented();
         }

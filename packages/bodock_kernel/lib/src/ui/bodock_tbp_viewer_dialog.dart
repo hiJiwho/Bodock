@@ -692,6 +692,10 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   String _pageJumpDraft = '';
   int? _totalPages;
   bool _isClosing = false;
+  bool _webViewPageLoaded = false;
+  DateTime? _lastReclaimFocusAt;
+  final List<Timer> _postJumpCheckTimers = <Timer>[];
+  final FocusNode _pageJumpGoFocusNode = FocusNode(canRequestFocus: false);
 
   late String _resolvedUrl;
   late String _resolvedTitle;
@@ -834,9 +838,6 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
         _resolvingPackage = false;
         _packageError = null;
       });
-      if (!kIsWeb) {
-        unawaited(_webViewController.loadUrl(_resolvedUrl));
-      }
       _showFeedback('📦 TBP 패키지 로드 완료 (info.json webUrl)');
       await _restoreState();
     } else {
@@ -857,10 +858,15 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     _longPressTimer?.cancel();
     _laserFadeTimer?.cancel();
     _feedbackTimer?.cancel();
+    for (final t in _postJumpCheckTimers) {
+      t.cancel();
+    }
+    _postJumpCheckTimers.clear();
     _keyboardFocus.dispose();
     _pageJumpController.dispose();
     _pageJumpFocusNode.removeListener(_onPageJumpFocusChanged);
     _pageJumpFocusNode.dispose();
+    _pageJumpGoFocusNode.dispose();
     _penController.removeListener(_onPenChanged);
     unawaited(_saveCurrentState());
     if (_ownsDhashEngine) {
@@ -1371,7 +1377,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     int? parsedPage = explicitPage ?? hashParsedPage;
     if (parsedPage == null &&
         hashChanged &&
-        newHash != 'ui_home' &&
+        !newHash.toLowerCase().startsWith('ui_home') &&
         _pendingNavDelta != null &&
         _pendingNavAt != null &&
         DateTime.now().difference(_pendingNavAt!) <= const Duration(milliseconds: 2000)) {
@@ -1512,9 +1518,19 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     );
   }
 
+  void _reclaimHostFocusThrottled() {
+    final now = DateTime.now();
+    if (_lastReclaimFocusAt != null &&
+        now.difference(_lastReclaimFocusAt!) < const Duration(milliseconds: 120)) {
+      return;
+    }
+    _lastReclaimFocusAt = now;
+    unawaited(_webViewController.reclaimHostFocus());
+  }
+
   void _onPageJumpFocusChanged() {
     if (_pageJumpFocusNode.hasFocus) {
-      unawaited(_webViewController.reclaimHostFocus());
+      _reclaimHostFocusThrottled();
     }
   }
 
@@ -1533,6 +1549,8 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   window.__bodockTbpEscInstalled = true;
   window.addEventListener('keydown', function(e) {
     if (e && (e.key === 'Escape' || e.keyCode === 27)) {
+      if (e.repeat) return;
+      try { e.preventDefault(); e.stopPropagation(); } catch (_) {}
       var payload = JSON.stringify({ type: 'bodock_tbp_escape' });
       try {
         if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
@@ -1552,29 +1570,39 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
 
   Future<void> _handleClosePressed() async {
     if (_isClosing) return;
+    final dialogRoute = ModalRoute.of(context);
+    final routeNav = dialogRoute?.navigator ?? Navigator.of(context);
     setState(() => _isClosing = true);
+    for (final t in _postJumpCheckTimers) {
+      t.cancel();
+    }
+    _postJumpCheckTimers.clear();
     try {
       await _saveCurrentState().timeout(const Duration(milliseconds: 250));
     } catch (_) {
       // Never block closing the viewer if persistence I/O stalls or throws.
     }
     try {
-      await _webViewController.reclaimHostFocus();
+      await _webViewController
+          .reclaimHostFocus()
+          .timeout(const Duration(milliseconds: 300));
+    } catch (_) {}
+    try {
       await _webViewController
           .disposePlatformWebView()
-          .timeout(const Duration(milliseconds: 500));
+          .timeout(const Duration(milliseconds: 1200));
     } catch (_) {
       // Never block closing the viewer if WebView2 teardown stalls.
     }
     if (!mounted) return;
-    final localNav = Navigator.of(context);
-    if (localNav.canPop()) {
-      localNav.pop();
-    } else {
-      final rootNav = Navigator.of(context, rootNavigator: true);
-      if (rootNav.canPop()) {
-        rootNav.pop();
+    if (dialogRoute != null && dialogRoute.isActive) {
+      if (dialogRoute.isCurrent && routeNav.canPop()) {
+        routeNav.pop();
+      } else {
+        routeNav.removeRoute(dialogRoute);
       }
+    } else if (routeNav.canPop()) {
+      routeNav.pop();
     }
     if (mounted) {
       setState(() => _isClosing = false);
@@ -1621,7 +1649,20 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
       _showFeedback('$target쪽으로 이동');
       return;
     }
-    _dhashEngine.requestHashNow(force: true);
+    _dhashEngine.requestLightweightCheck(force: true);
+    for (final t in _postJumpCheckTimers) {
+      t.cancel();
+    }
+    _postJumpCheckTimers.clear();
+    for (final delayMs in const <int>[250, 700, 1300]) {
+      _postJumpCheckTimers.add(
+        Timer(Duration(milliseconds: delayMs), () {
+          if (!mounted || _isClosing) return;
+          if (_currentPage == target) return;
+          _dhashEngine.requestLightweightCheck(force: true);
+        }),
+      );
+    }
     _showFeedback('$target쪽으로 이동');
   }
 
@@ -2335,13 +2376,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     final isEraserActive = isDrawMode && _penController.partialEraserMode;
     final pageHotspots = _activeHotspots;
 
-    return CallbackShortcuts(
-      bindings: <ShortcutActivator, VoidCallback>{
-        const SingleActivator(LogicalKeyboardKey.escape): () {
-          unawaited(_handleClosePressed());
-        },
-      },
-      child: Focus(
+    return Focus(
         focusNode: _keyboardFocus,
         autofocus: true,
         onKeyEvent: _onKeyEvent,
@@ -2772,8 +2807,19 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                                                                 activeUrl,
                                                             onJsMessage:
                                                                 _onWebViewJsMessage,
+                                                            loadTimeout: const Duration(
+                                                              seconds: 15,
+                                                            ),
+                                                            onPageStarted: (_) {
+                                                              if (mounted && _webViewPageLoaded) {
+                                                                setState(() => _webViewPageLoaded = false);
+                                                              }
+                                                            },
                                                             onPageFinished:
                                                                 (_) {
+                                                              if (mounted && !_webViewPageLoaded) {
+                                                                setState(() => _webViewPageLoaded = true);
+                                                              }
                                                               _dhashEngine
                                                                   .requestHashNow(
                                                                     force: true,
@@ -2790,8 +2836,33 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                                                                 _installWebViewEscapeBridge(),
                                                               );
                                                             },
+                                                            onError: (_) {
+                                                              if (mounted && !_webViewPageLoaded) {
+                                                                setState(() => _webViewPageLoaded = true);
+                                                              }
+                                                            },
                                                             backgroundColor:
                                                                 Colors.white,
+                                                          ),
+                                                        if (!kIsWeb && !_isClosing && !_webViewPageLoaded && _webViewController.engineName != 'headless')
+                                                          IgnorePointer(
+                                                            child: ColoredBox(
+                                                              key: const Key('bodock_tbp_loading_overlay'),
+                                                              color: const Color(0xFFF6F7FB),
+                                                              child: Center(
+                                                                child: Column(
+                                                                  mainAxisSize: MainAxisSize.min,
+                                                                  children: const [
+                                                                    CircularProgressIndicator(strokeWidth: 2.5),
+                                                                    SizedBox(height: 12),
+                                                                    Text(
+                                                                      '교과서 화면을 불러오는 중입니다...',
+                                                                      style: TextStyle(fontSize: 13, color: Color(0xFF4B5563)),
+                                                                    ),
+                                                                  ],
+                                                                ),
+                                                              ),
+                                                            ),
                                                           ),
                                                         Positioned.fill(
                                                           child:
@@ -3097,7 +3168,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                           borderRadius: BorderRadius.circular(8),
                         ),
                       ),
-                      onTap: () => unawaited(_webViewController.reclaimHostFocus()),
+                      onTap: _reclaimHostFocusThrottled,
                       onChanged: (value) => _pageJumpDraft = value,
                       onSubmitted: _onPageJumpSubmitted,
                     ),
@@ -3105,6 +3176,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                   const SizedBox(width: 6),
                   FilledButton.tonal(
                     key: const Key('bodock_tbp_page_go_button'),
+                    focusNode: _pageJumpGoFocusNode,
                     onPressed: () => unawaited(
                       _onPageJumpSubmitted(
                         _pageJumpController.text.trim().isNotEmpty
@@ -3125,7 +3197,6 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
         ),
       ),
     ),
-      ),
     );
   }
 

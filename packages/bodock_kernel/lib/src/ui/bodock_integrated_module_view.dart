@@ -435,6 +435,7 @@ class _BodockIntegratedModuleViewState
       _ownsClassTasksSync = false;
       widget.manager.stopClassTasksSync();
     }
+    _moduleFocusNode.dispose();
     _msgController.dispose();
     _noticeController.dispose();
     _roomNoticeTitleController.dispose();
@@ -1859,20 +1860,20 @@ class _BodockIntegratedModuleViewState
 
     return _wrapMaterialHost(
       context,
-      CallbackShortcuts(
-        bindings: <ShortcutActivator, VoidCallback>{
-          const SingleActivator(LogicalKeyboardKey.escape): _handleClose,
-        },
-        child: Focus(
-          autofocus: true,
-          onKeyEvent: (_, event) {
-            if (event is KeyDownEvent &&
-                event.logicalKey == LogicalKeyboardKey.escape) {
-              _handleClose();
-              return KeyEventResult.handled;
+      Focus(
+        focusNode: _moduleFocusNode,
+        autofocus: true,
+        onKeyEvent: (_, event) {
+          if (event is KeyDownEvent &&
+              event.logicalKey == LogicalKeyboardKey.escape) {
+            if (_shouldIgnoreEscapeForModal()) {
+              return KeyEventResult.ignored;
             }
-            return KeyEventResult.ignored;
-          },
+            _handleClose();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
           child: ColoredBox(
             color: BodockSurfaceTokens.bg,
             child: Column(
@@ -1934,8 +1935,19 @@ class _BodockIntegratedModuleViewState
             ),
           ),
         ),
-      ),
     );
+  }
+
+  bool _shouldIgnoreEscapeForModal() {
+    if (_tbpDialogOpen) return true;
+    final closedAt = _tbpDialogClosedAt;
+    if (closedAt != null &&
+        DateTime.now().difference(closedAt) < const Duration(milliseconds: 350)) {
+      return true;
+    }
+    final route = ModalRoute.of(context);
+    if (route != null && !route.isCurrent) return true;
+    return false;
   }
 
   Widget _wrapModuleBody(Widget child) {
@@ -2039,6 +2051,9 @@ class _BodockIntegratedModuleViewState
   }
 
   bool _isFullscreen = false;
+  bool _tbpDialogOpen = false;
+  DateTime? _tbpDialogClosedAt;
+  final FocusNode _moduleFocusNode = FocusNode(debugLabel: 'bodock_integrated_module_focus');
 
   Future<void> _handleToggleFullscreen() async {
     if (!kIsWeb) return;
@@ -4092,31 +4107,48 @@ class _BodockIntegratedModuleViewState
         (file['pageTurnMode'] ?? '').toString().trim();
 
     final isWeb = kIsWeb || BodockTbpViewerDialog.debugForceWebTbpBlock == true;
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => isWeb
-          ? BodockTbpWebBlockedDialog(
-              title: title,
-              url: resolvedUrl,
-              onOpenExternal: () async {
-                if (!BodockTbpLink.isValidTbpUrl(resolvedUrl)) return;
-                await launchExternal(resolvedUrl);
-              },
-            )
-          : BodockTbpViewerDialog(
-              title: title,
-              url: resolvedUrl,
-              packagePath: packagePath.isNotEmpty ? packagePath : null,
-              initialPageTurnMode: explicitPageTurnMode.isNotEmpty
-                  ? explicitPageTurnMode
-                  : null,
-              onOpenExternal: () async {
-                if (!BodockTbpLink.isValidTbpUrl(resolvedUrl)) return;
-                await launchExternal(resolvedUrl);
-              },
-              onOpenHotspotUrl: launchExternal,
-            ),
-    );
+    final previousFocus = FocusManager.instance.primaryFocus;
+    _tbpDialogOpen = true;
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => isWeb
+            ? BodockTbpWebBlockedDialog(
+                title: title,
+                url: resolvedUrl,
+                onOpenExternal: () async {
+                  if (!BodockTbpLink.isValidTbpUrl(resolvedUrl)) return;
+                  await launchExternal(resolvedUrl);
+                },
+              )
+            : BodockTbpViewerDialog(
+                title: title,
+                url: resolvedUrl,
+                packagePath: packagePath.isNotEmpty ? packagePath : null,
+                initialPageTurnMode: explicitPageTurnMode.isNotEmpty
+                    ? explicitPageTurnMode
+                    : null,
+                onOpenExternal: () async {
+                  if (!BodockTbpLink.isValidTbpUrl(resolvedUrl)) return;
+                  await launchExternal(resolvedUrl);
+                },
+                onOpenHotspotUrl: launchExternal,
+              ),
+      );
+    } finally {
+      _tbpDialogOpen = false;
+      _tbpDialogClosedAt = DateTime.now();
+      if (mounted) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          if (previousFocus != null && previousFocus.canRequestFocus) {
+            previousFocus.requestFocus();
+          } else if (_moduleFocusNode.canRequestFocus) {
+            _moduleFocusNode.requestFocus();
+          }
+        });
+      }
+    }
   }
 
   Widget _buildTimetableLoadingState() {
