@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:bodock_kernel/bodock_kernel.dart';
 import 'package:bodock_tools/main.dart';
 import 'package:bodock_tools/services/deep_link_service.dart';
 import 'package:bodock_tools/services/pc_sync_service.dart';
@@ -37,6 +40,30 @@ void main() {
       expect(native.targetModuleId, 'mod-clock');
 
       expect(BodockDeepLinkService.parse('https://example.com'), isNull);
+      expect(
+        BodockDeepLinkService.parse(BodockDomains.loginPortalFallbackUrl),
+        isNull,
+      );
+      expect(
+        BodockDeepLinkService.parse('https://bodock-login.web.app'),
+        isNull,
+      );
+    });
+
+    test('aligns desktop login URL to login.bodock.753210.xyz via BodockDomains', () {
+      expect(
+        BodockDomains.loginPortalFallbackUrl,
+        'https://login.bodock.753210.xyz',
+      );
+      final mainFile = File('lib/main.dart').existsSync()
+          ? File('lib/main.dart')
+          : File('apps/bodock_tools/lib/main.dart');
+      final mainSource = mainFile.readAsStringSync();
+      expect(mainSource, isNot(contains('bodock-login.web.app')));
+      expect(
+        mainSource,
+        contains('loginPortalBaseUrl: BodockDomains.loginPortalFallbackUrl'),
+      );
     });
 
     test('PcSyncService classifies syncable extensions and Drive target folders', () {

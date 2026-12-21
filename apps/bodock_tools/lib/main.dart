@@ -257,7 +257,9 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
     }
     setState(() => _signingInGoogle = true);
     try {
-      final res = await _manager.startTeacherGoogleLogin();
+      final res = await _manager.startTeacherGoogleLogin(
+        loginPortalBaseUrl: BodockDomains.loginPortalFallbackUrl,
+      );
       if (!mounted) return;
       if (res.success) {
         await _refreshCloudFiles();
@@ -4334,7 +4336,9 @@ class _BodockSettingsDialogState extends State<_BodockSettingsDialog> {
       _statusMessage = null;
     });
     try {
-      final result = await widget.manager.startTeacherGoogleLogin();
+      final result = await widget.manager.startTeacherGoogleLogin(
+        loginPortalBaseUrl: BodockDomains.loginPortalFallbackUrl,
+      );
       if (!mounted) return;
       if (result.success) {
         if (result.teacherName.isNotEmpty) {

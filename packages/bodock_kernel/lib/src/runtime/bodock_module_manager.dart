@@ -2658,12 +2658,17 @@ class BodockModuleManager extends ChangeNotifier {
     return 0;
   }
 
-  /// Launches Boardest Teacher Google OAuth (`https://boardest-teacher-oauth.web.app`)
+  /// Launches Bo-dock Teacher Google OAuth (defaults to [BodockDomains.loginPortalBaseUrl];
+  /// callers such as `apps/bodock_tools` may pass [BodockDomains.loginPortalFallbackUrl])
   /// with a local loopback callback server (`127.0.0.1:1217`, fallback ephemeral port),
   /// persists teacher credentials, and auto-runs [lookupSchoolById] when `schoolId` is returned.
   Future<BodockTeacherAuthResult> startTeacherGoogleLogin({
     Duration timeout = const Duration(minutes: 3),
+    String? loginPortalBaseUrl,
   }) async {
+    final oauthBaseUrl = (loginPortalBaseUrl ?? '').trim().isNotEmpty
+        ? loginPortalBaseUrl!.trim().replaceFirst(RegExp(r'/+$'), '')
+        : _teacherOAuthBaseUrl;
     if (kIsWeb) {
       final baseUri = Uri.base;
       final cleanRedirectUri = Uri(
@@ -2675,7 +2680,7 @@ class BodockModuleManager extends ChangeNotifier {
       );
       final redirect = Uri.encodeComponent(cleanRedirectUri.toString());
       final webLoginUrl =
-          '$_teacherOAuthBaseUrl/?role=teacher&target=web&redirect=$redirect';
+          '$oauthBaseUrl/?role=teacher&target=web&redirect=$redirect';
       final payload = await bodockWebStartGoogleOAuth(
         webLoginUrl,
         timeout: timeout,
@@ -2732,7 +2737,7 @@ class BodockModuleManager extends ChangeNotifier {
         server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       }
 
-      final authUrl = '$_teacherOAuthBaseUrl/?target=win&port=${server.port}';
+      final authUrl = '$oauthBaseUrl/?target=win&port=${server.port}';
       final launched = await _launchExternalBrowser(authUrl);
       if (!launched) {
         return const BodockTeacherAuthResult(
