@@ -327,6 +327,7 @@ void main() {
 
         SharedPreferences.setMockInitialValues(<String, Object>{});
         final engine = BodockTbpDhashEngine(onDhashChanged: (_) {});
+        addTearDown(engine.dispose);
 
         await tester.pumpWidget(
           MaterialApp(
@@ -391,6 +392,11 @@ void main() {
         await tester.tap(goBtn);
         await tester.pump();
         expect(find.text('1 이상의 쪽수를 입력해 주세요.'), findsOneWidget);
+
+        // Dispose engine & widget tree cleanly so no burst/polling timers remain pending
+        engine.dispose();
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 3));
       },
     );
   });
