@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../runtime/bodock_module_manager.dart';
 import '../syscalls/bodock_syscalls.dart';
 import '../theme/bodock_design_system.dart';
-import 'bodock_integrated_module_view.dart';
 
 class _BodockMemoItem {
   const _BodockMemoItem({
@@ -52,14 +51,8 @@ class _BodockMemoItem {
     if (raw is! Map) return null;
     final id = (raw['id'] ?? '').toString().trim();
     if (id.isEmpty) return null;
-    final title = bodockSanitizeDisplayText(
-      raw['title']?.toString(),
-      fallback: '',
-    );
-    final body = bodockSanitizeDisplayText(
-      raw['body']?.toString(),
-      fallback: '',
-    );
+    final title = (raw['title'] ?? '').toString().trim();
+    final body = (raw['body'] ?? '').toString().trim();
     if (title.isEmpty && body.isEmpty) return null;
     return _BodockMemoItem(
       id: id,
@@ -98,6 +91,9 @@ class _BodockMemoPanelState extends State<BodockMemoPanel> {
   };
 
   final TextEditingController _searchController = TextEditingController();
+  StreamSubscription<BodockKvChange>? _kvSub;
+  Future<void> _persistQueue = Future<void>.value();
+  int _loadGen = 0;
   List<_BodockMemoItem> _notes = <_BodockMemoItem>[];
   bool _loading = true;
   bool _pinnedOnly = false;
@@ -106,16 +102,37 @@ class _BodockMemoPanelState extends State<BodockMemoPanel> {
   @override
   void initState() {
     super.initState();
+    _subscribeKvChanges();
     unawaited(_loadNotes());
   }
 
   @override
+  void didUpdateWidget(covariant BodockMemoPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.manager != widget.manager) {
+      _kvSub?.cancel();
+      _subscribeKvChanges();
+      unawaited(_loadNotes());
+    }
+  }
+
+  void _subscribeKvChanges() {
+    _kvSub = widget.manager.syscalls.kvChanges.listen((change) {
+      if (change.namespace == _kvNamespace && change.key == _kvKey) {
+        unawaited(_loadNotes());
+      }
+    });
+  }
+
+  @override
   void dispose() {
+    _kvSub?.cancel();
     _searchController.dispose();
     super.dispose();
   }
 
   Future<void> _loadNotes() async {
+    final gen = ++_loadGen;
     try {
       final raw = await widget.manager.syscalls.kvGet(_kvNamespace, _kvKey);
       final parsed = <_BodockMemoItem>[];
@@ -125,134 +142,66 @@ class _BodockMemoPanelState extends State<BodockMemoPanel> {
           if (item != null) parsed.add(item);
         }
       }
-      if (!mounted) return;
+      if (!mounted || gen != _loadGen) return;
       setState(() {
         _notes = parsed;
         _loading = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || gen != _loadGen) return;
       setState(() {
         _loading = false;
       });
     }
   }
 
-  Future<void> _persistNotes() async {
-    try {
-      await widget.manager.syscalls.kvSet(
-        _kvNamespace,
-        _kvKey,
-        _notes.map((e) => e.toJson()).toList(),
-      );
-    } catch (_) {}
+  Future<void> _persistNotes({List<_BodockMemoItem>? rollbackSnapshot}) {
+    final payload = _notes.map((e) => e.toJson()).toList(growable: false);
+    _persistQueue = _persistQueue.then((_) async {
+      try {
+        await widget.manager.syscalls.kvSet(_kvNamespace, _kvKey, payload);
+      } catch (_) {
+        if (!mounted) return;
+        if (rollbackSnapshot != null) {
+          setState(() => _notes = rollbackSnapshot);
+        }
+        ScaffoldMessenger.maybeOf(context)
+          ?..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('메모를 저장하지 못했습니다. 저장 공간을 확인한 뒤 다시 시도해 주세요.'),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+      }
+    });
+    return _persistQueue;
   }
 
   Future<void> _openEditor({_BodockMemoItem? existing}) async {
-    final titleCtrl = TextEditingController(text: existing?.title ?? '');
-    final bodyCtrl = TextEditingController(text: existing?.body ?? '');
-    var pinned = existing?.pinned ?? false;
-    var colorKey = existing?.colorKey ?? 'amber';
-
-    final saved = await showDialog<bool>(
+    final initialTitle =
+        existing?.title == '제목 없음' ? '' : (existing?.title ?? '');
+    final result = await showDialog<_BodockMemoEditorResult>(
       context: context,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setDialogState) {
-            return AlertDialog(
-              backgroundColor: BodockSurfaceTokens.surface,
-              title: Text(
-                existing == null ? '새 수업 메모' : '수업 메모 수정',
-                style: BodockTextStyles.title,
-              ),
-              content: SingleChildScrollView(
-                child: SizedBox(
-                  width: 440,
-                  child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    TextField(
-                      key: const Key('bodock_memo_editor_title'),
-                      controller: titleCtrl,
-                      decoration: const InputDecoration(
-                        labelText: '제목',
-                        hintText: '예: 3교시 수학 준비물 안내',
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      key: const Key('bodock_memo_editor_body'),
-                      controller: bodyCtrl,
-                      maxLines: 5,
-                      decoration: const InputDecoration(
-                        labelText: '내용',
-                        hintText: '수업 중 전달 사항이나 메모를 자유롭게 적어 주세요.',
-                        alignLabelWithHint: true,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        for (final entry in _palette.entries)
-                          Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(999),
-                              onTap: () =>
-                                  setDialogState(() => colorKey = entry.key),
-                              child: Container(
-                                width: 24,
-                                height: 24,
-                                decoration: BoxDecoration(
-                                  color: entry.value,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: colorKey == entry.key
-                                        ? Colors.white
-                                        : Colors.transparent,
-                                    width: 2.5,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        const Spacer(),
-                        FilterChip(
-                          label: const Text('상단 고정'),
-                          selected: pinned,
-                          onSelected: (v) => setDialogState(() => pinned = v),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(false),
-                  child: const Text('취소'),
-                ),
-                FilledButton(
-                  key: const Key('bodock_memo_editor_save'),
-                  onPressed: () => Navigator.of(ctx).pop(true),
-                  child: const Text('저장'),
-                ),
-              ],
-            );
-          },
-        );
-      },
+      builder: (ctx) => _BodockMemoEditorDialog(
+        isEditing: existing != null,
+        initialTitle: initialTitle,
+        initialBody: existing?.body ?? '',
+        initialPinned: existing?.pinned ?? false,
+        initialColorKey: existing?.colorKey ?? 'amber',
+        palette: _palette,
+      ),
     );
-
-    final title = titleCtrl.text.trim();
-    final body = bodyCtrl.text.trim();
-    if (saved != true || !mounted) {
+    if (result == null || !mounted) {
       return;
     }
+    final title = result.title;
+    final body = result.body;
+    final pinned = result.pinned;
+    final colorKey = result.colorKey;
     if (title.isEmpty && body.isEmpty) return;
 
+    final prevNotes = List<_BodockMemoItem>.from(_notes);
     final nowIso = DateTime.now().toIso8601String();
     setState(() {
       if (existing == null) {
@@ -283,23 +232,42 @@ class _BodockMemoPanelState extends State<BodockMemoPanel> {
             .toList();
       }
     });
-    unawaited(_persistNotes());
+    unawaited(_persistNotes(rollbackSnapshot: prevNotes));
   }
 
   void _togglePin(_BodockMemoItem note) {
+    final prevNotes = List<_BodockMemoItem>.from(_notes);
     setState(() {
       _notes = _notes
           .map((n) => n.id == note.id ? n.copyWith(pinned: !n.pinned) : n)
           .toList();
     });
-    unawaited(_persistNotes());
+    unawaited(_persistNotes(rollbackSnapshot: prevNotes));
   }
 
   void _deleteNote(_BodockMemoItem note) {
+    final prevNotes = List<_BodockMemoItem>.from(_notes);
     setState(() {
       _notes = _notes.where((n) => n.id != note.id).toList();
     });
-    unawaited(_persistNotes());
+    unawaited(_persistNotes(rollbackSnapshot: prevNotes));
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: const Text('메모를 삭제했습니다.'),
+          behavior: SnackBarBehavior.floating,
+          action: SnackBarAction(
+            label: '실행 취소',
+            onPressed: () {
+              if (!mounted) return;
+              setState(() => _notes = prevNotes);
+              unawaited(_persistNotes());
+            },
+          ),
+        ),
+      );
   }
 
   @override
@@ -620,9 +588,12 @@ class _BodockMemoHomeWidgetState extends State<BodockMemoHomeWidget> {
         side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.45)),
       ),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: () => widget.manager.syscalls.openModule('memo'),
+      child: Semantics(
+        button: true,
+        label: 'MemoDock 수업 메모 열기, ${_notes.length}개',
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () => widget.manager.syscalls.openModule('memo'),
         child: Padding(
       key: const Key('bodock_memo_home_widget'),
       padding: const EdgeInsets.all(12),
@@ -712,7 +683,7 @@ class _BodockMemoHomeWidgetState extends State<BodockMemoHomeWidget> {
                                   child: Text(
                                     note.body.trim().isEmpty
                                         ? note.title
-                                        : '${note.title} · ${note.body.trim()}',
+                                        : '${note.title} · ${note.body.replaceAll(RegExp(r'\s+'), ' ').trim()}',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
@@ -730,7 +701,160 @@ class _BodockMemoHomeWidgetState extends State<BodockMemoHomeWidget> {
         ],
       ),
         ),
+        ),
       ),
+    );
+  }
+}
+
+
+class _BodockMemoEditorResult {
+  const _BodockMemoEditorResult({
+    required this.title,
+    required this.body,
+    required this.pinned,
+    required this.colorKey,
+  });
+
+  final String title;
+  final String body;
+  final bool pinned;
+  final String colorKey;
+}
+
+class _BodockMemoEditorDialog extends StatefulWidget {
+  const _BodockMemoEditorDialog({
+    required this.isEditing,
+    required this.initialTitle,
+    required this.initialBody,
+    required this.initialPinned,
+    required this.initialColorKey,
+    required this.palette,
+  });
+
+  final bool isEditing;
+  final String initialTitle;
+  final String initialBody;
+  final bool initialPinned;
+  final String initialColorKey;
+  final Map<String, Color> palette;
+
+  @override
+  State<_BodockMemoEditorDialog> createState() =>
+      _BodockMemoEditorDialogState();
+}
+
+class _BodockMemoEditorDialogState extends State<_BodockMemoEditorDialog> {
+  late final TextEditingController _titleCtrl;
+  late final TextEditingController _bodyCtrl;
+  late bool _pinned;
+  late String _colorKey;
+
+  @override
+  void initState() {
+    super.initState();
+    _titleCtrl = TextEditingController(text: widget.initialTitle);
+    _bodyCtrl = TextEditingController(text: widget.initialBody);
+    _pinned = widget.initialPinned;
+    _colorKey = widget.initialColorKey;
+  }
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _bodyCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: BodockSurfaceTokens.surface,
+      title: Text(
+        widget.isEditing ? '수업 메모 수정' : '새 수업 메모',
+        style: BodockTextStyles.title,
+      ),
+      content: SingleChildScrollView(
+        child: SizedBox(
+          width: 440,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                key: const Key('bodock_memo_editor_title'),
+                controller: _titleCtrl,
+                decoration: const InputDecoration(
+                  labelText: '제목',
+                  hintText: '예: 3교시 수학 준비물 안내',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('bodock_memo_editor_body'),
+                controller: _bodyCtrl,
+                maxLines: 5,
+                decoration: const InputDecoration(
+                  labelText: '내용',
+                  hintText: '수업 중 전달 사항이나 메모를 자유롭게 적어 주세요.',
+                  alignLabelWithHint: true,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  for (final entry in widget.palette.entries)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: () => setState(() => _colorKey = entry.key),
+                        child: Container(
+                          width: 24,
+                          height: 24,
+                          decoration: BoxDecoration(
+                            color: entry.value,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: _colorKey == entry.key
+                                  ? Colors.white
+                                  : Colors.transparent,
+                              width: 2.5,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  const Spacer(),
+                  FilterChip(
+                    label: const Text('상단 고정'),
+                    selected: _pinned,
+                    onSelected: (v) => setState(() => _pinned = v),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('취소'),
+        ),
+        FilledButton(
+          key: const Key('bodock_memo_editor_save'),
+          onPressed: () => Navigator.of(context).pop(
+            _BodockMemoEditorResult(
+              title: _titleCtrl.text.trim(),
+              body: _bodyCtrl.text.trim(),
+              pinned: _pinned,
+              colorKey: _colorKey,
+            ),
+          ),
+          child: const Text('저장'),
+        ),
+      ],
     );
   }
 }

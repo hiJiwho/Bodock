@@ -228,6 +228,10 @@ class BodockClassTaskSync {
         (a['title'] ?? '') == (b['title'] ?? '') &&
         (a['dday'] ?? '') == (b['dday'] ?? '') &&
         (a['dueDate'] ?? '') == (b['dueDate'] ?? '') &&
+        (a['due_date'] ?? '') == (b['due_date'] ?? '') &&
+        (a['date'] ?? '') == (b['date'] ?? '') &&
+        (a['createdAt'] ?? '') == (b['createdAt'] ?? '') &&
+        (a['savedAt'] ?? '') == (b['savedAt'] ?? '') &&
         (a['priority'] ?? '') == (b['priority'] ?? '') &&
         (a['done'] == true) == (b['done'] == true) &&
         _parseInt(a['updatedAt']) == _parseInt(b['updatedAt']);

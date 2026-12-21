@@ -874,8 +874,22 @@ class BodockClassSessionService {
     );
   }
 
+  static String _encodeRtdbPathSegments(String path) {
+    return path
+        .split('/')
+        .where((s) => s.isNotEmpty)
+        .map((s) {
+          try {
+            return Uri.encodeComponent(Uri.decodeComponent(s));
+          } catch (_) {
+            return Uri.encodeComponent(s);
+          }
+        })
+        .join('/');
+  }
+
   Future<dynamic> _getJson(String path, {String? authToken}) async {
-    final uri = buildBodockRtdbUri(kBodockDefaultRtdbBaseUrl, path, idToken: authToken);
+    final uri = buildBodockRtdbUri(kBodockDefaultRtdbBaseUrl, _encodeRtdbPathSegments(path), idToken: authToken);
     final res = await _client.get(uri).timeout(const Duration(seconds: 8));
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw StateError('RTDB GET failed (${res.statusCode})');
@@ -889,7 +903,7 @@ class BodockClassSessionService {
     Map<String, dynamic> body, {
     String? authToken,
   }) async {
-    final uri = buildBodockRtdbUri(kBodockDefaultRtdbBaseUrl, path, idToken: authToken);
+    final uri = buildBodockRtdbUri(kBodockDefaultRtdbBaseUrl, _encodeRtdbPathSegments(path), idToken: authToken);
     final res = await _client
         .put(
           uri,
@@ -909,7 +923,7 @@ class BodockClassSessionService {
     Map<String, dynamic> body, {
     String? authToken,
   }) async {
-    final uri = buildBodockRtdbUri(kBodockDefaultRtdbBaseUrl, path, idToken: authToken);
+    final uri = buildBodockRtdbUri(kBodockDefaultRtdbBaseUrl, _encodeRtdbPathSegments(path), idToken: authToken);
     final res = await _client
         .patch(
           uri,
@@ -925,7 +939,7 @@ class BodockClassSessionService {
   }
 
   Future<void> _delete(String path, {String? authToken}) async {
-    final uri = buildBodockRtdbUri(kBodockDefaultRtdbBaseUrl, path, idToken: authToken);
+    final uri = buildBodockRtdbUri(kBodockDefaultRtdbBaseUrl, _encodeRtdbPathSegments(path), idToken: authToken);
     final res = await _client.delete(uri).timeout(const Duration(seconds: 8));
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw StateError('RTDB DELETE failed (${res.statusCode})');

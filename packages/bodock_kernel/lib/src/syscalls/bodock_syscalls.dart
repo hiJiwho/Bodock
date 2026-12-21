@@ -34,11 +34,15 @@ class BodockKvChange {
 ///   4. sys.ipc (Inter-module service call bus — checks installed `.sys.BDM`
 ///      runtime handlers first with automatic rollback & fallback to built-ins)
 class BodockSyscalls {
-  BodockSyscalls({this.onOpenModule, BodockEvcRuntime? evcRuntime})
-      : _evcRuntime = evcRuntime;
+  BodockSyscalls({
+    this.onOpenModule,
+    this.onOpenDeepLink,
+    BodockEvcRuntime? evcRuntime,
+  }) : _evcRuntime = evcRuntime;
 
   final Future<void> Function(String moduleId, Map<String, dynamic> params)?
       onOpenModule;
+  Future<bool> Function(String url, {String? fallbackUrl})? onOpenDeepLink;
   final Map<String, BodockIpcHandler> _ipcServices = {};
   final StreamController<BodockKvChange> _kvChangesController =
       StreamController<BodockKvChange>.broadcast();
@@ -388,6 +392,27 @@ class BodockSyscalls {
       _kvChangesController.add(
         BodockKvChange(namespace: namespace, key: key, removed: true),
       );
+    }
+  }
+
+  Future<void> kvClear(String namespace) async {
+    final prefs = await SharedPreferences.getInstance();
+    final prefix = 'bodock_kv_${namespace}_';
+    final keysToRemove = prefs
+        .getKeys()
+        .where((k) => k.startsWith(prefix))
+        .toList(growable: false);
+    for (final fullKey in keysToRemove) {
+      await prefs.remove(fullKey);
+      if (!_kvChangesController.isClosed) {
+        _kvChangesController.add(
+          BodockKvChange(
+            namespace: namespace,
+            key: fullKey.substring(prefix.length),
+            removed: true,
+          ),
+        );
+      }
     }
   }
 

@@ -227,9 +227,30 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
     }
   }
 
+  Future<void> _flushCapturedDocToPrefs(
+    BodockPenDocument doc,
+    BodockPenSlotMeta? currentSlot,
+  ) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final store = BodockPenSlotStore(prefs);
+      if (currentSlot != null) {
+        await store.overwriteSlot(currentSlot.id, doc);
+      } else {
+        await store.saveNewSlot(kBodockPenDockDefaultSlotName, doc);
+      }
+    } catch (_) {}
+  }
+
   @override
   void dispose() {
+    final hadPendingAutoSave = _autoSaveTimer?.isActive ?? false;
     _autoSaveTimer?.cancel();
+    if (hadPendingAutoSave && !_isSaving) {
+      final pendingDoc = _captureDocument();
+      final pendingSlot = _activeSlot;
+      unawaited(_flushCapturedDocToPrefs(pendingDoc, pendingSlot));
+    }
     _inlineToastTimer?.cancel();
     _laserTickTimer?.cancel();
     for (var i = 0; i < _panes.length; i++) {

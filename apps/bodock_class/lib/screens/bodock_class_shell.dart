@@ -73,6 +73,7 @@ class _BodockClassShellState extends State<BodockClassShell>
   String? _remoteDefaultWallpaperPath;
   bool _ready = false;
   bool _initialDeepLinkConsumed = false;
+  final BodockDeepLinkDeduplicator _deepLinkDeduplicator = BodockDeepLinkDeduplicator();
   bool _webPopupFullscreen = false;
   bool _bootAutoStart = false;
   bool _teacherQuickBarCollapsed = false;
@@ -100,6 +101,7 @@ class _BodockClassShellState extends State<BodockClassShell>
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
       unawaited(BodockDeepLinkService.registerWindowsProtocols());
     }
+    _manager.syscalls.onOpenDeepLink = _relayDeepLink;
     unawaited(_loadSpecialRoomSettings());
     unawaited(_sleepScheduler.loadPreferences().then((_) => _sleepScheduler.start()));
     // Do not show stale v1.0.0 kernel update banner on startup; users can check manually in Settings.
@@ -120,22 +122,32 @@ class _BodockClassShellState extends State<BodockClassShell>
     super.dispose();
   }
 
+  Future<bool> _relayDeepLink(String rawUrl, {String? fallbackUrl}) async {
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty) return false;
+    if (!BodockUrlPolicy.isDeepLinkUrl(trimmed)) return false;
+    if (!_deepLinkDeduplicator.shouldAccept(trimmed)) return true;
+    final route = BodockDeepLinkService.parse(trimmed);
+    if (route == null) return false;
+    final targetModule = BodockDeepLinkService.resolveTargetModule(
+      route,
+      userRole: _manager.userRole,
+    );
+    if (targetModule == null || targetModule.isEmpty) return false;
+    if (!mounted) return false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _openModuleById(targetModule, route.queryParameters);
+    });
+    return true;
+  }
+
   void _consumeInitialDeepLinkIfNeeded() {
     if (_initialDeepLinkConsumed) return;
     _initialDeepLinkConsumed = true;
     final raw = widget.initialDeepLink?.trim();
     if (raw == null || raw.isEmpty) return;
-    final route = BodockDeepLinkService.parse(raw);
-    if (route == null) return;
-    final targetModule = BodockDeepLinkService.resolveTargetModule(
-      route,
-      userRole: _manager.userRole,
-    );
-    if (targetModule == null || targetModule.isEmpty) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _openModuleById(targetModule, route.queryParameters);
-    });
+    unawaited(_relayDeepLink(raw));
   }
 
   void _onSubWindowsChanged() {

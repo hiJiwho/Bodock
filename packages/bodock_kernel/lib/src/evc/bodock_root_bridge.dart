@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'bodock_bdm_spec.dart';
+import '../services/bodock_url_policy.dart';
 import 'bodock_module_crypto.dart';
 
 /// Operating mode of Bo-dock Root, cleanly separating Teacher vs Classroom environments.
@@ -102,6 +103,7 @@ class BodockPermissionGuard {
     'event',
     'openModuleApp',
     'os.openUrl',
+    'os.openDeepLink',
     'os.clipboard',
     'os.windowOverlay',
     'os.platform',
@@ -142,6 +144,8 @@ class BodockPermissionGuard {
     'toast',
     'theme',
     'openModuleApp',
+    'os.openUrl',
+    'os.openDeepLink',
     'os.platform',
     'bridge.mode',
     'pen',
@@ -345,6 +349,7 @@ class BodockRootBridge {
   BodockWindowOverlayCallback? onWindowOverlay;
   BodockLaunchProcessRunner? onLaunchProcess;
   Future<bool> Function(String url)? onOpenUrl;
+  Future<bool> Function(String url, {String? fallbackUrl})? onOpenDeepLink;
   void Function(String message, String level)? onToast;
 
   BodockRootBridge({
@@ -354,6 +359,7 @@ class BodockRootBridge {
     this.onWindowOverlay,
     this.onLaunchProcess,
     this.onOpenUrl,
+    this.onOpenDeepLink,
     this.onToast,
   }) : _httpClient = httpClient ?? http.Client();
 
@@ -915,29 +921,80 @@ class BodockRootBridge {
       callerModuleId: callerModuleId,
       capability: 'os.openUrl',
     );
+    final sanitized = BodockUrlPolicy.sanitizeExternalUrl(url);
+    if (sanitized == null) {
+      return false;
+    }
+    if (BodockUrlPolicy.isDeepLinkUrl(sanitized) && onOpenDeepLink != null) {
+      return onOpenDeepLink!(sanitized);
+    }
     if (onOpenUrl != null) {
-      return onOpenUrl!(url);
+      return onOpenUrl!(sanitized);
     }
     if (kIsWeb) return false;
     try {
       if (Platform.isMacOS) {
-        await Process.start('open', [url], mode: ProcessStartMode.detached);
+        await Process.start('open', [sanitized], mode: ProcessStartMode.detached);
         return true;
       }
       if (Platform.isWindows) {
         await Process.start(
           'cmd',
-          ['/c', 'start', '', url],
+          ['/c', 'start', '', sanitized],
           mode: ProcessStartMode.detached,
         );
         return true;
       }
       if (Platform.isLinux) {
-        await Process.start('xdg-open', [url], mode: ProcessStartMode.detached);
+        await Process.start('xdg-open', [sanitized], mode: ProcessStartMode.detached);
         return true;
       }
     } catch (_) {}
     return false;
+  }
+
+  Future<bool> osOpenDeepLink(
+    String url, {
+    String? fallbackUrl,
+    BodockTier callerTier = BodockTier.system,
+    String callerModuleId = 'root',
+  }) async {
+    BodockPermissionGuard.enforce(
+      callerTier: callerTier,
+      callerModuleId: callerModuleId,
+      capability: 'os.openDeepLink',
+    );
+    final sanitizedPrimary = BodockUrlPolicy.sanitizeExternalUrl(url);
+    final sanitizedFallback = fallbackUrl == null
+        ? null
+        : BodockUrlPolicy.sanitizeExternalUrl(fallbackUrl);
+    if (sanitizedPrimary != null &&
+        BodockUrlPolicy.isDeepLinkUrl(sanitizedPrimary) &&
+        onOpenDeepLink != null) {
+      final handled = await onOpenDeepLink!(
+        sanitizedPrimary,
+        fallbackUrl: sanitizedFallback,
+      );
+      if (handled) return true;
+      if (sanitizedFallback != null) {
+        return osOpenUrl(
+          sanitizedFallback,
+          callerTier: callerTier,
+          callerModuleId: callerModuleId,
+        );
+      }
+      return false;
+    }
+    final resolved = BodockUrlPolicy.resolveDeepLinkUrl(
+      url,
+      fallbackUrl: fallbackUrl,
+    );
+    if (resolved == null) return false;
+    return osOpenUrl(
+      resolved,
+      callerTier: callerTier,
+      callerModuleId: callerModuleId,
+    );
   }
 
   Future<String> osClipboardGet({

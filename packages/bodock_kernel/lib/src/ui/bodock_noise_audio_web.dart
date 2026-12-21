@@ -7,10 +7,12 @@ import 'dart:typed_data';
 /// Web Audio API microphone decibel monitor for NoiseDock.
 class BodockNoiseAudioMonitor {
   JSObject? _audioCtx;
+  JSObject? _source;
   JSObject? _analyser;
   JSObject? _stream;
   Timer? _pollTimer;
   bool _running = false;
+  int _sessionId = 0;
 
   bool get isSupported {
     try {
@@ -34,6 +36,7 @@ class BodockNoiseAudioMonitor {
 
   Future<String?> start(void Function(double db) onLevel) async {
     await stop();
+    final session = ++_sessionId;
     if (!isSupported) {
       return '이 브라우저는 Web Audio 마이크 입력을 지원하지 않습니다. Chrome 또는 Edge의 HTTPS 환경에서 이용해 주세요.';
     }
@@ -50,6 +53,10 @@ class BodockNoiseAudioMonitor {
         return '마이크 스트림을 초기화하지 못했습니다.';
       }
       final stream = streamAny as JSObject;
+      if (session != _sessionId) {
+        _stopStreamTracks(stream);
+        return null;
+      }
       _stream = stream;
 
       final ctorAny =
@@ -69,10 +76,15 @@ class BodockNoiseAudioMonitor {
         }
       }
 
+      if (session != _sessionId) {
+        await stop();
+        return null;
+      }
       final source = audioCtx.callMethod<JSObject>(
         'createMediaStreamSource'.toJS,
         stream,
       );
+      _source = source;
       final analyser = audioCtx.callMethod<JSObject>('createAnalyser'.toJS);
       analyser.setProperty('fftSize'.toJS, 512.toJS);
       analyser.setProperty('smoothingTimeConstant'.toJS, 0.75.toJS);
@@ -113,36 +125,57 @@ class BodockNoiseAudioMonitor {
       if (msg.contains('notfound') || msg.contains('device')) {
         return '연결된 마이크를 찾을 수 없습니다. 마이크 장치를 확인해 주세요.';
       }
+      if (msg.contains('notreadable') || msg.contains('trackstart') || msg.contains('in use')) {
+        return '다른 앱에서 마이크를 사용 중입니다. 다른 앱을 종료한 뒤 다시 시도해 주세요.';
+      }
+      if (msg.contains('security') || msg.contains('insecure')) {
+        return '보안 연결(HTTPS) 환경에서만 마이크를 사용할 수 있습니다.';
+      }
       return '마이크 측정을 시작하지 못했습니다. 브라우저 마이크 권한과 장치 연결을 확인해 주세요.';
     }
   }
 
-  Future<void> stop() async {
-    _running = false;
-    _pollTimer?.cancel();
-    _pollTimer = null;
+  void _stopStreamTracks(JSObject stream) {
     try {
-      final stream = _stream;
-      if (stream != null) {
-        final tracksAny = stream.callMethod<JSAny?>('getTracks'.toJS);
-        if (tracksAny != null && tracksAny.isA<JSArray<JSAny?>>()) {
-          final tracks = (tracksAny as JSArray<JSAny?>).toDart;
-          for (final t in tracks) {
-            if (t != null && t.isA<JSObject>()) {
-              (t as JSObject).callMethod<JSAny?>('stop'.toJS);
-            }
+      final tracksAny = stream.callMethod<JSAny?>('getTracks'.toJS);
+      if (tracksAny != null && tracksAny.isA<JSArray<JSAny?>>()) {
+        final tracks = (tracksAny as JSArray<JSAny?>).toDart;
+        for (final t in tracks) {
+          if (t != null && t.isA<JSObject>()) {
+            (t as JSObject).callMethod<JSAny?>('stop'.toJS);
           }
         }
       }
     } catch (_) {}
-    _stream = null;
+  }
+
+  Future<void> stop() async {
+    _sessionId++;
+    _running = false;
+    _pollTimer?.cancel();
+    _pollTimer = null;
     try {
-      final ctx = _audioCtx;
-      if (ctx != null) {
-        ctx.callMethod<JSAny?>('close'.toJS);
+      final src = _source;
+      if (src != null) {
+        src.callMethod<JSAny?>('disconnect'.toJS);
       }
     } catch (_) {}
-    _audioCtx = null;
+    _source = null;
+    final stream = _stream;
+    _stream = null;
+    if (stream != null) {
+      _stopStreamTracks(stream);
+    }
+    try {
+      final ctx = _audioCtx;
+      _audioCtx = null;
+      if (ctx != null) {
+        final closeRes = ctx.callMethod<JSAny?>('close'.toJS);
+        if (closeRes != null && closeRes.isA<JSPromise<JSAny?>>()) {
+          await (closeRes as JSPromise<JSAny?>).toDart;
+        }
+      }
+    } catch (_) {}
     _analyser = null;
   }
 }

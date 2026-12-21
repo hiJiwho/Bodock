@@ -22,6 +22,7 @@ import '../evc/bodock_root_bridge.dart';
 import '../models/bodock_module.dart';
 import '../services/bodock_classroom_identity_service.dart';
 import '../services/bodock_class_task_sync.dart';
+import '../services/bodock_url_policy.dart';
 import '../services/bodock_connectivity_service.dart';
 import '../services/bodock_error_sanitizer.dart';
 import 'bodock_root_module_manifest.dart';
@@ -846,6 +847,13 @@ class BodockModuleManager extends ChangeNotifier {
     'afternoonAssemblyAfterMinutes',
     'afternoonAssemblyDuration',
   ];
+  Future<void> _clearTimetableDiskCache() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_cacheTodayTimetablePrefKey);
+    } catch (_) {}
+  }
+
   static const String _cacheTodayTimetablePrefKey =
       'bodock_cache_today_timetable_v1';
   static const String _cacheTodayMealPrefKey = 'bodock_cache_today_meal_v1';
@@ -1787,6 +1795,8 @@ class BodockModuleManager extends ChangeNotifier {
   }
 
   void _onClassroomIdentityChanged({bool clearAlerts = true}) {
+    _cachedTodayTimetable = null;
+    unawaited(_clearTimetableDiskCache());
     _classroomAuthGeneration++;
     _classroomAuthInFlight = null;
     _classroomAuthIdToken = null;
@@ -3043,10 +3053,43 @@ class BodockModuleManager extends ChangeNotifier {
     );
   }
 
-  /// Opens an external HTTP(S) URL in the OS default browser (Windows/Android/macOS/Linux).
+  /// Opens an external allowed URL in the OS default browser (Windows/Android/macOS/Linux).
   Future<bool> openExternalUrl(String url) => _launchExternalBrowser(url);
 
+  /// Relays a `bodock://` / `boardest://` deep link or falls back to [openExternalUrl]
+  /// after enforcing [BodockUrlPolicy].
+  Future<bool> openDeepLink(String url, {String? fallbackUrl}) async {
+    final sanitizedPrimary = BodockUrlPolicy.sanitizeExternalUrl(url);
+    final sanitizedFallback = fallbackUrl == null
+        ? null
+        : BodockUrlPolicy.sanitizeExternalUrl(fallbackUrl);
+    if (sanitizedPrimary != null &&
+        BodockUrlPolicy.isDeepLinkUrl(sanitizedPrimary)) {
+      final relay = syscalls.onOpenDeepLink;
+      if (relay != null) {
+        final handled = await relay(
+          sanitizedPrimary,
+          fallbackUrl: sanitizedFallback,
+        );
+        if (handled) return true;
+      }
+      if (sanitizedFallback != null) {
+        return openExternalUrl(sanitizedFallback);
+      }
+      return openExternalUrl(sanitizedPrimary);
+    }
+    final resolved = BodockUrlPolicy.resolveDeepLinkUrl(
+      url,
+      fallbackUrl: fallbackUrl,
+    );
+    if (resolved == null) return false;
+    return openExternalUrl(resolved);
+  }
+
   static Future<bool> _launchExternalBrowser(String url) async {
+    final sanitized = BodockUrlPolicy.sanitizeExternalUrl(url);
+    if (sanitized == null) return false;
+    url = sanitized;
     try {
       if (Platform.isWindows) {
         try {
@@ -5206,6 +5249,9 @@ class BodockModuleManager extends ChangeNotifier {
     if (cachedYm.isNotEmpty && cachedYm != expectedYm) return false;
     final cachedMeals = map['meals'];
     final cachedDays = map['days'];
+    final resultCode =
+        (map['resultCode'] ?? '').toString().trim().toUpperCase();
+    if (resultCode == 'INFO-200') return true;
     final hasValidMeals = cachedMeals is Map &&
         cachedMeals.values.any((v) => v is Map && v.isNotEmpty);
     final hasValidDays =
@@ -5763,7 +5809,7 @@ class BodockModuleManager extends ChangeNotifier {
                   ? (resultObj['CODE'] ?? '').toString().trim().toUpperCase()
                   : '';
               if (code == 'INFO-200') {
-                return <String, dynamic>{
+                final emptyMonth = <String, dynamic>{
                   'ok': true,
                   'year': year,
                   'month': month,
@@ -5775,6 +5821,8 @@ class BodockModuleManager extends ChangeNotifier {
                   'resultCode': 'INFO-200',
                   'updatedAt': _nowUtc().millisecondsSinceEpoch,
                 };
+                await syscalls.kvSet('sys-neis', cacheKey, emptyMonth);
+                return emptyMonth;
               }
               failureReason = code.isNotEmpty
                   ? 'NEIS 응답 오류 ($code)'
@@ -5795,13 +5843,22 @@ class BodockModuleManager extends ChangeNotifier {
                         .map((s) => s.trim())
                         .where((s) => s.isNotEmpty)
                         .toList();
+                    final rawMealType =
+                        rawRow['MMEAL_SC_NM']?.toString().trim() ?? '';
+                    final effectiveMealType = rawMealType.isNotEmpty
+                        ? rawMealType
+                        : switch (mealCode) {
+                            '1' => '조식',
+                            '3' => '석식',
+                            _ => '중식',
+                          };
                     byDate[rowYmd] = {
                       'ymd': rowYmd,
-                      'mealType':
-                          rawRow['MMEAL_SC_NM']?.toString().trim() ?? '중식',
+                      'mealType': effectiveMealType,
                       'mealCode': mealCode,
                       'dishes': dishes,
                       'calories': rawRow['CAL_INFO']?.toString().trim() ?? '',
+                      'nutrition': rawRow['NTR_INFO']?.toString().trim() ?? '',
                     };
                   }
                 }
@@ -6311,10 +6368,19 @@ class BodockModuleManager extends ChangeNotifier {
     } on Object catch (_) {}
 
     if (isOwnCurrentTimetable && _cachedTodayTimetable != null) {
-      return buildComciganFallbackPayload(
-        warning: 'Comcigan/NEIS unavailable; using in-memory cached timetable.',
-        cachedFallback: _cachedTodayTimetable,
-      );
+      final cachedMem = _cachedTodayTimetable!;
+      final memGrade = (cachedMem['grade'] as num?)?.toInt();
+      final memClass = (cachedMem['classNo'] as num?)?.toInt();
+      final memSchool = (cachedMem['schoolName'] ?? '').toString().trim();
+      final identityMatches = (memGrade == null || memGrade == grade) &&
+          (memClass == null || memClass == classNo) &&
+          (memSchool.isEmpty || _schoolName.isEmpty || memSchool == _schoolName);
+      if (identityMatches) {
+        return buildComciganFallbackPayload(
+          warning: 'Comcigan/NEIS unavailable; using in-memory cached timetable.',
+          cachedFallback: cachedMem,
+        );
+      }
     }
 
     return buildComciganFallbackPayload(
@@ -9215,7 +9281,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
   Future<void> _readLocalClassroomTasksFromKv() async {
     try {
       dynamic raw = await syscalls.kvGet('mod-assessment', 'items');
-      if (raw is! List || raw.isEmpty) {
+      if (raw is! List) {
         final alt = await syscalls.kvGet(
           'assessment',
           'mod_assessment_items',
