@@ -50,6 +50,21 @@ jobs:
       - name: Test bodock_tools (full suite)
         working-directory: apps/bodock_tools
         run: flutter test --timeout 90s
+      - name: Test unified installer (Web UI, bridge, shell & PowerShell syntax)
+        run: |
+          bash -n hosting/install/install.sh
+          shellcheck hosting/install/install.sh
+          pwsh -NoProfile -Command '
+            $tokens = $null; $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile("hosting/install/install.ps1", [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error $_.Message }
+              exit 1
+            }
+            Write-Host "PowerShell AST parse OK: hosting/install/install.ps1"
+          '
+          node --test tools/installer_tests/test_web_installer.mjs
+          python3 -m unittest -v tools/installer_tests/test_local_bridge_and_static.py
 
   build-android:
     needs: analyze
@@ -112,6 +127,15 @@ jobs:
               Copy-Item dist/installer/BoDock-Online-Installer.exe release-assets/BoDock-Online-Installer.exe -Force
             }
           }
+      - name: Setup .NET 8 SDK for Windows Install.exe
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build Unified Windows WebView2 Launcher (Install.exe)
+        shell: pwsh
+        run: |
+          dotnet publish tools/windows_installer/BodockInstaller.csproj -c Release -r win-x64 --self-contained false -o dist/windows_installer
+          Copy-Item dist/windows_installer/Install.exe release-assets/Install.exe -Force
       - uses: actions/upload-artifact@v4
         with:
           name: bodock-windows

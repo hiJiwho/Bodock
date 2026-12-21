@@ -1,0 +1,353 @@
+import http.client
+import json
+import os
+import re
+import socket
+import subprocess
+import tempfile
+import time
+import unittest
+import zipfile
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+INSTALL_DIR = REPO_ROOT / "hosting" / "install"
+INSTALL_SH = INSTALL_DIR / "install.sh"
+INSTALL_PS1 = INSTALL_DIR / "install.ps1"
+APPS_JSON = INSTALL_DIR / "apps.json"
+WIN_LAUNCHER_DIR = REPO_ROOT / "tools" / "windows_installer"
+BUILD_YML = REPO_ROOT / ".github" / "workflows" / "build.yml"
+
+
+def find_free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def make_fake_macos_zip(zip_path: Path, app_name: str = "Bo-dock.app") -> None:
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr(f"{app_name}/Contents/Info.plist", "<plist></plist>")
+        zf.writestr(f"{app_name}/Contents/MacOS/Bo-dock", "#!/bin/sh\necho ok\n")
+
+
+class LiveMacBridgeTests(unittest.TestCase):
+    def _start_bridge(self, port: int, extra_env: dict[str, str] | None = None) -> subprocess.Popen:
+        env = os.environ.copy()
+        env["INSTALL_SH_ALLOW_NON_DARWIN"] = "1"
+        env["INSTALL_SH_SKIP_XATTR"] = "1"
+        env["INSTALL_SH_SKIP_OPEN"] = "1"
+        if extra_env:
+            env.update(extra_env)
+
+        proc = subprocess.Popen(
+            ["bash", str(INSTALL_SH), "--port", str(port)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env,
+        )
+
+        deadline = time.time() + 5.0
+        while time.time() < deadline:
+            try:
+                with socket.create_connection(("127.0.0.1", port), timeout=0.2):
+                    return proc
+            except OSError:
+                if proc.poll() is not None:
+                    out, err = proc.communicate()
+                    raise RuntimeError(f"install.sh exited early: {out}\n{err}")
+                time.sleep(0.05)
+        proc.kill()
+        raise RuntimeError("Timed out waiting for install.sh bridge to listen")
+
+    def test_bridge_ping_options_security_and_install_lifecycle(self) -> None:
+        port = find_free_port()
+        with tempfile.TemporaryDirectory() as tmp:
+            dest_dir = Path(tmp) / "Applications"
+            dest_dir.mkdir()
+            fake_zip = Path(tmp) / "bodock-launcher-macos.zip"
+            make_fake_macos_zip(fake_zip, "Bo-dock.app")
+
+            proc = self._start_bridge(
+                port,
+                extra_env={
+                    "INSTALL_SH_DEST_DIR": str(dest_dir),
+                    "INSTALL_SH_ALLOW_LOCAL_FILE": "1",
+                },
+            )
+            try:
+                # 1. GET /ping with allowed Origin
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+                conn.request("GET", "/ping", headers={"Origin": "https://install.753210.xyz"})
+                resp = conn.getresponse()
+                body = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(body["status"], "ready")
+                self.assertEqual(body["os"], "macos")
+                self.assertEqual(resp.getheader("Access-Control-Allow-Origin"), "https://install.753210.xyz")
+                self.assertEqual(resp.getheader("Access-Control-Allow-Private-Network"), "true")
+                self.assertEqual(resp.getheader("Vary"), "Origin")
+                conn.close()
+
+                # 2. OPTIONS preflight with subdomain Origin
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+                conn.request("OPTIONS", "/install", headers={"Origin": "https://macos.bodock.install.753210.xyz"})
+                resp = conn.getresponse()
+                resp.read()
+                self.assertEqual(resp.status, 204)
+                self.assertEqual(resp.getheader("Access-Control-Allow-Origin"), "https://macos.bodock.install.753210.xyz")
+                self.assertEqual(resp.getheader("Access-Control-Allow-Private-Network"), "true")
+                conn.close()
+
+                # 3. Disallowed Origin rejected with 403 and NO ACAO
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+                conn.request("GET", "/ping", headers={"Origin": "https://evil-install.753210.xyz"})
+                resp = conn.getresponse()
+                resp.read()
+                self.assertEqual(resp.status, 403)
+                self.assertIsNone(resp.getheader("Access-Control-Allow-Origin"))
+                conn.close()
+
+                # 4. Disallowed Host header rejected with 403 (DNS rebinding defense)
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+                conn.request("GET", "/ping", headers={"Host": "evil.com:54321"})
+                resp = conn.getresponse()
+                resp.read()
+                self.assertEqual(resp.status, 403)
+                conn.close()
+
+                # 5. POST /install rejects bodock-tools
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+                payload = json.dumps({
+                    "apps": [{
+                        "id": "bodock-tools",
+                        "downloadUrl": "https://github.com/hiJiwho/Bodock-releases/releases/latest/download/bodock-tools-macos.zip",
+                    }]
+                })
+                conn.request(
+                    "POST",
+                    "/install",
+                    body=payload,
+                    headers={
+                        "Content-Type": "application/json",
+                        "Origin": "https://install.753210.xyz",
+                    },
+                )
+                resp = conn.getresponse()
+                resp.read()
+                self.assertEqual(resp.status, 400)
+                conn.close()
+
+                # 6. POST /install rejects untrusted download URL
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+                payload = json.dumps({
+                    "apps": [{
+                        "id": "bodock",
+                        "downloadUrl": "https://evil.example.com/bodock.zip",
+                    }]
+                })
+                conn.request(
+                    "POST",
+                    "/install",
+                    body=payload,
+                    headers={
+                        "Content-Type": "application/json",
+                        "Origin": "https://install.753210.xyz",
+                    },
+                )
+                resp = conn.getresponse()
+                resp.read()
+                self.assertEqual(resp.status, 403)
+                conn.close()
+
+                # 7. POST /install succeeds with local test zip and triggers auto-shutdown
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                payload = json.dumps({
+                    "apps": [{"id": "bodock", "downloadUrl": fake_zip.as_uri()}],
+                    "options": {"launchAfterInstall": False},
+                })
+                conn.request(
+                    "POST",
+                    "/install",
+                    body=payload,
+                    headers={
+                        "Content-Type": "application/json",
+                        "Origin": "https://install.753210.xyz",
+                    },
+                )
+                resp = conn.getresponse()
+                body = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(body["status"], "ok")
+                self.assertEqual(body["results"][0]["id"], "bodock")
+                self.assertEqual(body["results"][0]["bundleName"], "Bo-dock.app")
+                self.assertTrue((dest_dir / "Bo-dock.app" / "Contents" / "Info.plist").is_file())
+                conn.close()
+
+                # Server should auto-exit cleanly
+                ret = proc.wait(timeout=5)
+                self.assertEqual(ret, 0)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait(timeout=3)
+
+    def test_cli_non_interactive_mode_and_zip_slip_rejection(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            dest_dir = Path(tmp) / "Applications"
+            dest_dir.mkdir()
+            good_zip = Path(tmp) / "bodock.zip"
+            make_fake_macos_zip(good_zip, "Bo-dock.app")
+
+            local_manifest = Path(tmp) / "apps.json"
+            local_manifest.write_text(
+                json.dumps({
+                    "apps": [
+                        {
+                            "id": "bodock",
+                            "platforms": {"macos": {"downloadUrl": good_zip.as_uri()}},
+                        }
+                    ]
+                }),
+                encoding="utf-8",
+            )
+
+            env = os.environ.copy()
+            env.update({
+                "INSTALL_SH_ALLOW_NON_DARWIN": "1",
+                "INSTALL_SH_ALLOW_LOCAL_FILE": "1",
+                "INSTALL_SH_DEST_DIR": str(dest_dir),
+                "INSTALL_SH_SKIP_XATTR": "1",
+                "INSTALL_SH_SKIP_OPEN": "1",
+            })
+
+            res = subprocess.run(
+                [
+                    "bash",
+                    str(INSTALL_SH),
+                    "--app",
+                    "bodock",
+                    "--yes",
+                    "--no-launch",
+                    "--apps-json",
+                    str(local_manifest),
+                ],
+                capture_output=True,
+                text=True,
+                env=env,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, msg=res.stderr)
+            self.assertTrue((dest_dir / "Bo-dock.app").is_dir())
+
+            # Zip-slip archive must be rejected
+            evil_zip = Path(tmp) / "evil.zip"
+            with zipfile.ZipFile(evil_zip, "w") as zf:
+                zf.writestr("../../escaped.txt", "pwned")
+            local_manifest.write_text(
+                json.dumps({
+                    "apps": [
+                        {
+                            "id": "bodock",
+                            "platforms": {"macos": {"downloadUrl": evil_zip.as_uri()}},
+                        }
+                    ]
+                }),
+                encoding="utf-8",
+            )
+            res_evil = subprocess.run(
+                [
+                    "bash",
+                    str(INSTALL_SH),
+                    "--app",
+                    "bodock",
+                    "--yes",
+                    "--no-launch",
+                    "--apps-json",
+                    str(local_manifest),
+                ],
+                capture_output=True,
+                text=True,
+                env=env,
+                check=False,
+            )
+            self.assertNotEqual(res_evil.returncode, 0)
+            self.assertIn("zip_slip", res_evil.stderr)
+
+
+class StaticContractAndSyntaxTests(unittest.TestCase):
+    def test_install_sh_bash_syntax(self) -> None:
+        res = subprocess.run(["bash", "-n", str(INSTALL_SH)], capture_output=True, text=True, check=False)
+        self.assertEqual(res.returncode, 0, msg=res.stderr)
+
+    def test_install_ps1_static_syntax_and_security_contracts(self) -> None:
+        raw = INSTALL_PS1.read_bytes()
+        # Must be pure 7-bit ASCII for PS 5.1 BOM-free safety
+        self.assertTrue(all(b < 128 for b in raw), "install.ps1 must be pure 7-bit ASCII")
+        text = raw.decode("ascii")
+
+        # Balanced braces/parens
+        self.assertEqual(text.count("{"), text.count("}"))
+        self.assertEqual(text.count("("), text.count(")"))
+
+        # Required contracts
+        self.assertIn("http://127.0.0.1:54321/", text)
+        self.assertIn("Access-Control-Allow-Private-Network", text)
+        self.assertIn("SecurityProtocolType]::Tls12", text)
+        self.assertIn("System.Net.HttpListener", text)
+        self.assertIn("WScript.Shell", text)
+        self.assertIn("LOCALAPPDATA", text)
+        self.assertIn("Zip-slip", text)
+
+        # Forbidden patterns (no wildcard bind, no wildcard ACAO, no admin/registry/service, no bodock-tools)
+        self.assertNotIn("http://+:", text)
+        self.assertNotIn("http://*:", text)
+        self.assertNotIn("0.0.0.0", text)
+        self.assertNotIn("Access-Control-Allow-Origin'] = '*'", text)
+        self.assertNotIn("#Requires -RunAsAdministrator", text)
+        self.assertNotIn("-Verb RunAs", text)
+        self.assertNotIn("HKLM", text)
+        self.assertNotIn("New-Service", text)
+        self.assertNotIn("bodock-tools", text)
+
+    def test_windows_installer_csharp_contracts(self) -> None:
+        csproj = (WIN_LAUNCHER_DIR / "BodockInstaller.csproj").read_text(encoding="utf-8")
+        manifest = (WIN_LAUNCHER_DIR / "app.manifest").read_text(encoding="utf-8")
+        main_form = (WIN_LAUNCHER_DIR / "MainForm.cs").read_text(encoding="utf-8")
+        url_val = (WIN_LAUNCHER_DIR / "UrlValidator.cs").read_text(encoding="utf-8")
+        catalog = (WIN_LAUNCHER_DIR / "AppCatalog.cs").read_text(encoding="utf-8")
+        engine = (WIN_LAUNCHER_DIR / "InstallEngine.cs").read_text(encoding="utf-8")
+
+        self.assertIn("<TargetFramework>net8.0-windows</TargetFramework>", csproj)
+        self.assertIn("<AssemblyName>Install</AssemblyName>", csproj)
+        self.assertIn("Microsoft.Web.WebView2", csproj)
+        self.assertIn('level="asInvoker"', manifest)
+
+        self.assertIn(" bodock-inst", main_form)
+        self.assertIn("https://install.753210.xyz/", main_form)
+        self.assertIn("WebMessageReceived", main_form)
+        self.assertIn("IsAllowedOrigin(core.Source)", main_form)
+        self.assertIn("AreHostObjectsAllowed = false", main_form)
+
+        self.assertIn(r"install\.753210\.xyz", url_val)
+        self.assertIn("Bodock-releases|Bodock|Codock", url_val)
+        self.assertIn('["bodock"]', catalog)
+        self.assertIn('["codock"]', catalog)
+        self.assertNotIn("bodock-tools", catalog)
+        self.assertIn("AllowAutoRedirect = false", engine)
+        self.assertIn("Zip-slip", engine)
+
+    def test_build_yml_includes_installer_tests_and_install_exe_build(self) -> None:
+        yml = BUILD_YML.read_text(encoding="utf-8")
+        self.assertIn("test_web_installer.mjs", yml)
+        self.assertIn("test_local_bridge_and_static.py", yml)
+        self.assertIn("tools/windows_installer/BodockInstaller.csproj", yml)
+        self.assertIn("release-assets/Install.exe", yml)
+        # Ensure existing release assets remain intact
+        self.assertIn("bodock-launcher-windows.zip", yml)
+        self.assertIn("bodock-launcher-android.apk", yml)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,666 @@
+#Requires -Version 5.1
+param(
+    [switch]$AllowLocalhostOrigins = $false,
+    [int]$IdleTimeoutSeconds = 300
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+$AgentVersion = '1.0.0'
+$ListenPrefix = 'http://127.0.0.1:54321/'
+$Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+$MaxRequestBytes = 65536
+$MaxDownloadBytes = 524288000
+$MaxRedirects = 5
+
+$OriginProdPattern = '\Ahttps://([a-z0-9-]+\.)*install\.753210\.xyz\z'
+$OriginLocalPattern = '\Ahttp://(127\.0\.0\.1|localhost)(:[1-9][0-9]{0,4})?\z'
+$HostHeaderPattern = '\A(127\.0\.0\.1|localhost):54321\z'
+
+$AppCatalog = @{
+    'bodock' = @{
+        DisplayName = 'Bo-dock'
+        InstallDir  = 'Bo-dock'
+        ExeNames    = @('launcher3_app.exe', 'Bo-dock.exe', 'bodock.exe')
+    }
+    'codock' = @{
+        DisplayName = 'Codock Studio'
+        InstallDir  = 'Codock Studio'
+        ExeNames    = @('Codock Studio.exe', 'Codock.exe', 'codock.exe')
+    }
+}
+
+try {
+    [Net.ServicePointManager]::SecurityProtocol = `
+        [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+} catch {
+    Write-Host ("[WARN] Failed to set TLS 1.2: " + $_.Exception.Message) -ForegroundColor Yellow
+}
+
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+function Write-AgentLog {
+    param(
+        [Parameter(Mandatory)][string]$Level,
+        [Parameter(Mandatory)][string]$Message
+    )
+    $color = 'Gray'
+    if ($Level -eq 'OK') { $color = 'Green' }
+    elseif ($Level -eq 'WARN') { $color = 'Yellow' }
+    elseif ($Level -eq 'ERROR') { $color = 'Red' }
+    elseif ($Level -eq 'INFO') { $color = 'Cyan' }
+    Write-Host ("[{0}] {1}" -f $Level, $Message) -ForegroundColor $color
+}
+
+function Test-AllowedHostHeader {
+    param([string]$HostHeader)
+    if ([string]::IsNullOrWhiteSpace($HostHeader)) { return $false }
+    return ($HostHeader.Trim().ToLowerInvariant() -cmatch $HostHeaderPattern)
+}
+
+function Get-ValidatedOrigin {
+    param([string]$Origin)
+    if ([string]::IsNullOrWhiteSpace($Origin)) { return $null }
+    $trimmed = $Origin.Trim()
+    if ($trimmed -match '[\r\n]') { return $null }
+    $lower = $trimmed.ToLowerInvariant()
+    if ($lower -cmatch $OriginProdPattern) {
+        return $lower
+    }
+    if ($AllowLocalhostOrigins -and ($lower -cmatch $OriginLocalPattern)) {
+        $uri = $null
+        if ([Uri]::TryCreate($lower, [UriKind]::Absolute, [ref]$uri)) {
+            if ($uri.Port -ge 1 -and $uri.Port -le 65535) {
+                return $lower
+            }
+        }
+    }
+    return $null
+}
+
+function Test-AllowedDownloadUrl {
+    param([string]$Url)
+    if ([string]::IsNullOrWhiteSpace($Url)) { return $false }
+    if ($Url -match '[\s\\]' -or $Url -match '(?i)%2e|%2f|%5c') { return $false }
+
+    $uri = $null
+    if (-not [Uri]::TryCreate($Url.Trim(), [UriKind]::Absolute, [ref]$uri)) {
+        return $false
+    }
+    if ($uri.Scheme -ne 'https') { return $false }
+    if ($uri.Port -ne 443) { return $false }
+    if (-not [string]::IsNullOrEmpty($uri.UserInfo)) { return $false }
+
+    foreach ($seg in $uri.Segments) {
+        $cleanSeg = $seg.TrimEnd('/')
+        if ($cleanSeg -eq '..' -or $cleanSeg -eq '.') { return $false }
+    }
+
+    $hostLower = $uri.Host.ToLowerInvariant()
+    if ($hostLower -eq 'github.com') {
+        $path = $uri.AbsolutePath
+        return ($path -match '^/hiJiwho/(Bodock-releases|Bodock|Codock)/')
+    }
+    if ($hostLower -eq 'objects.githubusercontent.com' -or
+        $hostLower -eq 'release-assets.githubusercontent.com' -or
+        $hostLower -eq 'install.753210.xyz') {
+        return $true
+    }
+    return $false
+}
+
+function Set-CorsHeaders {
+    param(
+        [Parameter(Mandatory)]$Response,
+        [string]$AllowedOrigin
+    )
+    if (-not [string]::IsNullOrEmpty($AllowedOrigin)) {
+        $Response.Headers['Access-Control-Allow-Origin'] = $AllowedOrigin
+    }
+    $Response.Headers['Vary'] = 'Origin'
+    $Response.Headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS'
+    $Response.Headers['Access-Control-Allow-Headers'] = 'Content-Type'
+    $Response.Headers['Access-Control-Allow-Private-Network'] = 'true'
+    $Response.Headers['Cache-Control'] = 'no-store'
+}
+
+function Send-JsonResponse {
+    param(
+        [Parameter(Mandatory)]$Response,
+        [Parameter(Mandatory)][int]$StatusCode,
+        [Parameter(Mandatory)]$Payload,
+        [string]$AllowedOrigin = $null
+    )
+    try {
+        Set-CorsHeaders -Response $Response -AllowedOrigin $AllowedOrigin
+        $json = ConvertTo-Json -InputObject $Payload -Compress -Depth 6
+        $bytes = $Utf8NoBom.GetBytes($json)
+        $Response.StatusCode = $StatusCode
+        $Response.ContentType = 'application/json; charset=utf-8'
+        $Response.ContentLength64 = $bytes.Length
+        $Response.OutputStream.Write($bytes, 0, $bytes.Length)
+        $Response.OutputStream.Flush()
+    } catch {
+        Write-AgentLog -Level 'WARN' -Message ("Failed to write response: " + $_.Exception.Message)
+    } finally {
+        try { $Response.OutputStream.Close() } catch {}
+        try { $Response.Close() } catch {}
+    }
+}
+
+function Send-NoContentResponse {
+    param(
+        [Parameter(Mandatory)]$Response,
+        [Parameter(Mandatory)][int]$StatusCode,
+        [string]$AllowedOrigin = $null
+    )
+    try {
+        Set-CorsHeaders -Response $Response -AllowedOrigin $AllowedOrigin
+        $Response.StatusCode = $StatusCode
+        $Response.ContentLength64 = 0
+    } catch {
+        Write-AgentLog -Level 'WARN' -Message ("Failed to write empty response: " + $_.Exception.Message)
+    } finally {
+        try { $Response.Close() } catch {}
+    }
+}
+
+function Invoke-VerifiedDownload {
+    param(
+        [Parameter(Mandatory)][string]$Url,
+        [Parameter(Mandatory)][string]$DestinationPath
+    )
+    $currentUrl = $Url
+    for ($hop = 0; $hop -le $MaxRedirects; $hop++) {
+        if (-not (Test-AllowedDownloadUrl -Url $currentUrl)) {
+            throw ("Download URL blocked by allowlist: " + $currentUrl)
+        }
+        $req = [System.Net.HttpWebRequest]::Create($currentUrl)
+        $req.Method = 'GET'
+        $req.AllowAutoRedirect = $false
+        $req.Timeout = 30000
+        $req.ReadWriteTimeout = 120000
+        $req.UserAgent = ("bodock-install-agent/{0}" -f $AgentVersion)
+
+        $resp = $null
+        try {
+            $resp = [System.Net.HttpWebResponse]$req.GetResponse()
+            $code = [int]$resp.StatusCode
+            if ($code -eq 301 -or $code -eq 302 -or $code -eq 303 -or $code -eq 307 -or $code -eq 308) {
+                $loc = $resp.Headers['Location']
+                if ([string]::IsNullOrWhiteSpace($loc)) {
+                    throw 'Redirect response missing Location header.'
+                }
+                $baseUri = [Uri]$currentUrl
+                $nextUri = [Uri]::new($baseUri, $loc)
+                $currentUrl = $nextUri.AbsoluteUri
+                continue
+            }
+            if ($code -ne 200) {
+                throw ("Download failed with HTTP {0}" -f $code)
+            }
+
+            $inStream = $resp.GetResponseStream()
+            $outStream = [System.IO.File]::Open($DestinationPath, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write)
+            try {
+                $buffer = New-Object byte[] 65536
+                $total = [long]0
+                while (($read = $inStream.Read($buffer, 0, $buffer.Length)) -gt 0) {
+                    $total += $read
+                    if ($total -gt $MaxDownloadBytes) {
+                        throw 'Downloaded file exceeds maximum allowed size.'
+                    }
+                    $outStream.Write($buffer, 0, $read)
+                }
+            } finally {
+                $outStream.Dispose()
+                $inStream.Dispose()
+            }
+
+            $magic = New-Object byte[] 2
+            $fs = [System.IO.File]::OpenRead($DestinationPath)
+            try {
+                $n = $fs.Read($magic, 0, 2)
+                if ($n -lt 2 -or $magic[0] -ne 0x50 -or $magic[1] -ne 0x4B) {
+                    throw 'Downloaded file is not a valid ZIP archive.'
+                }
+            } finally {
+                $fs.Dispose()
+            }
+            return
+        } catch [System.Net.WebException] {
+            if ($null -ne $_.Exception.Response) {
+                $errResp = [System.Net.HttpWebResponse]$_.Exception.Response
+                $code = [int]$errResp.StatusCode
+                if ($code -eq 301 -or $code -eq 302 -or $code -eq 303 -or $code -eq 307 -or $code -eq 308) {
+                    $loc = $errResp.Headers['Location']
+                    $errResp.Dispose()
+                    if ([string]::IsNullOrWhiteSpace($loc)) {
+                        throw 'Redirect response missing Location header.'
+                    }
+                    $baseUri = [Uri]$currentUrl
+                    $nextUri = [Uri]::new($baseUri, $loc)
+                    $currentUrl = $nextUri.AbsoluteUri
+                    continue
+                }
+                $errResp.Dispose()
+            }
+            throw
+        } finally {
+            if ($null -ne $resp) { $resp.Dispose() }
+        }
+    }
+    throw 'Too many HTTP redirects while downloading package.'
+}
+
+function Expand-ZipSafe {
+    param(
+        [Parameter(Mandatory)][string]$ZipPath,
+        [Parameter(Mandatory)][string]$TargetDir
+    )
+    if (-not (Test-Path -LiteralPath $TargetDir)) {
+        New-Item -ItemType Directory -Path $TargetDir -Force | Out-Null
+    }
+    $rootFull = [System.IO.Path]::GetFullPath($TargetDir)
+    if (-not $rootFull.EndsWith([System.IO.Path]::DirectorySeparatorChar)) {
+        $rootFull = $rootFull + [System.IO.Path]::DirectorySeparatorChar
+    }
+
+    $archive = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)
+    try {
+        foreach ($entry in $archive.Entries) {
+            $name = $entry.FullName
+            if ([string]::IsNullOrWhiteSpace($name)) { continue }
+            if ([System.IO.Path]::IsPathRooted($name) -or ($name -match '^[a-zA-Z]:')) {
+                throw ("Unsafe rooted ZIP entry rejected: " + $name)
+            }
+            $unixMode = (($entry.ExternalAttributes -shr 16) -band 0xF000)
+            if ($unixMode -eq 0xA000) {
+                throw ("Symlink ZIP entry rejected: " + $name)
+            }
+
+            $destFull = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($rootFull, $name))
+            if (-not $destFull.StartsWith($rootFull, [System.StringComparison]::OrdinalIgnoreCase)) {
+                throw ("Zip-slip path traversal rejected: " + $name)
+            }
+
+            if ($name.EndsWith('/') -or $name.EndsWith('\') -or [string]::IsNullOrEmpty($entry.Name)) {
+                New-Item -ItemType Directory -Path $destFull -Force | Out-Null
+                continue
+            }
+
+            $parentDir = Split-Path -Path $destFull -Parent
+            if (-not (Test-Path -LiteralPath $parentDir)) {
+                New-Item -ItemType Directory -Path $parentDir -Force | Out-Null
+            }
+            [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $destFull, $true)
+        }
+    } finally {
+        $archive.Dispose()
+    }
+}
+
+function Find-AppExecutable {
+    param(
+        [Parameter(Mandatory)][string]$InstallDir,
+        [Parameter(Mandatory)][string[]]$ExeNames
+    )
+    foreach ($candidate in $ExeNames) {
+        $direct = Join-Path $InstallDir $candidate
+        if (Test-Path -LiteralPath $direct) { return $direct }
+    }
+    $found = Get-ChildItem -LiteralPath $InstallDir -Filter '*.exe' -File -Recurse -ErrorAction SilentlyContinue
+    foreach ($candidate in $ExeNames) {
+        $match = $found | Where-Object { $_.Name -ieq $candidate } | Select-Object -First 1
+        if ($null -ne $match) { return $match.FullName }
+    }
+    $first = $found | Select-Object -First 1
+    if ($null -ne $first) { return $first.FullName }
+    throw ("No executable found in " + $InstallDir)
+}
+
+function New-AppShortcut {
+    param(
+        [Parameter(Mandatory)][string]$ShortcutPath,
+        [Parameter(Mandatory)][string]$TargetPath,
+        [Parameter(Mandatory)][string]$WorkingDirectory,
+        [string]$Description = ''
+    )
+    $parent = Split-Path -Path $ShortcutPath -Parent
+    if (-not (Test-Path -LiteralPath $parent)) {
+        New-Item -ItemType Directory -Path $parent -Force | Out-Null
+    }
+    $shell = $null
+    try {
+        $shell = New-Object -ComObject WScript.Shell
+        $lnk = $shell.CreateShortcut($ShortcutPath)
+        $lnk.TargetPath = $TargetPath
+        $lnk.WorkingDirectory = $WorkingDirectory
+        $lnk.Description = $Description
+        $lnk.IconLocation = ($TargetPath + ',0')
+        $lnk.Save()
+    } finally {
+        if ($null -ne $shell) {
+            [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($shell)
+        }
+    }
+}
+
+function Install-SingleApp {
+    param(
+        [Parameter(Mandatory)][string]$AppId,
+        [Parameter(Mandatory)][string]$DownloadUrl,
+        [Parameter(Mandatory)][bool]$CreateDesktopShortcut,
+        [Parameter(Mandatory)][bool]$CreateStartMenuShortcut,
+        [Parameter(Mandatory)][bool]$LaunchAfterInstall
+    )
+    $meta = $AppCatalog[$AppId]
+    $programsRoot = Join-Path $env:LOCALAPPDATA 'Programs'
+    if (-not (Test-Path -LiteralPath $programsRoot)) {
+        New-Item -ItemType Directory -Path $programsRoot -Force | Out-Null
+    }
+    $installDir = Join-Path $programsRoot $meta.InstallDir
+    $tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("bodock-install-" + [Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
+
+    try {
+        $zipPath = Join-Path $tempRoot ($AppId + '.zip')
+        Write-AgentLog -Level 'INFO' -Message ("Downloading {0} from {1}" -f $meta.DisplayName, $DownloadUrl)
+        Invoke-VerifiedDownload -Url $DownloadUrl -DestinationPath $zipPath
+
+        Write-AgentLog -Level 'INFO' -Message ("Extracting {0} to {1}" -f $meta.DisplayName, $installDir)
+        Expand-ZipSafe -ZipPath $zipPath -TargetDir $installDir
+
+        $exePath = Find-AppExecutable -InstallDir $installDir -ExeNames $meta.ExeNames
+        $workDir = Split-Path -Path $exePath -Parent
+
+        $desktopShortcut = $null
+        if ($CreateDesktopShortcut) {
+            $desktopDir = [Environment]::GetFolderPath('DesktopDirectory')
+            $desktopShortcut = Join-Path $desktopDir ($meta.DisplayName + '.lnk')
+            New-AppShortcut -ShortcutPath $desktopShortcut -TargetPath $exePath -WorkingDirectory $workDir -Description $meta.DisplayName
+            Write-AgentLog -Level 'OK' -Message ("Desktop shortcut created: " + $desktopShortcut)
+        }
+
+        $startMenuShortcut = $null
+        if ($CreateStartMenuShortcut) {
+            $startDir = Join-Path ([Environment]::GetFolderPath('StartMenu')) 'Programs'
+            $startMenuShortcut = Join-Path $startDir ($meta.DisplayName + '.lnk')
+            New-AppShortcut -ShortcutPath $startMenuShortcut -TargetPath $exePath -WorkingDirectory $workDir -Description $meta.DisplayName
+            Write-AgentLog -Level 'OK' -Message ("Start Menu shortcut created: " + $startMenuShortcut)
+        }
+
+        $launched = $false
+        if ($LaunchAfterInstall) {
+            Write-AgentLog -Level 'INFO' -Message ("Launching " + $exePath)
+            Start-Process -FilePath $exePath -WorkingDirectory $workDir
+            $launched = $true
+        }
+
+        Write-AgentLog -Level 'OK' -Message ("Installed {0} successfully." -f $meta.DisplayName)
+        return @{
+            id                = $AppId
+            status            = 'installed'
+            installPath       = $installDir
+            executablePath    = $exePath
+            desktopShortcut   = $desktopShortcut
+            startMenuShortcut = $startMenuShortcut
+            launched          = $launched
+            error             = $null
+        }
+    } finally {
+        if (Test-Path -LiteralPath $tempRoot) {
+            Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+$listener = [System.Net.HttpListener]::new()
+$listener.Prefixes.Add($ListenPrefix)
+
+try {
+    $listener.Start()
+} catch [System.Net.HttpListenerException] {
+    Write-AgentLog -Level 'ERROR' -Message ("Failed to bind {0}: {1}" -f $ListenPrefix, $_.Exception.Message)
+    exit 1
+}
+
+Write-AgentLog -Level 'OK' -Message ("Windows local installer agent v{0} listening on {1}" -f $AgentVersion, $ListenPrefix)
+Write-AgentLog -Level 'INFO' -Message 'Return to https://install.753210.xyz in your browser to continue.'
+
+$shouldExit = $false
+$deadline = [DateTime]::UtcNow.AddSeconds($IdleTimeoutSeconds)
+
+try {
+    while (-not $shouldExit -and $listener.IsListening) {
+        if ([DateTime]::UtcNow -gt $deadline) {
+            Write-AgentLog -Level 'WARN' -Message 'Idle timeout reached. Exiting cleanly.'
+            break
+        }
+
+        $async = $listener.BeginGetContext($null, $null)
+        if (-not $async.AsyncWaitHandle.WaitOne(1000)) {
+            continue
+        }
+
+        $context = $null
+        try {
+            $context = $listener.EndGetContext($async)
+        } catch {
+            if (-not $listener.IsListening) { break }
+            continue
+        }
+
+        $request = $context.Request
+        $response = $context.Response
+        $method = $request.HttpMethod.ToUpperInvariant()
+        $path = $request.Url.AbsolutePath
+        $hostHeader = $request.Headers['Host']
+        $rawOrigin = $request.Headers['Origin']
+        $allowedOrigin = Get-ValidatedOrigin -Origin $rawOrigin
+
+        if (-not (Test-AllowedHostHeader -HostHeader $hostHeader)) {
+            Send-JsonResponse -Response $response -StatusCode 403 -Payload @{
+                status  = 'error'
+                error   = 'forbidden_host'
+                message = 'Invalid Host header.'
+            }
+            continue
+        }
+
+        if (-not [string]::IsNullOrWhiteSpace($rawOrigin) -and [string]::IsNullOrEmpty($allowedOrigin)) {
+            Send-JsonResponse -Response $response -StatusCode 403 -Payload @{
+                status  = 'error'
+                error   = 'forbidden_origin'
+                message = 'Origin is not allowed.'
+            }
+            continue
+        }
+
+        if ($method -eq 'OPTIONS') {
+            Send-NoContentResponse -Response $response -StatusCode 204 -AllowedOrigin $allowedOrigin
+            continue
+        }
+
+        if ($method -eq 'GET' -and $path -eq '/ping') {
+            $deadline = [DateTime]::UtcNow.AddSeconds($IdleTimeoutSeconds)
+            Send-JsonResponse -Response $response -StatusCode 200 -AllowedOrigin $allowedOrigin -Payload @{
+                status  = 'ready'
+                os      = 'windows'
+                version = $AgentVersion
+            }
+            continue
+        }
+
+        if ($method -eq 'POST' -and $path -eq '/install') {
+            if ([string]::IsNullOrEmpty($allowedOrigin) -and (-not [string]::IsNullOrWhiteSpace($rawOrigin))) {
+                Send-JsonResponse -Response $response -StatusCode 403 -Payload @{
+                    status  = 'error'
+                    error   = 'forbidden_origin'
+                    message = 'Origin is not allowed.'
+                }
+                continue
+            }
+
+            if ($request.ContentLength64 -le 0 -or $request.ContentLength64 -gt $MaxRequestBytes) {
+                Send-JsonResponse -Response $response -StatusCode 400 -AllowedOrigin $allowedOrigin -Payload @{
+                    status  = 'error'
+                    error   = 'invalid_request'
+                    message = 'Request body size is out of bounds.'
+                }
+                continue
+            }
+
+            $rawBody = ''
+            $reader = [System.IO.StreamReader]::new($request.InputStream, $Utf8NoBom, $false)
+            try {
+                $rawBody = $reader.ReadToEnd()
+            } finally {
+                $reader.Dispose()
+            }
+
+            $payload = $null
+            try {
+                $payload = ConvertFrom-Json -InputObject $rawBody
+            } catch {
+                Send-JsonResponse -Response $response -StatusCode 400 -AllowedOrigin $allowedOrigin -Payload @{
+                    status  = 'error'
+                    error   = 'invalid_json'
+                    message = 'Failed to parse JSON body.'
+                }
+                continue
+            }
+
+            if ($null -eq $payload -or $null -eq $payload.PSObject.Properties['apps']) {
+                Send-JsonResponse -Response $response -StatusCode 400 -AllowedOrigin $allowedOrigin -Payload @{
+                    status  = 'error'
+                    error   = 'validation_failed'
+                    message = 'Missing apps array in request body.'
+                }
+                continue
+            }
+
+            $apps = @($payload.apps)
+            if ($apps.Count -eq 0) {
+                Send-JsonResponse -Response $response -StatusCode 400 -AllowedOrigin $allowedOrigin -Payload @{
+                    status  = 'error'
+                    error   = 'validation_failed'
+                    message = 'At least one app must be selected.'
+                }
+                continue
+            }
+
+            $validatedApps = New-Object System.Collections.ArrayList
+            $seenIds = @{}
+            $validationError = $null
+
+            foreach ($item in $apps) {
+                if ($null -eq $item -or $null -eq $item.PSObject.Properties['id'] -or $null -eq $item.PSObject.Properties['downloadUrl']) {
+                    $validationError = 'Each app entry must include id and downloadUrl.'
+                    break
+                }
+                $appId = ([string]$item.id).Trim().ToLowerInvariant()
+                $dlUrl = ([string]$item.downloadUrl).Trim()
+                if (-not $AppCatalog.ContainsKey($appId)) {
+                    $validationError = ("Unsupported app id: " + $appId)
+                    break
+                }
+                if ($seenIds.ContainsKey($appId)) {
+                    $validationError = ("Duplicate app id: " + $appId)
+                    break
+                }
+                if (-not (Test-AllowedDownloadUrl -Url $dlUrl)) {
+                    $validationError = ("Disallowed download URL for " + $appId)
+                    break
+                }
+                $seenIds[$appId] = $true
+                [void]$validatedApps.Add(@{ id = $appId; downloadUrl = $dlUrl })
+            }
+
+            if ($null -ne $validationError) {
+                Send-JsonResponse -Response $response -StatusCode 400 -AllowedOrigin $allowedOrigin -Payload @{
+                    status  = 'error'
+                    error   = 'validation_failed'
+                    message = $validationError
+                }
+                continue
+            }
+
+            $createDesktop = $true
+            $createStartMenu = $true
+            $launchAfter = $true
+            if ($null -ne $payload.PSObject.Properties['options'] -and $null -ne $payload.options) {
+                $opts = $payload.options
+                if ($null -ne $opts.PSObject.Properties['createDesktopShortcut']) {
+                    $createDesktop = [bool]$opts.createDesktopShortcut
+                }
+                if ($null -ne $opts.PSObject.Properties['createStartMenuShortcut']) {
+                    $createStartMenu = [bool]$opts.createStartMenuShortcut
+                }
+                if ($null -ne $opts.PSObject.Properties['launchAfterInstall']) {
+                    $launchAfter = [bool]$opts.launchAfterInstall
+                }
+            }
+
+            $results = New-Object System.Collections.ArrayList
+            $hasFailure = $false
+            foreach ($entry in $validatedApps) {
+                try {
+                    $resItem = Install-SingleApp `
+                        -AppId $entry.id `
+                        -DownloadUrl $entry.downloadUrl `
+                        -CreateDesktopShortcut $createDesktop `
+                        -CreateStartMenuShortcut $createStartMenu `
+                        -LaunchAfterInstall $launchAfter
+                    [void]$results.Add($resItem)
+                } catch {
+                    $hasFailure = $true
+                    Write-AgentLog -Level 'ERROR' -Message ("Install failed for {0}: {1}" -f $entry.id, $_.Exception.Message)
+                    [void]$results.Add(@{
+                        id     = $entry.id
+                        status = 'failed'
+                        error  = $_.Exception.Message
+                    })
+                }
+            }
+
+            if ($hasFailure) {
+                Send-JsonResponse -Response $response -StatusCode 500 -AllowedOrigin $allowedOrigin -Payload @{
+                    status  = 'error'
+                    os      = 'windows'
+                    version = $AgentVersion
+                    error   = 'install_failed'
+                    message = 'One or more apps failed to install.'
+                    results = @($results)
+                }
+            } else {
+                Send-JsonResponse -Response $response -StatusCode 200 -AllowedOrigin $allowedOrigin -Payload @{
+                    status  = 'ok'
+                    os      = 'windows'
+                    version = $AgentVersion
+                    results = @($results)
+                }
+                $shouldExit = $true
+            }
+            continue
+        }
+
+        Send-JsonResponse -Response $response -StatusCode 404 -AllowedOrigin $allowedOrigin -Payload @{
+            status  = 'error'
+            error   = 'not_found'
+            message = 'Endpoint not found.'
+        }
+    }
+} finally {
+    if ($shouldExit) {
+        Start-Sleep -Milliseconds 250
+        Write-AgentLog -Level 'INFO' -Message 'Installation finished. Local agent exiting cleanly.'
+    }
+    try {
+        if ($listener.IsListening) { $listener.Stop() }
+    } catch {}
+    try { $listener.Close() } catch {}
+    try { ([IDisposable]$listener).Dispose() } catch {}
+}
