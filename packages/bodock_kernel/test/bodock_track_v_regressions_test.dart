@@ -212,6 +212,7 @@ void main() {
                         builder: (_) => BodockTbpViewerDialog(
                           title: 'Kor2-1.tbp',
                           url: 'https://tsol.jihak.co.kr/tsol/22_m/kor2-1/korm2_1.html',
+                          onOpenExternal: () async {},
                           webViewController: webCtrl,
                           dhashEngine: engine,
                         ),
@@ -348,9 +349,10 @@ void main() {
                   onPressed: () {
                     showDialog<void>(
                       context: ctx,
-                      builder: (_) => const BodockTbpWebBlockedDialog(
+                      builder: (_) => BodockTbpWebBlockedDialog(
                         title: 'Kor2-1.tbp',
                         url: 'https://tsol.jihak.co.kr/tsol/22_m/kor2-1/korm2_1.html',
+                        onOpenExternal: () async {},
                       ),
                     );
                   },
