@@ -509,39 +509,48 @@ class BodockDriveWriteService {
     );
     final payload = jsonEncode({'name': trimmedName});
 
-    final resp = await executeWithAutoRefresh(
-      accessToken: accessToken,
-      refreshToken: refreshToken,
-      onTokenRefreshed: onTokenRefreshed,
-      request: (tok) => _client
-          .patch(
-            uri,
-            headers: {
-              'Authorization': 'Bearer $tok',
-              'Content-Type': 'application/json; charset=UTF-8',
-            },
-            body: payload,
-          )
-          .timeout(const Duration(seconds: 15)),
-    );
+    try {
+      final resp = await executeWithAutoRefresh(
+        accessToken: accessToken,
+        refreshToken: refreshToken,
+        onTokenRefreshed: onTokenRefreshed,
+        request: (tok) => _client
+            .patch(
+              uri,
+              headers: {
+                'Authorization': 'Bearer $tok',
+                'Content-Type': 'application/json; charset=UTF-8',
+              },
+              body: payload,
+            )
+            .timeout(const Duration(seconds: 15)),
+      );
 
-    if (resp.statusCode >= 200 && resp.statusCode < 300) {
-      final decoded =
-          jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
+      if (resp.statusCode >= 200 && resp.statusCode < 300) {
+        final decoded =
+            jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
+        return BodockDriveRenameResult(
+          ok: true,
+          fileId: decoded['id']?.toString() ?? trimmedId,
+          name: decoded['name']?.toString() ?? trimmedName,
+          mimeType: decoded['mimeType']?.toString(),
+        );
+      }
+
       return BodockDriveRenameResult(
-        ok: true,
-        fileId: decoded['id']?.toString() ?? trimmedId,
-        name: decoded['name']?.toString() ?? trimmedName,
-        mimeType: decoded['mimeType']?.toString(),
+        ok: false,
+        fileId: trimmedId,
+        name: trimmedName,
+        error: 'Google Drive rename failed (HTTP ${resp.statusCode})',
+      );
+    } catch (e) {
+      return BodockDriveRenameResult(
+        ok: false,
+        fileId: trimmedId,
+        name: trimmedName,
+        error: 'Google Drive rename error: ${e.runtimeType}',
       );
     }
-
-    return BodockDriveRenameResult(
-      ok: false,
-      fileId: trimmedId,
-      name: trimmedName,
-      error: 'Google Drive rename failed (HTTP ${resp.statusCode})',
-    );
   }
 
   /// Deletes a single file by [fileId] from Google Drive.
@@ -553,20 +562,24 @@ class BodockDriveWriteService {
   }) async {
     final trimmed = fileId.trim();
     if (trimmed.isEmpty) return false;
-    final resp = await executeWithAutoRefresh(
-      accessToken: accessToken,
-      refreshToken: refreshToken,
-      onTokenRefreshed: onTokenRefreshed,
-      request: (tok) => _client
-          .delete(
-            Uri.parse('$_driveFilesApi/$trimmed'),
-            headers: {'Authorization': 'Bearer $tok'},
-          )
-          .timeout(const Duration(seconds: 15)),
-    );
-    return resp.statusCode == 204 ||
-        resp.statusCode == 200 ||
-        resp.statusCode == 404;
+    try {
+      final resp = await executeWithAutoRefresh(
+        accessToken: accessToken,
+        refreshToken: refreshToken,
+        onTokenRefreshed: onTokenRefreshed,
+        request: (tok) => _client
+            .delete(
+              Uri.parse('$_driveFilesApi/$trimmed'),
+              headers: {'Authorization': 'Bearer $tok'},
+            )
+            .timeout(const Duration(seconds: 15)),
+      );
+      return resp.statusCode == 204 ||
+          resp.statusCode == 200 ||
+          resp.statusCode == 404;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Deletes [fileId], and if [fileName] is a 32-hex TBP pointer (or [pointerJson]

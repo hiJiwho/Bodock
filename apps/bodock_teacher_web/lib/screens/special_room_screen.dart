@@ -197,6 +197,7 @@ class _SpecialRoomScreenState extends State<SpecialRoomScreen> {
       schoolCode: widget.session.enableRemoteSync
           ? widget.session.schoolCode
           : null,
+      idToken: widget.session.activeRtdbAuthToken,
     );
 
     if (!mounted) return;
@@ -222,6 +223,7 @@ class _SpecialRoomScreenState extends State<SpecialRoomScreen> {
           ? widget.session.schoolCode
           : null,
       roomId: res.roomId,
+      idToken: widget.session.activeRtdbAuthToken,
     );
     if (!mounted) return;
     setState(() => _reservations = updated);

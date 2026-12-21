@@ -203,6 +203,7 @@ class _MessageScreenState extends State<MessageScreen> {
     };
 
     var synced = false;
+    var authFailed = false;
     if (widget.session.enableRemoteSync) {
       final client = widget.httpClient ?? http.Client();
       try {
@@ -236,6 +237,10 @@ class _MessageScreenState extends State<MessageScreen> {
           body: jsonEncode(payload),
         );
 
+        authFailed = latestResp.statusCode == 401 ||
+            latestResp.statusCode == 403 ||
+            eatResp.statusCode == 401 ||
+            eatResp.statusCode == 403;
         synced = (latestResp.statusCode >= 200 && latestResp.statusCode < 300) ||
             (eatResp.statusCode >= 200 && eatResp.statusCode < 300);
       } catch (_) {
@@ -262,8 +267,10 @@ class _MessageScreenState extends State<MessageScreen> {
       _sending = false;
       _history.insert(0, record);
       if (_history.length > 30) _history.removeLast();
-      _titleCtrl.clear();
-      _bodyCtrl.clear();
+      if (synced || !widget.session.enableRemoteSync) {
+        _titleCtrl.clear();
+        _bodyCtrl.clear();
+      }
     });
     await _saveHistory();
 
@@ -273,10 +280,21 @@ class _MessageScreenState extends State<MessageScreen> {
         content: Text(
           synced
               ? '$targetLabel 쪽지 전송 완료 (RTDB teacher_inbox 동기화)'
-              : '$targetLabel 쪽지 로컬 기록 완료 (오프라인 저장)',
+              : (authFailed
+                  ? '$targetLabel 쪽지 동기화 실패 (인증 만료 — 입력 내용 유지됨)'
+                  : '$targetLabel 쪽지 로컬 기록 완료 (오프라인 저장 — 재전송 가능)'),
         ),
-        backgroundColor: synced ? BodockColors.primary : BodockColors.indigo,
+        backgroundColor: synced
+            ? BodockColors.primary
+            : (authFailed ? BodockColors.danger : BodockColors.indigo),
         behavior: SnackBarBehavior.floating,
+        action: (!synced && widget.session.enableRemoteSync)
+            ? SnackBarAction(
+                label: '재시도',
+                textColor: Colors.white,
+                onPressed: _sendMessage,
+              )
+            : null,
       ),
     );
   }

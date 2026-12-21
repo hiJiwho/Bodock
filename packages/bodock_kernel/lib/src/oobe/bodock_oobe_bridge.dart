@@ -152,7 +152,12 @@ class BodockKernelOobeBridge implements BodockOobeBridge {
     String callerModuleId = 'oobe',
   }) async {
     _requireSystem(callerTier, callerModuleId, 'finalizeProfile');
-    final decoded = jsonDecode(json);
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(json);
+    } catch (_) {
+      return {'ok': false, 'error': 'Invalid profile JSON'};
+    }
     if (decoded is! Map) {
       return {'ok': false, 'error': 'Invalid profile JSON'};
     }

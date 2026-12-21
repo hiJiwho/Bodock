@@ -759,13 +759,14 @@ class _BodockClassShellState extends State<BodockClassShell>
         fallbackModule: module,
       );
     } catch (e, st) {
+      final safeErr = BodockErrorSanitizer.sanitize(e);
       debugPrint(
-        '[BodockClassShell] Failed to open module "$normalizedId": $e\n$st',
+        '[BodockClassShell] Failed to open module "$normalizedId": $safeErr\n${BodockErrorSanitizer.sanitize(st)}',
       );
       if (mounted) {
         ScaffoldMessenger.maybeOf(_launchContext)?.showSnackBar(
           SnackBar(
-            content: Text('모듈($normalizedId)을 열지 못했습니다: $e'),
+            content: Text('모듈($normalizedId)을 열지 못했습니다: $safeErr'),
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -2040,7 +2041,9 @@ class _BodockClassShellState extends State<BodockClassShell>
                                                 setState(
                                                     () => _bootAutoStart = v);
                                               }
-                                              setDialogState(() {});
+                                              if (ctx.mounted) {
+                                                setDialogState(() {});
+                                              }
                                             },
                                           ),
                                         if (isAndroid)
@@ -2944,6 +2947,52 @@ class _BodockClassShellState extends State<BodockClassShell>
     );
   }
 
+  Widget _buildClassroomReauthBanner() {
+    final code = _manager.classroomAuthErrorCode ?? '';
+    final detail = code.isNotEmpty ? ' ($code)' : '';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+      child: Material(
+        color: const Color(0xFFE65100),
+        borderRadius: BorderRadius.circular(12),
+        elevation: 2,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.lock_clock_rounded, color: Colors.white, size: 18),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  '학급 인증이 만료되어 동기화가 중지되었습니다$detail. 다시 연결해 주세요.',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              TextButton(
+                onPressed: () {
+                  unawaited(_manager.ensureClassroomAuthIdToken(forceRefresh: true));
+                },
+                style: TextButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: const Text('다시 연결'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildGlobalOfflineBadge() {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -3217,6 +3266,7 @@ class _BodockClassShellState extends State<BodockClassShell>
         presetId: _manager.userRole,
         title: 'Bo-dock',
         onReady: () {
+          if (!mounted) return;
           setState(() => _ready = true);
           _syncClassroomAlertPolling();
           unawaited(_manager.runDefaultRootBootstrapOnce());
@@ -3406,6 +3456,8 @@ class _BodockClassShellState extends State<BodockClassShell>
                           ),
                           _buildSpecialRoomDashboardCard(),
                         ],
+                        if (!_isAllAppsOpen && _manager.classroomAuthNeedsRelogin)
+                          _buildClassroomReauthBanner(),
                         if (!_isAllAppsOpen && _manager.isOffline)
                           _buildGlobalOfflineBadge(),
                         if (!_isAllAppsOpen && isTeacherMode)

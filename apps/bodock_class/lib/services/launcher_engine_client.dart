@@ -121,14 +121,14 @@ class LauncherEngineClient {
     bool? allowAutoInjectSystemApps,
   }) async {
     final autoInject = allowAutoInjectSystemApps ?? seedDefaultSystemApps;
-    if (_backend == EngineBackend.standaloneFallback) {
-      return _fallback.restoreFromMap(
-        saved,
-        _backend,
-        allowAutoInjectSystemApps: autoInject,
-      );
-    }
     try {
+      if (_backend == EngineBackend.standaloneFallback) {
+        return _fallback.restoreFromMap(
+          saved,
+          _backend,
+          allowAutoInjectSystemApps: autoInject,
+        );
+      }
       final rawItems = saved['items'] as List<dynamic>?;
       if (rawItems == null) return null;
 
@@ -157,7 +157,8 @@ class LauncherEngineClient {
       }
 
       final rawScreens = saved['screenOrder'] as List<dynamic>? ?? const [0];
-      final desiredScreens = rawScreens.map((e) => (e as num).toInt()).toList();
+      final desiredScreens =
+          rawScreens.whereType<num>().map((e) => e.toInt()).toList();
       while (state.screenOrder.length < desiredScreens.length) {
         state = await addScreen();
       }
@@ -166,7 +167,7 @@ class LauncherEngineClient {
         final item = LauncherItem.fromJson(Map<String, dynamic>.from(raw));
         final targetScreen = state.screenOrder.contains(item.screenId)
             ? item.screenId
-            : state.screenOrder.first;
+            : (state.screenOrder.isNotEmpty ? state.screenOrder.first : 0);
         if (item.isFolder) {
           final beforeIds = state.items.map((e) => e.id).toSet();
           state = await createFolder(title: item.title, screenId: targetScreen);
@@ -583,11 +584,14 @@ class _FallbackWorkspaceMirror {
     if (savedHotseatCount != null && savedHotseatCount >= 2) {
       _hotseatCount = savedHotseatCount;
     }
-    final rawScreens = saved['screenOrder'] as List<dynamic>?;
-    if (rawScreens != null && rawScreens.isNotEmpty) {
-      _screenOrder
-        ..clear()
-        ..addAll(rawScreens.map((e) => (e as num).toInt()));
+    final rawScreens = saved['screenOrder'];
+    if (rawScreens is List) {
+      final parsed = rawScreens.whereType<num>().map((e) => e.toInt()).toList();
+      if (parsed.isNotEmpty) {
+        _screenOrder
+          ..clear()
+          ..addAll(parsed);
+      }
     }
     final rawItems = saved['items'] as List<dynamic>?;
     if (rawItems != null) {

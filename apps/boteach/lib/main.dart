@@ -58,6 +58,7 @@ String? parseBoteachDeepLink(String rawUri) {
 
 void main(List<String> args) {
   WidgetsFlutterBinding.ensureInitialized();
+  installBodockGlobalErrorHandlers(appTag: 'Bo-teach');
   installBodockHttpOverrides();
   final initialModuleId = parseBoteachModuleArg(args);
   runApp(BoteachApp(initialModuleId: initialModuleId));
@@ -850,23 +851,31 @@ class _BoteachWorkspaceScreenState extends State<BoteachWorkspaceScreen> {
   // Quick-control actions (Live 60s OTP, Meal Call, Class Message)
   Future<void> _issueOtp() async {
     final totp = (1000 + Random().nextInt(9000)).toString();
-    String code = '${100000 + Random().nextInt(900000)}';
+    String? code;
     try {
       final res = await _manager.syscalls.ipcCall('sys-auth', 'encodeOtp', {
         'cloudId': '07',
         'totp': totp,
-      });
-      if (res is Map && res['code'] != null) {
+      }).timeout(const Duration(seconds: 6));
+      if (res is Map && res['code'] != null && res['code'].toString().isNotEmpty) {
         code = res['code'].toString();
       }
-    } catch (_) {}
+    } catch (e) {
+      _showToast('OTP 발급 실패: ${BodockErrorSanitizer.sanitize(e)}');
+      return;
+    }
+    final resolvedCode = code;
+    if (resolvedCode == null || resolvedCode.isEmpty) {
+      _showToast('OTP 발급에 실패했습니다. 다시 시도해 주세요.');
+      return;
+    }
 
     _otpTimer?.cancel();
     if (!mounted) return;
     setState(() {
-      _otpCode = code;
+      _otpCode = resolvedCode;
       _otpRemainingSec = 60;
-      _pushLog('6자리 Stegano OTP 발급: $code (60초 유효)');
+      _pushLog('6자리 Stegano OTP 발급: $resolvedCode (60초 유효)');
     });
     _otpTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) {
@@ -883,47 +892,71 @@ class _BoteachWorkspaceScreenState extends State<BoteachWorkspaceScreen> {
     });
   }
 
+  bool _sendingMealCall = false;
+  bool _sendingClassMsg = false;
+
   Future<void> _sendMealCall() async {
+    if (_sendingMealCall) return;
+    _sendingMealCall = true;
     final target = _targetAllClasses ? 'ALL' : '$_targetGrade-$_targetClass';
     final msg = _mealMsgController.text.trim().isNotEmpty
         ? _mealMsgController.text.trim()
         : '급식실로 이동해 주세요!';
     try {
-      await _manager.syscalls.ipcCall('sys-rtdb', 'sendMealCall', {
+      final res = await _manager.syscalls.ipcCall('sys-rtdb', 'sendMealCall', {
         'schoolCode': _schoolId.isNotEmpty ? _schoolId : 'demo',
         'targetClass': target,
         'message': msg,
-      });
+      }).timeout(const Duration(seconds: 10));
       if (!mounted) return;
-      setState(() => _pushLog('급식 호출 전송 ($target): $msg'));
-      _showToast('급식 호출 전송 완료 ($target)');
+      final ok = res is! Map || res['ok'] != false;
+      if (ok) {
+        setState(() => _pushLog('급식 호출 전송 ($target): $msg'));
+        _showToast('급식 호출 전송 완료 ($target)');
+      } else {
+        final err = BodockErrorSanitizer.sanitize(res['error'] ?? '전송 실패');
+        _showToast('급식 호출 실패: $err');
+      }
     } catch (e) {
-      _showToast('급식 호출 오류: $e');
+      _showToast('급식 호출 오류: ${BodockErrorSanitizer.sanitize(e)}');
+    } finally {
+      _sendingMealCall = false;
     }
   }
 
   Future<void> _sendClassMessage() async {
+    if (_sendingClassMsg) return;
     final msg = _msgController.text.trim();
     if (msg.isEmpty) {
       _showToast('전송할 쪽지 내용을 입력해 주세요.');
       return;
     }
+    _sendingClassMsg = true;
     final target = _targetAllClasses ? 'ALL' : '$_targetGrade-$_targetClass';
     try {
-      await _manager.syscalls.ipcCall('sys-rtdb', 'sendClassMessage', {
+      final res =
+          await _manager.syscalls.ipcCall('sys-rtdb', 'sendClassMessage', {
         'schoolCode': _schoolId.isNotEmpty ? _schoolId : 'demo',
         'targetClass': target,
         'message': msg,
         'sender': _teacherEmail.isNotEmpty ? _teacherEmail : '교사',
-      });
+      }).timeout(const Duration(seconds: 10));
       if (!mounted) return;
-      setState(() {
-        _pushLog('교실 쪽지 ($target): $msg');
-        _msgController.clear();
-      });
-      _showToast('교실 쪽지 전송 완료 ($target)');
+      final ok = res is! Map || res['ok'] != false;
+      if (ok) {
+        setState(() {
+          _pushLog('교실 쪽지 ($target): $msg');
+          _msgController.clear();
+        });
+        _showToast('교실 쪽지 전송 완료 ($target)');
+      } else {
+        final err = BodockErrorSanitizer.sanitize(res['error'] ?? '전송 실패');
+        _showToast('쪽지 전송 실패: $err');
+      }
     } catch (e) {
-      _showToast('쪽지 전송 오류: $e');
+      _showToast('쪽지 전송 오류: ${BodockErrorSanitizer.sanitize(e)}');
+    } finally {
+      _sendingClassMsg = false;
     }
   }
 

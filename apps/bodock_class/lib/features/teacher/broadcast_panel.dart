@@ -33,12 +33,15 @@ class _BroadcastPanelState extends State<BroadcastPanel> {
     setState(() => _sending = true);
     final messenger = ScaffoldMessenger.of(context);
     try {
-      await job();
+      await job().timeout(const Duration(seconds: 10));
       if (!mounted) return;
       setState(() => _log.insert(0, '$_grade-$_class $label'));
       messenger.showSnackBar(SnackBar(content: Text('$label 전송 완료')));
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('$label 전송 실패: $e')));
+      if (mounted) {
+        final safeErr = BodockErrorSanitizer.sanitize(e);
+        messenger.showSnackBar(SnackBar(content: Text('$label 전송 실패: $safeErr')));
+      }
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -156,7 +159,7 @@ class _BroadcastPanelState extends State<BroadcastPanel> {
                                   : '교사',
                               urgent: _urgent,
                             );
-                            _text.clear();
+                            if (mounted) _text.clear();
                           },
                         );
                       },

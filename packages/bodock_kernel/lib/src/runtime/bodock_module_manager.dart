@@ -23,6 +23,7 @@ import '../models/bodock_module.dart';
 import '../services/bodock_classroom_identity_service.dart';
 import '../services/bodock_class_task_sync.dart';
 import '../services/bodock_connectivity_service.dart';
+import '../services/bodock_error_sanitizer.dart';
 import 'bodock_root_module_manifest.dart';
 import 'bodock_domains.dart';
 import 'bodock_rtdb_config.dart';
@@ -1347,21 +1348,73 @@ class BodockModuleManager extends ChangeNotifier {
   StreamSubscription<BodockRtdbSseEvent>? _classroomSseSubscription;
   Timer? _classroomSseReconnectTimer;
   int _classroomSseGeneration = 0;
+  static const int _maxPendingRtdbWrites = 100;
+  static const int _maxPendingRtdbAttempts = 5;
+  static const int _maxSseReconnectRetries = 10;
+
   String? _classroomAuthIdToken;
   BodockClassroomAuthSession? _classroomAuthSession;
   String? _classroomAuthIdentityKey;
   Future<String?>? _classroomAuthInFlight;
+  int _classroomAuthGeneration = 0;
+  String? _classroomAuthErrorCode;
+  bool _classroomAuthNeedsRelogin = false;
   bool _rootBootstrapExecuted = false;
   DateTime? _lastClassroomCheckInAt;
   final Map<String, Map<String, dynamic>> _pendingRtdbWrites = {};
+  bool _flushingPendingRtdbWrites = false;
   final Set<int> _seenLatestMessageSlots = {};
   int _installedModulesVersion = 0;
+  int _classTasksSseRetryCount = 0;
+  int _classroomSseRetryCount = 0;
+  bool _classroomAlertDesired = false;
+  final Map<String, Future<void>> _inFlightModuleOps = {};
 
   String? get classroomAuthIdToken => _classroomAuthIdToken;
   BodockClassroomAuthSession? get classroomAuthSession => _classroomAuthSession;
+  String? get classroomAuthErrorCode => _classroomAuthErrorCode;
+  bool get classroomAuthNeedsRelogin => _classroomAuthNeedsRelogin;
   bool get rootBootstrapExecuted => _rootBootstrapExecuted;
   int get pendingRtdbWriteCount => _pendingRtdbWrites.length;
   int get installedModulesVersion => _installedModulesVersion;
+
+  void _enqueuePendingRtdbWrite(String path, String method, dynamic value) {
+    if (path.isEmpty) return;
+    // Remove first so re-insertion preserves causal tail order in LinkedHashMap.
+    _pendingRtdbWrites.remove(path);
+    while (_pendingRtdbWrites.length >= _maxPendingRtdbWrites) {
+      _pendingRtdbWrites.remove(_pendingRtdbWrites.keys.first);
+    }
+    _pendingRtdbWrites[path] = {
+      'method': method,
+      'value': value,
+      'attempts': 0,
+      'queuedAt': DateTime.now().millisecondsSinceEpoch,
+    };
+  }
+
+  Future<T> _runSerializedModuleOp<T>(
+    String moduleId,
+    Future<T> Function() action,
+  ) async {
+    final key = BodockModuleIds.canonicalize(moduleId);
+    final prev = _inFlightModuleOps[key];
+    final completer = Completer<void>();
+    _inFlightModuleOps[key] = completer.future;
+    if (prev != null) {
+      try {
+        await prev;
+      } catch (_) {}
+    }
+    try {
+      return await action();
+    } finally {
+      if (!completer.isCompleted) completer.complete();
+      if (identical(_inFlightModuleOps[key], completer.future)) {
+        _inFlightModuleOps.remove(key);
+      }
+    }
+  }
 
   void setClassroomAuthIdToken(
     String? idToken, {
@@ -1383,10 +1436,15 @@ class BodockModuleManager extends ChangeNotifier {
         }
       }
       _sysRtdbAuthBlocked = false;
+      _rtdbAuthErrorLogged = false;
+      _classroomAuthErrorCode = null;
+      _classroomAuthNeedsRelogin = false;
       _rtdbUnauthorizedPaths.clear();
       if (tokenChanged && !_disposed) {
         if (_classroomAlertTimer != null) {
           startClassroomAlertSse();
+        } else if (_classroomAlertDesired && _userRole == 'class') {
+          startClassroomAlertPolling();
         }
         if (_classTasksPollTimer != null) {
           startClassTasksSse();
@@ -1430,6 +1488,7 @@ class BodockModuleManager extends ChangeNotifier {
       return _classroomAuthInFlight;
     }
 
+    final authGen = _classroomAuthGeneration;
     Future<String?> run() async {
       final identity = BodockClassroomIdentity(
         schoolId: cleanSchoolId,
@@ -1444,6 +1503,7 @@ class BodockModuleManager extends ChangeNotifier {
       try {
         BodockClassroomAuthSession? session;
         final cached = _classroomAuthSession;
+        var skipSignInFallback = false;
         if (cached != null &&
             cached.refreshToken.isNotEmpty &&
             sameIdentity) {
@@ -1455,15 +1515,35 @@ class BodockModuleManager extends ChangeNotifier {
                 : identity.hiddenEmail,
             fallbackUid: cached.uid,
           );
+          if (session == null && svc.isNonRetryableAuthFailure) {
+            skipSignInFallback = true;
+          }
         }
-        session ??= await svc.signInOrSignUp(
-          identity,
-          firebaseApiKey: apiKey,
-        );
+        if (session == null && !skipSignInFallback) {
+          session = await svc.signInOrSignUp(
+            identity,
+            firebaseApiKey: apiKey,
+          );
+        }
+        // Discard stale result if identity changed or logged out while in-flight.
+        final currentKey = '${_schoolId.trim().toLowerCase()}|$_grade|$_classNo';
+        if (_disposed || authGen != _classroomAuthGeneration || currentKey != identityKey) {
+          return null;
+        }
         if (session != null && session.idToken.isNotEmpty) {
           _classroomAuthIdentityKey = identityKey;
           setClassroomAuthIdToken(session.idToken, session: session);
           return session.idToken;
+        }
+        final errCode = svc.lastAuthErrorCode;
+        if (errCode != null && errCode != 'NETWORK_ERROR') {
+          _classroomAuthErrorCode = errCode;
+          if (svc.isNonRetryableAuthFailure ||
+              errCode == 'INVALID_REFRESH_TOKEN' ||
+              errCode == 'TOKEN_EXPIRED') {
+            _classroomAuthNeedsRelogin = true;
+            _safeNotifyListeners();
+          }
         }
         return null;
       } catch (_) {
@@ -1490,57 +1570,92 @@ class BodockModuleManager extends ChangeNotifier {
   /// Replays queued offline RTDB writes (last-write-wins per path) after
   /// network or auth recovery. Returns the number of flushed writes.
   Future<int> flushPendingRtdbWrites() async {
-    if (_disposed || _pendingRtdbWrites.isEmpty) return 0;
-    final snapshot = Map<String, Map<String, dynamic>>.from(_pendingRtdbWrites);
+    if (_disposed || _pendingRtdbWrites.isEmpty || _flushingPendingRtdbWrites) {
+      return 0;
+    }
+    _flushingPendingRtdbWrites = true;
     var flushed = 0;
-    for (final entry in snapshot.entries) {
-      final path = entry.key;
-      final op = entry.value;
-      final method = (op['method'] ?? 'PUT').toString();
-      final value = op['value'];
-      try {
-        final token = _classroomAuthIdToken;
-        var url = buildBodockRtdbUrl(_rtdbBaseUrl, path, idToken: token);
-        var resp = await syscalls.netFetch(
-          url,
-          method: method,
-          headers: method == 'DELETE'
-              ? null
-              : const {'Content-Type': 'application/json'},
-          body: method == 'DELETE' ? null : jsonEncode(value),
-        );
-        var status = resp['status'] as int? ?? 500;
-        if (status == 401 || status == 403) {
-          final refreshed = await ensureClassroomAuthIdToken(forceRefresh: true);
-          if (refreshed != null && refreshed.isNotEmpty) {
-            url = buildBodockRtdbUrl(_rtdbBaseUrl, path, idToken: refreshed);
-            resp = await syscalls.netFetch(
-              url,
-              method: method,
-              headers: method == 'DELETE'
-                  ? null
-                  : const {'Content-Type': 'application/json'},
-              body: method == 'DELETE' ? null : jsonEncode(value),
-            );
-            status = resp['status'] as int? ?? 500;
+    try {
+      final snapshot = Map<String, Map<String, dynamic>>.from(_pendingRtdbWrites);
+      for (final entry in snapshot.entries) {
+        if (_disposed) break;
+        final path = entry.key;
+        final op = entry.value;
+        final method = (op['method'] ?? 'PUT').toString();
+        final value = op['value'];
+        try {
+          final token = _classroomAuthIdToken;
+          var url = buildBodockRtdbUrl(_rtdbBaseUrl, path, idToken: token);
+          var resp = await syscalls.netFetch(
+            url,
+            method: method,
+            headers: method == 'DELETE'
+                ? null
+                : const {'Content-Type': 'application/json'},
+            body: method == 'DELETE' ? null : jsonEncode(value),
+          );
+          var status = resp['status'] as int? ?? 500;
+          if (status == 401 || status == 403) {
+            final refreshed = await ensureClassroomAuthIdToken(forceRefresh: true);
+            if (refreshed != null && refreshed.isNotEmpty) {
+              url = buildBodockRtdbUrl(_rtdbBaseUrl, path, idToken: refreshed);
+              resp = await syscalls.netFetch(
+                url,
+                method: method,
+                headers: method == 'DELETE'
+                    ? null
+                    : const {'Content-Type': 'application/json'},
+                body: method == 'DELETE' ? null : jsonEncode(value),
+              );
+              status = resp['status'] as int? ?? 500;
+            } else {
+              // Abort flush loop early rather than hammering auth for N items.
+              _sysRtdbAuthBlocked = true;
+              _classroomAuthNeedsRelogin = true;
+              _safeNotifyListeners();
+              break;
+            }
           }
+          if (status >= 200 && status < 300) {
+            if (identical(_pendingRtdbWrites[path], op)) {
+              _pendingRtdbWrites.remove(path);
+            }
+            connectivity.reportSuccess(source: 'rtdb');
+            flushed++;
+          } else if (status == 400 || status == 404 || status == 422) {
+            // Non-retryable client schema error: drop to avoid infinite retries.
+            if (identical(_pendingRtdbWrites[path], op)) {
+              _pendingRtdbWrites.remove(path);
+            }
+          } else {
+            final attempts = ((op['attempts'] as num?)?.toInt() ?? 0) + 1;
+            op['attempts'] = attempts;
+            if (attempts >= _maxPendingRtdbAttempts &&
+                identical(_pendingRtdbWrites[path], op)) {
+              _pendingRtdbWrites.remove(path);
+            }
+          }
+        } catch (e) {
+          connectivity.reportFailure(source: 'rtdb', error: e);
+          // Keep in queue for next recovery attempt.
         }
-        if (status >= 200 && status < 300) {
-          _pendingRtdbWrites.remove(path);
-          flushed++;
-        }
-      } catch (_) {
-        // Keep in queue for next recovery attempt.
       }
+    } finally {
+      _flushingPendingRtdbWrites = false;
     }
     return flushed;
   }
 
   void _onClassroomIdentityChanged({bool clearAlerts = true}) {
+    _classroomAuthGeneration++;
+    _classroomAuthInFlight = null;
     _classroomAuthIdToken = null;
     _classroomAuthSession = null;
     _classroomAuthIdentityKey = null;
+    _classroomAuthErrorCode = null;
+    _classroomAuthNeedsRelogin = false;
     _sysRtdbAuthBlocked = false;
+    _rtdbAuthErrorLogged = false;
     _rtdbUnauthorizedPaths.clear();
     _lastClassroomCheckInAt = null;
     _seenLatestMessageSlots.clear();
@@ -1617,6 +1732,8 @@ class BodockModuleManager extends ChangeNotifier {
   }
 
   void _onConnectivityRecovered() {
+    _classTasksSseRetryCount = 0;
+    _classroomSseRetryCount = 0;
     if (_disposed) return;
     final now = DateTime.now();
     if (_lastRecoveryRefreshAt != null &&
@@ -3129,8 +3246,10 @@ class BodockModuleManager extends ChangeNotifier {
             decoded['timeSettings'] as Map,
           );
         }
-        _grade = (decoded['grade'] as num?)?.toInt() ?? 1;
-        _classNo = (decoded['classNo'] as num?)?.toInt() ?? 1;
+        final parsedGrade = _parseIntValue(decoded['grade']);
+        final parsedClass = _parseIntValue(decoded['classNo']);
+        _grade = parsedGrade > 0 ? parsedGrade : 1;
+        _classNo = parsedClass > 0 ? parsedClass : 1;
         _teacherDriveToken = decoded['teacherDriveToken']?.toString() ?? '';
         _teacherEmail = decoded['teacherEmail']?.toString() ?? '';
         _teacherName = decoded['teacherName']?.toString() ?? '';
@@ -3206,8 +3325,10 @@ class BodockModuleManager extends ChangeNotifier {
             decoded['timeSettings'] as Map,
           );
         }
-        _grade = (decoded['grade'] as num?)?.toInt() ?? 1;
-        _classNo = (decoded['classNo'] as num?)?.toInt() ?? 1;
+        final parsedGrade = _parseIntValue(decoded['grade']);
+        final parsedClass = _parseIntValue(decoded['classNo']);
+        _grade = parsedGrade > 0 ? parsedGrade : 1;
+        _classNo = parsedClass > 0 ? parsedClass : 1;
         _teacherDriveToken = decoded['teacherDriveToken']?.toString() ?? '';
         _teacherEmail = decoded['teacherEmail']?.toString() ?? '';
         _teacherName = decoded['teacherName']?.toString() ?? '';
@@ -3335,7 +3456,7 @@ class BodockModuleManager extends ChangeNotifier {
         case 'listInstalled':
           return installedModules.map((m) => m.toJson()).toList();
         default:
-          return {'ok': true, 'service': 'sys-store', 'method': method};
+          return {'ok': false, 'service': 'sys-store', 'error': 'Unknown sys-store method: $method'};
       }
     });
 
@@ -3368,7 +3489,8 @@ class BodockModuleManager extends ChangeNotifier {
       switch (method) {
         case 'getSession':
           final session = await _getAuthSessionKv();
-          final expiresAt = (session?['expiresAt'] as num?)?.toInt() ?? 0;
+          final sessionMap = session is Map ? session : null;
+          final expiresAt = (sessionMap?['expiresAt'] as num?)?.toInt() ?? 0;
           final isExpired =
               expiresAt > 0 && DateTime.now().millisecondsSinceEpoch >= expiresAt;
           if (isExpired) {
@@ -3571,13 +3693,30 @@ class BodockModuleManager extends ChangeNotifier {
             }
             if (status >= 200 && status < 300) {
               _pendingRtdbWrites.remove(path);
+              connectivity.reportSuccess(source: 'rtdb');
+              return {'ok': true, 'status': status};
             }
-            return {'ok': status >= 200 && status < 300, 'status': status};
+            if (status == 401 || status == 403 || status == 429 || status >= 500) {
+              _enqueuePendingRtdbWrite(path, 'PUT', value);
+              if (status == 401 || status == 403) {
+                _sysRtdbAuthBlocked = true;
+                _classroomAuthNeedsRelogin = true;
+                _safeNotifyListeners();
+              } else {
+                connectivity.reportFailure(source: 'rtdb', statusCode: status);
+              }
+              return {
+                'ok': false,
+                'status': status,
+                'queued': true,
+                if (status == 401 || status == 403) 'authBlocked': true,
+              };
+            }
+            return {'ok': false, 'status': status};
           } catch (e) {
-            if (path.isNotEmpty) {
-              _pendingRtdbWrites[path] = {'method': 'PUT', 'value': value};
-            }
-            return {'ok': true, 'offlineCached': true, 'queued': true, 'error': e.toString()};
+            connectivity.reportFailure(source: 'rtdb', error: e);
+            _enqueuePendingRtdbWrite(path, 'PUT', value);
+            return {'ok': true, 'offlineCached': true, 'queued': true, 'error': BodockErrorSanitizer.sanitize(e)};
           }
         case 'patch':
           final path = params['path']?.toString() ?? '';
@@ -3608,13 +3747,30 @@ class BodockModuleManager extends ChangeNotifier {
             }
             if (status >= 200 && status < 300) {
               _pendingRtdbWrites.remove(path);
+              connectivity.reportSuccess(source: 'rtdb');
+              return {'ok': true, 'status': status};
             }
-            return {'ok': status >= 200 && status < 300, 'status': status};
+            if (status == 401 || status == 403 || status == 429 || status >= 500) {
+              _enqueuePendingRtdbWrite(path, 'PATCH', value);
+              if (status == 401 || status == 403) {
+                _sysRtdbAuthBlocked = true;
+                _classroomAuthNeedsRelogin = true;
+                _safeNotifyListeners();
+              } else {
+                connectivity.reportFailure(source: 'rtdb', statusCode: status);
+              }
+              return {
+                'ok': false,
+                'status': status,
+                'queued': true,
+                if (status == 401 || status == 403) 'authBlocked': true,
+              };
+            }
+            return {'ok': false, 'status': status};
           } catch (e) {
-            if (path.isNotEmpty) {
-              _pendingRtdbWrites[path] = {'method': 'PATCH', 'value': value};
-            }
-            return {'ok': true, 'offlineCached': true, 'queued': true, 'error': e.toString()};
+            connectivity.reportFailure(source: 'rtdb', error: e);
+            _enqueuePendingRtdbWrite(path, 'PATCH', value);
+            return {'ok': true, 'offlineCached': true, 'queued': true, 'error': BodockErrorSanitizer.sanitize(e)};
           }
         case 'remove':
           final path = params['path']?.toString() ?? '';
@@ -3635,13 +3791,30 @@ class BodockModuleManager extends ChangeNotifier {
             }
             if (status >= 200 && status < 300) {
               _pendingRtdbWrites.remove(path);
+              connectivity.reportSuccess(source: 'rtdb');
+              return {'ok': true, 'status': status};
             }
-            return {'ok': status >= 200 && status < 300, 'status': status};
+            if (status == 401 || status == 403 || status == 429 || status >= 500) {
+              _enqueuePendingRtdbWrite(path, 'DELETE', null);
+              if (status == 401 || status == 403) {
+                _sysRtdbAuthBlocked = true;
+                _classroomAuthNeedsRelogin = true;
+                _safeNotifyListeners();
+              } else {
+                connectivity.reportFailure(source: 'rtdb', statusCode: status);
+              }
+              return {
+                'ok': false,
+                'status': status,
+                'queued': true,
+                if (status == 401 || status == 403) 'authBlocked': true,
+              };
+            }
+            return {'ok': false, 'status': status};
           } catch (e) {
-            if (path.isNotEmpty) {
-              _pendingRtdbWrites[path] = {'method': 'DELETE', 'value': null};
-            }
-            return {'ok': true, 'offlineCached': true, 'queued': true, 'error': e.toString()};
+            connectivity.reportFailure(source: 'rtdb', error: e);
+            _enqueuePendingRtdbWrite(path, 'DELETE', null);
+            return {'ok': true, 'offlineCached': true, 'queued': true, 'error': BodockErrorSanitizer.sanitize(e)};
           }
         case 'checkInClassroomOnce':
           final school = params['schoolCode']?.toString() ??
@@ -5052,7 +5225,7 @@ class BodockModuleManager extends ChangeNotifier {
           }
         }
       } catch (e) {
-        debugPrint('[BodockModuleManager] _handleGetMeal error ($requestedYmd): $e');
+        debugPrint('[BodockModuleManager] _handleGetMeal error ($requestedYmd): ${BodockErrorSanitizer.sanitize(e)}');
       }
     }
 
@@ -5371,7 +5544,7 @@ class BodockModuleManager extends ChangeNotifier {
           failureReason = 'NEIS 서버 응답 오류 (HTTP ${resp.statusCode})';
         }
       } catch (e) {
-        debugPrint('[BodockModuleManager] _handleGetMonthMeals error ($ym): $e');
+        debugPrint('[BodockModuleManager] _handleGetMonthMeals error ($ym): ${BodockErrorSanitizer.sanitize(e)}');
         failureReason = '월간 급식 정보를 불러오지 못했습니다.';
       }
     }
@@ -6015,9 +6188,9 @@ class BodockModuleManager extends ChangeNotifier {
         grade < grid.length &&
         grid[grade] is List) {
       final gradeList = grid[grade] as List<dynamic>;
-      if (classNo < gradeList.length && gradeList[classNo] is List) {
+      if (classNo >= 0 && classNo < gradeList.length && gradeList[classNo] is List) {
         final classList = gradeList[classNo] as List<dynamic>;
-        if (weekday < classList.length && classList[weekday] is List) {
+        if (weekday >= 0 && weekday < classList.length && classList[weekday] is List) {
           final dayList = classList[weekday] as List<dynamic>;
           final periods = <Map<String, dynamic>>[];
           for (var p = 1; p < dayList.length; p++) {
@@ -6665,6 +6838,16 @@ class BodockModuleManager extends ChangeNotifier {
   Future<BodockModuleManifest> installModule(
     BodockModuleManifest manifest, {
     bool skipIfInUse = false,
+  }) {
+    return _runSerializedModuleOp(
+      manifest.id,
+      () => _installModuleUnlocked(manifest, skipIfInUse: skipIfInUse),
+    );
+  }
+
+  Future<BodockModuleManifest> _installModuleUnlocked(
+    BodockModuleManifest manifest, {
+    bool skipIfInUse = false,
   }) async {
     final downloadUrl = manifest.downloadUrl;
     final bdmUrl = manifest.packageUrl;
@@ -6828,7 +7011,7 @@ class BodockModuleManager extends ChangeNotifier {
     final bytes = resp.bodyBytes;
     if (manifest.sha256 != null && manifest.sha256!.isNotEmpty) {
       final digest = sha256.convert(bytes).toString();
-      if (digest != manifest.sha256) {
+      if (digest.toLowerCase() != manifest.sha256!.trim().toLowerCase()) {
         throw StateError(
           'SHA-256 mismatch for ${manifest.id}: expected ${manifest.sha256}, got $digest',
         );
@@ -6934,8 +7117,7 @@ class BodockModuleManager extends ChangeNotifier {
 
     final installed =
         _withBodockBrandName(manifest).copyWith(localPath: modDir.path);
-    _installed[installed.id] = installed;
-    _availableUpdates.remove(installed.id);
+    _commitInstalledModule(installed);
     await _persistInstalled();
     notifyListeners();
     return installed;
@@ -7237,8 +7419,7 @@ class BodockModuleManager extends ChangeNotifier {
         }
       }
       final installed = _withBodockBrandName(parsedManifest);
-      _installed[installed.id] = installed;
-      _availableUpdates.remove(installed.id);
+      _commitInstalledModule(installed);
       await _persistInstalled();
       notifyListeners();
       return installed;
@@ -7340,32 +7521,52 @@ class BodockModuleManager extends ChangeNotifier {
 
     final installed =
         _withBodockBrandName(parsedManifest).copyWith(localPath: modDir.path);
-    _installed[installed.id] = installed;
-    _availableUpdates.remove(installed.id);
+    _commitInstalledModule(installed);
     await _persistInstalled();
     notifyListeners();
     return installed;
   }
 
-  Future<void> uninstallModule(String id) async {
-    final existing = _installed[id];
-    if (existing != null && existing.isService) {
-      throw StateError('시스템 모듈($id)은 제거할 수 없습니다. 스토어에서 업데이트만 가능합니다.');
-    }
-    _installed.remove(id);
-    _availableUpdates.remove(id);
-    _installedModulesVersion++;
-    if (kIsWeb) {
-      await bodockWebDeleteModulePackage(id);
-    }
-    if (!kIsWeb && existing?.localPath != null) {
-      final dir = Directory(existing!.localPath!);
-      if (await dir.exists()) {
-        await dir.delete(recursive: true);
+  Future<void> uninstallModule(String id) {
+    return _runSerializedModuleOp(id, () async {
+      final canonical = BodockModuleIds.canonicalize(id);
+      final existing = _installed[id] ?? _installed[canonical];
+      if (existing != null && existing.isService) {
+        throw StateError('시스템 모듈($id)은 제거할 수 없습니다. 스토어에서 업데이트만 가능합니다.');
       }
-    }
-    await _persistInstalled();
-    notifyListeners();
+      if (kIsWeb) {
+        await bodockWebDeleteModulePackage(id);
+        if (canonical != id) {
+          await bodockWebDeleteModulePackage(canonical);
+        }
+      }
+      if (!kIsWeb && existing?.localPath != null) {
+        final dir = Directory(existing!.localPath!);
+        if (await dir.exists()) {
+          await dir.delete(recursive: true);
+        }
+      }
+      final rt = _evcRuntime;
+      if (rt != null) {
+        await rt.abStore.removeModule(id);
+        if (canonical != id) {
+          await rt.abStore.removeModule(canonical);
+        }
+      }
+      final toRemove = <String>{id, canonical};
+      for (final k in _installed.keys.toList()) {
+        if (BodockModuleIds.canonicalize(k) == canonical) {
+          toRemove.add(k);
+        }
+      }
+      for (final k in toRemove) {
+        _installed.remove(k);
+        _availableUpdates.remove(k);
+      }
+      _installedModulesVersion++;
+      await _persistInstalled();
+      notifyListeners();
+    });
   }
 
   /// First-boot L0 bootstrap: installs required Layer 1A system modules first,
@@ -8015,7 +8216,12 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
                   }
                 }
               }
-              _cloudDriveFiles[targetFolder] = parsed;
+              final isLiveOrigin = res['origin'] == 'drive';
+              final hasExisting =
+                  (_cloudDriveFiles[targetFolder]?.isNotEmpty ?? false);
+              if (isLiveOrigin || !hasExisting) {
+                _cloudDriveFiles[targetFolder] = parsed;
+              }
             }
           } catch (_) {
             _cloudDriveFiles.putIfAbsent(targetFolder, () => const []);
@@ -8882,8 +9088,13 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
   void _scheduleClassTasksSseReconnect() {
     _classTasksSseReconnectTimer?.cancel();
     if (_disposed || _classTasksPollTimer == null) return;
-    _classTasksSseReconnectTimer = Timer(const Duration(seconds: 5), () {
+    if (_classTasksSseRetryCount >= _maxSseReconnectRetries) return;
+    final shift = _classTasksSseRetryCount < 4 ? _classTasksSseRetryCount : 4;
+    final delaySec = (5 * (1 << shift)).clamp(5, 60);
+    _classTasksSseRetryCount++;
+    _classTasksSseReconnectTimer = Timer(Duration(seconds: delaySec), () {
       if (!_disposed && _classTasksPollTimer != null) {
+        unawaited(_pollClassTasks());
         unawaited(startClassTasksSse());
       }
     });
@@ -8904,6 +9115,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
 
   void startClassroomAlertPolling() {
     if (_userRole != 'class' || _schoolId.trim().isEmpty || _disposed) return;
+    _classroomAlertDesired = true;
     stopClassroomAlertPolling();
     _rtdbUnauthorizedPaths.clear();
 
@@ -9031,8 +9243,13 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
   void _scheduleClassroomSseReconnect() {
     _classroomSseReconnectTimer?.cancel();
     if (_disposed || _classroomAlertTimer == null) return;
-    _classroomSseReconnectTimer = Timer(const Duration(seconds: 5), () {
+    if (_classroomSseRetryCount >= _maxSseReconnectRetries) return;
+    final shift = _classroomSseRetryCount < 4 ? _classroomSseRetryCount : 4;
+    final delaySec = (5 * (1 << shift)).clamp(5, 60);
+    _classroomSseRetryCount++;
+    _classroomSseReconnectTimer = Timer(Duration(seconds: delaySec), () {
       if (!_disposed && _classroomAlertTimer != null) {
+        unawaited(_pollClassroomAlerts());
         unawaited(startClassroomAlertSse());
       }
     });
@@ -9087,7 +9304,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
           firebaseApiKey: apiKey,
         );
         if (session != null && session.idToken.isNotEmpty) {
-          setClassroomAuthIdToken(session.idToken);
+          setClassroomAuthIdToken(session.idToken, session: session);
           idToken = session.idToken;
         }
       }

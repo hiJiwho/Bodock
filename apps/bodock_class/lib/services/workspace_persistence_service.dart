@@ -92,10 +92,12 @@ class WorkspacePersistenceService {
   }
 
   static Future<void> clearLayout() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_layoutKey);
-    await prefs.remove(_landscapeLayoutKey);
-    await prefs.remove(_portraitLayoutKey);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_layoutKey);
+      await prefs.remove(_landscapeLayoutKey);
+      await prefs.remove(_portraitLayoutKey);
+    } catch (_) {}
   }
 
   static Map<String, dynamic> _encodeItem(LauncherItem item) => {
@@ -172,15 +174,18 @@ class WorkspacePersistenceService {
       if (raw == null || raw.isEmpty) return const <ClassroomRoutinePreset>[];
       final decoded = jsonDecode(raw);
       if (decoded is List) {
-        return decoded
-            .whereType<Map>()
-            .map(
-              (e) => ClassroomRoutinePreset.fromJson(
-                Map<String, dynamic>.from(e),
-              ),
-            )
-            .where((p) => !p.isBuiltIn && p.id.isNotEmpty)
-            .toList(growable: false);
+        final presets = <ClassroomRoutinePreset>[];
+        for (final entry in decoded.whereType<Map>()) {
+          try {
+            final preset = ClassroomRoutinePreset.fromJson(
+              Map<String, dynamic>.from(entry),
+            );
+            if (!preset.isBuiltIn && preset.id.isNotEmpty) {
+              presets.add(preset);
+            }
+          } catch (_) {}
+        }
+        return presets;
       }
     } catch (_) {}
     return const <ClassroomRoutinePreset>[];

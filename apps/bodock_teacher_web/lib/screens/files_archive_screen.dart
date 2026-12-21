@@ -222,42 +222,70 @@ class _FilesArchiveScreenState extends State<FilesArchiveScreen> {
     });
 
     var deletedCount = 1 + referencedIds.length;
-    String summary;
+    var ok = true;
+    var summary = '';
 
-    if (widget.session.enableRemoteSync &&
-        _driveWriteService.customRefresher != null) {
-      final result = await _driveWriteService.deleteWithCascade(
-        fileId: item.id,
-        fileName: item.fileName,
-        accessToken: 'session_access_token',
-        pointerJson: item.pointerJson,
-      );
-      deletedCount = result.deletedFileIds.length;
-      summary = result.is32HexPointer
-          ? '32-hex TBP 연쇄 삭제 완료 (${result.deletedFileIds.length}개 Drive 객체 정리)'
-          : 'Drive 파일 삭제 완료 (${item.fileName})';
-    } else if (isHexPointer) {
-      summary =
-          '32-hex TBP 연쇄 삭제 완료: 포인터 1개 + 참조 파일 ${referencedIds.length}개 (총 $deletedCount개 정리)';
-    } else {
-      summary = '파일 삭제 완료: ${item.title}';
+    try {
+      if (widget.session.enableRemoteSync &&
+          _driveWriteService.customRefresher != null) {
+        final result = await _driveWriteService.deleteWithCascade(
+          fileId: item.id,
+          fileName: item.fileName,
+          accessToken: 'session_access_token',
+          pointerJson: item.pointerJson,
+        );
+        ok = result.ok;
+        deletedCount = result.deletedFileIds.length;
+        if (ok) {
+          summary = result.is32HexPointer
+              ? '32-hex TBP 연쇄 삭제 완료 (${result.deletedFileIds.length}개 Drive 객체 정리)'
+              : 'Drive 파일 삭제 완료 (${item.fileName})';
+        } else {
+          final reason = result.failedFileIds.isNotEmpty
+              ? '${result.failedFileIds.length}개 항목 삭제 실패'
+              : '권한 또는 네트워크 오류';
+          summary = 'Drive 파일 삭제 실패 (${item.fileName}): $reason';
+        }
+      } else if (isHexPointer) {
+        summary =
+            '32-hex TBP 연쇄 삭제 완료: 포인터 1개 + 참조 파일 ${referencedIds.length}개 (총 $deletedCount개 정리)';
+      } else {
+        summary = '파일 삭제 완료: ${item.title}';
+      }
+    } catch (e) {
+      ok = false;
+      summary = '파일 삭제 중 오류 발생: ${BodockErrorSanitizer.sanitize(e)}';
+    } finally {
+      if (mounted) {
+        setState(() {
+          if (ok) {
+            _items.removeWhere((e) => e.id == item.id);
+            _lastCascadeSummary = summary;
+          }
+          _isBusy = false;
+        });
+      }
     }
 
-    if (!mounted) return;
-    setState(() {
-      _items.removeWhere((e) => e.id == item.id);
-      _lastCascadeSummary = summary;
-      _isBusy = false;
-    });
-    await _saveItems();
+    if (ok) {
+      await _saveItems();
+    }
 
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(summary),
-        backgroundColor:
-            isHexPointer ? BodockColors.purple : BodockColors.primaryDeep,
+        backgroundColor: !ok
+            ? BodockColors.danger
+            : (isHexPointer ? BodockColors.purple : BodockColors.primaryDeep),
         behavior: SnackBarBehavior.floating,
+        action: !ok
+            ? SnackBarAction(
+                label: '재시도',
+                textColor: Colors.white,
+                onPressed: () => _deleteArchiveItem(item),
+              )
+            : null,
       ),
     );
   }

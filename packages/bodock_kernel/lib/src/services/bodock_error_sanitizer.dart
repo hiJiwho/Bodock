@@ -1,0 +1,73 @@
+import 'package:flutter/foundation.dart';
+
+/// Masks sensitive tokens, API keys, credentials, and email addresses from
+/// error strings and stack traces before logging or displaying to users.
+class BodockErrorSanitizer {
+  BodockErrorSanitizer._();
+
+  static final RegExp _querySecretPattern = RegExp(
+    r'''(\b(?:auth|key|api[_-]?key|id_token|refresh_token|access_token|token|password|secret)=)([^&\s"'\)\}]+)''',
+    caseSensitive: false,
+  );
+
+  static final RegExp _bearerPattern = RegExp(
+    r'(\bBearer\s+)([A-Za-z0-9\-._~+/]+=*)',
+    caseSensitive: false,
+  );
+
+  static final RegExp _jsonSecretPattern = RegExp(
+    r'("(?:idToken|id_token|refreshToken|refresh_token|accessToken|access_token|password|apiKey|secret)"\s*:\s*")([^"]+)(")',
+    caseSensitive: false,
+  );
+
+  static final RegExp _emailPattern = RegExp(
+    r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b',
+  );
+
+  /// Returns a sanitized string with tokens, keys, passwords, and emails
+  /// replaced with redaction placeholders.
+  static String sanitize(Object? value) {
+    if (value == null) return '';
+    var text = value.toString();
+    text = text.replaceAllMapped(_querySecretPattern, (m) => '${m[1]}***');
+    text = text.replaceAllMapped(_bearerPattern, (m) => '${m[1]}***');
+    text = text.replaceAllMapped(
+      _jsonSecretPattern,
+      (m) => '${m[1]}***${m[3]}',
+    );
+    text = text.replaceAll(_emailPattern, '<email>');
+    return text;
+  }
+}
+
+/// Installs global Flutter framework and platform async error handlers that
+/// sanitize sensitive data before logging and prevent unhandled async crashes
+/// from terminating the app.
+void installBodockGlobalErrorHandlers({String appTag = 'Bo-dock'}) {
+  final previousFlutterError = FlutterError.onError;
+  FlutterError.onError = (FlutterErrorDetails details) {
+    final safeMsg = BodockErrorSanitizer.sanitize(details.exceptionAsString());
+    if (kDebugMode) {
+      debugPrint('[$appTag][FlutterError] $safeMsg');
+    } else {
+      debugPrint('[$appTag][FlutterError] $safeMsg');
+    }
+    if (previousFlutterError != null && kDebugMode) {
+      previousFlutterError(
+        FlutterErrorDetails(
+          exception: safeMsg,
+          stack: details.stack,
+          library: details.library,
+          context: details.context,
+          silent: details.silent,
+        ),
+      );
+    }
+  };
+
+  PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
+    final safeError = BodockErrorSanitizer.sanitize(error);
+    debugPrint('[$appTag][AsyncError] $safeError');
+    return true;
+  };
+}

@@ -76,7 +76,108 @@ class BodockTimetableAdjustmentService {
   BodockTimetableAdjustmentService._();
 
   static const String _prefKey = 'bodock_timetable_adjustments_v1';
+  static const String _prefPendingKey = 'bodock_timetable_adjustments_pending_v1';
   static const String defaultRtdbBase = kBodockDefaultRtdbBaseUrl;
+
+  static Future<List<Map<String, dynamic>>> _loadPending() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_prefPendingKey);
+      if (raw == null || raw.isEmpty) return const [];
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        return decoded
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+      }
+    } catch (_) {}
+    return const [];
+  }
+
+  static Future<void> _savePending(List<Map<String, dynamic>> ops) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (ops.isEmpty) {
+        await prefs.remove(_prefPendingKey);
+      } else {
+        await prefs.setString(_prefPendingKey, jsonEncode(ops));
+      }
+    } catch (_) {}
+  }
+
+  static Future<void> _enqueuePending(Map<String, dynamic> op) async {
+    final ops = List<Map<String, dynamic>>.from(await _loadPending());
+    final opKey = op['slotKey']?.toString() ?? '';
+    ops.removeWhere((e) => e['slotKey']?.toString() == opKey);
+    ops.add(op);
+    if (ops.length > 50) {
+      ops.removeRange(0, ops.length - 50);
+    }
+    await _savePending(ops);
+  }
+
+  static Future<int> pendingCount() async => (await _loadPending()).length;
+
+  /// Flushes any locally queued offline timetable adjustments to RTDB.
+  static Future<int> flushPendingRemote({
+    required String schoolCode,
+    String? idToken,
+    http.Client? httpClient,
+    String rtdbBase = defaultRtdbBase,
+  }) async {
+    final code = schoolCode.trim();
+    if (code.isEmpty) return 0;
+    final ops = List<Map<String, dynamic>>.from(await _loadPending());
+    if (ops.isEmpty) return 0;
+    final remaining = <Map<String, dynamic>>[];
+    int flushed = 0;
+    final client = httpClient ?? http.Client();
+    try {
+      for (final op in ops) {
+        final type = op['op']?.toString() ?? '';
+        final slotKey = op['slotKey']?.toString() ?? '';
+        final grade = (op['grade'] as num?)?.toInt() ?? 1;
+        final classNo = (op['classNo'] as num?)?.toInt() ?? 1;
+        bool ok = false;
+        try {
+          final uri = buildBodockRtdbUri(
+            rtdbBase,
+            'timetable_adjustments/$code/${grade}_$classNo/$slotKey.json',
+            idToken: idToken,
+          );
+          if (type == 'upsert' && op['payload'] is Map) {
+            final resp = await client
+                .put(
+                  uri,
+                  headers: const {'Content-Type': 'application/json'},
+                  body: jsonEncode(op['payload']),
+                )
+                .timeout(const Duration(seconds: 6));
+            ok = resp.statusCode >= 200 && resp.statusCode < 300;
+          } else if (type == 'delete') {
+            final resp = await client
+                .delete(uri)
+                .timeout(const Duration(seconds: 6));
+            ok = resp.statusCode >= 200 && resp.statusCode < 300;
+          } else {
+            ok = true;
+          }
+        } catch (_) {
+          ok = false;
+        }
+        if (ok) {
+          flushed++;
+        } else {
+          remaining.add(op);
+        }
+      }
+    } finally {
+      if (httpClient == null) client.close();
+    }
+    await _savePending(remaining);
+    return flushed;
+  }
 
   static Future<List<BodockTimetableAdjustment>> loadLocal() async {
     try {
@@ -137,8 +238,9 @@ class BodockTimetableAdjustmentService {
     final code = schoolCode?.trim() ?? '';
     if (code.isNotEmpty) {
       final client = httpClient ?? http.Client();
+      bool synced = false;
       try {
-        await client
+        final resp = await client
             .put(
               buildBodockRtdbUri(
                 rtdbBase,
@@ -149,9 +251,20 @@ class BodockTimetableAdjustmentService {
               body: jsonEncode(enriched.toJson()),
             )
             .timeout(const Duration(seconds: 6));
+        synced = resp.statusCode >= 200 && resp.statusCode < 300;
       } catch (_) {
+        synced = false;
       } finally {
         if (httpClient == null) client.close();
+      }
+      if (!synced) {
+        await _enqueuePending({
+          'op': 'upsert',
+          'slotKey': enriched.slotKey,
+          'grade': enriched.grade,
+          'classNo': enriched.classNo,
+          'payload': enriched.toJson(),
+        });
       }
     }
     return current;
@@ -173,8 +286,9 @@ class BodockTimetableAdjustmentService {
     final code = schoolCode?.trim() ?? '';
     if (code.isNotEmpty && grade != null && classNo != null) {
       final client = httpClient ?? http.Client();
+      bool synced = false;
       try {
-        await client
+        final resp = await client
             .delete(
               buildBodockRtdbUri(
                 rtdbBase,
@@ -183,9 +297,19 @@ class BodockTimetableAdjustmentService {
               ),
             )
             .timeout(const Duration(seconds: 6));
+        synced = resp.statusCode >= 200 && resp.statusCode < 300;
       } catch (_) {
+        synced = false;
       } finally {
         if (httpClient == null) client.close();
+      }
+      if (!synced) {
+        await _enqueuePending({
+          'op': 'delete',
+          'slotKey': slotKey,
+          'grade': grade,
+          'classNo': classNo,
+        });
       }
     }
     return current;
@@ -201,6 +325,13 @@ class BodockTimetableAdjustmentService {
   }) async {
     final code = schoolCode.trim();
     if (code.isEmpty) return loadLocal();
+    await flushPendingRemote(
+      schoolCode: code,
+      idToken: idToken,
+      httpClient: httpClient,
+      rtdbBase: rtdbBase,
+    );
+    final pendingOps = await _loadPending();
     final client = httpClient ?? http.Client();
     try {
       final resp = await client
@@ -214,27 +345,35 @@ class BodockTimetableAdjustmentService {
           .timeout(const Duration(seconds: 6));
       if (resp.statusCode >= 200 && resp.statusCode < 300) {
         final trimmed = resp.body.trim();
-        if (trimmed.isEmpty || trimmed == 'null') {
-          await saveLocal(const []);
-          return const [];
-        }
-        final decoded = jsonDecode(trimmed);
-        if (decoded == null) {
-          await saveLocal(const []);
-          return const [];
-        }
-        if (decoded is Map) {
-          final remote = decoded.values
-              .whereType<Map>()
-              .map(
-                (m) => BodockTimetableAdjustment.fromJson(
+        final remote = <BodockTimetableAdjustment>[];
+        if (trimmed.isNotEmpty && trimmed != 'null') {
+          final decoded = jsonDecode(trimmed);
+          if (decoded is Map) {
+            for (final m in decoded.values.whereType<Map>()) {
+              remote.add(
+                BodockTimetableAdjustment.fromJson(
                   Map<String, dynamic>.from(m),
                 ),
-              )
-              .toList();
-          await saveLocal(remote);
-          return remote;
+              );
+            }
+          }
         }
+        // Preserve any still-unflushed local offline mutations on top of remote.
+        final merged = List<BodockTimetableAdjustment>.from(remote);
+        for (final op in pendingOps) {
+          final slotKey = op['slotKey']?.toString() ?? '';
+          if (slotKey.isEmpty) continue;
+          merged.removeWhere((e) => e.slotKey == slotKey || e.id == slotKey);
+          if (op['op'] == 'upsert' && op['payload'] is Map) {
+            merged.add(
+              BodockTimetableAdjustment.fromJson(
+                Map<String, dynamic>.from(op['payload'] as Map),
+              ),
+            );
+          }
+        }
+        await saveLocal(merged);
+        return merged;
       }
     } catch (_) {
     } finally {
@@ -324,7 +463,118 @@ class BodockSpecialRoomService {
   static const String _prefRoomName = 'bodock_special_room_name_v1';
   static const String _prefTeacherAbbr = 'bodock_special_teacher_abbr_v1';
   static const String _prefReservations = 'bodock_special_room_reservations_v1';
+  static const String _prefPendingReservations =
+      'bodock_special_room_reservations_pending_v1';
   static const String defaultRtdbBase = kBodockDefaultRtdbBaseUrl;
+
+  static Future<List<Map<String, dynamic>>> _loadPendingReservations() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_prefPendingReservations);
+      if (raw == null || raw.isEmpty) return const [];
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        return decoded
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+      }
+    } catch (_) {}
+    return const [];
+  }
+
+  static Future<void> _savePendingReservations(
+    List<Map<String, dynamic>> ops,
+  ) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (ops.isEmpty) {
+        await prefs.remove(_prefPendingReservations);
+      } else {
+        await prefs.setString(_prefPendingReservations, jsonEncode(ops));
+      }
+    } catch (_) {}
+  }
+
+  static Future<void> _enqueuePendingReservation(
+    Map<String, dynamic> op,
+  ) async {
+    final ops = List<Map<String, dynamic>>.from(
+      await _loadPendingReservations(),
+    );
+    final opId = op['id']?.toString() ?? '';
+    ops.removeWhere((e) => e['id']?.toString() == opId);
+    ops.add(op);
+    if (ops.length > 50) {
+      ops.removeRange(0, ops.length - 50);
+    }
+    await _savePendingReservations(ops);
+  }
+
+  static Future<int> pendingReservationCount() async =>
+      (await _loadPendingReservations()).length;
+
+  /// Flushes queued offline special-room reservation mutations to RTDB.
+  static Future<int> flushPendingReservationsRemote({
+    required String schoolCode,
+    String? idToken,
+    http.Client? httpClient,
+    String rtdbBase = defaultRtdbBase,
+  }) async {
+    final code = schoolCode.trim();
+    if (code.isEmpty) return 0;
+    final ops = List<Map<String, dynamic>>.from(
+      await _loadPendingReservations(),
+    );
+    if (ops.isEmpty) return 0;
+    final remaining = <Map<String, dynamic>>[];
+    int flushed = 0;
+    final client = httpClient ?? http.Client();
+    try {
+      for (final op in ops) {
+        final type = op['op']?.toString() ?? '';
+        final id = op['id']?.toString() ?? '';
+        final roomId = op['roomId']?.toString() ?? '';
+        if (id.isEmpty || roomId.isEmpty) continue;
+        bool ok = false;
+        try {
+          final uri = buildBodockRtdbUri(
+            rtdbBase,
+            'special_rooms/$code/$roomId/reservations/$id.json',
+            idToken: idToken,
+          );
+          if (type == 'add' && op['payload'] is Map) {
+            final resp = await client
+                .put(
+                  uri,
+                  headers: const {'Content-Type': 'application/json'},
+                  body: jsonEncode(op['payload']),
+                )
+                .timeout(const Duration(seconds: 6));
+            ok = resp.statusCode >= 200 && resp.statusCode < 300;
+          } else if (type == 'delete') {
+            final resp = await client
+                .delete(uri)
+                .timeout(const Duration(seconds: 6));
+            ok = resp.statusCode >= 200 && resp.statusCode < 300;
+          } else {
+            ok = true;
+          }
+        } catch (_) {
+          ok = false;
+        }
+        if (ok) {
+          flushed++;
+        } else {
+          remaining.add(op);
+        }
+      }
+    } finally {
+      if (httpClient == null) client.close();
+    }
+    await _savePendingReservations(remaining);
+    return flushed;
+  }
 
   static Future<({BodockSpecialRoomType type, String roomName, String teacherAbbr})>
       loadSettings() async {
@@ -408,8 +658,9 @@ class BodockSpecialRoomService {
     final code = schoolCode?.trim() ?? '';
     if (code.isNotEmpty) {
       final client = httpClient ?? http.Client();
+      bool synced = false;
       try {
-        await client
+        final resp = await client
             .put(
               buildBodockRtdbUri(
                 rtdbBase,
@@ -420,9 +671,19 @@ class BodockSpecialRoomService {
               body: jsonEncode(res.toJson()),
             )
             .timeout(const Duration(seconds: 6));
+        synced = resp.statusCode >= 200 && resp.statusCode < 300;
       } catch (_) {
+        synced = false;
       } finally {
         if (httpClient == null) client.close();
+      }
+      if (!synced) {
+        await _enqueuePendingReservation({
+          'op': 'add',
+          'id': res.id,
+          'roomId': res.roomId,
+          'payload': res.toJson(),
+        });
       }
     }
     return list;
@@ -451,8 +712,9 @@ class BodockSpecialRoomService {
     final code = schoolCode?.trim() ?? '';
     if (code.isNotEmpty && roomId != null && roomId.isNotEmpty) {
       final client = httpClient ?? http.Client();
+      bool synced = false;
       try {
-        await client
+        final resp = await client
             .delete(
               buildBodockRtdbUri(
                 rtdbBase,
@@ -461,9 +723,18 @@ class BodockSpecialRoomService {
               ),
             )
             .timeout(const Duration(seconds: 6));
+        synced = resp.statusCode >= 200 && resp.statusCode < 300;
       } catch (_) {
+        synced = false;
       } finally {
         if (httpClient == null) client.close();
+      }
+      if (!synced) {
+        await _enqueuePendingReservation({
+          'op': 'delete',
+          'id': id,
+          'roomId': roomId,
+        });
       }
     }
     return list;
@@ -480,6 +751,13 @@ class BodockSpecialRoomService {
     final code = schoolCode.trim();
     final cleanRoom = roomId.trim();
     if (code.isEmpty || cleanRoom.isEmpty) return loadReservations();
+    await flushPendingReservationsRemote(
+      schoolCode: code,
+      idToken: idToken,
+      httpClient: httpClient,
+      rtdbBase: rtdbBase,
+    );
+    final pendingOps = await _loadPendingReservations();
     final client = httpClient ?? http.Client();
     try {
       final resp = await client
@@ -508,14 +786,28 @@ class BodockSpecialRoomService {
             }
           }
         }
+        final merged = List<BodockSpecialRoomReservation>.from(remote);
+        for (final op in pendingOps) {
+          if (op['roomId']?.toString() != cleanRoom) continue;
+          final id = op['id']?.toString() ?? '';
+          if (id.isEmpty) continue;
+          merged.removeWhere((r) => r.id == id);
+          if (op['op'] == 'add' && op['payload'] is Map) {
+            merged.add(
+              BodockSpecialRoomReservation.fromJson(
+                Map<String, dynamic>.from(op['payload'] as Map),
+              ),
+            );
+          }
+        }
         try {
           final prefs = await SharedPreferences.getInstance();
           await prefs.setString(
             _prefReservations,
-            jsonEncode(remote.map((e) => e.toJson()).toList()),
+            jsonEncode(merged.map((e) => e.toJson()).toList()),
           );
         } catch (_) {}
-        return remote;
+        return merged;
       }
     } catch (_) {
     } finally {

@@ -574,7 +574,12 @@ class BodockPenController extends ChangeNotifier {
       });
 
   void importJson(String raw) {
-    final decoded = jsonDecode(raw);
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(raw);
+    } catch (_) {
+      return;
+    }
     if (decoded is Map && decoded['pages'] is List) {
       final rawPages = decoded['pages'] as List;
       if (rawPages.isNotEmpty) {
