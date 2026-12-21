@@ -7,10 +7,6 @@
   <meta name="theme-color" content="#0A0D14">
   <title>Bo-teach — 모듈형 교사 허브 워크스페이스</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='16' fill='%236366F1'/><text x='32' y='44' font-size='34' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='900'>T</text></svg>">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;700;800;900&family=Noto+Sans+KR:wght@400;500;700;800;900&display=swap" rel="stylesheet">
-  <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">
   <style>
     :root {
       --bg: #0A0D14;
@@ -193,6 +189,7 @@
     }
     footer { text-align: center; color: var(--muted); font-size: 0.82rem; margin-top: 36px; }
     footer a { color: var(--cyan); text-decoration: none; }
+      .material-icons-round { display: none; }
   </style>
   <style>
     html.embed-mode header, nav { display: none !important; }
@@ -525,7 +522,7 @@
         return `<button class="pin-chip ${active}" onclick="selectModule('${id}')">
           <span class="material-icons-round" style="font-size:15px;color:${m.color || '#22D3EE'}">${m.icon || 'widgets'}</span>
           <span>${m.name}</span>
-          <span class="material-icons-round unpin" title="고정 해제" onclick="togglePin('${id}', event)">close</span>
+          <span class="unpin" title="고정 해제" onclick="togglePin('${id}', event)">×</span>
         </button>`;
       }).join('');
     }

@@ -51,6 +51,27 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
   String _windowTitle = 'Bo-dock';
   bool _loading = true;
   bool _closing = false;
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+  DateTime? _lastOverlayPoppedAt;
+  late final _SubWindowOverlayObserver _overlayObserver =
+      _SubWindowOverlayObserver(
+        onOverlayPopped: () => _lastOverlayPoppedAt = DateTime.now(),
+      );
+
+  bool get _shouldIgnoreEscapeForOverlay {
+    if (_navigatorKey.currentState?.canPop() == true) return true;
+    final poppedAt = _lastOverlayPoppedAt;
+    if (poppedAt != null &&
+        DateTime.now().difference(poppedAt) < const Duration(milliseconds: 350)) {
+      return true;
+    }
+    return false;
+  }
+
+  void _handleEscapeClose() {
+    if (_shouldIgnoreEscapeForOverlay) return;
+    unawaited(_handleClose());
+  }
   bool _isMaximized = true;
   Timer? _resizeDebounce;
 
@@ -293,21 +314,20 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
         );
 
     return MaterialApp(
+      navigatorKey: _navigatorKey,
+      navigatorObservers: <NavigatorObserver>[_overlayObserver],
       title: _windowTitle,
       debugShowCheckedModeBanner: false,
       theme: effectiveTheme,
-      home: CallbackShortcuts(
-        bindings: <ShortcutActivator, VoidCallback>{
-          const SingleActivator(LogicalKeyboardKey.escape): () {
-            unawaited(_handleClose());
-          },
-        },
-        child: Focus(
+      home: Focus(
           autofocus: true,
           onKeyEvent: (_, event) {
             if (event is KeyDownEvent &&
                 event.logicalKey == LogicalKeyboardKey.escape) {
-              unawaited(_handleClose());
+              if (_shouldIgnoreEscapeForOverlay) {
+                return KeyEventResult.ignored;
+              }
+              _handleEscapeClose();
               return KeyEventResult.handled;
             }
             return KeyEventResult.ignored;
@@ -361,7 +381,18 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
             ),
           ),
         ),
-      ),
     );
+  }
+}
+
+class _SubWindowOverlayObserver extends NavigatorObserver {
+  _SubWindowOverlayObserver({required this.onOverlayPopped});
+
+  final VoidCallback onOverlayPopped;
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    super.didPop(route, previousRoute);
+    onOverlayPopped();
   }
 }

@@ -104,6 +104,9 @@ class BodockTbpDhashEngine {
     final trimmed = hash.trim();
     if (trimmed.isEmpty) return null;
     if (trimmed.toLowerCase().startsWith('dhash_')) return null;
+    if (RegExp(r'^ui_home(?:_|\$)', caseSensitive: false).hasMatch(trimmed)) {
+      return null;
+    }
     final patterns = <RegExp>[
       RegExp(r'^page_p?(\d+)(?:[/_-]|p|$)', caseSensitive: false),
       RegExp(r'^ebook_p(\d+)(?:_|$)', caseSensitive: false),
@@ -475,7 +478,7 @@ class BodockTbpDhashEngine {
           } catch(_) {}
         }
 
-        if (!detectedId || detectedId === 'ui_home') {
+        if (!detectedId || /^ui_home(?:_|\$)/i.test(detectedId)) {
           for (var f = 0; f < frames.length; f++) {
             try {
               var frameId = '';
@@ -491,7 +494,7 @@ class BodockTbpDhashEngine {
                   }
                 }
               }
-              if (frameId && frameId !== 'ui_home') {
+              if (frameId && !/^ui_home(?:_|\$)/i.test(frameId)) {
                 detectedId = frameId;
                 break;
               }
@@ -558,7 +561,7 @@ class BodockTbpDhashEngine {
             } catch(_) {}
             return null;
           };
-          if (detectedId !== 'ui_home') {
+          if (!/^ui_home(?:_|\$)/i.test(detectedId)) {
             detectedPage = probeWin(document, window);
             if (!detectedPage) {
               for (var pf = 0; pf < frames.length; pf++) {
@@ -788,8 +791,12 @@ class BodockTbpDhashEngine {
             _lastTotalPages = parsedTotal;
           }
         }
+        final isHomeHash = hash != null &&
+            RegExp(r'^ui_home(?:_|\$)', caseSensitive: false).hasMatch(hash.trim());
         final prevPage = _lastDetectedPage;
-        _lastDetectedPage = explicitPage ?? (hash != null ? tryParsePageNumber(hash) : null);
+        _lastDetectedPage = isHomeHash
+            ? null
+            : (explicitPage ?? (hash != null ? tryParsePageNumber(hash) : null));
         if (hash != null && hash.isNotEmpty) {
           if (hash != _currentDhash) {
             _onNewHash(hash);
@@ -1067,6 +1074,10 @@ class BodockTbpDhashEngine {
               var p = parsePageNum(w.Ui.now.ebook_pno || w.Ui.now.page || w.Ui.now.pageNo);
               if (p !== null) return p;
             }
+            if (w && w.Ebk) {
+              var ebkP = parsePageNum(w.Ebk.pno || w.Ebk.kno || w.Ebk.currentPage);
+              if (ebkP !== null) return ebkP;
+            }
             var objs = w ? [w.ebook, w.Book, w.Viewer, w.EBook, w.ebookViewer] : [];
             for (var oi = 0; oi < objs.length; oi++) {
               var o = objs[oi];
@@ -1101,17 +1112,62 @@ class BodockTbpDhashEngine {
                 return true;
               }
             } catch(_) {}
-            var gotoTargets = [w.Ui, w.ebook, w.Book, w.Viewer, w.EBook, w.ebookViewer];
-            var gotoMethods = ['gotoPage', 'goPage', 'movePage', 'setPage'];
+            // Jihak T-sol viewer (abc202250Viewer.min.js):
+            // Ui.goDirect is a boot gatekeeper, NOT page jump.
+            // From home/non-ebook scene, call Ui.switchScene('ebook', { pno: p }).
+            // From ebook scene, call Ebk.goPage(p, 'ebook').
+            try {
+              var hasTsolUi = w.Ui && typeof w.Ui.switchScene === 'function';
+              var hasTsolEbk = w.Ebk && typeof w.Ebk.goPage === 'function';
+              var tsolMetaLoaded = !!(w.Ebk && w.Ebk.pno2mcode && w.Ebk.pno2mcode.ebook && w.Ebk.pno2mcode.ebook.length > 1);
+              if (hasTsolUi && hasTsolEbk && tsolMetaLoaded) {
+                var tsolMin = Number(w.Ebk.pno2mcode.ebook[0]) || 1;
+                var tsolMax = w.Ebk.pno2mcode.ebook.length - 1;
+                var tsolP = parseInt(targetPage, 10);
+                if (!isNaN(tsolP)) {
+                  if (tsolP < tsolMin) tsolP = tsolMin;
+                  if (tsolP > tsolMax) tsolP = tsolMax;
+                  var isTsolHome = !!(w.Ui.scene && w.Ui.scene !== 'ebook');
+                  if (!isTsolHome || allowHomeUi) {
+                    if (w.Ui.scene !== 'ebook') {
+                      if (w.Ui.now) w.Ui.now.ebook_pno = tsolP;
+                      w.Ui.switchScene('ebook', { pno: tsolP });
+                      if (w.Home && typeof w.Home.clearUnitMenu === 'function') {
+                        try { w.Home.clearUnitMenu(); } catch(_) {}
+                      }
+                    } else {
+                      w.Ebk.goPage(tsolP, 'ebook');
+                    }
+                    acted = true;
+                    return true;
+                  }
+                }
+              } else if (hasTsolEbk && allowHomeUi && (!w.Ui || w.Ui.scene === 'ebook' || typeof w.Ui.switchScene !== 'function')) {
+                var ebkBefore = readWindowPage(w);
+                var ebkRes = w.Ebk.goPage(targetPage, 'ebook');
+                if (ebkRes !== false) {
+                  var ebkAfter = readWindowPage(w);
+                  var ebkIsPromise = !!(ebkRes && typeof ebkRes.then === 'function');
+                  if (ebkIsPromise || ebkBefore === null || ebkAfter === null || ebkAfter !== ebkBefore || ebkBefore === targetPage) {
+                    acted = true;
+                    return true;
+                  }
+                }
+              }
+            } catch(_) {}
+            var gotoTargets = [w.Ui, w.Ebk, w.ebook, w.Book, w.Viewer, w.EBook, w.ebookViewer];
+            var gotoMethods = ['gotoPage', 'goPage', 'movePage', 'setPage', 'goDirect'];
             for (var g = 0; g < gotoTargets.length; g++) {
               var obj = gotoTargets[g];
               if (!obj) continue;
-              if (!allowHomeUi && obj === w.Ui && w.Ui.scene === 'home') continue;
+              if (!allowHomeUi && w.Ui && w.Ui.scene === 'home' && (obj === w.Ui || obj === w.Ebk)) continue;
               for (var m = 0; m < gotoMethods.length; m++) {
-                if (typeof obj[gotoMethods[m]] === 'function') {
+                var mName = gotoMethods[m];
+                if (mName === 'goDirect' && obj === w.Ui && typeof obj.switchScene === 'function') continue;
+                if (typeof obj[mName] === 'function') {
                   try {
                     var beforePno = readWindowPage(w);
-                    var apiRes = obj[gotoMethods[m]](targetPage);
+                    var apiRes = (mName === 'goPage' && obj === w.Ebk) ? obj[mName](targetPage, 'ebook') : obj[mName](targetPage);
                     if (apiRes === false) continue;
                     var afterPno = readWindowPage(w);
                     var isPromise = !!(apiRes && typeof apiRes.then === 'function');
@@ -1162,7 +1218,7 @@ class BodockTbpDhashEngine {
           if (scope && typeof scope.querySelector === 'function') {
             var explicit = scope.querySelector(
               'input[type="submit"], button[type="submit"], ' +
-              '[class~="go" i], [class~="btn_go" i], [class~="btn-go" i], [class~="btnGo"], ' +
+              '[class~="go" i], [class~="go_page" i], [class~="btn_go" i], [class~="btn-go" i], [class~="btnGo"], ' +
               '[id="go" i], [id="btnGo" i], [id="btn_go" i], [id="btn-go" i], ' +
               '[title*="이동"], [aria-label*="이동"], [title="GO" i], [aria-label="GO" i]'
             );
@@ -1207,6 +1263,7 @@ class BodockTbpDhashEngine {
           if (!doc || !targetPage || acted) return false;
           try {
             var inputs = doc.querySelectorAll(
+              '#home_go_ebook input, #page_go_ebook input, ' +
               'input.page, input[class*="page" i], input[id*="page" i], input[name*="page" i], ' +
               'input[id*="pno" i], input[class*="pno" i], ' +
               'input[aria-label*="쪽"], input[placeholder*="쪽"], ' +
@@ -1239,7 +1296,7 @@ class BodockTbpDhashEngine {
               inp.dispatchEvent(inputEvt);
               inp.dispatchEvent(makeEvent(win, 'Event', 'change', { bubbles: true }));
 
-              var scope = (inp.closest && inp.closest('form, .page_box, .page-box, .paging, .page_nav, .page-nav, .footer, .toolbar, [class*="footer" i], [class*="toolbar" i], [class*="control" i]')) || inp.parentElement;
+              var scope = (inp.closest && inp.closest('#home_go_ebook, #page_go_ebook, form, .page_box, .page-box, .paging, .page_nav, .page-nav, .footer, .toolbar, [class*="footer" i], [class*="toolbar" i], [class*="control" i]')) || inp.parentElement;
               var goBtn = findGoButton(inp, scope, win);
               var moved = false;
               if (goBtn) {
@@ -1437,6 +1494,11 @@ class BodockTbpDhashEngine {
     _focusPollingTimer = Timer.periodic(pollingInterval, (_) {
       if (!_disposed) unawaited(_runLightweightCheck(force: false));
     });
+  }
+
+  void requestLightweightCheck({bool force = true}) {
+    if (_disposed) return;
+    _runLightweightCheck(force: force);
   }
 
   void requestHashNow({bool force = false}) {

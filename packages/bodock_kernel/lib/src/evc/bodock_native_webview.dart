@@ -341,34 +341,61 @@ class BodockNativeWebViewController extends ChangeNotifier {
   /// Explicitly tears down the underlying platform WebView controller and
   /// hosted HTML server so callers (such as modal viewers) can await clean
   /// Win32 WebView2 disposal before popping or reopening.
+  static Future<void> _pendingWindowsDispose = Future<void>.value();
+  VoidCallback? _onCancelWindowsSubs;
+
+  static Future<void> _enqueueWindowsDispose(ww.WebviewController wc) {
+    final next = _pendingWindowsDispose.then((_) async {
+      try {
+        await wc.stop().timeout(const Duration(milliseconds: 250));
+      } catch (_) {}
+      try {
+        await wc.dispose().timeout(const Duration(milliseconds: 1500));
+      } catch (_) {}
+    });
+    _pendingWindowsDispose = next.catchError((_) {});
+    return _pendingWindowsDispose;
+  }
+
+  static Future<void> _awaitPendingWindowsDispose() async {
+    try {
+      await _pendingWindowsDispose.timeout(const Duration(milliseconds: 2000));
+    } catch (_) {}
+  }
+
   Future<void> disposePlatformWebView() async {
     _windowsReady = false;
     _isReady = false;
+    final cancelSubs = _onCancelWindowsSubs;
+    _onCancelWindowsSubs = null;
+    cancelSubs?.call();
     final wc = _windowsController;
     _windowsController = null;
     _flutterController = null;
     _safeNotifyListeners();
     await releaseHostedHtml();
     if (wc != null) {
-      try {
-        await wc.dispose();
-      } catch (_) {}
+      await _enqueueWindowsDispose(wc);
     }
   }
 
   /// Reclaims native host keyboard focus from an embedded WebView2 child HWND
   /// back to the Flutter view (and blurs any active DOM element inside the page).
   Future<void> reclaimHostFocus() async {
-    try {
-      await evaluateJavascript(
-        'try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (_) {}',
-      );
-    } catch (_) {}
+    // Reclaim native Win32 focus first so slow/busy WebView2 JS never blocks
+    // Flutter TextField input or dialog closing.
     if (!kIsWeb && Platform.isWindows) {
       try {
         await _windowOverlayChannel.invokeMethod<bool>('focusFlutterView');
       } on MissingPluginException {
         // Ignore in headless/test environments without the native runner channel.
+      } catch (_) {}
+    }
+    if (_windowsReady || _isReady || headlessJsEvaluator != null) {
+      try {
+        await evaluateJavascript(
+          'try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (_) {}',
+        ).timeout(const Duration(milliseconds: 150));
       } catch (_) {}
     }
   }
@@ -379,10 +406,13 @@ class BodockNativeWebViewController extends ChangeNotifier {
     _windowsReady = false;
     _isReady = false;
     unawaited(releaseHostedHtml());
+    final cancelSubs = _onCancelWindowsSubs;
+    _onCancelWindowsSubs = null;
+    cancelSubs?.call();
     final wc = _windowsController;
     _windowsController = null;
     if (wc != null) {
-      unawaited(wc.dispose());
+      unawaited(_enqueueWindowsDispose(wc));
     }
     _flutterController = null;
     super.dispose();
@@ -511,6 +541,7 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
 
   @override
   void dispose() {
+    _initGeneration++;
     _loadTimeoutTimer?.cancel();
     unawaited(_windowsLoadingSub?.cancel());
     unawaited(_windowsMsgSub?.cancel());
@@ -570,6 +601,10 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
 
     if (Platform.isWindows) {
       final gen = ++_initGeneration;
+      await BodockNativeWebViewController._awaitPendingWindowsDispose();
+      if (!mounted || _controller.isDisposed || gen != _initGeneration) {
+        return;
+      }
       ww.WebviewController? wc;
       try {
         wc = ww.WebviewController();
@@ -599,6 +634,14 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
             _markPageFinished(activeUrl);
           }
         });
+        final msgSub = _windowsMsgSub;
+        final loadingSub = _windowsLoadingSub;
+        _controller._onCancelWindowsSubs = () {
+          unawaited(msgSub?.cancel());
+          unawaited(loadingSub?.cancel());
+          if (identical(_windowsMsgSub, msgSub)) _windowsMsgSub = null;
+          if (identical(_windowsLoadingSub, loadingSub)) _windowsLoadingSub = null;
+        };
         _controller._attachWindows(wc);
         if (widget.initialHtml != null) {
           await _controller.loadHtmlString(
