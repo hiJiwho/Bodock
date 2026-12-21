@@ -89,3 +89,4 @@
 - `packages/bodock_kernel/test/bodock_low_spec_and_clock_stability_test.dart`: `testWidgets` FakeAsync 존에서 `manager.initialize()` 직접 호출로 발생하던 `path_provider` MethodChannel 10분 교착을 `tester.runAsync(() => manager.initialize())` 및 표준 `days` 주간 그리드 구조로 수정.
 - `packages/bodock_kernel/test/bodock_track_o_p1_features_test.dart`: `_FakeRtdb.buildClient({List<String>? requestLog})` 파라미터를 추가해 이중 `MockClient` 래핑으로 인한 `Can't finalize a finalized Request` 오류 제거.
 - `.github/workflows/build.yml`: 전 패키지 `flutter test` 실행에 `--timeout 90s`를 적용해 교착 시 조기 감지.
+- `apps/bodock_teacher_web/test/bidirectional_sync_regression_test.dart`: 한글 `responseText`가 포함된 `MockClient` 응답이 `http.Response` 기본 Latin-1 인코딩으로 예외를 발생시키던 문제를 `http.Response.bytes(utf8.encode(...), headers: {'content-type': 'application/json; charset=utf-8'})`로 수정 (PR #136).
