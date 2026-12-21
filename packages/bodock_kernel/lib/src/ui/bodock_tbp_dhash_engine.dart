@@ -40,6 +40,8 @@ class BodockTbpDhashEngine {
   String _currentDhash = '';
   int? _lastDetectedPage;
   int? get lastDetectedPage => _lastDetectedPage;
+  int? _lastTotalPages;
+  int? get lastTotalPages => _lastTotalPages;
   final Set<String> _knownHashes = <String>{};
   int _webVirtualPage = 1;
   DateTime? _lastNavTime;
@@ -571,15 +573,70 @@ class BodockTbpDhashEngine {
           }
         } catch(_) {}
 
-        var shouldEmit = !!force || detectedId !== window.__bstLastPageId || (detectedPage && detectedPage !== window.__bstLastPageNum);
+        var detectedTotalPages = null;
+        try {
+          var extractTotal = function(val) {
+            if (val === null || val === undefined) return null;
+            var s = String(val).trim();
+            var m = s.match(/\\d{1,5}\\s*\\/\\s*(\\d{1,5})/);
+            if (m && m[1]) {
+              var n = parseInt(m[1], 10);
+              if (!isNaN(n) && n >= 1) return n;
+            }
+            var plain = parseInt(s, 10);
+            if (!isNaN(plain) && plain >= 1 && /^\\d{1,5}\$/.test(s)) return plain;
+            return null;
+          };
+          var probeTotal = function(d, w) {
+            try {
+              if (w && w.Ui && w.Ui.now) {
+                var t1 = extractTotal(w.Ui.now.ebook_tot || w.Ui.now.totalPage || w.Ui.now.totalPages);
+                if (t1) return t1;
+              }
+              if (w && w.ebook) {
+                var t2 = extractTotal(w.ebook.totalPage || w.ebook.totalPages || w.ebook.pageCount);
+                if (t2) return t2;
+              }
+              if (d) {
+                var tels = d.querySelectorAll('.page-total, .total-page, #totalPage, [class*="page-num"], [class*="pageNum"], [class*="paging"]');
+                for (var ti = 0; ti < tels.length; ti++) {
+                  var el = tels[ti];
+                  if (el.offsetParent === null) continue;
+                  var txt = String(el.innerText || el.textContent || '').trim();
+                  var tm = txt.match(/\\d{1,5}\\s*\\/\\s*(\\d{1,5})/);
+                  if (tm && tm[1]) {
+                    var tn = parseInt(tm[1], 10);
+                    if (!isNaN(tn) && tn >= 1) return tn;
+                  }
+                }
+              }
+            } catch(_) {}
+            return null;
+          };
+          detectedTotalPages = probeTotal(document, window);
+          if (!detectedTotalPages) {
+            for (var tf = 0; tf < frames.length; tf++) {
+              try {
+                if (frames[tf].contentDocument) {
+                  detectedTotalPages = probeTotal(frames[tf].contentDocument, frames[tf].contentWindow);
+                  if (detectedTotalPages) break;
+                }
+              } catch(_) {}
+            }
+          }
+        } catch(_) {}
+
+        var shouldEmit = !!force || detectedId !== window.__bstLastPageId || (detectedPage && detectedPage !== window.__bstLastPageNum) || (detectedTotalPages && detectedTotalPages !== window.__bstLastTotalPages);
         if (detectedId && shouldEmit) {
           window.__bstLastPageId = detectedId;
           if (detectedPage) window.__bstLastPageNum = detectedPage;
+          if (detectedTotalPages) window.__bstLastTotalPages = detectedTotalPages;
           var payload = {
             type: 'dhashResult',
             hash: detectedId
           };
           if (detectedPage) payload.page = detectedPage;
+          if (detectedTotalPages) payload.totalPages = detectedTotalPages;
           postToFlutter(payload);
         }
       };
@@ -721,6 +778,15 @@ class BodockTbpDhashEngine {
           final p = int.tryParse(rawPage.trim());
           if (p != null && p >= 1) explicitPage = p;
         }
+        final rawTotal = data['totalPages'];
+        if (rawTotal is num && rawTotal.toInt() >= 1) {
+          _lastTotalPages = rawTotal.toInt();
+        } else if (rawTotal is String) {
+          final parsedTotal = int.tryParse(rawTotal.trim());
+          if (parsedTotal != null && parsedTotal >= 1) {
+            _lastTotalPages = parsedTotal;
+          }
+        }
         final prevPage = _lastDetectedPage;
         _lastDetectedPage = explicitPage ?? (hash != null ? tryParsePageNumber(hash) : null);
         if (hash != null && hash.isNotEmpty) {
@@ -758,22 +824,33 @@ class BodockTbpDhashEngine {
   /// Turns the textbook page with a 350ms cooldown guard to prevent double
   /// jumps. [pageTurnMode] accepts `'arrow'` or `'pageUpDown'`.
   /// When [targetPage] is provided, attempts a direct page jump first.
-  Future<void> navigatePage({
+  Future<bool> navigatePage({
     required bool isNext,
     String pageTurnMode = 'arrow',
     int? targetPage,
   }) async {
-    if (_disposed) return;
+    if (_disposed) return false;
     final now = DateTime.now();
-    if (_lastNavTime != null &&
+    if (targetPage == null &&
+        _lastNavTime != null &&
         now.difference(_lastNavTime!).inMilliseconds < 350) {
-      return;
+      return false;
     }
     _lastNavTime = now;
 
     if (_isWeb) {
+      if (targetPage != null && targetPage >= 1) {
+        _webVirtualPage = targetPage;
+        final virtualHash =
+            _webVirtualPage == 1 ? 'default' : 'web_page_$_webVirtualPage';
+        if (_currentDhash != virtualHash) {
+          _currentDhash = virtualHash;
+          onDhashChanged(virtualHash);
+        }
+        return true;
+      }
       stepWebVirtualPage(isNext ? 1 : -1, isNext: isNext);
-      return;
+      return true;
     }
 
     final isPageUpDown = pageTurnMode == 'pageUpDown';
@@ -862,9 +939,11 @@ class BodockTbpDhashEngine {
               for (var g = 0; g < gotoTargets.length; g++) {
                 var obj = gotoTargets[g];
                 if (!obj) continue;
+                if (obj === w.Ui && w.Ui.scene === 'home') continue;
                 for (var m = 0; m < gotoMethods.length; m++) {
                   if (typeof obj[gotoMethods[m]] === 'function') {
-                    obj[gotoMethods[m]](targetPage);
+                    var apiRes = obj[gotoMethods[m]](targetPage);
+                    if (apiRes === false) continue;
                     acted = true;
                     return true;
                   }
@@ -902,13 +981,24 @@ class BodockTbpDhashEngine {
               if (inp.disabled || inp.readOnly) continue;
               if (inp.offsetParent === null && !(inp.getClientRects && inp.getClientRects().length > 0)) continue;
               inp.focus();
-              inp.value = String(targetPage);
+              var nativeSetter = null;
+              try {
+                var desc = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value');
+                nativeSetter = desc && desc.set;
+              } catch(_) {}
+              if (nativeSetter) {
+                nativeSetter.call(inp, String(targetPage));
+              } else {
+                inp.value = String(targetPage);
+              }
               inp.dispatchEvent(new Event('input', { bubbles: true }));
               inp.dispatchEvent(new Event('change', { bubbles: true }));
-              var scope = (inp.closest && inp.closest('form, .page_box, .page-box, .paging, .page_nav, .page-nav, .footer, .toolbar')) || inp.parentElement;
-              var goBtn = scope && scope.querySelector('button, a, input[type="button"], input[type="submit"], [class*="go" i], [id*="go" i], [title*="이동"]');
+              var scope = (inp.closest && inp.closest('form, .page_box, .page-box, .paging, .page_nav, .page-nav')) || inp.parentElement;
+              var goBtn = scope && scope.querySelector('input[type="submit"], button[type="submit"], [class*="go" i], [id*="go" i], [title*="이동"], [aria-label*="이동"]');
               if (goBtn && isClickable(goBtn, win, true)) {
                 goBtn.click();
+              } else if (inp.form && typeof inp.form.requestSubmit === 'function') {
+                inp.form.requestSubmit();
               } else {
                 var enterDown = new KeyboardEvent('keydown', {
                   bubbles: true, cancelable: true, view: win,
@@ -1019,6 +1109,7 @@ class BodockTbpDhashEngine {
 
     await _executeScript(script);
     triggerBurstCapture(immediate: false);
+    return true;
   }
 
   void _startBackgroundPolling() {

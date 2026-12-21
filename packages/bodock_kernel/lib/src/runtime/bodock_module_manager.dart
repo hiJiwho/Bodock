@@ -9799,20 +9799,25 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
         });
       } else {
         if (alert.id.startsWith('msg_')) {
-          await withAuthRetry((token) {
-            final eatCallUri = buildBodockRtdbUri(
-              _rtdbBaseUrl,
-              'eat_calls/$targetDocId.json',
-              idToken: token,
-            );
-            return patchJson(eatCallUri, {'acknowledged': true});
-          });
+          try {
+            await withAuthRetry((token) {
+              final eatCallUri = buildBodockRtdbUri(
+                _rtdbBaseUrl,
+                'eat_calls/$targetDocId.json',
+                idToken: token,
+              );
+              return patchJson(eatCallUri, {'acknowledged': true});
+            });
+          } catch (_) {
+            // Isolate eat_calls auth/network errors so message_responses Ack still writes.
+          }
         }
-        final rawRespId = (alert.messageId ?? alert.id)
-            .replaceAll(RegExp(r'[.#$\[\]/]'), '_');
-        final respKey = Uri.encodeComponent(rawRespId);
-        final classLabel = '$_grade-$_classNo'
-            .replaceAll(RegExp(r'[.#$\[\]/]'), '_');
+        final msgRespRelativePath = BodockMessageAck.responsePathForMessageId(
+          alert.messageId ?? alert.id,
+        );
+        final classLabel = BodockMessageAck.sanitizeResponseKey(
+          '$_grade-$_classNo',
+        );
         final normalizedSchool = _schoolId.trim().toLowerCase();
         final ackEntry = <String, dynamic>{
           'response': response,
@@ -9824,7 +9829,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
         await withAuthRetry((token) {
           final msgRespUri = buildBodockRtdbUri(
             _rtdbBaseUrl,
-            'message_responses/$respKey.json',
+            msgRespRelativePath,
             idToken: token,
           );
           return patchJson(

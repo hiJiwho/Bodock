@@ -280,12 +280,32 @@ void main() {
       expect((respItem['nickname'] as Map<String, dynamic>)['.validate'].toString(), contains('>= 1'));
       expect((respItem[r'$other'] as Map<String, dynamic>)['.validate'], isFalse);
 
-      // 3. message_responses & byClass: length caps + $other: false preserving all 5 client keys
+      // 3. message_responses & byClass: anti-enumeration + read/write + all 6 client keys + $other: false
+      expect((rules['messages'] as Map).containsKey('.read'), isFalse);
+      expect((rules['messages'] as Map).containsKey('.write'), isFalse);
+      expect((rules['message_responses'] as Map).containsKey('.read'), isFalse);
+      expect((rules['message_responses'] as Map).containsKey('.write'), isFalse);
       final msgResp = (rules['message_responses'] as Map)[r'$resp_key'] as Map<String, dynamic>;
+      expect(msgResp['.read'], isTrue);
+      expect(msgResp['.write'], isTrue);
+      expect(msgResp['.validate'].toString(), contains("newData.hasChildren(['respondedAt'])"));
+      expect((msgResp['response'] as Map)['.validate'].toString(), contains('<= 64'));
       expect((msgResp['responseText'] as Map)['.validate'].toString(), contains('<= 500'));
+      expect((msgResp['respondedAt'] as Map)['.validate'].toString(), contains('isNumber()'));
+      expect((msgResp['classLabel'] as Map)['.validate'].toString(), contains('<= 32'));
+      expect((msgResp['schoolCode'] as Map)['.validate'].toString(), contains('<= 48'));
+      expect((msgResp['responderName'] as Map)['.validate'].toString(), contains('<= 64'));
       expect((msgResp[r'$other'] as Map)['.validate'], isFalse);
       final byClass = (msgResp['byClass'] as Map)[r'$class_key'] as Map<String, dynamic>;
+      expect(byClass['.read'], isTrue);
+      expect(byClass['.write'], isTrue);
+      expect(byClass['.validate'].toString(), contains("newData.hasChildren(['respondedAt', 'classLabel'])"));
+      expect((byClass['response'] as Map)['.validate'].toString(), contains('<= 64'));
+      expect((byClass['responseText'] as Map)['.validate'].toString(), contains('<= 500'));
+      expect((byClass['respondedAt'] as Map)['.validate'].toString(), contains('isNumber()'));
       expect((byClass['classLabel'] as Map)['.validate'].toString(), contains('<= 32'));
+      expect((byClass['schoolCode'] as Map)['.validate'].toString(), contains('<= 48'));
+      expect((byClass['responderName'] as Map)['.validate'].toString(), contains('<= 64'));
       expect((byClass[r'$other'] as Map)['.validate'], isFalse);
 
       // 4. class_tasks: $other: false + field length caps

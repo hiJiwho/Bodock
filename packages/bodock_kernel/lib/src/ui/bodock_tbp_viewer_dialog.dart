@@ -689,6 +689,8 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   final FocusNode _keyboardFocus = FocusNode();
   final TextEditingController _pageJumpController = TextEditingController();
   final FocusNode _pageJumpFocusNode = FocusNode();
+  String _pageJumpDraft = '';
+  int? _totalPages;
   bool _isClosing = false;
 
   late String _resolvedUrl;
@@ -1358,6 +1360,10 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   void _onDhashDetected(String newHash) {
     if (!mounted || newHash.isEmpty) return;
     final explicitPage = _dhashEngine.lastDetectedPage;
+    if (_dhashEngine.lastTotalPages != null &&
+        _dhashEngine.lastTotalPages! >= 1) {
+      _totalPages = _dhashEngine.lastTotalPages;
+    }
     final hashChanged = newHash != _currentDhash;
     final hashParsedPage = BodockTbpDhashEngine.tryParsePageNumber(newHash);
     int? parsedPage = hashParsedPage ?? explicitPage;
@@ -1519,16 +1525,28 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   }
 
   Future<void> _onPageJumpSubmitted([String? rawValue]) async {
-    final text = (rawValue ?? _pageJumpController.text).trim();
-    final target = int.tryParse(text);
+    final controllerText = _pageJumpController.text.trim();
+    final candidate = (rawValue != null && rawValue.trim().isNotEmpty)
+        ? rawValue.trim()
+        : (controllerText.isNotEmpty ? controllerText : _pageJumpDraft.trim());
+    final target = int.tryParse(candidate);
     if (target == null || target < 1) {
       _showFeedback('1 이상의 쪽수를 입력해 주세요.');
       return;
     }
+    final maxPage = _totalPages ?? _dhashEngine.lastTotalPages;
+    if (maxPage != null && target > maxPage) {
+      _showFeedback('1~$maxPage 사이의 쪽수를 입력해 주세요.');
+      return;
+    }
     _pageJumpFocusNode.unfocus();
-    _showFeedback('$target쪽으로 이동');
+    if (_keyboardFocus.canRequestFocus) {
+      _keyboardFocus.requestFocus();
+    }
+    _pageJumpController.clear();
+    _pageJumpDraft = '';
     final beforeHash = _currentDhash;
-    await _dhashEngine.navigatePage(
+    final acted = await _dhashEngine.navigatePage(
       isNext: target >= _currentPage,
       pageTurnMode: _pageTurnMode,
       targetPage: target,
@@ -1537,7 +1555,14 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     if (_webViewController.engineName == 'headless' &&
         _currentDhash == beforeHash) {
       await _goToPage(target);
+      _showFeedback('$target쪽으로 이동');
+      return;
     }
+    if (!acted) {
+      _showFeedback('$target쪽으로 이동하지 못했습니다. (현재 $_currentPage쪽)');
+      return;
+    }
+    _showFeedback('$target쪽으로 이동');
   }
 
   Future<void> _onNavButtonPressed(bool isNext) async {
@@ -2969,6 +2994,8 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                       controller: _pageJumpController,
                       focusNode: _pageJumpFocusNode,
                       keyboardType: TextInputType.number,
+                      textInputAction: TextInputAction.go,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                       textAlign: TextAlign.center,
                       style: const TextStyle(fontSize: 13),
                       decoration: InputDecoration(
@@ -2982,13 +3009,20 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                           borderRadius: BorderRadius.circular(8),
                         ),
                       ),
+                      onChanged: (value) => _pageJumpDraft = value,
                       onSubmitted: _onPageJumpSubmitted,
                     ),
                   ),
                   const SizedBox(width: 6),
                   FilledButton.tonal(
                     key: const Key('bodock_tbp_page_go_button'),
-                    onPressed: () => unawaited(_onPageJumpSubmitted()),
+                    onPressed: () => unawaited(
+                      _onPageJumpSubmitted(
+                        _pageJumpController.text.trim().isNotEmpty
+                            ? _pageJumpController.text
+                            : _pageJumpDraft,
+                      ),
+                    ),
                     style: FilledButton.styleFrom(
                       minimumSize: const Size(44, 34),
                       padding: const EdgeInsets.symmetric(horizontal: 10),

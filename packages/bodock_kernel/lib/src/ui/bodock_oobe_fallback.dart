@@ -421,9 +421,28 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
     }
     final schoolId = _schoolIdController.text.trim();
     if (schoolId.isEmpty) {
+      final isTeacher = _selectedRole == 'teacher';
+      final msg = isTeacher
+          ? '학교 이름을 입력해 주세요. (교사 모드에서는 아래에서 학교 등록을 건너뛰고 다음으로 이동할 수 있습니다.)'
+          : '학교 이름을 입력해 주세요.';
       setState(() {
-        _schoolIdError = '학교 이름을 입력해 주세요.';
+        _schoolIdError = msg;
       });
+      ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(msg),
+          backgroundColor: const Color(0xFF991B1B),
+          duration: const Duration(seconds: 5),
+          action: isTeacher
+              ? SnackBarAction(
+                  label: '학교 나중에 등록',
+                  textColor: Colors.white,
+                  onPressed: _advanceToModulePicker,
+                )
+              : null,
+        ),
+      );
       return;
     }
 
@@ -471,19 +490,8 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
         }
       }
 
-      final matched = _allFirstPartyCandidates
-          .where((m) => m.supportsRole(_selectedRole))
-          .toList();
-
       if (!mounted) return;
-      setState(() {
-        _savingProfile = false;
-        _roleMatchedCandidates = matched;
-        _selectedIds
-          ..clear()
-          ..addAll(matched.map((m) => m.id));
-        _step = _BootstrapStep.modulePicker;
-      });
+      _advanceToModulePicker();
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -491,6 +499,23 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
         _schoolIdError = '학교 정보 확인 중 오류가 발생했습니다: $e';
       });
     }
+  }
+
+  void _advanceToModulePicker() {
+    if (!mounted) return;
+    final matched = _allFirstPartyCandidates
+        .where((m) => m.supportsRole(_selectedRole))
+        .toList();
+    setState(() {
+      _savingProfile = false;
+      _schoolIdError = null;
+      _roomIdError = null;
+      _roleMatchedCandidates = matched;
+      _selectedIds
+        ..clear()
+        ..addAll(matched.map((m) => m.id));
+      _step = _BootstrapStep.modulePicker;
+    });
   }
 
   Future<void> _finalizeOobeProfile() async {
@@ -1545,6 +1570,66 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
                     style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
                   ),
                 ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (_schoolIdError != null) ...[
+          Container(
+            key: const Key('oobe-step2-school-error-banner'),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: const Color(0xFF450A0A).withValues(alpha: 0.72),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: const Color(0xFFF87171).withValues(alpha: 0.65),
+              ),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.school_outlined,
+                  color: Color(0xFFFCA5A5),
+                  size: 18,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    _schoolIdError!,
+                    style: const TextStyle(
+                      color: Color(0xFFFEE2E2),
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+                if (_selectedRole == 'teacher' &&
+                    _schoolIdController.text.trim().isEmpty &&
+                    widget.manager.teacherEmail.trim().isNotEmpty) ...[
+                  const SizedBox(width: 10),
+                  OutlinedButton(
+                    key: const Key('oobe-step2-skip-school-btn'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: const BorderSide(color: Color(0xFFFCA5A5)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: _advanceToModulePicker,
+                    child: const Text(
+                      '학교 나중에 등록',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
