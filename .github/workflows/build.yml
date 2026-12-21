@@ -37,16 +37,16 @@ jobs:
         run: flutter pub get && dart analyze
       - name: Test bodock_kernel (full suite)
         working-directory: packages/bodock_kernel
-        run: flutter test
+        run: flutter test --timeout 90s
       - name: Test bodock_class (full suite)
         working-directory: apps/bodock_class
-        run: flutter test
+        run: flutter test --timeout 90s
       - name: Test bodock_teacher_web (full suite)
         working-directory: apps/bodock_teacher_web
-        run: flutter test
+        run: flutter test --timeout 90s
       - name: Test boteach (full suite)
         working-directory: apps/boteach
-        run: flutter test
+        run: flutter test --timeout 90s
 
   build-android:
     needs: analyze

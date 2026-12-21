@@ -84,3 +84,8 @@
 ### Android / macOS (`bodock_class`)
 - [ ] Android APK 설치 후 오프라인 진입·재연결 시 캐시 배지 표시 및 자동 재동기화 확인
 - [ ] macOS 번들 실행 후 모듈 스토어 검색·설치 및 Bo-dock 스토어에 Codock 미노출 확인
+### S-1 후속 CI 안정화 보강 (PR #135)
+- `apps/bodock_teacher_web/lib/screens/dashboard_screen.dart:256`: `bodock_domains_guard_test.dart`가 감지한 하드코딩 도메인 리터럴(`login.bodock.753210.xyz`)을 `Uri.parse(BodockDomains.loginPortalFallbackUrl).host`로 중앙화.
+- `packages/bodock_kernel/test/bodock_low_spec_and_clock_stability_test.dart`: `testWidgets` FakeAsync 존에서 `manager.initialize()` 직접 호출로 발생하던 `path_provider` MethodChannel 10분 교착을 `tester.runAsync(() => manager.initialize())` 및 표준 `days` 주간 그리드 구조로 수정.
+- `packages/bodock_kernel/test/bodock_track_o_p1_features_test.dart`: `_FakeRtdb.buildClient({List<String>? requestLog})` 파라미터를 추가해 이중 `MockClient` 래핑으로 인한 `Can't finalize a finalized Request` 오류 제거.
+- `.github/workflows/build.yml`: 전 패키지 `flutter test` 실행에 `--timeout 90s`를 적용해 교착 시 조기 감지.

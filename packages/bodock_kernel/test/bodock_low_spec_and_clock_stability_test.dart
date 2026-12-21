@@ -89,34 +89,37 @@ void main() {
     }) async {
       SharedPreferences.setMockInitialValues(<String, Object>{
         'bodock_cache_today_timetable_v1': jsonEncode(<String, dynamic>{
-          'source': 'comcigan',
+          'origin': 'comcigan',
           'grade': 1,
           'classNo': 1,
           'periods': <Map<String, dynamic>>[
             {'period': 1, 'subject': '국어', 'teacher': '김교사'},
             {'period': 2, 'subject': '수학', 'teacher': '이교사'},
           ],
-          'weekGrid': <String, dynamic>{
-            '월': <Map<String, dynamic>>[
+          'days': <List<Map<String, dynamic>>>[
+            <Map<String, dynamic>>[
               {'period': 1, 'subject': '국어', 'teacher': '김교사'},
               {'period': 2, 'subject': '수학', 'teacher': '이교사'},
             ],
-            '금': <Map<String, dynamic>>[
+            <Map<String, dynamic>>[],
+            <Map<String, dynamic>>[],
+            <Map<String, dynamic>>[],
+            <Map<String, dynamic>>[
               {'period': 1, 'subject': '영어', 'teacher': '박교사'},
             ],
-          },
+          ],
         }),
       });
 
       final manager = BodockModuleManager();
       addTearDown(manager.dispose);
-      await manager.initialize();
+      await tester.runAsync(() => manager.initialize());
 
       const manifest = BodockModuleManifest(
-        id: 'timetable',
+        id: 'mod-timetable',
         name: 'TimetableDock',
         version: '1.0.0',
-        layer: BodockLayer.sysmod,
+        layer: BodockLayer.firstmod,
         entry: 'logic.js',
       );
 
@@ -135,7 +138,8 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
     }
 
     testWidgets('Monday pre-1st period (08:00) shows next-class banner AND unique grid cell', (tester) async {

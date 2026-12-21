@@ -56,8 +56,9 @@ class _FakeRtdb {
     }
   }
 
-  MockClient buildClient() {
+  MockClient buildClient({List<String>? requestLog}) {
     return MockClient((http.Request req) async {
+      requestLog?.add('${req.method} ${req.url.path}');
       var rawPath = req.url.path;
       if (rawPath.startsWith('/')) rawPath = rawPath.substring(1);
       if (rawPath.endsWith('.json')) {
@@ -218,13 +219,8 @@ void main() {
       final rtdb = _FakeRtdb();
       final requestedPaths = <String>[];
       var nowMs = 1766280000000;
-      final baseClient = rtdb.buildClient();
-      final spyClient = MockClient((http.Request req) async {
-        requestedPaths.add('${req.method} ${req.url.path}');
-        return baseClient.send(req).then(http.Response.fromStream);
-      });
       final service = BodockClassSessionService(
-        client: spyClient,
+        client: rtdb.buildClient(requestLog: requestedPaths),
         clock: () => DateTime.fromMillisecondsSinceEpoch(nowMs),
       );
 
