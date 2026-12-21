@@ -541,76 +541,21 @@ class MessageAckEntry {
     Object? raw, {
     required String expectedSchoolCode,
   }) {
-    if (raw is! Map) return const <MessageAckEntry>[];
-    final normalizedExpected = expectedSchoolCode.trim().toLowerCase();
-    final byKey = <String, MessageAckEntry>{};
-
-    String canonicalClassKey(String rawKey) {
-      final trimmed = rawKey.trim();
-      final dashMatch = RegExp(r'^(\d+)[-_](\d+)$').firstMatch(trimmed);
-      if (dashMatch != null) {
-        return '${dashMatch.group(1)}-${dashMatch.group(2)}';
-      }
-      final korMatch = RegExp(r'^(\d+)\s*학년\s*(\d+)\s*반$').firstMatch(trimmed);
-      if (korMatch != null) {
-        return '${korMatch.group(1)}-${korMatch.group(2)}';
-      }
-      return trimmed;
-    }
-
-    int parseTimestamp(Map<dynamic, dynamic> data) {
-      final tsRaw = data['respondedAt'] ?? data['acknowledgedAt'] ?? data['timestamp'];
-      return tsRaw is int ? tsRaw : (tsRaw is num ? tsRaw.toInt() : 0);
-    }
-
-    void addEntry(String fallbackKey, Map<dynamic, dynamic> data) {
-      final ts = parseTimestamp(data);
-      if (ts <= 0) return;
-      final school = (data['schoolCode'] ?? '').toString().trim().toLowerCase();
-      if (normalizedExpected.isNotEmpty &&
-          school.isNotEmpty &&
-          school != normalizedExpected) {
-        return;
-      }
-      final rawLabel = (data['classLabel'] ?? data['classKey'] ?? fallbackKey)
-          .toString()
-          .trim();
-      final keySource = rawLabel.isNotEmpty ? rawLabel : fallbackKey;
-      final key = canonicalClassKey(keySource);
-      final entry = MessageAckEntry(
-        classKey: key,
-        classLabel: rawLabel.isNotEmpty ? rawLabel : key,
-        response: (data['response'] ?? 'confirmed').toString().trim(),
-        responseText: (data['responseText'] ?? '').toString().trim(),
-        respondedAtMs: ts,
-        schoolCode: school,
-        responderName: (data['responderName'] ?? '').toString().trim(),
-      );
-      final prev = byKey[key];
-      if (prev == null || entry.respondedAtMs >= prev.respondedAtMs) {
-        byKey[key] = entry;
-      }
-    }
-
-    final nested = raw['byClass'];
-    final hasNestedEntries = nested is Map && nested.isNotEmpty;
-    if (hasNestedEntries) {
-      nested.forEach((k, v) {
-        if (v is Map) {
-          addEntry(k.toString(), v);
-        }
-      });
-    }
-
-    if (!hasNestedEntries && parseTimestamp(raw) > 0) {
-      addEntry(
-        (raw['classLabel'] ?? raw['classKey'] ?? '교실').toString(),
-        raw,
-      );
-    }
-
-    final list = byKey.values.toList()
-      ..sort((a, b) => b.respondedAtMs.compareTo(a.respondedAtMs));
-    return list;
+    return BodockMessageAck.parseFromRtdb(
+      raw,
+      expectedSchoolCode: expectedSchoolCode,
+    )
+        .map(
+          (e) => MessageAckEntry(
+            classKey: e.classKey,
+            classLabel: e.classLabel,
+            response: e.response,
+            responseText: e.responseText,
+            respondedAtMs: e.respondedAtMs,
+            schoolCode: e.schoolCode,
+            responderName: e.responderName,
+          ),
+        )
+        .toList(growable: false);
   }
 }

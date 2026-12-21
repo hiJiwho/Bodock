@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../models/bodock_module.dart';
+import '../models/bodock_message_ack.dart';
 import '../models/bodock_room_notice.dart';
 import '../runtime/bodock_module_manager.dart';
 import '../syscalls/bodock_syscalls.dart';
@@ -174,6 +175,9 @@ class _BodockIntegratedModuleViewState
   bool _sendingClassMessage = false;
   String? _msgStatusMessage;
   bool _msgStatusIsError = false;
+  final Map<String, List<BodockMessageAck>> _messageAcksById = {};
+  bool _pollingMessageAcks = false;
+  Timer? _messageAckPollTimer;
   String _cloudSearchQuery = '';
   String _cloudCategory = 'all';
   bool _cloudSortByType = false;
@@ -423,6 +427,8 @@ class _BodockIntegratedModuleViewState
     widget.manager.removeListener(_onManagerUpdated);
     _kvChangesSub?.cancel();
     _kvChangesSub = null;
+    _messageAckPollTimer?.cancel();
+    _messageAckPollTimer = null;
     if (_ownsClassTasksSync) {
       _ownsClassTasksSync = false;
       widget.manager.stopClassTasksSync();
@@ -577,6 +583,8 @@ class _BodockIntegratedModuleViewState
     } else if (key == 'class-msg' || key == 'msgdock') {
       await _loadRoomNotices();
       await _loadLocalMessages();
+      _ensureMessageAckPolling();
+      unawaited(_pollClassMessageAcks());
     } else if (key == 'teacher' ||
         key == 'teacherdock' ||
         key == 'teacher-hub') {
@@ -1459,6 +1467,173 @@ class _BodockIntegratedModuleViewState
         _localMessages,
       );
     } catch (_) {}
+  }
+
+  void _ensureMessageAckPolling() {
+    _messageAckPollTimer?.cancel();
+    _messageAckPollTimer = null;
+    final overrideMs = widget.initialParams['ackPollIntervalMs'];
+    final Duration interval;
+    if (overrideMs is num) {
+      if (overrideMs <= 0) return;
+      interval = Duration(milliseconds: overrideMs.toInt());
+    } else {
+      interval = widget.manager.rtdbPollInterval;
+    }
+    if (interval <= Duration.zero) return;
+    _messageAckPollTimer = Timer.periodic(interval, (_) {
+      unawaited(_pollClassMessageAcks());
+    });
+  }
+
+  Future<void> _pollClassMessageAcks() async {
+    if (_pollingMessageAcks || _localMessages.isEmpty) return;
+    _pollingMessageAcks = true;
+    final targetIds = _localMessages
+        .map((m) => (m['id'] ?? '').toString().trim())
+        .where((id) => id.isNotEmpty)
+        .take(10)
+        .toList(growable: false);
+    if (targetIds.isEmpty) {
+      _pollingMessageAcks = false;
+      return;
+    }
+    try {
+      final expectedSchool = widget.manager.schoolId.trim().toLowerCase();
+      final results = await Future.wait(
+        targetIds.map((msgId) async {
+          try {
+            final res = await widget.manager.syscalls.ipcCall(
+              'sys-rtdb',
+              'get',
+              <String, dynamic>{
+                'path': BodockMessageAck.responseNodePathForMessageId(msgId),
+              },
+            );
+            final raw = (res is Map && res.containsKey('data'))
+                ? res['data']
+                : res;
+            final acks = BodockMessageAck.parseFromRtdb(
+              raw,
+              expectedSchoolCode: expectedSchool,
+            );
+            return MapEntry<String, List<BodockMessageAck>>(msgId, acks);
+          } catch (_) {
+            return null;
+          }
+        }),
+      );
+      if (!mounted) return;
+      var changed = false;
+      for (final entry in results) {
+        if (entry == null) continue;
+        final prev = _messageAcksById[entry.key];
+        final next = entry.value;
+        if (!BodockMessageAck.listEquals(prev, next)) {
+          _messageAcksById[entry.key] = next;
+          changed = true;
+        }
+      }
+      if (changed) {
+        setState(() {});
+      }
+    } finally {
+      _pollingMessageAcks = false;
+    }
+  }
+
+  Widget _buildKernelMessageAckSection(String msgId) {
+    final acks = _messageAcksById[msgId] ?? const <BodockMessageAck>[];
+    final hasAcks = acks.isNotEmpty;
+    final badgeColor =
+        hasAcks ? BodockSurfaceTokens.success : BodockSurfaceTokens.textSecondary;
+    return Container(
+      key: Key('kernel_msg_ack_$msgId'),
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: hasAcks
+            ? BodockSurfaceTokens.success.withValues(alpha: 0.08)
+            : BodockSurfaceTokens.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: hasAcks
+              ? BodockSurfaceTokens.success.withValues(alpha: 0.35)
+              : BodockSurfaceTokens.outline,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                hasAcks ? Icons.done_all_rounded : Icons.schedule_rounded,
+                size: 14,
+                color: badgeColor,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                hasAcks ? '확인 ${acks.length}개 교실' : '확인 대기',
+                style: TextStyle(
+                  color: badgeColor,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              if (hasAcks && acks.first.formattedTime.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                Text(
+                  '최근 확인 ${acks.first.formattedTime}',
+                  style: const TextStyle(
+                    color: BodockSurfaceTokens.textSecondary,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ],
+          ),
+          if (hasAcks) ...[
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final ack in acks)
+                  Tooltip(
+                    message: ack.responseText.isNotEmpty
+                        ? ack.responseText
+                        : '${ack.displayLabel} 확인 완료',
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: BodockSurfaceTokens.success.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        [
+                          ack.displayLabel,
+                          if (ack.responderName.isNotEmpty) ack.responderName,
+                          if (ack.formattedTime.isNotEmpty) ack.formattedTime,
+                        ].join(' · '),
+                        style: const TextStyle(
+                          color: BodockSurfaceTokens.textPrimary,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   static List<Map<String, dynamic>> _mergeSavedTbpLinks(
@@ -5469,6 +5644,7 @@ class _BodockIntegratedModuleViewState
           }
         });
         await _persistLocalMessages();
+        unawaited(_pollClassMessageAcks());
       }
     } catch (e) {
       if (mounted) {
@@ -5682,6 +5858,8 @@ class _BodockIntegratedModuleViewState
           title: '전송된 쪽지 (${filtered.length})',
           trailing: Wrap(
             spacing: 6,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               for (final f in filters)
                 ChoiceChip(
@@ -5690,6 +5868,21 @@ class _BodockIntegratedModuleViewState
                   onSelected: (_) => setState(() => _msgFilter = f),
                   visualDensity: VisualDensity.compact,
                 ),
+              TextButton.icon(
+                key: const Key('kernel_msg_ack_refresh_btn'),
+                onPressed: _pollingMessageAcks
+                    ? null
+                    : () => unawaited(_pollClassMessageAcks()),
+                icon: const Icon(Icons.refresh_rounded, size: 15),
+                label: const Text(
+                  '확인 상태 새로고침',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                ),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                ),
+              ),
             ],
           ),
           child: filtered.isEmpty
@@ -5832,6 +6025,10 @@ class _BodockIntegratedModuleViewState
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
+                                if ((m['id'] ?? '').toString().trim().isNotEmpty)
+                                  _buildKernelMessageAckSection(
+                                    (m['id'] ?? '').toString().trim(),
+                                  ),
                               ],
                             ),
                           );

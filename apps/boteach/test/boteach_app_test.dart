@@ -19,7 +19,11 @@ void main() {
     expect(parseBoteachModuleArg(['boteach://msgdock']), 'class-msg');
     expect(
       parseBoteachModuleArg(['boteach://module/drive-manager']),
-      'drive-manager',
+      'cloud',
+    );
+    expect(
+      parseBoteachModuleArg(['boteach://module/cloud']),
+      'cloud',
     );
     expect(
       parseBoteachModuleArg(['boteach://open/assessment?mode=teacher']),
@@ -60,7 +64,13 @@ void main() {
       expect(find.text('공통 모듈'), findsWidgets);
       await tester.tap(find.text('공통 모듈').first);
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('CloudDock'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(GridView),
+          matching: find.text('CloudDock'),
+        ),
+        findsOneWidget,
+      );
 
       // Switch to Module Store (BodockStoreView)
       await tester.tap(find.text('모듈 스토어').first);

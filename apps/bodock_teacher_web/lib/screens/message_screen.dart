@@ -107,7 +107,7 @@ class _MessageScreenState extends State<MessageScreen> {
             final res = await widget.session.rtdbRequestWithRetry(
               client,
               method: 'GET',
-              relativePath: 'message_responses/${Uri.encodeComponent(msgId)}.json',
+              relativePath: BodockMessageAck.responsePathForMessageId(msgId),
             );
             if (res.statusCode >= 200 && res.statusCode < 300) {
               final decoded = jsonDecode(res.body);

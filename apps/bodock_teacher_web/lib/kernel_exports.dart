@@ -42,3 +42,5 @@ export 'package:bodock_kernel/src/ui/bodock_local_qr_view.dart'
     show BodockLocalQrView, BodockQrMatrix;
 export 'package:bodock_kernel/src/services/bodock_backup_export_service.dart'
     show BodockBackupExportService, BodockBackupSnapshot;
+export 'package:bodock_kernel/src/models/bodock_message_ack.dart'
+    show BodockMessageAck;

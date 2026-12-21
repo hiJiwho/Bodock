@@ -47,6 +47,9 @@ jobs:
       - name: Test boteach (full suite)
         working-directory: apps/boteach
         run: flutter test --timeout 90s
+      - name: Test bodock_tools (full suite)
+        working-directory: apps/bodock_tools
+        run: flutter test --timeout 90s
 
   build-android:
     needs: analyze
