@@ -211,7 +211,8 @@ void main() {
                 'title': '내일 준비물',
                 'body': '색연필과 가위',
                 'pinned': true,
-                'updatedAt': DateTime.now().millisecondsSinceEpoch,
+                'colorKey': 'amber',
+                'updatedAt': DateTime.now().toIso8601String(),
               },
             ]),
           );
@@ -270,12 +271,17 @@ void main() {
           return const <String, dynamic>{};
         });
 
+        tester.view.physicalSize = const Size(1200, 1200);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
         await tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
               body: SizedBox(
-                width: 900,
-                height: 650,
+                width: 1100,
+                height: 1100,
                 child: BodockAcademicCalendarPanel(manager: manager),
               ),
             ),
