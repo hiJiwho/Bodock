@@ -241,7 +241,7 @@ class _BodockDrawerSheetState extends State<BodockDrawerSheet> {
         ),
       );
     }
-    final textScale = clampedTextScale(context, maxScale: 1.5);
+    final textScale = clampedTextScale(context, maxScale: 2.0);
     return GridView.builder(
       padding: const EdgeInsets.all(16),
       gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
@@ -349,7 +349,7 @@ class _BodockDrawerSheetState extends State<BodockDrawerSheet> {
         ),
       );
     }
-    final textScale = clampedTextScale(context, maxScale: 1.5);
+    final textScale = clampedTextScale(context, maxScale: 2.0);
     return GridView.builder(
       padding: const EdgeInsets.all(16),
       gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(

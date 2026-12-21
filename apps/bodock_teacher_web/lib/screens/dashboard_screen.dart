@@ -761,8 +761,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
               child: Row(
                 children: [
                   Container(
-                    width: 48,
-                    height: 36,
+                    constraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 36,
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 4,
+                    ),
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: (slot.isHighlight

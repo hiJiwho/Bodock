@@ -42,6 +42,7 @@ class BodockTeacherWebApp extends StatelessWidget {
           surface: BodockColors.surface,
         ),
       ),
+      highContrastTheme: bodockThemeData(highContrast: true),
       home: TeacherConsoleShell(session: session),
     );
   }
@@ -499,8 +500,8 @@ class _TeacherConsoleShellState extends State<TeacherConsoleShell> {
       ),
       child: SafeArea(
         top: false,
-        child: SizedBox(
-          height: 64,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 64),
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 6),

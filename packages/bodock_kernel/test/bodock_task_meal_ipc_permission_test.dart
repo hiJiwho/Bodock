@@ -180,6 +180,7 @@ void main() {
             body: BodockIntegratedModuleView(
               manager: manager,
               module: timetableManifest,
+              initialParams: const {'nowIso': '2026-12-18T09:00:00'},
             ),
           ),
         ),

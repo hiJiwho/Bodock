@@ -95,6 +95,7 @@ void main() {
             body: MessageScreen(
               session: session,
               httpClient: mockClient,
+              pollInterval: Duration.zero,
             ),
           ),
         ),

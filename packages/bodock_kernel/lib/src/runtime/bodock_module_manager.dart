@@ -761,6 +761,7 @@ class BodockModuleManager extends ChangeNotifier {
   static const String _recentModulesPrefKey = 'bodock_recent_modules_v1';
   static const String _customIconsPrefKey = 'bodock_custom_icons_v1';
   static const String _oobeProfilePrefKey = 'bodock_oobe_profile_v1';
+  static const String _lowSpecModePrefKey = 'bodock_low_spec_mode_v1';
   static const String _sysSchoolProfileKvKey = 'sys_school_profile_v1';
   static const String _sysAuthSessionMirrorKey = 'sys_auth_session_v1';
   static const String _firestoreUsersBaseUrl =
@@ -1791,8 +1792,70 @@ class BodockModuleManager extends ChangeNotifier {
   DateTime? _registryFetchedAt;
   DateTime? _lastRecoveryRefreshAt;
 
+  bool _lowSpecMode = false;
+
+  /// Whether Bo-dock low-spec / performance mode is enabled (persisted).
+  bool get lowSpecMode => _lowSpecMode;
+
+  /// Polling fallback interval for RTDB sync timers (SSE remains real-time).
+  Duration get rtdbPollInterval =>
+      _lowSpecMode ? const Duration(seconds: 20) : const Duration(seconds: 6);
+
+  /// Updates and persists low-spec / performance mode.
+  Future<void> setLowSpecMode(bool enabled) async {
+    if (_lowSpecMode == enabled) return;
+    _lowSpecMode = enabled;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_lowSpecModePrefKey, enabled);
+    } catch (_) {}
+    if (!_disposed) {
+      if (_classTasksPollTimer != null) {
+        _classTasksPollTimer?.cancel();
+        _classTasksPollTimer = Timer.periodic(
+          rtdbPollInterval,
+          (_) => unawaited(_pollClassTasks()),
+        );
+      }
+      if (_classroomAlertTimer != null) {
+        _classroomAlertTimer?.cancel();
+        _classroomAlertTimer = Timer.periodic(
+          rtdbPollInterval,
+          (_) => unawaited(_pollClassroomAlerts()),
+        );
+      }
+      notifyListeners();
+    }
+  }
+
+  static DateTime? _extractCacheUpdatedAt(Map<String, dynamic>? payload) {
+    final raw = payload?['updatedAt'];
+    if (raw is num && raw > 0) {
+      return DateTime.fromMillisecondsSinceEpoch(raw.toInt());
+    }
+    return null;
+  }
+
   bool get isOffline => connectivity.isOffline;
   DateTime? get registryFetchedAt => _registryFetchedAt;
+  DateTime? get todayTimetableLastSyncAt =>
+      _extractCacheUpdatedAt(_cachedTodayTimetable);
+  DateTime? get todayMealLastSyncAt =>
+      _extractCacheUpdatedAt(_cachedTodayMeal);
+  DateTime? get tomorrowMealLastSyncAt =>
+      _extractCacheUpdatedAt(_cachedTomorrowMeal);
+
+  /// Most recent cached sync timestamp across registry, timetable, and meal.
+  DateTime? get lastSyncAt {
+    final candidates = <DateTime>[
+      if (_registryFetchedAt != null) _registryFetchedAt!,
+      if (todayTimetableLastSyncAt != null) todayTimetableLastSyncAt!,
+      if (todayMealLastSyncAt != null) todayMealLastSyncAt!,
+    ];
+    if (candidates.isEmpty) return null;
+    candidates.sort();
+    return candidates.last;
+  }
 
   void _onConnectivityChanged() {
     if (!_disposed) {
@@ -3281,6 +3344,7 @@ class BodockModuleManager extends ChangeNotifier {
   /// preventing concurrent write collisions with the main launcher process.
   Future<void> loadLocalStateForSubWindow({String? roleOverride}) async {
     final prefs = await SharedPreferences.getInstance();
+    _lowSpecMode = prefs.getBool(_lowSpecModePrefKey) ?? false;
     final raw = prefs.getString(_installedPrefKey);
     if (raw != null && raw.isNotEmpty) {
       try {
@@ -3361,6 +3425,7 @@ class BodockModuleManager extends ChangeNotifier {
   Future<void> loadLocalState() async {
     final prefs = await SharedPreferences.getInstance();
     await _loadCurationPrefs(prefs);
+    _lowSpecMode = prefs.getBool(_lowSpecModePrefKey) ?? false;
     final raw = prefs.getString(_installedPrefKey);
     if (raw != null && raw.isNotEmpty) {
       try {
@@ -9056,7 +9121,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     unawaited(startClassTasksSse());
     unawaited(_pollClassTasks());
     _classTasksPollTimer = Timer.periodic(
-      const Duration(seconds: 6),
+      rtdbPollInterval,
       (_) => unawaited(_pollClassTasks()),
     );
   }
@@ -9193,7 +9258,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     unawaited(startClassroomAlertSse());
     unawaited(_pollClassroomAlerts());
     _classroomAlertTimer = Timer.periodic(
-      const Duration(seconds: 6),
+      rtdbPollInterval,
       (_) => unawaited(_pollClassroomAlerts()),
     );
   }

@@ -38,7 +38,7 @@ void main() {
       body: '1학년 1반 급식실로 오세요!',
       from: '김지후',
       docId: '7081508_1_1',
-      sentAtMs: DateTime.now().millisecondsSinceEpoch,
+      sentAtMs: DateTime(2026, 12, 21, 9, 0).millisecondsSinceEpoch,
     );
 
     await confirmClassroomAlertBanner(spy, alert);

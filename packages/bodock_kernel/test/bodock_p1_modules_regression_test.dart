@@ -68,6 +68,7 @@ void main() {
                 child: BodockModuleView(
                   manager: manager,
                   module: manifest,
+                  initialParams: const {'nowIso': '2026-12-18T14:00:00'},
                   onClose: () => closed = true,
                 ),
               ),
@@ -77,14 +78,12 @@ void main() {
         await tester.pumpAndSettle();
 
         // Weekly grid renders weekdays and subjects (including NEIS ITRT_CNTNT)
-        expect(
-          find.byKey(const Key('bodock_timetable_weekly_grid')),
-          findsOneWidget,
-        );
-        expect(find.text('월'), findsOneWidget);
-        expect(find.text('금'), findsOneWidget);
-        expect(find.textContaining('국어'), findsOneWidget);
-        expect(find.textContaining('영어'), findsOneWidget);
+        final weeklyGrid = find.byKey(const Key('bodock_timetable_weekly_grid'));
+        expect(weeklyGrid, findsOneWidget);
+        expect(find.descendant(of: weeklyGrid, matching: find.text('월')), findsOneWidget);
+        expect(find.descendant(of: weeklyGrid, matching: find.text('금')), findsOneWidget);
+        expect(find.descendant(of: weeklyGrid, matching: find.textContaining('국어')), findsOneWidget);
+        expect(find.descendant(of: weeklyGrid, matching: find.textContaining('영어')), findsOneWidget);
         expect(find.text('컴시간 연동'), findsOneWidget);
         expect(find.textContaining('준비 중'), findsNothing);
         expect(find.textContaining('{"ok":'), findsNothing);
@@ -198,6 +197,8 @@ void main() {
         SharedPreferences.setMockInitialValues(<String, Object>{
           'bodock_cache_today_meal_v1': jsonEncode(<String, dynamic>{
             'schoolName': '테스트고등학교',
+            'ymd': '20261218',
+            'isExactDate': true,
             'dateLabel': '12월 18일 (금) 급식',
             'calories': '810.5 Kcal',
             'dishes': [
@@ -208,6 +209,8 @@ void main() {
           }),
           'bodock_cache_tomorrow_meal_v1': jsonEncode(<String, dynamic>{
             'schoolName': '테스트고등학교',
+            'ymd': '20261219',
+            'isExactDate': true,
             'dateLabel': '12월 19일 (토) 급식',
             'calories': '740.0 Kcal',
             'dishes': ['카레라이스 (2.5.6)'],
@@ -232,6 +235,7 @@ void main() {
                 manager: manager,
                 module: mealManifest,
                 evcRuntime: evcRuntime,
+                initialParams: const {'nowIso': '2026-12-18T09:00:00'},
               ),
             ),
           ),

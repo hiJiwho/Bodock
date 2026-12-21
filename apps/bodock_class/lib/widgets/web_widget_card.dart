@@ -333,7 +333,7 @@ class WebWidgetCard extends StatelessWidget {
       );
     }
     if (wk != null && wk.startsWith('bodock_')) {
-      return _buildBodockWidget(wk, constraints, time);
+      return Builder(builder: (context) => _buildBodockWidget(context, wk, constraints, time));
     }
     switch (kind) {
       case _WidgetShapeKind.clockWeather:
@@ -741,6 +741,7 @@ class WebWidgetCard extends StatelessWidget {
   }
 
   Widget _buildBodockWidget(
+    BuildContext context,
     String kind,
     BoxConstraints constraints,
     DateTime time,
@@ -1063,6 +1064,7 @@ class WebWidgetCard extends StatelessWidget {
         break;
       case 'bodock_teacher_otp':
         body = _BodockTeacherOtpBody(
+          now: time,
           manager: manager,
           accent: accent,
           style: style,
@@ -1106,51 +1108,54 @@ class WebWidgetCard extends StatelessWidget {
 
     final showHeader = maxH >= 58;
 
-    // Translucent Wallpaper-Aware Frosted Glass shell
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(radius),
-      child: BackdropFilter(
-        filter: ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-        child: Container(
-          decoration: BoxDecoration(
-            color: style.glassFill,
-            borderRadius: BorderRadius.circular(radius),
-            border: Border.all(
-              color: style.glassBorder,
-              width: 1.0,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(
-                  alpha: style.isLightWallpaper ? 0.22 : 0.28,
+    final lowSpec = bodockLowSpecModeOf(context) || (manager?.lowSpecMode ?? false);
+    final highContrast = bodockHighContrastOf(context);
+    final cardSurface = Container(
+      decoration: BoxDecoration(
+        color: lowSpec
+            ? (style.isLightWallpaper
+                ? const Color(0xFFF1F5F9)
+                : const Color(0xFF111827))
+            : style.glassFill,
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(
+          color: highContrast ? style.primaryTextColor : style.glassBorder,
+          width: highContrast ? 1.8 : 1.0,
+        ),
+        boxShadow: lowSpec
+            ? const <BoxShadow>[]
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(
+                    alpha: style.isLightWallpaper ? 0.22 : 0.28,
+                  ),
+                  blurRadius: 14,
+                  offset: const Offset(0, 4),
                 ),
-                blurRadius: 14,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          clipBehavior: Clip.hardEdge,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              // Subtle top specular accent sheen
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                child: Container(
-                  height: 2,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [
-                        accent.withValues(alpha: 0.85),
-                        accent.withValues(alpha: 0.18),
-                        Colors.transparent,
-                      ],
-                    ),
+              ],
+      ),
+      clipBehavior: Clip.hardEdge,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (!lowSpec)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: Container(
+                height: 2,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      accent.withValues(alpha: 0.85),
+                      accent.withValues(alpha: 0.18),
+                      Colors.transparent,
+                    ],
                   ),
                 ),
               ),
+            ),
               Padding(
                 padding: EdgeInsets.all(
                   (pad * (maxH > 220 ? 1.15 : 1.0)).clamp(5.0, 16.0),
@@ -1264,8 +1269,15 @@ class WebWidgetCard extends StatelessWidget {
               ),
             ],
           ),
-        ),
-      ),
+    );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: lowSpec
+          ? cardSurface
+          : BackdropFilter(
+              filter: ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+              child: cardSurface,
+            ),
     );
   }
 
@@ -5748,6 +5760,7 @@ class _BodockTeacherTimetableBodyState
 /// Teacher Mode Widget 2: `bodock_teacher_otp` (전자칠판 60초 OTP)
 class _BodockTeacherOtpBody extends StatefulWidget {
   const _BodockTeacherOtpBody({
+    this.now,
     required this.manager,
     required this.accent,
     required this.style,
@@ -5755,6 +5768,7 @@ class _BodockTeacherOtpBody extends StatefulWidget {
     required this.onOpenCloud,
   });
 
+  final DateTime? now;
   final BodockModuleManager? manager;
   final Color accent;
   final WallpaperAdaptiveStyle style;
@@ -5818,7 +5832,7 @@ class _BodockTeacherOtpBodyState extends State<_BodockTeacherOtpBody> {
     final displayOtp = rawOtp.length == 6
         ? '${rawOtp.substring(0, 3)} ${rawOtp.substring(3)}'
         : rawOtp;
-    final remaining = (60 - DateTime.now().second).clamp(1, 60);
+    final remaining = (60 - (widget.now ?? DateTime.now()).second).clamp(1, 60);
     final progress = (remaining / 60.0).clamp(0.02, 1.0);
     final urgentColor =
         remaining <= 10 ? const Color(0xFFF59E0B) : widget.accent;
