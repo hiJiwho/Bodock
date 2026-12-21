@@ -34,6 +34,7 @@ import '../services/boardest_migration_loader.dart';
 import '../services/cp949_decoder.dart';
 import '../services/document_tools_service.dart';
 import '../services/drive_write_service.dart';
+import '../models/bodock_message_ack.dart';
 
 /// Result of looking up a school in Boardest Control Firestore (`control_configs/{schoolId}`)
 /// and resolving its NEIS & Comcigan identifiers.
