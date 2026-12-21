@@ -81,6 +81,8 @@ Future<TeacherSession> bootstrapTeacherWebSession({
           'homeroomGrade': grade,
           'homeroomClass': classNo,
           if (email.isNotEmpty) 'email': email,
+          if (initialIdToken.isNotEmpty) 'rtdbAuthToken': initialIdToken,
+          if (refreshToken.isNotEmpty) 'refreshToken': refreshToken,
         }),
       );
     } catch (_) {}

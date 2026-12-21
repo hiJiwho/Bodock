@@ -117,6 +117,9 @@ bool _isPathInside(String rootPath, String candidatePath) {
 /// Resolves a local `.tbp` folder, `.bsttbp`/`.tbp` ZIP archive, or legacy JSON
 /// descriptor into a [BodockTbpPackageInfo] using `meta.bstsave` /
 /// `manifest.json` / `info.json` (`webUrl`).
+final Map<String, Future<BodockTbpPackageInfo?>> _inFlightTbpResolutions =
+    <String, Future<BodockTbpPackageInfo?>>{};
+
 Future<BodockTbpPackageInfo?> resolveTbpPackageInfoImpl(
   String pathOrDescriptor,
 ) async {
@@ -144,77 +147,81 @@ Future<BodockTbpPackageInfo?> resolveTbpPackageInfoImpl(
     final file = File(raw);
     if (!file.existsSync()) return null;
 
-    final stat = file.statSync();
-    final stampValue = '${stat.modified.millisecondsSinceEpoch}:${stat.size}';
-    final extractDir = Directory(
-      _joinPath(
-        Directory.systemTemp.path,
-        'bodock_tbp_${_stableDigest(file.absolute.path)}',
-      ),
-    );
-    final stampFile = File(_joinPath(extractDir.path, '.extract_stamp'));
-    if ((raw.toLowerCase().endsWith('.bsttbp') ||
-            raw.toLowerCase().endsWith('.tbp')) &&
-        extractDir.existsSync() &&
-        stampFile.existsSync()) {
-      try {
-        if (stampFile.readAsStringSync().trim() == stampValue) {
+    final cacheKey = file.absolute.path;
+    final inFlight = _inFlightTbpResolutions[cacheKey];
+    if (inFlight != null) {
+      return await inFlight;
+    }
+    final work = () async {
+      final stat = file.statSync();
+      final stampValue = '${stat.modified.millisecondsSinceEpoch}:${stat.size}';
+      final extractDir = Directory(
+        _joinPath(
+          Directory.systemTemp.path,
+          'bodock_tbp_${_stableDigest(cacheKey)}',
+        ),
+      );
+      final stampFile = File(_joinPath(extractDir.path, '.extract_stamp'));
+
+      Future<BodockTbpPackageInfo?> tryReadCached() async {
+        if (!extractDir.existsSync() || !stampFile.existsSync()) return null;
+        try {
+          if (stampFile.readAsStringSync().trim() != stampValue) return null;
           final cachedMeta = await _readMetaJsonFromDir(extractDir);
-          final cachedUrl = cachedMeta != null ? _extractWebUrl(cachedMeta) : '';
+          final cachedUrl =
+              cachedMeta != null ? _extractWebUrl(cachedMeta) : '';
           if (cachedMeta != null && cachedUrl.isNotEmpty) {
             final cachedTitle = cachedMeta['title']?.toString().trim();
             return BodockTbpPackageInfo(
               webUrl: cachedUrl,
               folderPath: extractDir.path,
-              title: (cachedTitle != null && cachedTitle.isNotEmpty) ? cachedTitle : null,
+              title: (cachedTitle != null && cachedTitle.isNotEmpty)
+                  ? cachedTitle
+                  : null,
               metadata: cachedMeta,
             );
           }
-        }
-      } catch (_) {}
-    }
-
-    final bytes = file.readAsBytesSync();
-    final isZip =
-        raw.toLowerCase().endsWith('.bsttbp') || _hasZipMagic(bytes);
-    if (isZip) {
-      if (extractDir.existsSync() && stampFile.existsSync()) {
-        try {
-          if (stampFile.readAsStringSync().trim() == stampValue) {
-            final cachedMeta = await _readMetaJsonFromDir(extractDir);
-            final cachedUrl = cachedMeta != null ? _extractWebUrl(cachedMeta) : '';
-            if (cachedMeta != null && cachedUrl.isNotEmpty) {
-              final cachedTitle = cachedMeta['title']?.toString().trim();
-              return BodockTbpPackageInfo(
-                webUrl: cachedUrl,
-                folderPath: extractDir.path,
-                title: (cachedTitle != null && cachedTitle.isNotEmpty) ? cachedTitle : null,
-                metadata: cachedMeta,
-              );
-            }
-          }
         } catch (_) {}
-      }
-      final archive = ZipDecoder().decodeBytes(bytes);
-      if (!extractDir.existsSync()) {
-        extractDir.createSync(recursive: true);
+        return null;
       }
 
-      for (final entry in archive) {
-        if (!entry.isFile) continue;
-        final safeRelative = entry.name.replaceAll('\\', '/');
-        if (safeRelative.startsWith('/') || safeRelative.contains('..')) {
-          continue;
-        }
-        final outPath = _joinPath(extractDir.path, safeRelative);
-        if (!_isPathInside(extractDir.path, outPath)) continue;
-        final outFile = File(outPath);
-        outFile.parent.createSync(recursive: true);
-        outFile.writeAsBytesSync(entry.content as List<int>);
+      if (raw.toLowerCase().endsWith('.bsttbp') ||
+          raw.toLowerCase().endsWith('.tbp')) {
+        final hit = await tryReadCached();
+        if (hit != null) return hit;
       }
-      try {
-        stampFile.writeAsStringSync(stampValue);
-      } catch (_) {}
+
+      final bytes = file.readAsBytesSync();
+      final isZip =
+          raw.toLowerCase().endsWith('.bsttbp') || _hasZipMagic(bytes);
+      if (isZip) {
+        final hit = await tryReadCached();
+        if (hit != null) return hit;
+        final archive = ZipDecoder().decodeBytes(bytes);
+        if (!extractDir.existsSync()) {
+          extractDir.createSync(recursive: true);
+        }
+        if (stampFile.existsSync()) {
+          try {
+            stampFile.deleteSync();
+          } catch (_) {}
+        }
+
+        for (final entry in archive) {
+          if (!entry.isFile) continue;
+          final safeRelative = entry.name.replaceAll('\\', '/');
+          if (safeRelative.startsWith('/') || safeRelative.contains('..')) {
+            continue;
+          }
+          final outPath = _joinPath(extractDir.path, safeRelative);
+          if (!_isPathInside(extractDir.path, outPath)) continue;
+          final outFile = File(outPath);
+          outFile.parent.createSync(recursive: true);
+          outFile.writeAsBytesSync(entry.content as List<int>, flush: true);
+        }
+        try {
+          stampFile.writeAsStringSync(stampValue, flush: true);
+        } catch (_) {}
 
       final meta = await _readMetaJsonFromDir(extractDir);
       if (meta == null) return null;
@@ -260,6 +267,15 @@ Future<BodockTbpPackageInfo?> resolveTbpPackageInfoImpl(
       title: (title != null && title.isNotEmpty) ? title : null,
       metadata: meta,
     );
+    }();
+    _inFlightTbpResolutions[cacheKey] = work;
+    try {
+      return await work;
+    } finally {
+      if (identical(_inFlightTbpResolutions[cacheKey], work)) {
+        _inFlightTbpResolutions.remove(cacheKey);
+      }
+    }
   } catch (_) {
     return null;
   }

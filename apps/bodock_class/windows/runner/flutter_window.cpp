@@ -582,7 +582,10 @@ bool FlutterWindow::OnCreate() {
             GUITHREADINFO gti{};
             gti.cbSize = sizeof(GUITHREADINFO);
             DWORD focus_tid = 0;
-            if (::GetGUIThreadInfo(fg_tid, &gti) && gti.hwndFocus != nullptr) {
+            if (fg_tid != 0 &&
+                ::GetGUIThreadInfo(fg_tid, &gti) &&
+                gti.hwndFocus != nullptr &&
+                ::IsWindow(gti.hwndFocus)) {
               focus_tid = ::GetWindowThreadProcessId(gti.hwndFocus, nullptr);
             }
             bool attached_fg = false;
@@ -597,6 +600,8 @@ bool FlutterWindow::OnCreate() {
             if (fg != hwnd) {
               ::BringWindowToTop(hwnd);
               ::SetForegroundWindow(hwnd);
+            }
+            if (::GetActiveWindow() != hwnd) {
               ::SetActiveWindow(hwnd);
             }
             if (child != nullptr && ::IsWindow(child)) {
@@ -669,6 +674,13 @@ LRESULT CALLBACK FlutterWindow::FlutterViewSubclassProc(
         ::EnableWindow(parent_hwnd, TRUE);
       }
       ::EnableWindow(hwnd, TRUE);
+      if (parent_hwnd != nullptr && ::IsWindow(parent_hwnd) &&
+          ::GetActiveWindow() != parent_hwnd) {
+        ::SetActiveWindow(parent_hwnd);
+      }
+      if (::GetFocus() != hwnd) {
+        ::SetFocus(hwnd);
+      }
       ::DefSubclassProc(hwnd, message, wparam, lparam);
 #ifdef PA_ACTIVATE
       return PA_ACTIVATE;

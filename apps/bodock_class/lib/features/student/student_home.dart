@@ -101,8 +101,26 @@ class _StudentHomeState extends State<StudentHome> {
         return;
       }
       final s = RtdbPayloads.school(m);
-      final msg = await _get('messages/$s/${m.grade}-${m.classNo}/latest');
-      final eat = await _get('eat_calls/${s}_${m.grade}_${m.classNo}');
+      final results = await Future.wait<Map<String, dynamic>?>([
+        _get('messages/$s/${m.grade}-${m.classNo}/latest'),
+        _get('messages/$s/ALL/latest'),
+        _get('eat_calls/${s}_${m.grade}_${m.classNo}'),
+      ]);
+      final classMsg = results[0];
+      final allMsg = results[1];
+      Map<String, dynamic>? msg;
+      if (classMsg != null && allMsg != null) {
+        final classTs = (classMsg['sentAt'] as num?)?.toInt() ??
+            (classMsg['timestamp'] as num?)?.toInt() ??
+            0;
+        final allTs = (allMsg['sentAt'] as num?)?.toInt() ??
+            (allMsg['timestamp'] as num?)?.toInt() ??
+            0;
+        msg = allTs >= classTs ? allMsg : classMsg;
+      } else {
+        msg = classMsg ?? allMsg;
+      }
+      final eat = results[2];
       if (m.isRtdbAuthBlocked) {
         _poll?.cancel();
         _poll = null;

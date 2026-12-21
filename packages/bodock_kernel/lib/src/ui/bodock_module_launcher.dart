@@ -22,6 +22,7 @@ import '../runtime/bodock_module_view.dart';
 import '../theme/bodock_accessibility_theme.dart';
 import '../theme/bodock_design_system.dart';
 import 'bodock_custom_title_bar.dart';
+import 'bodock_modal_overlay_registry.dart';
 
 /// Descriptor for an active Boardest-style floating widget window.
 class BodockFloatingWindowEntry {
@@ -621,16 +622,23 @@ class _DesktopModuleWindowOverlayState
       fallback: widget.module.name,
     );
 
+    void handleOverlayEscape() {
+      if (BodockModalOverlayRegistry.instance.isEscapeBlocked) return;
+      final route = ModalRoute.of(context);
+      if (route != null && !route.isCurrent) return;
+      widget.onClose();
+    }
+
     return CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
-        const SingleActivator(LogicalKeyboardKey.escape): widget.onClose,
+        const SingleActivator(LogicalKeyboardKey.escape): handleOverlayEscape,
       },
       child: Focus(
         autofocus: true,
         onKeyEvent: (_, event) {
           if (event is KeyDownEvent &&
               event.logicalKey == LogicalKeyboardKey.escape) {
-            widget.onClose();
+            handleOverlayEscape();
             return KeyEventResult.handled;
           }
           return KeyEventResult.ignored;
@@ -1181,16 +1189,24 @@ abstract final class BodockModuleLauncher {
               ? targetModule.description
               : 'Bo-dock 모듈';
 
+          void handleRouteEscape() {
+            if (BodockModalOverlayRegistry.instance.isEscapeBlocked) return;
+            final route = ModalRoute.of(routeContext);
+            if (route != null && !route.isCurrent) return;
+            closeRoute();
+          }
+
           return CallbackShortcuts(
             bindings: <ShortcutActivator, VoidCallback>{
-              const SingleActivator(LogicalKeyboardKey.escape): closeRoute,
+              const SingleActivator(LogicalKeyboardKey.escape):
+                  handleRouteEscape,
             },
             child: Focus(
               autofocus: true,
               onKeyEvent: (_, event) {
                 if (event is KeyDownEvent &&
                     event.logicalKey == LogicalKeyboardKey.escape) {
-                  closeRoute();
+                  handleRouteEscape();
                   return KeyEventResult.handled;
                 }
                 return KeyEventResult.ignored;

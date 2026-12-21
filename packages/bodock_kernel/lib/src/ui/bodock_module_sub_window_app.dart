@@ -54,19 +54,49 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
   bool _closing = false;
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   bool _overlayPopFrameGuard = false;
+  int _overlayPopGuardGen = 0;
+  DateTime? _overlayPopCooldownStartWall;
+  Duration? _overlayPopCooldownStartFrame;
   late final _SubWindowOverlayObserver _overlayObserver =
       _SubWindowOverlayObserver(
         onOverlayPopped: () {
+          final gen = ++_overlayPopGuardGen;
           _overlayPopFrameGuard = true;
+          _overlayPopCooldownStartWall = BodockModalOverlayRegistry.now();
+          _overlayPopCooldownStartFrame =
+              WidgetsBinding.instance.currentSystemFrameTimeStamp;
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            _overlayPopFrameGuard = false;
+            if (_overlayPopGuardGen == gen) {
+              _overlayPopFrameGuard = false;
+            }
           });
+          WidgetsBinding.instance.scheduleFrame();
         },
       );
 
+  bool get _isOverlayPopCooldownActive {
+    final wallStart = _overlayPopCooldownStartWall;
+    if (wallStart == null) return false;
+    var elapsed = BodockModalOverlayRegistry.now().difference(wallStart);
+    final frameStart = _overlayPopCooldownStartFrame;
+    if (frameStart != null) {
+      final frameElapsed =
+          WidgetsBinding.instance.currentSystemFrameTimeStamp - frameStart;
+      if (frameElapsed > elapsed) {
+        elapsed = frameElapsed;
+      }
+    }
+    if (elapsed >= BodockModalOverlayRegistry.defaultReleaseCooldown) {
+      _overlayPopCooldownStartWall = null;
+      _overlayPopCooldownStartFrame = null;
+      return false;
+    }
+    return true;
+  }
+
   bool get _shouldIgnoreEscapeForOverlay {
     if (BodockModalOverlayRegistry.instance.isEscapeBlocked) return true;
-    if (_overlayPopFrameGuard) return true;
+    if (_overlayPopFrameGuard || _isOverlayPopCooldownActive) return true;
     if (_navigatorKey.currentState?.canPop() == true) return true;
     return false;
   }
@@ -373,7 +403,10 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
                               module: _module!,
                               initialParams: _buildInitialParams(),
                               hideHeader: true,
-                              onClose: () => unawaited(_handleClose()),
+                              onClose: () {
+                                if (_shouldIgnoreEscapeForOverlay) return;
+                                unawaited(_handleClose());
+                              },
                             ),
                           ),
                   ),

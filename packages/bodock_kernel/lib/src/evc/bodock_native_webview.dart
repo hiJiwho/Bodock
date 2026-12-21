@@ -47,6 +47,8 @@ class BodockNativeWebViewController extends ChangeNotifier {
   BodockHostedHtmlHandle? _hostedHtmlHandle;
   int _loadGeneration = 0;
   int _disposeGeneration = 0;
+  bool _navigationIssued = false;
+  Future<bool>? _inFlightReclaim;
   bool _windowsReady = false;
   bool _isReady = false;
   bool _disposed = false;
@@ -110,6 +112,7 @@ class BodockNativeWebViewController extends ChangeNotifier {
   void _attachWindows(ww.WebviewController controller) {
     _windowsController = controller;
     _windowsReady = true;
+    _navigationIssued = false;
     _engineName = 'webview_windows';
     _isReady = true;
     _safeNotifyListeners();
@@ -179,7 +182,10 @@ class BodockNativeWebViewController extends ChangeNotifier {
   }
 
   Future<void> loadUrl(String url) async {
+    final loadGen = ++_loadGeneration;
+    _navigationIssued = false;
     await releaseHostedHtml();
+    if (_disposed || loadGen != _loadGeneration) return;
     _currentUrl = url;
     _currentHtml = null;
     if (_hasTransport) {
@@ -189,8 +195,10 @@ class BodockNativeWebViewController extends ChangeNotifier {
 
     if (!_hasTransport) return;
     try {
+      _navigationIssued = true;
       await _transportLoadUrl(url);
     } catch (e) {
+      if (_disposed || loadGen != _loadGeneration) return;
       _lastError = e.toString();
       onError?.call(_lastError!);
       _safeNotifyListeners();
@@ -199,6 +207,7 @@ class BodockNativeWebViewController extends ChangeNotifier {
 
   Future<void> loadHtmlString(String html, {String? baseUrl}) async {
     final loadGen = ++_loadGeneration;
+    _navigationIssued = false;
     await releaseHostedHtml();
     if (_disposed || loadGen != _loadGeneration) return;
     _currentHtml = html;
@@ -223,12 +232,16 @@ class BodockNativeWebViewController extends ChangeNotifier {
         }
         _hostedHtmlHandle = handle;
         _currentUrl = handle.url;
+        _navigationIssued = true;
         await _transportLoadUrl(handle.url);
-        _safeNotifyListeners();
+        if (!_disposed && loadGen == _loadGeneration) {
+          _safeNotifyListeners();
+        }
         return;
       } catch (e) {
         loopbackError = e;
         await releaseHostedHtml();
+        if (_disposed || loadGen != _loadGeneration) return;
       }
 
       Object? fileError;
@@ -240,19 +253,27 @@ class BodockNativeWebViewController extends ChangeNotifier {
         }
         _hostedHtmlHandle = handle;
         _currentUrl = handle.url;
+        _navigationIssued = true;
         await _transportLoadUrl(handle.url);
-        _safeNotifyListeners();
+        if (!_disposed && loadGen == _loadGeneration) {
+          _safeNotifyListeners();
+        }
         return;
       } catch (e) {
         fileError = e;
         await releaseHostedHtml();
+        if (_disposed || loadGen != _loadGeneration) return;
       }
 
       try {
+        _navigationIssued = true;
         await _transportLoadHtmlString(html, baseUrl: baseUrl);
-        _safeNotifyListeners();
+        if (!_disposed && loadGen == _loadGeneration) {
+          _safeNotifyListeners();
+        }
         return;
       } catch (e) {
+        if (_disposed || loadGen != _loadGeneration) return;
         _lastError =
             'HTML 로드 실패 (loopback: $loopbackError, file: $fileError, inline: $e)';
         onError?.call(_lastError!);
@@ -262,8 +283,10 @@ class BodockNativeWebViewController extends ChangeNotifier {
     }
 
     try {
+      _navigationIssued = true;
       await _transportLoadHtmlString(html, baseUrl: baseUrl);
     } catch (e) {
+      if (_disposed || loadGen != _loadGeneration) return;
       _lastError = e.toString();
       onError?.call(_lastError!);
       _safeNotifyListeners();
@@ -408,28 +431,60 @@ class BodockNativeWebViewController extends ChangeNotifier {
 
   /// Reclaims native host keyboard focus from an embedded WebView2 child HWND
   /// back to the Flutter view (and blurs any active DOM element inside the page).
-  Future<void> reclaimHostFocus() async {
-    // Reclaim native Win32 focus first so slow/busy WebView2 JS never blocks
-    // Flutter TextField input or dialog closing.
+  Future<bool> reclaimHostFocus() {
+    final existing = _inFlightReclaim;
+    if (existing != null) return existing;
+    final future = _reclaimHostFocusInternal();
+    _inFlightReclaim = future;
+    future.whenComplete(() {
+      if (identical(_inFlightReclaim, future)) {
+        _inFlightReclaim = null;
+      }
+    });
+    return future;
+  }
+
+  Future<bool> _reclaimHostFocusInternal() async {
+    var focused = true;
     if (!kIsWeb && Platform.isWindows) {
-      try {
-        await _windowOverlayChannel.invokeMethod<bool>('focusFlutterView');
-      } on MissingPluginException {
-        // Ignore in headless/test environments without the native runner channel.
-      } catch (_) {}
+      focused = false;
+      for (var attempt = 0; attempt < 2; attempt++) {
+        try {
+          final res =
+              await _windowOverlayChannel.invokeMethod<bool>('focusFlutterView');
+          if (res == true) {
+            focused = true;
+            break;
+          }
+        } on MissingPluginException {
+          // Headless/test environments without the native runner channel.
+          focused = true;
+          break;
+        } catch (_) {}
+        if (attempt == 0 && !_disposed) {
+          await Future<void>.delayed(const Duration(milliseconds: 24));
+        }
+      }
     }
-    if (_windowsReady || _isReady || headlessJsEvaluator != null) {
-      try {
-        await evaluateJavascript(
+    // Blur DOM activeElement asynchronously AFTER native Win32 focus reclaim
+    // so slow WebView2 JS never blocks or delays focusFlutterView.
+    if (!_disposed && (_windowsReady || _isReady || headlessJsEvaluator != null)) {
+      unawaited(
+        evaluateJavascript(
           'try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (_) {}',
-        ).timeout(const Duration(milliseconds: 150));
-      } catch (_) {}
+        ).timeout(const Duration(milliseconds: 120)).catchError((_) => null),
+      );
     }
+    return focused;
   }
 
   @override
   void dispose() {
     _disposed = true;
+    _disposeGeneration++;
+    _loadGeneration++;
+    _navigationIssued = false;
+    _inFlightReclaim = null;
     _windowsReady = false;
     _isReady = false;
     unawaited(releaseHostedHtml());
@@ -676,13 +731,19 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
               _controller.currentUrl ?? widget.baseUrl ?? 'about:blank';
           if (state == ww.LoadingState.loading) {
             _pageFinished = false;
-            _startLoadTimeout();
+            if (_loadTimeoutTimer == null || !_loadTimeoutTimer!.isActive) {
+              _startLoadTimeout();
+            }
             widget.onPageStarted?.call(activeUrl);
           } else if (state == ww.LoadingState.navigationCompleted) {
-            final expectsRealUrl = widget.initialUrl != null &&
-                widget.initialUrl!.isNotEmpty &&
-                widget.initialUrl != 'about:blank';
-            if (expectsRealUrl && activeUrl == 'about:blank') {
+            if (!_controller._navigationIssued) {
+              return;
+            }
+            final expectsRealContent = (widget.initialUrl != null &&
+                    widget.initialUrl!.isNotEmpty &&
+                    widget.initialUrl != 'about:blank') ||
+                (widget.initialHtml != null && widget.initialHtml!.isNotEmpty);
+            if (expectsRealContent && activeUrl == 'about:blank') {
               return;
             }
             _markPageFinished(activeUrl);
@@ -716,7 +777,7 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
             await BodockNativeWebViewController._enqueueWindowsDispose(wc);
           } catch (_) {}
         }
-        if (!mounted || _controller.isDisposed) return;
+        if (!mounted || _controller.isDisposed || gen != _initGeneration || disposeGen != _controller._disposeGeneration) return;
         await _mountHeadless(error: e.toString());
         return;
       }
