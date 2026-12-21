@@ -253,7 +253,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       badgeLabel: 'FIREBASE OAUTH',
       secondaryBadgeLabel: 'Google 인증',
       title: 'Firebase OAuth 교사 로그인',
-      description: '교사용 Google 계정 · Drive 쓰기 권한 및 토큰 갱신을 안전하게 인증합니다. (도메인 오류 시 login.bodock.753210.xyz로 자동 폴백됩니다.)',
+      description: '교사용 Google 계정 · Drive 쓰기 권한 및 토큰 갱신을 안전하게 인증합니다. (도메인 오류 시 ${Uri.parse(BodockDomains.loginPortalFallbackUrl).host}로 자동 폴백됩니다.)',
       url: TeacherConsoleConstants.teacherOAuthUrl,
       accentColor: BodockColors.indigo,
       icon: Icons.verified_user_rounded,
