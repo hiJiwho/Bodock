@@ -1,0 +1,12 @@
+name = "bodock-mod-router"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+# Wildcard routes are NOT used because Cloudflare free Universal SSL does not
+# cover multi-level subdomains (*.mod.bodock.753210.xyz).
+# Each module host is bound via Workers Custom Domain:
+#   PUT /accounts/{account_id}/workers/domains (override_existing_origin=true)
+# As of 2026-12-19: 43 hosts bound (22 basic direct links incl. neis.basic.all
+# + 21 sys tombstones).
+# Separate Workers kept as-is: 2 JSON API Workers (bodock-comcigan-api,
+# bodock-mod-first-timetable) and bodock-mod-sys-store.

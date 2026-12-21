@@ -1,0 +1,69 @@
+{
+  "projects": {
+    "default": "bodock",
+    "bodock": "bodock",
+    "legacy": "jiwhosboardest"
+  },
+  "targets": {
+    "bodock": {
+      "hosting": {
+        "bodock": [
+          "bodock"
+        ],
+        "bdo": [
+          "bdo"
+        ],
+        "codock": [
+          "codock"
+        ],
+        "codock-edit": [
+          "codock-edit"
+        ],
+        "bodock-login": [
+          "bodock-login"
+        ],
+        "bodock-shell": [
+          "bodock-by-jiwho"
+        ],
+        "bdmsys": [
+          "bdmsys"
+        ],
+        "bdmmod": [
+          "bdmmod"
+        ],
+        "bodock-by-jiwho": [
+          "bodock-by-jiwho"
+        ]
+      }
+    },
+    "jiwhosboardest": {
+      "hosting": {
+        "bodock": [
+          "bodock"
+        ],
+        "bdo": [
+          "bdo"
+        ],
+        "clouddock": [
+          "clouddock"
+        ],
+        "bodock-teacher": [
+          "bodock-teacher"
+        ],
+        "boteach": [
+          "boteach"
+        ],
+        "bdm": [
+          "bdm"
+        ],
+        "bodock-login": [
+          "bodock-login"
+        ],
+        "bodock-admin": [
+          "bodock-admin"
+        ]
+      }
+    }
+  },
+  "etags": {}
+}

@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <link rel="icon" href="/favicon.ico" />
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Bo-dock 급식 · 급식 호출 (MealCallDock Web)</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-alt: #0b1220;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Pretendard", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 20px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 18px; }
+    .badge {
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.16);
+      color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.4);
+    }
+    .nav-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    a.btn, button.btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 9px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      font-weight: 700;
+      font-size: 13px;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    button.btn-primary, a.btn-primary {
+      background: var(--accent);
+      color: #082f49;
+      border-color: transparent;
+    }
+    button.btn-warn {
+      background: var(--warning);
+      color: #451a03;
+      border-color: transparent;
+    }
+    main { max-width: 920px; margin: 24px auto; padding: 0 16px 48px; display: grid; gap: 16px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+    }
+    .card h2 { margin: 0 0 12px; font-size: 16px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+    input, select {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      font-size: 14px;
+    }
+    .status {
+      margin-top: 12px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 13px;
+      display: none;
+    }
+    .status.show { display: block; }
+    .status.ok { background: rgba(34, 197, 94, 0.14); border: 1px solid rgba(34, 197, 94, 0.4); color: #86efac; }
+    .status.err { background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.4); color: #fca5a5; }
+    .status.info { background: rgba(56, 189, 248, 0.14); border: 1px solid rgba(56, 189, 248, 0.4); color: #bae6fd; }
+    .meal-list { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 6px; }
+    .meal-list li {
+      padding: 9px 12px;
+      border-radius: 10px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      font-size: 14px;
+    }
+    .hint { font-size: 12px; color: var(--muted); margin-top: 8px; }
+    footer { text-align: center; color: var(--muted); font-size: 12px; padding: 12px; }
+    footer a { color: var(--accent); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>🍽️ 급식 · 급식 호출</span>
+      <span class="badge">HTML 직링크 웹 버전</span>
+    </div>
+    <div class="nav-actions">
+      <a class="btn" href="https://bodock.web.app/web-modules/msgdock/">💬 쪽지(MsgDock)</a>
+      <a class="btn" href="https://bodock-class-753210.web.app/?module=meal-call">🚀 Bo-dock Fast로 열기</a>
+      <button id="loginBtn" class="btn btn-primary" type="button">Google 로그인</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="card" id="schoolSection">
+      <h2>1. 학교 · 학급 설정</h2>
+      <div class="grid">
+        <div>
+          <label for="schoolId">학교 코드 (RTDB schoolCode)</label>
+          <input id="schoolId" placeholder="예: yangdong_ms" />
+        </div>
+        <div>
+          <label for="atptCode">교육청 코드 (NEIS 선택)</label>
+          <input id="atptCode" placeholder="예: B10 (서울)" />
+        </div>
+        <div>
+          <label for="schulCode">표준학교코드 (NEIS 선택)</label>
+          <input id="schulCode" placeholder="예: 7041143" />
+        </div>
+        <div>
+          <label for="senderName">발신자 이름</label>
+          <input id="senderName" value="교사" />
+        </div>
+      </div>
+      <div class="hint" id="authHint">로그인하지 않아도 급식 식단 조회와 학급 호출 전송 테스트가 가능합니다.</div>
+    </section>
+
+    <section class="card" id="mealCallSection">
+      <h2>2. 학급 급식실 이동 호출 (MealCallDock)</h2>
+      <div class="grid">
+        <div>
+          <label for="callGrade">학년</label>
+          <select id="callGrade">
+            <option value="1">1학년</option>
+            <option value="2">2학년</option>
+            <option value="3">3학년</option>
+            <option value="4">4학년</option>
+            <option value="5">5학년</option>
+            <option value="6">6학년</option>
+          </select>
+        </div>
+        <div>
+          <label for="callClass">반</label>
+          <select id="callClass">
+            <option value="1">1반</option>
+            <option value="2">2반</option>
+            <option value="3">3반</option>
+            <option value="4">4반</option>
+            <option value="5">5반</option>
+            <option value="6">6반</option>
+            <option value="7">7반</option>
+            <option value="8">8반</option>
+            <option value="9">9반</option>
+            <option value="10">10반</option>
+          </select>
+        </div>
+        <div>
+          <label for="callMessage">호출 안내 문구</label>
+          <input id="callMessage" value="급식실로 이동해 주세요!" />
+        </div>
+      </div>
+      <div style="margin-top:12px; display:flex; gap:8px; flex-wrap:wrap;">
+        <button id="sendCallBtn" class="btn btn-warn" type="button">🔔 급식 호출 전송</button>
+        <button id="loadMealBtn" class="btn" type="button">🍱 오늘 급식 식단 조회 (NEIS)</button>
+      </div>
+      <div id="callStatus" class="status" role="status"></div>
+    </section>
+
+    <section class="card" id="mealMenuSection">
+      <h2>3. 오늘의 급식 식단 (EatDock)</h2>
+      <div id="mealMeta" class="hint">교육청 코드와 표준학교코드를 입력하고 [오늘 급식 식단 조회]를 눌러 주세요.</div>
+      <ul id="mealList" class="meal-list"></ul>
+    </section>
+  </main>
+
+  <footer>
+    Bo-dock 독립 HTML 웹 모듈 · 교실용 화면은 <a href="https://bodock-class-753210.web.app/">Bo-dock Flutter</a>에서 실행됩니다 ·
+    <a href="https://bodock.web.app/">Bo-dock 홈</a>
+  </footer>
+
+  <script>
+    (function () {
+      const RTDB_BASE = 'https://jiwhosboardest-default-rtdb.firebaseio.com';
+      const LOGIN_PORTAL = 'https://bodock-login.web.app';
+      const STORAGE_KEY = 'bodock_web_meal_prefs_v1';
+
+      const AUTH_STORAGE_KEY = 'bodock_web_rtdb_id_token_v1';
+      const $ = (id) => document.getElementById(id);
+      const params = new URLSearchParams(location.search);
+
+      function resolveAuthToken() {
+        const fromQuery = (params.get('firebaseIdToken') || params.get('idToken') || params.get('auth') || '').trim();
+        if (fromQuery) {
+          try { sessionStorage.setItem(AUTH_STORAGE_KEY, fromQuery); } catch (_) {}
+          return fromQuery;
+        }
+        try { return (sessionStorage.getItem(AUTH_STORAGE_KEY) || '').trim(); } catch (_) { return ''; }
+      }
+
+      function withAuth(url) {
+        const token = resolveAuthToken();
+        if (!token) return url;
+        return url + (url.includes('?') ? '&' : '?') + 'auth=' + encodeURIComponent(token);
+      }
+
+      function loadPrefs() {
+        try {
+          const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+          $('schoolId').value = params.get('school') || params.get('schoolId') || saved.schoolId || '';
+          $('atptCode').value = params.get('atpt') || saved.atptCode || '';
+          $('schulCode').value = params.get('schul') || saved.schulCode || '';
+          $('senderName').value = params.get('sender') || saved.senderName || '교사';
+          if (params.get('grade')) $('callGrade').value = params.get('grade');
+          if (params.get('class')) $('callClass').value = params.get('class');
+          if (params.get('teacherName') || params.get('email')) {
+            const name = params.get('teacherName') || params.get('email');
+            $('senderName').value = name;
+            $('authHint').textContent = '로그인된 교사 계정: ' + name;
+            $('loginBtn').textContent = name;
+          }
+        } catch (_) {}
+      }
+
+      function savePrefs() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            schoolId: $('schoolId').value.trim(),
+            atptCode: $('atptCode').value.trim(),
+            schulCode: $('schulCode').value.trim(),
+            senderName: $('senderName').value.trim(),
+          }));
+        } catch (_) {}
+      }
+
+      function showStatus(kind, msg) {
+        const el = $('callStatus');
+        el.className = 'status show ' + kind;
+        el.textContent = msg;
+      }
+
+      $('loginBtn').addEventListener('click', () => {
+        const redirect = location.origin + location.pathname;
+        const url = LOGIN_PORTAL + '?role=teacher&target=web&redirect=' + encodeURIComponent(redirect);
+        location.href = url;
+      });
+
+      $('sendCallBtn').addEventListener('click', async () => {
+        savePrefs();
+        const school = $('schoolId').value.trim().toLowerCase();
+        if (!school) {
+          showStatus('err', '학교 코드(schoolCode)를 입력해 주세요.');
+          return;
+        }
+        const grade = parseInt($('callGrade').value, 10);
+        const classNum = parseInt($('callClass').value, 10);
+        const message = $('callMessage').value.trim() || '급식실로 이동해 주세요!';
+        const sender = $('senderName').value.trim() || '교사';
+        const nowMs = Date.now();
+        const docId = school + '_' + grade + '_' + classNum;
+        const payload = {
+          schoolCode: school,
+          grade: grade,
+          classNum: classNum,
+          called: true,
+          mealMessage: message,
+          lastCalledAt: nowMs,
+          calledBy: sender,
+          acknowledged: false,
+        };
+
+        showStatus('info', grade + '학년 ' + classNum + '반 급식 호출을 전송하는 중...');
+        try {
+          const url = withAuth(RTDB_BASE + '/eat_calls/' + encodeURIComponent(docId) + '.json');
+          const resp = await fetch(url, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          if (!resp.ok) {
+            if (resp.status === 401 || resp.status === 403) {
+              showStatus('err', '인증 필요 (HTTP ' + resp.status + '). 상단 [교사 로그인]으로 인증 후 다시 시도해 주세요.');
+            } else {
+              showStatus('err', '전송 실패 (HTTP ' + resp.status + '). 학교 코드 또는 권한을 확인해 주세요.');
+            }
+            return;
+          }
+          showStatus('ok', grade + '학년 ' + classNum + '반으로 급식 호출을 실시간 전송했습니다 (' + new Date(nowMs).toLocaleTimeString('ko-KR') + ').');
+        } catch (err) {
+          showStatus('err', '네트워크 오류로 급식 호출을 전송하지 못했습니다: ' + err.message);
+        }
+      });
+
+      $('loadMealBtn').addEventListener('click', async () => {
+        savePrefs();
+        const atpt = $('atptCode').value.trim().toUpperCase();
+        const schul = $('schulCode').value.trim();
+        if (!atpt || !schul) {
+          $('mealMeta').textContent = 'NEIS 교육청 코드(예: B10)와 표준학교코드를 모두 입력해 주세요.';
+          return;
+        }
+        const d = new Date();
+        const ymd = '' + d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+        $('mealMeta').textContent = 'NEIS 급식 식단을 불러오는 중...';
+        $('mealList').innerHTML = '';
+        try {
+          const url = 'https://open.neis.go.kr/hub/mealServiceDietInfo?Type=json&ATPT_OFCDC_SC_CODE=' +
+            encodeURIComponent(atpt) + '&SD_SCHUL_CODE=' + encodeURIComponent(schul) + '&MLSV_YMD=' + ymd;
+          const resp = await fetch(url);
+          const data = await resp.json();
+          const rows = data && data.mealServiceDietInfo && data.mealServiceDietInfo[1] && data.mealServiceDietInfo[1].row;
+          if (!Array.isArray(rows) || rows.length === 0) {
+            $('mealMeta').textContent = ymd + ' 기준 등록된 급식 식단이 없습니다.';
+            return;
+          }
+          const dishes = String(rows[0].DDISH_NM || '').split(/<br\s*\/?>/i).map((s) => s.trim()).filter(Boolean);
+          $('mealMeta').textContent = (rows[0].SCHUL_NM || schul) + ' · ' + ymd + ' (' + dishes.length + '가지 메뉴)';
+          dishes.forEach((dish) => {
+            const li = document.createElement('li');
+            li.textContent = dish;
+            $('mealList').appendChild(li);
+          });
+        } catch (err) {
+          $('mealMeta').textContent = 'NEIS 급식 조회에 실패했습니다: ' + err.message;
+        }
+      });
+
+      loadPrefs();
+    })();
+  </script>
+</body>
+</html>

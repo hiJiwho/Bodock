@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <link rel="icon" href="/favicon.ico" />
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BDM — Bo-dock Web Module Runtime</title>
+<style>
+    @font-face {
+      font-family: 'SiwonhanSeolreim';
+      src: url('https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2312-1@1.1/seolleimcool-SemiBold.woff2') format('woff2');
+      font-weight: normal;
+      font-display: swap;
+    }
+    :root {
+      --bg: #070B14;
+      --card-bg: rgba(15, 23, 42, 0.88);
+      --card-border: rgba(255, 255, 255, 0.1);
+      --teal: #00F5D4;
+      --purple: #7F5AF0;
+      --orange: #FF8906;
+      --text: #FFFFFF;
+      --text-sub: #94A3B8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'SiwonhanSeolreim', 'Noto Sans KR', sans-serif; }
+    body {
+      min-height: 100vh;
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(at 0% 0%, rgba(127, 90, 240, 0.2) 0px, transparent 50%),
+        radial-gradient(at 100% 100%, rgba(0, 245, 212, 0.16) 0px, transparent 50%);
+      color: var(--text);
+      display: flex; flex-direction: column;
+      overflow-x: hidden;
+    }
+    html.embed-mode .bar { display: none !important; }
+    .bar {
+      height: 58px; padding: 0 20px; background: rgba(15, 23, 42, 0.92);
+      border-bottom: 1px solid var(--card-border); backdrop-filter: blur(18px);
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    }
+    .badge {
+      font-size: 12px; font-weight: 800; padding: 4px 12px; border-radius: 999px;
+      background: rgba(0, 245, 212, 0.14); color: var(--teal); border: 1px solid rgba(0, 245, 212, 0.35);
+    }
+    .btn {
+      padding: 9px 14px; border-radius: 11px; border: 1px solid var(--card-border);
+      background: rgba(255, 255, 255, 0.07); color: #FFF; font-size: 13px;
+      font-weight: 800; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .btn-teal { background: var(--teal); color: #051014; border: none; }
+    .btn-purple { background: var(--purple); color: #FFF; border: none; }
+    .btn-orange { background: var(--orange); color: #051014; border: none; }
+    .main { flex: 1; max-width: 1040px; width: 100%; margin: 24px auto; padding: 0 18px 40px; }
+    .panel {
+      background: var(--card-bg); border: 1.5px solid var(--card-border);
+      border-radius: 24px; padding: 26px; backdrop-filter: blur(20px);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+    }
+    h1 { font-family: 'Outfit', 'SiwonhanSeolreim', sans-serif; font-size: 24px; font-weight: 900; margin-bottom: 6px; }
+    .meta { font-size: 13px; color: var(--text-sub); margin-bottom: 20px; }
+    input {
+      padding: 10px 12px; border-radius: 11px; border: 1px solid var(--card-border);
+      background: rgba(255, 255, 255, 0.06); color: #FFF; font-size: 13.5px; outline: none;
+    }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+    .box { background: rgba(255, 255, 255, 0.04); border: 1px solid var(--card-border); border-radius: 16px; padding: 18px; margin-bottom: 12px; }
+    .big-num { font-family: 'Outfit', sans-serif; font-size: 56px; font-weight: 900; font-variant-numeric: tabular-nums; color: var(--teal); }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    th, td { border: 1px solid var(--card-border); padding: 10px 8px; text-align: center; font-size: 13px; }
+    th { background: rgba(127, 90, 240, 0.16); color: #C4B5FD; font-weight: 800; }
+    td input { width: 100%; text-align: center; background: transparent; border: none; padding: 4px; }
+    canvas { width: 100%; height: 420px; background: #0B1220; border: 1px solid var(--card-border); border-radius: 16px; touch-action: none; cursor: crosshair; }
+    code { background: rgba(255, 255, 255, 0.08); padding: 2px 7px; border-radius: 6px; color: var(--teal); }
+  </style>
+  <script>
+    (function () {
+      const q = new URLSearchParams(location.search);
+      if (q.get('embed') === '1' || q.get('chrome') === '0') {
+        document.documentElement.classList.add('embed-mode');
+      }
+    })();
+  </script>
+</head>
+<body>
+  <header class="bar">
+    <div style="display:flex; align-items:center; gap:10px;">
+      <strong style="font-family:'Outfit',sans-serif; font-size:17px;">bdm.web.app</strong>
+      <span id="routeBadge" class="badge">로딩 중...</span>
+    </div>
+    <div style="display:flex; align-items:center; gap:8px;">
+      <a class="btn" href="https://fast.bodock.753210.xyz">← 보독 런처</a>
+    </div>
+  </header>
+
+  <main class="main">
+    <div class="panel">
+      <h1 id="modTitle">모듈 로딩 중...</h1>
+      <p id="modMeta" class="meta"></p>
+      <div id="modBody"></div>
+    </div>
+  </main>
+
+  <script>
+    const SESSION_KEY = 'bodock_bdm_runtime_session_v3';
+    const RTDB_BASE = 'https://jiwhosboardest-default-rtdb.firebaseio.com';
+    const VALID_ROLES = new Set(['sys', 'class', 'teacher', 'student']);
+    const ROLE_LABELS = { sys: '시스템 모듈', class: '교실용', teacher: '교사용', student: '학생용' };
+    const ALLERGY_19 = {
+      1:'난류', 2:'우유', 3:'메밀', 4:'땅콩', 5:'대두', 6:'밀', 7:'고등어', 8:'게', 9:'새우', 10:'돼지고기',
+      11:'복숭아', 12:'토마토', 13:'아황산류', 14:'호두', 15:'닭고기', 16:'쇠고기', 17:'오징어', 18:'조개류', 19:'잣'
+    };
+
+    function saveRuntimeSession(patch) {
+      let cur = {};
+      try { cur = JSON.parse(sessionStorage.getItem(SESSION_KEY) || '{}'); } catch {}
+      const next = { ...cur, ...patch, updatedAt: Date.now() };
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify(next));
+      return next;
+    }
+    function getRuntimeSession() { try { return JSON.parse(sessionStorage.getItem(SESSION_KEY) || '{}'); } catch { return {}; } }
+
+    (function bootstrapRoute() {
+      const q = new URLSearchParams(location.search);
+      const token = q.get('token');
+      const idToken = q.get('firebaseIdToken') || q.get('idToken') || q.get('auth');
+      const classCode = q.get('class');
+      const qRole = q.get('role');
+      const qModule = q.get('module') || q.get('mod');
+      const embed = q.get('embed');
+      const chrome = q.get('chrome');
+      if (embed === '1' || chrome === '0') {
+        document.documentElement.classList.add('embed-mode');
+      }
+      if (token || idToken || classCode || qRole) {
+        saveRuntimeSession({ ...(token ? { token } : {}), ...(idToken ? { idToken } : {}), ...(classCode ? { classCode } : {}), ...(qRole ? { role: qRole } : {}) });
+      }
+      const nextParams = new URLSearchParams();
+      if (qRole && VALID_ROLES.has(qRole) && qRole !== 'sys') nextParams.set('role', qRole);
+      if (embed === '1') nextParams.set('embed', '1');
+      if (chrome === '0') nextParams.set('chrome', '0');
+      const qs = nextParams.toString() ? `?${nextParams.toString()}` : '';
+      if (qModule) {
+        const prefix = qRole === 'sys' ? 'sys' : 'mod';
+        history.replaceState({}, '', `/${prefix}/${encodeURIComponent(qModule)}${qs}`);
+      } else if (token || classCode) {
+        history.replaceState({}, '', `${location.pathname}${qs}`);
+      }
+    })();
+
+    function beep() {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        osc.type = 'sine'; osc.frequency.value = 880;
+        osc.connect(ctx.destination); osc.start();
+        setTimeout(() => { osc.stop(); ctx.close(); }, 350);
+      } catch {}
+    }
+
+    async function renderModule(role, modId, session) {
+      const body = document.getElementById('modBody');
+      const roomKey = (session.classCode || 'demo_ALL').replace(/[^a-zA-Z0-9_-]/g, '_');
+      // Unified RTDB schema: eat_calls/{school}_{g}_{c}, messages/{school}/{g}-{c}/latest
+      const _m = roomKey.match(/^(.*)_(\d+)_(\d+)$/);
+      const schoolCode = _m ? _m[1] : roomKey;
+      const gradeNum = _m ? Number(_m[2]) : null;
+      const classNum = _m ? Number(_m[3]) : null;
+      const msgPath = `${encodeURIComponent(schoolCode)}/${_m ? `${gradeNum}-${classNum}` : 'ALL'}`;
+
+      // 0. QR (Zero-Persistence CloudDock QR Session Module: class.basic.qr / teacher.basic.qr)
+      if (modId === 'qr') {
+        const sid = (new URLSearchParams(location.search).get('sid')) || (crypto.randomUUID ? crypto.randomUUID().slice(0, 12) : String(Date.now()));
+        const connectUrl = `https://clouddock.web.app/connect/?role=teacher&sid=${encodeURIComponent(sid)}&school=${encodeURIComponent(roomKey)}`;
+        body.replaceChildren();
+        const box = document.createElement('div');
+        box.className = 'box';
+        if (role === 'teacher') {
+          const h3 = document.createElement('h3');
+          h3.style.marginBottom = '8px';
+          h3.textContent = '📱 교사 폰 QR 승인 (Zero-Persistence)';
+          const p = document.createElement('p');
+          p.style.cssText = 'font-size:13px; color:var(--text-sub); margin-bottom:12px;';
+          p.appendChild(document.createTextNode('세션 '));
+          const codeEl = document.createElement('code');
+          codeEl.textContent = sid;
+          p.appendChild(codeEl);
+          p.appendChild(document.createTextNode('에 일회용(TTL 60초) Google Drive 세션을 전송합니다.'));
+          const btn = document.createElement('button');
+          btn.className = 'btn btn-teal';
+          btn.id = 'btnApproveQr';
+          btn.textContent = '전자칠판에 1회용 세션 전송';
+          const statusEl = document.createElement('div');
+          statusEl.id = 'qrStatus';
+          statusEl.style.cssText = 'margin-top:10px; font-size:13px; color:var(--teal);';
+          btn.onclick = async () => {
+            const qrAuth = session.idToken ? `?auth=${encodeURIComponent(session.idToken)}` : '';
+            await fetch(`${RTDB_BASE}/qr_sessions/${encodeURIComponent(sid)}.json${qrAuth}`, {
+              method: 'PUT',
+              body: JSON.stringify({ school: roomKey, approvedAt: Date.now(), expiresAt: Date.now() + 60000 }),
+            }).catch(() => {});
+            statusEl.textContent = '✓ 전자칠판에 일회용 세션이 전송되었습니다 (60초 후 자동 파기).';
+          };
+          box.append(h3, p, btn, statusEl);
+        } else {
+          box.style.textAlign = 'center';
+          const h3 = document.createElement('h3');
+          h3.style.marginBottom = '8px';
+          h3.textContent = '📺 전자칠판 CloudDock QR 대기 중';
+          const p = document.createElement('p');
+          p.style.cssText = 'font-size:13px; color:var(--text-sub); margin-bottom:12px;';
+          p.textContent = '교사 폰으로 아래 세션을 승인하면 RAM 전용으로 Google Drive가 연결됩니다. (영구 저장 안 함)';
+          const sidEl = document.createElement('div');
+          sidEl.className = 'big-num';
+          sidEl.style.fontSize = '28px';
+          sidEl.textContent = sid;
+          const urlEl = document.createElement('p');
+          urlEl.style.cssText = 'font-size:11.5px; color:var(--text-sub); margin-top:10px; word-break:break-all;';
+          urlEl.textContent = connectUrl;
+          box.append(h3, p, sidEl, urlEl);
+        }
+        body.appendChild(box);
+        return;
+      }
+
+      // 1. CLOCK
+      if (modId === 'clock') {
+        let sec = 300, timer = null;
+        body.innerHTML = `
+          <div class="box" style="text-align:center;">
+            <div id="liveClock" style="font-size:20px; color:var(--text-sub); margin-bottom:8px;"></div>
+            <div id="timerDisp" class="big-num">05:00</div>
+            <div class="row" style="justify-content:center; margin-top:16px;">
+              <button class="btn btn-teal" id="tToggle">시작</button>
+              <button class="btn" id="t1">1분</button>
+              <button class="btn" id="t3">3분</button>
+              <button class="btn" id="t5">5분</button>
+              <button class="btn" id="t10">10분</button>
+            </div>
+          </div>`;
+        const upd = () => {
+          document.getElementById('liveClock').textContent = new Date().toLocaleTimeString('ko-KR');
+          document.getElementById('timerDisp').textContent = `${String(Math.floor(sec/60)).padStart(2,'0')}:${String(sec%60).padStart(2,'0')}`;
+        };
+        upd(); setInterval(upd, 1000);
+        document.getElementById('tToggle').onclick = (e) => {
+          if (timer) { clearInterval(timer); timer = null; e.target.textContent = '시작'; }
+          else {
+            e.target.textContent = '일시정지';
+            timer = setInterval(() => {
+              if (sec > 0) { sec--; upd(); if (sec === 0) { beep(); clearInterval(timer); timer = null; e.target.textContent = '시작'; } }
+            }, 1000);
+          }
+        };
+        [['t1',60],['t3',180],['t5',300],['t10',600]].forEach(([id, s]) => { document.getElementById(id).onclick = () => { sec = s; upd(); }; });
+        return;
+      }
+
+      // 2. TIMETABLE (Live Comcigan via comcigan.753210.xyz/by-neis + Interactive 5x7 Grid)
+      if (modId === 'timetable') {
+        const lsKey = `bdm_tt_${roomKey}`;
+        const days = ['월', '화', '수', '목', '금'];
+        const [defOffice = 'B10', defSchool = '7081508', defGrade = '2', defClass = '1'] = (session.classCode || 'B10_7081508_2_1').split('_');
+        let saved = JSON.parse(localStorage.getItem(lsKey) || '{}');
+        function renderTTTable() {
+          const rowsHtml = [1,2,3,4,5,6,7].map((p) => {
+            const cells = days.map((d, di) => {
+              const k = `${di}_${p}`;
+              const val = saved[k] || '';
+              return role === 'teacher'
+                ? `<td><input data-k="${k}" value="${val}" placeholder="-" /></td>`
+                : `<td>${val || '-'}</td>`;
+            }).join('');
+            return `<tr><th>${p}교시</th>${cells}</tr>`;
+          }).join('');
+          document.getElementById('ttBody').innerHTML = rowsHtml;
+        }
+        body.innerHTML = `
+          <div class="box">
+            <div class="row">
+              <input id="ttOffice" value="${defOffice}" style="width:76px;" placeholder="교육청" />
+              <input id="ttSchool" value="${defSchool}" style="width:110px;" placeholder="NEIS코드" />
+              <input id="ttGrade" value="${defGrade}" style="width:62px;" placeholder="학년" />
+              <input id="ttClass" value="${defClass}" style="width:62px;" placeholder="반" />
+              <button class="btn btn-teal" id="btnFetchComci">⚡ 컴시간 불러오기</button>
+              ${role === 'teacher' ? '<button class="btn btn-purple" id="btnSaveTT">저장</button>' : ''}
+            </div>
+            <table><thead><tr><th>교시</th>${days.map(d => `<th>${d}</th>`).join('')}</tr></thead><tbody id="ttBody"></tbody></table>
+            <div id="ttMsg" style="margin-top:10px; font-size:12.5px; color:var(--teal);"></div>
+          </div>`;
+        renderTTTable();
+        document.getElementById('btnFetchComci').onclick = async () => {
+          const of = document.getElementById('ttOffice').value.trim();
+          const sc = document.getElementById('ttSchool').value.trim();
+          const gr = document.getElementById('ttGrade').value.trim();
+          const cl = document.getElementById('ttClass').value.trim();
+          document.getElementById('ttMsg').textContent = 'comcigan.753210.xyz에서 실시간 시간표 조회 중...';
+          try {
+            const r = await fetch(`https://comcigan.753210.xyz/api/comcigan/by-neis?office=${encodeURIComponent(of)}&neisCode=${encodeURIComponent(sc)}&grade=${encodeURIComponent(gr)}&class=${encodeURIComponent(cl)}`);
+            const j = await r.json();
+            if (j.ok && j.timetable) {
+              const next = {};
+              days.forEach((d, di) => {
+                (j.timetable[d] || []).forEach((item) => {
+                  next[`${di}_${item.period}`] = item.teacher ? `${item.subject}(${item.teacher})` : item.subject;
+                });
+              });
+              saved = next;
+              localStorage.setItem(lsKey, JSON.stringify(saved));
+              renderTTTable();
+              document.getElementById('ttMsg').textContent = `✓ 컴시간 실시간 시간표 로드 완료 (${j.matchedSchool?.name || ''})`;
+            } else {
+              document.getElementById('ttMsg').textContent = j.error || '컴시간 시간표를 불러오지 못했습니다.';
+            }
+          } catch (e) {
+            document.getElementById('ttMsg').textContent = '조회 오류: ' + String(e);
+          }
+        };
+        if (role === 'teacher') {
+          document.getElementById('btnSaveTT').onclick = () => {
+            const next = {};
+            document.querySelectorAll('td input[data-k]').forEach((inp) => { next[inp.dataset.k] = inp.value.trim(); });
+            saved = next;
+            localStorage.setItem(lsKey, JSON.stringify(saved));
+            document.getElementById('ttMsg').textContent = '시간표가 저장되었습니다!';
+          };
+        }
+        return;
+      }
+
+      // 3. MEAL (NEIS Live API + Allergy 19 + Teacher Meal Call RTDB)
+      if (modId === 'meal') {
+        const [office = 'J10', school = '7530123'] = (session.classCode || 'J10_7530123').split('_');
+        const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+        body.innerHTML = `
+          <div class="box">
+            <div class="row">
+              <input id="neisOffice" value="${office}" style="width:90px;" placeholder="교육청코드" />
+              <input id="neisSchool" value="${school}" style="width:140px;" placeholder="학교코드" />
+              <button class="btn btn-teal" id="btnLoadMeal">🍱 오늘 급식 조회</button>
+              ${role === 'teacher' ? '<button class="btn btn-orange" id="btnSendMealCall">📢 급식 호출 발송</button>' : ''}
+            </div>
+            <div id="mealResult" style="line-height:1.8; font-size:14px;">조회 중...</div>
+          </div>`;
+        async function fetchMeal() {
+          const of = document.getElementById('neisOffice').value.trim();
+          const sc = document.getElementById('neisSchool').value.trim();
+          const resEl = document.getElementById('mealResult');
+          try {
+            const r = await fetch(`https://open.neis.go.kr/hub/mealServiceDietInfo?Type=json&ATPT_OFCDC_SC_CODE=${encodeURIComponent(of)}&SD_SCHUL_CODE=${encodeURIComponent(sc)}&MLSV_YMD=${today}`);
+            const j = await r.json();
+            const row = j?.mealServiceDietInfo?.[1]?.row?.[0];
+            if (!row) { resEl.textContent = '오늘 등록된 NEIS 급식 식단이 없습니다. (주말/방학 또는 학교코드 확인)'; return; }
+            const dishes = row.DDISH_NM.split('<br/>').map(s => s.trim()).filter(Boolean);
+            const found = new Set();
+            dishes.forEach(d => (d.match(/\d+/g) || []).forEach(n => { if (ALLERGY_19[Number(n)]) found.add(`${n}.${ALLERGY_19[Number(n)]}`); }));
+            resEl.replaceChildren();
+            const strongEl = document.createElement('strong');
+            strongEl.textContent = `[${today} 식단]`;
+            resEl.appendChild(strongEl);
+            resEl.appendChild(document.createElement('br'));
+            resEl.appendChild(document.createTextNode(dishes.join(' · ')));
+            resEl.appendChild(document.createElement('br'));
+            resEl.appendChild(document.createElement('br'));
+            const allergyEl = document.createElement('span');
+            allergyEl.style.color = 'var(--orange)';
+            allergyEl.textContent = `⚠️ 포함 알레르기: ${found.size ? Array.from(found).join(', ') : '없음'}`;
+            resEl.appendChild(allergyEl);
+          } catch (e) {
+            resEl.textContent = 'NEIS 조회 오류: ' + String(e);
+          }
+        }
+        document.getElementById('btnLoadMeal').onclick = () => void fetchMeal();
+        if (role === 'teacher') {
+          document.getElementById('btnSendMealCall').onclick = async () => {
+            const mealAuth = session.idToken ? `?auth=${encodeURIComponent(session.idToken)}` : '';
+            await fetch(`${RTDB_BASE}/eat_calls/${roomKey}.json${mealAuth}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ schoolCode, grade: gradeNum, classNum, called: true, mealMessage: '🍱 급식 시간입니다! 손을 씻고 급식실로 이동해 주세요.', lastCalledAt: Date.now(), calledBy: '교사' }),
+            }).catch(() => {});
+            alert('RTDB 급식 호출 발송 완료!');
+          };
+        }
+        void fetchMeal();
+        return;
+      }
+
+      // 4. MSG (Firebase RTDB Real-time Message & Meal Call)
+      if (modId === 'msg') {
+        body.innerHTML = `
+          ${role === 'teacher' ? `<div class="row"><input id="msgInput" placeholder="교실/학생에게 보낼 쪽지 또는 급식 호출 입력..." style="flex:1;" /><button class="btn btn-purple" id="btnSendMsg">전송</button></div>` : ''}
+          <div class="box"><strong style="color:var(--teal);">📢 최신 학급 쪽지 / 호출</strong><div id="msgLatest" style="margin-top:10px; font-size:16px;">불러오는 중...</div></div>
+          <button class="btn" id="btnRefreshMsg">새로고침</button>`;
+        async function loadLatest() {
+          try {
+            const [mRes, eRes] = await Promise.all([
+              fetch(`${RTDB_BASE}/messages/${msgPath}/latest.json`).then(r => r.json()),
+              fetch(`${RTDB_BASE}/eat_calls/${roomKey}.json`).then(r => r.json()),
+            ]);
+            const lines = [];
+            if (eRes && eRes.called && (eRes.mealMessage || eRes.message)) lines.push(`🍱 [급식 호출] ${eRes.mealMessage || eRes.message}`);
+            if (mRes && (mRes.text || mRes.message)) lines.push(`💬 [학급 쪽지] ${mRes.text || mRes.message}`);
+            const msgLatestEl = document.getElementById('msgLatest');
+            msgLatestEl.replaceChildren();
+            if (!lines.length) {
+              msgLatestEl.textContent = '도착한 알림이 없습니다.';
+            } else {
+              lines.forEach((line, idx) => {
+                if (idx > 0) {
+                  msgLatestEl.appendChild(document.createElement('br'));
+                  msgLatestEl.appendChild(document.createElement('br'));
+                }
+                msgLatestEl.appendChild(document.createTextNode(String(line)));
+              });
+            }
+          } catch { document.getElementById('msgLatest').textContent = 'RTDB 조회 실패'; }
+        }
+        document.getElementById('btnRefreshMsg').onclick = () => void loadLatest();
+        if (role === 'teacher') {
+          document.getElementById('btnSendMsg').onclick = async () => {
+            const v = document.getElementById('msgInput').value.trim();
+            if (!v) return;
+            const msgAuth = session.idToken ? `?auth=${encodeURIComponent(session.idToken)}` : '';
+            await fetch(`${RTDB_BASE}/messages/${msgPath}/latest.json${msgAuth}`, {
+              method: 'PUT',
+              body: JSON.stringify({ schoolCode, classId: _m ? `${gradeNum}-${classNum}` : 'ALL', text: v, message: v, sender: '교사', grade: gradeNum, classNum, sentAt: Date.now() }),
+            });
+            document.getElementById('msgInput').value = '';
+            void loadLatest();
+          };
+        }
+        void loadLatest();
+        return;
+      }
+
+      // 5. RANDOM
+      if (modId === 'random') {
+        body.innerHTML = `
+          <div class="box" style="text-align:center;">
+            <div id="pickRes" class="big-num">?</div>
+            <div class="row" style="justify-content:center; margin-top:16px;">
+              <input id="maxStu" type="number" value="30" style="width:90px;" />
+              <button class="btn btn-teal" id="btnPick">🎲 발표자 뽑기</button>
+              <button class="btn btn-purple" id="btnDice">🎯 주사위 (1~6)</button>
+            </div>
+          </div>`;
+        document.getElementById('btnPick').onclick = () => {
+          const max = Math.max(2, Number(document.getElementById('maxStu').value) || 30);
+          document.getElementById('pickRes').textContent = `${Math.floor(Math.random()*max)+1}번`;
+        };
+        document.getElementById('btnDice').onclick = () => {
+          document.getElementById('pickRes').textContent = `🎲 ${Math.floor(Math.random()*6)+1}`;
+        };
+        return;
+      }
+
+      // 6. PENDOCK
+      if (modId === 'pendock') {
+        body.innerHTML = `
+          <div class="row">
+            <button class="btn btn-teal" id="pWhite">흰색</button>
+            <button class="btn" id="pYellow">노랑</button>
+            <button class="btn" id="pMint">민트</button>
+            <button class="btn" id="pClear">지우기</button>
+            <button class="btn btn-purple" id="pSave">PNG 저장</button>
+          </div>
+          <canvas id="boardCanvas" width="960" height="440"></canvas>`;
+        const canvas = document.getElementById('boardCanvas');
+        const ctx = canvas.getContext('2d');
+        let drawing = false, color = '#FFFFFF';
+        const pos = (e) => { const r = canvas.getBoundingClientRect(); const t = e.touches ? e.touches[0] : e; return { x: (t.clientX - r.left) * (canvas.width / r.width), y: (t.clientY - r.top) * (canvas.height / r.height) }; };
+        const start = (e) => { drawing = true; const p = pos(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); };
+        const move = (e) => { if (!drawing) return; const p = pos(e); ctx.strokeStyle = color; ctx.lineWidth = 3.5; ctx.lineCap = 'round'; ctx.lineTo(p.x, p.y); ctx.stroke(); };
+        const end = () => { drawing = false; };
+        canvas.addEventListener('mousedown', start); canvas.addEventListener('mousemove', move); window.addEventListener('mouseup', end);
+        canvas.addEventListener('touchstart', start); canvas.addEventListener('touchmove', move); window.addEventListener('touchend', end);
+        document.getElementById('pWhite').onclick = () => color = '#FFFFFF';
+        document.getElementById('pYellow').onclick = () => color = '#FACC15';
+        document.getElementById('pMint').onclick = () => color = '#00F5D4';
+        document.getElementById('pClear').onclick = () => ctx.clearRect(0, 0, canvas.width, canvas.height);
+        document.getElementById('pSave').onclick = () => { const a = document.createElement('a'); a.download = 'pendock.png'; a.href = canvas.toDataURL(); a.click(); };
+        return;
+      }
+
+      // 7 & 8. ASSESSMENT (class_tasks/{school}/{classId}) & CLOUD (cloud_notes/{roomKey})
+      const classId = _m ? `${gradeNum}-${classNum}` : 'ALL';
+      const isAssessment = modId === 'assessment';
+      const node = isAssessment
+        ? `class_tasks/${encodeURIComponent(schoolCode)}/${encodeURIComponent(classId)}`
+        : `cloud_notes/${encodeURIComponent(roomKey)}`;
+      const rtdbAuth = session.idToken ? `?auth=${encodeURIComponent(session.idToken)}` : '';
+      body.innerHTML = `
+        ${role === 'teacher' ? `<div class="row"><input id="newItem" placeholder="${isAssessment ? '수행평가 / 과제 입력...' : '클라우드 수업 메모 / 링크 입력...'}" style="flex:1;" /><button class="btn btn-teal" id="btnAdd">등록</button></div>` : ''}
+        <div id="itemList">불러오는 중...</div>`;
+
+      function extractList(data) {
+        if (isAssessment && data && typeof data === 'object' && Array.isArray(data.items)) {
+          return data.items.map((item) => (typeof item === 'string' ? { id: String(Date.now()), title: item } : item));
+        }
+        if (Array.isArray(data)) {
+          return isAssessment ? data.map((t, idx) => ({ id: `item_${idx}`, title: String(t) })) : data.map((t) => String(t));
+        }
+        return [];
+      }
+
+      async function saveList(nextList) {
+        const payload = isAssessment
+          ? {
+              schoolCode: String(schoolCode).slice(0, 48),
+              classId: String(classId).slice(0, 48),
+              updatedAt: Date.now(),
+              items: nextList,
+            }
+          : nextList;
+        await fetch(`${RTDB_BASE}/${node}.json${rtdbAuth}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
+      }
+
+      async function loadItems() {
+        const listEl = document.getElementById('itemList');
+        try {
+          const data = await fetch(`${RTDB_BASE}/${node}.json${rtdbAuth}`).then(r => r.json());
+          const list = extractList(data);
+          listEl.replaceChildren();
+          if (!list.length) {
+            const emptyBox = document.createElement('div');
+            emptyBox.className = 'box';
+            emptyBox.style.color = 'var(--text-sub)';
+            emptyBox.textContent = '등록된 항목이 없습니다.';
+            listEl.appendChild(emptyBox);
+            return;
+          }
+          list.forEach((entry, i) => {
+            const row = document.createElement('div');
+            row.className = 'box';
+            row.style.cssText = 'display:flex; justify-content:space-between; align-items:center;';
+            const span = document.createElement('span');
+            span.textContent = isAssessment
+              ? String((entry && typeof entry === 'object') ? (entry.title || entry.subject || '') : entry)
+              : String(entry);
+            row.appendChild(span);
+            if (role === 'teacher') {
+              const delBtn = document.createElement('button');
+              delBtn.className = 'btn';
+              delBtn.textContent = '삭제';
+              delBtn.onclick = async () => {
+                list.splice(i, 1);
+                await saveList(list);
+                void loadItems();
+              };
+              row.appendChild(delBtn);
+            }
+            listEl.appendChild(row);
+          });
+        } catch {
+          listEl.textContent = '불러오기 실패';
+        }
+      }
+      if (role === 'teacher') {
+        document.getElementById('btnAdd').onclick = async () => {
+          const inputEl = document.getElementById('newItem');
+          const v = inputEl.value.trim();
+          if (!v) return;
+          const curData = await fetch(`${RTDB_BASE}/${node}.json${rtdbAuth}`).then(r => r.json()).catch(() => null);
+          const curList = extractList(curData);
+          const nextEntry = isAssessment
+            ? { id: `task_${Date.now()}`, subject: '과제', title: v, targetClass: classId, done: false, updatedAt: Date.now() }
+            : v;
+          const next = [nextEntry, ...curList];
+          await saveList(next);
+          inputEl.value = '';
+          void loadItems();
+        };
+      }
+      void loadItems();
+    }
+
+    (function mount() {
+      const q = new URLSearchParams(location.search);
+      if (q.get('embed') === '1' || q.get('chrome') === '0') {
+        document.documentElement.classList.add('embed-mode');
+      }
+      const parts = location.pathname.replace(/^\/+|\/+$/g, '').split('/').filter(Boolean);
+      const qRole = q.get('role');
+      let role = 'class';
+      let modId = 'cloud';
+      let displayPath = '/mod/cloud';
+      if (parts[0] === 'mod') {
+        role = VALID_ROLES.has(qRole) ? qRole : 'class';
+        modId = decodeURIComponent(parts[1] || 'cloud');
+        displayPath = `/mod/${modId}`;
+      } else if (parts[0] === 'sys') {
+        role = 'sys';
+        modId = decodeURIComponent(parts[1] || 'auth');
+        displayPath = `/sys/${modId}`;
+      } else if (VALID_ROLES.has(parts[0])) {
+        role = parts[0];
+        modId = decodeURIComponent(parts[1] || 'cloud');
+        displayPath = `/${role}/${modId}`;
+      } else if (parts[0]) {
+        role = VALID_ROLES.has(qRole) ? qRole : 'class';
+        modId = decodeURIComponent(parts[0]);
+        displayPath = `/mod/${modId}`;
+      }
+      const session = getRuntimeSession();
+      document.getElementById('routeBadge').textContent = displayPath;
+      document.getElementById('modTitle').textContent = `${modId.toUpperCase()} — ${ROLE_LABELS[role] || role}`;
+      const modMetaEl = document.getElementById('modMeta');
+      modMetaEl.replaceChildren();
+      modMetaEl.appendChild(document.createTextNode('경로: '));
+      const pathCodeEl = document.createElement('code');
+      pathCodeEl.textContent = displayPath;
+      modMetaEl.appendChild(pathCodeEl);
+      modMetaEl.appendChild(document.createTextNode(role === 'teacher' ? ' · 인증: ' : ' · 학급: '));
+      const infoCodeEl = document.createElement('code');
+      infoCodeEl.textContent = role === 'teacher'
+        ? ((session.idToken || session.token) ? 'Google OAuth 활성' : '미인증')
+        : (session.classCode || '미지정');
+      modMetaEl.appendChild(infoCodeEl);
+      void renderModule(role, modId, session);
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,35 @@
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: SAMEORIGIN
+
+/web-modules/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Content-Security-Policy: frame-ancestors 'self' https://*.753210.xyz https://*.web.app
+
+/store/*
+  Access-Control-Allow-Origin: *
+  Cache-Control: public, max-age=300
+
+/registry.json
+  Access-Control-Allow-Origin: *
+  Cache-Control: public, max-age=60
+
+/store/registry.json
+  Access-Control-Allow-Origin: *
+  Cache-Control: public, max-age=60
+
+/sdk/*
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, HEAD, OPTIONS
+  Access-Control-Allow-Headers: Content-Type
+  Cache-Control: public, max-age=300
+
+/*.BDM
+  Content-Type: application/octet-stream
+  X-Content-Type-Options: nosniff
+
+/**/*.BDM
+  Content-Type: application/octet-stream
+  X-Content-Type-Options: nosniff
