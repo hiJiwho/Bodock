@@ -1070,7 +1070,7 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
     final badgeLabel = Text('$updateCount');
 
     return Container(
-      width: extended ? 236 : 78,
+      width: extended ? 236 : 88,
       decoration: const BoxDecoration(
         color: BodockColors.surface,
         border: Border(
@@ -2795,17 +2795,20 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
                 size: 18,
               ),
               const SizedBox(width: 8),
-              Text(
-                kIsWeb
-                    ? '웹 교사용 워크스페이스 바 (교사용/공용 모듈 전용)'
-                    : 'Launcher3 교사용 독 (비-배경장악 모드 · 교사용/공용 모듈 전용)',
-                style: const TextStyle(
-                  color: BodockColors.textPrimary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
+              Expanded(
+                child: Text(
+                  kIsWeb
+                      ? '웹 교사용 워크스페이스 바 (교사용/공용 모듈 전용)'
+                      : 'Launcher3 교사용 독 (비-배경장악 모드 · 교사용/공용 모듈 전용)',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: BodockColors.textPrimary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
-              const Spacer(),
               TextButton.icon(
                 onPressed: () => _selectTab(1),
                 icon: const Icon(Icons.grid_view_rounded, size: 15),
@@ -3324,31 +3327,36 @@ class _BodockToolsHomeState extends State<BodockToolsHome> {
             ),
             child: Row(
               children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      '발표자 즉시 추첨',
-                      style: TextStyle(
-                        color: BodockColors.textSecondary,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        '발표자 즉시 추첨',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: BodockColors.textSecondary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      _pickedStudentNo == null
-                          ? '1 ~ $_randomMaxStudent번 대기 중'
-                          : '🎉 $_pickedStudentNo번 학생 당첨!',
-                      style: const TextStyle(
-                        color: BodockColors.cyan,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
+                      const SizedBox(height: 4),
+                      Text(
+                        _pickedStudentNo == null
+                            ? '1 ~ $_randomMaxStudent번 대기 중'
+                            : '🎉 $_pickedStudentNo번 학생 당첨!',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: BodockColors.cyan,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-                const Spacer(),
                 IconButton(
                   tooltip: '인원 -1',
                   onPressed: _randomMaxStudent > 5
