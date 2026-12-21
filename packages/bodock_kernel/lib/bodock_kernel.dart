@@ -99,3 +99,5 @@ export 'src/services/bodock_connectivity_service.dart';
 export 'src/services/bodock_error_sanitizer.dart';
 export 'src/services/bodock_class_session_service.dart';
 export 'src/services/bodock_backup_export_service.dart';
+export 'src/services/bodock_url_policy.dart';
+export 'src/runtime/bodock_web_widget_bridge_helpers.dart';

@@ -39,6 +39,7 @@ class BodockSearchPanel extends StatefulWidget {
 
 class _BodockSearchPanelState extends State<BodockSearchPanel> {
   static const String _historyPrefsKey = 'bodock_search_history_v1';
+  static const int _maxQueryLength = 200;
 
   static const List<_SearchProvider> _providers = <_SearchProvider>[
     _SearchProvider(
@@ -108,10 +109,14 @@ class _BodockSearchPanelState extends State<BodockSearchPanel> {
   void _recordQuery(String q) {
     final trimmed = q.trim();
     if (trimmed.isEmpty) return;
+    final bounded = trimmed.length > _maxQueryLength
+        ? trimmed.substring(0, _maxQueryLength)
+        : trimmed;
+    final lower = bounded.toLowerCase();
     setState(() {
       _recentQueries = <String>[
-        trimmed,
-        ..._recentQueries.where((e) => e != trimmed),
+        bounded,
+        ..._recentQueries.where((e) => e.toLowerCase() != lower),
       ].take(10).toList();
     });
     unawaited(_saveHistory());
@@ -209,6 +214,7 @@ class _BodockSearchPanelState extends State<BodockSearchPanel> {
                     child: TextField(
                       key: const Key('bodock_search_input'),
                       controller: _queryController,
+                      maxLength: _maxQueryLength,
                       onChanged: (v) => setState(() => _query = v),
                       onSubmitted: (_) => _launchWebSearch(),
                       style: const TextStyle(
@@ -216,6 +222,7 @@ class _BodockSearchPanelState extends State<BodockSearchPanel> {
                         fontSize: 14,
                       ),
                       decoration: InputDecoration(
+                        counterText: '',
                         hintText: '앱 · 수행평가 · 웹 검색어를 입력하세요',
                         prefixIcon: const Icon(Icons.search_rounded),
                         suffixIcon: _query.isNotEmpty
@@ -234,6 +241,13 @@ class _BodockSearchPanelState extends State<BodockSearchPanel> {
                           borderRadius: BorderRadius.circular(14),
                           borderSide: const BorderSide(
                             color: BodockSurfaceTokens.outline,
+                          ),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: const BorderSide(
+                            color: BodockSurfaceTokens.accent,
+                            width: 1.8,
                           ),
                         ),
                       ),
@@ -295,7 +309,14 @@ class _BodockSearchPanelState extends State<BodockSearchPanel> {
                   children: [
                     for (final q in _recentQueries)
                       ActionChip(
-                        label: Text(q),
+                        label: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 180),
+                          child: Text(
+                            q,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                         onPressed: () {
                           _queryController.text = q;
                           setState(() => _query = q);
@@ -318,11 +339,14 @@ class _BodockSearchPanelState extends State<BodockSearchPanel> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                _query.trim().isEmpty
-                    ? '빠른 앱 실행'
-                    : '앱 · 모듈 검색 결과 (${modules.length})',
-                style: BodockTextStyles.sectionTitle,
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  _query.trim().isEmpty
+                      ? '빠른 앱 실행'
+                      : '앱 · 모듈 검색 결과 (${modules.length})',
+                  style: BodockTextStyles.sectionTitle,
+                ),
               ),
               const SizedBox(height: 10),
               if (modules.isEmpty)
@@ -381,16 +405,21 @@ class _BodockSearchPanelState extends State<BodockSearchPanel> {
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    subtitle: Text(
-                      bodockSanitizeDisplayText(
-                        task['subject']?.toString(),
-                        fallback: '',
-                      ),
-                      style: const TextStyle(
-                        color: BodockSurfaceTokens.textSecondary,
-                        fontSize: 12,
-                      ),
-                    ),
+                    subtitle: bodockSanitizeDisplayText(
+                              task['subject']?.toString(),
+                              fallback: '',
+                            ).isNotEmpty
+                        ? Text(
+                            bodockSanitizeDisplayText(
+                              task['subject']?.toString(),
+                              fallback: '',
+                            ),
+                            style: const TextStyle(
+                              color: BodockSurfaceTokens.textSecondary,
+                              fontSize: 12,
+                            ),
+                          )
+                        : null,
                     onTap: () => unawaited(
                       widget.manager.syscalls.openModule('assessment'),
                     ),

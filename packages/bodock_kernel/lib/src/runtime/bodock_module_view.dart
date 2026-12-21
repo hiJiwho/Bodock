@@ -18,6 +18,8 @@ import 'bodock_web_platform_stub.dart'
     if (dart.library.html) 'bodock_web_platform_web.dart';
 import 'bodock_domains.dart';
 import 'bodock_module_manager.dart';
+import 'bodock_web_widget_bridge_helpers.dart';
+import '../services/bodock_url_policy.dart';
 import '../ui/bodock_custom_title_bar.dart';
 import '../ui/bodock_integrated_module_view.dart';
 import '../ui/bodock_memo_panel.dart';
@@ -1078,9 +1080,12 @@ class BodockDesktopWebWidgetHost extends StatefulWidget {
     this.spanX = 2,
     this.spanY = 2,
     this.controller,
+    this.widgetId = 'default',
     this.loadTimeout = const Duration(seconds: 10),
     this.dataWatchdogTimeout = const Duration(seconds: 8),
     this.onOpenModule,
+    this.onClose,
+    this.onRefresh,
   });
 
   final BodockModuleManager manager;
@@ -1089,10 +1094,210 @@ class BodockDesktopWebWidgetHost extends StatefulWidget {
   final String url;
   final int spanX;
   final int spanY;
+  final String widgetId;
   final BodockNativeWebViewController? controller;
   final Duration loadTimeout;
   final Duration dataWatchdogTimeout;
   final VoidCallback? onOpenModule;
+  final VoidCallback? onClose;
+  final VoidCallback? onRefresh;
+
+  /// Builds the full Codock Track CB compatible JS bridge shim for desktop web widgets.
+  static String buildBridgeShimScript({
+    required String moduleId,
+    String widgetId = 'default',
+    int spanX = 2,
+    int spanY = 2,
+  }) {
+    final safeModId = jsonEncode(moduleId);
+    final safeWidgetId = jsonEncode(widgetId.trim().isEmpty ? 'default' : widgetId.trim());
+    final safeSpanX = spanX < 1 ? 1 : spanX;
+    final safeSpanY = spanY < 1 ? 1 : spanY;
+    return '''
+(function() {
+  window.__BODOCK_WIDGET_MODE__ = true;
+  window.__BODOCK_MODULE_ID__ = $safeModId;
+  window.__BODOCK_WIDGET_ID__ = $safeWidgetId;
+  window.__BODOCK_WIDGET_SPAN_X__ = $safeSpanX;
+  window.__BODOCK_WIDGET_SPAN_Y__ = $safeSpanY;
+
+  if (window.__bodockDesktopWidgetBridgeReady) return;
+  window.__bodockDesktopWidgetBridgeReady = true;
+
+  var _memStore = {};
+  var _safeStorage = (function() {
+    try {
+      var probe = '__bodock_probe__';
+      window.localStorage.setItem(probe, '1');
+      window.localStorage.removeItem(probe);
+      return window.localStorage;
+    } catch (_) {
+      return {
+        getItem: function(k) { return Object.prototype.hasOwnProperty.call(_memStore, k) ? _memStore[k] : null; },
+        setItem: function(k, v) { _memStore[k] = String(v); },
+        removeItem: function(k) { delete _memStore[k]; },
+        clear: function() { _memStore = {}; }
+      };
+    }
+  })();
+  window.__bodockSafeStorage = _safeStorage;
+
+  var _pending = {};
+  var _seq = 1;
+  var _resizeListeners = [];
+  var _currentSize = { spanX: $safeSpanX, spanY: $safeSpanY };
+  var _allowedSchemes = { 'https:': 1, 'http:': 1, 'mailto:': 1, 'bodock:': 1, 'boardest:': 1 };
+
+  function _isAllowedUrl(raw) {
+    try {
+      var s = String(raw || '').trim();
+      if (!s) return false;
+      var u = new URL(s);
+      return !!_allowedSchemes[String(u.protocol || '').toLowerCase()];
+    } catch (_) {
+      return /^(https?|mailto|bodock|boardest):/i.test(String(raw || '').trim());
+    }
+  }
+
+  function _send(namespace, method, params) {
+    return new Promise(function(resolve, reject) {
+      var id = 'dw_' + (_seq++);
+      var timer = setTimeout(function() {
+        if (_pending[id]) {
+          delete _pending[id];
+          reject(new Error('timeout'));
+        }
+      }, 6000);
+      _pending[id] = {
+        resolve: function(v) { clearTimeout(timer); resolve(v); },
+        reject: function(e) { clearTimeout(timer); reject(e); }
+      };
+      var payload = JSON.stringify({
+        id: id,
+        moduleId: $safeModId,
+        namespace: namespace,
+        method: method,
+        params: params || {}
+      });
+      if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
+        window.chrome.webview.postMessage(payload);
+      } else if (window.BodockNativeChannel && window.BodockNativeChannel.postMessage) {
+        window.BodockNativeChannel.postMessage(payload);
+      } else {
+        clearTimeout(timer);
+        delete _pending[id];
+        resolve(null);
+      }
+    });
+  }
+
+  window.__bodockResolve = function(id, responseJson) {
+    var entry = _pending[id];
+    if (!entry) return;
+    delete _pending[id];
+    try {
+      var data = typeof responseJson === 'string' ? JSON.parse(responseJson) : responseJson;
+      if (data && data.ok === false) entry.reject(new Error(data.error || 'IPC error'));
+      else entry.resolve(data && data.data !== undefined ? data.data : data);
+    } catch (e) {
+      entry.reject(e);
+    }
+  };
+
+  window.addEventListener('bodock:widget-resize', function(ev) {
+    if (ev && ev.detail) {
+      _currentSize = {
+        spanX: Number(ev.detail.spanX || _currentSize.spanX || 2),
+        spanY: Number(ev.detail.spanY || _currentSize.spanY || 2)
+      };
+      for (var i = 0; i < _resizeListeners.length; i++) {
+        try { _resizeListeners[i](Object.assign({}, _currentSize)); } catch (_) {}
+      }
+    }
+  });
+
+  var sdk = (window.BodockSDK && typeof window.BodockSDK === 'object') ? window.BodockSDK : {};
+  sdk.__injected = true;
+  sdk.version = sdk.version || '2.0.0';
+  sdk.moduleId = $safeModId;
+
+  var toastFn = function(message, level) {
+    return _send('toast', 'show', { message: String(message == null ? '' : message), level: level || 'info' });
+  };
+  toastFn.show = toastFn;
+  sdk.toast = toastFn;
+
+  sdk.school = Object.assign({
+    getProfile: function() { return _send('school', 'getProfile', {}); }
+  }, sdk.school || {});
+
+  sdk.neis = Object.assign({
+    getMeal: function(o) { return _send('neis', 'getMeal', o || {}); },
+    getMonthMeals: function(o) { return _send('neis', 'getMonthMeals', o || {}); },
+    getSchedule: function(o) { return _send('neis', 'getSchedule', o || {}); }
+  }, sdk.neis || {});
+
+  sdk.timetable = Object.assign({
+    getToday: function(o) { return _send('timetable', 'getToday', o || {}); },
+    getWeek: function(o) { return _send('timetable', 'getWeek', o || {}); }
+  }, sdk.timetable || {});
+
+  sdk.kv = Object.assign({
+    get: function(key) { return _send('kv', 'get', { key: key }); },
+    set: function(key, value) { return _send('kv', 'set', { key: key, value: value }); },
+    remove: function(key) { return _send('kv', 'remove', { key: key }); }
+  }, sdk.kv || {});
+
+  sdk.storage = Object.assign({
+    get: function(key) { return _send('storage', 'get', { key: key }); },
+    set: function(key, value) { return _send('storage', 'set', { key: key, value: value }); },
+    remove: function(key) { return _send('storage', 'remove', { key: key }); },
+    clear: function() { return _send('storage', 'clear', {}); }
+  }, sdk.storage || {});
+
+  sdk.theme = Object.assign({
+    get: function() { return _send('theme', 'get', {}); }
+  }, sdk.theme || {});
+
+  sdk.ui = Object.assign({
+    close: function() { return _send('ui', 'close', {}); },
+    toast: function(message, level) { return toastFn(message, level); }
+  }, sdk.ui || {});
+
+  sdk.widget = Object.assign({
+    id: $safeWidgetId,
+    isWidgetMode: true,
+    getSize: function() { return Object.assign({}, _currentSize); },
+    onResize: function(cb) {
+      if (typeof cb === 'function') _resizeListeners.push(cb);
+      return function() {
+        var idx = _resizeListeners.indexOf(cb);
+        if (idx >= 0) _resizeListeners.splice(idx, 1);
+      };
+    },
+    openApp: function(params) { return _send('widget', 'openApp', params || {}); },
+    requestRefresh: function() { return _send('widget', 'requestRefresh', {}); }
+  }, sdk.widget || {});
+
+  sdk.os = Object.assign({
+    openUrl: function(url) {
+      if (!_isAllowedUrl(url)) return Promise.resolve(false);
+      return _send('os', 'openUrl', { url: String(url).trim() });
+    },
+    openDeepLink: function(url, fallbackUrl) {
+      var target = _isAllowedUrl(url) ? String(url).trim() : (_isAllowedUrl(fallbackUrl) ? String(fallbackUrl).trim() : '');
+      if (!target) return Promise.resolve(false);
+      return _send('os', 'openDeepLink', {
+        url: target,
+        fallbackUrl: _isAllowedUrl(fallbackUrl) ? String(fallbackUrl).trim() : ''
+      });
+    }
+  }, sdk.os || {});
+
+  window.BodockSDK = sdk;
+})();
+''';
+  }
 
   /// JS snippet that inspects whether the widget DOM is still stuck on a
   /// loading placeholder string (e.g., Codock's default `'위젯 데이터를 불러오는 중...'`).
@@ -1145,87 +1350,12 @@ class _BodockDesktopWebWidgetHostState
   }
 
   String _buildBridgeShimScript() {
-    final safeModId = jsonEncode(widget.module.id);
-    return '''
-(function() {
-  if (window.__bodockDesktopWidgetBridgeReady) return;
-  window.__bodockDesktopWidgetBridgeReady = true;
-  var _pending = {};
-  var _seq = 1;
-  function _send(namespace, method, params) {
-    return new Promise(function(resolve, reject) {
-      var id = 'dw_' + (_seq++);
-      var timer = setTimeout(function() {
-        if (_pending[id]) {
-          delete _pending[id];
-          reject(new Error('timeout'));
-        }
-      }, 6000);
-      _pending[id] = {
-        resolve: function(v) { clearTimeout(timer); resolve(v); },
-        reject: function(e) { clearTimeout(timer); reject(e); }
-      };
-      var payload = JSON.stringify({
-        id: id,
-        moduleId: $safeModId,
-        namespace: namespace,
-        method: method,
-        params: params || {}
-      });
-      if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
-        window.chrome.webview.postMessage(payload);
-      } else if (window.BodockNativeChannel && window.BodockNativeChannel.postMessage) {
-        window.BodockNativeChannel.postMessage(payload);
-      } else {
-        clearTimeout(timer);
-        delete _pending[id];
-        resolve(null);
-      }
-    });
-  }
-  window.__bodockResolve = function(id, responseJson) {
-    var entry = _pending[id];
-    if (!entry) return;
-    delete _pending[id];
-    try {
-      var data = typeof responseJson === 'string' ? JSON.parse(responseJson) : responseJson;
-      if (data && data.ok === false) entry.reject(new Error(data.error || 'IPC error'));
-      else entry.resolve(data && data.data !== undefined ? data.data : data);
-    } catch (e) {
-      entry.reject(e);
-    }
-  };
-  if (!window.BodockSDK) {
-    window.BodockSDK = {
-      __injected: true,
-      version: '2.0.0',
-      moduleId: $safeModId,
-      school: { getProfile: function() { return _send('school', 'getProfile', {}); } },
-      neis: { getMeal: function(o) { return _send('neis', 'getMeal', o || {}); } },
-      timetable: { getToday: function(o) { return _send('timetable', 'getToday', o || {}); } },
-      kv: {
-        get: function(key) { return _send('kv', 'get', { key: key }); },
-        set: function(key, value) { return _send('kv', 'set', { key: key, value: value }); },
-        remove: function(key) { return _send('kv', 'remove', { key: key }); }
-      },
-      storage: {
-        get: function(key) { return _send('storage', 'get', { key: key }); },
-        set: function(key, value) { return _send('storage', 'set', { key: key, value: value }); },
-        remove: function(key) { return _send('storage', 'remove', { key: key }); }
-      },
-      theme: { get: function() { return Promise.resolve({ mode: 'dark' }); } },
-      toast: { show: function(message, level) { return _send('toast', 'show', { message: message, level: level || 'info' }); } },
-      widget: {
-        id: 'default',
-        isWidgetMode: true,
-        getSize: function() { return { spanX: ${widget.spanX}, spanY: ${widget.spanY} }; },
-        onResize: function() {},
-        openApp: function(params) { return _send('widget', 'openApp', params || {}); }
-      }
-    };
-  }
-})();
-''';
+    return BodockDesktopWebWidgetHost.buildBridgeShimScript(
+      moduleId: widget.module.id,
+      widgetId: widget.widgetId,
+      spanX: widget.spanX,
+      spanY: widget.spanY,
+    );
   }
 
   void _onPageFinished(String _) {
@@ -1282,12 +1412,31 @@ class _BodockDesktopWebWidgetHostState
           };
           break;
         case 'timetable':
-          data = widget.manager.cachedTodayTimetable ??
-              const <String, dynamic>{'periods': <dynamic>[]};
+          if (method == 'getWeek') {
+            data = await widget.manager.syscalls
+                .ipcCall('timetable', 'getTimetable', params)
+                .timeout(
+                  const Duration(seconds: 6),
+                  onTimeout: () => widget.manager.cachedTodayTimetable ??
+                      const <String, dynamic>{'periods': <dynamic>[]},
+                );
+          } else {
+            data = widget.manager.cachedTodayTimetable ??
+                const <String, dynamic>{'periods': <dynamic>[]};
+          }
           break;
         case 'neis':
-          data = widget.manager.cachedTodayMeal ??
-              const <String, dynamic>{'dishes': <dynamic>[]};
+          if (method == 'getMonthMeals' || method == 'getSchedule') {
+            data = await widget.manager.syscalls
+                .ipcCall('neis', method, params)
+                .timeout(
+                  const Duration(seconds: 6),
+                  onTimeout: () => const <String, dynamic>{},
+                );
+          } else {
+            data = widget.manager.cachedTodayMeal ??
+                const <String, dynamic>{'dishes': <dynamic>[]};
+          }
           break;
         case 'kv':
         case 'storage':
@@ -1305,7 +1454,12 @@ class _BodockDesktopWebWidgetHostState
             data = true;
           } else if (method == 'remove' && key.isNotEmpty) {
             await widget.manager.syscalls
-                .kvSet(widget.module.id, key, null)
+                .kvRemove(widget.module.id, key)
+                .timeout(const Duration(seconds: 4), onTimeout: () {});
+            data = true;
+          } else if (method == 'clear') {
+            await widget.manager.syscalls
+                .kvClear(widget.module.id)
                 .timeout(const Duration(seconds: 4), onTimeout: () {});
             data = true;
           }
@@ -1313,11 +1467,54 @@ class _BodockDesktopWebWidgetHostState
         case 'theme':
           data = const <String, dynamic>{'mode': 'dark'};
           break;
+        case 'toast':
+          final msg = (params['message'] ?? '').toString().trim();
+          if (msg.isNotEmpty && mounted) {
+            final messenger = ScaffoldMessenger.maybeOf(context);
+            messenger
+              ?..hideCurrentSnackBar()
+              ..showSnackBar(SnackBar(content: Text(msg)));
+          }
+          data = true;
+          break;
+        case 'ui':
+          if (method == 'close') {
+            widget.onClose?.call();
+          }
+          data = true;
+          break;
         case 'widget':
           if (method == 'openApp') {
             widget.onOpenModule?.call();
+          } else if (method == 'requestRefresh') {
+            if (widget.onRefresh != null) {
+              widget.onRefresh!.call();
+            } else {
+              _handleRetry();
+            }
           }
           data = true;
+          break;
+        case 'os':
+          final targetUrl = (params['url'] ?? '').toString().trim();
+          final fallbackUrl = (params['fallbackUrl'] ?? '').toString().trim();
+          if (method == 'openDeepLink') {
+            data = await widget.manager.openDeepLink(
+              targetUrl,
+              fallbackUrl: fallbackUrl.isEmpty ? null : fallbackUrl,
+            );
+          } else if (method == 'openUrl') {
+            final safeUrl = BodockUrlPolicy.sanitizeExternalUrl(targetUrl);
+            if (safeUrl == null) {
+              data = false;
+            } else if (BodockUrlPolicy.isDeepLinkUrl(safeUrl)) {
+              data = await widget.manager.openDeepLink(safeUrl);
+            } else {
+              data = await widget.manager.openExternalUrl(safeUrl);
+            }
+          } else {
+            data = false;
+          }
           break;
         default:
           data = null;
@@ -1436,7 +1633,15 @@ class _BodockDesktopWebWidgetHostState
     return BodockNativeWebView(
       key: ValueKey('bodock_desktop_widget_wv_$_reloadGeneration'),
       controller: _controller,
-      initialHtml: widget.html.isNotEmpty ? widget.html : null,
+      initialHtml: widget.html.isNotEmpty
+          ? bodockInjectWebWidgetHtmlPrelude(
+              html: widget.html,
+              moduleId: widget.module.id,
+              widgetId: widget.widgetId,
+              spanX: widget.spanX,
+              spanY: widget.spanY,
+            )
+          : null,
       initialUrl:
           widget.html.isEmpty && widget.url.isNotEmpty ? widget.url : null,
       baseUrl: widget.html.isNotEmpty && widget.url.isNotEmpty

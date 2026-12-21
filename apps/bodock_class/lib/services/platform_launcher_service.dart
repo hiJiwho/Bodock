@@ -276,8 +276,17 @@ class PlatformLauncherService {
   static String normalizeUrl(String rawUrl) {
     final trimmed = rawUrl.trim();
     if (trimmed.isEmpty) return '';
-    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
-      return trimmed;
+    final schemeMatch = RegExp(r'^([a-zA-Z][a-zA-Z0-9+.-]*):').firstMatch(trimmed);
+    if (schemeMatch != null) {
+      final scheme = schemeMatch.group(1)!.toLowerCase();
+      if (scheme == 'http' ||
+          scheme == 'https' ||
+          scheme == 'mailto' ||
+          scheme == 'bodock' ||
+          scheme == 'boardest') {
+        return trimmed;
+      }
+      return '';
     }
     return 'https://$trimmed';
   }

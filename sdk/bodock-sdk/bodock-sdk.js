@@ -65,8 +65,18 @@
         if (typeof window.__BODOCK_WIDGET_SPAN_Y__ === 'number') {
           result.spanY = window.__BODOCK_WIDGET_SPAN_Y__;
         }
+        var querySources = [];
         if (window.location && window.location.search) {
-          var params = new URLSearchParams(window.location.search);
+          querySources.push(window.location.search);
+        }
+        if (window.location && window.location.hash) {
+          var hashIdx = window.location.hash.indexOf('?');
+          if (hashIdx !== -1 && hashIdx + 1 < window.location.hash.length) {
+            querySources.push(window.location.hash.slice(hashIdx));
+          }
+        }
+        for (var qi = 0; qi < querySources.length; qi++) {
+          var params = new URLSearchParams(querySources[qi]);
           var wParam = params.get('widget');
           if (
             params.get('bodock_mode') === 'widget' ||
@@ -126,7 +136,10 @@
       }
     });
     window.addEventListener('message', function (ev) {
-      if (ev && ev.data && ev.data.type === 'bodock:widget-resize') {
+      if (window.parent && window.parent !== window && ev.source && ev.source !== window.parent) {
+        return;
+      }
+      if (ev && ev.data && typeof ev.data === 'object' && ev.data.type === 'bodock:widget-resize') {
         notifyWidgetResize(ev.data.spanX, ev.data.spanY);
       }
     });
@@ -515,13 +528,15 @@
   function localRead(prefix, key) {
     var fullKey = prefix + getModuleNamespace() + ':' + String(key);
     if (hasLocalStorage()) {
-      var raw = window.localStorage.getItem(fullKey);
-      if (raw === null) return null;
       try {
-        return JSON.parse(raw);
-      } catch (_) {
-        return raw;
-      }
+        var raw = window.localStorage.getItem(fullKey);
+        if (raw === null) return null;
+        try {
+          return JSON.parse(raw);
+        } catch (_) {
+          return raw;
+        }
+      } catch (_) {}
     }
     return Object.prototype.hasOwnProperty.call(memoryStore, fullKey)
       ? memoryStore[fullKey]
@@ -531,8 +546,10 @@
   function localWrite(prefix, key, value) {
     var fullKey = prefix + getModuleNamespace() + ':' + String(key);
     if (hasLocalStorage()) {
-      window.localStorage.setItem(fullKey, JSON.stringify(value));
-      return;
+      try {
+        window.localStorage.setItem(fullKey, JSON.stringify(value));
+        return;
+      } catch (_) {}
     }
     memoryStore[fullKey] = value;
   }
@@ -540,8 +557,10 @@
   function localRemove(prefix, key) {
     var fullKey = prefix + getModuleNamespace() + ':' + String(key);
     if (hasLocalStorage()) {
-      window.localStorage.removeItem(fullKey);
-      return;
+      try {
+        window.localStorage.removeItem(fullKey);
+        return;
+      } catch (_) {}
     }
     delete memoryStore[fullKey];
   }
@@ -549,23 +568,37 @@
   function localClear(prefix) {
     var scopePrefix = prefix + getModuleNamespace() + ':';
     if (hasLocalStorage()) {
-      var toDelete = [];
-      for (var i = 0; i < window.localStorage.length; i++) {
-        var k = window.localStorage.key(i);
-        if (k && k.indexOf(scopePrefix) === 0) {
-          toDelete.push(k);
+      try {
+        var toDelete = [];
+        for (var i = 0; i < window.localStorage.length; i++) {
+          var k = window.localStorage.key(i);
+          if (k && k.indexOf(scopePrefix) === 0) {
+            toDelete.push(k);
+          }
         }
-      }
-      for (var j = 0; j < toDelete.length; j++) {
-        window.localStorage.removeItem(toDelete[j]);
-      }
-      return;
+        for (var j = 0; j < toDelete.length; j++) {
+          window.localStorage.removeItem(toDelete[j]);
+        }
+        return;
+      } catch (_) {}
     }
     Object.keys(memoryStore).forEach(function (k) {
       if (k.indexOf(scopePrefix) === 0) {
         delete memoryStore[k];
       }
     });
+  }
+
+  var ALLOWED_URL_SCHEMES = { 'https:': 1, 'http:': 1, 'mailto:': 1, 'bodock:': 1, 'boardest:': 1 };
+  function isAllowedExternalUrl(rawUrl) {
+    try {
+      var trimmed = String(rawUrl || '').trim();
+      if (!trimmed) return false;
+      var parsed = new URL(trimmed);
+      return !!ALLOWED_URL_SCHEMES[String(parsed.protocol || '').toLowerCase()];
+    } catch (_) {
+      return /^(https?|mailto|bodock|boardest):/i.test(String(rawUrl || '').trim());
+    }
   }
 
   var BodockSDK = {
@@ -671,14 +704,16 @@
       }
     },
 
-    toast: {
-      async show(message) {
+    toast: (function () {
+      async function showToast(message) {
         var text = String(message == null ? '' : message);
         var bridged = await callBridge('toast', 'show', { message: text });
         if (bridged.handled) return;
         showDevToast(text);
       }
-    },
+      showToast.show = showToast;
+      return showToast;
+    })(),
 
     theme: {
       async get() {
@@ -781,6 +816,32 @@
           return;
         }
         showDevToast('모듈 닫기 요청 (로컬 개발 모드)');
+      }
+    },
+
+    os: {
+      async openUrl(url) {
+        if (!isAllowedExternalUrl(url)) return false;
+        var cleanUrl = String(url).trim();
+        var bridged = await callBridge('os', 'openUrl', { url: cleanUrl });
+        if (bridged.handled) return bridged.value !== false;
+        if (typeof window !== 'undefined' && typeof window.open === 'function') {
+          return !!window.open(cleanUrl, '_blank', 'noopener,noreferrer');
+        }
+        return false;
+      },
+
+      async openDeepLink(url, fallbackUrl) {
+        var primary = isAllowedExternalUrl(url) ? String(url).trim() : '';
+        var fallback = isAllowedExternalUrl(fallbackUrl) ? String(fallbackUrl).trim() : '';
+        var target = primary || fallback;
+        if (!target) return false;
+        var bridged = await callBridge('os', 'openDeepLink', { url: target, fallbackUrl: fallback });
+        if (bridged.handled) return bridged.value !== false;
+        if (typeof window !== 'undefined' && typeof window.open === 'function') {
+          return !!window.open(target, '_blank', 'noopener,noreferrer');
+        }
+        return false;
       }
     }
   };

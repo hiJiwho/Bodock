@@ -372,6 +372,16 @@ class _BodockMonthlyMealCalendarDialogState
       mainAxisSize: MainAxisSize.min,
       children: [
         IconButton(
+          key: const Key('bodock_month_calendar_refresh'),
+          tooltip: '새로고침',
+          onPressed: _loading ? null : _retry,
+          icon: const Icon(
+            Icons.refresh_rounded,
+            color: BodockSurfaceTokens.textPrimary,
+            size: 20,
+          ),
+        ),
+        IconButton(
           key: const Key('bodock_month_calendar_prev_month'),
           tooltip: '이전 달',
           onPressed: _goPrevMonth,
@@ -859,7 +869,7 @@ class _BodockMonthlyMealCalendarDialogState
                               style: TextStyle(
                                 fontSize: compact ? 8 : 10,
                                 color: BodockSurfaceTokens.textSecondary
-                                    .withValues(alpha: 0.45),
+                                    .withValues(alpha: 0.72),
                               ),
                             ),
                           )),

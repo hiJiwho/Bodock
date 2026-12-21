@@ -17,6 +17,7 @@ const double kBodockPenDefaultExportHeight = 720.0;
 const double kBodockPenExportPageGap = 24.0;
 
 String _fmtNum(double v) {
+  if (!v.isFinite) return '0';
   if ((v - v.roundToDouble()).abs() < 0.05) {
     return v.round().toString();
   }
@@ -79,7 +80,9 @@ String _buildSvgStrokeElement(
   BodockPenBackground background,
   int highlighterAlpha,
 ) {
-  final pts = stroke.points;
+  final pts = stroke.points
+      .where((p) => p.dx.isFinite && p.dy.isFinite)
+      .toList(growable: false);
   if (pts.isEmpty) return '';
 
   final colorHex = stroke.isEraser
@@ -148,8 +151,8 @@ String buildBodockPenPageSvg({
   int highlighterAlpha = 0x66,
   String? title,
 }) {
-  final w = width > 1 ? width : kBodockPenDefaultExportWidth;
-  final h = height > 1 ? height : kBodockPenDefaultExportHeight;
+  final w = width.isFinite && width > 1 ? width : kBodockPenDefaultExportWidth;
+  final h = height.isFinite && height > 1 ? height : kBodockPenDefaultExportHeight;
   final buf = StringBuffer();
   buf.writeln('<?xml version="1.0" encoding="UTF-8"?>');
   buf.writeln(
@@ -180,8 +183,8 @@ String buildBodockPenAllPagesSvg({
   int highlighterAlpha = 0x66,
   String? title,
 }) {
-  final w = width > 1 ? width : kBodockPenDefaultExportWidth;
-  final h = height > 1 ? height : kBodockPenDefaultExportHeight;
+  final w = width.isFinite && width > 1 ? width : kBodockPenDefaultExportWidth;
+  final h = height.isFinite && height > 1 ? height : kBodockPenDefaultExportHeight;
   final safePages =
       pages.isEmpty ? const <List<BodockPenStroke>>[<BodockPenStroke>[]] : pages;
   final totalHeight =
@@ -340,8 +343,8 @@ Future<Uint8List> renderBodockPenAllPagesPng({
   double pageGap = kBodockPenExportPageGap,
   int highlighterAlpha = 0x66,
 }) async {
-  final w = width > 1 ? width : kBodockPenDefaultExportWidth;
-  final h = height > 1 ? height : kBodockPenDefaultExportHeight;
+  final w = width.isFinite && width > 1 ? width : kBodockPenDefaultExportWidth;
+  final h = height.isFinite && height > 1 ? height : kBodockPenDefaultExportHeight;
   final safePages =
       pages.isEmpty ? const <List<BodockPenStroke>>[<BodockPenStroke>[]] : pages;
   final rawTotalH = safePages.length * h + (safePages.length - 1) * pageGap;

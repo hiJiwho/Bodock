@@ -349,7 +349,7 @@ class BodockTaskQuickParser {
         return sign == '-' ? today : null;
       }
       final n = int.tryParse(token);
-      if (n == null) return null;
+      if (n == null || n > 36500) return null;
       return sign == '-'
           ? today.add(Duration(days: n))
           : today.subtract(Duration(days: n));

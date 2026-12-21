@@ -11,6 +11,8 @@ import 'package:flutter/widgets.dart';
 import '../models/bodock_module.dart';
 import '../models/bodock_native_modules.dart';
 import 'bodock_picked_file.dart';
+import 'bodock_web_widget_bridge_helpers.dart';
+import '../services/bodock_url_policy.dart';
 
 export 'bodock_picked_file.dart';
 
@@ -741,14 +743,14 @@ Widget bodockWebEmbedIframe(
   return HtmlElementView(viewType: safeViewId);
 }
 
-/// Opens an external http/https URL in a new browser tab on Flutter Web.
+/// Opens an external allowed URL in a new browser tab on Flutter Web.
 bool bodockWebOpenExternalUrl(String url) {
   try {
-    final uri = Uri.tryParse(url.trim());
-    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+    final sanitized = BodockUrlPolicy.sanitizeExternalUrl(url);
+    if (sanitized == null) {
       return false;
     }
-    html.window.open(uri.toString(), '_blank', 'noopener,noreferrer');
+    html.window.open(sanitized, '_blank', 'noopener,noreferrer');
     return true;
   } catch (_) {
     return false;
@@ -783,22 +785,91 @@ void bodockWebBroadcastStorageKey(String key) {
 }
 
 /// Embeds raw HTML (e.g. a downloaded web .BDM module stored in browser storage)
-/// inside an iframe via `srcdoc`.
+/// inside an iframe via `srcdoc`, injecting the Bo-dock widget prelude and
+/// validating host `postMessage` bridge traffic.
 Widget bodockWebEmbedHtml(String htmlContent, String viewId) {
-  final safeViewId = 'bodock-mod-html-$viewId-${htmlContent.hashCode}';
-  if (!_registeredViews.contains(safeViewId)) {
-    _registeredViews.add(safeViewId);
-    ui_web.platformViewRegistry.registerViewFactory(safeViewId, (int _) {
-      final iframe = html.IFrameElement()
-        ..srcdoc = htmlContent
-        ..style.border = 'none'
-        ..style.width = '100%'
-        ..style.height = '100%'
-        ..allow = 'clipboard-read; clipboard-write; microphone; camera';
-      return iframe;
+  final enrichedHtml = bodockInjectWebWidgetHtmlPrelude(
+    html: htmlContent,
+    moduleId: viewId,
+  );
+  return _BodockWebSrcdocHost(
+    viewId: viewId,
+    enrichedHtml: enrichedHtml,
+  );
+}
+
+class _BodockWebSrcdocHost extends StatefulWidget {
+  const _BodockWebSrcdocHost({
+    required this.viewId,
+    required this.enrichedHtml,
+  });
+
+  final String viewId;
+  final String enrichedHtml;
+
+  @override
+  State<_BodockWebSrcdocHost> createState() => _BodockWebSrcdocHostState();
+}
+
+class _BodockWebSrcdocHostState extends State<_BodockWebSrcdocHost> {
+  late final String _safeViewId;
+  html.IFrameElement? _iframe;
+  StreamSubscription<html.MessageEvent>? _msgSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _safeViewId =
+        'bodock-mod-html-${widget.viewId}-${widget.enrichedHtml.hashCode}';
+    if (!_registeredViews.contains(_safeViewId)) {
+      _registeredViews.add(_safeViewId);
+      ui_web.platformViewRegistry.registerViewFactory(_safeViewId, (int _) {
+        final iframe = html.IFrameElement()
+          ..srcdoc = widget.enrichedHtml
+          ..style.border = 'none'
+          ..style.width = '100%'
+          ..style.height = '100%'
+          ..allow = 'clipboard-read; clipboard-write; microphone; camera';
+        _iframe = iframe;
+        return iframe;
+      });
+    }
+    _msgSub = html.window.onMessage.listen((event) {
+      final targetWindow = _iframe?.contentWindow;
+      if (targetWindow != null && event.source != targetWindow) {
+        return;
+      }
+      final validated = bodockValidateHostBridgeMessage(event.data);
+      if (validated == null) return;
+      if (validated['type'] == 'bodock-ipc') {
+        final method = (validated['method'] ?? '').toString();
+        final params = validated['params'];
+        if ((method == 'os.openUrl' || method == 'os.openDeepLink') &&
+            params is Map) {
+          final url = (params['url'] ?? '').toString();
+          final fallback = (params['fallbackUrl'] ?? '').toString();
+          final resolved = BodockUrlPolicy.resolveDeepLinkUrl(
+            url,
+            fallbackUrl: fallback.isEmpty ? null : fallback,
+          );
+          if (resolved != null) {
+            bodockWebOpenExternalUrl(resolved);
+          }
+        }
+      }
     });
   }
-  return HtmlElementView(viewType: safeViewId);
+
+  @override
+  void dispose() {
+    _msgSub?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return HtmlElementView(viewType: _safeViewId);
+  }
 }
 
 /// Whether the browser native file picker (`<input type="file">`) is supported.

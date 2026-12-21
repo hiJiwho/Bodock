@@ -56,6 +56,7 @@ class _BodockNoiseMeterPanelState extends State<BodockNoiseMeterPanel> {
 
   final BodockNoiseAudioMonitor _monitor = BodockNoiseAudioMonitor();
   bool _listening = false;
+  bool _starting = false;
   double _currentDb = 30;
   double _peakDb = 30;
   double _thresholdDb = 65;
@@ -87,11 +88,11 @@ class _BodockNoiseMeterPanelState extends State<BodockNoiseMeterPanel> {
       if (!mounted || _userInteracted) return;
       setState(() {
         final savedThreshold = (decoded['thresholdDb'] as num?)?.toDouble();
-        if (savedThreshold != null) {
+        if (savedThreshold != null && savedThreshold.isFinite) {
           _thresholdDb = savedThreshold.clamp(30.0, 100.0);
         }
         final savedPeak = (decoded['peakDb'] as num?)?.toDouble();
-        if (savedPeak != null) {
+        if (savedPeak != null && savedPeak.isFinite) {
           _peakDb = savedPeak.clamp(25.0, 110.0);
         }
         final savedOver = (decoded['overLimitCount'] as num?)?.toInt();
@@ -126,6 +127,7 @@ class _BodockNoiseMeterPanelState extends State<BodockNoiseMeterPanel> {
   }
 
   Future<void> _toggleListening() async {
+    if (_starting) return;
     if (_listening) {
       await _monitor.stop();
       if (!mounted) return;
@@ -136,31 +138,37 @@ class _BodockNoiseMeterPanelState extends State<BodockNoiseMeterPanel> {
       return;
     }
 
+    _starting = true;
     setState(() {
       _statusNotice = null;
     });
-    final err = await _monitor.start(_onDecibelSample);
-    if (!mounted) return;
-    if (err != null) {
+    try {
+      final err = await _monitor.start(_onDecibelSample);
+      if (!mounted) return;
+      if (err != null) {
+        setState(() {
+          _listening = false;
+          _statusNotice = err;
+        });
+        return;
+      }
       setState(() {
-        _listening = false;
-        _statusNotice = err;
+        _listening = true;
+        _statusNotice = null;
       });
-      return;
+    } finally {
+      _starting = false;
     }
-    setState(() {
-      _listening = true;
-      _statusNotice = null;
-    });
   }
 
   void _onDecibelSample(double db) {
-    if (!mounted) return;
-    final over = db >= _thresholdDb;
+    if (!mounted || !db.isFinite) return;
+    final clampedDb = db.clamp(20.0, 120.0).toDouble();
+    final over = clampedDb >= _thresholdDb;
     setState(() {
-      _currentDb = db;
-      if (db > _peakDb) {
-        _peakDb = db;
+      _currentDb = clampedDb;
+      if (clampedDb > _peakDb) {
+        _peakDb = clampedDb;
       }
       if (over && !_wasOverLimit) {
         _overLimitCount++;
@@ -169,7 +177,7 @@ class _BodockNoiseMeterPanelState extends State<BodockNoiseMeterPanel> {
         final mm = now.minute.toString().padLeft(2, '0');
         final ss = now.second.toString().padLeft(2, '0');
         _peakLog = <String>[
-          '$hh:$mm:$ss · ${db.round()} dB (기준 ${_thresholdDb.round()} dB 초과)',
+          '$hh:$mm:$ss · ${clampedDb.round()} dB (기준 ${_thresholdDb.round()} dB 초과)',
           ..._peakLog,
         ].take(8).toList();
         unawaited(_saveState());
@@ -179,9 +187,10 @@ class _BodockNoiseMeterPanelState extends State<BodockNoiseMeterPanel> {
   }
 
   void _setThreshold(double value) {
+    if (!value.isFinite) return;
     _userInteracted = true;
     setState(() {
-      _thresholdDb = value.clamp(30.0, 100.0);
+      _thresholdDb = value.clamp(30.0, 100.0).toDouble();
     });
     unawaited(_saveState());
   }
@@ -425,6 +434,15 @@ class _BodockNoiseMeterPanelState extends State<BodockNoiseMeterPanel> {
                             ),
                             child: const Text('초과 테스트'),
                           ),
+                          OutlinedButton.icon(
+                            key: const Key('bodock_noise_retry_mic'),
+                            onPressed: _toggleListening,
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(48, 44),
+                            ),
+                            icon: const Icon(Icons.refresh_rounded, size: 16),
+                            label: const Text('다시 시도'),
+                          ),
                         ],
                       ),
                     ],
@@ -435,8 +453,11 @@ class _BodockNoiseMeterPanelState extends State<BodockNoiseMeterPanel> {
               Center(
                 child: Column(
                   children: [
-                    RichText(
-                      key: const Key('bodock_noise_db_readout'),
+                    Semantics(
+                      liveRegion: true,
+                      label: '현재 소음 ${_currentDb.round()} 데시벨, 경고 기준 ${_thresholdDb.round()} 데시벨',
+                      child: RichText(
+                        key: const Key('bodock_noise_db_readout'),
                       text: TextSpan(
                         children: [
                           TextSpan(
@@ -460,6 +481,7 @@ class _BodockNoiseMeterPanelState extends State<BodockNoiseMeterPanel> {
                             ),
                           ),
                         ],
+                        ),
                       ),
                     ),
                     const SizedBox(height: 4),
@@ -502,9 +524,10 @@ class _BodockNoiseMeterPanelState extends State<BodockNoiseMeterPanel> {
                             borderRadius: BorderRadius.circular(999),
                           ),
                         ),
-                        Positioned(
-                          left: (width * thresholdRatio - 1.5)
-                              .clamp(0.0, width - 3.0),
+                        if (width >= 4.0)
+                          Positioned(
+                            left: (width * thresholdRatio - 1.5)
+                                .clamp(0.0, width - 3.0),
                           top: 0,
                           bottom: 0,
                           child: Container(
@@ -524,25 +547,34 @@ class _BodockNoiseMeterPanelState extends State<BodockNoiseMeterPanel> {
               const Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    '20 dB (고요)',
-                    style: TextStyle(
-                      color: BodockSurfaceTokens.textSecondary,
-                      fontSize: 11,
+                  Flexible(
+                    child: Text(
+                      '20 dB (고요)',
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: BodockSurfaceTokens.textSecondary,
+                        fontSize: 11,
+                      ),
                     ),
                   ),
-                  Text(
-                    '65 dB (보통)',
-                    style: TextStyle(
-                      color: BodockSurfaceTokens.textSecondary,
-                      fontSize: 11,
+                  Flexible(
+                    child: Text(
+                      '65 dB (보통)',
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: BodockSurfaceTokens.textSecondary,
+                        fontSize: 11,
+                      ),
                     ),
                   ),
-                  Text(
-                    '110 dB (매우 큼)',
-                    style: TextStyle(
-                      color: BodockSurfaceTokens.textSecondary,
-                      fontSize: 11,
+                  Flexible(
+                    child: Text(
+                      '110 dB (매우 큼)',
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: BodockSurfaceTokens.textSecondary,
+                        fontSize: 11,
+                      ),
                     ),
                   ),
                 ],
@@ -564,9 +596,12 @@ class _BodockNoiseMeterPanelState extends State<BodockNoiseMeterPanel> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
-                    '경고 임계치 프리셋',
-                    style: BodockTextStyles.sectionTitle,
+                  const Expanded(
+                    child: Text(
+                      '경고 임계치 프리셋',
+                      overflow: TextOverflow.ellipsis,
+                      style: BodockTextStyles.sectionTitle,
+                    ),
                   ),
                   TextButton.icon(
                     key: const Key('bodock_noise_reset_button'),

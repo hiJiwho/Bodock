@@ -719,8 +719,10 @@ class _BodockIntegratedModuleViewState
     try {
       final fetched = await widget.manager.fetchTimetable(offset: nextOffset);
       if (mounted && seq == _timetableFetchSeq) {
+        final isDegraded =
+            fetched['fallback'] == true || fetched['degraded'] == true;
         setState(() {
-          if (nextOffset != 0) {
+          if (nextOffset != 0 && !isDegraded) {
             _extraTimetablesByWeekOffset[nextOffset] = fetched;
           }
           _loadingOffsetTimetable = false;
@@ -1175,22 +1177,80 @@ class _BodockIntegratedModuleViewState
     await _persistAssessments(deletedIds: completedIds);
   }
 
-  Future<void> _toggleAssessmentDone(Map<String, dynamic> item) async {
+  Future<void> _toggleAssessmentDone(
+    Map<String, dynamic> item, {
+    bool showUndo = true,
+  }) async {
+    final targetId = (item['id'] ?? '').toString().trim();
+    final idx = targetId.isNotEmpty
+        ? _assessments.indexWhere((e) => (e['id'] ?? '').toString().trim() == targetId)
+        : _assessments.indexOf(item);
+    final target = idx >= 0 ? _assessments[idx] : item;
+    final nextDone = !(target['done'] == true);
     setState(() {
-      item['done'] = !(item['done'] == true);
-      item['updatedAt'] = DateTime.now().millisecondsSinceEpoch;
+      target['done'] = nextDone;
+      target['updatedAt'] = DateTime.now().millisecondsSinceEpoch;
     });
     await _persistAssessments();
+    if (!showUndo || !mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(nextDone ? '과제를 완료 처리했습니다.' : '과제를 미완료로 되돌렸습니다.'),
+          behavior: SnackBarBehavior.floating,
+          action: SnackBarAction(
+            label: '되돌리기',
+            onPressed: () {
+              unawaited(_toggleAssessmentDone(target, showUndo: false));
+            },
+          ),
+        ),
+      );
   }
 
   Future<void> _deleteAssessment(Map<String, dynamic> item) async {
     final deletedId = (item['id'] ?? '').toString().trim();
+    final snapshot = Map<String, dynamic>.from(item);
+    final removedIndex = deletedId.isNotEmpty
+        ? _assessments.indexWhere((e) => (e['id'] ?? '').toString().trim() == deletedId)
+        : _assessments.indexOf(item);
     setState(() {
-      _assessments.remove(item);
+      if (deletedId.isNotEmpty) {
+        _assessments.removeWhere((e) => (e['id'] ?? '').toString().trim() == deletedId);
+      } else {
+        _assessments.remove(item);
+      }
     });
     await _persistAssessments(
       deletedIds: deletedId.isNotEmpty ? <String>[deletedId] : const <String>[],
     );
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: const Text('일정을 삭제했습니다.'),
+          behavior: SnackBarBehavior.floating,
+          action: SnackBarAction(
+            label: '되돌리기',
+            onPressed: () {
+              if (!mounted) return;
+              final restored = Map<String, dynamic>.from(snapshot)
+                ..['updatedAt'] = DateTime.now().millisecondsSinceEpoch;
+              setState(() {
+                final insertAt = (removedIndex >= 0 && removedIndex <= _assessments.length)
+                    ? removedIndex
+                    : 0;
+                _assessments.insert(insertAt, restored);
+              });
+              unawaited(_persistAssessments());
+            },
+          ),
+        ),
+      );
   }
 
   Future<void> _showEditAssessmentDialog(Map<String, dynamic> item) async {
@@ -2548,11 +2608,13 @@ class _BodockIntegratedModuleViewState
                               Border.all(color: BodockSurfaceTokens.outline),
                         ),
                         child: Text(
-                          switch (tt['origin'].toString().toLowerCase()) {
-                            'comcigan' => '컴시간 연동',
-                            'neis' => 'NEIS 연동',
-                            _ => '오프라인 캐시',
-                          },
+                          (tt['fallback'] == true || tt['degraded'] == true)
+                              ? '오프라인 캐시'
+                              : switch (tt['origin'].toString().toLowerCase()) {
+                                  'comcigan' => '컴시간 연동',
+                                  'neis' => 'NEIS 연동',
+                                  _ => '오프라인 캐시',
+                                },
                           style: const TextStyle(
                             color: BodockSurfaceTokens.accent,
                             fontSize: 11,
@@ -6572,8 +6634,9 @@ class _BodockIntegratedModuleViewState
       _ => BodockSurfaceTokens.accent,
     };
 
+    final itemId = (item['id'] ?? '').toString().trim();
     return Dismissible(
-      key: ObjectKey(item),
+      key: itemId.isNotEmpty ? ValueKey<String>('task_$itemId') : ObjectKey(item),
       direction: DismissDirection.startToEnd,
       background: Container(
         margin: const EdgeInsets.only(bottom: 8),
