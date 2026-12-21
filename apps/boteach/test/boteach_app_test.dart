@@ -16,6 +16,7 @@ void main() {
     expect(parseBoteachModuleArg(['--module=meal-call']), 'meal-call');
     expect(parseBoteachModuleArg(['--module', 'otp-passkey']), 'otp-passkey');
     expect(parseBoteachModuleArg(['boteach://class-msg']), 'class-msg');
+    expect(parseBoteachModuleArg(['boteach://msgdock']), 'class-msg');
     expect(
       parseBoteachModuleArg(['boteach://module/drive-manager']),
       'drive-manager',
@@ -37,6 +38,7 @@ void main() {
       tester.view.physicalSize = const Size(1280, 820);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
       await tester.pumpWidget(const BoteachApp());
       await tester.pump(const Duration(milliseconds: 400));
@@ -73,6 +75,7 @@ void main() {
       tester.view.physicalSize = const Size(1280, 820);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
       await tester.pumpWidget(const BoteachApp(initialModuleId: 'meal-call'));
       await tester.pump(const Duration(milliseconds: 400));

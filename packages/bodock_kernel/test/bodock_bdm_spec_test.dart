@@ -287,4 +287,15 @@ void main() {
       },
     );
   });
+
+  test('Track S-2(f): BodockModuleIds canonicalizes msgdock/*dock aliases and includes class-msg/meal-call in firstPartyModules', () {
+    expect(BodockModuleIds.canonicalize('msgdock'), 'class-msg');
+    expect(BodockModuleIds.canonicalize('classmsg'), 'class-msg');
+    expect(BodockModuleIds.canonicalize('clockdock'), 'clock');
+    expect(BodockModuleIds.canonicalize('noisedock'), 'noise');
+    expect(BodockModuleIds.canonicalize('randomdock'), 'random');
+    expect(BodockModuleIds.canonicalize('calcdock'), 'calculator');
+    expect(BodockModuleIds.firstPartyModules, contains('class-msg'));
+    expect(BodockModuleIds.firstPartyModules, contains('meal-call'));
+  });
 }

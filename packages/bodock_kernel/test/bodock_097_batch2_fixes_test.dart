@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:bodock_kernel/bodock_kernel.dart';
 import 'package:bodock_kernel/src/ui/bodock_integrated_module_view.dart';
-import 'package:bodock_kernel/src/ui/bodock_random_dice_panel.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';

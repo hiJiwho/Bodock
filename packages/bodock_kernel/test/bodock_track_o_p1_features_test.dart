@@ -214,6 +214,84 @@ void main() {
       expect(await service.fetchSessionByCode('771204'), isNull);
     });
 
+    test('Track S-2(b): createSession cleans up orphaned old code, unauthenticated lookup reads only public nodes, and expired sessions return null', () async {
+      final rtdb = _FakeRtdb();
+      final requestedPaths = <String>[];
+      var nowMs = 1766280000000;
+      final baseClient = rtdb.buildClient();
+      final spyClient = MockClient((http.Request req) async {
+        requestedPaths.add('${req.method} ${req.url.path}');
+        return baseClient.send(req).then(http.Response.fromStream);
+      });
+      final service = BodockClassSessionService(
+        client: spyClient,
+        clock: () => DateTime.fromMillisecondsSinceEpoch(nowMs),
+      );
+
+      final first = await service.createSession(
+        schoolCode: '7010057',
+        classKey: '2-3',
+        preferredJoinCode: '111222',
+        authToken: 'teacher-tok',
+        teacherUid: 'uid-teacher-1',
+      );
+      expect(first.joinCode, '111222');
+
+      // Creating a second session for the same class deletes the previous join code
+      nowMs += 1000;
+      final second = await service.createSession(
+        schoolCode: '7010057',
+        classKey: '2-3',
+        preferredJoinCode: '333444',
+        authToken: 'teacher-tok',
+        teacherUid: 'uid-teacher-1',
+      );
+      expect(second.joinCode, '333444');
+      expect(await service.fetchSessionByCode('111222'), isNull);
+
+      // Unauthenticated student lookup reads /meta and /active_question, never parent node
+      requestedPaths.clear();
+      final studentView = await service.fetchSessionByCode('333444');
+      expect(studentView, isNotNull);
+      expect(studentView!.sessionId, second.sessionId);
+      expect(
+        requestedPaths,
+        contains('GET /class_sessions/7010057/2-3/meta.json'),
+      );
+      expect(
+        requestedPaths,
+        contains('GET /class_sessions/7010057/2-3/active_question.json'),
+      );
+      expect(
+        requestedPaths,
+        isNot(contains('GET /class_sessions/7010057/2-3.json')),
+      );
+
+      // Expired session (past 4h TTL) is rejected
+      nowMs += const Duration(hours: 5).inMilliseconds;
+      expect(await service.fetchSessionByCode('333444'), isNull);
+    });
+
+    test('Track S-2(c): BodockBackupExportService includes MemoDock KV notes under messages_and_notes', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'bodock_kv_mod-memo_notes_v1': jsonEncode(<Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'memo_1',
+            'title': '내일 준비물',
+            'body': '색연필 지참',
+            'pinned': true,
+            'colorKey': 'amber',
+            'updatedAt': 1766280000000,
+          },
+        ]),
+      });
+      final snapshot = await BodockBackupExportService.buildSnapshot();
+      final messagesSection =
+          snapshot.sections['messages_and_notes'] as Map<String, dynamic>;
+      expect(messagesSection.containsKey('bodock_kv_mod-memo_notes_v1'), isTrue);
+      expect(snapshot.jsonText, contains('내일 준비물'));
+    });
+
     test('database.rules.json has minimal-privilege class_sessions rules & hosting join page exists', () {
       final repoRoot = Directory.current.path.endsWith('bodock_kernel')
           ? Directory.current.parent.parent

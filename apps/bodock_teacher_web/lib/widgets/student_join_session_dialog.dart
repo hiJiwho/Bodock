@@ -112,6 +112,7 @@ class _StudentJoinSessionDialogState extends State<StudentJoinSessionDialog> {
         promptType: _promptType,
         question: _questionController.text.trim(),
         options: _parsedOptions(),
+        authToken: widget.session.activeRtdbAuthToken,
       );
       if (!mounted) return;
       setState(() {
@@ -137,6 +138,7 @@ class _StudentJoinSessionDialogState extends State<StudentJoinSessionDialog> {
       final fresh = await _service.fetchSession(
         current.schoolCode,
         current.classKey,
+        authToken: widget.session.activeRtdbAuthToken,
       );
       if (!mounted) return;
       if (fresh != null) {
@@ -166,6 +168,7 @@ class _StudentJoinSessionDialogState extends State<StudentJoinSessionDialog> {
         question: _questionController.text.trim(),
         options: _parsedOptions(),
         clearResponses: true,
+        authToken: widget.session.activeRtdbAuthToken,
       );
       if (!mounted) return;
       setState(() => _activeSession = updated);
@@ -185,7 +188,10 @@ class _StudentJoinSessionDialogState extends State<StudentJoinSessionDialog> {
     if (current == null) return;
     setState(() => _busy = true);
     try {
-      final updated = await _service.regenerateCode(session: current);
+      final updated = await _service.regenerateCode(
+        session: current,
+        authToken: widget.session.activeRtdbAuthToken,
+      );
       if (!mounted) return;
       setState(() => _activeSession = updated);
       _setStatus('새 6자리 코드(${updated.joinCode})가 발급되었습니다.');
@@ -234,6 +240,7 @@ class _StudentJoinSessionDialogState extends State<StudentJoinSessionDialog> {
         schoolCode: current.schoolCode,
         classKey: current.classKey,
         participants: current.participants,
+        authToken: widget.session.activeRtdbAuthToken,
       );
       await _refreshSession(silent: true);
       _setStatus('학생 응답과 손들기를 초기화했습니다.');
@@ -252,7 +259,10 @@ class _StudentJoinSessionDialogState extends State<StudentJoinSessionDialog> {
     if (current == null) return;
     setState(() => _busy = true);
     try {
-      final ended = await _service.endSession(session: current);
+      final ended = await _service.endSession(
+        session: current,
+        authToken: widget.session.activeRtdbAuthToken,
+      );
       _pollTimer?.cancel();
       if (!mounted) return;
       setState(() => _activeSession = ended);

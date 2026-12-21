@@ -326,6 +326,9 @@ class BodockClassSessionService {
 
   /// Starts a new active classroom participation session and registers its
   /// 6-digit code index in `class_session_codes/{joinCode}`.
+  /// Default TTL for student participation sessions (4 hours).
+  static const Duration defaultSessionTtl = Duration(hours: 4);
+
   Future<BodockClassSessionSnapshot> createSession({
     required String schoolCode,
     required String classKey,
@@ -335,16 +338,31 @@ class BodockClassSessionService {
     List<String>? options,
     String? authToken,
     String? preferredJoinCode,
+    String? teacherUid,
   }) async {
     final safeSchool = sanitizePathSegment(schoolCode, fallback: 'school');
     final safeClass = sanitizePathSegment(classKey, fallback: '1-1');
     final nowMs = _clock().millisecondsSinceEpoch;
+    final expiresAtMs = nowMs + defaultSessionTtl.inMilliseconds;
+    final cleanTeacherUid = (teacherUid ?? '').trim();
     final joinCode =
         preferredJoinCode != null &&
             sanitizeJoinCode(preferredJoinCode).isNotEmpty
         ? sanitizeJoinCode(preferredJoinCode)
         : generateJoinCode();
     final sessionId = 'sess_${safeSchool}_${safeClass}_$nowMs';
+
+    // Clean up any previous join code for this classroom to avoid orphaned codes.
+    try {
+      final prevJoinCode = await _getJson(
+        'class_sessions/$safeSchool/$safeClass/meta/joinCode',
+        authToken: authToken,
+      );
+      final oldCode = prevJoinCode is String ? sanitizeJoinCode(prevJoinCode) : '';
+      if (oldCode.isNotEmpty && oldCode != joinCode) {
+        await _delete('class_session_codes/$oldCode', authToken: authToken);
+      }
+    } catch (_) {}
     final cleanTitle = title.trim().isEmpty ? '실시간 학급 참여' : title.trim();
     final cleanQuestion = _clip(question, maxQuestionLength);
     final resolvedOptions = (options == null || options.isEmpty)
@@ -373,6 +391,8 @@ class BodockClassSessionService {
         'status': 'active',
         'createdAt': nowMs,
         'updatedAt': nowMs,
+        'expiresAt': expiresAtMs,
+        if (cleanTeacherUid.isNotEmpty) 'teacherUid': cleanTeacherUid,
       },
       'active_question': prompt.toJson(),
     };
@@ -391,6 +411,8 @@ class BodockClassSessionService {
         'sessionId': sessionId,
         'status': 'active',
         'updatedAt': nowMs,
+        'expiresAt': expiresAtMs,
+        if (cleanTeacherUid.isNotEmpty) 'teacherUid': cleanTeacherUid,
       },
       authToken: authToken,
     );
@@ -415,8 +437,11 @@ class BodockClassSessionService {
     required BodockClassSessionSnapshot session,
     String? authToken,
     String? nextJoinCode,
+    String? teacherUid,
   }) async {
     final nowMs = _clock().millisecondsSinceEpoch;
+    final expiresAtMs = nowMs + defaultSessionTtl.inMilliseconds;
+    final cleanTeacherUid = (teacherUid ?? '').trim();
     String newCode =
         nextJoinCode != null && sanitizeJoinCode(nextJoinCode).isNotEmpty
         ? sanitizeJoinCode(nextJoinCode)
@@ -450,6 +475,8 @@ class BodockClassSessionService {
         'sessionId': session.sessionId,
         'status': session.status,
         'updatedAt': nowMs,
+        'expiresAt': expiresAtMs,
+        if (cleanTeacherUid.isNotEmpty) 'teacherUid': cleanTeacherUid,
       },
       authToken: authToken,
     );
@@ -523,10 +550,73 @@ class BodockClassSessionService {
     if (codeEntry is! Map) return null;
     final status = (codeEntry['status'] ?? '').toString().trim();
     if (status != 'active') return null;
+    final expiresAt = codeEntry['expiresAt'];
+    if (expiresAt is num &&
+        expiresAt.toInt() > 0 &&
+        expiresAt.toInt() < _clock().millisecondsSinceEpoch) {
+      return null;
+    }
     final schoolCode = (codeEntry['schoolCode'] ?? '').toString().trim();
     final classKey = (codeEntry['classKey'] ?? '').toString().trim();
     if (schoolCode.isEmpty || classKey.isEmpty) return null;
-    return fetchSession(schoolCode, classKey, authToken: authToken);
+    if (authToken == null || authToken.trim().isEmpty) {
+      return _fetchPublicSession(schoolCode, classKey);
+    }
+    final snapshot = await fetchSession(
+      schoolCode,
+      classKey,
+      authToken: authToken,
+    );
+    if (snapshot == null || !snapshot.isActive) return null;
+    return snapshot;
+  }
+
+  /// Reads only the public nodes (`meta` and `active_question`) allowed by
+  /// `database.rules.json` for unauthenticated student clients.
+  Future<BodockClassSessionSnapshot?> _fetchPublicSession(
+    String schoolCode,
+    String classKey,
+  ) async {
+    final safeSchool = sanitizePathSegment(schoolCode, fallback: 'school');
+    final safeClass = sanitizePathSegment(classKey, fallback: '1-1');
+    final metaRaw = await _getJson('class_sessions/$safeSchool/$safeClass/meta');
+    if (metaRaw is! Map) return null;
+    final meta = Map<String, dynamic>.from(metaRaw);
+    final status = (meta['status'] ?? 'ended').toString().trim();
+    if (status != 'active') return null;
+    final expiresAt = meta['expiresAt'];
+    if (expiresAt is num &&
+        expiresAt.toInt() > 0 &&
+        expiresAt.toInt() < _clock().millisecondsSinceEpoch) {
+      return null;
+    }
+    final promptRaw = await _getJson(
+      'class_sessions/$safeSchool/$safeClass/active_question',
+    );
+    final prompt = promptRaw is Map
+        ? BodockClassSessionPrompt.fromJson(
+            Map<String, dynamic>.from(promptRaw),
+          )
+        : const BodockClassSessionPrompt(
+            id: '',
+            type: BodockClassSessionPromptType.ox,
+            question: '',
+            options: <String>['O', 'X'],
+            updatedAt: 0,
+          );
+    return BodockClassSessionSnapshot(
+      schoolCode: (meta['schoolCode'] ?? safeSchool).toString(),
+      classKey: (meta['classKey'] ?? safeClass).toString(),
+      sessionId: (meta['sessionId'] ?? '').toString(),
+      joinCode: sanitizeJoinCode((meta['joinCode'] ?? '').toString()),
+      title: (meta['title'] ?? '실시간 학급 참여').toString(),
+      status: status,
+      createdAt: (meta['createdAt'] as num?)?.toInt() ?? 0,
+      updatedAt: (meta['updatedAt'] as num?)?.toInt() ?? 0,
+      prompt: prompt,
+      participants: const <BodockClassSessionParticipant>[],
+      responses: const <BodockClassSessionResponse>[],
+    );
   }
 
   /// Fetches the full session snapshot for a classroom.

@@ -73,7 +73,9 @@ firebase deploy --only database --project bodock
 | `meal_calls/{school}/latest` | 교사 급식 호출 최신 미러 (`sys-rtdb`) | `.read: true`, `.write: auth != null`, `.validate`: `schoolCode`(string), `called` |
 | `messages/{school}/{classId}/latest` | 교실 알림 메시지 발신·수신 | `.read: true`, `.write: auth != null`, `.validate`: `schoolCode`, `classId`, `text`(<=1000), `sentAt`(number) |
 | `class_tasks/{school}/{classId}` | TaskDock 학급 할 일·수행평가 양방향 실시간 공유 (`sys-rtdb` / SSE·폴링) | `.read: true`, `.write: true`, `.validate`: `schoolCode`(string), `classId`(string), `updatedAt`(number) |
-| `message_responses/{respKey}` | 교실 알림 확인 응답 | `.read: true`, `.write: true`, `.validate`: `respondedAt`(number) |
+| `message_responses/{respKey}` 및 `byClass/{classKey}` | 교실 알림 확인 응답 (다중 교실 PATCH) | `.read: true`, `.write: true`, `.validate`: `respondedAt`(number), `classLabel`(<=32), `responseText`(<=500), `$other: false` |
+| `class_session_codes/{joinCode}` | 학생 무가입 6자리 코드 조회 인덱스 | 루트 `.read` 차단(열거 방지), `$join_code` `.read: true`, `.write`: `auth != null` + 교사 소유자(`teacherUid`), 6자리 숫자 정규식(`/^[0-9]{6}$/`)·길이·상태 enum(`active`/`ended`)·`$other: false` |
+| `class_sessions/{school}/{classId}` | 학생 무가입 참여 세션 (`meta`, `active_question`, `participants`, `responses`) | `meta`/`active_question` 공개 읽기, 교사 쓰기 `auth != null` + `teacherUid` 소유 확인, 학생 `participants`/`responses` 쓰기는 `meta/status == 'active'` 동안만 허용(종료 후 차단)·필드 길이·`$other: false` |
 | `passkey/sessions/{sid}` | CloudDock QR / OTP 페어링 | `.read: true`, `.write`: 생성/삭제 또는 `waiting -> approved\|rejected` 전이 |
 | `fcm_tokens/{school}/{grade}-{classNo}` | 숨김 교실 계정 FCM 토큰 등록 | `.read: auth != null`, `.write: auth != null`, `.validate`: `token`, `platform`, `updatedAt` |
 | `teacher_inbox/{school}/{targetKey}` | 교사 웹 알림 발송 내역 (`message_screen.dart`) | `.read: true`, `.write: true`, `.validate`: `schoolId`(string), `sentAt`(number) |

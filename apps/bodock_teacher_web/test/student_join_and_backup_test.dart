@@ -47,10 +47,14 @@ void main() {
     expect(find.byKey(const Key('backup_export_action_card')), findsOneWidget);
   });
 
-  testWidgets('StudentJoinSessionDialog starts session, shows 6-digit code & QR, and ends cleanly', (tester) async {
+  testWidgets('StudentJoinSessionDialog starts session, forwards authToken, shows 6-digit code & QR, and ends cleanly', (tester) async {
     final store = <String, dynamic>{};
+    final writeAuthTokens = <String?>[];
     final mockClient = MockClient((http.Request req) async {
       final path = req.url.path.replaceAll(RegExp(r'^/|(\.json)$'), '');
+      if (req.method == 'PUT' || req.method == 'PATCH' || req.method == 'DELETE') {
+        writeAuthTokens.add(req.url.queryParameters['auth']);
+      }
       const jsonHeaders = {'content-type': 'application/json; charset=utf-8'};
       if (req.method == 'PUT' || req.method == 'PATCH') {
         store[path] = jsonDecode(req.body);
@@ -70,7 +74,15 @@ void main() {
         theme: bodockThemeData(),
         home: Scaffold(
           body: StudentJoinSessionDialog(
-            session: demoSession,
+            session: const TeacherSession(
+              teacherName: '김보독',
+              schoolName: '보독중학교',
+              schoolCode: '7010057',
+              homeroomGrade: 2,
+              homeroomClass: 3,
+              enableRemoteSync: true,
+              rtdbAuthToken: 'tok-teacher-join',
+            ),
             service: service,
             pollInterval: Duration.zero,
           ),
@@ -90,6 +102,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('세션 종료됨'), findsOneWidget);
+    expect(writeAuthTokens, isNotEmpty);
+    expect(writeAuthTokens.every((t) => t == 'tok-teacher-join'), isTrue);
   });
 
   testWidgets('BackupExportDialog previews JSON and CSV while excluding auth tokens', (tester) async {
@@ -115,5 +129,6 @@ void main() {
     );
     expect(csvPreview.data, contains('section,key,id,title'));
     expect(csvPreview.data, contains('공통수학 수행평가'));
+    expect(csvPreview.data, isNot(contains('MUST_NOT_LEAK')));
   });
 }

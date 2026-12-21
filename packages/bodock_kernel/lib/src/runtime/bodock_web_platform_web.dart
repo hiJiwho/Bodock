@@ -415,6 +415,7 @@ Map<String, String>? bodockWebConsumeOAuthCallbackParams() {
       'cafeteriaNum',
       'roomId',
       'role',
+      'isHomeroom',
       'auth',
     };
 

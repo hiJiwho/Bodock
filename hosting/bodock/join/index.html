@@ -421,6 +421,10 @@
       }
 
       async function submitAnswer(answerText) {
+        if (state.ended) {
+          setFeedback(sessionFeedback, '세션이 종료되어 응답할 수 없습니다.', true);
+          return;
+        }
         var clean = String(answerText || '').trim().slice(0, 200);
         if (!clean || !state.schoolCode || !state.classKey || !state.participantId) return;
         try {
@@ -448,6 +452,10 @@
       }
 
       async function toggleHandRaise() {
+        if (state.ended) {
+          setFeedback(sessionFeedback, '세션이 종료되어 손들기를 변경할 수 없습니다.', true);
+          return;
+        }
         if (!state.schoolCode || !state.classKey || !state.participantId) return;
         var next = !state.handRaised;
         try {
@@ -476,8 +484,16 @@
         try {
           var meta = await rtdbFetch('class_sessions/' + state.schoolCode + '/' + state.classKey + '/meta');
           if (!meta || meta.status !== 'active') {
+            state.ended = true;
             connectionDot.className = 'status-dot ended';
             connectionLabel.textContent = '종료됨';
+            handBtn.disabled = true;
+            Array.prototype.forEach.call(choiceArea.querySelectorAll('button'), function (b) {
+              b.disabled = true;
+            });
+            Array.prototype.forEach.call(shortAnswerForm.querySelectorAll('input, button'), function (el) {
+              el.disabled = true;
+            });
             setFeedback(sessionFeedback, '선생님이 참여 세션을 종료했습니다.', true);
             stopPolling();
             return;

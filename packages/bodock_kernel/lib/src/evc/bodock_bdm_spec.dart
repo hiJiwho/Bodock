@@ -204,6 +204,8 @@ class BodockModuleIds {
     'memo',
     'calculator',
     'dictionary',
+    'class-msg',
+    'meal-call',
   ];
 
   /// Legacy `sys-*` / `mod-*` IDs mapped to their canonical prefix-free ID.
@@ -272,6 +274,17 @@ class BodockModuleIds {
     'mod-teacher': 'teacher-hub',
     'mod-mealcall-teacher': 'meal-call',
     'mod-msgdock-teacher': 'class-msg',
+    'msgdock': 'class-msg',
+    'classmsg': 'class-msg',
+    'msg': 'class-msg',
+    'clockdock': 'clock',
+    'noisedock': 'noise',
+    'randomdock': 'random',
+    'calendardock': 'calendar',
+    'searchdock': 'search',
+    'videodock': 'video',
+    'calcdock': 'calculator',
+    'board-tools': 'pendock',
     'mod-seat-chart': 'seat-chart',
     'mod-scoreboard': 'scoreboard',
     'mod-memo': 'memo',

@@ -301,4 +301,61 @@ void main() {
       expect(find.textContaining('9학년 9반'), findsNothing);
     },
   );
+
+  test('Track S-2(d): MessageAckEntry.parseFromRtdb canonicalizes class keys, prevents hybrid school leak, and supports legacy aliases', () {
+    // 1. Canonical deduplication across 1_1, 1-1, and 1학년 1반
+    final deduped = MessageAckEntry.parseFromRtdb(
+      <String, dynamic>{
+        'byClass': <String, dynamic>{
+          '1_1': <String, dynamic>{
+            'classLabel': '1_1',
+            'respondedAt': 1000,
+            'schoolCode': '7010057',
+            'response': 'confirmed',
+          },
+          '1-1': <String, dynamic>{
+            'classLabel': '1학년 1반',
+            'respondedAt': 2000,
+            'schoolCode': '7010057',
+            'response': 'confirmed',
+            'responseText': '최신 확인',
+          },
+        },
+      },
+      expectedSchoolCode: '7010057',
+    );
+    expect(deduped.length, 1);
+    expect(deduped.first.classKey, '1-1');
+    expect(deduped.first.responseText, '최신 확인');
+
+    // 2. Hybrid record whose byClass only belongs to another school must NOT fall back to top-level flat fields
+    final hybridFiltered = MessageAckEntry.parseFromRtdb(
+      <String, dynamic>{
+        'respondedAt': 3000,
+        'classLabel': '1-1',
+        'byClass': <String, dynamic>{
+          '1-1': <String, dynamic>{
+            'classLabel': '1-1',
+            'respondedAt': 3000,
+            'schoolCode': '9999999',
+          },
+        },
+      },
+      expectedSchoolCode: '7010057',
+    );
+    expect(hybridFiltered, isEmpty);
+
+    // 3. Legacy flat record using acknowledgedAt and classKey
+    final legacyFlat = MessageAckEntry.parseFromRtdb(
+      <String, dynamic>{
+        'acknowledgedAt': 4000,
+        'classKey': '2_3',
+        'schoolCode': '7010057',
+      },
+      expectedSchoolCode: '7010057',
+    );
+    expect(legacyFlat.length, 1);
+    expect(legacyFlat.first.classKey, '2-3');
+    expect(legacyFlat.first.displayLabel, '2학년 3반');
+  });
 }

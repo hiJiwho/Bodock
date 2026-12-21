@@ -1805,10 +1805,6 @@ class BodockModuleManager extends ChangeNotifier {
   Future<void> setLowSpecMode(bool enabled) async {
     if (_lowSpecMode == enabled) return;
     _lowSpecMode = enabled;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(_lowSpecModePrefKey, enabled);
-    } catch (_) {}
     if (!_disposed) {
       if (_classTasksPollTimer != null) {
         _classTasksPollTimer?.cancel();
@@ -1826,6 +1822,11 @@ class BodockModuleManager extends ChangeNotifier {
       }
       notifyListeners();
     }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (_lowSpecMode != enabled) return;
+      await prefs.setBool(_lowSpecModePrefKey, enabled);
+    } catch (_) {}
   }
 
   static DateTime? _extractCacheUpdatedAt(Map<String, dynamic>? payload) {
@@ -9180,6 +9181,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
         _scheduleClassTasksSseReconnect();
         return;
       }
+      _classTasksSseRetryCount = 0;
 
       final lines = resp.stream
           .transform(utf8.decoder)
@@ -9323,6 +9325,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
         _scheduleClassroomSseReconnect();
         return;
       }
+      _classroomSseRetryCount = 0;
 
       final lines = resp.stream
           .transform(utf8.decoder)
@@ -9353,6 +9356,8 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
                   evt.path == '/cancelled' &&
                   evt.data == true)) {
             retractClassroomMealCall(docId: docId);
+          } else if (evt.event == 'put' || evt.event == 'patch') {
+            unawaited(_pollClassroomAlerts());
           }
         },
         onError: (_) {
@@ -9803,8 +9808,11 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
             return patchJson(eatCallUri, {'acknowledged': true});
           });
         }
-        final respKey = Uri.encodeComponent(alert.messageId ?? alert.id);
-        final classLabel = '$_grade-$_classNo';
+        final rawRespId = (alert.messageId ?? alert.id)
+            .replaceAll(RegExp(r'[.#$\[\]/]'), '_');
+        final respKey = Uri.encodeComponent(rawRespId);
+        final classLabel = '$_grade-$_classNo'
+            .replaceAll(RegExp(r'[.#$\[\]/]'), '_');
         final normalizedSchool = _schoolId.trim().toLowerCase();
         final ackEntry = <String, dynamic>{
           'response': response,
