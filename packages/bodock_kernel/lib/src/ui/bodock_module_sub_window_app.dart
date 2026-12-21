@@ -104,14 +104,14 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
             target?.id ?? canonicalId,
             fallback: target?.name ?? canonicalId,
           );
-    if (!kIsWeb && BodockNativeWindowLauncher.isSupported) {
-      final launched = await BodockNativeWindowLauncher.openModuleWindow(
+    if (!kIsWeb) {
+      final launchResult = await BodockNativeWindowLauncher.launch(
         moduleId: canonicalId,
         title: title,
         role: _manager.userRole,
         url: params['url']?.toString() ?? target?.url,
       );
-      if (launched) return;
+      if (launchResult.launched) return;
     }
     if (!mounted) return;
     await BodockModuleLauncher.openById(
@@ -120,9 +120,9 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
       canonicalId,
       params: params,
       onOpenStore: () {
-        if (!kIsWeb && BodockNativeWindowLauncher.isSupported) {
+        if (!kIsWeb) {
           unawaited(
-            BodockNativeWindowLauncher.openModuleWindow(
+            BodockNativeWindowLauncher.launch(
               moduleId: 'store',
               title: 'Bo-dock Store',
               role: _manager.userRole,

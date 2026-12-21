@@ -582,7 +582,7 @@ class BodockModuleManager extends ChangeNotifier {
   }
 
   static String _resolvedWebEntry(BodockModuleManifest manifest) {
-    final raw = manifest.entry?.trim() ?? '';
+    final raw = manifest.entry.trim();
     if (raw.isNotEmpty && raw.toLowerCase().endsWith('.html')) return raw;
     return 'index.html';
   }
