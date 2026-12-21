@@ -14,6 +14,12 @@ import '../widgets/console_widgets.dart';
 /// - RTDB `eat_calls` (온라인 교실 조회) & `teacher_inbox` (교실 쪽지 송신) 연동
 /// - 로컬 히스토리 영구 저장 (SharedPreferences)
 class MessageScreen extends StatefulWidget {
+  /// Clears the in-memory send history fallback cache (for widget tests).
+  @visibleForTesting
+  static void resetMemoryHistoryForTest() {
+    _MessageScreenState._memoryHistoryByKey.clear();
+  }
+
   const MessageScreen({
     super.key,
     required this.session,
@@ -31,6 +37,18 @@ class MessageScreen extends StatefulWidget {
 
 class _MessageScreenState extends State<MessageScreen> {
   static const String _historyPrefKey = 'bodock_teacher_web_messages_v1';
+  static final Map<String, List<TeacherMessageRecord>> _memoryHistoryByKey =
+      <String, List<TeacherMessageRecord>>{};
+  String _inferredSchoolCode = '';
+
+  String get _effectiveSchoolCode {
+    final configured = widget.session.normalizedSchoolCode;
+    if (configured.isNotEmpty) return configured;
+    return _inferredSchoolCode;
+  }
+
+  String get _memoryCacheKey =>
+      _effectiveSchoolCode.isNotEmpty ? _effectiveSchoolCode : '__default__';
 
   static const List<String> _quickPhrases = [
     '지금 교무실로 잠시 와 주세요.',
@@ -61,6 +79,10 @@ class _MessageScreenState extends State<MessageScreen> {
     super.initState();
     _grade = widget.session.homeroomGrade;
     _classNo = widget.session.homeroomClass;
+    final cached = _memoryHistoryByKey[_memoryCacheKey];
+    if (cached != null && cached.isNotEmpty) {
+      _history.addAll(cached);
+    }
     _loadHistory().then((_) {
       if (mounted && widget.session.enableRemoteSync) {
         unawaited(_pollMessageAcks());
@@ -159,16 +181,24 @@ class _MessageScreenState extends State<MessageScreen> {
       if (raw == null || raw.isEmpty) return;
       final decoded = jsonDecode(raw);
       if (decoded is List && mounted) {
+        final loaded = decoded
+            .whereType<Map>()
+            .map(
+              (e) => TeacherMessageRecord.fromJson(
+                Map<String, dynamic>.from(e),
+              ),
+            )
+            .toList();
         setState(() {
-          _history
-            ..clear()
-            ..addAll(
-              decoded.whereType<Map>().map(
-                    (e) => TeacherMessageRecord.fromJson(
-                      Map<String, dynamic>.from(e),
-                    ),
-                  ),
-            );
+          final seen = <String>{for (final r in _history) r.id};
+          for (final item in loaded) {
+            if (seen.add(item.id)) {
+              _history.add(item);
+            }
+          }
+          if (_history.length > 30) {
+            _history.removeRange(30, _history.length);
+          }
         });
       }
     } catch (_) {}
@@ -177,16 +207,23 @@ class _MessageScreenState extends State<MessageScreen> {
   Future<void> _saveHistory() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
+      final saved = await prefs.setString(
         _historyPrefKey,
         jsonEncode(_history.map((e) => e.toJson()).toList()),
       );
+      if (saved) {
+        _memoryHistoryByKey.remove(_memoryCacheKey);
+        return;
+      }
     } catch (_) {}
+    _memoryHistoryByKey[_memoryCacheKey] =
+        List<TeacherMessageRecord>.from(_history);
   }
 
   Future<void> _fetchOnlineRoomsFromEatCalls() async {
     if (mounted) setState(() => _loadingOnline = true);
     final found = <String>[];
+    final discoveredSchools = <String>{};
     final client = widget.httpClient ?? http.Client();
     final targetSchool = widget.session.normalizedSchoolCode;
     try {
@@ -203,15 +240,16 @@ class _MessageScreenState extends State<MessageScreen> {
         if (decoded is Map) {
           decoded.forEach((_, value) {
             if (value is Map) {
-              final entrySchool =
-                  (value['schoolCode'] ?? value['schoolId'] ?? '')
-                      .toString()
-                      .trim()
-                      .toLowerCase();
+              final entrySchool = BodockRtdbPaths.normalizeSchoolCode(
+                (value['schoolCode'] ?? value['schoolId'] ?? '').toString(),
+              );
               if (targetSchool.isNotEmpty &&
                   entrySchool.isNotEmpty &&
                   entrySchool != targetSchool) {
                 return;
+              }
+              if (entrySchool.isNotEmpty) {
+                discoveredSchools.add(entrySchool);
               }
               final g = (value['grade'] as num?)?.toInt();
               final c = (value['classNo'] as num?)?.toInt() ??
@@ -231,6 +269,9 @@ class _MessageScreenState extends State<MessageScreen> {
 
     if (!mounted) return;
     setState(() {
+      if (targetSchool.isEmpty && discoveredSchools.length == 1) {
+        _inferredSchoolCode = discoveredSchools.first;
+      }
       _onlineRooms
         ..clear()
         ..addAll(found);
@@ -252,6 +293,20 @@ class _MessageScreenState extends State<MessageScreen> {
       return;
     }
 
+    final schoolCode = _effectiveSchoolCode;
+    if (schoolCode.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            '학교 코드가 설정되지 않아 쪽지를 발송할 수 없습니다. 로그인/학교 설정을 먼저 확인해 주세요.',
+          ),
+          backgroundColor: BodockColors.warning,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
     setState(() => _sending = true);
     final now = DateTime.now();
     final hhmm =
@@ -259,7 +314,6 @@ class _MessageScreenState extends State<MessageScreen> {
     final targetKey = _allClasses ? 'ALL' : '${_grade}_$_classNo';
     final canonicalClassId = _allClasses ? 'ALL' : '$_grade-$_classNo';
     final targetLabel = _allClasses ? '전체 학급' : '$_grade학년 $_classNo반';
-    final schoolCode = widget.session.normalizedSchoolCode;
     final msgId = 'msg_${now.millisecondsSinceEpoch}';
     final resolvedTitle = title.isNotEmpty ? title : '교실 안내 쪽지';
     final resolvedText = body.isNotEmpty ? body : resolvedTitle;
@@ -292,41 +346,51 @@ class _MessageScreenState extends State<MessageScreen> {
       final client = widget.httpClient ?? http.Client();
       try {
         // 1. Canonical classroom message path read by BodockModuleManager
+        final latestPath = BodockRtdbPaths.messageLatestPath(
+          schoolCode,
+          classKey: canonicalClassId,
+          withJsonSuffix: true,
+        );
         final latestResp = await widget.session.rtdbRequestWithRetry(
           client,
           method: 'PUT',
-          relativePath:
-              'messages/${Uri.encodeComponent(schoolCode)}/$canonicalClassId/latest.json',
+          relativePath: latestPath,
           headers: const {'Content-Type': 'application/json'},
           body: jsonEncode(payload),
         );
 
-        // 2. Teacher inbox audit log (authenticated)
-        await widget.session.rtdbRequestWithRetry(
-          client,
-          method: 'POST',
-          relativePath:
-              'teacher_inbox/${Uri.encodeComponent(schoolCode)}/$targetKey.json',
-          headers: const {'Content-Type': 'application/json'},
-          body: jsonEncode(payload),
-        );
+        // 2. Teacher inbox audit log (best-effort)
+        try {
+          await widget.session.rtdbRequestWithRetry(
+            client,
+            method: 'POST',
+            relativePath:
+                'teacher_inbox/${Uri.encodeComponent(schoolCode)}/$targetKey.json',
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode(payload),
+          );
+        } catch (_) {}
 
-        // 3. Legacy eat_calls lastNote mirror (authenticated)
-        final eatResp = await widget.session.rtdbRequestWithRetry(
-          client,
-          method: 'PUT',
-          relativePath:
-              'eat_calls/${Uri.encodeComponent('${schoolCode}_$targetKey')}/lastNote.json',
-          headers: const {'Content-Type': 'application/json'},
-          body: jsonEncode(payload),
-        );
+        // 3. Legacy eat_calls lastNote mirror (best-effort)
+        http.Response? eatResp;
+        try {
+          eatResp = await widget.session.rtdbRequestWithRetry(
+            client,
+            method: 'PUT',
+            relativePath:
+                'eat_calls/${Uri.encodeComponent('${schoolCode}_$targetKey')}/lastNote.json',
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode(payload),
+          );
+        } catch (_) {}
 
         authFailed = latestResp.statusCode == 401 ||
             latestResp.statusCode == 403 ||
-            eatResp.statusCode == 401 ||
-            eatResp.statusCode == 403;
-        synced = (latestResp.statusCode >= 200 && latestResp.statusCode < 300) ||
-            (eatResp.statusCode >= 200 && eatResp.statusCode < 300);
+            eatResp?.statusCode == 401 ||
+            eatResp?.statusCode == 403;
+        // Require canonical classroom path write success so classrooms actually
+        // receive the banner before clearing the form.
+        synced = latestResp.statusCode >= 200 && latestResp.statusCode < 300;
       } catch (_) {
         synced = false;
       } finally {
@@ -366,7 +430,7 @@ class _MessageScreenState extends State<MessageScreen> {
       SnackBar(
         content: Text(
           synced
-              ? '$targetLabel 쪽지 전송 완료 (RTDB teacher_inbox 동기화)'
+              ? '$targetLabel 쪽지 전송 완료 (교실 홈 실시간 동기화)'
               : (authFailed
                   ? '$targetLabel 쪽지 동기화 실패 (인증 만료 — 입력 내용 유지됨)'
                   : '$targetLabel 쪽지 로컬 기록 완료 (오프라인 저장 — 재전송 가능)'),
@@ -388,9 +452,15 @@ class _MessageScreenState extends State<MessageScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final targetPath = _allClasses
-        ? 'teacher_inbox/${widget.session.schoolCode}/ALL.json'
-        : 'teacher_inbox/${widget.session.schoolCode}/${_grade}_$_classNo.json';
+    final effectiveSchool = _effectiveSchoolCode;
+    final canonicalClassId = _allClasses ? 'ALL' : '$_grade-$_classNo';
+    final targetPath = effectiveSchool.isEmpty
+        ? '학교 코드 미설정 (발송 전 학교 선택 필요)'
+        : BodockRtdbPaths.messageLatestPath(
+            effectiveSchool,
+            classKey: canonicalClassId,
+            withJsonSuffix: true,
+          );
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
@@ -401,7 +471,7 @@ class _MessageScreenState extends State<MessageScreen> {
             icon: Icons.mark_chat_unread_rounded,
             title: '교실 쪽지 발송',
             subtitle:
-                'RTDB eat_calls 온라인 교실 조회 및 teacher_inbox 실시간 쪽지 전달',
+                'RTDB 온라인 교실 조회 및 교실 홈 실시간 쪽지 전달 (messages/.../latest)',
             accentColor: BodockColors.primary,
             trailing: IconButton(
               onPressed: _loadingOnline ? null : _fetchOnlineRoomsFromEatCalls,

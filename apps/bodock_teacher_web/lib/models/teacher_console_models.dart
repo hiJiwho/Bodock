@@ -120,7 +120,8 @@ class TeacherSession {
   ValueNotifier<bool> get needsReauthListenable =>
       effectiveAuthCoordinator.needsReauth;
 
-  String get normalizedSchoolCode => schoolCode.trim().toLowerCase();
+  String get normalizedSchoolCode =>
+      BodockRtdbPaths.normalizeSchoolCode(schoolCode);
 
   /// Builds an RTDB REST URI under [TeacherConsoleConstants.rtdbBaseUrl],
   /// attaching `?auth=<idToken>` when a Firebase Auth ID token is present.

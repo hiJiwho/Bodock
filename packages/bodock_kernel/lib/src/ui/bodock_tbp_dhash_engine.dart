@@ -105,7 +105,7 @@ class BodockTbpDhashEngine {
     final trimmed = hash.trim();
     if (trimmed.isEmpty) return null;
     if (trimmed.toLowerCase().startsWith('dhash_')) return null;
-    if (RegExp(r'^ui_home(?:_|\$)', caseSensitive: false).hasMatch(trimmed)) {
+    if (RegExp(r'^ui_home(?:_|$)', caseSensitive: false).hasMatch(trimmed)) {
       return null;
     }
     final patterns = <RegExp>[
@@ -815,7 +815,7 @@ class BodockTbpDhashEngine {
           }
         }
         final isHomeHash = hash != null &&
-            RegExp(r'^ui_home(?:_|\$)', caseSensitive: false).hasMatch(hash.trim());
+            RegExp(r'^ui_home(?:_|$)', caseSensitive: false).hasMatch(hash.trim());
         final prevPage = _lastDetectedPage;
         _lastDetectedPage = isHomeHash
             ? null
@@ -1142,27 +1142,47 @@ class BodockTbpDhashEngine {
             try {
               var hasTsolUi = w.Ui && typeof w.Ui.switchScene === 'function';
               var hasTsolEbk = w.Ebk && typeof w.Ebk.goPage === 'function';
-              var tsolMetaLoaded = !!(w.Ebk && w.Ebk.pno2mcode && w.Ebk.pno2mcode.ebook && w.Ebk.pno2mcode.ebook.length > 1);
+              var tsolMap = w.Ebk && w.Ebk.pno2mcode && w.Ebk.pno2mcode.ebook;
+              var tsolMetaLoaded = !!(tsolMap && Array.isArray(tsolMap) && tsolMap.length > 1);
               if (hasTsolUi && hasTsolEbk && tsolMetaLoaded) {
-                var tsolMin = Number(w.Ebk.pno2mcode.ebook[0]) || 1;
-                var tsolMax = w.Ebk.pno2mcode.ebook.length - 1;
+                var tsolMin = Number(tsolMap[0]) || 1;
+                var tsolMax = tsolMap.length - 1;
                 var tsolP = parseInt(targetPage, 10);
                 if (!isNaN(tsolP)) {
                   if (tsolP < tsolMin) tsolP = tsolMin;
                   if (tsolP > tsolMax) tsolP = tsolMax;
                   var isTsolHome = !!(w.Ui.scene && w.Ui.scene !== 'ebook');
                   if (!isTsolHome || allowHomeUi) {
+                    var tsolBefore = readWindowPage(w);
                     if (w.Ui.scene !== 'ebook') {
                       if (w.Ui.now) w.Ui.now.ebook_pno = tsolP;
                       w.Ui.switchScene('ebook', { pno: tsolP });
                       if (w.Home && typeof w.Home.clearUnitMenu === 'function') {
                         try { w.Home.clearUnitMenu(); } catch(_) {}
                       }
+                      var tsolAfterSwitch = readWindowPage(w);
+                      if (tsolBefore === null || tsolAfterSwitch === null || tsolAfterSwitch !== tsolBefore || tsolBefore === tsolP) {
+                        acted = true;
+                        return true;
+                      }
                     } else {
-                      w.Ebk.goPage(tsolP, 'ebook');
+                      var tsolRes = w.Ebk.goPage(tsolP, 'ebook');
+                      var tsolIsPromise = !!(tsolRes && typeof tsolRes.then === 'function');
+                      var tsolAfter = readWindowPage(w);
+                      if (tsolRes !== false && (tsolIsPromise || tsolBefore === null || tsolAfter === null || tsolAfter !== tsolBefore || tsolBefore === tsolP)) {
+                        acted = true;
+                        return true;
+                      }
+                      if (allowHomeUi) {
+                        if (w.Ui.now) w.Ui.now.ebook_pno = tsolP;
+                        w.Ui.switchScene('ebook', { pno: tsolP });
+                        var tsolAfterRetry = readWindowPage(w);
+                        if (tsolBefore === null || tsolAfterRetry === null || tsolAfterRetry !== tsolBefore || tsolBefore === tsolP) {
+                          acted = true;
+                          return true;
+                        }
+                      }
                     }
-                    acted = true;
-                    return true;
                   }
                 }
               } else if (hasTsolEbk && allowHomeUi && (!w.Ui || w.Ui.scene === 'ebook' || typeof w.Ui.switchScene !== 'function')) {
@@ -1286,7 +1306,7 @@ class BodockTbpDhashEngine {
           if (!doc || !targetPage || acted) return false;
           try {
             var inputs = doc.querySelectorAll(
-              '#home_go_ebook input, #page_go_ebook input, ' +
+              '#page_go_ebook input, #home_go_ebook input, ' +
               'input.page, input[class*="page" i], input[id*="page" i], input[name*="page" i], ' +
               'input[id*="pno" i], input[class*="pno" i], ' +
               'input[aria-label*="쪽"], input[placeholder*="쪽"], ' +
@@ -1480,8 +1500,11 @@ class BodockTbpDhashEngine {
     ''';
 
     final rawResult = await _executeScript(script);
-    triggerBurstCapture(immediate: false);
-    return _parseNavActedResult(rawResult);
+    final acted = _parseNavActedResult(rawResult);
+    if (acted) {
+      triggerBurstCapture(immediate: false);
+    }
+    return acted;
   }
 
   /// Parses the JS return value from [navigatePage].
@@ -1563,14 +1586,81 @@ class BodockTbpDhashEngine {
     }
   }
 
-  void dispose() {
+  /// Returns a lightweight JS probe that checks whether the loaded WebView
+  /// actually painted visible content (text, loaded image, canvas, iframe, or
+  /// non-trivial SVG/video) rather than staying on a white blank screen.
+  static String buildContentReadinessProbeJs() {
+    return r'''
+(function() {
+  try {
+    var readyState = (document && document.readyState) ? document.readyState : '';
+    var body = document && document.body;
+    if (!body) return JSON.stringify({ ready: false, reason: 'no_body', readyState: readyState });
+    var textLen = (body.innerText || '').trim().length;
+    if (textLen >= 2) {
+      return JSON.stringify({ ready: true, reason: 'text', readyState: readyState, textLen: textLen });
+    }
+    var imgs = document.querySelectorAll('img');
+    for (var i = 0; i < imgs.length; i++) {
+      var img = imgs[i];
+      if (img && img.complete && img.naturalWidth > 0) {
+        var r = img.getBoundingClientRect();
+        if (r && r.width >= 32 && r.height >= 32) {
+          return JSON.stringify({ ready: true, reason: 'img', readyState: readyState });
+        }
+      }
+    }
+    var media = document.querySelectorAll('canvas, iframe, svg, video');
+    for (var j = 0; j < media.length; j++) {
+      var el = media[j];
+      var mr = el && el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+      if (mr && mr.width >= 64 && mr.height >= 64) {
+        return JSON.stringify({ ready: true, reason: el.tagName.toLowerCase(), readyState: readyState });
+      }
+    }
+    return JSON.stringify({ ready: false, reason: 'blank', readyState: readyState, textLen: textLen });
+  } catch (e) {
+    return JSON.stringify({ ready: false, reason: 'error' });
+  }
+})();
+''';
+  }
+
+  /// Parses the result of [buildContentReadinessProbeJs].
+  static bool parseContentReadinessResult(dynamic raw) {
+    if (raw == null) return false;
+    if (raw is bool) return raw;
+    if (raw is Map) return raw['ready'] == true;
+    var text = raw.toString().trim();
+    if (text.isEmpty || text == 'null' || text == 'undefined') return false;
+    try {
+      dynamic decoded = jsonDecode(text);
+      if (decoded is String) {
+        decoded = jsonDecode(decoded);
+      }
+      if (decoded is Map) {
+        return decoded['ready'] == true;
+      }
+      if (decoded is bool) return decoded;
+    } catch (_) {}
+    return text.contains('"ready":true');
+  }
+
+  /// Evaluates [buildContentReadinessProbeJs] on the attached controller.
+  Future<bool> checkContentReadiness() async {
+    if (_disposed) return false;
+    final raw = await _executeScript(buildContentReadinessProbeJs());
+    return parseContentReadinessResult(raw);
+  }
+
+  void dispose({bool runJsCleanup = true}) {
     final ctrl = _controller;
     _disposed = true;
     _focusPollingTimer?.cancel();
     _focusPollingTimer = null;
     _cancelBurstTimers();
     _controller = null;
-    if (ctrl != null && !ctrl.isDisposed) {
+    if (runJsCleanup && ctrl != null && !ctrl.isDisposed) {
       unawaited(
         ctrl
             .evaluateJavascript('if (window.__bstCleanup) { window.__bstCleanup(); }')

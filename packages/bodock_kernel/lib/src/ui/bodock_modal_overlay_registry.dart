@@ -1,14 +1,27 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 
 /// Shared state-based registry for active modal overlays (e.g. TBP viewer dialog)
 /// so sub-window Escape handlers never close the host CloudDock window while a
-/// modal overlay owns Escape or is finishing its close frame.
+/// modal overlay owns Escape or is finishing its close transition.
 class BodockModalOverlayRegistry {
   BodockModalOverlayRegistry();
 
   static final BodockModalOverlayRegistry instance =
       BodockModalOverlayRegistry();
+
+  /// Default post-close Escape suppression window so delayed or duplicate
+  /// Escape key events arriving after WebView2 focus reclaim cannot close the
+  /// underlying CloudDock sub-window.
+  static const Duration defaultReleaseCooldown = Duration(milliseconds: 350);
+
+  @visibleForTesting
+  static DateTime Function() clockNow = DateTime.now;
+
+  /// Returns the current wall-clock timestamp (overridable in tests via [clockNow]).
+  static DateTime now() => clockNow();
 
   final Set<Object> _activeTokens = <Object>{};
   final ValueNotifier<int> activeCount = ValueNotifier<int>(0);
@@ -16,12 +29,54 @@ class BodockModalOverlayRegistry {
   /// True while a token release is deferred through the end of the current frame
   /// so any same-frame / bubbling Escape event still sees Escape as blocked.
   bool _releaseFrameGuard = false;
+  int _releaseGuardGen = 0;
+
+  /// Timer-free post-release cooldown tracking using both wall-clock time and
+  /// Flutter frame timestamps so real idle windows AND FakeAsync widget tests
+  /// expire cleanly without leaving pending [Timer]s.
+  DateTime? _cooldownStartWall;
+  Duration? _cooldownStartFrame;
+  Duration _cooldownDuration = Duration.zero;
+
+  static Duration? _tryCurrentFrameTimeStamp() {
+    try {
+      return SchedulerBinding.instance.currentSystemFrameTimeStamp;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  bool get _isReleaseCooldownActive {
+    final wallStart = _cooldownStartWall;
+    if (wallStart == null || _cooldownDuration <= Duration.zero) {
+      return false;
+    }
+    final wallElapsed = clockNow().difference(wallStart);
+    var elapsed = wallElapsed;
+    final frameStart = _cooldownStartFrame;
+    final frameNow = _tryCurrentFrameTimeStamp();
+    if (frameStart != null && frameNow != null) {
+      final frameElapsed = frameNow - frameStart;
+      if (frameElapsed > elapsed) {
+        elapsed = frameElapsed;
+      }
+    }
+    if (elapsed >= _cooldownDuration) {
+      _cooldownStartWall = null;
+      _cooldownStartFrame = null;
+      _cooldownDuration = Duration.zero;
+      _releaseFrameGuard = false;
+      return false;
+    }
+    return true;
+  }
 
   /// Whether at least one modal overlay is currently active.
   bool get hasActiveOverlay => _activeTokens.isNotEmpty;
 
   /// Whether sub-window Escape close should be suppressed right now.
-  bool get isEscapeBlocked => _activeTokens.isNotEmpty || _releaseFrameGuard;
+  bool get isEscapeBlocked =>
+      _activeTokens.isNotEmpty || _isReleaseCooldownActive || _releaseFrameGuard;
 
   /// Acquires an ownership token for a modal overlay.
   Object acquire() {
@@ -34,27 +89,45 @@ class BodockModalOverlayRegistry {
   /// Releases a previously acquired ownership token.
   ///
   /// When [deferThroughCurrentFrame] is true (default), Escape remains blocked
-  /// until the current frame finishes so duplicate or bubbling Escape events
-  /// from the closing modal cannot close the underlying sub-window.
-  void release(Object token, {bool deferThroughCurrentFrame = true}) {
+  /// through the end of the current frame AND for [cooldown] (default 350 ms)
+  /// so duplicate or delayed Escape events from the closing modal cannot close
+  /// the underlying sub-window.
+  void release(
+    Object token, {
+    bool deferThroughCurrentFrame = true,
+    Duration cooldown = defaultReleaseCooldown,
+  }) {
     final removed = _activeTokens.remove(token);
     activeCount.value = _activeTokens.length;
     if (!removed || !deferThroughCurrentFrame) {
       return;
     }
+    final gen = ++_releaseGuardGen;
     _releaseFrameGuard = true;
-    void clearGuard() {
-      _releaseFrameGuard = false;
+    void clearFrameGuard() {
+      if (_releaseGuardGen == gen) {
+        _releaseFrameGuard = false;
+      }
+    }
+
+    if (cooldown > Duration.zero) {
+      _cooldownStartWall = clockNow();
+      _cooldownStartFrame = _tryCurrentFrameTimeStamp();
+      _cooldownDuration = cooldown;
+    } else {
+      _cooldownStartWall = null;
+      _cooldownStartFrame = null;
+      _cooldownDuration = Duration.zero;
     }
 
     try {
       SchedulerBinding.instance.addPostFrameCallback((_) {
-        clearGuard();
+        clearFrameGuard();
       });
       SchedulerBinding.instance.scheduleFrame();
     } catch (_) {
       // Fallback for non-binding unit tests.
-      Future<void>.microtask(clearGuard);
+      Future<void>.microtask(clearFrameGuard);
     }
   }
 
@@ -63,6 +136,10 @@ class BodockModalOverlayRegistry {
   void resetForTest() {
     _activeTokens.clear();
     _releaseFrameGuard = false;
+    _cooldownStartWall = null;
+    _cooldownStartFrame = null;
+    _cooldownDuration = Duration.zero;
+    _releaseGuardGen = 0;
     activeCount.value = 0;
   }
 }

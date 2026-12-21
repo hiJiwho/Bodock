@@ -602,7 +602,16 @@ class BodockTbpWebBlockedDialog extends StatelessWidget {
           ),
         TextButton(
           key: const Key('bodock_tbp_close_button'),
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: () {
+            final route = ModalRoute.of(context);
+            if (route != null && route.isActive) {
+              if (route.isCurrent && (route.navigator?.canPop() ?? false)) {
+                route.navigator!.pop();
+              } else {
+                route.navigator?.removeRoute(route);
+              }
+            }
+          },
           child: const Text('닫기'),
         ),
       ],
@@ -639,6 +648,10 @@ class BodockTbpViewerDialog extends StatefulWidget {
     this.webViewController,
     this.dhashEngine,
     this.storageService,
+    this.blankScreenWatchdogTimeout = const Duration(seconds: 12),
+    this.blankScreenPollInterval = const Duration(seconds: 1),
+    this.enableBlankScreenWatchdog = true,
+    this.forceBlankScreenWatchdogForTest = false,
   });
 
   final String title;
@@ -655,6 +668,10 @@ class BodockTbpViewerDialog extends StatefulWidget {
   final BodockNativeWebViewController? webViewController;
   final BodockTbpDhashEngine? dhashEngine;
   final BodockTbpStorageService? storageService;
+  final Duration blankScreenWatchdogTimeout;
+  final Duration blankScreenPollInterval;
+  final bool enableBlankScreenWatchdog;
+  final bool forceBlankScreenWatchdogForTest;
 
   @override
   State<BodockTbpViewerDialog> createState() => _BodockTbpViewerDialogState();
@@ -694,9 +711,14 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   int? _totalPages;
   bool _isClosing = false;
   bool _webViewPageLoaded = false;
+  bool _webViewContentReady = false;
+  bool _webViewBlankTimedOut = false;
   bool _webViewError = false;
   bool _autoRetriedOnce = false;
   int _webViewReloadNonce = 0;
+  Timer? _readinessWatchdogTimer;
+  Timer? _readinessPollTimer;
+  bool _readinessProbeInFlight = false;
   Object? _modalOverlayToken;
   DateTime? _lastReclaimFocusAt;
   final List<Timer> _postJumpCheckTimers = <Timer>[];
@@ -807,6 +829,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     _pageJumpFocusNode.addListener(_onPageJumpFocusChanged);
     if (!kIsWeb) {
       _dhashEngine.attachController(_webViewController);
+      _startBlankScreenWatchdog();
     }
 
     final pkgCandidate = (widget.packagePath ?? '').trim().isNotEmpty
@@ -864,6 +887,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     _longPressTimer?.cancel();
     _laserFadeTimer?.cancel();
     _feedbackTimer?.cancel();
+    _cancelBlankScreenWatchdog();
     for (final t in _postJumpCheckTimers) {
       t.cancel();
     }
@@ -1558,14 +1582,19 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     if (!_pageJumpFocusNode.hasFocus && _pageJumpFocusNode.canRequestFocus) {
       _pageJumpFocusNode.requestFocus();
     }
-    if (mounted) setState(() {});
     unawaited(() async {
       await _reclaimHostFocus(force: true);
       if (!mounted || _isClosing) return;
-      if (!_pageJumpFocusNode.hasFocus && _pageJumpFocusNode.canRequestFocus) {
+      if (_pageJumpFocusNode.canRequestFocus) {
         _pageJumpFocusNode.requestFocus();
+        try {
+          unawaited(
+            SystemChannels.textInput
+                .invokeMethod<void>('TextInput.show')
+                .catchError((_) {}),
+          );
+        } catch (_) {}
       }
-      if (mounted) setState(() {});
     }());
   }
 
@@ -1573,7 +1602,6 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     if (_pageJumpFocusNode.hasFocus) {
       _reclaimHostFocusThrottled();
     }
-    if (mounted) setState(() {});
   }
 
   void _onWebViewJsMessage(String raw) {
@@ -1658,21 +1686,109 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     } catch (_) {}
   }
 
+  bool get _shouldRunBlankScreenProbe =>
+      widget.enableBlankScreenWatchdog &&
+      !kIsWeb &&
+      (_webViewController.engineName != 'headless' ||
+          widget.forceBlankScreenWatchdogForTest);
+
+  void _cancelBlankScreenWatchdog() {
+    _readinessWatchdogTimer?.cancel();
+    _readinessWatchdogTimer = null;
+    _readinessPollTimer?.cancel();
+    _readinessPollTimer = null;
+    _readinessProbeInFlight = false;
+  }
+
+  void _startBlankScreenWatchdog() {
+    if (!_shouldRunBlankScreenProbe || _isClosing) return;
+    _cancelBlankScreenWatchdog();
+    _readinessWatchdogTimer = Timer(widget.blankScreenWatchdogTimeout, () {
+      if (!mounted || _isClosing || _webViewContentReady) return;
+      if (!_autoRetriedOnce) {
+        _autoRetriedOnce = true;
+        _handleWebViewRetry(isAuto: true);
+        return;
+      }
+      _cancelBlankScreenWatchdog();
+      setState(() {
+        _webViewPageLoaded = true;
+        _webViewError = true;
+        _webViewBlankTimedOut = true;
+      });
+    });
+  }
+
+  void _startContentReadinessPolling() {
+    if (!_shouldRunBlankScreenProbe || _isClosing) {
+      _autoRetriedOnce = false;
+      if (mounted && !_webViewContentReady) {
+        setState(() {
+          _webViewContentReady = true;
+          _webViewBlankTimedOut = false;
+          _webViewError = false;
+        });
+      }
+      return;
+    }
+    if (_readinessWatchdogTimer == null || !_readinessWatchdogTimer!.isActive) {
+      _startBlankScreenWatchdog();
+    }
+    _readinessPollTimer?.cancel();
+    unawaited(_probeWebViewContentReadiness());
+    _readinessPollTimer = Timer.periodic(widget.blankScreenPollInterval, (_) {
+      unawaited(_probeWebViewContentReadiness());
+    });
+  }
+
+  Future<void> _probeWebViewContentReadiness() async {
+    if (!mounted || _isClosing || _webViewContentReady || _readinessProbeInFlight) {
+      return;
+    }
+    _readinessProbeInFlight = true;
+    try {
+      final ready = await _dhashEngine.checkContentReadiness();
+      if (!mounted || _isClosing) return;
+      if (ready) {
+        _cancelBlankScreenWatchdog();
+        _autoRetriedOnce = false;
+        setState(() {
+          _webViewContentReady = true;
+          _webViewBlankTimedOut = false;
+          _webViewError = false;
+        });
+      }
+    } finally {
+      _readinessProbeInFlight = false;
+    }
+  }
+
   void _handleWebViewRetry({bool isAuto = false}) {
     if (!mounted || _isClosing) return;
+    _cancelBlankScreenWatchdog();
     final activeUrl = _resolvedUrl.trim();
+    if (!isAuto) {
+      _autoRetriedOnce = false;
+    }
     setState(() {
       _webViewPageLoaded = false;
+      _webViewContentReady = false;
+      _webViewBlankTimedOut = false;
       _webViewError = false;
       _lastAppliedZoom = -1.0;
       _webViewReloadNonce++;
     });
     _webViewController.clearError();
+    _startBlankScreenWatchdog();
     if (isAuto) {
+      _showFeedback('교과서 화면이 비어 있어 자동으로 다시 불러오는 중입니다...');
+    } else {
       _showFeedback('교과서 화면을 다시 불러오는 중입니다...');
     }
     if (activeUrl.isNotEmpty && _webViewController.engineName == 'headless') {
       unawaited(_webViewController.loadUrl(activeUrl));
+    } else {
+      unawaited(_webViewController.reload());
     }
   }
 
@@ -1681,6 +1797,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     final dialogRoute = ModalRoute.of(context);
     final routeNav = dialogRoute?.navigator ?? Navigator.of(context);
     setState(() => _isClosing = true);
+    _cancelBlankScreenWatchdog();
     _longPressTimer?.cancel();
     _longPressTimer = null;
     _laserFadeTimer?.cancel();
@@ -1692,7 +1809,8 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     }
     _postJumpCheckTimers.clear();
     if (_ownsDhashEngine) {
-      _dhashEngine.dispose();
+      // Avoid firing unawaited WebView2 JS cleanup concurrently with teardown.
+      _dhashEngine.dispose(runJsCleanup: false);
     }
     try {
       await _saveCurrentState().timeout(const Duration(milliseconds: 250));
@@ -1712,6 +1830,9 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
       // Never block closing the viewer if WebView2 teardown stalls.
     }
     if (!mounted) return;
+    // Strictly pop/remove ONLY this dialog's own active route. Never fall back
+    // to popping an underlying CloudDock sub-window route if dialogRoute is
+    // already inactive.
     var popped = false;
     if (dialogRoute != null && dialogRoute.isActive) {
       if (dialogRoute.isCurrent && routeNav.canPop()) {
@@ -1721,7 +1842,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
         routeNav.removeRoute(dialogRoute);
         popped = true;
       }
-    } else if (routeNav.canPop()) {
+    } else if (dialogRoute == null && routeNav.canPop()) {
       routeNav.pop();
       popped = true;
     }
@@ -1745,7 +1866,6 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
       _showFeedback('1~$maxPage 사이의 쪽수를 입력해 주세요.');
       return;
     }
-    _pageJumpFocusNode.unfocus();
     _pendingNavDelta = null;
     _pendingNavAt = null;
     final beforeHash = _currentDhash;
@@ -1755,13 +1875,14 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
       targetPage: target,
     );
     if (!mounted) return;
-    unawaited(_reclaimHostFocus(force: true));
-    if (_keyboardFocus.canRequestFocus) {
-      _keyboardFocus.requestFocus();
-    }
     if (!acted) {
       _showFeedback('$target쪽으로 이동하지 못했습니다. (현재 $_currentPage쪽)');
       return;
+    }
+    _pageJumpFocusNode.unfocus();
+    unawaited(_reclaimHostFocus(force: true));
+    if (_keyboardFocus.canRequestFocus) {
+      _keyboardFocus.requestFocus();
     }
     _pageJumpController.clear();
     _pageJumpDraft = '';
@@ -1776,12 +1897,20 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
       t.cancel();
     }
     _postJumpCheckTimers.clear();
-    for (final delayMs in const <int>[250, 700, 1300]) {
+    const checkDelays = <int>[250, 700, 1300];
+    for (var idx = 0; idx < checkDelays.length; idx++) {
+      final delayMs = checkDelays[idx];
+      final isFinalCheck = idx == checkDelays.length - 1;
       _postJumpCheckTimers.add(
         Timer(Duration(milliseconds: delayMs), () {
           if (!mounted || _isClosing) return;
           if (_currentPage == target) return;
           _dhashEngine.requestLightweightCheck(force: true);
+          if (isFinalCheck &&
+              _currentDhash == beforeHash &&
+              _webViewController.engineName != 'headless') {
+            _showFeedback('$target쪽으로 이동하지 못했습니다. (현재 $_currentPage쪽)');
+          }
         }),
       );
     }
@@ -2937,17 +3066,22 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                                                               seconds: 15,
                                                             ),
                                                             onPageStarted: (_) {
+                                                              _startBlankScreenWatchdog();
                                                               if (mounted &&
-                                                                  (_webViewPageLoaded || _webViewError)) {
+                                                                  (_webViewPageLoaded ||
+                                                                      _webViewContentReady ||
+                                                                      _webViewError ||
+                                                                      _webViewBlankTimedOut)) {
                                                                 setState(() {
                                                                   _webViewPageLoaded = false;
+                                                                  _webViewContentReady = false;
+                                                                  _webViewBlankTimedOut = false;
                                                                   _webViewError = false;
                                                                 });
                                                               }
                                                             },
                                                             onPageFinished:
                                                                 (_) {
-                                                              _autoRetriedOnce = false;
                                                               if (mounted &&
                                                                   (!_webViewPageLoaded || _webViewError)) {
                                                                 setState(() {
@@ -2955,6 +3089,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                                                                   _webViewError = false;
                                                                 });
                                                               }
+                                                              _startContentReadinessPolling();
                                                               _dhashEngine
                                                                   .requestHashNow(
                                                                     force: true,
@@ -2973,6 +3108,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                                                             },
                                                             onError: (_) {
                                                               if (!mounted || _isClosing) return;
+                                                              _cancelBlankScreenWatchdog();
                                                               if (!_autoRetriedOnce) {
                                                                 _autoRetriedOnce = true;
                                                                 _handleWebViewRetry(
@@ -2983,12 +3119,18 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                                                               setState(() {
                                                                 _webViewPageLoaded = true;
                                                                 _webViewError = true;
+                                                                _webViewBlankTimedOut = true;
                                                               });
                                                             },
                                                             backgroundColor:
                                                                 Colors.white,
                                                           ),
-                                                        if (!kIsWeb && !_isClosing && !_webViewPageLoaded && !_webViewError && _webViewController.engineName != 'headless')
+                                                        if (!kIsWeb &&
+                                                            !_isClosing &&
+                                                            !_webViewContentReady &&
+                                                            !_webViewError &&
+                                                            !_webViewBlankTimedOut &&
+                                                            _shouldRunBlankScreenProbe)
                                                           IgnorePointer(
                                                             child: ColoredBox(
                                                               key: const Key('bodock_tbp_loading_overlay'),
@@ -3002,6 +3144,74 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                                                                     Text(
                                                                       '교과서 화면을 불러오는 중입니다...',
                                                                       style: TextStyle(fontSize: 13, color: Color(0xFF4B5563)),
+                                                                    ),
+                                                                  ],
+                                                                ),
+                                                              ),
+                                                            ),
+                                                          ),
+                                                        if (!kIsWeb &&
+                                                            !_isClosing &&
+                                                            (_webViewError ||
+                                                                _webViewBlankTimedOut))
+                                                          ColoredBox(
+                                                            key: const Key('bodock_tbp_blank_retry_overlay'),
+                                                            color: const Color(0xFFF8FAFC),
+                                                            child: Center(
+                                                              child: Padding(
+                                                                padding: const EdgeInsets.all(24),
+                                                                child: Column(
+                                                                  mainAxisSize: MainAxisSize.min,
+                                                                  children: [
+                                                                    const Icon(
+                                                                      Icons.refresh_rounded,
+                                                                      size: 36,
+                                                                      color: Color(0xFF475569),
+                                                                    ),
+                                                                    const SizedBox(height: 12),
+                                                                    const Text(
+                                                                      '교과서 화면이 표시되지 않았습니다.',
+                                                                      style: TextStyle(
+                                                                        fontSize: 15,
+                                                                        fontWeight: FontWeight.w600,
+                                                                        color: Color(0xFF0F172A),
+                                                                      ),
+                                                                    ),
+                                                                    const SizedBox(height: 6),
+                                                                    const Text(
+                                                                      '다시 시도를 누르거나 외부 브라우저로 열어 주세요.',
+                                                                      style: TextStyle(
+                                                                        fontSize: 13,
+                                                                        color: Color(0xFF475569),
+                                                                      ),
+                                                                    ),
+                                                                    const SizedBox(height: 16),
+                                                                    Wrap(
+                                                                      spacing: 10,
+                                                                      children: [
+                                                                        FilledButton.icon(
+                                                                          key: const Key('bodock_tbp_retry_button'),
+                                                                          onPressed: () =>
+                                                                              _handleWebViewRetry(
+                                                                            isAuto: false,
+                                                                          ),
+                                                                          icon: const Icon(
+                                                                            Icons.refresh_rounded,
+                                                                            size: 16,
+                                                                          ),
+                                                                          label: const Text('다시 시도'),
+                                                                        ),
+                                                                        OutlinedButton.icon(
+                                                                          onPressed: () => unawaited(
+                                                                            widget.onOpenExternal(),
+                                                                          ),
+                                                                          icon: const Icon(
+                                                                            Icons.open_in_new_rounded,
+                                                                            size: 16,
+                                                                          ),
+                                                                          label: const Text('외부 브라우저로 열기'),
+                                                                        ),
+                                                                      ],
                                                                     ),
                                                                   ],
                                                                 ),
@@ -3330,7 +3540,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                             ),
                           ),
                         ),
-                        onTap: () => unawaited(_reclaimHostFocus(force: true)),
+                        onTap: _reclaimHostFocusThrottled,
                         onChanged: (value) => _pageJumpDraft = value,
                         onSubmitted: _onPageJumpSubmitted,
                       ),
