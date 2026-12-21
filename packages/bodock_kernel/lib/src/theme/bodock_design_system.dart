@@ -176,6 +176,14 @@ class BodockPluginBrand {
       gradientEnd: Color(0xFFEF4444),
       icon: Icons.restaurant_rounded,
     ),
+    'cloud': BodockPluginBrand(
+      id: 'cloud',
+      displayName: 'CloudDock',
+      tagline: 'QR 클라우드 · 교과서 · 수업 자료',
+      gradientStart: Color(0xFF2563EB),
+      gradientEnd: Color(0xFF22D3EE),
+      icon: Icons.cloud_done_rounded,
+    ),
     'mod-cloud': BodockPluginBrand(
       id: 'mod-cloud',
       displayName: 'CloudDock',
@@ -502,9 +510,24 @@ class BodockPluginBrand {
     final normalized = moduleId.trim().toLowerCase();
     var direct = registry[normalized];
     if (direct == null) {
-      // v3 canonical IDs (e.g. `clock`) resolve through legacy aliases (`mod-clock`).
+      final canonical = BodockModuleIds.canonicalize(normalized).toLowerCase();
+      direct = registry[canonical];
+    }
+    if (direct == null) {
+      // v3 canonical IDs (e.g. `clock`) resolve through legacy aliases (`mod-clock`),
+      // skipping deprecated hidden legacy aliases like `drive-manager` so canonical
+      // `cloud` never resolves to `DriveManager`.
       for (final alias in BodockModuleIds.aliasesFor(normalized)) {
-        direct = registry[alias.toLowerCase()];
+        final lower = alias.toLowerCase();
+        if (lower == 'drive-manager' ||
+            lower == 'mod-drive-manager' ||
+            lower == 'drive_manager' ||
+            lower == 'mod_drive_manager' ||
+            lower == 'drivemanager' ||
+            lower == 'mod-drivemanager') {
+          continue;
+        }
+        direct = registry[lower];
         if (direct != null) break;
       }
     }
@@ -567,8 +590,21 @@ String bodockDisplayName(String moduleId, {String? fallback}) {
   final normalized = moduleId.trim().toLowerCase();
   BodockPluginBrand? brand = BodockPluginBrand.registry[normalized];
   if (brand == null) {
+    final canonical = BodockModuleIds.canonicalize(normalized).toLowerCase();
+    brand = BodockPluginBrand.registry[canonical];
+  }
+  if (brand == null) {
     for (final alias in BodockModuleIds.aliasesFor(normalized)) {
-      brand = BodockPluginBrand.registry[alias.toLowerCase()];
+      final lower = alias.toLowerCase();
+      if (lower == 'drive-manager' ||
+          lower == 'mod-drive-manager' ||
+          lower == 'drive_manager' ||
+          lower == 'mod_drive_manager' ||
+          lower == 'drivemanager' ||
+          lower == 'mod-drivemanager') {
+        continue;
+      }
+      brand = BodockPluginBrand.registry[lower];
       if (brand != null) break;
     }
   }

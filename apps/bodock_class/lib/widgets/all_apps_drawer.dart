@@ -252,7 +252,10 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
         .trim()
         .toLowerCase()
         .replaceAll(RegExp(r'[\s_-]+'), '');
-    if (compactTitle == 'drivemanager' || compactTitle == 'filesdock') {
+    final isExplicitCloudDock = canonical == 'cloud' &&
+        !BodockModuleManager.isHiddenModuleId(rawId);
+    if (!isExplicitCloudDock &&
+        (compactTitle == 'drivemanager' || compactTitle == 'filesdock')) {
       return true;
     }
     if (modId == 'second-layer' ||

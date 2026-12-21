@@ -143,8 +143,38 @@ void main() {
     );
 
     test(
-      'post-update device with official cloud v2.0.0 shows single official CloudDock without duplicates',
+      'canonical cloud ID resolves to CloudDock brand (never DriveManager) and findModuleById skips hidden drive-manager',
       () {
+        expect(bodockDisplayName('cloud', fallback: 'CloudDock'), 'CloudDock');
+        expect(BodockPluginBrand.of('cloud').displayName, 'CloudDock');
+        expect(bodockDisplayName('mod-cloud', fallback: 'CloudDock'), 'CloudDock');
+
+        final manager = BodockModuleManager();
+        addTearDown(manager.dispose);
+        manager.seedStoreStateForTest(
+          installedModules: <BodockModuleManifest>[
+            BodockModuleManifest.fromJson(const <String, dynamic>{
+              'id': 'drive-manager',
+              'name': 'DriveManager',
+              'tier': 'first',
+              'version': '1.0.0',
+              'modes': <String>['classroom', 'teacher'],
+            }),
+          ],
+        );
+        final found = manager.findModuleById('mod-cloud');
+        expect(found, isNotNull);
+        expect(BodockModuleManager.isHiddenModuleId(found!.id), isFalse);
+        expect(BodockModuleIds.canonicalize(found.id), 'cloud');
+      },
+    );
+
+    testWidgets(
+      'post-update-all state (8 sysmods + official cloud v2.0.0) renders single CloudDock in drawer and matches all search aliases',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1280, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
         final manager = BodockModuleManager();
         addTearDown(manager.dispose);
 
@@ -155,6 +185,27 @@ void main() {
               'name': 'DriveManager',
               'tier': 'first',
               'version': '1.0.0',
+              'modes': <String>['classroom', 'teacher'],
+            }),
+            BodockModuleManifest.fromJson(const <String, dynamic>{
+              'id': 'sys-auth',
+              'name': '인증 엔진',
+              'tier': 'system',
+              'version': '2.0.0',
+              'modes': <String>['classroom', 'teacher'],
+            }),
+            BodockModuleManifest.fromJson(const <String, dynamic>{
+              'id': 'sys-drive',
+              'name': 'Google 드라이브 브리지',
+              'tier': 'system',
+              'version': '2.0.0',
+              'modes': <String>['classroom', 'teacher'],
+            }),
+            BodockModuleManifest.fromJson(const <String, dynamic>{
+              'id': 'sys-pdf',
+              'name': 'PDF 판서 뷰어',
+              'tier': 'system',
+              'version': '2.0.0',
               'modes': <String>['classroom', 'teacher'],
             }),
             BodockModuleManifest.fromJson(const <String, dynamic>{
@@ -175,6 +226,69 @@ void main() {
         expect(cloudMatches, hasLength(1));
         expect(cloudMatches.single.id, 'cloud');
         expect(cloudMatches.single.version, '2.0.0');
+
+        final items = buildDrawerItemsFromManager(manager);
+        final openedIds = <String>[];
+        var dismissed = false;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: AllAppsDrawer(
+                apps: items,
+                settings: const LauncherVisualSettings(),
+                showSuggestions: false,
+                bodockManager: manager,
+                onLaunch: (_) {},
+                onPinToHome: (_) {},
+                onOpenBodockModule: openedIds.add,
+                onClose: () => dismissed = true,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 전체 tab: CloudDock visible (NOT mislabeled DriveManager and NOT dropped).
+        expect(find.text('CloudDock'), findsOneWidget);
+        expect(find.textContaining('DriveManager'), findsNothing);
+
+        // Bo-dock 모듈 tab single-click switch shows CloudDock.
+        await tester.tap(find.text('Bo-dock 모듈'));
+        await tester.pumpAndSettle();
+        expect(find.text('CloudDock'), findsOneWidget);
+
+        // All 6 required search keywords find CloudDock.
+        final searchField = find.byKey(const Key('all_apps_search_field'));
+        for (final query in const <String>[
+          'drive',
+          '드라이브',
+          'cloud',
+          '클라우드',
+          'tbp',
+          '교과서',
+        ]) {
+          await tester.enterText(searchField, query);
+          await tester.pumpAndSettle();
+          expect(find.text('CloudDock'), findsOneWidget, reason: 'query=$query');
+          expect(find.textContaining('해당하는 앱이 없습니다'), findsNothing);
+        }
+
+        // First single click on search clear X clears query immediately.
+        await tester.tap(find.byKey(const Key('all_apps_search_clear')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('all_apps_search_clear')), findsNothing);
+
+        // Tapping CloudDock launches canonical `cloud`.
+        await tester.tap(find.text('CloudDock'));
+        await tester.pumpAndSettle();
+        expect(openedIds, isNotEmpty);
+        expect(BodockModuleIds.canonicalize(openedIds.last), 'cloud');
+
+        // First single click on drawer back button dismisses drawer immediately.
+        await tester.tap(find.byKey(const Key('all_apps_back_button')));
+        await tester.pumpAndSettle();
+        expect(dismissed, isTrue);
       },
     );
   });

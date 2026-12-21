@@ -1805,6 +1805,12 @@ class BodockModuleManager extends ChangeNotifier {
 
     BodockModuleManifest? bestInstalled;
     for (final m in _installed.values) {
+      // Never return a hidden legacy alias (e.g. `drive-manager`) when looking up
+      // a non-hidden module like `mod-cloud` or `cloud`.
+      if (_isHiddenModuleId(m.id) &&
+          m.id.trim().toLowerCase() != lookupId.toLowerCase()) {
+        continue;
+      }
       if (aliases.contains(m.id) ||
           BodockModuleIds.canonicalize(m.id) == canonical) {
         if (bestInstalled == null ||

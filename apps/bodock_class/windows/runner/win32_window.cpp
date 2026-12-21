@@ -137,7 +137,8 @@ bool Win32Window::Create(const std::wstring& title,
   double scale_factor = dpi / 96.0;
 
   DWORD style = borderless
-                    ? (WS_POPUP | WS_THICKFRAME | WS_MAXIMIZEBOX)
+                    ? (WS_POPUP | WS_THICKFRAME | WS_MAXIMIZEBOX |
+                       WS_MINIMIZEBOX | WS_SYSMENU)
                     : WS_OVERLAPPEDWINDOW;
 
   HWND window = CreateWindow(

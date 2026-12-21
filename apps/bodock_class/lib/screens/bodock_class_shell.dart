@@ -60,6 +60,7 @@ class _BodockClassShellState extends State<BodockClassShell>
   final BodockFloatingWindowController _floatingController =
       BodockFloatingWindowController();
   final FocusNode _shellFocusNode = FocusNode(debugLabel: 'bodock_shell_focus');
+  bool _isAllAppsOpen = false;
   int _lastOpenSubWindowCount = 0;
   final BodockSleepScheduler _sleepScheduler = BodockSleepScheduler();
   final BodockCustomizationService _customization =
@@ -3330,9 +3331,14 @@ class _BodockClassShellState extends State<BodockClassShell>
                     onOpenBodockModule: (moduleId) =>
                         _openModuleById(moduleId, const {}),
                     onAllAppsClosed: _restoreShellFocus,
+                    onAllAppsVisibilityChanged: (open) {
+                      if (_isAllAppsOpen != open && mounted) {
+                        setState(() => _isAllAppsOpen = open);
+                      }
+                    },
                   ),
                 ),
-                if (photos.isNotEmpty)
+                if (!_isAllAppsOpen && photos.isNotEmpty)
                   Positioned(
                     top: 24,
                     right: 16,
@@ -3355,7 +3361,9 @@ class _BodockClassShellState extends State<BodockClassShell>
                     ),
                   ),
                 // Single top overlay column: badge / teacher bar / alert stack
-                // vertically instead of overlapping each other.
+                // vertically instead of overlapping each other. Hide non-alert
+                // home overlays while AllAppsDrawer is open so they never block
+                // the top-left `all_apps_back_button` or search bar.
                 Positioned(
                   top: 0,
                   left: 0,
@@ -3366,7 +3374,7 @@ class _BodockClassShellState extends State<BodockClassShell>
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (_isSpecialRoomActive) ...[
+                        if (!_isAllAppsOpen && _isSpecialRoomActive) ...[
                           Padding(
                             padding: const EdgeInsets.only(
                               top: 10,
@@ -3385,15 +3393,17 @@ class _BodockClassShellState extends State<BodockClassShell>
                           ),
                           _buildSpecialRoomDashboardCard(),
                         ],
-                        if (_manager.isOffline) _buildGlobalOfflineBadge(),
-                        if (isTeacherMode) _buildTeacherQuickBar(),
+                        if (!_isAllAppsOpen && _manager.isOffline)
+                          _buildGlobalOfflineBadge(),
+                        if (!_isAllAppsOpen && isTeacherMode)
+                          _buildTeacherQuickBar(),
                         if (activeAlert != null)
                           _buildClassroomAlertBanner(activeAlert),
                       ],
                     ),
                   ),
                 ),
-                if (isTeacherMode)
+                if (!_isAllAppsOpen && isTeacherMode)
                   Positioned(
                     right: 16,
                     bottom: 16,
