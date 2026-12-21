@@ -1549,7 +1549,8 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
       return;
     }
     _pageJumpFocusNode.unfocus();
-    _pendingNavDelta = 0;
+    _pendingNavDelta = null;
+    _pendingNavAt = null;
     final beforeHash = _currentDhash;
     final acted = await _dhashEngine.navigatePage(
       isNext: target >= _currentPage,
@@ -1572,6 +1573,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
       _showFeedback('$target쪽으로 이동');
       return;
     }
+    _dhashEngine.requestHashNow(force: true);
     _showFeedback('$target쪽으로 이동');
   }
 

@@ -1885,8 +1885,10 @@ class _BodockClassShellState extends State<BodockClassShell>
                                             final messenger = ScaffoldMessenger.maybeOf(context);
                                             if (kIsWeb) {
                                               messenger?.showSnackBar(
-                                                const SnackBar(
-                                                  content: Text('웹 환경에서는 login.bodock.753210.xyz에서 로그인해 주세요.'),
+                                                SnackBar(
+                                                  content: Text(
+                                                    '웹 환경에서는 ${Uri.parse(BodockDomains.loginPortalFallbackUrl).host}에서 로그인해 주세요.',
+                                                  ),
                                                 ),
                                               );
                                               return;

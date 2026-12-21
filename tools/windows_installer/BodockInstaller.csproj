@@ -16,7 +16,7 @@
     <Description>Lightweight WebView2 online installer for Bo-dock and Codock Studio</Description>
     <Copyright>Copyright (c) Bo-dock</Copyright>
     <PublishSingleFile>true</PublishSingleFile>
-    <SelfContained>false</SelfContained>
+    <SelfContained>true</SelfContained>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
