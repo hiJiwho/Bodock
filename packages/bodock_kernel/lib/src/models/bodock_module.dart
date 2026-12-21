@@ -370,7 +370,7 @@ class BodockModuleManifest {
     return modeAllowed && roleAllowed;
   }
 
-  /// True when this module is exclusively for Teacher app (`bodock_tools`).
+  /// True when this module is exclusively for Teacher mode inside `bodock_class`.
   bool get isTeacherOnly =>
       modes.isNotEmpty &&
       modes.contains('teacher') &&

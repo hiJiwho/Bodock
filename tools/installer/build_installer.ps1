@@ -113,6 +113,5 @@ if ($LASTEXITCODE -ne 0) {
 
 # Create named convenience variants (filename selects default edition)
 Copy-Item $OutExe (Join-Path $DistDir 'BoDock-Launcher-Setup.exe') -Force
-Copy-Item $OutExe (Join-Path $DistDir 'BoDock-Tools-Setup.exe') -Force
 
 Write-Host "=== Built successfully: $OutExe ===" -ForegroundColor Green

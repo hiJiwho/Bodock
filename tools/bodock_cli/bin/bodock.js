@@ -268,7 +268,7 @@ function cmdRegistry(distDirs, flags) {
         ],
       },
       teacher: {
-        name: 'Bo-dock Tools · 교사용',
+        name: 'Bo-dock · 교사용',
         modules: [
           'sys-store',
           'sys-auth',
@@ -284,7 +284,7 @@ function cmdRegistry(distDirs, flags) {
         ],
       },
       student: {
-        name: 'Bo-dock Tools · 학생용',
+        name: 'Bo-dock · 학생용',
         modules: [
           'sys-store',
           'sys-rtdb',

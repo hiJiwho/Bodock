@@ -17,7 +17,7 @@ using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("Bo-dock Online Installer")]
-[assembly: AssemblyDescription("Bo-dock 온라인 설치 및 관리 마법사 (Launcher / Tools)")]
+[assembly: AssemblyDescription("Bo-dock 온라인 설치 및 관리 마법사 ")]
 [assembly: AssemblyCompany("Bo-dock / Boardest Team")]
 [assembly: AssemblyProduct("Bo-dock Online Installer")]
 [assembly: AssemblyCopyright("Copyright © 2026 Bo-dock. All rights reserved.")]
@@ -41,7 +41,7 @@ namespace BoDockInstaller
 
         private WebView2 _webView;
         private string _installDir;
-        private string _defaultVariant = "launcher"; // "launcher" or "tools"
+        private string _defaultVariant = "launcher";
         private string _installedExePath = "";
         private string _tempWorkDir = "";
         private bool _isUninstall = false;
@@ -453,7 +453,7 @@ namespace BoDockInstaller
 
         private void KillBoDockProcesses()
         {
-            string[] names = new string[] { "launcher3_app", "bodock_class", "bodock_tools", "bodock", "Bo-dock" };
+            string[] names = new string[] { "launcher3_app", "bodock_class", "bodock", "Bo-dock" };
             int currentPid = Process.GetCurrentProcess().Id;
 
             foreach (string name in names)
@@ -639,9 +639,7 @@ namespace BoDockInstaller
 
         private string ResolveMainExecutable(string dir, string variant)
         {
-            string[] preferred = (variant == "tools")
-                ? new string[] { "bodock_tools.exe", "bodock.exe", "launcher3_app.exe", "bodock_class.exe" }
-                : new string[] { "launcher3_app.exe", "bodock_class.exe", "bodock.exe", "bodock_tools.exe" };
+            string[] preferred = new string[] { "launcher3_app.exe", "bodock_class.exe", "bodock.exe" };
 
             foreach (string name in preferred)
             {
@@ -675,7 +673,7 @@ namespace BoDockInstaller
                     targetExe = ResolveMainExecutable(_installDir, variant);
                 }
 
-                string displayName = (variant == "tools") ? "Bo-dock Tools" : "Bo-dock";
+                string displayName = "Bo-dock";
 
                 if (createDesktop && !string.IsNullOrEmpty(targetExe))
                 {
@@ -764,7 +762,7 @@ namespace BoDockInstaller
                 {
                     if (key != null)
                     {
-                        key.SetValue("DisplayName", variant == "tools" ? "Bo-dock Tools" : "Bo-dock");
+                        key.SetValue("DisplayName", "Bo-dock");
                         key.SetValue("DisplayVersion", ProductVersion);
                         key.SetValue("Publisher", "Bo-dock Team");
                         key.SetValue("DisplayIcon", mainExePath);

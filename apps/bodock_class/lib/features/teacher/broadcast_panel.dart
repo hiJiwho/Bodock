@@ -5,7 +5,7 @@ import '../../theme/boardest_theme.dart';
 import '../../utils/responsive.dart';
 import '../common/rtdb_payloads.dart';
 
-/// 학급 방송 (급식 호출 / 쪽지) — ported from bodock_tools broadcast section.
+/// 학급 방송 (급식 호출 / 쪽지) — ported from bodock_class broadcast section.
 class BroadcastPanel extends StatefulWidget {
   const BroadcastPanel({super.key, required this.manager});
   final BodockModuleManager manager;

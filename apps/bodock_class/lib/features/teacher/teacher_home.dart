@@ -6,7 +6,7 @@ import 'broadcast_panel.dart';
 import 'cloud_notes_panel.dart';
 import 'cockpit_panel.dart';
 
-/// Unified teacher tools (migrated from bodock_tools / boteach).
+/// Unified teacher tools (migrated from bodock_class / boteach).
 /// Cockpit · Broadcast · Store/Modules · Settings, Boardest-style bottom nav.
 class TeacherHome extends StatefulWidget {
   const TeacherHome({

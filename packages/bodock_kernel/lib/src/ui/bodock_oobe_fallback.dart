@@ -19,7 +19,7 @@ enum _BootstrapStep {
 }
 
 /// First-boot Layer 0 bootstrap & Boardest-style OOBE screen
-/// (shared by Bo-dock Class & Bo-dock Tools):
+/// (unified Bo-dock):
 ///
 /// 1. Auto-download & verify all required Layer 1A System Modules
 ///    from `https://bdo.web.app/sysmod/registry.json`.

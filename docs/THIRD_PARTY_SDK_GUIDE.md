@@ -621,7 +621,7 @@ node sdk/bodock-sdk/bodock-cli.mjs pack ./ext-demo --out=./dist/ext-demo-0.9.0.b
 
 ## 10. Bo-dock Store 사이드로딩(Sideloading) 테스트
 
-공식 `Bodock-store` PR을 올리기 전에 실제 Bo-dock Class 또는 Bo-dock Tools 앱에서 모듈을 설치해 검증할 수 있습니다. `BodockStoreView`는 **웹 URL / 매니페스트 URL**과 **로컬 `.bodock` / `.zip` 파일** 사이드로딩을 모두 지원합니다.
+공식 `Bodock-store` PR을 올리기 전에 실제 통합 Bo-dock 앱에서 모듈을 설치해 검증할 수 있습니다. `BodockStoreView`는 **웹 URL / 매니페스트 URL**과 **로컬 `.bodock` / `.zip` 파일** 사이드로딩을 모두 지원합니다.
 
 ### 사이드로딩 절차
 1. `node sdk/bodock-sdk/bodock-cli.mjs validate ./ext-demo`로 검증 통과 확인

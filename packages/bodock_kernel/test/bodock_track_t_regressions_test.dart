@@ -428,7 +428,7 @@ void main() {
             home: BodockOobeFallback(
               manager: manager,
               presetId: 'teacher',
-              title: 'Bo-dock Tools',
+              title: 'Bo-dock',
               onReady: () {},
               skipRemoteBootstrap: true,
             ),

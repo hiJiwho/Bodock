@@ -7,8 +7,7 @@
 
 ```text
 [Layer 0 · 동결 커널]  packages/bodock_kernel (Flutter + RFW + Syscalls 4종 + sys.ipc + 핫스왑 매니저)
-  ├── apps/bodock_class   (교실 전자칠판 런처: AOSP Launcher3 엔진 · Android HOME · Windows 바탕화면 장악 · 사진 커스텀 · 서랍 구분)
-  └── apps/bodock_tools   (교사·학생 개인 기기용: 모듈 스토어 · 설치 시 Android 핀 바로가기 / Windows .lnk 자동 생성)
+  └── apps/bodock_class   (통합 Bo-dock 앱: 교실 전자칠판 런처 및 교사·학생 역할/모듈 통합)
 
 [Layer 1A · 시스템 서비스]  https://github.com/hiJiwho/Bodock-sysmod
   └── sys-store · sys-auth (QR/6자리 Stegano OTP/OAuth) · sys-rtdb (Zero-Waste) · sys-drive · sys-neis

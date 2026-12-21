@@ -17,7 +17,7 @@ import '../theme/bodock_accessibility_theme.dart';
 import '../theme/bodock_design_system.dart';
 import 'bodock_module_launcher.dart';
 
-/// Bo-dock Module Store & Central Update Manager — shared by Bo-dock Class and Bo-dock Tools.
+/// Bo-dock Module Store & Central Update Manager — used in unified Bo-dock.
 /// Manages System (Layer 1A), First-Party (Layer 1B), and Second-Party / Third-Party (Layer 2) modules:
 /// role-based filtering, one-tap install (including 2nd-party URL-only modules and sideloading),
 /// semantic-version update detection, batch "Update All", and launch.

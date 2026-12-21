@@ -8,11 +8,6 @@
       "windows": "https://github.com/hiJiwho/Bodock-releases/releases/latest/download/bodock-launcher-windows.zip",
       "macos": "https://github.com/hiJiwho/Bodock-releases/releases/latest/download/bodock-launcher-macos.zip",
       "android": "https://github.com/hiJiwho/Bodock-releases/releases/latest/download/bodock-launcher-android.apk"
-    },
-    "tools": {
-      "windows": "https://github.com/hiJiwho/Bodock-releases/releases/latest/download/bodock-tools-windows.zip",
-      "macos": "https://github.com/hiJiwho/Bodock-releases/releases/latest/download/bodock-tools-macos.zip",
-      "android": "https://github.com/hiJiwho/Bodock-releases/releases/latest/download/bodock-tools-android.apk"
     }
   }
 }

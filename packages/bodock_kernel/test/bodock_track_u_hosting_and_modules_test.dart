@@ -140,16 +140,5 @@ void main() {
       expect(cpp, contains('next_ex != ex'));
       expect(cpp, isNot(contains('PostMessage(child, WM_CANCELMODE')));
     });
-
-    test('bodock_tools Win32 WM_ACTIVATE delegates to DefWindowProc', () {
-      final cpp = File(
-        '${root.path}/apps/bodock_tools/windows/runner/win32_window.cpp',
-      ).readAsStringSync();
-      final idx = cpp.indexOf('case WM_ACTIVATE:');
-      expect(idx, greaterThan(-1));
-      final block = cpp.substring(idx, idx + 180);
-      expect(block, contains('break;'));
-      expect(block, isNot(contains('return 0;')));
-    });
   });
 }
