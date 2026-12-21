@@ -154,6 +154,9 @@ class _BodockClassShellState extends State<BodockClassShell>
           (defaultTargetPlatform == TargetPlatform.windows ||
               defaultTargetPlatform == TargetPlatform.macOS ||
               defaultTargetPlatform == TargetPlatform.linux)) {
+        if (defaultTargetPlatform == TargetPlatform.windows) {
+          unawaited(BodockNativeWindowLauncher.restoreHomeFocus());
+        }
         _restoreShellFocus();
       }
     }

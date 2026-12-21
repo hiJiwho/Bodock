@@ -8,6 +8,7 @@ abstract final class TeacherConsoleConstants {
       'Bodock-Teacher.web.app — Bo-dock 교사용 통합 웹 콘솔 (v0.9.7)';
   static const String appVersion = 'v0.9.7';
   static const String teacherOAuthUrl = BodockDomains.loginPortalBaseUrl;
+  static const String teacherOAuthFallbackUrl = BodockDomains.loginPortalFallbackUrl;
   static const String cloudConnectUrl = BodockDomains.cloudConnectPortalUrl;
   static const String rtdbBaseUrl = kBodockDefaultRtdbBaseUrl;
   static const double desktopBreakpoint = 800;
@@ -493,5 +494,99 @@ class DriveArchiveItem {
       pointerJson:
           rawPointer is Map ? Map<String, dynamic>.from(rawPointer) : null,
     );
+  }
+}
+
+
+/// Per-classroom acknowledgement record parsed from RTDB
+/// `message_responses/{msgId}` (supports both legacy flat payloads and
+/// multi-classroom `byClass/{grade-class}` maps).
+class MessageAckEntry {
+  const MessageAckEntry({
+    required this.classKey,
+    required this.classLabel,
+    required this.response,
+    required this.responseText,
+    required this.respondedAtMs,
+    required this.schoolCode,
+    this.responderName = '',
+  });
+
+  final String classKey;
+  final String classLabel;
+  final String response;
+  final String responseText;
+  final int respondedAtMs;
+  final String schoolCode;
+  final String responderName;
+
+  String get displayLabel {
+    final trimmed = classLabel.trim();
+    final match = RegExp(r'^(\d+)[-_](\d+)$').firstMatch(trimmed);
+    if (match != null) {
+      return '${match.group(1)}학년 ${match.group(2)}반';
+    }
+    return trimmed.isNotEmpty ? trimmed : classKey;
+  }
+
+  String get formattedTime {
+    if (respondedAtMs <= 0) return '';
+    final dt = DateTime.fromMillisecondsSinceEpoch(respondedAtMs);
+    final hh = dt.hour.toString().padLeft(2, '0');
+    final mm = dt.minute.toString().padLeft(2, '0');
+    return '$hh:$mm';
+  }
+
+  static List<MessageAckEntry> parseFromRtdb(
+    Object? raw, {
+    required String expectedSchoolCode,
+  }) {
+    if (raw is! Map) return const <MessageAckEntry>[];
+    final normalizedExpected = expectedSchoolCode.trim().toLowerCase();
+    final byKey = <String, MessageAckEntry>{};
+
+    void addEntry(String fallbackKey, Map<dynamic, dynamic> data) {
+      final tsRaw = data['respondedAt'];
+      final ts = tsRaw is int ? tsRaw : (tsRaw is num ? tsRaw.toInt() : 0);
+      if (ts <= 0) return;
+      final school = (data['schoolCode'] ?? '').toString().trim().toLowerCase();
+      if (normalizedExpected.isNotEmpty &&
+          school.isNotEmpty &&
+          school != normalizedExpected) {
+        return;
+      }
+      final label = (data['classLabel'] ?? fallbackKey).toString().trim();
+      final key = label.isNotEmpty ? label : fallbackKey;
+      final entry = MessageAckEntry(
+        classKey: key,
+        classLabel: label.isNotEmpty ? label : key,
+        response: (data['response'] ?? 'confirmed').toString().trim(),
+        responseText: (data['responseText'] ?? '').toString().trim(),
+        respondedAtMs: ts,
+        schoolCode: school,
+        responderName: (data['responderName'] ?? '').toString().trim(),
+      );
+      final prev = byKey[key];
+      if (prev == null || entry.respondedAtMs >= prev.respondedAtMs) {
+        byKey[key] = entry;
+      }
+    }
+
+    final nested = raw['byClass'];
+    if (nested is Map) {
+      nested.forEach((k, v) {
+        if (v is Map) {
+          addEntry(k.toString(), v);
+        }
+      });
+    }
+
+    if (byKey.isEmpty && raw['respondedAt'] is num) {
+      addEntry((raw['classLabel'] ?? '교실').toString(), raw);
+    }
+
+    final list = byKey.values.toList()
+      ..sort((a, b) => b.respondedAtMs.compareTo(a.respondedAtMs));
+    return list;
   }
 }

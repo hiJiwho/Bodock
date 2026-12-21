@@ -9690,14 +9690,6 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
           .timeout(const Duration(seconds: 6));
     }
 
-    Future<http.Response> putJson(Uri uri, Map<String, Object?> payload) {
-      final body = jsonEncode(payload);
-      const headers = {'Content-Type': 'application/json'};
-      return (client != null
-              ? client.put(uri, headers: headers, body: body)
-              : http.put(uri, headers: headers, body: body))
-          .timeout(const Duration(seconds: 6));
-    }
 
     Future<http.Response> withAuthRetry(
       Future<http.Response> Function(String? token) send,
@@ -9742,20 +9734,26 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
           });
         }
         final respKey = Uri.encodeComponent(alert.messageId ?? alert.id);
+        final classLabel = '$_grade-$_classNo';
+        final normalizedSchool = _schoolId.trim().toLowerCase();
+        final ackEntry = <String, dynamic>{
+          'response': response,
+          'responseText': responseText ?? '',
+          'respondedAt': nowMs,
+          'classLabel': classLabel,
+          'schoolCode': normalizedSchool,
+        };
         await withAuthRetry((token) {
           final msgRespUri = buildBodockRtdbUri(
             _rtdbBaseUrl,
             'message_responses/$respKey.json',
             idToken: token,
           );
-          return putJson(
+          return patchJson(
             msgRespUri,
-            {
-              'response': response,
-              'responseText': responseText ?? '',
-              'respondedAt': nowMs,
-              'classLabel': '$_grade-$_classNo',
-              'schoolCode': _schoolId.trim().toLowerCase(),
+            <String, dynamic>{
+              ...ackEntry,
+              'byClass/$classLabel': ackEntry,
             },
           );
         });

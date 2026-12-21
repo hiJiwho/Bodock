@@ -126,7 +126,14 @@
       "$resp_key": {
         ".read": true,
         ".write": true,
-        ".validate": "!newData.exists() || (newData.hasChildren(['respondedAt']) && newData.child('respondedAt').isNumber())"
+        ".validate": "!newData.exists() || (newData.hasChildren(['respondedAt']) && newData.child('respondedAt').isNumber())",
+        "byClass": {
+          "$class_key": {
+            ".read": true,
+            ".write": true,
+            ".validate": "!newData.exists() || (newData.hasChildren(['respondedAt', 'classLabel']) && newData.child('respondedAt').isNumber() && newData.child('classLabel').isString())"
+          }
+        }
       }
     },
     "teacher_inbox": {

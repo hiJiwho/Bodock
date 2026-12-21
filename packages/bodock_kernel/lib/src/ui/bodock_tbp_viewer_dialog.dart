@@ -687,6 +687,9 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   late final bool _ownsDhashEngine;
   final GlobalKey _captureKey = GlobalKey();
   final FocusNode _keyboardFocus = FocusNode();
+  final TextEditingController _pageJumpController = TextEditingController();
+  final FocusNode _pageJumpFocusNode = FocusNode();
+  bool _isClosing = false;
 
   late String _resolvedUrl;
   late String _resolvedTitle;
@@ -852,6 +855,8 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     _laserFadeTimer?.cancel();
     _feedbackTimer?.cancel();
     _keyboardFocus.dispose();
+    _pageJumpController.dispose();
+    _pageJumpFocusNode.dispose();
     _penController.removeListener(_onPenChanged);
     unawaited(_saveCurrentState());
     if (_ownsDhashEngine) {
@@ -1499,6 +1504,42 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     );
   }
 
+  Future<void> _handleClosePressed() async {
+    if (_isClosing) return;
+    setState(() => _isClosing = true);
+    try {
+      await _saveCurrentState().timeout(const Duration(milliseconds: 300));
+    } catch (_) {
+      // Never block closing the viewer if persistence I/O stalls or throws.
+    } finally {
+      if (mounted) {
+        Navigator.of(context).pop();
+      }
+    }
+  }
+
+  Future<void> _onPageJumpSubmitted([String? rawValue]) async {
+    final text = (rawValue ?? _pageJumpController.text).trim();
+    final target = int.tryParse(text);
+    if (target == null || target < 1) {
+      _showFeedback('1 이상의 쪽수를 입력해 주세요.');
+      return;
+    }
+    _pageJumpFocusNode.unfocus();
+    _showFeedback('$target쪽으로 이동');
+    final beforeHash = _currentDhash;
+    await _dhashEngine.navigatePage(
+      isNext: target >= _currentPage,
+      pageTurnMode: _pageTurnMode,
+      targetPage: target,
+    );
+    if (!mounted) return;
+    if (_webViewController.engineName == 'headless' &&
+        _currentDhash == beforeHash) {
+      await _goToPage(target);
+    }
+  }
+
   Future<void> _onNavButtonPressed(bool isNext) async {
     _showFeedback(isNext ? '다음 슬라이드 ▶' : '◀ 이전 슬라이드');
     final beforeHash = _currentDhash;
@@ -2011,6 +2052,9 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
 
     // Do not hijack key presses while typing inside a text field.
+    if (_pageJumpFocusNode.hasFocus) {
+      return KeyEventResult.ignored;
+    }
     final primaryFocusWidget =
         FocusManager.instance.primaryFocus?.context?.widget;
     if (primaryFocusWidget is EditableText) {
@@ -2269,10 +2313,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                   ),
                   TextButton(
                     key: const Key('bodock_tbp_close_button'),
-                    onPressed: () async {
-                      await _saveCurrentState();
-                      if (context.mounted) Navigator.of(context).pop();
-                    },
+                    onPressed: _isClosing ? null : _handleClosePressed,
                     child: const Text('닫기'),
                   ),
                 ],
@@ -2918,6 +2959,41 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                     onPressed: () => _onNavButtonPressed(true),
                     icon: const Icon(Icons.chevron_right_rounded, size: 18),
                     label: const Text('다음 쪽'),
+                  ),
+                  const SizedBox(width: 14),
+                  SizedBox(
+                    width: 68,
+                    height: 34,
+                    child: TextField(
+                      key: const Key('bodock_tbp_page_input'),
+                      controller: _pageJumpController,
+                      focusNode: _pageJumpFocusNode,
+                      keyboardType: TextInputType.number,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 13),
+                      decoration: InputDecoration(
+                        hintText: '$_currentPage',
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 7,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                      onSubmitted: _onPageJumpSubmitted,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  FilledButton.tonal(
+                    key: const Key('bodock_tbp_page_go_button'),
+                    onPressed: () => unawaited(_onPageJumpSubmitted()),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(44, 34),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                    ),
+                    child: const Text('GO'),
                   ),
                 ],
               ),

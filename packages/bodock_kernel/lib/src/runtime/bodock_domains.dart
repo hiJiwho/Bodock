@@ -33,6 +33,10 @@ abstract final class BodockDomains {
   /// Unified Google OAuth login portal host (Firebase Hosting target `bodock-login`).
   static const String loginPortalBaseUrl = 'https://bodock-login.web.app';
 
+  /// Authorized fallback login portal host when `bodock-login.web.app` returns
+  /// `auth/unauthorized-domain` before Firebase Console Authorized domains update.
+  static const String loginPortalFallbackUrl = 'https://login.bodock.753210.xyz';
+
   /// Short CDN & Layer 1A sysmod / kernel version host.
   static const String cdnBaseUrl = 'https://bdo.web.app';
 

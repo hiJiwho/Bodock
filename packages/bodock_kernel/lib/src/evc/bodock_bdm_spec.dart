@@ -275,6 +275,7 @@ class BodockModuleIds {
     'mod-seat-chart': 'seat-chart',
     'mod-scoreboard': 'scoreboard',
     'mod-memo': 'memo',
+    'memodock': 'memo',
     'mod-calculator': 'calculator',
     'mod-dictionary': 'dictionary',
   };

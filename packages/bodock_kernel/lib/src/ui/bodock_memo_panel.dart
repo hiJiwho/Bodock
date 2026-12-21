@@ -527,3 +527,176 @@ class _BodockMemoPanelState extends State<BodockMemoPanel> {
     );
   }
 }
+
+
+/// Compact native home-screen widget for MemoDock (`isWidgetMode: true`).
+/// Reads the same `mod-memo / notes_v1` KV store as [BodockMemoPanel] so
+/// routine presets like `수업중` never fail on missing EVC `buildWidget` exports.
+class BodockMemoHomeWidget extends StatefulWidget {
+  const BodockMemoHomeWidget({
+    super.key,
+    required this.manager,
+  });
+
+  final BodockModuleManager manager;
+
+  @override
+  State<BodockMemoHomeWidget> createState() => _BodockMemoHomeWidgetState();
+}
+
+class _BodockMemoHomeWidgetState extends State<BodockMemoHomeWidget> {
+  static const String _kvNamespace = 'mod-memo';
+  static const String _kvKey = 'notes_v1';
+
+  List<_BodockMemoItem> _notes = const <_BodockMemoItem>[];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadNotes());
+  }
+
+  Future<void> _loadNotes() async {
+    try {
+      final raw = await widget.manager.syscalls.kvGet(_kvNamespace, _kvKey);
+      final parsed = <_BodockMemoItem>[];
+      if (raw is List) {
+        for (final entry in raw) {
+          final item = _BodockMemoItem.fromJson(entry);
+          if (item != null) parsed.add(item);
+        }
+      }
+      parsed.sort((a, b) {
+        if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
+        return b.updatedAt.compareTo(a.updatedAt);
+      });
+      if (!mounted) return;
+      setState(() {
+        _notes = parsed;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final visible = _notes.take(3).toList(growable: false);
+    return Container(
+      key: const Key('bodock_memo_home_widget'),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.45)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.sticky_note_2_rounded,
+                size: 16,
+                color: const Color(0xFFF59E0B),
+              ),
+              const SizedBox(width: 6),
+              const Expanded(
+                child: Text(
+                  'MemoDock · 수업 메모',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                ),
+              ),
+              if (_notes.isNotEmpty)
+                Text(
+                  '${_notes.length}개',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: scheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Expanded(
+            child: _loading
+                ? const Center(
+                    child: SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  )
+                : visible.isEmpty
+                    ? Center(
+                        child: Text(
+                          '고정된 교실 메모가 없습니다.\n눌러서 새 메모를 작성해 보세요.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: scheme.onSurfaceVariant,
+                            height: 1.35,
+                          ),
+                        ),
+                      )
+                    : ListView.separated(
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: visible.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 6),
+                        itemBuilder: (context, index) {
+                          final note = visible[index];
+                          final accent = _BodockMemoPanelState._palette[note.colorKey] ??
+                              const Color(0xFFF59E0B);
+                          return Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: accent.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: accent.withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                if (note.pinned) ...[
+                                  Icon(
+                                    Icons.push_pin_rounded,
+                                    size: 12,
+                                    color: accent,
+                                  ),
+                                  const SizedBox(width: 4),
+                                ],
+                                Expanded(
+                                  child: Text(
+                                    note.body.trim().isEmpty
+                                        ? note.title
+                                        : '${note.title} · ${note.body.trim()}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+          ),
+        ],
+      ),
+    );
+  }
+}
