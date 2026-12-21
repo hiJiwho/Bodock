@@ -15,7 +15,8 @@ import 'services/tray_service.dart';
 String? _parseModuleArg(List<String> args) {
   for (var i = 0; i < args.length; i++) {
     final arg = args[i].trim();
-    if (arg.startsWith('boardest://') || arg.startsWith('bodock://')) {
+    final lower = arg.toLowerCase();
+    if (lower.startsWith('boardest://') || lower.startsWith('bodock://')) {
       final route = BodockDeepLinkService.parse(arg);
       if (route != null) return route.targetModuleId;
     }
@@ -33,6 +34,7 @@ String? _parseModuleArg(List<String> args) {
 
 void main(List<String> args) {
   WidgetsFlutterBinding.ensureInitialized();
+  installBodockGlobalErrorHandlers(appTag: 'Bo-dock Tools');
   installBodockHttpOverrides();
   unawaited(BodockDeepLinkService.registerWindowsProtocols());
   runApp(BodockToolsApp(initialModuleId: _parseModuleArg(args)));

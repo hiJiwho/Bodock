@@ -22,7 +22,7 @@ class BodockCustomTitleBar extends StatelessWidget {
     this.onClose,
     this.showMaximize = true,
     this.showClose = true,
-    this.height = 40,
+    this.height = 44,
     this.onDragStart,
     this.onDoubleTapTitle,
   });
@@ -223,8 +223,8 @@ class _BodockTitleBarButtonState extends State<_BodockTitleBarButton> {
                   context,
                   const Duration(milliseconds: 100),
                 ),
-                width: 46,
-                height: widget.height,
+                width: 52,
+                height: widget.height < 44 ? 44 : widget.height,
                 decoration: BoxDecoration(
                   color: bgColor,
                   border: _focused

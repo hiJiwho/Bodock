@@ -614,18 +614,18 @@ class _BodockMemoHomeWidgetState extends State<BodockMemoHomeWidget> {
     final scheme = Theme.of(context).colorScheme;
     final visible = _notes.take(3).toList(growable: false);
     return Material(
-      type: MaterialType.transparency,
+      color: scheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.45)),
+      ),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
         onTap: () => widget.manager.syscalls.openModule('memo'),
-        child: Container(
+        child: Padding(
       key: const Key('bodock_memo_home_widget'),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: scheme.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.45)),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

@@ -903,7 +903,7 @@ class BodockTbpDhashEngine {
           } catch(_) {}
         }
 
-        var TOC_EXCLUDE_SEL = '.toc, .sidebar, .side_menu, .side-menu, .side_bar, .drawer, .index, .contents_list, .chapter_list, .unit_list, #menu, #toc, #sidebar, #lnb, nav, [role="navigation"], [role="tree"], [role="tablist"]';
+        var TOC_EXCLUDE_SEL = '.toc, .sidebar, .side_menu, .side-menu, .side_bar, .drawer, .index, .contents_list, .chapter_list, .unit_list, #menu, #toc, #sidebar, #lnb, [role="tree"], [role="tablist"]';
         function isInsideTocOrSidebar(el) {
           try {
             return !!(el && typeof el.closest === 'function' && el.closest(TOC_EXCLUDE_SEL));
@@ -960,9 +960,11 @@ class BodockTbpDhashEngine {
                 if (sobj === w.Ui && w.Ui.scene === 'home') continue;
                 for (var sm = 0; sm < stepMethods.length; sm++) {
                   if (typeof sobj[stepMethods[sm]] === 'function') {
-                    sobj[stepMethods[sm]]();
-                    acted = true;
-                    return true;
+                    var stepRes = sobj[stepMethods[sm]]();
+                    if (stepRes !== false) {
+                      acted = true;
+                      return true;
+                    }
                   }
                 }
               }
@@ -1104,6 +1106,7 @@ class BodockTbpDhashEngine {
           setTimeout(window.checkPage, 150);
           setTimeout(window.checkPage, 300);
         }
+        return acted;
       })();
     ''';
 

@@ -526,8 +526,23 @@ class BodockModuleManager extends ChangeNotifier {
         );
       }
     } catch (_) {
-      final asText = utf8.decode(bytes, allowMalformed: true);
-      if (asText.contains('<html') || asText.contains('<!DOCTYPE')) {
+      final asText = utf8.decode(bytes, allowMalformed: true).trim();
+      if (asText.startsWith('{')) {
+        try {
+          final decoded = jsonDecode(asText);
+          if (decoded is Map) {
+            final isWidgetTarget =
+                targetEntry.toLowerCase() != 'index.html' &&
+                targetEntry.toLowerCase().contains('widget');
+            final candidate = isWidgetTarget
+                ? (decoded['widgetHtml'] ?? decoded['html'])
+                : decoded['html'];
+            if (candidate != null && candidate.toString().trim().isNotEmpty) {
+              extractedHtml = candidate.toString();
+            }
+          }
+        } catch (_) {}
+      } else if (asText.contains('<html') || asText.contains('<!DOCTYPE')) {
         extractedHtml = asText;
       }
     }
@@ -557,23 +572,59 @@ class BodockModuleManager extends ChangeNotifier {
     );
   }
 
+  static bool isWebBdmArchiveUrl(String? rawUrl) {
+    final trimmed = rawUrl?.trim().toLowerCase() ?? '';
+    if (trimmed.isEmpty) return false;
+    final pathOnly = trimmed.split('?').first.split('#').first;
+    return pathOnly.endsWith('.web.bdm') ||
+        pathOnly.endsWith('.bdm') ||
+        pathOnly.endsWith('.bodock');
+  }
+
+  static String _resolvedWebEntry(BodockModuleManifest manifest) {
+    final raw = manifest.entry?.trim() ?? '';
+    if (raw.isNotEmpty && raw.toLowerCase().endsWith('.html')) return raw;
+    return 'index.html';
+  }
+
   static Uint8List buildWebBdmRuntimePayloadBytes(
     BodockModuleManifest manifest,
     Uint8List bytes, {
     String? extractedHtml,
     String? extractedWidgetHtml,
   }) {
-    final html = extractedHtml ?? extractInlineHtmlFromWebBdmBytes(bytes);
+    final entryTarget = _resolvedWebEntry(manifest);
+    final html = extractedHtml ??
+        extractInlineHtmlFromWebBdmBytes(bytes, targetEntry: entryTarget);
     final rawWidgetEntry = manifest.widget?.entry?.trim() ?? '';
     final widgetHtml =
         extractedWidgetHtml ?? extractWidgetHtmlFromWebBdmBytes(manifest, bytes);
+    String? runtimeUrl;
+    final manifestUrl = manifest.url?.trim() ?? '';
+    if (manifestUrl.isNotEmpty && !isWebBdmArchiveUrl(manifestUrl)) {
+      runtimeUrl = manifestUrl;
+    }
+    // Also honor an explicit web app `url` inside a plain-JSON `.web.BDM`.
+    if (runtimeUrl == null) {
+      try {
+        final asText = utf8.decode(bytes, allowMalformed: true).trim();
+        if (asText.startsWith('{')) {
+          final decoded = jsonDecode(asText);
+          if (decoded is Map && decoded['url'] != null) {
+            final candidate = decoded['url'].toString().trim();
+            if (candidate.isNotEmpty && !isWebBdmArchiveUrl(candidate)) {
+              runtimeUrl = candidate;
+            }
+          }
+        }
+      } catch (_) {}
+    }
     final payload = <String, Object?>{
       'id': manifest.id,
       'version': manifest.version,
       'format': manifest.format ?? 'web.BDM',
       'title': manifest.name,
-      if (manifest.url != null && manifest.url!.trim().isNotEmpty)
-        'url': manifest.url!.trim(),
+      if (runtimeUrl != null) 'url': runtimeUrl,
       if (rawWidgetEntry.isNotEmpty) 'widgetEntry': rawWidgetEntry,
       if (html != null && html.isNotEmpty) 'html': html,
       if (widgetHtml != null && widgetHtml.isNotEmpty) 'widgetHtml': widgetHtml,
@@ -655,7 +706,10 @@ class BodockModuleManager extends ChangeNotifier {
       bytes = resp.bodyBytes;
       final extractedHtml =
           isPlainZipWebBdmBytes(manifest, bytes) || kIsWeb
-              ? extractInlineHtmlFromWebBdmBytes(bytes)
+              ? extractInlineHtmlFromWebBdmBytes(
+                  bytes,
+                  targetEntry: _resolvedWebEntry(manifest),
+                )
               : null;
       if (kIsWeb) {
         final extractedWidgetHtml =
@@ -5717,6 +5771,16 @@ class BodockModuleManager extends ChangeNotifier {
   }
 
   /// Queries official NEIS `SchoolSchedule` API, filters weekends, and falls back gracefully offline.
+  /// Reloads SharedPreferences from disk and notifies MemoDock KV listeners
+  /// so cross-window / popup edits appear on the home MemoDock widget.
+  Future<void> reloadMemoStorageAndNotify() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+    } catch (_) {}
+    syscalls.notifyKvExternalChange('mod-memo', 'notes_v1');
+  }
+
   Future<Map<String, dynamic>> _handleGetSchedule(
     Map<String, dynamic> params,
   ) async {
@@ -5724,10 +5788,27 @@ class BodockModuleManager extends ChangeNotifier {
     final today = DateTime(now.year, now.month, now.day);
     final rawFrom = params['fromYmd']?.toString().trim() ?? '';
     final rawTo = params['toYmd']?.toString().trim() ?? '';
-    final fromYmd = rawFrom.length == 8 ? rawFrom : _formatYmd(today);
-    final toYmd = rawTo.length == 8
-        ? rawTo
-        : _formatYmd(today.add(const Duration(days: 30)));
+    final paramYear = (params['year'] as num?)?.toInt();
+    final paramMonth = (params['month'] as num?)?.toInt();
+    final String fromYmd;
+    final String toYmd;
+    if (rawFrom.length == 8 && rawTo.length == 8) {
+      fromYmd = rawFrom;
+      toYmd = rawTo;
+    } else if (paramYear != null &&
+        paramMonth != null &&
+        paramMonth >= 1 &&
+        paramMonth <= 12) {
+      final firstDay = DateTime(paramYear, paramMonth, 1);
+      final lastDay = DateTime(paramYear, paramMonth + 1, 0);
+      fromYmd = _formatYmd(firstDay);
+      toYmd = _formatYmd(lastDay);
+    } else {
+      fromYmd = rawFrom.length == 8 ? rawFrom : _formatYmd(today);
+      toYmd = rawTo.length == 8
+          ? rawTo
+          : _formatYmd(today.add(const Duration(days: 30)));
+    }
 
     var officeCode =
         (params['atptCode'] ?? params['officeCode'])?.toString().trim() ?? '';
@@ -5769,9 +5850,51 @@ class BodockModuleManager extends ChangeNotifier {
             await bodockHttpGet(uri, timeout: const Duration(seconds: 12));
         if (resp.statusCode >= 200 && resp.statusCode < 300) {
           final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
+          final topResult = decoded['RESULT'];
+          final topCode = topResult is Map
+              ? (topResult['CODE']?.toString().trim().toUpperCase() ?? '')
+              : '';
+          final topMsg = topResult is Map
+              ? (topResult['MESSAGE']?.toString().trim() ?? '')
+              : '';
+          if (topCode.startsWith('ERROR-')) {
+            debugPrint(
+              '[BodockModuleManager] _handleGetSchedule NEIS error ($fromYmd..$toYmd): $topCode $topMsg',
+            );
+            final cached = await syscalls.kvGet('sys-neis', cacheKey);
+            if (cached is Map<String, dynamic> &&
+                cached['events'] is List &&
+                (cached['events'] as List).isNotEmpty) {
+              return <String, dynamic>{...cached, 'fromCache': true};
+            }
+            return <String, dynamic>{
+              'ok': false,
+              'schoolName': _schoolName,
+              'fromYmd': fromYmd,
+              'toYmd': toYmd,
+              'events': const <Map<String, dynamic>>[],
+              'origin': 'error',
+              'resultCode': topCode,
+              'error': topMsg.isNotEmpty
+                  ? 'NEIS 학사일정 조회 오류 ($topCode): $topMsg'
+                  : 'NEIS 학사일정 조회 오류 ($topCode)',
+            };
+          }
+
           final info = decoded['SchoolSchedule'] as List<dynamic>?;
           final events = <Map<String, dynamic>>[];
+          String resultCode = topCode.isNotEmpty ? topCode : 'INFO-000';
           if (info != null && info.length > 1) {
+            final headList =
+                (info[0] as Map<String, dynamic>?)?['head'] as List<dynamic>?;
+            if (headList != null) {
+              for (final h in headList.whereType<Map<String, dynamic>>()) {
+                final hr = h['RESULT'];
+                if (hr is Map && hr['CODE'] != null) {
+                  resultCode = hr['CODE'].toString().trim().toUpperCase();
+                }
+              }
+            }
             final rows =
                 (info[1] as Map<String, dynamic>)['row'] as List<dynamic>? ??
                     const [];
@@ -5800,27 +5923,43 @@ class BodockModuleManager extends ChangeNotifier {
                 'eventType': row['SBTR_DD_SC_NM']?.toString().trim() ?? '',
               });
             }
+          } else if (topCode == 'INFO-200') {
+            resultCode = 'INFO-200';
           }
           events.sort((a, b) =>
               (a['ymd']?.toString() ?? '').compareTo(b['ymd']?.toString() ?? ''));
 
           final result = <String, dynamic>{
+            'ok': true,
             'schoolName': _schoolName,
             'fromYmd': fromYmd,
             'toYmd': toYmd,
             'events': events,
             'origin': 'neis',
+            'resultCode': resultCode,
             'updatedAt': DateTime.now().millisecondsSinceEpoch,
           };
-          await syscalls.kvSet('sys-neis', cacheKey, result);
+          if (events.isNotEmpty || resultCode == 'INFO-200') {
+            await syscalls.kvSet('sys-neis', cacheKey, result);
+          }
           return result;
         }
-      } catch (_) {}
+      } catch (e) {
+        debugPrint(
+          '[BodockModuleManager] _handleGetSchedule error ($fromYmd..$toYmd): ${BodockErrorSanitizer.sanitize(e)}',
+        );
+      }
     }
 
     final cached = await syscalls.kvGet('sys-neis', cacheKey);
     if (cached is Map<String, dynamic>) {
-      return cached;
+      final cachedEvents = cached['events'];
+      final cachedCode = (cached['resultCode'] ?? '').toString().toUpperCase();
+      if (cachedEvents is List &&
+          (cachedEvents.isNotEmpty || cachedCode == 'INFO-200')) {
+        return cached;
+      }
+      await syscalls.kvRemove('sys-neis', cacheKey);
     }
 
     return <String, dynamic>{
@@ -7047,7 +7186,10 @@ class BodockModuleManager extends ChangeNotifier {
       }
 
       final String? extractedHtml = (isPlainZipWebBdm || kIsWeb)
-          ? extractInlineHtmlFromWebBdmBytes(bytes)
+          ? extractInlineHtmlFromWebBdmBytes(
+              bytes,
+              targetEntry: _resolvedWebEntry(manifest),
+            )
           : null;
 
       if (kIsWeb) {
@@ -7163,7 +7305,10 @@ class BodockModuleManager extends ChangeNotifier {
     final archive = ZipDecoder().decodeBytes(bytes);
     if (kIsWeb) {
       final rawU8 = Uint8List.fromList(bytes);
-      final extractedHtml = extractInlineHtmlFromWebBdmBytes(rawU8);
+      final extractedHtml = extractInlineHtmlFromWebBdmBytes(
+        rawU8,
+        targetEntry: _resolvedWebEntry(manifest),
+      );
       final extractedWidgetHtml =
           extractWidgetHtmlFromWebBdmBytes(manifest, rawU8);
       final widgetEntry = manifest.widget?.entry?.trim() ?? '';
@@ -7518,8 +7663,12 @@ class BodockModuleManager extends ChangeNotifier {
       }
     }
 
-    final String? extractedHtml =
-        hasIndexHtml ? extractInlineHtmlFromWebBdmBytes(rawBytes) : null;
+    final String? extractedHtml = hasIndexHtml
+        ? extractInlineHtmlFromWebBdmBytes(
+            rawBytes,
+            targetEntry: _resolvedWebEntry(parsedManifest),
+          )
+        : null;
 
     if (kIsWeb) {
       final extractedWidgetHtml =

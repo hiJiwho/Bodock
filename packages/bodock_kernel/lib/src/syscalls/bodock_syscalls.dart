@@ -50,6 +50,17 @@ class BodockSyscalls {
     _evcRuntime = runtime;
   }
 
+  /// Broadcasts an out-of-process KV mutation (e.g. after a desktop sub-window
+  /// or web popup closes and `SharedPreferences.reload()` refreshes disk state)
+  /// so in-process home widgets like MemoDock re-read immediately.
+  void notifyKvExternalChange(String namespace, String key) {
+    if (!_kvChangesController.isClosed) {
+      _kvChangesController.add(
+        BodockKvChange(namespace: namespace, key: key, removed: false),
+      );
+    }
+  }
+
   // --- 4. sys.ipc ---
   void registerService(String serviceId, BodockIpcHandler handler) {
     _ipcServices[serviceId] = handler;
@@ -275,10 +286,26 @@ class BodockSyscalls {
           if (!hasValidMealEntry) return true;
         }
       }
+
+      if (isNeis && method == 'getSchedule') {
+        if (decoded['ok'] == false) return true;
+        final rawEvents = decoded['events'];
+        if (rawEvents is! List) return true;
+        if (origin == 'offline' ||
+            origin == 'error' ||
+            origin == 'fallback' ||
+            origin.isEmpty) {
+          return true;
+        }
+        if (rawEvents.isEmpty && !(origin == 'neis' && resultCode == 'INFO-200')) {
+          return true;
+        }
+      }
     } else if (isNeis &&
         (method == 'getMonthMeals' ||
             method == 'getMeal' ||
-            method == 'getNutrition')) {
+            method == 'getNutrition' ||
+            method == 'getSchedule')) {
       return true;
     }
     return false;

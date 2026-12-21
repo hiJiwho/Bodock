@@ -12,8 +12,10 @@ import '../runtime/bodock_module_view.dart';
 import '../runtime/bodock_native_window_launcher_stub.dart'
     if (dart.library.io) '../runtime/bodock_native_window_launcher_io.dart';
 import '../runtime/bodock_sub_window_args.dart';
+import '../syscalls/bodock_syscalls.dart';
 import '../theme/bodock_design_system.dart';
 import 'bodock_custom_title_bar.dart';
+import 'bodock_module_launcher.dart';
 
 /// Lightweight standalone shell for rendering a single Bo-dock module in its
 /// own real OS window (launched via `launcher3_app.exe --module=<id> --bare=1`).
@@ -57,7 +59,10 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _ownsManager = widget.manager == null;
-    _manager = widget.manager ?? BodockModuleManager();
+    _manager = widget.manager ??
+        BodockModuleManager(
+          syscalls: BodockSyscalls(onOpenModule: _handleOpenModuleFromSubWindow),
+        );
     _windowTitle = widget.args.title ??
         bodockDisplayName(
           widget.args.canonicalModuleId,
@@ -83,6 +88,50 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
     _resizeDebounce = Timer(const Duration(milliseconds: 350), () {
       unawaited(_persistCurrentWindowSize());
     });
+  }
+
+  Future<void> _handleOpenModuleFromSubWindow(
+    String moduleId,
+    Map<String, dynamic> params,
+  ) async {
+    final canonicalId = BodockModuleLauncher.normalizeModuleId(moduleId);
+    if (canonicalId.isEmpty) return;
+    final target = _manager.findModuleById(canonicalId) ??
+        _manager.findModuleById(moduleId.trim());
+    final title = params['title']?.toString().trim().isNotEmpty == true
+        ? params['title'].toString().trim()
+        : bodockDisplayName(
+            target?.id ?? canonicalId,
+            fallback: target?.name ?? canonicalId,
+          );
+    if (!kIsWeb && BodockNativeWindowLauncher.isSupported) {
+      final launched = await BodockNativeWindowLauncher.openModuleWindow(
+        moduleId: canonicalId,
+        title: title,
+        role: _manager.userRole,
+        url: params['url']?.toString() ?? target?.url,
+      );
+      if (launched) return;
+    }
+    if (!mounted) return;
+    await BodockModuleLauncher.openById(
+      context,
+      _manager,
+      canonicalId,
+      params: params,
+      onOpenStore: () {
+        if (!kIsWeb && BodockNativeWindowLauncher.isSupported) {
+          unawaited(
+            BodockNativeWindowLauncher.openModuleWindow(
+              moduleId: 'store',
+              title: 'Bo-dock Store',
+              role: _manager.userRole,
+            ),
+          );
+        }
+      },
+      fallbackModule: target,
+    );
   }
 
   Future<void> _bootstrapSubWindow() async {

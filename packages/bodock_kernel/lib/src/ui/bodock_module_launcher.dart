@@ -1051,6 +1051,8 @@ abstract final class BodockModuleLauncher {
           canonicalId == 'assessment' ||
           canonicalId == 'taskdock' ||
           targetModule.id == 'mod-assessment';
+      final isMemoPopup =
+          canonicalId == 'memo' || targetModule.id == 'mod-memo';
       // Must be called synchronously before any await to avoid popup blockers.
       final opened = bodockWebOpenModulePopup(
         moduleId: canonicalId,
@@ -1060,7 +1062,9 @@ abstract final class BodockModuleLauncher {
             ? () => unawaited(
                   manager.reloadClassroomTasksFromStorage(syncRemote: true),
                 )
-            : null,
+            : (isMemoPopup
+                ? () => unawaited(manager.reloadMemoStorageAndNotify())
+                : null),
       );
       if (opened) return;
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
