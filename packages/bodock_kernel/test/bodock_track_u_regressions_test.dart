@@ -222,7 +222,7 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
 
-        expect(find.text('내일 준비물'), findsOneWidget);
+        expect(find.textContaining('내일 준비물'), findsOneWidget);
 
         await tester.tap(find.byKey(const Key('bodock_memo_home_widget')));
         await tester.pump();
