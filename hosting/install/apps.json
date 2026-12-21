@@ -1,0 +1,78 @@
+{
+  "schemaVersion": "1.0.0",
+  "site": {
+    "baseDomain": "install.753210.xyz",
+    "baseUrl": "https://install.753210.xyz",
+    "bridgeUrl": "http://127.0.0.1:54321",
+    "windowsScriptUrl": "https://install.753210.xyz/install.ps1",
+    "macosScriptUrl": "https://install.753210.xyz/install.sh",
+    "windowsLauncherUrl": "https://github.com/hiJiwho/Bodock-releases/releases/latest/download/Install.exe",
+    "windowsCommand": "irm https://install.753210.xyz/install.ps1 | iex",
+    "macosCommand": "curl -fsSL https://install.753210.xyz/install.sh | bash"
+  },
+  "defaultApps": ["bodock"],
+  "apps": [
+    {
+      "id": "bodock",
+      "name": "Bo-dock",
+      "tagline": "수업·모듈 실행을 위한 Bo-dock 런처",
+      "description": "Windows, macOS 데스크톱 런처 및 Android APK를 설치합니다.",
+      "supportedOs": ["windows", "macos", "android"],
+      "releasePageUrl": "https://github.com/hiJiwho/Bodock-releases/releases/latest",
+      "platforms": {
+        "windows": {
+          "downloadUrl": "https://github.com/hiJiwho/Bodock-releases/releases/latest/download/bodock-launcher-windows.zip",
+          "fileName": "bodock-launcher-windows.zip",
+          "installType": "zip",
+          "installDir": "%LOCALAPPDATA%\\Programs\\Bo-dock",
+          "installSubDir": "Bo-dock",
+          "bundleName": "launcher3_app.exe",
+          "shortcutName": "Bo-dock"
+        },
+        "macos": {
+          "downloadUrl": "https://github.com/hiJiwho/Bodock-releases/releases/latest/download/bodock-launcher-macos.zip",
+          "fileName": "bodock-launcher-macos.zip",
+          "installType": "zip",
+          "installDir": "/Applications",
+          "fallbackInstallDir": "~/Applications",
+          "bundleName": "Bo-dock.app"
+        },
+        "android": {
+          "downloadUrl": "https://github.com/hiJiwho/Bodock-releases/releases/latest/download/bodock-launcher-android.apk",
+          "fileName": "bodock-launcher-android.apk",
+          "installType": "apk",
+          "bundleName": "bodock-launcher-android.apk"
+        }
+      }
+    },
+    {
+      "id": "codock",
+      "name": "Codock Studio",
+      "tagline": "Bo-dock 모듈 제작·개발 스튜디오",
+      "description": "Windows 및 macOS 전용 모듈 개발 스튜디오입니다. (Android 미지원)",
+      "supportedOs": ["windows", "macos"],
+      "releasePageUrl": "https://github.com/hiJiwho/Codock/releases/latest",
+      "platforms": {
+        "windows": {
+          "downloadUrl": "https://github.com/hiJiwho/Codock/releases/download/v0.5.1/Codock.Studio-0.5.1-win.zip",
+          "fileName": "Codock.Studio-0.5.1-win.zip",
+          "installType": "zip",
+          "installDir": "%LOCALAPPDATA%\\Programs\\Codock Studio",
+          "installSubDir": "Codock Studio",
+          "bundleName": "Codock Studio.exe",
+          "shortcutName": "Codock Studio",
+          "installerUrl": "https://github.com/hiJiwho/Codock/releases/download/v0.5.1/Codock.Studio.Setup.0.5.1.exe"
+        },
+        "macos": {
+          "downloadUrl": "https://github.com/hiJiwho/Codock/releases/download/v0.5.1/Codock.Studio-0.5.1-arm64-mac.zip",
+          "intelDownloadUrl": "https://github.com/hiJiwho/Codock/releases/download/v0.5.1/Codock.Studio-0.5.1-mac.zip",
+          "fileName": "Codock.Studio-0.5.1-arm64-mac.zip",
+          "installType": "zip",
+          "installDir": "/Applications",
+          "fallbackInstallDir": "~/Applications",
+          "bundleName": "Codock Studio.app"
+        }
+      }
+    }
+  ]
+}

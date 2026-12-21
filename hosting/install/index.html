@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Bo-dock · Codock 통합 인스톨러</title>
+  <meta name="description" content="Bo-dock 및 Codock Studio를 Windows, macOS, Android에 간편하게 설치합니다." />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <main class="shell">
+    <header class="hero">
+      <div class="brand">
+        <img src="./favicon.svg" alt="Bo-dock Installer" />
+        <div>
+          <h1>Bo-dock 통합 인스톨러</h1>
+          <p>install.753210.xyz · 관리자 권한 없이 간편 설치</p>
+        </div>
+      </div>
+      <div id="status-pill" class="status-pill" data-state="waiting" aria-live="polite">
+        <span class="dot" aria-hidden="true"></span>
+        <span id="status-text">불러오는 중...</span>
+      </div>
+    </header>
+
+    <section class="card" aria-label="운영체제 및 앱 선택">
+      <h2 class="card-title">1. 운영체제 및 설치할 앱 선택</h2>
+      <p class="card-sub">접속한 환경과 서브도메인에 맞춰 자동으로 선택되며, 필요 시 직접 변경할 수 있습니다.</p>
+
+      <div class="os-tabs" role="tablist" aria-label="운영체제 선택">
+        <button type="button" class="os-tab" data-os-tab="windows">Windows</button>
+        <button type="button" class="os-tab" data-os-tab="macos">macOS</button>
+        <button type="button" class="os-tab" data-os-tab="android">Android</button>
+      </div>
+
+      <div id="app-grid" class="app-grid"></div>
+    </section>
+
+    <section id="panel-error" class="card hidden" role="alert">
+      <h2 class="card-title">설정 로드 오류</h2>
+      <div id="panel-error-text" class="notice notice-error"></div>
+    </section>
+
+    <section id="panel-unsupported" class="card hidden" role="status">
+      <h2 class="card-title">지원되지 않는 OS 조합</h2>
+      <div id="panel-unsupported-text" class="notice notice-warn"></div>
+    </section>
+
+    <section id="panel-android" class="card hidden" aria-label="Android APK 다운로드">
+      <h2 class="card-title">2. Android APK 바로 다운로드</h2>
+      <p class="card-sub">Android에서는 로컬 에이전트 없이 최신 Bo-dock APK를 바로 내려받아 설치할 수 있습니다.</p>
+      <div class="actions-row">
+        <a id="android-download-btn" class="btn btn-primary" href="#" rel="noopener noreferrer">Bo-dock Android APK 다운로드</a>
+        <a id="android-release-link" class="btn btn-ghost" href="#" target="_blank" rel="noopener noreferrer">GitHub 릴리스 보기</a>
+      </div>
+    </section>
+
+    <section id="panel-command" class="card hidden" aria-label="로컬 에이전트 실행 안내">
+      <h2 id="cmd-title" class="card-title">2. 한 줄 명령어로 로컬 에이전트 시작</h2>
+      <p class="card-sub">명령어를 실행하면 로컬 브릿지(<code>127.0.0.1:54321</code>)가 열리고 이 화면이 자동으로 설치 GUI로 전환됩니다.</p>
+
+      <div class="cmd-box">
+        <code id="cmd-code"></code>
+        <button id="cmd-copy-btn" type="button" class="btn btn-primary">복사</button>
+      </div>
+
+      <ol id="cmd-steps" class="steps"></ol>
+
+      <div id="win-exe-wrap" class="actions-row" style="margin-top: 16px;">
+        <a id="win-exe-btn" class="btn btn-secondary" href="#" rel="noopener noreferrer">Windows Install.exe 런처 다운로드</a>
+      </div>
+    </section>
+
+    <section id="panel-gui" class="card hidden" aria-label="설치 옵션 및 진행">
+      <h2 id="gui-heading" class="card-title">2. 설치 옵션 설정</h2>
+      <p class="card-sub">설치 옵션을 확인한 뒤 설치 시작 버튼을 누르면 안전하게 다운로드 및 설치를 진행합니다.</p>
+
+      <div class="options-list">
+        <label id="opt-desktop-wrap" class="option-row">
+          <input id="opt-desktop" type="checkbox" checked />
+          <span>바탕화면 바로가기(.lnk) 만들기</span>
+        </label>
+        <label id="opt-start-wrap" class="option-row">
+          <input id="opt-start" type="checkbox" checked />
+          <span>시작 메뉴 바로가기 만들기</span>
+        </label>
+        <label class="option-row">
+          <input id="opt-launch" type="checkbox" checked />
+          <span>설치 완료 후 앱 자동 실행</span>
+        </label>
+      </div>
+
+      <div class="actions-row">
+        <button id="install-start-btn" type="button" class="btn btn-primary">설치 시작</button>
+        <button id="install-retry-btn" type="button" class="btn btn-ghost hidden">다시 시도</button>
+      </div>
+
+      <div id="install-banner" class="notice hidden" role="status"></div>
+      <pre id="progress-log" class="progress-log hidden" aria-live="polite"></pre>
+    </section>
+
+    <section class="card" aria-label="직접 다운로드 폴백">
+      <h2 class="card-title">직접 다운로드 (수동 설치 폴백)</h2>
+      <p class="card-sub">로컬 에이전트를 사용하지 않거나 사내/학교 방화벽 환경이라면 아래에서 최신 패키지를 직접 내려받을 수 있습니다.</p>
+      <div id="fallback-list" class="fallback-list"></div>
+    </section>
+
+    <footer class="footer">
+      Bo-dock &amp; Codock Unified Installer · Local Bridge <code>127.0.0.1:54321</code> · No Admin Required
+    </footer>
+  </main>
+
+  <script src="./parser.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
