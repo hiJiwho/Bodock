@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 import 'package:bodock_teacher_web/kernel_exports.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'models/teacher_console_models.dart';
 import 'screens/assessment_notice_screen.dart';
@@ -11,10 +14,118 @@ import 'screens/special_room_screen.dart';
 import 'screens/textbook_lookup_screen.dart';
 import 'screens/timetable_adjustment_screen.dart';
 
-void main() {
+const String _kTeacherWebProfilePrefKey = 'bodock_teacher_web_profile_v1';
+
+/// Hydrates a [TeacherSession] from OAuth callback parameters (if present) and
+/// persisted `SharedPreferences` profile data, wiring [TeacherAuthRefreshCoordinator]
+/// and [BodockClassroomIdentityService.refreshAuthToken] without demo hardcoding.
+Future<TeacherSession> bootstrapTeacherWebSession({
+  Map<String, String>? oauthCallbackOverride,
+  BodockClassroomIdentityService? identityService,
+  String? firebaseApiKeyOverride,
+}) async {
+  final oauth = oauthCallbackOverride ?? bodockWebConsumeOAuthCallbackParams();
+  SharedPreferences? prefs;
+  try {
+    prefs = await SharedPreferences.getInstance();
+  } catch (_) {}
+
+  Map<String, dynamic> stored = <String, dynamic>{};
+  final rawStored = prefs?.getString(_kTeacherWebProfilePrefKey);
+  if (rawStored != null && rawStored.trim().isNotEmpty) {
+    try {
+      final decoded = jsonDecode(rawStored);
+      if (decoded is Map) {
+        stored = Map<String, dynamic>.from(decoded);
+      }
+    } catch (_) {}
+  }
+
+  String pick(String oauthKey, String storedKey, {String fallback = ''}) {
+    final fromOAuth = oauth?[oauthKey]?.trim() ?? '';
+    if (fromOAuth.isNotEmpty) return fromOAuth;
+    final fromStored = (stored[storedKey] ?? '').toString().trim();
+    if (fromStored.isNotEmpty) return fromStored;
+    return fallback;
+  }
+
+  final teacherName = pick('name', 'teacherName', fallback: '선생님');
+  final schoolName = pick('schoolName', 'schoolName', fallback: '우리학교');
+  final schoolCode = pick(
+    'schoolCode',
+    'schoolCode',
+    fallback: pick('schoolId', 'schoolId'),
+  );
+  final officeCode = pick('officeCode', 'officeCode');
+  final comciganCode = pick('comciganCode', 'comciganCode');
+  final grade = int.tryParse(pick('grade', 'homeroomGrade')) ?? 2;
+  final classNo = int.tryParse(pick('classNum', 'homeroomClass')) ?? 3;
+  final initialIdToken = pick(
+    'firebaseIdToken',
+    'rtdbAuthToken',
+    fallback: pick('idToken', 'rtdbAuthToken'),
+  );
+  final refreshToken = pick('refreshToken', 'refreshToken');
+  final email = pick('email', 'email');
+
+  if (oauth != null && oauth.isNotEmpty && prefs != null) {
+    try {
+      await prefs.setString(
+        _kTeacherWebProfilePrefKey,
+        jsonEncode({
+          'teacherName': teacherName,
+          'schoolName': schoolName,
+          'schoolCode': schoolCode,
+          'officeCode': officeCode,
+          'comciganCode': comciganCode,
+          'homeroomGrade': grade,
+          'homeroomClass': classNo,
+          if (email.isNotEmpty) 'email': email,
+        }),
+      );
+    } catch (_) {}
+  }
+
+  final coordinator = TeacherAuthRefreshCoordinator(
+    initialToken: initialIdToken.isNotEmpty ? initialIdToken : null,
+  );
+  final apiKey = firebaseApiKeyOverride ?? kBodockFirebaseApiKey;
+  final service = identityService ?? BodockClassroomIdentityService();
+
+  Future<String?> refreshAuthToken() async {
+    if (refreshToken.isEmpty || apiKey.trim().isEmpty) return null;
+    final refreshed = await service.refreshAuthToken(
+      refreshToken: refreshToken,
+      firebaseApiKey: apiKey,
+      fallbackEmail: email,
+    );
+    return refreshed?.idToken;
+  }
+
+  return TeacherSession(
+    teacherName: teacherName,
+    schoolName: schoolName,
+    schoolCode: schoolCode,
+    officeCode: officeCode,
+    comciganCode: comciganCode,
+    homeroomGrade: grade,
+    homeroomClass: classNo,
+    enableRemoteSync: true,
+    rtdbAuthToken: initialIdToken.isNotEmpty ? initialIdToken : null,
+    authCoordinator: coordinator,
+    onRefreshAuthToken:
+        (refreshToken.isNotEmpty && apiKey.trim().isNotEmpty)
+            ? refreshAuthToken
+            : null,
+    onAuthExpired: () => coordinator.markReauthRequired(),
+  );
+}
+
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   installBodockGlobalErrorHandlers(appTag: 'Bo-dock Teacher Web');
-  runApp(const BodockTeacherWebApp());
+  final session = await bootstrapTeacherWebSession();
+  runApp(BodockTeacherWebApp(session: session));
 }
 
 /// Standalone Flutter Web Console inheriting the non-modular `boardest_teacher`

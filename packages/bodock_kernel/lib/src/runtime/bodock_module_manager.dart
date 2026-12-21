@@ -1200,9 +1200,6 @@ class BodockModuleManager extends ChangeNotifier {
     'sys-neis',
     'sys-school',
     'sys-pdf',
-    'sys-tbp',
-    'sys-ppt-overlay',
-    'sys-hwp',
     'second-layer',
   ];
 
@@ -1972,6 +1969,9 @@ class BodockModuleManager extends ChangeNotifier {
     }
     try {
       await syscalls.kvSet('sys-school', 'user_role', _userRole);
+    } catch (_) {}
+    try {
+      await _persistProfile();
     } catch (_) {}
     notifyListeners();
   }
@@ -6664,15 +6664,40 @@ class BodockModuleManager extends ChangeNotifier {
   }
 
   /// Fetches the Layer 1A System Module registry (`https://bdo.web.app/sysmod/registry.json`).
+  /// Falls back to an existing cached registry or locally installed sysmod
+  /// manifests when offline so already-bootstrapped devices can still start.
   Future<BodockRegistry> fetchSysmodRegistry({bool force = false}) async {
     if (_sysmodRegistry != null && !force) return _sysmodRegistry!;
-    final decoded = await _fetchRegistryJsonWithRetry(
-      sysmodRegistryUrl,
-      label: 'sysmod registry',
-    );
-    _sysmodRegistry = BodockRegistry.fromJson(decoded);
-    notifyListeners();
-    return _sysmodRegistry!;
+    try {
+      final decoded = await _fetchRegistryJsonWithRetry(
+        sysmodRegistryUrl,
+        label: 'sysmod registry',
+      );
+      _sysmodRegistry = BodockRegistry.fromJson(decoded);
+      notifyListeners();
+      return _sysmodRegistry!;
+    } catch (e) {
+      if (_sysmodRegistry != null) {
+        return _sysmodRegistry!;
+      }
+      final installedSysmods = _installed.values
+          .where((m) =>
+              m.layer == BodockLayer.sysmod ||
+              requiredSystemModuleIds.contains(m.id))
+          .toList(growable: false);
+      if (hasAllRequiredSystemModules && installedSysmods.isNotEmpty) {
+        _sysmodRegistry = BodockRegistry(
+          portalUrl: '',
+          cdnBaseUrl: '',
+          presets: const {},
+          modules: installedSysmods,
+          schemaVersion: 3,
+        );
+        notifyListeners();
+        return _sysmodRegistry!;
+      }
+      rethrow;
+    }
   }
 
   /// Fetches the public Bo-dock Store registry (primary: GitHub Raw `main`,
@@ -6815,7 +6840,22 @@ class BodockModuleManager extends ChangeNotifier {
   }) async {
     onProgress?.call('시스템 모듈 레지스트리 연결 중 (bdo.web.app)...', 0.05, 0,
         requiredSystemModuleIds.length);
-    final sysReg = await fetchSysmodRegistry(force: true);
+    final BodockRegistry sysReg;
+    try {
+      sysReg = await fetchSysmodRegistry(force: true);
+    } catch (e) {
+      if (hasAllRequiredSystemModules) {
+        onProgress?.call(
+          '오프라인 모드: 설치된 필수 시스템 모듈로 시작합니다 (${requiredSystemModuleIds.length}/${requiredSystemModuleIds.length})',
+          1.0,
+          requiredSystemModuleIds.length,
+          requiredSystemModuleIds.length,
+        );
+        notifyListeners();
+        return;
+      }
+      rethrow;
+    }
 
     final remoteById = <String, BodockModuleManifest>{
       for (final m in sysReg.modules) m.id: m,

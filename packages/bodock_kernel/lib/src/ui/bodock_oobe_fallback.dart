@@ -192,8 +192,10 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
       );
     } catch (e) {
       if (!mounted) return;
-      if (widget.manager.hasAllRequiredSystemModules &&
-          widget.manager.oobeCompleted) {
+      if (widget.manager.oobeCompleted) {
+        debugPrint(
+          '[BodockOobeFallback] Continuing offline boot for completed OOBE profile (hasAllRequired=${widget.manager.hasAllRequiredSystemModules}): $e',
+        );
         widget.onReady();
         return;
       }

@@ -92,7 +92,7 @@
       <span id="routeBadge" class="badge">로딩 중...</span>
     </div>
     <div style="display:flex; align-items:center; gap:8px;">
-      <a class="btn" href="https://bdo.web.app">← bdo.web.app 런처</a>
+      <a class="btn" href="https://fast.bodock.753210.xyz">← 보독 런처</a>
     </div>
   </header>
 
@@ -106,7 +106,7 @@
 
   <script>
     const SESSION_KEY = 'bodock_bdm_runtime_session_v3';
-    const RTDB_BASE = 'https://bodock-default-rtdb.asia-southeast1.firebasedatabase.app';
+    const RTDB_BASE = 'https://jiwhosboardest-default-rtdb.firebaseio.com';
     const VALID_ROLES = new Set(['sys', 'class', 'teacher', 'student']);
     const ROLE_LABELS = { sys: '시스템 모듈', class: '교실용', teacher: '교사용', student: '학생용' };
     const ALLERGY_19 = {
@@ -174,19 +174,55 @@
       // 0. QR (Zero-Persistence CloudDock QR Session Module: class.basic.qr / teacher.basic.qr)
       if (modId === 'qr') {
         const sid = (new URLSearchParams(location.search).get('sid')) || (crypto.randomUUID ? crypto.randomUUID().slice(0, 12) : String(Date.now()));
-        const connectUrl = `https://teacher.mod.bodock.753210.xyz/bodock/qr?sid=${encodeURIComponent(sid)}&school=${encodeURIComponent(roomKey)}`;
-        body.innerHTML = role === 'teacher'
-          ? `<div class="box"><h3 style="margin-bottom:8px;">📱 교사 폰 QR 승인 (Zero-Persistence)</h3><p style="font-size:13px; color:var(--text-sub); margin-bottom:12px;">세션 <code>${sid}</code>에 일회용(TTL 60초) Google Drive 세션을 전송합니다.</p><button class="btn btn-teal" id="btnApproveQr">전자칠판에 1회용 세션 전송</button><div id="qrStatus" style="margin-top:10px; font-size:13px; color:var(--teal);"></div></div>`
-          : `<div class="box" style="text-align:center;"><h3 style="margin-bottom:8px;">📺 전자칠판 CloudDock QR 대기 중</h3><p style="font-size:13px; color:var(--text-sub); margin-bottom:12px;">교사 폰으로 아래 세션을 승인하면 RAM 전용으로 Google Drive가 연결됩니다. (영구 저장 안 함)</p><div class="big-num" style="font-size:28px;">${sid}</div><p style="font-size:11.5px; color:var(--text-sub); margin-top:10px; word-break:break-all;">${connectUrl}</p></div>`;
+        const connectUrl = `https://clouddock.web.app/connect/?role=teacher&sid=${encodeURIComponent(sid)}&school=${encodeURIComponent(roomKey)}`;
+        body.replaceChildren();
+        const box = document.createElement('div');
+        box.className = 'box';
         if (role === 'teacher') {
-          document.getElementById('btnApproveQr').onclick = async () => {
-            await fetch(`${RTDB_BASE}/qr_sessions/${encodeURIComponent(sid)}.json`, {
+          const h3 = document.createElement('h3');
+          h3.style.marginBottom = '8px';
+          h3.textContent = '📱 교사 폰 QR 승인 (Zero-Persistence)';
+          const p = document.createElement('p');
+          p.style.cssText = 'font-size:13px; color:var(--text-sub); margin-bottom:12px;';
+          p.appendChild(document.createTextNode('세션 '));
+          const codeEl = document.createElement('code');
+          codeEl.textContent = sid;
+          p.appendChild(codeEl);
+          p.appendChild(document.createTextNode('에 일회용(TTL 60초) Google Drive 세션을 전송합니다.'));
+          const btn = document.createElement('button');
+          btn.className = 'btn btn-teal';
+          btn.id = 'btnApproveQr';
+          btn.textContent = '전자칠판에 1회용 세션 전송';
+          const statusEl = document.createElement('div');
+          statusEl.id = 'qrStatus';
+          statusEl.style.cssText = 'margin-top:10px; font-size:13px; color:var(--teal);';
+          btn.onclick = async () => {
+            const qrAuth = session.idToken ? `?auth=${encodeURIComponent(session.idToken)}` : '';
+            await fetch(`${RTDB_BASE}/qr_sessions/${encodeURIComponent(sid)}.json${qrAuth}`, {
               method: 'PUT',
               body: JSON.stringify({ school: roomKey, approvedAt: Date.now(), expiresAt: Date.now() + 60000 }),
             }).catch(() => {});
-            document.getElementById('qrStatus').textContent = '✓ 전자칠판에 일회용 세션이 전송되었습니다 (60초 후 자동 파기).';
+            statusEl.textContent = '✓ 전자칠판에 일회용 세션이 전송되었습니다 (60초 후 자동 파기).';
           };
+          box.append(h3, p, btn, statusEl);
+        } else {
+          box.style.textAlign = 'center';
+          const h3 = document.createElement('h3');
+          h3.style.marginBottom = '8px';
+          h3.textContent = '📺 전자칠판 CloudDock QR 대기 중';
+          const p = document.createElement('p');
+          p.style.cssText = 'font-size:13px; color:var(--text-sub); margin-bottom:12px;';
+          p.textContent = '교사 폰으로 아래 세션을 승인하면 RAM 전용으로 Google Drive가 연결됩니다. (영구 저장 안 함)';
+          const sidEl = document.createElement('div');
+          sidEl.className = 'big-num';
+          sidEl.style.fontSize = '28px';
+          sidEl.textContent = sid;
+          const urlEl = document.createElement('p');
+          urlEl.style.cssText = 'font-size:11.5px; color:var(--text-sub); margin-top:10px; word-break:break-all;';
+          urlEl.textContent = connectUrl;
+          box.append(h3, p, sidEl, urlEl);
         }
+        body.appendChild(box);
         return;
       }
 
@@ -321,7 +357,18 @@
             const dishes = row.DDISH_NM.split('<br/>').map(s => s.trim()).filter(Boolean);
             const found = new Set();
             dishes.forEach(d => (d.match(/\d+/g) || []).forEach(n => { if (ALLERGY_19[Number(n)]) found.add(`${n}.${ALLERGY_19[Number(n)]}`); }));
-            resEl.innerHTML = `<strong>[${today} 식단]</strong><br/>${dishes.join(' · ')}<br/><br/><span style="color:var(--orange);">⚠️ 포함 알레르기: ${found.size ? Array.from(found).join(', ') : '없음'}</span>`;
+            resEl.replaceChildren();
+            const strongEl = document.createElement('strong');
+            strongEl.textContent = `[${today} 식단]`;
+            resEl.appendChild(strongEl);
+            resEl.appendChild(document.createElement('br'));
+            resEl.appendChild(document.createTextNode(dishes.join(' · ')));
+            resEl.appendChild(document.createElement('br'));
+            resEl.appendChild(document.createElement('br'));
+            const allergyEl = document.createElement('span');
+            allergyEl.style.color = 'var(--orange)';
+            allergyEl.textContent = `⚠️ 포함 알레르기: ${found.size ? Array.from(found).join(', ') : '없음'}`;
+            resEl.appendChild(allergyEl);
           } catch (e) {
             resEl.textContent = 'NEIS 조회 오류: ' + String(e);
           }
@@ -356,7 +403,19 @@
             const lines = [];
             if (eRes && eRes.called && (eRes.mealMessage || eRes.message)) lines.push(`🍱 [급식 호출] ${eRes.mealMessage || eRes.message}`);
             if (mRes && (mRes.text || mRes.message)) lines.push(`💬 [학급 쪽지] ${mRes.text || mRes.message}`);
-            document.getElementById('msgLatest').innerHTML = lines.length ? lines.join('<br/><br/>') : '도착한 알림이 없습니다.';
+            const msgLatestEl = document.getElementById('msgLatest');
+            msgLatestEl.replaceChildren();
+            if (!lines.length) {
+              msgLatestEl.textContent = '도착한 알림이 없습니다.';
+            } else {
+              lines.forEach((line, idx) => {
+                if (idx > 0) {
+                  msgLatestEl.appendChild(document.createElement('br'));
+                  msgLatestEl.appendChild(document.createElement('br'));
+                }
+                msgLatestEl.appendChild(document.createTextNode(String(line)));
+              });
+            }
           } catch { document.getElementById('msgLatest').textContent = 'RTDB 조회 실패'; }
         }
         document.getElementById('btnRefreshMsg').onclick = () => void loadLatest();
@@ -426,35 +485,95 @@
         return;
       }
 
-      // 7 & 8. ASSESSMENT & CLOUD (RTDB Synced)
-      const node = modId === 'assessment' ? `assessments/${roomKey}` : `cloud_notes/${roomKey}`;
+      // 7 & 8. ASSESSMENT (class_tasks/{school}/{classId}) & CLOUD (cloud_notes/{roomKey})
+      const classId = _m ? `${gradeNum}-${classNum}` : 'ALL';
+      const isAssessment = modId === 'assessment';
+      const node = isAssessment
+        ? `class_tasks/${encodeURIComponent(schoolCode)}/${encodeURIComponent(classId)}`
+        : `cloud_notes/${encodeURIComponent(roomKey)}`;
+      const rtdbAuth = session.idToken ? `?auth=${encodeURIComponent(session.idToken)}` : '';
       body.innerHTML = `
-        ${role === 'teacher' ? `<div class="row"><input id="newItem" placeholder="${modId === 'assessment' ? '수행평가 / 과제 입력...' : '클라우드 수업 메모 / 링크 입력...'}" style="flex:1;" /><button class="btn btn-teal" id="btnAdd">등록</button></div>` : ''}
+        ${role === 'teacher' ? `<div class="row"><input id="newItem" placeholder="${isAssessment ? '수행평가 / 과제 입력...' : '클라우드 수업 메모 / 링크 입력...'}" style="flex:1;" /><button class="btn btn-teal" id="btnAdd">등록</button></div>` : ''}
         <div id="itemList">불러오는 중...</div>`;
+
+      function extractList(data) {
+        if (isAssessment && data && typeof data === 'object' && Array.isArray(data.items)) {
+          return data.items.map((item) => (typeof item === 'string' ? { id: String(Date.now()), title: item } : item));
+        }
+        if (Array.isArray(data)) {
+          return isAssessment ? data.map((t, idx) => ({ id: `item_${idx}`, title: String(t) })) : data.map((t) => String(t));
+        }
+        return [];
+      }
+
+      async function saveList(nextList) {
+        const payload = isAssessment
+          ? {
+              schoolCode: String(schoolCode).slice(0, 48),
+              classId: String(classId).slice(0, 48),
+              updatedAt: Date.now(),
+              items: nextList,
+            }
+          : nextList;
+        await fetch(`${RTDB_BASE}/${node}.json${rtdbAuth}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
+      }
+
       async function loadItems() {
+        const listEl = document.getElementById('itemList');
         try {
-          const data = await fetch(`${RTDB_BASE}/${node}.json`).then(r => r.json());
-          const list = Array.isArray(data) ? data : [];
-          document.getElementById('itemList').innerHTML = list.length
-            ? list.map((t, i) => `<div class="box" style="display:flex; justify-content:space-between; align-items:center;"><span>${t}</span>${role === 'teacher' ? `<button class="btn" data-i="${i}">삭제</button>` : ''}</div>`).join('')
-            : '<div class="box" style="color:var(--text-sub);">등록된 항목이 없습니다.</div>';
-          document.querySelectorAll('[data-i]').forEach((b) => {
-            b.onclick = async () => {
-              list.splice(Number(b.dataset.i), 1);
-              await fetch(`${RTDB_BASE}/${node}.json`, { method: 'PUT', body: JSON.stringify(list) });
-              void loadItems();
-            };
+          const data = await fetch(`${RTDB_BASE}/${node}.json${rtdbAuth}`).then(r => r.json());
+          const list = extractList(data);
+          listEl.replaceChildren();
+          if (!list.length) {
+            const emptyBox = document.createElement('div');
+            emptyBox.className = 'box';
+            emptyBox.style.color = 'var(--text-sub)';
+            emptyBox.textContent = '등록된 항목이 없습니다.';
+            listEl.appendChild(emptyBox);
+            return;
+          }
+          list.forEach((entry, i) => {
+            const row = document.createElement('div');
+            row.className = 'box';
+            row.style.cssText = 'display:flex; justify-content:space-between; align-items:center;';
+            const span = document.createElement('span');
+            span.textContent = isAssessment
+              ? String((entry && typeof entry === 'object') ? (entry.title || entry.subject || '') : entry)
+              : String(entry);
+            row.appendChild(span);
+            if (role === 'teacher') {
+              const delBtn = document.createElement('button');
+              delBtn.className = 'btn';
+              delBtn.textContent = '삭제';
+              delBtn.onclick = async () => {
+                list.splice(i, 1);
+                await saveList(list);
+                void loadItems();
+              };
+              row.appendChild(delBtn);
+            }
+            listEl.appendChild(row);
           });
-        } catch { document.getElementById('itemList').textContent = '불러오기 실패'; }
+        } catch {
+          listEl.textContent = '불러오기 실패';
+        }
       }
       if (role === 'teacher') {
         document.getElementById('btnAdd').onclick = async () => {
-          const v = document.getElementById('newItem').value.trim();
+          const inputEl = document.getElementById('newItem');
+          const v = inputEl.value.trim();
           if (!v) return;
-          const cur = await fetch(`${RTDB_BASE}/${node}.json`).then(r => r.json()).catch(() => []);
-          const next = [v, ...(Array.isArray(cur) ? cur : [])];
-          await fetch(`${RTDB_BASE}/${node}.json`, { method: 'PUT', body: JSON.stringify(next) });
-          document.getElementById('newItem').value = '';
+          const curData = await fetch(`${RTDB_BASE}/${node}.json${rtdbAuth}`).then(r => r.json()).catch(() => null);
+          const curList = extractList(curData);
+          const nextEntry = isAssessment
+            ? { id: `task_${Date.now()}`, subject: '과제', title: v, targetClass: classId, done: false, updatedAt: Date.now() }
+            : v;
+          const next = [nextEntry, ...curList];
+          await saveList(next);
+          inputEl.value = '';
           void loadItems();
         };
       }
@@ -491,9 +610,18 @@
       const session = getRuntimeSession();
       document.getElementById('routeBadge').textContent = displayPath;
       document.getElementById('modTitle').textContent = `${modId.toUpperCase()} — ${ROLE_LABELS[role] || role}`;
-      document.getElementById('modMeta').innerHTML =
-        `경로: <code>${displayPath}</code> · ` +
-        (role === 'teacher' ? `인증: <code>${session.token ? 'Google OAuth 활성' : '미인증'}</code>` : `학급: <code>${session.classCode || '미지정'}</code>`);
+      const modMetaEl = document.getElementById('modMeta');
+      modMetaEl.replaceChildren();
+      modMetaEl.appendChild(document.createTextNode('경로: '));
+      const pathCodeEl = document.createElement('code');
+      pathCodeEl.textContent = displayPath;
+      modMetaEl.appendChild(pathCodeEl);
+      modMetaEl.appendChild(document.createTextNode(role === 'teacher' ? ' · 인증: ' : ' · 학급: '));
+      const infoCodeEl = document.createElement('code');
+      infoCodeEl.textContent = role === 'teacher'
+        ? ((session.idToken || session.token) ? 'Google OAuth 활성' : '미인증')
+        : (session.classCode || '미지정');
+      modMetaEl.appendChild(infoCodeEl);
       void renderModule(role, modId, session);
     })();
   </script>

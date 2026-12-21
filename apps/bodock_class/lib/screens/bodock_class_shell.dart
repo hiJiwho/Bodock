@@ -72,6 +72,7 @@ class _BodockClassShellState extends State<BodockClassShell>
   WallpaperAdaptiveStyle _wallpaperStyle = WallpaperAdaptiveStyle.darkDefault;
   String? _remoteDefaultWallpaperPath;
   bool _ready = false;
+  bool _initialDeepLinkConsumed = false;
   bool _webPopupFullscreen = false;
   bool _bootAutoStart = false;
   bool _teacherQuickBarCollapsed = false;
@@ -117,6 +118,24 @@ class _BodockClassShellState extends State<BodockClassShell>
     _sleepScheduler.dispose();
     _customization.dispose();
     super.dispose();
+  }
+
+  void _consumeInitialDeepLinkIfNeeded() {
+    if (_initialDeepLinkConsumed) return;
+    _initialDeepLinkConsumed = true;
+    final raw = widget.initialDeepLink?.trim();
+    if (raw == null || raw.isEmpty) return;
+    final route = BodockDeepLinkService.parse(raw);
+    if (route == null) return;
+    final targetModule = BodockDeepLinkService.resolveTargetModule(
+      route,
+      userRole: _manager.userRole,
+    );
+    if (targetModule == null || targetModule.isEmpty) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _openModuleById(targetModule, route.queryParameters);
+    });
   }
 
   void _onSubWindowsChanged() {
@@ -1890,10 +1909,17 @@ class _BodockClassShellState extends State<BodockClassShell>
                                           onTap: () async {
                                             final messenger = ScaffoldMessenger.maybeOf(context);
                                             if (kIsWeb) {
+                                              final loginUrl = BodockDomains.loginPortalBaseUrl;
                                               messenger?.showSnackBar(
                                                 SnackBar(
                                                   content: Text(
-                                                    '웹 환경에서는 ${Uri.parse(BodockDomains.loginPortalFallbackUrl).host}에서 로그인해 주세요.',
+                                                    '웹 환경에서는 ${Uri.parse(loginUrl).host}에서 로그인해 주세요.',
+                                                  ),
+                                                  action: SnackBarAction(
+                                                    label: '열기',
+                                                    onPressed: () {
+                                                      bodockWebOpenExternalUrl(loginUrl);
+                                                    },
                                                   ),
                                                 ),
                                               );
@@ -1901,7 +1927,7 @@ class _BodockClassShellState extends State<BodockClassShell>
                                             }
                                             try {
                                               await _manager.startTeacherGoogleLogin(
-                                                loginPortalBaseUrl: BodockDomains.loginPortalFallbackUrl,
+                                                loginPortalBaseUrl: BodockDomains.loginPortalBaseUrl,
                                               );
                                               if (mounted) {
                                                 setState(() {});
@@ -1960,6 +1986,38 @@ class _BodockClassShellState extends State<BodockClassShell>
                                               ),
                                             ),
                                           ),
+                                        ),
+                                        ListTile(
+                                          leading: const Icon(
+                                            Icons.swap_horiz_rounded,
+                                            color: Color(0xFF38BDF8),
+                                          ),
+                                          title: const Text(
+                                            '교실/교사 모드 전환',
+                                            style:
+                                                TextStyle(color: Colors.white),
+                                          ),
+                                          subtitle: Text(
+                                            '학교·학급 설정을 유지한 채 ${_manager.userRole == 'teacher' ? '교실 모드' : '교사 모드'}로 전환',
+                                            style: const TextStyle(
+                                              color: Color(0xFF94A3B8),
+                                              fontSize: 12.5,
+                                            ),
+                                          ),
+                                          onTap: () async {
+                                            final nextRole =
+                                                _manager.userRole == 'teacher'
+                                                    ? 'class'
+                                                    : 'teacher';
+                                            await _manager
+                                                .switchUserRole(nextRole);
+                                            if (ctx.mounted) {
+                                              Navigator.of(ctx).pop();
+                                            }
+                                            if (mounted) {
+                                              setState(() {});
+                                            }
+                                          },
                                         ),
                                         ListTile(
                                           leading: const Icon(
@@ -3495,6 +3553,7 @@ class _BodockClassShellState extends State<BodockClassShell>
           setState(() => _ready = true);
           _syncClassroomAlertPolling();
           unawaited(_manager.runDefaultRootBootstrapOnce());
+          _consumeInitialDeepLinkIfNeeded();
         },
       );
     }

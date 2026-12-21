@@ -793,7 +793,8 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
             unawaited(_handleDownloadRequest(downloadUrl, filename));
           },
         );
-    _webViewController.onJsMessage = _dhashEngine.onDhashMessage;
+    _webViewController.onJsMessage = _onWebViewJsMessage;
+    _pageJumpFocusNode.addListener(_onPageJumpFocusChanged);
     if (!kIsWeb) {
       _dhashEngine.attachController(_webViewController);
     }
@@ -858,6 +859,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     _feedbackTimer?.cancel();
     _keyboardFocus.dispose();
     _pageJumpController.dispose();
+    _pageJumpFocusNode.removeListener(_onPageJumpFocusChanged);
     _pageJumpFocusNode.dispose();
     _penController.removeListener(_onPenChanged);
     unawaited(_saveCurrentState());
@@ -1510,6 +1512,44 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     );
   }
 
+  void _onPageJumpFocusChanged() {
+    if (_pageJumpFocusNode.hasFocus) {
+      unawaited(_webViewController.reclaimHostFocus());
+    }
+  }
+
+  void _onWebViewJsMessage(String raw) {
+    if (raw.contains('bodock_tbp_escape')) {
+      unawaited(_handleClosePressed());
+      return;
+    }
+    _dhashEngine.onDhashMessage(raw);
+  }
+
+  Future<void> _installWebViewEscapeBridge() async {
+    const script = '''
+(function() {
+  if (window.__bodockTbpEscInstalled) return;
+  window.__bodockTbpEscInstalled = true;
+  window.addEventListener('keydown', function(e) {
+    if (e && (e.key === 'Escape' || e.keyCode === 27)) {
+      var payload = JSON.stringify({ type: 'bodock_tbp_escape' });
+      try {
+        if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
+          window.chrome.webview.postMessage(payload);
+        } else if (window.BodockBridge && window.BodockBridge.postMessage) {
+          window.BodockBridge.postMessage(payload);
+        }
+      } catch (_) {}
+    }
+  }, true);
+})();
+''';
+    try {
+      await _webViewController.evaluateJavascript(script);
+    } catch (_) {}
+  }
+
   Future<void> _handleClosePressed() async {
     if (_isClosing) return;
     setState(() => _isClosing = true);
@@ -1517,6 +1557,14 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
       await _saveCurrentState().timeout(const Duration(milliseconds: 250));
     } catch (_) {
       // Never block closing the viewer if persistence I/O stalls or throws.
+    }
+    try {
+      await _webViewController.reclaimHostFocus();
+      await _webViewController
+          .disposePlatformWebView()
+          .timeout(const Duration(milliseconds: 500));
+    } catch (_) {
+      // Never block closing the viewer if WebView2 teardown stalls.
     }
     if (!mounted) return;
     final localNav = Navigator.of(context);
@@ -2713,7 +2761,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                                                     child: Stack(
                                                       fit: StackFit.expand,
                                                       children: [
-                                                        if (!kIsWeb)
+                                                        if (!kIsWeb && !_isClosing)
                                                           BodockNativeWebView(
                                                             key: ValueKey(
                                                               'bodock_tbp_webview_${activeUrl.hashCode}',
@@ -2723,8 +2771,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                                                             initialUrl:
                                                                 activeUrl,
                                                             onJsMessage:
-                                                                _dhashEngine
-                                                                    .onDhashMessage,
+                                                                _onWebViewJsMessage,
                                                             onPageFinished:
                                                                 (_) {
                                                               _dhashEngine
@@ -2738,6 +2785,9 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                                                                   );
                                                               _applyZoomFactorForWidth(
                                                                 surfW,
+                                                              );
+                                                              unawaited(
+                                                                _installWebViewEscapeBridge(),
                                                               );
                                                             },
                                                             backgroundColor:
@@ -3047,6 +3097,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                           borderRadius: BorderRadius.circular(8),
                         ),
                       ),
+                      onTap: () => unawaited(_webViewController.reclaimHostFocus()),
                       onChanged: (value) => _pageJumpDraft = value,
                       onSubmitted: _onPageJumpSubmitted,
                     ),

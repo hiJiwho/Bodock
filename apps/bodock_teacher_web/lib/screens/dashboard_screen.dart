@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../models/teacher_console_models.dart';
+import '../services/teacher_timetable_service.dart';
 import '../widgets/backup_export_dialog.dart';
 import '../widgets/console_widgets.dart';
 import '../widgets/student_join_session_dialog.dart';
@@ -14,19 +15,23 @@ enum DashboardTimetableMode {
 }
 
 /// Tab 1: 대시보드
-/// - Firebase OAuth (https://boardest-teacher-oauth.web.app) &
-///   Cloud Connect (https://boardest-cloud-connect.web.app) 퀵런치 카드
+/// - Firebase OAuth (BodockDomains.loginPortalBaseUrl) &
+///   Cloud Connect (BodockDomains.cloudConnectPortalUrl) 퀵런치 카드
 /// - 빠른 작업 카드 (나머지 7개 탭 바로가기)
-/// - `내 수업 시간표` / `담임 학급 시간표` 전환 토글
+/// - `내 수업 시간표` / `담임 학급 시간표` 전환 토글 (실시간 컴시간/프로필 연동)
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({
     super.key,
     required this.session,
     required this.onNavigateTab,
+    this.timetableService,
+    this.onOpenExternalUrl,
   });
 
   final TeacherSession session;
   final ValueChanged<int> onNavigateTab;
+  final TeacherTimetableService? timetableService;
+  final bool Function(String url)? onOpenExternalUrl;
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
@@ -34,89 +39,98 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   DashboardTimetableMode _timetableMode = DashboardTimetableMode.myTeaching;
+  late final TeacherTimetableService _timetableService;
+  late final bool _ownsTimetableService;
+  List<TeacherScheduleSlot> _myTeachingSchedule = const [];
+  List<TeacherScheduleSlot> _homeroomSchedule = const [];
+  bool _timetableLoading = false;
+  String? _timetableError;
+  String _timetableSourceLabel = '';
 
-  static const List<TeacherScheduleSlot> _myTeachingSchedule = [
-    TeacherScheduleSlot(
-      period: 1,
-      timeRange: '08:50 - 09:40',
-      classLabel: '2학년 3반',
-      subject: '공통수학 1',
-      room: '2-3 교실',
-      isHighlight: true,
-    ),
-    TeacherScheduleSlot(
-      period: 2,
-      timeRange: '09:50 - 10:40',
-      classLabel: '2학년 5반',
-      subject: '공통수학 1',
-      room: '2-5 교실',
-    ),
-    TeacherScheduleSlot(
-      period: 4,
-      timeRange: '11:50 - 12:40',
-      classLabel: '1학년 2반',
-      subject: '통합과학',
-      room: '과학실 A',
-    ),
-    TeacherScheduleSlot(
-      period: 6,
-      timeRange: '14:30 - 15:20',
-      classLabel: '2학년 3반',
-      subject: '정보',
-      room: 'AI 정보실',
-    ),
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _ownsTimetableService = widget.timetableService == null;
+    _timetableService = widget.timetableService ?? TeacherTimetableService();
+    if (widget.session.hasSchoolProfile) {
+      _loadTimetable();
+    }
+  }
 
-  List<TeacherScheduleSlot> get _homeroomSchedule {
-    final homeroom =
-        '${widget.session.homeroomGrade}학년 ${widget.session.homeroomClass}반';
-    final room =
-        '${widget.session.homeroomGrade}-${widget.session.homeroomClass} 교실';
-    return [
-      TeacherScheduleSlot(
-        period: 1,
-        timeRange: '08:50 - 09:40',
-        classLabel: homeroom,
-        subject: '공통수학 1 (담임)',
-        room: room,
-        isHighlight: true,
-      ),
-      TeacherScheduleSlot(
-        period: 2,
-        timeRange: '09:50 - 10:40',
-        classLabel: homeroom,
-        subject: '문학',
-        room: room,
-      ),
-      TeacherScheduleSlot(
-        period: 3,
-        timeRange: '10:50 - 11:40',
-        classLabel: homeroom,
-        subject: '영어 I',
-        room: room,
-      ),
-      TeacherScheduleSlot(
-        period: 4,
-        timeRange: '11:50 - 12:40',
-        classLabel: homeroom,
-        subject: '물리학 I',
-        room: '물리실험실',
-      ),
-      TeacherScheduleSlot(
-        period: 5,
-        timeRange: '13:30 - 14:20',
-        classLabel: homeroom,
-        subject: '한국사',
-        room: room,
-      ),
-      TeacherScheduleSlot(
-        period: 6,
-        timeRange: '14:30 - 15:20',
-        classLabel: homeroom,
-        subject: '정보',
-        room: 'AI 정보실',
-      ),
-    ];
+  @override
+  void didUpdateWidget(covariant DashboardScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.session.schoolCode != widget.session.schoolCode ||
+        oldWidget.session.homeroomGrade != widget.session.homeroomGrade ||
+        oldWidget.session.homeroomClass != widget.session.homeroomClass) {
+      if (widget.session.hasSchoolProfile) {
+        _loadTimetable();
+      } else {
+        setState(() {
+          _myTeachingSchedule = const [];
+          _homeroomSchedule = const [];
+          _timetableError = null;
+          _timetableLoading = false;
+        });
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_ownsTimetableService) {
+      _timetableService.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _loadTimetable() async {
+    if (!widget.session.hasSchoolProfile) return;
+    setState(() {
+      _timetableLoading = true;
+      _timetableError = null;
+    });
+    final res = await _timetableService.fetchTodayTimetable(
+      session: widget.session,
+    );
+    if (!mounted) return;
+    setState(() {
+      _timetableLoading = false;
+      _myTeachingSchedule = res.myTeachingSlots;
+      _homeroomSchedule = res.homeroomSlots;
+      _timetableSourceLabel = res.sourceLabel;
+      _timetableError = res.errorMessage;
+    });
+  }
+
+  void _launchQuickUrl(
+    BuildContext context, {
+    required String title,
+    required String description,
+    required String url,
+    required IconData icon,
+    required Color accent,
+  }) {
+    final opener = widget.onOpenExternalUrl ?? bodockWebOpenExternalUrl;
+    final opened = opener(url);
+    if (opened) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('$title 페이지를 새 창에서 열었습니다.'),
+          backgroundColor: BodockColors.primaryDeep,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    _openQuickLaunchDialog(
+      context,
+      title: title,
+      description: description,
+      url: url,
+      icon: icon,
+      accent: accent,
+    );
   }
 
   void _openQuickLaunchDialog(
@@ -363,7 +377,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             runSpacing: 8,
             children: [
               FilledButton.icon(
-                onPressed: () => _openQuickLaunchDialog(
+                onPressed: () => _launchQuickUrl(
                   context,
                   title: title,
                   description: description,
@@ -745,7 +759,142 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          ...activeSlots.map((slot) {
+          if (_timetableSourceLabel.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                _timetableSourceLabel,
+                style: const TextStyle(
+                  color: BodockColors.textSecondary,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          if (_timetableLoading)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 20),
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(strokeWidth: 2.2),
+                    ),
+                    SizedBox(height: 8),
+                    Text(
+                      '시간표를 불러오는 중입니다...',
+                      style: TextStyle(
+                        color: BodockColors.textSecondary,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else if (_timetableError != null)
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: BodockColors.card,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: BodockColors.danger.withValues(alpha: 0.45),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.error_outline_rounded,
+                    color: BodockColors.danger,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      _timetableError!,
+                      style: const TextStyle(
+                        color: BodockColors.textPrimary,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    key: const Key('timetable_retry_button'),
+                    onPressed: _loadTimetable,
+                    child: const Text('다시 시도'),
+                  ),
+                ],
+              ),
+            )
+          else if (!widget.session.hasSchoolProfile)
+            Container(
+              key: const Key('timetable_unconfigured_banner'),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: BodockColors.card,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: BodockColors.border),
+              ),
+              child: const Row(
+                children: [
+                  Icon(
+                    Icons.school_outlined,
+                    color: BodockColors.cyan,
+                    size: 20,
+                  ),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      '학교·학급 프로필이 설정되지 않았습니다. 상단 Firebase OAuth 로그인 후 실시간 시간표가 표시됩니다.',
+                      style: TextStyle(
+                        color: BodockColors.textSecondary,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else if (activeSlots.isEmpty)
+            Container(
+              key: const Key('timetable_empty_banner'),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: BodockColors.card,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: BodockColors.border),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.event_available_rounded,
+                    color: BodockColors.textSecondary,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      isMyTeaching
+                          ? '오늘 등록된 내 수업 시간표가 없습니다.'
+                          : '${widget.session.homeroomGrade}학년 ${widget.session.homeroomClass}반 시간표 데이터가 없습니다.',
+                      style: const TextStyle(
+                        color: BodockColors.textSecondary,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: _loadTimetable,
+                    child: const Text('새로고침'),
+                  ),
+                ],
+              ),
+            )
+          else ...activeSlots.map((slot) {
             return Container(
               margin: const EdgeInsets.only(bottom: 10),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),

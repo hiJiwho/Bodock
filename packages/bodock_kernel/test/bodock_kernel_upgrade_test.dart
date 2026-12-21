@@ -26,7 +26,7 @@ void main() {
   });
 
   group('Required Layer 1A system modules & built-in IPC services', () {
-    test('defines all 11 required Layer 1A system modules including sys-hwp', () {
+    test('defines all 8 active required Layer 1A system modules matching sysmod registry', () {
       expect(
         BodockModuleManager.requiredSystemModuleIds,
         containsAll([
@@ -37,13 +37,10 @@ void main() {
           'sys-neis',
           'sys-school',
           'sys-pdf',
-          'sys-tbp',
-          'sys-ppt-overlay',
-          'sys-hwp',
           'second-layer',
         ]),
       );
-      expect(BodockModuleManager.requiredSystemModuleIds.length, 11);
+      expect(BodockModuleManager.requiredSystemModuleIds.length, 8);
     });
 
     test('registers all 10 system IPC services including sys-hwp immediately', () async {

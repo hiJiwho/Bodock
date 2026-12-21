@@ -568,6 +568,20 @@ bool FlutterWindow::OnCreate() {
             }
           }
           result->Success(flutter::EncodableValue(true));
+        } else if (call.method_name() == "focusFlutterView") {
+          if (hwnd != nullptr && ::IsWindow(hwnd)) {
+            HWND child = this->GetChildContent();
+            EnsureWindowInputReady(hwnd, child, false);
+            if (IsIconic(hwnd)) {
+              ShowWindow(hwnd, SW_RESTORE);
+            }
+            SetForegroundWindow(hwnd);
+            SetActiveWindow(hwnd);
+            if (child != nullptr && ::IsWindow(child)) {
+              SetFocus(child);
+            }
+          }
+          result->Success(flutter::EncodableValue(true));
         } else {
           result->NotImplemented();
         }
@@ -645,6 +659,9 @@ LRESULT CALLBACK FlutterWindow::FlutterViewSubclassProc(
       }
       if (!::IsWindowEnabled(hwnd)) {
         ::EnableWindow(hwnd, TRUE);
+      }
+      if (::GetFocus() != hwnd) {
+        ::SetFocus(hwnd);
       }
       return ::DefSubclassProc(hwnd, message, wparam, lparam);
     }

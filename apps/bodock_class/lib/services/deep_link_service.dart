@@ -40,6 +40,7 @@ class BodockDeepLinkService {
     'msg': 'mod-msgdock-teacher',
     'message': 'mod-msgdock-teacher',
     'cloud': 'mod-clouddock',
+    'auth': 'mod-clouddock',
     'oauth': 'mod-clouddock',
     'connect': 'mod-clouddock',
     'assessment': 'mod-assessment-teacher',

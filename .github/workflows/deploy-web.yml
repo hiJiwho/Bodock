@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - 'apps/bodock_class/**'
+      - 'apps/bodock_teacher_web/**'
       - 'packages/bodock_kernel/**'
       - 'hosting/bodock/**'
       - 'hosting/codock/**'
@@ -92,6 +93,16 @@ jobs:
           fi
           echo "Verified BODOCK_FIREBASE_API_KEY is embedded in build/web/main.dart.js."
 
+      - name: Build Bo-dock Teacher Web (bodock-teacher.web.app)
+        working-directory: Bodock/apps/bodock_teacher_web
+        env:
+          BODOCK_FIREBASE_API_KEY: ${{ secrets.BODOCK_FIREBASE_API_KEY }}
+        run: |
+          flutter pub get
+          flutter build web --release --no-tree-shake-icons --no-wasm-dry-run --dart-define="BODOCK_FIREBASE_API_KEY=${BODOCK_FIREBASE_API_KEY:-}"
+          test -s build/web/main.dart.js
+          test -s build/web/index.html
+
       - name: Build Codock Web (edit.codock)
         working-directory: Codock
         env:
@@ -106,6 +117,7 @@ jobs:
           name: bodock-codock-web-builds
           path: |
             Bodock/apps/bodock_class/build/web
+            Bodock/apps/bodock_teacher_web/build/web
             Bodock/hosting/bodock
             Bodock/hosting/codock
             Bodock/hosting/bodock-login
@@ -115,8 +127,9 @@ jobs:
       - name: Publish prebuilt web-dist branch (for token-free Cloudflare Workers Git Integration & Firebase Hosting)
         run: |
           rm -rf /tmp/web-dist
-          mkdir -p /tmp/web-dist/apps/bodock_class/build /tmp/web-dist/Codock /tmp/web-dist/hosting /tmp/web-dist/tools
+          mkdir -p /tmp/web-dist/apps/bodock_class/build /tmp/web-dist/apps/bodock_teacher_web/build /tmp/web-dist/Codock /tmp/web-dist/hosting /tmp/web-dist/tools
           cp -r Bodock/apps/bodock_class/build/web /tmp/web-dist/apps/bodock_class/build/web
+          cp -r Bodock/apps/bodock_teacher_web/build/web /tmp/web-dist/apps/bodock_teacher_web/build/web
           cp -r Codock/dist /tmp/web-dist/Codock/dist
           cp -r Bodock/hosting/bodock-login /tmp/web-dist/hosting/bodock-login
           cp -r Bodock/hosting/bodock /tmp/web-dist/hosting/bodock

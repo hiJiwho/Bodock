@@ -104,9 +104,9 @@ void main() {
     expect(find.byKey(const Key('firebase_oauth_card')), findsOneWidget);
     expect(find.byKey(const Key('cloud_connect_card')), findsOneWidget);
 
-    // Default mode: 내 수업 시간표
+    // Default mode: 내 수업 시간표 (no hardcoded dummy subjects)
     expect(find.text('내 수업 시간표 요약'), findsOneWidget);
-    expect(find.textContaining('통합과학'), findsOneWidget);
+    expect(find.textContaining('통합과학'), findsNothing);
 
     // Switch to 담임 학급 시간표
     final homeroomChip = find.byKey(const Key('timetable_mode_homeroom'));
@@ -115,7 +115,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('2학년 3반 담임 학급 시간표'), findsOneWidget);
-    expect(find.textContaining('한국사'), findsOneWidget);
+    expect(find.textContaining('한국사'), findsNothing);
 
     // Switch back to 내 수업 시간표
     final myTeachingChip = find.byKey(const Key('timetable_mode_my_teaching'));

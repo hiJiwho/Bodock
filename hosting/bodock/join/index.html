@@ -338,6 +338,7 @@
         promptType: 'ox',
         selectedAnswer: '',
         handRaised: false,
+        ended: false,
         pollTimer: null
       };
 
@@ -561,6 +562,14 @@
           state.nickname = nick;
           state.handRaised = false;
           state.selectedAnswer = '';
+          state.ended = false;
+          handBtn.disabled = false;
+          Array.prototype.forEach.call(choiceArea.querySelectorAll('button'), function (b) {
+            b.disabled = false;
+          });
+          Array.prototype.forEach.call(shortAnswerForm.querySelectorAll('input, button'), function (el) {
+            el.disabled = false;
+          });
 
           joinCard.classList.add('hidden');
           sessionCard.classList.remove('hidden');
@@ -594,6 +603,14 @@
         state.participantId = '';
         state.selectedAnswer = '';
         state.handRaised = false;
+        state.ended = false;
+        handBtn.disabled = false;
+        Array.prototype.forEach.call(choiceArea.querySelectorAll('button'), function (b) {
+          b.disabled = false;
+        });
+        Array.prototype.forEach.call(shortAnswerForm.querySelectorAll('input, button'), function (el) {
+          el.disabled = false;
+        });
         handBtn.setAttribute('aria-pressed', 'false');
         handBtn.textContent = '✋ 손들기 / 확인';
         sessionCard.classList.add('hidden');
