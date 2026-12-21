@@ -166,6 +166,14 @@
     <button id="btnBack" class="btn btn-ghost" type="button">← 이전 페이지로 돌아가기</button>
     <div id="status" class="status-msg"></div>
 
+    <!-- Domain Fallback Panel (shown when bodock-login.web.app hits auth/unauthorized-domain) -->
+    <div id="domainFallbackBox" class="fallback-box hidden">
+      <h3>승인된 공식 로그인 도메인으로 이동합니다</h3>
+      <p id="domainFallbackMsg">현재 도메인에서는 Google 로그인이 제한될 수 있습니다. 아래 버튼을 누르면 쿼리 파라미터(앱/포트)를 유지한 채 공식 로그인 도메인(<code>login.bodock.753210.xyz</code>)으로 이동합니다.</p>
+      <button id="btnDomainFallback" class="btn btn-teal" type="button">공식 로그인 도메인(login.bodock.753210.xyz)으로 이동</button>
+      <button id="btnCancelDomainRedirect" class="btn btn-ghost hidden" type="button">자동 이동 취소</button>
+    </div>
+
     <!-- Popup Fallback Panel (shown if Chrome storage partitioning drops redirect result) -->
     <div id="popupFallbackBox" class="fallback-box hidden">
       <h3>브라우저 쿠키 차단으로 리다이렉트 인증이 중단되었나요?</h3>
@@ -197,12 +205,54 @@
     const PENDING_TTL_MS = 10 * 60 * 1000;
     firebase.initializeApp(firebaseConfig);
 
+    const CANONICAL_LOGIN_ORIGIN = 'https://login.bodock.753210.xyz';
+    const UNAUTHORIZED_REDIRECT_HOSTS = new Set([
+      'bodock-login.web.app',
+      'bodock-login-os.web.app',
+    ]);
     const params = new URLSearchParams(location.search);
     const statusEl = document.getElementById('status');
     const popupFallbackBox = document.getElementById('popupFallbackBox');
+    const domainFallbackBox = document.getElementById('domainFallbackBox');
+    const domainFallbackMsg = document.getElementById('domainFallbackMsg');
+    const btnDomainFallback = document.getElementById('btnDomainFallback');
+    const btnCancelDomainRedirect = document.getElementById('btnCancelDomainRedirect');
+    let domainRedirectTimer = null;
     let lastAuthPayload = null;
     let selectedSchool = null;
     let pendingMetaCache = null;
+
+    function isOpenedAsPopupSafe() {
+      try {
+        return Boolean(window.opener && !window.opener.closed);
+      } catch {
+        return false;
+      }
+    }
+
+    function buildCanonicalLoginUrl() {
+      const nextParams = new URLSearchParams(location.search);
+      nextParams.set('fb_redirect', '1');
+      const qs = nextParams.toString();
+      return CANONICAL_LOGIN_ORIGIN + (location.pathname || '/') + (qs ? '?' + qs : '') + (location.hash || '');
+    }
+
+    function showDomainFallback(reasonText, autoRedirect) {
+      popupFallbackBox.classList.add('hidden');
+      domainFallbackBox.classList.remove('hidden');
+      if (domainFallbackMsg && reasonText) {
+        domainFallbackMsg.textContent = reasonText;
+      }
+      if (autoRedirect && !isOpenedAsPopupSafe() && params.get('fb_redirect') !== '1') {
+        btnCancelDomainRedirect.classList.remove('hidden');
+        if (domainRedirectTimer) clearTimeout(domainRedirectTimer);
+        domainRedirectTimer = setTimeout(() => {
+          location.replace(buildCanonicalLoginUrl());
+        }, 1200);
+      } else {
+        btnCancelDomainRedirect.classList.add('hidden');
+      }
+    }
 
     function loadPendingState() {
       for (const store of [sessionStorage, localStorage]) {
@@ -578,7 +628,12 @@
       statusEl.style.color = '#FF8906';
       const code = err && err.code ? String(err.code) : '';
       if (code === 'auth/unauthorized-domain') {
-        statusEl.innerHTML = 'Firebase 콘솔(Authentication → Settings → Authorized domains)에 <code>' + location.hostname + '</code> 도메인이 추가되어 있어야 합니다.';
+        statusEl.textContent =
+          '현재 도메인(' + location.hostname + ')은 Firebase Auth 승인 도메인에 아직 등록되지 않았습니다. 아래 공식 로그인 도메인(login.bodock.753210.xyz)으로 이동해 로그인을 계속하세요. (관리자: Firebase 콘솔 → Authentication → Settings → Authorized domains에 ' + location.hostname + ' 추가 필요)';
+        showDomainFallback(
+          '쿼리 파라미터(target/port/redirect)를 유지한 채 login.bodock.753210.xyz에서 Google 로그인을 계속할 수 있습니다.',
+          location.origin !== CANONICAL_LOGIN_ORIGIN
+        );
       } else if (code === 'auth/popup-blocked') {
         statusEl.textContent = '브라우저에서 로그인 팝업이 차단되었습니다. 팝업 차단을 해제하거나 아래 팝업 폴백 버튼을 눌러 주세요.';
         popupFallbackBox.classList.remove('hidden');
@@ -609,7 +664,7 @@
       if (!meta) return;
       pendingMetaCache = meta;
 
-      const isOpenedAsPopup = Boolean(window.opener && !window.opener.closed);
+      const isOpenedAsPopup = isOpenedAsPopupSafe();
       // Use popup only if explicitly requested or if login page itself was opened as a popup.
       if (forcePopup || isOpenedAsPopup) {
         await runGoogleOAuthPopup(meta);
@@ -660,13 +715,37 @@
       } catch (err) {
         clearPendingState();
         renderAuthError(err);
-        if (pending) {
+        const code = err && err.code ? String(err.code) : '';
+        if (pending && code !== 'auth/unauthorized-domain') {
           pendingMetaCache = pending;
           popupFallbackBox.classList.remove('hidden');
         }
       }
     }
 
+    if (btnDomainFallback) {
+      btnDomainFallback.onclick = () => {
+        if (domainRedirectTimer) clearTimeout(domainRedirectTimer);
+        location.href = buildCanonicalLoginUrl();
+      };
+    }
+    if (btnCancelDomainRedirect) {
+      btnCancelDomainRedirect.onclick = () => {
+        if (domainRedirectTimer) {
+          clearTimeout(domainRedirectTimer);
+          domainRedirectTimer = null;
+        }
+        btnCancelDomainRedirect.classList.add('hidden');
+        statusEl.style.color = '#00F5D4';
+        statusEl.textContent = '자동 이동을 취소했습니다. 필요하면 위 버튼을 눌러 공식 로그인 도메인으로 이동하세요.';
+      };
+    }
+    if (UNAUTHORIZED_REDIRECT_HOSTS.has(location.hostname) && params.get('fb_redirect') !== '1') {
+      showDomainFallback(
+        '현재 호스트(' + location.hostname + ')에서 인증 도메인 제한이 발생할 수 있어 공식 로그인 도메인(login.bodock.753210.xyz)으로 자동 이동합니다.',
+        true
+      );
+    }
     document.getElementById('btnGoogleLogin').onclick = () => void runGoogleOAuth(false, false);
     document.getElementById('btnGoogleSignup').onclick = () => void runGoogleOAuth(true, false);
     document.getElementById('btnPopupFallback').onclick = () => {

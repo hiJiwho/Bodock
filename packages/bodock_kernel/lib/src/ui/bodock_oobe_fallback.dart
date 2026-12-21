@@ -1,5 +1,8 @@
+import 'dart:math' as math;
+import 'dart:async';
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../evc/bodock_bdm_spec.dart' show BodockModuleIds;
 import '../models/bodock_module.dart';
@@ -1837,7 +1840,11 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
         ),
         const SizedBox(height: 16),
         Container(
-          constraints: const BoxConstraints(maxHeight: 440),
+          constraints: BoxConstraints(
+            maxHeight: math
+                .min(440.0, MediaQuery.sizeOf(context).height * 0.45)
+                .clamp(200.0, 440.0),
+          ),
           decoration: BoxDecoration(
             color: BodockColors.surface,
             borderRadius: BorderRadius.circular(16),
@@ -1941,49 +1948,86 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
                 ),
         ),
         const SizedBox(height: 16),
-        Row(
-          children: [
-            OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: BodockColors.textPrimary,
-                side: const BorderSide(color: BodockColors.border),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-              ),
-              onPressed: _savingProfile
-                  ? null
-                  : () => setState(() {
-                        _error = null;
-                        _step = _BootstrapStep.schoolRegistration;
-                      }),
-              child: const Text('이전'),
-            ),
-            const SizedBox(width: 10),
-            TextButton(
-              style: TextButton.styleFrom(
-                foregroundColor: BodockColors.textSecondary,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-              ),
-              onPressed: _savingProfile ? null : _skipModuleInstall,
-              child: const Text('건너뛰기'),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: BodockColors.primary,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
+        FocusTraversalGroup(
+          child: CallbackShortcuts(
+            bindings: <ShortcutActivator, VoidCallback>{
+              const SingleActivator(LogicalKeyboardKey.enter): () {
+                if (!_savingProfile) {
+                  unawaited(_installChosenModules());
+                }
+              },
+            },
+            child: Row(
+              children: [
+                OutlinedButton(
+                  key: const Key('oobe-step3-prev-btn'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: BodockColors.textPrimary,
+                    side: const BorderSide(color: BodockColors.border),
+                    minimumSize: const Size(72, 46),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 14,
+                    ),
+                  ),
+                  onPressed: _savingProfile
+                      ? null
+                      : () {
+                          ScaffoldMessenger.maybeOf(context)
+                              ?.hideCurrentSnackBar();
+                          setState(() {
+                            _error = null;
+                            _step = _BootstrapStep.schoolRegistration;
+                          });
+                        },
+                  child: const Text('이전'),
                 ),
-                onPressed: _savingProfile ? null : _installChosenModules,
-                child: Text(
-                  '선택한 모듈 ${_selectedIds.length}/${_roleMatchedCandidates.length}개 설치하고 시작',
-                  style: const TextStyle(fontWeight: FontWeight.bold),
+                const SizedBox(width: 10),
+                TextButton(
+                  key: const Key('oobe-step3-skip-btn'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: BodockColors.textSecondary,
+                    minimumSize: const Size(76, 46),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 14,
+                    ),
+                  ),
+                  onPressed: _savingProfile
+                      ? null
+                      : () {
+                          ScaffoldMessenger.maybeOf(context)
+                              ?.hideCurrentSnackBar();
+                          unawaited(_skipModuleInstall());
+                        },
+                  child: const Text('건너뛰기'),
                 ),
-              ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton(
+                    key: const Key('oobe-step3-install-btn'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: BodockColors.primary,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(0, 46),
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    onPressed: _savingProfile
+                        ? null
+                        : () {
+                            ScaffoldMessenger.maybeOf(context)
+                                ?.hideCurrentSnackBar();
+                            unawaited(_installChosenModules());
+                          },
+                    child: Text(
+                      '선택한 모듈 ${_selectedIds.length}/${_roleMatchedCandidates.length}개 설치하고 시작',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ],
     );

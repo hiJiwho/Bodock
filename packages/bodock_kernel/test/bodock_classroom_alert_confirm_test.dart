@@ -123,11 +123,12 @@ void main() {
       expect(requests[0].method, 'PATCH');
       expect(requests[0].path, '/eat_calls/7081508_1_1.json');
       expect(requests[0].body['acknowledged'], isTrue);
-      expect(requests[1].method, 'PUT');
+      expect(requests[1].method, 'PATCH');
       expect(requests[1].path, '/message_responses/msg_101.json');
       expect(requests[1].body['response'], 'confirmed');
       expect(requests[1].body['classLabel'], '1-1');
       expect(requests[1].body['respondedAt'], isA<int>());
+      expect(requests[1].body['byClass/1-1'], isA<Map>());
     });
   });
 }

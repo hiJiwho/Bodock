@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:bodock_teacher_web/kernel_exports.dart';
@@ -17,10 +18,12 @@ class MessageScreen extends StatefulWidget {
     super.key,
     required this.session,
     this.httpClient,
+    this.pollInterval = const Duration(seconds: 4),
   });
 
   final TeacherSession session;
   final http.Client? httpClient;
+  final Duration pollInterval;
 
   @override
   State<MessageScreen> createState() => _MessageScreenState();
@@ -49,23 +52,102 @@ class _MessageScreenState extends State<MessageScreen> {
 
   final List<String> _onlineRooms = [];
   final List<TeacherMessageRecord> _history = [];
+  final Map<String, List<MessageAckEntry>> _acksByMessageId = {};
+  Timer? _ackPollTimer;
+  bool _pollingAcks = false;
 
   @override
   void initState() {
     super.initState();
     _grade = widget.session.homeroomGrade;
     _classNo = widget.session.homeroomClass;
-    _loadHistory();
+    _loadHistory().then((_) {
+      if (mounted && widget.session.enableRemoteSync) {
+        unawaited(_pollMessageAcks());
+      }
+    });
     if (widget.session.enableRemoteSync) {
       _fetchOnlineRoomsFromEatCalls();
+      if (widget.pollInterval > Duration.zero) {
+        _ackPollTimer = Timer.periodic(widget.pollInterval, (_) {
+          unawaited(_pollMessageAcks());
+        });
+      }
     }
   }
 
   @override
   void dispose() {
+    _ackPollTimer?.cancel();
     _titleCtrl.dispose();
     _bodyCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _pollMessageAcks() async {
+    if (_pollingAcks || !widget.session.enableRemoteSync || _history.isEmpty) {
+      return;
+    }
+    _pollingAcks = true;
+    final targetIds = _history
+        .where((m) => m.id.trim().isNotEmpty)
+        .take(10)
+        .map((m) => m.id.trim())
+        .toList(growable: false);
+    if (targetIds.isEmpty) {
+      _pollingAcks = false;
+      return;
+    }
+    final client = widget.httpClient ?? http.Client();
+    final ownsClient = widget.httpClient == null;
+    try {
+      final results = await Future.wait(
+        targetIds.map((msgId) async {
+          try {
+            final res = await widget.session.rtdbRequestWithRetry(
+              client,
+              method: 'GET',
+              relativePath: 'message_responses/${Uri.encodeComponent(msgId)}.json',
+            );
+            if (res.statusCode >= 200 && res.statusCode < 300) {
+              final decoded = jsonDecode(res.body);
+              final acks = MessageAckEntry.parseFromRtdb(
+                decoded,
+                expectedSchoolCode: widget.session.normalizedSchoolCode,
+              );
+              return MapEntry<String, List<MessageAckEntry>>(msgId, acks);
+            }
+          } catch (_) {}
+          return null;
+        }),
+      );
+      if (!mounted) return;
+      var changed = false;
+      for (final entry in results) {
+        if (entry == null) continue;
+        final prev = _acksByMessageId[entry.key];
+        final next = entry.value;
+        final sameLength = prev != null && prev.length == next.length;
+        final identical = sameLength &&
+            List.generate(
+              next.length,
+              (i) =>
+                  prev[i].classKey == next[i].classKey &&
+                  prev[i].respondedAtMs == next[i].respondedAtMs &&
+                  prev[i].response == next[i].response,
+            ).every((v) => v);
+        if (!identical) {
+          _acksByMessageId[entry.key] = next;
+          changed = true;
+        }
+      }
+      if (changed) {
+        setState(() {});
+      }
+    } finally {
+      if (ownsClient) client.close();
+      _pollingAcks = false;
+    }
   }
 
   Future<void> _loadHistory() async {
@@ -273,6 +355,9 @@ class _MessageScreenState extends State<MessageScreen> {
       }
     });
     await _saveHistory();
+    if (widget.session.enableRemoteSync) {
+      unawaited(_pollMessageAcks());
+    }
 
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -535,6 +620,20 @@ class _MessageScreenState extends State<MessageScreen> {
                       label: '${_history.length}건',
                       color: BodockColors.cyan,
                     ),
+                    const Spacer(),
+                    IconButton(
+                      key: const Key('teacher_msg_ack_refresh_btn'),
+                      tooltip: '확인 상태 새로고침',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: widget.session.enableRemoteSync
+                          ? () => unawaited(_pollMessageAcks())
+                          : null,
+                      icon: const Icon(
+                        Icons.refresh_rounded,
+                        size: 18,
+                        color: BodockColors.textSecondary,
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 12),
@@ -605,6 +704,11 @@ class _MessageScreenState extends State<MessageScreen> {
                               ),
                             ),
                           ],
+                          const SizedBox(height: 8),
+                          _buildAckStatusSection(
+                            item,
+                            _acksByMessageId[item.id] ?? const <MessageAckEntry>[],
+                          ),
                         ],
                       ),
                     );
@@ -612,6 +716,98 @@ class _MessageScreenState extends State<MessageScreen> {
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAckStatusSection(
+    TeacherMessageRecord item,
+    List<MessageAckEntry> acks,
+  ) {
+    final hasAcks = acks.isNotEmpty;
+    return Container(
+      key: Key('teacher_msg_ack_${item.id}'),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: hasAcks
+            ? BodockColors.success.withValues(alpha: 0.08)
+            : BodockColors.surface.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(
+          color: hasAcks
+              ? BodockColors.success.withValues(alpha: 0.35)
+              : BodockColors.border,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              ConsoleBadge(
+                label: hasAcks ? '확인 ${acks.length}개 교실' : '확인 대기',
+                color: hasAcks
+                    ? BodockColors.success
+                    : BodockColors.textSecondary,
+                icon: hasAcks
+                    ? Icons.done_all_rounded
+                    : Icons.schedule_rounded,
+              ),
+              if (hasAcks && acks.first.formattedTime.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                Text(
+                  '최근 확인 ${acks.first.formattedTime}',
+                  style: const TextStyle(
+                    color: BodockColors.textSecondary,
+                    fontSize: 11,
+                  ),
+                ),
+              ],
+            ],
+          ),
+          if (hasAcks) ...[
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: acks.map((ack) {
+                final parts = <String>[
+                  ack.displayLabel,
+                  if (ack.responderName.isNotEmpty) ack.responderName,
+                  if (ack.formattedTime.isNotEmpty) ack.formattedTime,
+                ];
+                final label = parts.join(' · ');
+                return Tooltip(
+                  message: ack.responseText.isNotEmpty
+                      ? '${ack.displayLabel}: ${ack.responseText}'
+                      : label,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: BodockColors.card,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: BodockColors.success.withValues(alpha: 0.4),
+                      ),
+                    ),
+                    child: Text(
+                      label,
+                      style: const TextStyle(
+                        color: BodockColors.textPrimary,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(growable: false),
+            ),
+          ],
         ],
       ),
     );

@@ -264,6 +264,32 @@ BOOL CALLBACK EnumChildProc(HWND hwnd, LPARAM lParam) {
 
 std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> g_overlay_channel;
 
+// Ensures the window, its FLUTTERVIEW child, and any descendant HWNDs are
+// enabled, not click-through, and free of stale thread mouse capture.
+void EnsureWindowInputReady(HWND hwnd, HWND child, bool is_sub_window) {
+  if (hwnd == nullptr || !::IsWindow(hwnd)) return;
+  if (::GetCapture() != nullptr) {
+    ::ReleaseCapture();
+  }
+  ::EnableWindow(hwnd, TRUE);
+  if (!is_sub_window) {
+    LONG_PTR ex = ::GetWindowLongPtr(hwnd, GWL_EXSTYLE);
+    if ((ex & (WS_EX_LAYERED | WS_EX_TRANSPARENT)) != 0) {
+      ex &= ~(WS_EX_LAYERED | WS_EX_TRANSPARENT);
+      ::SetWindowLongPtr(hwnd, GWL_EXSTYLE, ex);
+      ::SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                         SWP_FRAMECHANGED);
+    }
+    EnumChildData enum_data{child, false};
+    ::EnumChildWindows(hwnd, EnumChildProc,
+                       reinterpret_cast<LPARAM>(&enum_data));
+  }
+  if (child != nullptr && ::IsWindow(child)) {
+    ::EnableWindow(child, TRUE);
+  }
+}
+
 // Returns true only when no unrelated external app (e.g. PowerShell) currently
 // owns the foreground, so Bo-dock never steals keyboard/window focus from other
 // applications when a sub-window closes.
@@ -515,25 +541,8 @@ bool FlutterWindow::OnCreate() {
           result->Success(flutter::EncodableValue(FocusProcessWindowWin32(pid)));
         } else if (call.method_name() == "restoreHomeFocus") {
           if (hwnd != nullptr && !this->is_sub_window_) {
-            ReleaseCapture();
-            EnableWindow(hwnd, TRUE);
             HWND child = this->GetChildContent();
-            LONG_PTR ex = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
-            if ((ex & (WS_EX_LAYERED | WS_EX_TRANSPARENT)) != 0) {
-              ex &= ~(WS_EX_LAYERED | WS_EX_TRANSPARENT);
-              SetWindowLongPtr(hwnd, GWL_EXSTYLE, ex);
-              SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
-                           SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
-                               SWP_FRAMECHANGED);
-            }
-            // Unconditionally restore child HWNDs (e.g. WebView2) so no child
-            // remains disabled or click-through after module exit.
-            EnumChildData enum_data{child, false};
-            EnumChildWindows(hwnd, EnumChildProc,
-                             reinterpret_cast<LPARAM>(&enum_data));
-            if (child != nullptr && ::IsWindow(child)) {
-              EnableWindow(child, TRUE);
-            }
+            EnsureWindowInputReady(hwnd, child, false);
             // Only reclaim foreground/keyboard focus when no unrelated external
             // application (e.g. PowerShell) is currently foreground.
             if (IsSafeToRestoreHomeForeground(hwnd)) {
@@ -589,9 +598,6 @@ LRESULT CALLBACK FlutterWindow::FlutterViewSubclassProc(
         ::EnableWindow(parent_hwnd, TRUE);
       }
       ::EnableWindow(hwnd, TRUE);
-      if (::GetFocus() != hwnd) {
-        ::SetFocus(hwnd);
-      }
       LRESULT res = ::DefSubclassProc(hwnd, message, wparam, lparam);
       // Never allow an inactive-window activating click to be eaten.
       if (res == MA_ACTIVATEANDEAT || res == MA_NOACTIVATEANDEAT) {
@@ -609,9 +615,6 @@ LRESULT CALLBACK FlutterWindow::FlutterViewSubclassProc(
         ::EnableWindow(parent_hwnd, TRUE);
       }
       ::EnableWindow(hwnd, TRUE);
-      if (::GetFocus() != hwnd) {
-        ::SetFocus(hwnd);
-      }
       ::DefSubclassProc(hwnd, message, wparam, lparam);
 #ifdef PA_ACTIVATE
       return PA_ACTIVATE;
@@ -680,28 +683,39 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
 #endif
   ) {
     HWND child = GetChildContent();
-    HWND capture = ::GetCapture();
-    if (capture != nullptr && capture != hwnd && capture != child) {
-      ::ReleaseCapture();
-    }
-    ::EnableWindow(hwnd, TRUE);
-    if (child != nullptr && ::IsWindow(child)) {
-      ::EnableWindow(child, TRUE);
-      if (::GetFocus() != child) {
+    EnsureWindowInputReady(hwnd, child, is_sub_window_);
+  } else if (message == WM_ACTIVATE && LOWORD(wparam) != WA_INACTIVE) {
+    HWND child = GetChildContent();
+    EnsureWindowInputReady(hwnd, child, is_sub_window_);
+  } else if (message == WM_ACTIVATEAPP && wparam == TRUE) {
+    // Taskbar / Alt-Tab reactivation sends WM_ACTIVATEAPP(TRUE) without
+    // WM_MOUSEACTIVATE; restore input readiness and child focus cleanly.
+    HWND child = GetChildContent();
+    EnsureWindowInputReady(hwnd, child, is_sub_window_);
+    if (child != nullptr && ::IsWindow(child) &&
+        (::GetActiveWindow() == hwnd || ::GetForegroundWindow() == hwnd)) {
+      HWND focused = ::GetFocus();
+      if (focused == nullptr || focused == hwnd) {
         ::SetFocus(child);
       }
     }
-  } else if (message == WM_ACTIVATE && LOWORD(wparam) == WA_INACTIVE) {
-    HWND child = GetChildContent();
-    HWND capture = ::GetCapture();
-    if (capture == hwnd || (child != nullptr && capture == child)) {
+  } else if ((message == WM_ACTIVATE && LOWORD(wparam) == WA_INACTIVE) ||
+             (message == WM_ACTIVATEAPP && wparam == FALSE)) {
+    // Unconditionally clear any thread mouse capture (including grandchildren)
+    // and cancel stuck modal/tracking loops when switching away via taskbar.
+    if (::GetCapture() != nullptr) {
       ::ReleaseCapture();
     }
-  } else if (message == WM_ACTIVATEAPP && wparam == FALSE) {
+    ::PostMessage(hwnd, WM_CANCELMODE, 0, 0);
     HWND child = GetChildContent();
-    HWND capture = ::GetCapture();
-    if (capture == hwnd || (child != nullptr && capture == child)) {
-      ::ReleaseCapture();
+    if (child != nullptr && ::IsWindow(child)) {
+      ::PostMessage(child, WM_CANCELMODE, 0, 0);
+    }
+  } else if (message == WM_SETFOCUS) {
+    HWND child = GetChildContent();
+    EnsureWindowInputReady(hwnd, child, is_sub_window_);
+    if (child != nullptr && ::IsWindow(child) && ::GetFocus() != child) {
+      ::SetFocus(child);
     }
   }
 
@@ -759,13 +773,12 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     case WM_ACTIVATE:
       if (LOWORD(wparam) != WA_INACTIVE) {
         HWND child = GetChildContent();
-        HWND capture = ::GetCapture();
-        if (capture != nullptr && capture != hwnd && capture != child) {
-          ::ReleaseCapture();
-        }
-        ::EnableWindow(hwnd, TRUE);
+        EnsureWindowInputReady(hwnd, child, is_sub_window_);
         if (child != nullptr && ::IsWindow(child)) {
-          ::EnableWindow(child, TRUE);
+          HWND focused = ::GetFocus();
+          if (focused == nullptr || focused == hwnd) {
+            ::SetFocus(child);
+          }
         }
       }
       // Delegate to Win32Window::MessageHandler -> DefWindowProc so OS

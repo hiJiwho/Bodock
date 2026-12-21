@@ -19,6 +19,7 @@ import 'bodock_domains.dart';
 import 'bodock_module_manager.dart';
 import '../ui/bodock_custom_title_bar.dart';
 import '../ui/bodock_integrated_module_view.dart';
+import '../ui/bodock_memo_panel.dart';
 
 /// Legacy compatibility alias for callers referencing [BodockRfwView].
 /// All module execution is unified on `dart_eval` (`.BDM`), including `webview.sys.BDM`.
@@ -228,22 +229,33 @@ class _BodockModuleViewState extends State<BodockModuleView> {
     // First-party modules with complete native Dart UIs route directly to
     // BodockIntegratedModuleView on BOTH Web and Windows so they never fall
     // into incomplete .BDM scaffolds, raw JSON payloads, or "준비 중" stubs.
-    if (bodockIsNativeIntegratedModule(widget.module.id) &&
-        !widget.isWidgetMode) {
-      if (mounted) {
-        setState(() {
-          _loadingBdm = false;
-          _error = null;
-          _bdmWidget = BodockIntegratedModuleView(
-            manager: widget.manager,
-            module: widget.module,
-            initialParams: widget.initialParams,
-            hideHeader: widget.hideHeader,
-            onClose: widget.onClose,
-          );
-        });
+    if (bodockIsNativeIntegratedModule(widget.module.id)) {
+      if (!widget.isWidgetMode) {
+        if (mounted) {
+          setState(() {
+            _loadingBdm = false;
+            _error = null;
+            _bdmWidget = BodockIntegratedModuleView(
+              manager: widget.manager,
+              module: widget.module,
+              initialParams: widget.initialParams,
+              hideHeader: widget.hideHeader,
+              onClose: widget.onClose,
+            );
+          });
+        }
+        return;
       }
-      return;
+      if (rawSysId == 'memo' || rawSysId == 'memodock') {
+        if (mounted) {
+          setState(() {
+            _loadingBdm = false;
+            _error = null;
+            _bdmWidget = BodockMemoHomeWidget(manager: widget.manager);
+          });
+        }
+        return;
+      }
     }
 
     const nativeDartSysModules = <String>{'store', 'timetable'};
@@ -543,6 +555,24 @@ class _BodockModuleViewState extends State<BodockModuleView> {
       if (built != null) {
         setState(() {
           _bdmWidget = built;
+          _bdmLoadedSha = activeSha;
+          _loadingBdm = false;
+          _error = null;
+        });
+      } else if (widget.isWidgetMode &&
+          bodockIsNativeIntegratedModule(widget.module.id)) {
+        // Fallback cleanly to native integrated UI when a remote .flutter.BDM
+        // omits an exported `buildWidget` entrypoint.
+        setState(() {
+          _bdmWidget = (rawSysId == 'memo' || rawSysId == 'memodock')
+              ? BodockMemoHomeWidget(manager: widget.manager)
+              : BodockIntegratedModuleView(
+                  manager: widget.manager,
+                  module: widget.module,
+                  initialParams: widget.initialParams,
+                  hideHeader: true,
+                  onClose: widget.onClose,
+                );
           _bdmLoadedSha = activeSha;
           _loadingBdm = false;
           _error = null;

@@ -826,8 +826,18 @@ class BodockTbpDhashEngine {
           } catch(_) {}
         }
 
-        function isClickable(b, win) {
+        var TOC_EXCLUDE_SEL = '.toc, .sidebar, .side_menu, .side-menu, .side_bar, .drawer, .index, .contents_list, .chapter_list, .unit_list, #menu, #toc, #sidebar, #lnb, nav, [role="navigation"], [role="tree"], [role="tablist"]';
+        function isInsideTocOrSidebar(el) {
+          try {
+            return !!(el && typeof el.closest === 'function' && el.closest(TOC_EXCLUDE_SEL));
+          } catch(_) {
+            return false;
+          }
+        }
+
+        function isClickable(b, win, allowToc) {
           if (!b || typeof b.click !== 'function') return false;
+          if (!allowToc && isInsideTocOrSidebar(b)) return false;
           if (b.disabled || b.getAttribute('aria-disabled') === 'true') return false;
           if (b.classList && (b.classList.contains('disabled') || b.classList.contains('off') || b.classList.contains('inactive'))) return false;
           if (b.offsetParent === null && !(b.getClientRects && b.getClientRects().length > 0)) return false;
@@ -895,17 +905,29 @@ class BodockTbpDhashEngine {
               inp.value = String(targetPage);
               inp.dispatchEvent(new Event('input', { bubbles: true }));
               inp.dispatchEvent(new Event('change', { bubbles: true }));
-              var parent = inp.parentElement;
-              var goBtn = parent && parent.querySelector('button, a, input[type="button"], input[type="submit"], [class*="go" i], [id*="go" i]');
-              if (goBtn && isClickable(goBtn, win)) {
+              var scope = (inp.closest && inp.closest('form, .page_box, .page-box, .paging, .page_nav, .page-nav, .footer, .toolbar')) || inp.parentElement;
+              var goBtn = scope && scope.querySelector('button, a, input[type="button"], input[type="submit"], [class*="go" i], [id*="go" i], [title*="이동"]');
+              if (goBtn && isClickable(goBtn, win, true)) {
                 goBtn.click();
               } else {
-                var enterEvt = new KeyboardEvent('keydown', {
+                var enterDown = new KeyboardEvent('keydown', {
                   bubbles: true, cancelable: true, view: win,
                   key: 'Enter', code: 'Enter', keyCode: 13, which: 13
                 });
-                enterEvt.__bstSynthetic = true;
-                inp.dispatchEvent(enterEvt);
+                enterDown.__bstSynthetic = true;
+                inp.dispatchEvent(enterDown);
+                var enterPress = new KeyboardEvent('keypress', {
+                  bubbles: true, cancelable: true, view: win,
+                  key: 'Enter', code: 'Enter', keyCode: 13, which: 13
+                });
+                enterPress.__bstSynthetic = true;
+                inp.dispatchEvent(enterPress);
+                var enterUp = new KeyboardEvent('keyup', {
+                  bubbles: true, cancelable: true, view: win,
+                  key: 'Enter', code: 'Enter', keyCode: 13, which: 13
+                });
+                enterUp.__bstSynthetic = true;
+                inp.dispatchEvent(enterUp);
               }
               acted = true;
               return true;
@@ -938,17 +960,19 @@ class BodockTbpDhashEngine {
           if (window.Ui && window.Ui.scene === 'home' && isNext) {
             for (var h = 0; h < searchDocs.length && !acted; h++) {
               var firstCh = searchDocs[h].querySelector('#home .list li a, #home .list li, .main_list li a, .toc li a');
-              if (firstCh && isClickable(firstCh, searchDocs[h].defaultView || window)) {
+              if (firstCh && isClickable(firstCh, searchDocs[h].defaultView || window, true)) {
                 try { firstCh.click(); acted = true; } catch(e) {}
               }
             }
           }
 
-          for (var i = 0; i < searchDocs.length && !acted; i++) {
-            tryClickBtn(searchDocs[i], '$exactSel');
-          }
+          // Prefer publisher viewer JS API first so TOC/sidebar arrows are
+          // never mistaken for textbook page-turn controls.
           for (var i = 0; i < searchDocs.length && !acted; i++) {
             tryViewerApi(searchDocs[i].defaultView || window);
+          }
+          for (var i = 0; i < searchDocs.length && !acted; i++) {
+            tryClickBtn(searchDocs[i], '$exactSel');
           }
           for (var i = 0; i < searchDocs.length && !acted; i++) {
             tryClickBtn(searchDocs[i], '$looseSel');
@@ -956,10 +980,7 @@ class BodockTbpDhashEngine {
           if (!acted) {
             var targetDoc = searchDocs[0] || document;
             var targetWin = targetDoc.defaultView || window;
-            var ae = targetDoc.activeElement;
-            var aeTag = (ae && ae.tagName) ? ae.tagName.toLowerCase() : '';
-            var isEditable = aeTag === 'input' || aeTag === 'textarea' || aeTag === 'select' || (ae && ae.isContentEditable);
-            var el = (!isEditable && ae) ? ae : (targetDoc.body || targetDoc);
+            var el = targetDoc.body || targetDoc;
             var downEvt = new KeyboardEvent('keydown', {
               bubbles: true, cancelable: true, view: targetWin,
               key: '$key', code: '$key',
@@ -974,6 +995,15 @@ class BodockTbpDhashEngine {
             });
             upEvt.__bstSynthetic = true;
             el.dispatchEvent(upEvt);
+            try {
+              var winDown = new KeyboardEvent('keydown', {
+                bubbles: true, cancelable: true, view: targetWin,
+                key: '$key', code: '$key',
+                keyCode: $keyCode, which: $keyCode
+              });
+              winDown.__bstSynthetic = true;
+              targetWin.dispatchEvent(winDown);
+            } catch(_) {}
           }
         }
 
