@@ -6,7 +6,7 @@
 
 - **웹 호스팅 (`hosting/install/`)**: `apps.json`에서 앱 목록과 OS별 다운로드 URL을 동적으로 로드합니다.
 - **Windows 로컬 에이전트 (`hosting/install/install.ps1`)**: PowerShell 5.1+ 호환 `.NET System.Net.HttpListener`를 `http://127.0.0.1:54321/`에만 바인딩하여 `%LOCALAPPDATA%\Programs\<App>`에 압축 해제하고 바로가기(`.lnk`)를 생성합니다.
-- **Windows 런처 (`tools/windows_installer/` → `Install.exe`)**: .NET 8 WinForms + `Microsoft.Web.WebView2` 기반의 경량 온라인 런처입니다. `UserAgent`에 ` bodock-inst`를 추가해 `https://install.753210.xyz`를 로드하며, 시작 시 자동 설치 없이 사용자가 웹 UI에서 [설치 시작]을 클릭한 경우에만 `WebMessageReceived`로 설치를 수행합니다(백신 휴리스틱 오탐 최소화).
+- **Windows 런처 (`tools/windows_installer/` → `Install.exe`)**: .NET 8 WinForms + `Microsoft.Web.WebView2` 기반의 **자체 포함(self-contained) 단일 실행 파일** 온라인 런처(`win-x64`, 별도 .NET 런타임 설치 불필요)입니다. `UserAgent`에 ` bodock-inst`를 추가해 `https://install.753210.xyz`를 로드하며, 시작 시 자동 설치 없이 사용자가 웹 UI에서 [설치 시작]을 클릭한 경우에만 `WebMessageReceived`로 설치를 수행합니다(백신 휴리스틱 오탐 최소화).
 - **macOS 로컬 에이전트 (`hosting/install/install.sh`)**: macOS 기본 `python3` 표준 라이브러리(`http.server`)만 사용하여 동일한 `127.0.0.1:54321` 브릿지 및 비대화형 CLI(`--app bodock --yes`)를 제공합니다.
 - **Android**: 로컬 브릿지 없이 `bodock` 최신 APK(`bodock-launcher-android.apk`) 직접 다운로드 버튼을 제공합니다.
 
@@ -123,7 +123,7 @@ Windows(`install.ps1`)와 macOS(`install.sh`)는 동일한 HTTP 규격을 구현
 5. 배포 실행: `firebase deploy --only hosting:install`.
 
 ### CI 자동 빌드 (`Install.exe`)
-- `.github/workflows/build.yml`의 `build-windows` 잡이 `tools/windows_installer/BodockInstaller.csproj`를 `.NET 8`으로 단일 파일 퍼블리시해 `release-assets/Install.exe`로 업로드하고, `publish-latest-release` 잡이 `hiJiwho/Bodock-releases` 최신 릴리스에 자동 게시합니다.
+- `.github/workflows/build.yml`의 `build-windows` 잡이 `tools/windows_installer/BodockInstaller.csproj`를 `.NET 8` `win-x64` 자체 포함(`--self-contained true`) 단일 실행 파일(`PublishSingleFile=true`, `PublishTrimmed=false`)로 퍼블리시해 별도 .NET 데스크톱 런타임 없이 실행 가능한 `release-assets/Install.exe`로 업로드하고, `publish-latest-release` 잡이 `hiJiwho/Bodock-releases` 최신 릴리스에 자동 게시합니다.
 
 ---
 

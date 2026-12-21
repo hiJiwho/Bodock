@@ -837,7 +837,9 @@ class BodockTbpDhashEngine {
         now.difference(_lastNavTime!).inMilliseconds < 350) {
       return false;
     }
-    _lastNavTime = now;
+    if (targetPage == null) {
+      _lastNavTime = now;
+    }
 
     if (_isWeb) {
       if (targetPage != null && targetPage >= 1) {
@@ -871,15 +873,131 @@ class BodockTbpDhashEngine {
       (function() {
         var targetPage = $targetPageJs;
         var isNext = ${isNext ? 'true' : 'false'};
-        if (window.location && window.location.hostname && window.location.hostname.indexOf('canva.com') !== -1) {
-          if (typeof window.__bstCanvaPage !== 'number') window.__bstCanvaPage = 1;
-          if (targetPage) {
-            window.__bstCanvaPage = targetPage;
-          } else if (isNext) {
-            window.__bstCanvaPage++;
-          } else if (window.__bstCanvaPage > 1) {
-            window.__bstCanvaPage--;
+        var isCanva = !!(window.location && window.location.hostname && window.location.hostname.indexOf('canva.com') !== -1);
+
+        function getWin(doc) {
+          return (doc && doc.defaultView) || window;
+        }
+
+        function makeEvent(win, ctorName, type, init) {
+          var Ctor = (win && win[ctorName]) || window[ctorName];
+          try {
+            return new Ctor(type, init);
+          } catch (_) {
+            var safeInit = {};
+            if (init) {
+              for (var k in init) {
+                if (Object.prototype.hasOwnProperty.call(init, k) && k !== 'view') {
+                  safeInit[k] = init[k];
+                }
+              }
+            }
+            return new Ctor(type, safeInit);
           }
+        }
+
+        function makeKeyEvent(win, type, key, code, keyCode, charCode) {
+          var evt = makeEvent(win, 'KeyboardEvent', type, {
+            bubbles: true,
+            cancelable: true,
+            composed: true,
+            view: win,
+            key: key,
+            code: code,
+            keyCode: keyCode,
+            which: keyCode,
+            charCode: charCode || 0
+          });
+          if (evt.keyCode !== keyCode) {
+            try { Object.defineProperty(evt, 'keyCode', { get: function() { return keyCode; } }); } catch (_) {}
+          }
+          if (evt.which !== keyCode) {
+            try { Object.defineProperty(evt, 'which', { get: function() { return keyCode; } }); } catch (_) {}
+          }
+          if (charCode && evt.charCode !== charCode) {
+            try { Object.defineProperty(evt, 'charCode', { get: function() { return charCode; } }); } catch (_) {}
+          }
+          evt.__bstSynthetic = true;
+          return evt;
+        }
+
+        function setInputValue(inp, value, win) {
+          var str = String(value);
+          var setters = [
+            function() { return Object.getOwnPropertyDescriptor(Object.getPrototypeOf(inp), 'value'); },
+            function() { return win && win.HTMLInputElement && Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value'); },
+            function() { return typeof HTMLInputElement !== 'undefined' && Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value'); }
+          ];
+          var prevVal = inp.value;
+          for (var s = 0; s < setters.length; s++) {
+            try {
+              var desc = setters[s]();
+              if (desc && typeof desc.set === 'function') {
+                desc.set.call(inp, str);
+                if (inp._valueTracker && typeof inp._valueTracker.setValue === 'function') {
+                  inp._valueTracker.setValue(prevVal);
+                }
+                return;
+              }
+            } catch (_) {}
+          }
+          inp.value = str;
+        }
+
+        function synthesizeClick(el, win) {
+          if (!el) return false;
+          var w = win || getWin(el.ownerDocument);
+          var rect = el.getBoundingClientRect ? el.getBoundingClientRect() : { left: 0, top: 0, width: 0, height: 0 };
+          var x = Math.round((rect.left || 0) + (rect.width || 0) / 2);
+          var y = Math.round((rect.top || 0) + (rect.height || 0) / 2);
+          var base = {
+            bubbles: true,
+            cancelable: true,
+            composed: true,
+            view: w,
+            clientX: x,
+            clientY: y,
+            button: 0,
+            detail: 1
+          };
+          var downBase = {
+            bubbles: true,
+            cancelable: true,
+            composed: true,
+            view: w,
+            clientX: x,
+            clientY: y,
+            button: 0,
+            buttons: 1,
+            detail: 1
+          };
+          try {
+            if ((w && w.PointerEvent) || window.PointerEvent) {
+              el.dispatchEvent(makeEvent(w, 'PointerEvent', 'pointerdown', {
+                bubbles: true, cancelable: true, composed: true, view: w,
+                clientX: x, clientY: y, button: 0, buttons: 1,
+                pointerId: 1, pointerType: 'mouse', isPrimary: true
+              }));
+            }
+          } catch (_) {}
+          try { el.dispatchEvent(makeEvent(w, 'MouseEvent', 'mousedown', downBase)); } catch (_) {}
+          try {
+            if ((w && w.PointerEvent) || window.PointerEvent) {
+              el.dispatchEvent(makeEvent(w, 'PointerEvent', 'pointerup', {
+                bubbles: true, cancelable: true, composed: true, view: w,
+                clientX: x, clientY: y, button: 0, buttons: 0,
+                pointerId: 1, pointerType: 'mouse', isPrimary: true
+              }));
+            }
+          } catch (_) {}
+          try { el.dispatchEvent(makeEvent(w, 'MouseEvent', 'mouseup', base)); } catch (_) {}
+          var tag = String(el.tagName || '').toLowerCase();
+          if ((tag === 'a' || tag === 'button' || tag === 'input') && typeof el.click === 'function') {
+            el.click();
+          } else {
+            el.dispatchEvent(makeEvent(w, 'MouseEvent', 'click', base));
+          }
+          return true;
         }
 
         function collectDocs(rootDoc, depth, out) {
@@ -914,27 +1032,55 @@ class BodockTbpDhashEngine {
         }
 
         function isClickable(b, win, allowToc) {
-          if (!b || typeof b.click !== 'function') return false;
+          if (!b || (b.nodeType !== undefined && b.nodeType !== 1)) return false;
+          if (typeof b.click !== 'function' && typeof b.dispatchEvent !== 'function') return false;
           if (!allowToc && isInsideTocOrSidebar(b)) return false;
-          if (b.disabled || (b.getAttribute && b.getAttribute('aria-disabled') === 'true')) return false;
-          if (b.classList && (b.classList.contains('disabled') || b.classList.contains('off') || b.classList.contains('inactive'))) return false;
+          if (b.disabled === true || (b.getAttribute && b.getAttribute('aria-disabled') === 'true')) return false;
+          if (b.hasAttribute && b.hasAttribute('disabled') && b.getAttribute('disabled') !== 'false') return false;
+          if (b.classList && (b.classList.contains('disabled') || b.classList.contains('is-disabled'))) return false;
+          var w = win || getWin(b.ownerDocument);
+          var cs = null;
+          try { cs = w.getComputedStyle(b); } catch(_) {}
+          if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || cs.pointerEvents === 'none')) return false;
+          if (cs && cs.display === 'contents') return true;
           if (b.offsetParent === null && !(b.getClientRects && b.getClientRects().length > 0)) return false;
-          try {
-            var cs = (win || window).getComputedStyle(b);
-            if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || cs.pointerEvents === 'none')) return false;
-          } catch(_) {}
           return true;
+        }
+
+        function parsePageNum(val) {
+          if (val === null || val === undefined) return null;
+          if (typeof val === 'number') return (val >= 1 && isFinite(val)) ? Math.floor(val) : null;
+          var s = String(val).trim();
+          if (!s) return null;
+          var m = s.match(/^\\s*(\\d+)\\s*(?:\\/|\$)/);
+          if (m) {
+            var n = parseInt(m[1], 10);
+            return n >= 1 ? n : null;
+          }
+          var direct = Number(s);
+          return (direct >= 1 && isFinite(direct)) ? Math.floor(direct) : null;
         }
 
         function readWindowPage(w) {
           try {
             if (w && w.Ui && w.Ui.now) {
-              var p = Number(w.Ui.now.ebook_pno || w.Ui.now.page || w.Ui.now.pageNo);
-              if (p >= 1) return p;
+              var p = parsePageNum(w.Ui.now.ebook_pno || w.Ui.now.page || w.Ui.now.pageNo);
+              if (p !== null) return p;
             }
-            if (w && w.ebook) {
-              var ep = Number(w.ebook.currentPage || w.ebook.page || w.ebook.pageNo);
-              if (ep >= 1) return ep;
+            var objs = w ? [w.ebook, w.Book, w.Viewer, w.EBook, w.ebookViewer] : [];
+            for (var oi = 0; oi < objs.length; oi++) {
+              var o = objs[oi];
+              if (!o) continue;
+              var ep = parsePageNum(o.currentPage || o.curPage || o.page || o.pageNo);
+              if (ep !== null) return ep;
+            }
+            if (w && w.PDFViewerApplication && typeof w.PDFViewerApplication.page === 'number') {
+              var pp = parsePageNum(w.PDFViewerApplication.page);
+              if (pp !== null) return pp;
+            }
+            if (w) {
+              var wp = parsePageNum(w.curPage || w.pageNo || w.currentPage);
+              if (wp !== null) return wp;
             }
           } catch(_) {}
           return null;
@@ -956,7 +1102,7 @@ class BodockTbpDhashEngine {
               }
             } catch(_) {}
             var gotoTargets = [w.Ui, w.ebook, w.Book, w.Viewer, w.EBook, w.ebookViewer];
-            var gotoMethods = ['goPage', 'movePage', 'setPage', 'gotoPage'];
+            var gotoMethods = ['gotoPage', 'goPage', 'movePage', 'setPage'];
             for (var g = 0; g < gotoTargets.length; g++) {
               var obj = gotoTargets[g];
               if (!obj) continue;
@@ -968,7 +1114,8 @@ class BodockTbpDhashEngine {
                     var apiRes = obj[gotoMethods[m]](targetPage);
                     if (apiRes === false) continue;
                     var afterPno = readWindowPage(w);
-                    if (apiRes === undefined && beforePno !== null && afterPno !== null && afterPno === beforePno && beforePno !== targetPage) {
+                    var isPromise = !!(apiRes && typeof apiRes.then === 'function');
+                    if (!isPromise && beforePno !== null && afterPno !== null && afterPno === beforePno && beforePno !== targetPage) {
                       continue;
                     }
                     acted = true;
@@ -1002,16 +1149,30 @@ class BodockTbpDhashEngine {
           return false;
         }
 
+        function getControlLabel(el) {
+          if (!el) return '';
+          var img = el.querySelector && el.querySelector('img[alt]');
+          var raw = el.textContent || el.value || (el.getAttribute && (el.getAttribute('aria-label') || el.getAttribute('title'))) || (img && img.alt) || '';
+          return String(raw).replace(/\\s+/g, ' ').trim();
+        }
+
+        var GO_LABEL_RE = /^(?:go|move|jump|ok|apply|submit|enter|이동|확인|바로가기|적용|선택|검색|페이지\\s*이동|쪽\\s*이동)(?:\\s*[>→›»!])?\$/i;
+
         function findGoButton(inp, scope, win) {
           if (scope && typeof scope.querySelector === 'function') {
-            var explicit = scope.querySelector('input[type="submit"], button[type="submit"], [class*="go" i], [id*="go" i], [title*="이동"], [aria-label*="이동"], [title*="GO" i], [aria-label*="GO" i]');
+            var explicit = scope.querySelector(
+              'input[type="submit"], button[type="submit"], ' +
+              '[class~="go" i], [class~="btn_go" i], [class~="btn-go" i], [class~="btnGo"], ' +
+              '[id="go" i], [id="btnGo" i], [id="btn_go" i], [id="btn-go" i], ' +
+              '[title*="이동"], [aria-label*="이동"], [title="GO" i], [aria-label="GO" i]'
+            );
             if (explicit && isClickable(explicit, win, true)) return explicit;
             var candidates = scope.querySelectorAll('button, a, input[type="button"], [role="button"]');
             for (var c = 0; c < candidates.length; c++) {
               var el = candidates[c];
               if (!isClickable(el, win, true)) continue;
-              var label = String(el.textContent || el.value || '').trim();
-              if (/^(go|이동|확인)\$/i.test(label)) return el;
+              var label = getControlLabel(el);
+              if (GO_LABEL_RE.test(label)) return el;
             }
           }
           var sib = inp && inp.nextElementSibling;
@@ -1022,56 +1183,97 @@ class BodockTbpDhashEngine {
           return null;
         }
 
+        function dispatchEnterSequence(inp, win) {
+          var enterDown = makeKeyEvent(win, 'keydown', 'Enter', 'Enter', 13, 0);
+          var notCanceled = inp.dispatchEvent(enterDown);
+          if (notCanceled !== false) {
+            var enterPress = makeKeyEvent(win, 'keypress', 'Enter', 'Enter', 13, 13);
+            notCanceled = inp.dispatchEvent(enterPress);
+          }
+          try { inp.dispatchEvent(makeEvent(win, 'Event', 'change', { bubbles: true })); } catch (_) {}
+          inp.dispatchEvent(makeKeyEvent(win, 'keyup', 'Enter', 'Enter', 13, 0));
+          return notCanceled !== false;
+        }
+
+        function isTextLikeInput(inp) {
+          var t = String((inp && inp.type) || 'text').toLowerCase();
+          if (t === 'hidden' || t === 'checkbox' || t === 'radio' || t === 'button' || t === 'submit' || t === 'reset' || t === 'file' || t === 'color' || t === 'range') {
+            return false;
+          }
+          return true;
+        }
+
         function tryGotoInput(doc) {
           if (!doc || !targetPage || acted) return false;
           try {
-            var inputs = doc.querySelectorAll('input.page, input[class*="page" i], input[id*="page" i], input[name*="page" i], input[id*="pno" i], input[class*="pno" i], input[aria-label*="쪽"], input[placeholder*="쪽"], .footer input[type="text"], .footer input[type="number"], .toolbar input[type="text"], .toolbar input[type="number"], .paging input[type="text"], .paging input[type="number"]');
-            var win = doc.defaultView || window;
+            var inputs = doc.querySelectorAll(
+              'input.page, input[class*="page" i], input[id*="page" i], input[name*="page" i], ' +
+              'input[id*="pno" i], input[class*="pno" i], ' +
+              'input[aria-label*="쪽"], input[placeholder*="쪽"], ' +
+              'input[aria-label*="페이지"], input[placeholder*="페이지"], ' +
+              'input[aria-label*="이동"], input[placeholder*="이동"], ' +
+              '.footer input[type="text"], .footer input[type="number"], ' +
+              '.toolbar input[type="text"], .toolbar input[type="number"], ' +
+              '.paging input[type="text"], .paging input[type="number"]'
+            );
+            var win = getWin(doc);
             for (var i = 0; i < inputs.length; i++) {
               var inp = inputs[i];
+              if (!isTextLikeInput(inp)) continue;
+              if (isInsideTocOrSidebar(inp)) continue;
               if (inp.disabled || inp.readOnly) continue;
               if (inp.offsetParent === null && !(inp.getClientRects && inp.getClientRects().length > 0)) continue;
+              var beforePno = readWindowPage(win);
               if (typeof inp.focus === 'function') inp.focus();
-              var nativeSetter = null;
+              setInputValue(inp, targetPage, win);
+              var inputEvt;
               try {
-                var desc = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value');
-                nativeSetter = desc && desc.set;
-              } catch(_) {}
-              if (nativeSetter) {
-                nativeSetter.call(inp, String(targetPage));
-              } else {
-                inp.value = String(targetPage);
+                var InputEvtCtor = (win && win.InputEvent) || window.InputEvent;
+                inputEvt = new InputEvtCtor('input', {
+                  bubbles: true, cancelable: false, composed: true,
+                  inputType: 'insertText', data: String(targetPage)
+                });
+              } catch (_) {
+                inputEvt = makeEvent(win, 'Event', 'input', { bubbles: true, composed: true });
               }
-              inp.dispatchEvent(new Event('input', { bubbles: true }));
-              inp.dispatchEvent(new Event('change', { bubbles: true }));
+              inp.dispatchEvent(inputEvt);
+              inp.dispatchEvent(makeEvent(win, 'Event', 'change', { bubbles: true }));
+
               var scope = (inp.closest && inp.closest('form, .page_box, .page-box, .paging, .page_nav, .page-nav, .footer, .toolbar, [class*="footer" i], [class*="toolbar" i], [class*="control" i]')) || inp.parentElement;
               var goBtn = findGoButton(inp, scope, win);
+              var moved = false;
               if (goBtn) {
-                goBtn.click();
-              } else if (inp.form && typeof inp.form.requestSubmit === 'function') {
-                inp.form.requestSubmit();
-              } else {
-                var enterDown = new KeyboardEvent('keydown', {
-                  bubbles: true, cancelable: true, view: win,
-                  key: 'Enter', code: 'Enter', keyCode: 13, which: 13
-                });
-                enterDown.__bstSynthetic = true;
-                inp.dispatchEvent(enterDown);
-                var enterPress = new KeyboardEvent('keypress', {
-                  bubbles: true, cancelable: true, view: win,
-                  key: 'Enter', code: 'Enter', keyCode: 13, which: 13
-                });
-                enterPress.__bstSynthetic = true;
-                inp.dispatchEvent(enterPress);
-                var enterUp = new KeyboardEvent('keyup', {
-                  bubbles: true, cancelable: true, view: win,
-                  key: 'Enter', code: 'Enter', keyCode: 13, which: 13
-                });
-                enterUp.__bstSynthetic = true;
-                inp.dispatchEvent(enterUp);
-                if (inp.form && typeof inp.form.dispatchEvent === 'function') {
-                  inp.form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+                try { inp.dispatchEvent(makeEvent(win, 'FocusEvent', 'blur', { bubbles: false })); } catch (_) {}
+                try { inp.dispatchEvent(makeEvent(win, 'FocusEvent', 'focusout', { bubbles: true })); } catch (_) {}
+                synthesizeClick(goBtn, win);
+                var afterBtnPno = readWindowPage(win);
+                if (afterBtnPno === targetPage || (beforePno !== null && afterBtnPno !== null && afterBtnPno !== beforePno)) {
+                  moved = true;
                 }
+              }
+              if (!moved) {
+                if (typeof inp.focus === 'function') inp.focus();
+                var enterNotCanceled = dispatchEnterSequence(inp, win);
+                var afterEnterPno = readWindowPage(win);
+                if (afterEnterPno === targetPage || (beforePno !== null && afterEnterPno !== null && afterEnterPno !== beforePno)) {
+                  moved = true;
+                } else if (inp.form && enterNotCanceled) {
+                  try {
+                    if (typeof inp.form.requestSubmit === 'function') {
+                      inp.form.requestSubmit();
+                    } else if (typeof inp.form.dispatchEvent === 'function') {
+                      var subEvt = makeEvent(win, 'Event', 'submit', { bubbles: true, cancelable: true });
+                      var subNotCanceled = inp.form.dispatchEvent(subEvt);
+                      if (subNotCanceled && typeof inp.form.submit === 'function' && inp.form.getAttribute && inp.form.getAttribute('action')) {
+                        inp.form.submit();
+                      }
+                    }
+                  } catch (_) {}
+                }
+              }
+              var finalPno = readWindowPage(win);
+              if (beforePno !== null && finalPno !== null && finalPno === beforePno && beforePno !== targetPage) {
+                continue;
               }
               acted = true;
               return true;
@@ -1082,12 +1284,12 @@ class BodockTbpDhashEngine {
 
         function tryClickBtn(doc, sel) {
           if (!doc || acted) return false;
-          var win = doc.defaultView || window;
+          var win = getWin(doc);
           var list = doc.querySelectorAll(sel);
           for (var i = 0; i < list.length; i++) {
             var b = list[i];
             if (isClickable(b, win)) {
-              try { b.click(); acted = true; return true; } catch(e) {}
+              try { synthesizeClick(b, win); acted = true; return true; } catch(e) {}
             }
           }
           return false;
@@ -1095,7 +1297,7 @@ class BodockTbpDhashEngine {
 
         function dispatchNavKeys(doc) {
           if (!doc) return false;
-          var win = doc.defaultView || window;
+          var win = getWin(doc);
           var el = doc.body || doc;
           var dispatched = false;
           try {
@@ -1115,16 +1317,18 @@ class BodockTbpDhashEngine {
             el.dispatchEvent(upEvt);
             dispatched = true;
           } catch(_) {}
-          try {
-            var winDown = new KeyboardEvent('keydown', {
-              bubbles: true, cancelable: true, view: win,
-              key: '$key', code: '$key',
-              keyCode: $keyCode, which: $keyCode
-            });
-            winDown.__bstSynthetic = true;
-            win.dispatchEvent(winDown);
-            dispatched = true;
-          } catch(_) {}
+          if (!dispatched) {
+            try {
+              var winDown = new KeyboardEvent('keydown', {
+                bubbles: true, cancelable: true, view: win,
+                key: '$key', code: '$key',
+                keyCode: $keyCode, which: $keyCode
+              });
+              winDown.__bstSynthetic = true;
+              win.dispatchEvent(winDown);
+              dispatched = true;
+            } catch(_) {}
+          }
           return dispatched;
         }
 
@@ -1143,8 +1347,8 @@ class BodockTbpDhashEngine {
           if (window.Ui && window.Ui.scene === 'home' && isNext) {
             for (var h = 0; h < searchDocs.length && !acted; h++) {
               var firstCh = searchDocs[h].querySelector('#home .list li a, #home .list li, .main_list li a, .toc li a');
-              if (firstCh && isClickable(firstCh, searchDocs[h].defaultView || window, true)) {
-                try { firstCh.click(); acted = true; } catch(e) {}
+              if (firstCh && isClickable(firstCh, getWin(searchDocs[h]), true)) {
+                try { synthesizeClick(firstCh, getWin(searchDocs[h])); acted = true; } catch(e) {}
               }
             }
           }
@@ -1173,6 +1377,17 @@ class BodockTbpDhashEngine {
           }
         }
 
+        if (isCanva && acted) {
+          if (typeof window.__bstCanvaPage !== 'number') window.__bstCanvaPage = 1;
+          if (targetPage) {
+            window.__bstCanvaPage = targetPage;
+          } else if (isNext) {
+            window.__bstCanvaPage++;
+          } else if (window.__bstCanvaPage > 1) {
+            window.__bstCanvaPage--;
+          }
+        }
+
         if (window.__bstScheduleBurstCheck) {
           window.__bstScheduleBurstCheck();
         } else if (window.checkPage) {
@@ -1180,7 +1395,7 @@ class BodockTbpDhashEngine {
           setTimeout(window.checkPage, 150);
           setTimeout(window.checkPage, 300);
         }
-        return JSON.stringify({ acted: acted });
+                return JSON.stringify({ acted: acted });
       })();
     ''';
 
