@@ -29,3 +29,9 @@ dependency_overrides:
     path: ../../third_party/dart_eval
   flutter_eval:
     path: ../../third_party/flutter_eval
+
+flutter:
+  fonts:
+    - family: BodockNotoSansKR
+      fonts:
+        - asset: assets/fonts/NotoSansKR-Regular.otf

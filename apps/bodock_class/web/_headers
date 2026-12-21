@@ -13,6 +13,36 @@
 /main.dart.js
   Cache-Control: public, max-age=0, must-revalidate
 
+/assets/FontManifest.json
+  Cache-Control: no-cache, no-store, must-revalidate
+  Access-Control-Allow-Origin: *
+
+/assets/AssetManifest.json
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/assets/AssetManifest.bin.json
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/*.ttf
+  Content-Type: font/ttf
+  Access-Control-Allow-Origin: *
+  Cache-Control: public, max-age=31536000, immutable
+
+/**/*.ttf
+  Content-Type: font/ttf
+  Access-Control-Allow-Origin: *
+  Cache-Control: public, max-age=31536000, immutable
+
+/*.otf
+  Content-Type: font/otf
+  Access-Control-Allow-Origin: *
+  Cache-Control: public, max-age=31536000, immutable
+
+/**/*.otf
+  Content-Type: font/otf
+  Access-Control-Allow-Origin: *
+  Cache-Control: public, max-age=31536000, immutable
+
 /canvaskit/*
   Cache-Control: public, max-age=31536000, immutable
 

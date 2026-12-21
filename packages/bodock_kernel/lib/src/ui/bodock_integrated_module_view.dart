@@ -418,6 +418,8 @@ class _BodockIntegratedModuleViewState
       _kvChangesSub = widget.manager.syscalls.kvChanges.listen(_onKvChanged);
     }
     if (oldWidget.module.id != widget.module.id) {
+      _messageAckPollTimer?.cancel();
+      _messageAckPollTimer = null;
       unawaited(_bootstrapModuleData());
     }
   }

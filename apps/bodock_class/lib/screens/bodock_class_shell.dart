@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/launcher_item.dart';
 import '../services/bodock_customization_service.dart';
+import '../services/deep_link_service.dart';
 import '../services/platform_launcher_service.dart';
 import '../services/remote_wallpaper_service.dart';
 import '../services/wallpaper_luminance_service.dart';
@@ -28,7 +29,9 @@ import 'home_screen.dart';
 /// - Renders Classroom RTDB live alert banners & collapsible Teacher Quick Bar
 /// - Exposes categorized dark-glass Settings & keyboard shortcuts (`Ctrl+K`, `Ctrl+,`, `Ctrl+Shift+S`, `Ctrl+Shift+T`, `Ctrl+Shift+W`, `Esc`).
 class BodockClassShell extends StatefulWidget {
-  const BodockClassShell({super.key});
+  const BodockClassShell({super.key, this.initialDeepLink});
+
+  final String? initialDeepLink;
 
   /// Collects user-visible Bo-dock drawer modules for [manager], keeping legacy
   /// raw IDs (such as `DriveManager`) hidden while ensuring a CloudDock entry
@@ -93,6 +96,9 @@ class _BodockClassShellState extends State<BodockClassShell>
     _bindWindowOverlayChannel();
     _loadCustomizationAndWallpaperStyle();
     _initPlatformPreferences();
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
+      unawaited(BodockDeepLinkService.registerWindowsProtocols());
+    }
     unawaited(_loadSpecialRoomSettings());
     unawaited(_sleepScheduler.loadPreferences().then((_) => _sleepScheduler.start()));
     // Do not show stale v1.0.0 kernel update banner on startup; users can check manually in Settings.
@@ -3562,7 +3568,11 @@ class _BodockClassShellState extends State<BodockClassShell>
           LogicalKeyboardKey.keyT,
           control: true,
           shift: true,
-        ): () => _openModuleById('mod-teacher', const {}),
+        ): () {
+          if (_manager.userRole == 'teacher') {
+            _openModuleById('mod-teacher', const {});
+          }
+        },
         const SingleActivator(
           LogicalKeyboardKey.keyW,
           control: true,

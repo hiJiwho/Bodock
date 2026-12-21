@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'screens/bodock_class_shell.dart';
 import 'screens/home_screen.dart';
+import 'services/deep_link_service.dart';
 import 'theme/aosp_theme.dart';
 import 'theme/boardest_theme.dart';
 
@@ -24,7 +25,8 @@ void main(List<String> args) {
     return;
   }
 
-  runApp(const BodockClassApp());
+  final initialDeepLink = BodockDeepLinkService.extractInitialDeepLinkArg(args);
+  runApp(BodockClassApp(initialDeepLink: initialDeepLink));
 }
 
 class _AospScrollBehavior extends MaterialScrollBehavior {
@@ -40,7 +42,9 @@ class _AospScrollBehavior extends MaterialScrollBehavior {
 }
 
 class BodockClassApp extends StatelessWidget {
-  const BodockClassApp({super.key});
+  const BodockClassApp({super.key, this.initialDeepLink});
+
+  final String? initialDeepLink;
 
   @override
   Widget build(BuildContext context) {
@@ -64,7 +68,7 @@ class BodockClassApp extends StatelessWidget {
         highContrast: true,
         boldText: a11y.boldText,
       ),
-      home: const BodockClassShell(),
+      home: BodockClassShell(initialDeepLink: initialDeepLink),
     );
   }
 }
@@ -81,6 +85,8 @@ class Launcher3App extends StatelessWidget {
       brightness: Brightness.dark,
       colorSchemeSeed: AospThemeTokens.systemPrimaryDark,
       scaffoldBackgroundColor: AospThemeTokens.systemSurfaceDark,
+      fontFamily: BoardestTokens.fontFamily,
+      fontFamilyFallback: BoardestTokens.fontFamilyFallback,
     );
     return MaterialApp(
       title: 'Bo-dock',

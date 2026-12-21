@@ -563,7 +563,10 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
         .toSet();
     final dynamicGroups = <_AospWidgetAppGroup>[];
     for (final m in manager.installedModules) {
-      if (!m.hasWidget || m.isService || m.resolvedTier == BodockTier.system) {
+      if (!m.hasWidget ||
+          m.isService ||
+          m.resolvedTier == BodockTier.system ||
+          !m.supportsRole(manager.userRole)) {
         continue;
       }
       final canonical = BodockModuleLauncher.normalizeModuleId(m.id);
@@ -602,8 +605,10 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
   }
 
   List<_AospWidgetAppGroup> _filteredGroups() {
+    final isTeacher = widget.bodockManager == null ||
+        widget.bodockManager!.userRole == 'teacher';
     final allGroups = <_AospWidgetAppGroup>[
-      ..._groups,
+      ..._groups.where((g) => isTeacher || g.id != 'bodock_teacher'),
       ..._installedBdmGroups(),
     ];
     final q = _query.trim().toLowerCase();

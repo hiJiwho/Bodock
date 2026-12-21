@@ -16,12 +16,15 @@ function corsHeaders(origin, env) {
     .map((s) => s.trim())
     .filter(Boolean);
   const matched = origin && allowed.some((a) => origin === a || origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:'));
-  return {
-    'Access-Control-Allow-Origin': matched ? origin : allowed[0] || '*',
+  const headers = {
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Vary': 'Origin',
   };
+  if (matched) {
+    headers['Access-Control-Allow-Origin'] = origin;
+  }
+  return headers;
 }
 
 function json(data, status = 200, headers = {}) {

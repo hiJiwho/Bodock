@@ -434,7 +434,8 @@
           const parsed = new URL(rawUrl);
           if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
           const h = parsed.hostname.toLowerCase();
-          if (h === 'localhost' || h === '127.0.0.1' || h === '753210.xyz' || h.endsWith('.753210.xyz') || h.endsWith('.web.app') || h.endsWith('.firebaseapp.com')) {
+          const isOwnedFirebase = /^(bodock|codock|boardest)(-[a-z0-9-]+)*\.(web\.app|firebaseapp\.com)$/.test(h);
+          if (h === 'localhost' || h === '127.0.0.1' || h === '753210.xyz' || h.endsWith('.753210.xyz') || isOwnedFirebase) {
             return parsed.origin;
           }
           return null;
@@ -756,7 +757,10 @@
     document.getElementById('btnBack').onclick = () => {
       try {
         const u = new URL(redirect);
-        if (u.protocol === 'https:' || u.protocol === 'http:') {
+        const h = u.hostname.toLowerCase();
+        const isOwnedFirebase = /^(bodock|codock|boardest)(-[a-z0-9-]+)*\.(web\.app|firebaseapp\.com)$/.test(h);
+        if ((u.protocol === 'https:' || u.protocol === 'http:') &&
+            (h === 'localhost' || h === '127.0.0.1' || h === '753210.xyz' || h.endsWith('.753210.xyz') || isOwnedFirebase)) {
           location.href = u.toString();
           return;
         }

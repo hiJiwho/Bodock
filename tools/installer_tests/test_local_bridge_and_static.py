@@ -100,6 +100,24 @@ class LiveMacBridgeTests(unittest.TestCase):
                 self.assertEqual(resp.getheader("Access-Control-Allow-Private-Network"), "true")
                 conn.close()
 
+                # 2b. Firebase fallback Origin (https://bodock-install.web.app) allowed
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+                conn.request("GET", "/ping", headers={"Origin": "https://bodock-install.web.app"})
+                resp = conn.getresponse()
+                resp.read()
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(resp.getheader("Access-Control-Allow-Origin"), "https://bodock-install.web.app")
+                conn.close()
+
+                # 2c. Spoofed web.app Origin rejected with 403 and NO ACAO
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+                conn.request("GET", "/ping", headers={"Origin": "https://evil-bodock-install.web.app"})
+                resp = conn.getresponse()
+                resp.read()
+                self.assertEqual(resp.status, 403)
+                self.assertIsNone(resp.getheader("Access-Control-Allow-Origin"))
+                conn.close()
+
                 # 3. Disallowed Origin rejected with 403 and NO ACAO
                 conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
                 conn.request("GET", "/ping", headers={"Origin": "https://evil-install.753210.xyz"})

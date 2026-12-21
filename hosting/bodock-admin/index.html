@@ -233,20 +233,35 @@
         entries.forEach(([id, info]) => {
           const row = document.createElement('div');
           row.className = 'item';
-          row.innerHTML = `
-            <div>
-              <div style="font-weight:800; font-size:14px;">${info.schoolName || id}</div>
-              <div style="font-size:12px; color:var(--text-sub);">ID: <code>${id}</code> · NEIS: ${info.officeCode || ''}_${info.schoolCode || ''}</div>
-            </div>
-            <button class="btn btn-ghost" style="padding:6px 10px; font-size:12px;" data-del="${id}">삭제</button>`;
+          const infoWrap = document.createElement('div');
+          const nameEl = document.createElement('div');
+          nameEl.style.fontWeight = '800';
+          nameEl.style.fontSize = '14px';
+          nameEl.textContent = (info && info.schoolName) || id;
+          const metaEl = document.createElement('div');
+          metaEl.style.fontSize = '12px';
+          metaEl.style.color = 'var(--text-sub)';
+          metaEl.append('ID: ');
+          const codeEl = document.createElement('code');
+          codeEl.textContent = id;
+          metaEl.append(codeEl, ` · NEIS: ${(info && info.officeCode) || ''}_${(info && info.schoolCode) || ''}`);
+          infoWrap.append(nameEl, metaEl);
+          const delBtn = document.createElement('button');
+          delBtn.className = 'btn btn-ghost';
+          delBtn.style.padding = '6px 10px';
+          delBtn.style.fontSize = '12px';
+          delBtn.textContent = '삭제';
+          delBtn.addEventListener('click', async () => {
+            if (!confirm(`학교 ID "${id}"를 삭제할까요?`)) return;
+            const delRes = await fetch(`${RTDB_BASE}/bodock_schools/${encodeURIComponent(id)}.json`, { method: 'DELETE' });
+            if (!delRes.ok) {
+              statusEl.textContent = `삭제 실패 (HTTP ${delRes.status})`;
+              return;
+            }
+            await loadSchools();
+          });
+          row.append(infoWrap, delBtn);
           listEl.appendChild(row);
-        });
-        listEl.querySelectorAll('[data-del]').forEach((b) => {
-          b.onclick = async () => {
-            if (!confirm(`학교 ID "${b.dataset.del}"를 삭제할까요?`)) return;
-            await fetch(`${RTDB_BASE}/bodock_schools/${encodeURIComponent(b.dataset.del)}.json`, { method: 'DELETE' });
-            // loadSchools() is invoked after admin auth succeeds in onAuthStateChanged.
-          };
         });
       } catch (e) {
         listEl.textContent = '불러오기 실패: ' + String(e);

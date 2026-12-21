@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:bodock_kernel/bodock_kernel.dart';
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme/boardest_theme.dart';
@@ -38,32 +37,19 @@ class _CockpitPanelState extends State<CockpitPanel> {
   Future<void> _handleTeacherGoogleLogin() async {
     if (_signingIn) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
-    if (kIsWeb) {
-      messenger?.showSnackBar(
-        SnackBar(
-          content: Text(
-            '웹 환경에서는 교사 웹 콘솔(${Uri.parse(BodockDomains.loginPortalFallbackUrl).host})에서 로그인해 주세요.',
-          ),
-        ),
-      );
-      return;
-    }
-
     setState(() => _signingIn = true);
     try {
-      await widget.manager.startTeacherGoogleLogin(
+      final result = await widget.manager.startTeacherGoogleLogin(
         loginPortalBaseUrl: BodockDomains.loginPortalFallbackUrl,
       );
       if (!mounted) return;
-      messenger?.showSnackBar(
-        SnackBar(
-          content: Text(
-            widget.manager.isTeacherSignedIn
-                ? '교사 Google 계정이 연결되었습니다.'
-                : 'Google 로그인이 취소되었거나 완료되지 않았습니다.',
-          ),
-        ),
-      );
+      final ok = result.success || widget.manager.isTeacherSignedIn;
+      final msg = ok
+          ? '교사 Google 계정이 연결되었습니다.'
+          : (result.error?.trim().isNotEmpty == true
+              ? result.error!.trim()
+              : 'Google 로그인이 취소되었거나 완료되지 않았습니다.');
+      messenger?.showSnackBar(SnackBar(content: Text(msg)));
       setState(() {});
     } catch (e) {
       if (!mounted) return;
