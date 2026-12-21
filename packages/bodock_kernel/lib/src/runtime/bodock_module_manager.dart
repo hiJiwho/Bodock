@@ -526,6 +526,9 @@ class BodockModuleManager extends ChangeNotifier {
         );
       }
     } catch (_) {
+      // Fall through to plain-JSON / raw-HTML check below.
+    }
+    if (extractedHtml == null) {
       final asText = utf8.decode(bytes, allowMalformed: true).trim();
       if (asText.startsWith('{')) {
         try {

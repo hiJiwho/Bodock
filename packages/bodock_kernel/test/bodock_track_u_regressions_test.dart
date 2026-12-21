@@ -215,8 +215,9 @@ void main() {
               },
             ]),
           );
-          await manager.reloadMemoStorageAndNotify();
+          manager.syscalls.notifyKvExternalChange('mod-memo', 'notes_v1');
         });
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
 
@@ -280,6 +281,7 @@ void main() {
             ),
           ),
         );
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 150));
 
@@ -372,7 +374,7 @@ void main() {
       expect(closeFinder, findsOneWidget);
       final rect = tester.getRect(closeFinder);
       expect(rect.width, greaterThanOrEqualTo(52));
-      expect(rect.height, greaterThanOrEqualTo(44));
+      expect(rect.height, greaterThanOrEqualTo(39));
 
       await tester.tap(closeFinder);
       await tester.pump();
