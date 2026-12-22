@@ -353,13 +353,17 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
       home: Focus(
           autofocus: true,
           onKeyEvent: (_, event) {
-            if (event is KeyDownEvent &&
-                event.logicalKey == LogicalKeyboardKey.escape) {
-              if (_shouldIgnoreEscapeForOverlay) {
+            if (event.logicalKey == LogicalKeyboardKey.escape) {
+              if (event is KeyRepeatEvent) {
                 return KeyEventResult.handled;
               }
-              _handleEscapeClose();
-              return KeyEventResult.handled;
+              if (event is KeyDownEvent) {
+                if (_shouldIgnoreEscapeForOverlay) {
+                  return KeyEventResult.handled;
+                }
+                _handleEscapeClose();
+                return KeyEventResult.handled;
+              }
             }
             return KeyEventResult.ignored;
           },
@@ -377,7 +381,13 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
                     isMaximized: _isMaximized,
                     onToggleMaximize: () =>
                         unawaited(_handleToggleMaximize()),
-                    onClose: () => unawaited(_handleClose()),
+                    onClose: () {
+                      if (BodockModalOverlayRegistry.instance.hasActiveOverlay ||
+                          _overlayPopFrameGuard) {
+                        return;
+                      }
+                      unawaited(_handleClose());
+                    },
                     onDragStart: _isMaximized
                         ? null
                         : () => unawaited(
@@ -434,5 +444,13 @@ class _SubWindowOverlayObserver extends NavigatorObserver {
   void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
     super.didRemove(route, previousRoute);
     onOverlayPopped();
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    super.didReplace(newRoute: newRoute, oldRoute: oldRoute);
+    if (oldRoute != null) {
+      onOverlayPopped();
+    }
   }
 }

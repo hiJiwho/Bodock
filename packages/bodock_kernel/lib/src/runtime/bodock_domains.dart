@@ -1,27 +1,19 @@
-/// Single source of truth for Bo-dock's canonical `*.web.app` domains,
-/// endpoints, and legacy `*.753210.xyz` external alias / compatibility mappings.
+/// Single source of truth for Bo-dock's canonical `*.753210.xyz` domains,
+/// endpoints, and legacy `*.web.app` alias / compatibility mappings.
 ///
-/// Policy (Module Quality Audit P1):
-/// - All in-app defaults MUST use Firebase Hosting `*.web.app` domains defined
-///   in [BodockDomains].
-/// - `*.753210.xyz` hosts are retained ONLY as external aliases / redirect
-///   compatibility entries (or Cloudflare Worker API proxies such as
-///   [comciganProxyBaseUrl] that do not run on Firebase Hosting).
+/// Policy (Track AG / AH Domain Unification):
+/// - All in-app user-facing URLs, QR links, and host labels MUST use the
+///   canonical `*.753210.xyz` domains defined in [BodockDomains].
+/// - Legacy `*.web.app` hosts are retained ONLY as compatibility alias keys in
+///   [legacyExternalAliases] (so older Firebase Hosting links normalize cleanly
+///   to `*.753210.xyz` while Firebase default hosting continues serving).
 /// - No other Dart source file under `packages/bodock_kernel/lib`,
 ///   `apps/bodock_class/lib`, `apps/bodock_teacher_web/lib`, or
-///   `apps/boteach/lib` should hardcode `753210.xyz` or `*.web.app` URLs
+///   `apps/boteach/lib` should hardcode `753210.xyz` or `*.web.app` literals
 ///   directly (enforced by `bodock_domains_guard_test.dart`).
-///
-/// OAuth Redirect URI Note:
-/// - [loginPortalBaseUrl] defaults to `https://bodock-login.web.app`, matching
-///   the active Firebase Hosting target (`bodock-login` in `.firebaserc`) and
-///   CI verification in `.github/workflows/deploy-web.yml`.
-/// - Adopting an alternate OAuth host such as `bodock-login-753210.web.app`
-///   requires Firebase Hosting site creation + Firebase Auth Authorized Domains
-///   + Google Cloud Console OAuth 2.0 Redirect URI registration.
 abstract final class BodockDomains {
   // ---------------------------------------------------------------------------
-  // Canonical Firebase Hosting (*.web.app) Primary Origins
+  // Canonical Custom Domain (*.753210.xyz) Primary Origins
   // ---------------------------------------------------------------------------
 
   /// Official Bo-dock portal & standalone HTML web modules host.
@@ -42,6 +34,9 @@ abstract final class BodockDomains {
   /// Short CDN & Layer 1A sysmod / kernel version host.
   static const String cdnBaseUrl = 'https://bdo.753210.xyz';
 
+  /// Short CDN hostname for user-facing status labels.
+  static const String cdnHost = 'bdo.753210.xyz';
+
   /// Teacher web console host.
   static const String teacherConsoleBaseUrl = 'https://teach.753210.xyz';
 
@@ -51,6 +46,9 @@ abstract final class BodockDomains {
   /// CloudDock connect web portal URL.
   static const String cloudConnectPortalUrl =
       'https://clouddock.753210.xyz/connect/';
+
+  /// CloudDock connect display host/path for user-facing descriptions.
+  static const String cloudConnectPortalDisplay = 'clouddock.753210.xyz/connect';
 
   /// Legacy Boardest CloudDock QR pairing host (authorized Firebase Hosting domain).
   static const String legacyCloudConnectBaseUrl =
@@ -70,7 +68,7 @@ abstract final class BodockDomains {
   static const String installerPortalBaseUrl = 'https://install.753210.xyz';
 
   // ---------------------------------------------------------------------------
-  // Derived Canonical Endpoints (*.web.app)
+  // Derived Canonical Endpoints (*.753210.xyz)
   // ---------------------------------------------------------------------------
 
   /// Default brand favicon URL.
@@ -132,7 +130,7 @@ abstract final class BodockDomains {
   /// Firebase Functions OAuth token exchange / refresh API base URL.
   static const String cloudAuthApiBaseUrl = portalBaseUrl;
 
-  /// Map of external `.753210.xyz` alias hosts to their canonical `*.web.app`
+  /// Map of legacy `*.web.app` alias hosts to their canonical `*.753210.xyz`
   /// primary origins for backward-compatible link normalization / fallback.
   static const Map<String, String> legacyExternalAliases = <String, String>{
     'bodock.web.app': portalBaseUrl,

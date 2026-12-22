@@ -392,10 +392,41 @@ class BodockNativeWebViewController extends ChangeNotifier {
   static Future<void> _pendingWindowsDispose = Future<void>.value();
   VoidCallback? _onCancelWindowsSubs;
 
+  /// Waits for one Flutter frame after detaching [_windowsController] so
+  /// `ww.Webview` (`Texture(textureId)`) is removed from the layer tree before
+  /// `webview_windows` destroys its native `TextureBridgeGpu` on the platform
+  /// thread. Prevents raster-thread use-after-free crashes in Windows sub-windows.
+  static Future<void> _awaitTextureUnmountFrame() async {
+    try {
+      final binding = WidgetsBinding.instance;
+      final completer = Completer<void>();
+      binding.addPostFrameCallback((_) {
+        if (!completer.isCompleted) {
+          completer.complete();
+        }
+      });
+      binding.scheduleFrame();
+      await completer.future.timeout(const Duration(milliseconds: 120));
+    } catch (_) {
+      // Non-binding unit tests or already-shutting-down bindings.
+    }
+  }
+
   static Future<void> _enqueueWindowsDispose(ww.WebviewController wc) {
     final next = _pendingWindowsDispose.then((_) async {
+      // 1. Suspend first: acquires TextureBridge::mutex_ and stops GPU capture
+      //    so any concurrent raster-thread GetSurfaceDescriptor returns null.
+      try {
+        await wc.suspend().timeout(const Duration(milliseconds: 250));
+      } catch (_) {}
+      // 2. Stop any active navigation before releasing the COM controller.
       try {
         await wc.stop().timeout(const Duration(milliseconds: 250));
+      } catch (_) {}
+      // 3. Give any in-flight raster frame / COM callback a brief drain beat
+      //    before erasing WebviewBridge and destroying TextureBridgeGpu.
+      try {
+        await Future<void>.delayed(const Duration(milliseconds: 48));
       } catch (_) {}
       try {
         await wc.dispose().timeout(const Duration(milliseconds: 1500));
@@ -407,7 +438,7 @@ class BodockNativeWebViewController extends ChangeNotifier {
 
   static Future<void> _awaitPendingWindowsDispose() async {
     try {
-      await _pendingWindowsDispose.timeout(const Duration(milliseconds: 2000));
+      await _pendingWindowsDispose.timeout(const Duration(milliseconds: 2200));
     } catch (_) {}
   }
 
@@ -423,6 +454,9 @@ class BodockNativeWebViewController extends ChangeNotifier {
     _windowsController = null;
     _flutterController = null;
     _safeNotifyListeners();
+    if (wc != null) {
+      await _awaitTextureUnmountFrame();
+    }
     await releaseHostedHtml();
     if (wc != null) {
       await _enqueueWindowsDispose(wc);
@@ -430,11 +464,14 @@ class BodockNativeWebViewController extends ChangeNotifier {
   }
 
   /// Reclaims native host keyboard focus from an embedded WebView2 child HWND
-  /// back to the Flutter view (and blurs any active DOM element inside the page).
-  Future<bool> reclaimHostFocus() {
+  /// back to the Flutter view (and optionally blurs any active DOM element).
+  ///
+  /// Pass `blurDom: false` during dialog teardown so no unawaited
+  /// `executeScript` races with `wc.suspend()` / `wc.dispose()`.
+  Future<bool> reclaimHostFocus({bool blurDom = true}) {
     final existing = _inFlightReclaim;
     if (existing != null) return existing;
-    final future = _reclaimHostFocusInternal();
+    final future = _reclaimHostFocusInternal(blurDom: blurDom);
     _inFlightReclaim = future;
     future.whenComplete(() {
       if (identical(_inFlightReclaim, future)) {
@@ -444,7 +481,7 @@ class BodockNativeWebViewController extends ChangeNotifier {
     return future;
   }
 
-  Future<bool> _reclaimHostFocusInternal() async {
+  Future<bool> _reclaimHostFocusInternal({bool blurDom = true}) async {
     var focused = true;
     if (!kIsWeb && Platform.isWindows) {
       focused = false;
@@ -468,7 +505,9 @@ class BodockNativeWebViewController extends ChangeNotifier {
     }
     // Blur DOM activeElement asynchronously AFTER native Win32 focus reclaim
     // so slow WebView2 JS never blocks or delays focusFlutterView.
-    if (!_disposed && (_windowsReady || _isReady || headlessJsEvaluator != null)) {
+    if (blurDom &&
+        !_disposed &&
+        (_windowsReady || _isReady || headlessJsEvaluator != null)) {
       unawaited(
         evaluateJavascript(
           'try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (_) {}',

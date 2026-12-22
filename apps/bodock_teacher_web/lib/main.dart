@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:bodock_teacher_web/kernel_exports.dart';
+import 'package:bodock_kernel/bodock_kernel.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -389,7 +390,7 @@ class _TeacherConsoleShellState extends State<TeacherConsoleShell> {
                 const SizedBox(width: 10),
                 const Expanded(
                   child: Text(
-                    'Bodock-Teacher.web.app',
+                    BodockDomains.teacherConsoleHost,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: BodockColors.textPrimary,

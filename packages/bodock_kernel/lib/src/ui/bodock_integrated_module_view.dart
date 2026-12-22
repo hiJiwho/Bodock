@@ -1925,13 +1925,17 @@ class _BodockIntegratedModuleViewState
         focusNode: _moduleFocusNode,
         autofocus: true,
         onKeyEvent: (_, event) {
-          if (event is KeyDownEvent &&
-              event.logicalKey == LogicalKeyboardKey.escape) {
-            if (_shouldIgnoreEscapeForModal()) {
+          if (event.logicalKey == LogicalKeyboardKey.escape) {
+            if (event is KeyRepeatEvent) {
               return KeyEventResult.handled;
             }
-            _handleClose();
-            return KeyEventResult.handled;
+            if (event is KeyDownEvent) {
+              if (_shouldIgnoreEscapeForModal()) {
+                return KeyEventResult.handled;
+              }
+              _handleClose();
+              return KeyEventResult.handled;
+            }
           }
           return KeyEventResult.ignored;
         },
@@ -2004,6 +2008,8 @@ class _BodockIntegratedModuleViewState
     if (_tbpDialogOpen) return true;
     final route = ModalRoute.of(context);
     if (route != null && !route.isCurrent) return true;
+    final rootNav = Navigator.maybeOf(context, rootNavigator: true);
+    if (rootNav != null && rootNav.canPop()) return true;
     return false;
   }
 

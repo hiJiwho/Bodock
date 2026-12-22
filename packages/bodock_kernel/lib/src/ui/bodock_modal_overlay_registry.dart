@@ -15,7 +15,7 @@ class BodockModalOverlayRegistry {
   /// Default post-close Escape suppression window so delayed or duplicate
   /// Escape key events arriving after WebView2 focus reclaim cannot close the
   /// underlying CloudDock sub-window.
-  static const Duration defaultReleaseCooldown = Duration(milliseconds: 350);
+  static const Duration defaultReleaseCooldown = Duration(milliseconds: 650);
 
   @visibleForTesting
   static DateTime Function() clockNow = DateTime.now;

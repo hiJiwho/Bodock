@@ -184,7 +184,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
           setState(() {
             _status = status;
             _subStatus = total > 0
-                ? '필수 시스템 모듈 ($completed/$total) · bdo.web.app'
+                ? '필수 시스템 모듈 ($completed/$total) · ${BodockDomains.cdnHost}'
                 : null;
             _progress = 0.05 + (progress * 0.60);
           });

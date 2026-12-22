@@ -1268,7 +1268,7 @@ class BodockModuleManager extends ChangeNotifier {
       layer: BodockLayer.firstmod,
       entry: 'logic.js',
       category: 'cloud',
-      description: 'Google Drive 연동, boardest-cloud-connect.web.app QR 1초 페어링, Stegano OTP, 교과서 & 수업 자료',
+      description: 'Google Drive 연동, ${BodockDomains.cloudConnectPortalDisplay} QR 1초 페어링, Stegano OTP, 교과서 & 수업 자료',
       ui: BodockUiSpec(widgetFile: 'buildWidget', appFile: 'buildRoot'),
       icon: 'cloud_done',
       accentColor: '#2563EB',
@@ -6973,7 +6973,7 @@ class BodockModuleManager extends ChangeNotifier {
     void Function(String status, double progress, int completed, int total)?
         onProgress,
   }) async {
-    onProgress?.call('시스템 모듈 레지스트리 연결 중 (bdo.web.app)...', 0.05, 0,
+    onProgress?.call('시스템 모듈 레지스트리 연결 중 (${BodockDomains.cdnHost})...', 0.05, 0,
         requiredSystemModuleIds.length);
     final BodockRegistry sysReg;
     try {
