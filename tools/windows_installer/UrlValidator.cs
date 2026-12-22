@@ -29,7 +29,7 @@ internal static class UrlValidator
 
     public static bool IsAllowedOrigin(string? urlOrOrigin)
     {
-        if (!TryParseSafeHttpsUri(urlOrOrigin, out var uri))
+        if (!TryParseSafeHttpsUri(urlOrOrigin, out _, out var uri))
             return false;
 
         var origin = $"https://{uri.Host.ToLowerInvariant()}";
@@ -38,10 +38,10 @@ internal static class UrlValidator
 
     public static bool IsAllowedDownloadUrl(string? url)
     {
-        if (!TryParseSafeHttpsUri(url, out var uri))
+        if (!TryParseSafeHttpsUri(url, out var trimmed, out var uri))
             return false;
 
-        if (!HasSafePath(uri))
+        if (!HasSafePath(trimmed, uri))
             return false;
 
         var host = uri.Host.ToLowerInvariant();
@@ -58,10 +58,10 @@ internal static class UrlValidator
 
     public static bool IsAllowedWebView2BootstrapperUrl(string? url)
     {
-        if (!TryParseSafeHttpsUri(url, out var uri))
+        if (!TryParseSafeHttpsUri(url, out var trimmed, out var uri))
             return false;
 
-        if (!HasSafePath(uri))
+        if (!HasSafePath(trimmed, uri))
             return false;
 
         var host = uri.Host.ToLowerInvariant();
@@ -77,17 +77,18 @@ internal static class UrlValidator
         return false;
     }
 
-    private static bool TryParseSafeHttpsUri(string? rawUrl, out Uri uri)
+    private static bool TryParseSafeHttpsUri(string? rawUrl, out string trimmed, out Uri uri)
     {
+        trimmed = string.Empty;
         uri = null!;
         if (string.IsNullOrWhiteSpace(rawUrl))
             return false;
 
-        var trimmed = rawUrl.Trim();
-        if (trimmed.Any(char.IsWhiteSpace) || trimmed.Contains('\\'))
+        var candidate = rawUrl.Trim();
+        if (candidate.Any(char.IsWhiteSpace) || candidate.Contains('\\'))
             return false;
 
-        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var parsed))
+        if (!Uri.TryCreate(candidate, UriKind.Absolute, out var parsed))
             return false;
 
         if (!string.Equals(parsed.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
@@ -96,18 +97,32 @@ internal static class UrlValidator
         if (!parsed.IsDefaultPort || !string.IsNullOrEmpty(parsed.UserInfo))
             return false;
 
+        trimmed = candidate;
         uri = parsed;
         return true;
     }
 
-    private static bool HasSafePath(Uri uri)
+    private static bool HasSafePath(string trimmedUrl, Uri uri)
     {
-        // Only inspect the path component for encoded traversal so signed query
-        // strings (e.g. GitHub release-assets.githubusercontent.com SAS tokens
-        // with rsct=application%2Foctet-stream or base64 %2F in sig) remain valid.
-        var pathLower = uri.AbsolutePath.ToLowerInvariant();
-        if (pathLower.Contains("%2e") || pathLower.Contains("%2f") || pathLower.Contains("%5c"))
+        // Inspect the raw URL path before '?' or '#' (prior to System.Uri dot-segment
+        // normalization) so encoded traversal (%2e, %2f, %5c) and literal dot segments
+        // (.. / .) are always blocked, while signed query params (e.g. GitHub
+        // release-assets.githubusercontent.com rsct=application%2Foctet-stream) pass.
+        var queryOrFragIdx = trimmedUrl.IndexOfAny(['?', '#']);
+        var beforeQuery = queryOrFragIdx >= 0 ? trimmedUrl[..queryOrFragIdx] : trimmedUrl;
+        var schemeEnd = beforeQuery.IndexOf("://", StringComparison.Ordinal);
+        var pathStart = schemeEnd >= 0 ? beforeQuery.IndexOf('/', schemeEnd + 3) : -1;
+        var rawPath = pathStart >= 0 ? beforeQuery[pathStart..] : string.Empty;
+
+        var rawPathLower = rawPath.ToLowerInvariant();
+        if (rawPathLower.Contains("%2e") || rawPathLower.Contains("%2f") || rawPathLower.Contains("%5c"))
             return false;
+
+        foreach (var seg in rawPath.Split('/'))
+        {
+            if (seg == ".." || seg == ".")
+                return false;
+        }
 
         foreach (var seg in uri.Segments)
         {

@@ -139,14 +139,26 @@ function Test-AllowedDownloadUrl {
     if ([string]::IsNullOrWhiteSpace($Url)) { return $false }
     if ($Url -match '[\s\\]') { return $false }
 
+    $trimmedUrl = $Url.Trim()
+    $beforeQuery = ($trimmedUrl -split '[?#]', 2)[0]
+    $rawPath = ''
+    $schemeIdx = $beforeQuery.IndexOf('://')
+    if ($schemeIdx -ge 0) {
+        $slashIdx = $beforeQuery.IndexOf('/', $schemeIdx + 3)
+        if ($slashIdx -ge 0) { $rawPath = $beforeQuery.Substring($slashIdx) }
+    }
+    if ($rawPath -match '(?i)%2e|%2f|%5c') { return $false }
+    foreach ($rawSeg in ($rawPath -split '/')) {
+        if ($rawSeg -eq '..' -or $rawSeg -eq '.') { return $false }
+    }
+
     $uri = $null
-    if (-not [Uri]::TryCreate($Url.Trim(), [UriKind]::Absolute, [ref]$uri)) {
+    if (-not [Uri]::TryCreate($trimmedUrl, [UriKind]::Absolute, [ref]$uri)) {
         return $false
     }
     if ($uri.Scheme -ne 'https') { return $false }
     if ($uri.Port -ne 443) { return $false }
     if (-not [string]::IsNullOrEmpty($uri.UserInfo)) { return $false }
-    if ($uri.AbsolutePath -match '(?i)%2e|%2f|%5c') { return $false }
 
     foreach ($seg in $uri.Segments) {
         $cleanSeg = $seg.TrimEnd('/')
