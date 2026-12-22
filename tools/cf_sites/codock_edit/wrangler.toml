@@ -1,9 +1,0 @@
-name = "codock-edit"
-compatibility_date = "2026-01-01"
-routes = [
-  { pattern = "edit.codock.753210.xyz", custom_domain = true }
-]
-
-[assets]
-directory = "../../../../Codock/dist"
-not_found_handling = "single-page-application"

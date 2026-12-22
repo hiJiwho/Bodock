@@ -15,7 +15,7 @@ import worker, {
   parseRetryAfterSeconds,
   sanitizeFileName,
   sanitizeMimeType,
-} from './src/index.js';
+} from '../src/bdm_cloud.js';
 
 let passed = 0;
 async function runTest(name, fn) {

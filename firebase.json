@@ -108,6 +108,62 @@
               "value": "frame-ancestors 'self' https://*.753210.xyz https://*.web.app"
             }
           ]
+        },
+        {
+          "source": "/*.BDM",
+          "headers": [
+            {
+              "key": "Content-Type",
+              "value": "application/octet-stream"
+            },
+            {
+              "key": "X-Content-Type-Options",
+              "value": "nosniff"
+            }
+          ]
+        },
+        {
+          "source": "/**/*.BDM",
+          "headers": [
+            {
+              "key": "Content-Type",
+              "value": "application/octet-stream"
+            },
+            {
+              "key": "X-Content-Type-Options",
+              "value": "nosniff"
+            }
+          ]
+        }
+      ],
+      "rewrites": [
+        {
+          "source": "/api/bdm-cloud/**",
+          "function": {
+            "functionId": "bdmCloud",
+            "region": "asia-northeast3"
+          }
+        },
+        {
+          "source": "/api/comcigan/**",
+          "function": {
+            "functionId": "comcigan",
+            "region": "asia-northeast3"
+          }
+        },
+        {
+          "source": "/api/auth/token/**",
+          "function": {
+            "functionId": "cloudAuth",
+            "region": "asia-northeast3"
+          }
+        },
+        {
+          "source": "/api/auth/health",
+          "function": {
+            "functionId": "cloudAuth",
+            "region": "asia-northeast3"
+          }
         }
       ]
     },
@@ -227,6 +283,34 @@
         "**/node_modules/**"
       ],
       "rewrites": [
+        {
+          "source": "/api/bdm-cloud/**",
+          "function": {
+            "functionId": "bdmCloud",
+            "region": "asia-northeast3"
+          }
+        },
+        {
+          "source": "/api/comcigan/**",
+          "function": {
+            "functionId": "comcigan",
+            "region": "asia-northeast3"
+          }
+        },
+        {
+          "source": "/api/auth/token/**",
+          "function": {
+            "functionId": "cloudAuth",
+            "region": "asia-northeast3"
+          }
+        },
+        {
+          "source": "/api/auth/health",
+          "function": {
+            "functionId": "cloudAuth",
+            "region": "asia-northeast3"
+          }
+        },
         {
           "source": "**",
           "destination": "/index.html"
@@ -411,9 +495,63 @@
               "value": "*"
             }
           ]
+        },
+        {
+          "source": "/*.BDM",
+          "headers": [
+            {
+              "key": "Content-Type",
+              "value": "application/octet-stream"
+            },
+            {
+              "key": "X-Content-Type-Options",
+              "value": "nosniff"
+            }
+          ]
+        },
+        {
+          "source": "/**/*.BDM",
+          "headers": [
+            {
+              "key": "Content-Type",
+              "value": "application/octet-stream"
+            },
+            {
+              "key": "X-Content-Type-Options",
+              "value": "nosniff"
+            }
+          ]
         }
       ],
       "rewrites": [
+        {
+          "source": "/api/bdm-cloud/**",
+          "function": {
+            "functionId": "bdmCloud",
+            "region": "asia-northeast3"
+          }
+        },
+        {
+          "source": "/api/comcigan/**",
+          "function": {
+            "functionId": "comcigan",
+            "region": "asia-northeast3"
+          }
+        },
+        {
+          "source": "/api/auth/token/**",
+          "function": {
+            "functionId": "cloudAuth",
+            "region": "asia-northeast3"
+          }
+        },
+        {
+          "source": "/api/auth/health",
+          "function": {
+            "functionId": "cloudAuth",
+            "region": "asia-northeast3"
+          }
+        },
         {
           "source": "/sys/**",
           "destination": "/index.html"
@@ -466,6 +604,53 @@
             {
               "key": "X-Frame-Options",
               "value": "DENY"
+            }
+          ]
+        },
+        {
+          "source": "/*.BDM",
+          "headers": [
+            {
+              "key": "Content-Type",
+              "value": "application/octet-stream"
+            },
+            {
+              "key": "X-Content-Type-Options",
+              "value": "nosniff"
+            }
+          ]
+        },
+        {
+          "source": "/**/*.BDM",
+          "headers": [
+            {
+              "key": "Content-Type",
+              "value": "application/octet-stream"
+            },
+            {
+              "key": "X-Content-Type-Options",
+              "value": "nosniff"
+            }
+          ]
+        },
+        {
+          "source": "/sso.html",
+          "headers": [
+            {
+              "key": "Content-Security-Policy",
+              "value": "frame-ancestors https://753210.xyz https://*.753210.xyz;"
+            },
+            {
+              "key": "Cache-Control",
+              "value": "no-store, no-cache, must-revalidate"
+            },
+            {
+              "key": "Referrer-Policy",
+              "value": "strict-origin-when-cross-origin"
+            },
+            {
+              "key": "X-Content-Type-Options",
+              "value": "nosniff"
             }
           ]
         }
@@ -580,6 +765,32 @@
             {
               "key": "X-Frame-Options",
               "value": "SAMEORIGIN"
+            }
+          ]
+        },
+        {
+          "source": "/*.BDM",
+          "headers": [
+            {
+              "key": "Content-Type",
+              "value": "application/octet-stream"
+            },
+            {
+              "key": "X-Content-Type-Options",
+              "value": "nosniff"
+            }
+          ]
+        },
+        {
+          "source": "/**/*.BDM",
+          "headers": [
+            {
+              "key": "Content-Type",
+              "value": "application/octet-stream"
+            },
+            {
+              "key": "X-Content-Type-Options",
+              "value": "nosniff"
             }
           ]
         }
@@ -752,9 +963,50 @@
       ],
       "rewrites": [
         {
+          "source": "/api/bdm-cloud/**",
+          "function": {
+            "functionId": "bdmCloud",
+            "region": "asia-northeast3"
+          }
+        },
+        {
+          "source": "/api/comcigan/**",
+          "function": {
+            "functionId": "comcigan",
+            "region": "asia-northeast3"
+          }
+        },
+        {
+          "source": "/api/auth/token/**",
+          "function": {
+            "functionId": "cloudAuth",
+            "region": "asia-northeast3"
+          }
+        },
+        {
+          "source": "/api/auth/health",
+          "function": {
+            "functionId": "cloudAuth",
+            "region": "asia-northeast3"
+          }
+        },
+        {
           "source": "**",
           "destination": "/index.html"
         }
+      ]
+    }
+  ],
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "default",
+      "ignore": [
+        "node_modules",
+        ".git",
+        "firebase-debug.log",
+        "firebase-debug.*.log",
+        "test"
       ]
     }
   ]

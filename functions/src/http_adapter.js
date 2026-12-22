@@ -1,0 +1,57 @@
+/**
+ * Adapts a Web Fetch API handler `(Request, env) => Promise<Response>` to
+ * Firebase Functions v2 `onRequest(req, res)` (Express-compatible req/res).
+ */
+export function adaptFetchHandler(handler, envProvider = () => process.env) {
+  return async (req, res) => {
+    try {
+      const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'https').toString().split(',')[0].trim();
+      const host = (req.headers['x-forwarded-host'] || req.headers.host || 'bodock.753210.xyz').toString().split(',')[0].trim();
+      const pathAndQuery = req.originalUrl || req.url || '/';
+      const url = `${proto}://${host}${pathAndQuery.startsWith('/') ? pathAndQuery : '/' + pathAndQuery}`;
+
+      const headers = new Headers();
+      for (const [key, value] of Object.entries(req.headers || {})) {
+        if (value === undefined) continue;
+        if (Array.isArray(value)) {
+          for (const v of value) headers.append(key, String(v));
+        } else {
+          headers.set(key, String(value));
+        }
+      }
+
+      const method = (req.method || 'GET').toUpperCase();
+      let body;
+      if (method !== 'GET' && method !== 'HEAD') {
+        if (Buffer.isBuffer(req.rawBody)) {
+          body = req.rawBody;
+        } else if (typeof req.body === 'string' || Buffer.isBuffer(req.body)) {
+          body = req.body;
+        } else if (req.body !== undefined && req.body !== null) {
+          body = JSON.stringify(req.body);
+          if (!headers.has('content-type')) {
+            headers.set('content-type', 'application/json; charset=utf-8');
+          }
+        }
+      }
+
+      const fetchRequest = new Request(url, { method, headers, body });
+      const env = typeof envProvider === 'function' ? envProvider() : envProvider || {};
+      const fetchResponse = await handler.fetch(fetchRequest, env);
+
+      res.status(fetchResponse.status);
+      fetchResponse.headers.forEach((val, key) => {
+        res.setHeader(key, val);
+      });
+
+      const arrayBuffer = await fetchResponse.arrayBuffer();
+      res.send(Buffer.from(arrayBuffer));
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: 'INTERNAL_ERROR',
+        message: err?.message || String(err),
+      });
+    }
+  };
+}
