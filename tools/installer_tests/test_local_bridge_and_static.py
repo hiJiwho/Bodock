@@ -411,6 +411,19 @@ class StaticContractAndSyntaxTests(unittest.TestCase):
         self.assertIn("WebMessageReceived", main_form)
         self.assertIn("IsAllowedOrigin(core.Source)", main_form)
         self.assertIn("AreHostObjectsAllowed = false", main_form)
+        self.assertIn("UiThreadDispatcher.Dispatch(", main_form)
+        self.assertIn("PostJsonToWeb(string json)", main_form)
+        self.assertIn("AutoScaleMode = AutoScaleMode.Dpi;", main_form)
+        self.assertIn("FormBorderStyle = FormBorderStyle.FixedSingle;", main_form)
+        self.assertIn("MaximizeBox = false;", main_form)
+        self.assertIn("Size = new Size(720, 520);", main_form)
+        # PostMessage must not touch _webView.CoreWebView2 before PostJsonToWeb/UiThreadDispatcher
+        pm_idx = main_form.index("private void PostMessage(object payload)")
+        pjw_idx = main_form.index("internal void PostJsonToWeb(string json)")
+        pm_body = main_form[pm_idx:pjw_idx]
+        self.assertNotIn("CoreWebView2", pm_body)
+        pjw_body = main_form[pjw_idx:]
+        self.assertLess(pjw_body.index("invokeRequired: InvokeRequired"), pjw_body.index("CoreWebView2"))
 
         self.assertIn(r"install\.753210\.xyz", url_val)
         self.assertIn("bodock-install.web.app", url_val)

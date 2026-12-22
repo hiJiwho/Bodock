@@ -76,8 +76,12 @@
       </div>
     </section>
 
+    <div id="gui-modal-backdrop" class="gui-modal-backdrop hidden">
     <section id="panel-gui" class="card hidden" aria-label="설치 옵션 및 진행">
-      <h2 id="gui-heading" class="card-title">2. 설치 옵션 설정</h2>
+      <div class="gui-modal-head">
+        <h2 id="gui-heading" class="card-title">2. 설치 옵션 설정</h2>
+        <button id="gui-modal-close-btn" type="button" class="btn btn-ghost gui-modal-close hidden" aria-label="설치 팝업 닫기">닫기</button>
+      </div>
       <p class="card-sub">설치 옵션을 확인한 뒤 설치 시작 버튼을 누르면 안전하게 다운로드 및 설치를 진행합니다.</p>
 
       <div class="options-list">
@@ -103,6 +107,7 @@
       <div id="install-banner" class="notice hidden" role="status"></div>
       <pre id="progress-log" class="progress-log hidden" aria-live="polite"></pre>
     </section>
+    </div>
 
     <section class="card" aria-label="직접 다운로드 폴백">
       <h2 class="card-title">직접 다운로드 (수동 설치 폴백)</h2>
