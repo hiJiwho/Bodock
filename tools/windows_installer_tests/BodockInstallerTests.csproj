@@ -10,6 +10,7 @@
   <ItemGroup>
     <Compile Include="../windows_installer/UrlValidator.cs" Link="UrlValidator.cs" />
     <Compile Include="../windows_installer/AppCatalog.cs" Link="AppCatalog.cs" />
+    <Compile Include="../windows_installer/DownloadFileHelper.cs" Link="DownloadFileHelper.cs" />
   </ItemGroup>
 
   <ItemGroup>

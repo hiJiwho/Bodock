@@ -121,24 +121,15 @@ internal static class WebView2Bootstrapper
             resp.EnsureSuccessStatusCode();
 
             await using var input = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-            await using var output = File.Create(destinationPath);
-            var buffer = new byte[65536];
-            long total = 0;
-            int read;
-            while ((read = await input.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
-            {
-                total += read;
-                if (total > MaxBootstrapperBytes)
-                    throw new InvalidOperationException("WebView2 설치 프로그램 크기가 허용 한도를 초과했습니다.");
-                await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
-            }
-            await output.FlushAsync(ct).ConfigureAwait(false);
-
-            // Verify Windows PE executable header ("MZ").
-            var magic = new byte[2];
-            using var fs = File.OpenRead(destinationPath);
-            if (fs.Read(magic, 0, 2) < 2 || magic[0] != 0x4D || magic[1] != 0x5A)
-                throw new InvalidOperationException("다운로드한 파일이 올바른 Windows 실행 파일이 아닙니다.");
+            await DownloadFileHelper.WriteAndValidateHeaderAsync(
+                input,
+                destinationPath,
+                MaxBootstrapperBytes,
+                "WebView2 설치 프로그램 크기가 허용 한도를 초과했습니다.",
+                0x4D,
+                0x5A,
+                "다운로드한 파일이 올바른 Windows 실행 파일이 아닙니다.",
+                ct).ConfigureAwait(false);
 
             return;
         }
