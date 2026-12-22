@@ -2097,6 +2097,8 @@ class BodockModuleManager extends ChangeNotifier {
     _disposed = true;
     _webStorageSyncDispose?.call();
     _webStorageSyncDispose = null;
+    _cloudWebStorageSyncDispose?.call();
+    _cloudWebStorageSyncDispose = null;
     final activeSid = _cloudSessionId;
     _stopCloudQrPolling();
     if (activeSid != null && activeSid.isNotEmpty) {
@@ -8329,7 +8331,34 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     } catch (_) {}
   }
 
+  void Function()? _cloudWebStorageSyncDispose;
+
+  /// Ensures cross-tab/popup storage updates (e.g. from `?module=cloud`)
+  /// rehydrate the CloudDock session immediately on Flutter Web.
+  void ensureCloudCrossTabSync() {
+    if (_disposed || _cloudWebStorageSyncDispose != null) return;
+    _cloudWebStorageSyncDispose = bodockWebListenStorageChanges((key) {
+      if (_disposed) return;
+      if (key.contains('mod-cloud') ||
+          key.contains('bodock_sync_ping_mod-cloud') ||
+          key.contains('class_drive_token') ||
+          key.contains('teacher_drive_token') ||
+          key.contains('sys_auth_session')) {
+        unawaited(reloadCloudSessionFromStorage());
+      }
+    });
+  }
+
+  /// Reloads backing storage before rehydrating the CloudDock session,
+  /// ensuring teacher OTP/QR approvals from a popup tab reflect immediately.
+  Future<void> reloadCloudSessionFromStorage() async {
+    await syscalls.reloadStorage();
+    if (_disposed) return;
+    await ensureCloudSessionStarted();
+  }
+
   Future<void> ensureCloudSessionStarted() async {
+    ensureCloudCrossTabSync();
     final token = await _hydrateCloudDriveToken();
     _cloudOtp = await _computeCurrentSteganoOtp();
 
@@ -8569,9 +8598,11 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     _cloudId = 'QR';
     _cloudTeacherName = teacherName;
     _cloudQrStatusText = 'QR 1초 페어링 승인 완료! Google Drive 교안을 불러옵니다.';
+    bodockWebBroadcastStorageKey('mod-cloud');
     _safeNotifyListeners();
 
     await refreshCloudDriveFiles();
+    bodockWebBroadcastStorageKey('mod-cloud');
     _safeNotifyListeners();
   }
 

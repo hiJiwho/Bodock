@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'dart:math' as math;
 import 'dart:async';
@@ -1528,7 +1529,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   Future<void> _openRoutinePresetSheet() async {
     if (!mounted || _isRoutinePresetSheetOpen) return;
     _isRoutinePresetSheetOpen = true;
-    final previousFocus = FocusManager.instance.primaryFocus;
+    final previousFocus = kIsWeb ? null : FocusManager.instance.primaryFocus;
     try {
       if (_resizingItemId != null) {
         setState(() => _resizingItemId = null);
@@ -1536,43 +1537,55 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       final isLandscape = _workspaceState != null
           ? _workspaceState!.countX > _workspaceState!.countY
           : _isVerticalBarLayout;
-      final custom = await WorkspacePersistenceService.loadCustomPresets();
+      final custom = await WorkspacePersistenceService.loadCustomPresets()
+          .timeout(const Duration(seconds: 2));
       final savedBackup = await WorkspacePersistenceService.loadUndoBackup(
         isLandscape: isLandscape,
-      );
+      ).timeout(const Duration(seconds: 2));
       if (!mounted) return;
       setState(() {
         _customPresets = custom;
         _lastPresetBackup = savedBackup;
       });
+      if (kIsWeb) {
+        FocusManager.instance.primaryFocus?.unfocus();
+      }
       await showModalBottomSheet<void>(
         context: context,
-        useRootNavigator: true,
+        useRootNavigator: !kIsWeb,
+        enableDrag: !kIsWeb,
         isScrollControlled: true,
         sheetAnimationStyle: bodockSheetAnimationStyle(context),
         backgroundColor: Colors.transparent,
-        builder: (_) => StatefulBuilder(
-          builder: (sheetCtx, setSheetState) => RoutinePresetSheet(
-            builtInPresets: ClassroomRoutinePreset.builtInPresets,
-            customPresets: _customPresets,
-            installedModuleIds: _installedPresetModuleIds(),
-            isTeacherMode: _isTeacherMode,
-            canUndo: _lastPresetBackup != null,
-            activePresetId: _activeRoutinePresetId,
-            onApplyPreset: _applyRoutinePreset,
-            onSaveCurrentAsPreset: (name) async {
-              await _saveCurrentAsCustomPreset(name);
-              if (sheetCtx.mounted) setSheetState(() {});
-            },
-            onRenameCustomPreset: (preset, newName) async {
-              await _renameCustomPreset(preset, newName);
-              if (sheetCtx.mounted) setSheetState(() {});
-            },
-            onDeleteCustomPreset: (preset) async {
-              await _deleteCustomPreset(preset);
-              if (sheetCtx.mounted) setSheetState(() {});
-            },
-            onUndoLastApply: _undoLastPresetApply,
+        builder: (modalCtx) => SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(modalCtx).height * 0.85,
+            ),
+            child: StatefulBuilder(
+              builder: (sheetCtx, setSheetState) => RoutinePresetSheet(
+                builtInPresets: ClassroomRoutinePreset.builtInPresets,
+                customPresets: _customPresets,
+                installedModuleIds: _installedPresetModuleIds(),
+                isTeacherMode: _isTeacherMode,
+                canUndo: _lastPresetBackup != null,
+                activePresetId: _activeRoutinePresetId,
+                onApplyPreset: _applyRoutinePreset,
+                onSaveCurrentAsPreset: (name) async {
+                  await _saveCurrentAsCustomPreset(name);
+                  if (sheetCtx.mounted) setSheetState(() {});
+                },
+                onRenameCustomPreset: (preset, newName) async {
+                  await _renameCustomPreset(preset, newName);
+                  if (sheetCtx.mounted) setSheetState(() {});
+                },
+                onDeleteCustomPreset: (preset) async {
+                  await _deleteCustomPreset(preset);
+                  if (sheetCtx.mounted) setSheetState(() {});
+                },
+                onUndoLastApply: _undoLastPresetApply,
+              ),
+            ),
           ),
         ),
       );
@@ -1580,7 +1593,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       _showRoutineFeedback('수업 루틴 프리셋을 열지 못했습니다. 다시 시도해 주세요.');
     } finally {
       _isRoutinePresetSheetOpen = false;
-      if (mounted && previousFocus != null && previousFocus.canRequestFocus) {
+      if (!kIsWeb &&
+          mounted &&
+          previousFocus != null &&
+          previousFocus.canRequestFocus &&
+          !previousFocus.hasFocus) {
         previousFocus.requestFocus();
       }
     }
