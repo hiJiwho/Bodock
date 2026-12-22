@@ -77,18 +77,8 @@ cat > "$out/_headers" <<'HD'
   Cache-Control: public, max-age=31536000, immutable
 HD
 cat > "$out/.assetsignore" <<'AI'
-wrangler.toml
 .assetsignore
 .last_build_id
 *.map
 canvaskit/
 AI
-cat > "$out/wrangler.toml" <<W
-name = "bodock-mod-$tier-$id"
-compatibility_date = "2026-01-01"
-
-[assets]
-directory = "."
-not_found_handling = "single-page-application"
-W
-echo "빌드 완료: $out  (배포: npx wrangler deploy --config $out/wrangler.toml)"
