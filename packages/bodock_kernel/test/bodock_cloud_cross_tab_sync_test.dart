@@ -10,6 +10,19 @@ void main() {
   group('CloudDock cross-tab sync & popup rehydration', () {
     test('ensureCloudCrossTabSync is idempotent and reloadCloudSessionFromStorage rehydrates token from sys-auth', () async {
       final syscalls = BodockSyscalls();
+      String? seenAccessToken;
+      syscalls.registerService('sys-drive', (method, params) async {
+        if (method == 'listFolder') {
+          seenAccessToken = params['accessToken']?.toString();
+          return <String, dynamic>{
+            'ok': true,
+            'origin': 'drive',
+            'files': const <Map<String, dynamic>>[],
+          };
+        }
+        return <String, dynamic>{'ok': true};
+      });
+
       final manager = BodockModuleManager(syscalls: syscalls);
       addTearDown(manager.dispose);
 
@@ -24,6 +37,7 @@ void main() {
 
       expect(manager.cloudConnected, isTrue);
       expect(manager.cloudDriveToken, 'tok_cross_tab_123');
+      expect(seenAccessToken, 'tok_cross_tab_123');
     });
   });
 }
