@@ -10,8 +10,13 @@ void main() {
   group('CloudDock cross-tab sync & popup rehydration', () {
     test('ensureCloudCrossTabSync is idempotent and reloadCloudSessionFromStorage rehydrates token from sys-auth', () async {
       final syscalls = BodockSyscalls();
+      final manager = BodockModuleManager(syscalls: syscalls);
+      addTearDown(manager.dispose);
+
+      // Register after BodockModuleManager construction so built-in registration
+      // does not overwrite the test stub.
       String? seenAccessToken;
-      syscalls.registerService('sys-drive', (method, params) async {
+      manager.syscalls.registerService('sys-drive', (method, params) async {
         if (method == 'listFolder') {
           seenAccessToken = params['accessToken']?.toString();
           return <String, dynamic>{
@@ -22,9 +27,6 @@ void main() {
         }
         return <String, dynamic>{'ok': true};
       });
-
-      final manager = BodockModuleManager(syscalls: syscalls);
-      addTearDown(manager.dispose);
 
       // Calling repeatedly must be a safe no-op.
       manager.ensureCloudCrossTabSync();
