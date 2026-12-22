@@ -257,7 +257,7 @@
         return;
       }
 
-      // 2. TIMETABLE (Live Comcigan via comcigan.753210.xyz/by-neis + Interactive 5x7 Grid)
+      // 2. TIMETABLE (Live Comcigan via bodock.753210.xyz/api/comcigan/by-neis + Offline Cache + Interactive 5x7 Grid)
       if (modId === 'timetable') {
         const lsKey = `bdm_tt_${roomKey}`;
         const days = ['월', '화', '수', '목', '금'];
@@ -295,9 +295,23 @@
           const sc = document.getElementById('ttSchool').value.trim();
           const gr = document.getElementById('ttGrade').value.trim();
           const cl = document.getElementById('ttClass').value.trim();
-          document.getElementById('ttMsg').textContent = 'comcigan.753210.xyz에서 실시간 시간표 조회 중...';
+          const msgEl = document.getElementById('ttMsg');
+          msgEl.textContent = '실시간 시간표 API(bodock.753210.xyz) 조회 중...';
+          const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+          const timer = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
           try {
-            const r = await fetch(`https://bodock.753210.xyz/api/comcigan/by-neis?office=${encodeURIComponent(of)}&neisCode=${encodeURIComponent(sc)}&grade=${encodeURIComponent(gr)}&class=${encodeURIComponent(cl)}`);
+            const r = await fetch(
+              `https://bodock.753210.xyz/api/comcigan/by-neis?office=${encodeURIComponent(of)}&neisCode=${encodeURIComponent(sc)}&grade=${encodeURIComponent(gr)}&class=${encodeURIComponent(cl)}`,
+              ctrl ? { signal: ctrl.signal } : undefined
+            );
+            const ct = (r.headers.get('content-type') || '').toLowerCase();
+            if (!r.ok || !ct.includes('application/json')) {
+              const hasCached = Object.keys(saved || {}).length > 0;
+              msgEl.textContent = hasCached
+                ? `실시간 시간표 API 일시 미응답(HTTP ${r.status}) — 저장된 로컬 캐시 시간표를 표시 중입니다.`
+                : `실시간 시간표 API가 현재 점검 중이거나 배포 대기 중입니다(HTTP ${r.status}). 직접 입력 후 저장해 사용할 수 있습니다.`;
+              return;
+            }
             const j = await r.json();
             if (j.ok && j.timetable) {
               const next = {};
@@ -309,12 +323,17 @@
               saved = next;
               localStorage.setItem(lsKey, JSON.stringify(saved));
               renderTTTable();
-              document.getElementById('ttMsg').textContent = `✓ 컴시간 실시간 시간표 로드 완료 (${j.matchedSchool?.name || ''})`;
+              msgEl.textContent = `✓ 컴시간 실시간 시간표 로드 완료 (${j.matchedSchool?.name || ''})`;
             } else {
-              document.getElementById('ttMsg').textContent = j.error || '컴시간 시간표를 불러오지 못했습니다.';
+              msgEl.textContent = j.error || '컴시간 시간표를 불러오지 못했습니다.';
             }
           } catch (e) {
-            document.getElementById('ttMsg').textContent = '조회 오류: ' + String(e);
+            const hasCached = Object.keys(saved || {}).length > 0;
+            msgEl.textContent = hasCached
+              ? '실시간 시간표 API에 연결할 수 없어 저장된 로컬 캐시 시간표를 유지합니다.'
+              : '실시간 시간표 API에 연결할 수 없습니다. 잠시 후 다시 시도하거나 직접 입력해 주세요.';
+          } finally {
+            if (timer) clearTimeout(timer);
           }
         };
         if (role === 'teacher') {

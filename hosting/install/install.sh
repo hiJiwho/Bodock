@@ -568,6 +568,17 @@ def make_handler(bound_port: int):
             if self.path != "/install":
                 self._send_json(404, {"status": "error", "error": "not_found", "message": "Endpoint not found."}, allowed_origin)
                 return
+            if allowed_origin and not confirm_origin_consent(allowed_origin):
+                self._send_json(
+                    403,
+                    {
+                        "status": "error",
+                        "error": "origin_denied",
+                        "message": "User denied local installer bridge consent for this origin.",
+                    },
+                    allowed_origin,
+                )
+                return
 
             try:
                 length = int(self.headers.get("Content-Length", "0"))

@@ -2,7 +2,7 @@
   'use strict';
 
   var SSO_ORIGIN = 'https://login.bodock.753210.xyz';
-  var SSO_BRIDGE_URL = SSO_ORIGIN + '/sso.html';
+  var SSO_BRIDGE_URL = SSO_ORIGIN + '/sso';
   var CHANNEL_NAME = 'bodock-sso-v1';
   var iframePromise = null;
   var logoutListeners = [];
@@ -19,16 +19,21 @@
       iframe.style.display = 'none';
       iframe.setAttribute('aria-hidden', 'true');
       iframe.setAttribute('tabindex', '-1');
+      function failBridge(err) {
+        clearTimeout(timer);
+        iframePromise = null;
+        try { if (iframe.parentNode) iframe.parentNode.removeChild(iframe); } catch (_) {}
+        reject(err);
+      }
       var timer = setTimeout(function () {
-        reject(new Error('SSO bridge load timeout'));
+        failBridge(new Error('SSO bridge load timeout'));
       }, 4000);
       iframe.onload = function () {
         clearTimeout(timer);
         resolve(iframe);
       };
       iframe.onerror = function () {
-        clearTimeout(timer);
-        reject(new Error('SSO bridge load failed'));
+        failBridge(new Error('SSO bridge load failed'));
       };
       document.body.appendChild(iframe);
     });

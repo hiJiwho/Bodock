@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart';
 
 import '../models/bodock_module.dart';
 import '../models/bodock_native_modules.dart';
+import 'bodock_domains.dart';
 import 'bodock_picked_file.dart';
 import 'bodock_web_widget_bridge_helpers.dart';
 import '../services/bodock_url_policy.dart';
@@ -287,6 +288,7 @@ Future<Map<String, String>?> bodockWebStartGoogleOAuth(
   }
 
   sub = html.window.onMessage.listen((html.MessageEvent event) {
+    if (!BodockDomains.isTrustedLoginOrigin(event.origin)) return;
     final data = event.data;
     if (data is Map) {
       final type = data['type']?.toString() ?? '';

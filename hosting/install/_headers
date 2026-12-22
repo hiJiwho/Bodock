@@ -25,12 +25,31 @@
   Cache-Control: public, max-age=86400
   X-Content-Type-Options: nosniff
 
+/app.js
+  Content-Type: text/javascript; charset=utf-8
+  Cache-Control: public, max-age=300, must-revalidate
+  X-Content-Type-Options: nosniff
+
+/parser.js
+  Content-Type: text/javascript; charset=utf-8
+  Cache-Control: public, max-age=300, must-revalidate
+  X-Content-Type-Options: nosniff
+
+/styles.css
+  Content-Type: text/css; charset=utf-8
+  Cache-Control: public, max-age=300, must-revalidate
+  X-Content-Type-Options: nosniff
+
 /index.html
   Content-Type: text/html; charset=utf-8
   Cache-Control: no-cache, no-store, must-revalidate
   X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: SAMEORIGIN
 
 /
   Content-Type: text/html; charset=utf-8
   Cache-Control: no-cache, no-store, must-revalidate
   X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: SAMEORIGIN

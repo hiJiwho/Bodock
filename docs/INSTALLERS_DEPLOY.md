@@ -130,3 +130,10 @@ Windows(`install.ps1`)와 macOS(`install.sh`)는 동일한 HTTP 규격을 구현
 ## 8. 레거시 인스톨러 정리 상태
 
 기존 `tools/installer/`(`BoDock-Online-Installer.exe`)와 `tools/installer_macos/`(`BoDock-Online-Installer-macOS.zip`)는 기존 릴리스 링크 호환을 위해 즉시 삭제하지 않고 **레거시(Deprecated — Track W 통합 인스톨러로 대체)** 로 유지합니다. 신규 안내는 모두 `https://install.753210.xyz`와 `Install.exe` / `install.ps1` / `install.sh`를 사용합니다.
+
+## 9. CI → 라이브 Firebase Hosting 배포 갭 안내 (`deploy-web.yml`)
+
+- `.github/workflows/deploy-web.yml`은 매 푸시마다 웹 번들(`bodock_class`, `bodock_teacher_web`, `hosting/*`, `Codock/dist`)을 빌드하고 `bodock-codock-web-builds` 아티팩트로 업로드합니다.
+- 단, GitHub Repository Secret **`FIREBASE_SERVICE_ACCOUNT_BODOCK`** 이 미등록된 상태에서는 라이브 `firebase deploy` 단계가 `::warning::` 및 `$GITHUB_STEP_SUMMARY` 안내와 함께 안전하게 건너뛰어집니다(아티팩트만 생성되고 라이브 사이트는 자동 갱신되지 않음).
+- 또한 `hosting/install`은 현재 `.firebaserc` / `firebase.json` 타깃 외부에서 관리되므로 인스톨러 호스팅 변경 시 수동 배포 또는 `hosting:install` 타깃 추가가 필요합니다.
+- Cloudflare Workers 삭제 이후(`store.753210.xyz`, `timetable.753210.xyz`, `comcigan.753210.xyz`, `board.753210.xyz`, `*.mod.bodock.753210.xyz` NXDOMAIN), 백엔드 API는 Firebase Functions(`/api/bdm-cloud`, `/api/comcigan`, `/api/auth`)로 통합되었으며, Functions 미배포(404) 시 클라이언트는 오프라인 캐시 및 한국어 안내 메시지로 안전하게 폴백합니다.

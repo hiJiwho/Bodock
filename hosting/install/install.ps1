@@ -567,6 +567,14 @@ try {
                 }
                 continue
             }
+            if (-not [string]::IsNullOrEmpty($allowedOrigin) -and (-not (Confirm-OriginConsent -Origin $allowedOrigin))) {
+                Send-JsonResponse -Response $response -StatusCode 403 -AllowedOrigin $allowedOrigin -Payload @{
+                    status  = 'error'
+                    error   = 'origin_denied'
+                    message = 'User denied local installer bridge consent for this origin.'
+                }
+                continue
+            }
 
             if ($request.ContentLength64 -le 0 -or $request.ContentLength64 -gt $MaxRequestBytes) {
                 Send-JsonResponse -Response $response -StatusCode 400 -AllowedOrigin $allowedOrigin -Payload @{

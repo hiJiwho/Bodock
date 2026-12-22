@@ -83,6 +83,22 @@ const env = { GOOGLE_CLIENT_ID: 'cid-123', GOOGLE_CLIENT_SECRET: 'csec-456' };
   assert.equal(calls.length, 2);
 }
 
+// Refresh (camelCase refreshToken from DriveWriteService)
+{
+  const res = await handler.fetch(
+    new Request('https://bodock.753210.xyz/api/auth/token/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://bodock.753210.xyz' },
+      body: JSON.stringify({ refreshToken: '1//refresh-camel' }),
+    }),
+    env
+  );
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.access_token, 'ya29.test');
+}
+
 // Missing refresh_token -> 400
 {
   const res = await handler.fetch(

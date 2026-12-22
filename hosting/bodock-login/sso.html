@@ -10,6 +10,7 @@
   'use strict';
 
   var ORIGIN_RE = /^https:\/\/([a-z0-9-]+\.)*753210\.xyz$/i;
+  var FALLBACK_ORIGIN_RE = /^https:\/\/bodock-teacher\.web\.app$/i;
   var LOCAL_ORIGIN_RE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i;
   var STORAGE_KEY = 'bodock_sso_session_v1';
   var LOGOUT_KEY = 'bodock_sso_logout_ts';
@@ -18,7 +19,17 @@
 
   function isAllowedOrigin(origin) {
     if (typeof origin !== 'string' || !origin) return false;
-    return ORIGIN_RE.test(origin) || LOCAL_ORIGIN_RE.test(origin);
+    return ORIGIN_RE.test(origin) || FALLBACK_ORIGIN_RE.test(origin) || LOCAL_ORIGIN_RE.test(origin);
+  }
+
+  function resolveParentOrigin() {
+    try {
+      if (document.referrer) {
+        var refOrigin = new URL(document.referrer).origin;
+        if (isAllowedOrigin(refOrigin)) return refOrigin;
+      }
+    } catch (_) {}
+    return '';
   }
 
   function readSession() {
@@ -60,7 +71,10 @@
         if (ev && ev.data && ev.data.type === 'BODOCK_SSO_LOGOUT') {
           try {
             if (window.parent && window.parent !== window) {
-              window.parent.postMessage({ type: 'BODOCK_SSO_LOGOUT' }, '*');
+              var targetOrigin = resolveParentOrigin();
+              if (targetOrigin) {
+                window.parent.postMessage({ type: 'BODOCK_SSO_LOGOUT' }, targetOrigin);
+              }
             }
           } catch (_) {}
         }

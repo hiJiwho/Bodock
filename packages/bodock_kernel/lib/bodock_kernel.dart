@@ -39,7 +39,9 @@ export 'src/runtime/bodock_web_platform_stub.dart'
         bodockWebOpenExternalUrl,
         bodockWebStartGoogleOAuth,
         bodockWebConsumeOAuthCallbackParams,
-        bodockWebNavigate;
+        bodockWebNavigate,
+        bodockWebRestoreSsoSession,
+        bodockWebTriggerSsoLogout;
 export 'src/services/bell_schedule_calculator.dart';
 export 'src/services/meal_dish_parser.dart';
 export 'src/services/task_quick_parser.dart';

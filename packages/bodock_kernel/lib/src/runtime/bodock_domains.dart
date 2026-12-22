@@ -236,4 +236,22 @@ abstract final class BodockDomains {
     );
     return updated.toString();
   }
+
+  /// Returns `true` if [origin] is a trusted Bo-dock OAuth popup/SSO sender
+  /// origin (`login.bodock.753210.xyz`, `*.753210.xyz`, legacy
+  /// `bodock-login*.web.app` aliases, or local dev `localhost`/`127.0.0.1`).
+  static bool isTrustedLoginOrigin(String origin) {
+    if (origin.isEmpty) return false;
+    final uri = Uri.tryParse(origin);
+    if (uri == null) return false;
+    final host = uri.host.toLowerCase();
+    if (uri.scheme == 'http' && (host == 'localhost' || host == '127.0.0.1')) {
+      return true;
+    }
+    if (uri.scheme != 'https') return false;
+    return host == 'login.bodock.753210.xyz' ||
+        host.endsWith('.753210.xyz') ||
+        host == 'bodock-login.web.app' ||
+        host == 'bodock-login-os.web.app';
+  }
 }

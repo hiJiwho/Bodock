@@ -32,6 +32,23 @@ class TeacherTimetableService {
 
   final http.Client _client;
   final bool _ownsClient;
+  final Map<String, List<TeacherScheduleSlot>> _homeroomCache = {};
+  final Map<String, List<TeacherScheduleSlot>> _teachingCache = {};
+
+  static bool _isJsonResponse(http.Response response) {
+    final ct = (response.headers['content-type'] ?? '').toLowerCase();
+    final trimmed = response.body.trimLeft();
+    if (ct.contains('application/json') || ct.contains('+json')) {
+      return true;
+    }
+    if (ct.contains('text/html') ||
+        trimmed.startsWith('<!DOCTYPE') ||
+        trimmed.startsWith('<!doctype') ||
+        trimmed.startsWith('<html')) {
+      return false;
+    }
+    return trimmed.startsWith('{') || trimmed.startsWith('[');
+  }
 
   static const List<String> _defaultPeriodTimes = [
     '08:50 - 09:40',
@@ -71,6 +88,9 @@ class TeacherTimetableService {
     String sourceLabel = '';
     String? errorMessage;
 
+    final cacheKey =
+        '${session.officeCode}_${session.normalizedSchoolCode}_${session.schoolName}_${session.homeroomGrade}_${session.homeroomClass}_$weekdayIndex';
+
     // 1. Homeroom class timetable via Comcigan by-neis / by-school proxy
     try {
       final uri = _buildHomeroomUri(session);
@@ -78,7 +98,7 @@ class TeacherTimetableService {
         final response = await _client
             .get(uri)
             .timeout(const Duration(seconds: 8));
-        if (response.statusCode == 200) {
+        if (response.statusCode == 200 && _isJsonResponse(response)) {
           final decoded = jsonDecode(response.body);
           if (decoded is Map) {
             final parsed = _parseHomeroomResponse(
@@ -88,14 +108,28 @@ class TeacherTimetableService {
             );
             homeroomSlots.addAll(parsed);
             if (homeroomSlots.isNotEmpty) {
+              _homeroomCache[cacheKey] = List<TeacherScheduleSlot>.unmodifiable(homeroomSlots);
               sourceLabel = '컴시간 실시간 연동';
             }
           }
+        } else if (response.statusCode == 404 || !_isJsonResponse(response)) {
+          final cached = _homeroomCache[cacheKey];
+          if (cached != null && cached.isNotEmpty) {
+            homeroomSlots.addAll(cached);
+            sourceLabel = '오프라인 캐시 시간표';
+          }
+          errorMessage =
+              '실시간 시간표 API가 현재 점검 중이거나 배포 대기 중입니다 (HTTP ${response.statusCode}). 잠시 후 다시 시도해 주세요.';
         } else {
           errorMessage = '시간표 서버 응답 오류 (HTTP ${response.statusCode})';
         }
       }
     } catch (e) {
+      final cached = _homeroomCache[cacheKey];
+      if (cached != null && cached.isNotEmpty) {
+        homeroomSlots.addAll(cached);
+        sourceLabel = '오프라인 캐시 시간표';
+      }
       errorMessage = '시간표를 불러오지 못했습니다. 네트워크 연결을 확인해 주세요.';
     }
 
@@ -110,7 +144,7 @@ class TeacherTimetableService {
         final response = await _client
             .get(lookupUri)
             .timeout(const Duration(seconds: 8));
-        if (response.statusCode == 200) {
+        if (response.statusCode == 200 && _isJsonResponse(response)) {
           final decoded = jsonDecode(response.body);
           if (decoded is Map) {
             final parsed = _parseTeacherLookupResponse(
@@ -119,8 +153,19 @@ class TeacherTimetableService {
               weekdayIndex: weekdayIndex,
             );
             myTeachingSlots.addAll(parsed);
-            if (myTeachingSlots.isNotEmpty && sourceLabel.isEmpty) {
-              sourceLabel = '컴시간 교사 시간표';
+            if (myTeachingSlots.isNotEmpty) {
+              _teachingCache[cacheKey] = List<TeacherScheduleSlot>.unmodifiable(myTeachingSlots);
+              if (sourceLabel.isEmpty) {
+                sourceLabel = '컴시간 교사 시간표';
+              }
+            }
+          }
+        } else {
+          final cached = _teachingCache[cacheKey];
+          if (cached != null && cached.isNotEmpty) {
+            myTeachingSlots.addAll(cached);
+            if (sourceLabel.isEmpty) {
+              sourceLabel = '오프라인 캐시 시간표';
             }
           }
         }

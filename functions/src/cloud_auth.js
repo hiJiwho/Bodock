@@ -105,7 +105,7 @@ export function createCloudAuthHandler(fetchImpl = fetch) {
       }
 
       if (path === '/token/refresh' || path === '/api/auth/token/refresh') {
-        const { refresh_token } = body || {};
+        const refresh_token = (body && (body.refresh_token || body.refreshToken)) || '';
         if (!refresh_token) {
           return json({ ok: false, error: 'refresh_token is required' }, 400, cors);
         }
