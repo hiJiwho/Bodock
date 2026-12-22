@@ -63,7 +63,7 @@ void main() {
 
     test('hosting/bdm/index.html uses clouddock QR connect URL and safe DOM rendering', () {
       final html = File('$root/hosting/bdm/index.html').readAsStringSync();
-      expect(html, contains('https://clouddock.web.app/connect/'));
+      expect(html, contains('https://clouddock.753210.xyz/connect/'));
       expect(html, contains('class_tasks'));
       expect(html, contains('cloud_notes'));
       expect(html, contains('replaceChildren()'));

@@ -414,36 +414,36 @@ void main() {
     );
   });
 
-  group('Batch 4A — Domain cleanup (*.web.app defaults)', () {
-    test('Default store, brand, standalone HTML, and web module URLs use *.web.app', () {
+  group('Batch 4A — Domain cleanup (*.753210.xyz canonical defaults)', () {
+    test('Default store, brand, standalone HTML, and web module URLs use *.753210.xyz', () {
       expect(
         BodockModuleManager.secondaryStoreRegistryUrl,
-        'https://bodock.web.app/store/registry.json',
+        'https://bodock.753210.xyz/store/registry.json',
       );
       expect(
         BodockBrandIdentity.defaultIdentityUrl,
-        'https://bodock.web.app/brand/identity.json',
+        'https://bodock.753210.xyz/brand/identity.json',
       );
       expect(
         BodockBrandIdentity.defaultIdentity.logoUrl,
-        'https://bodock.web.app/favicon.png',
+        'https://bodock.753210.xyz/favicon.png',
       );
       expect(
         bodockStandaloneHtmlModuleUrl('meal'),
-        'https://bodock.web.app/web-modules/meal/',
+        'https://bodock.753210.xyz/web-modules/meal/',
       );
       expect(
         bodockResolveDirectModuleLink('clock'),
-        'https://bodock-class-753210.web.app/?module=clock',
+        'https://fast.bodock.753210.xyz/?module=clock',
       );
       final mod = _mkMod(id: 'clock', name: 'ClockDock');
       expect(
         mod.resolveWebModuleUrl(role: 'class', embed: false),
-        'https://bodock-class-753210.web.app/?module=clock',
+        'https://fast.bodock.753210.xyz/?module=clock',
       );
       expect(
         mod.resolveWebModuleUrl(role: 'teacher', embed: false),
-        'https://bodock-class-753210.web.app/?role=teacher&module=clock',
+        'https://fast.bodock.753210.xyz/?role=teacher&module=clock',
       );
     });
   });

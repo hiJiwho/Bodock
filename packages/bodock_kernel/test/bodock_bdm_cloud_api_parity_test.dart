@@ -20,12 +20,12 @@ Directory _findRepoRoot() {
 void main() {
   group('BDM Cloud Public API, docs/EXTERNAL_API.md & SDK CORS parity (9-3)', () {
     test('BodockDomains.bdmCloudApiBaseUrl is centralized and preserved by legacy canonicalizer', () {
-      expect(BodockDomains.bdmCloudApiBaseUrl, 'https://cloud.bodock.753210.xyz');
+      expect(BodockDomains.bdmCloudApiBaseUrl, 'https://bodock.753210.xyz');
       expect(
         BodockDomains.canonicalizeLegacyAliasUrl(
           '${BodockDomains.bdmCloudApiBaseUrl}/api/bdm-cloud/files',
         ),
-        'https://cloud.bodock.753210.xyz/api/bdm-cloud/files',
+        'https://bodock.753210.xyz/api/bdm-cloud/files',
       );
     });
 
@@ -66,27 +66,26 @@ void main() {
       }
     });
 
-    test('BDM Cloud Worker implementation matches documented routes and error codes', () {
+    test('BDM Cloud Firebase Function implementation matches documented routes and error codes', () {
       final root = _findRepoRoot();
-      final workerSrc = File('${root.path}/tools/bdm_cloud_worker/src/index.js').readAsStringSync();
-      final wrangler = File('${root.path}/tools/bdm_cloud_worker/wrangler.toml').readAsStringSync();
+      final fnSrc = File('${root.path}/functions/src/bdm_cloud.js').readAsStringSync();
+      final firebaseJson = File('${root.path}/firebase.json').readAsStringSync();
       final deployWorkflow =
           File('${root.path}/.github/workflows/deploy-web.yml').readAsStringSync();
 
-      expect(workerSrc, contains('/api/bdm-cloud/files'));
-      expect(workerSrc, contains('/api/bdm-cloud/tbp-links'));
-      expect(workerSrc, contains(r'^\/api\/bdm-cloud\/files\/([^/]+)$'));
-      expect(workerSrc, contains(r'^\/api\/bdm-cloud\/classes\/([^/]+)\/([^/]+)\/shared$'));
-      expect(workerSrc, contains('Access-Control-Allow-Origin'));
-      expect(workerSrc, contains('Access-Control-Allow-Methods'));
-      expect(workerSrc, contains('Access-Control-Allow-Headers'));
-      expect(workerSrc, contains('PAYLOAD_TOO_LARGE'));
+      expect(fnSrc, contains('/api/bdm-cloud/files'));
+      expect(fnSrc, contains('/api/bdm-cloud/tbp-links'));
+      expect(fnSrc, contains(r'^\/api\/bdm-cloud\/files\/([^/]+)$'));
+      expect(fnSrc, contains(r'^\/api\/bdm-cloud\/classes\/([^/]+)\/([^/]+)\/shared$'));
+      expect(fnSrc, contains('Access-Control-Allow-Origin'));
+      expect(fnSrc, contains('Access-Control-Allow-Methods'));
+      expect(fnSrc, contains('Access-Control-Allow-Headers'));
+      expect(fnSrc, contains('PAYLOAD_TOO_LARGE'));
 
-      expect(wrangler, contains('name = "bodock-bdm-cloud-api"'));
-      expect(wrangler, contains('cloud.bodock.753210.xyz'));
+      expect(firebaseJson, contains('/api/bdm-cloud/**'));
+      expect(firebaseJson, contains('"functionId": "bdmCloud"'));
 
-      expect(deployWorkflow, contains('tools/bdm_cloud_worker'));
-      expect(deployWorkflow, contains('node test_bdm_cloud.mjs'));
+      expect(deployWorkflow, contains('test/bdm_cloud.test.mjs'));
     });
 
     test('bodock-sdk.js has CORS headers configured in both hosting/bodock/_headers and firebase.json', () {

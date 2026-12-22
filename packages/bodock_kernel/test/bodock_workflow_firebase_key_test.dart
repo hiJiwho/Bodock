@@ -77,7 +77,7 @@ void main() {
           File('${root.path}/.github/workflows/deploy-web.yml').readAsStringSync();
 
       final buildWebBlock =
-          _extractStepBlock(deployWebYml, 'Build Bo-dock Web (teach & fast.bodock)');
+          _extractStepBlock(deployWebYml, 'Build Bo-dock Web (fast.bodock.753210.xyz & teach.753210.xyz)');
       expect(buildWebBlock, contains('working-directory: Bodock/apps/bodock_class'));
       expect(
         buildWebBlock,

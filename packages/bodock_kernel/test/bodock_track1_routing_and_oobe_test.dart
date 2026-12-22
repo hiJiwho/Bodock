@@ -6,40 +6,40 @@ void main() {
     test('Meal/MealCall and MsgDock resolve to standalone HTML URLs', () {
       expect(
         bodockStandaloneHtmlModuleUrl('meal'),
-        'https://bodock.web.app/web-modules/meal/',
+        'https://bodock.753210.xyz/web-modules/meal/',
       );
       expect(
         bodockStandaloneHtmlModuleUrl('mod-mealcalldock-teacher'),
-        'https://bodock.web.app/web-modules/meal/',
+        'https://bodock.753210.xyz/web-modules/meal/',
       );
       expect(
         bodockStandaloneHtmlModuleUrl('class-msg'),
-        'https://bodock.web.app/web-modules/msgdock/',
+        'https://bodock.753210.xyz/web-modules/msgdock/',
       );
       expect(
         bodockStandaloneHtmlModuleUrl('mod-msgdock-teacher'),
-        'https://bodock.web.app/web-modules/msgdock/',
+        'https://bodock.753210.xyz/web-modules/msgdock/',
       );
       expect(bodockStandaloneHtmlModuleUrl('timetable'), isNull);
       expect(bodockStandaloneHtmlModuleUrl('clock'), isNull);
     });
 
-    test('Direct module links branch properly: Meal/Msg -> HTML, System -> empty, General -> bodock-class-753210.web.app', () {
+    test('Direct module links branch properly: Meal/Msg -> HTML, System -> empty, General -> fast.bodock.753210.xyz', () {
       expect(
         bodockResolveDirectModuleLink('meal-call'),
-        'https://bodock.web.app/web-modules/meal/',
+        'https://bodock.753210.xyz/web-modules/meal/',
       );
       expect(
         bodockResolveDirectModuleLink('msgdock'),
-        'https://bodock.web.app/web-modules/msgdock/',
+        'https://bodock.753210.xyz/web-modules/msgdock/',
       );
       expect(
         bodockResolveDirectModuleLink('timetable'),
-        'https://bodock-class-753210.web.app/?module=timetable',
+        'https://fast.bodock.753210.xyz/?module=timetable',
       );
       expect(
         bodockResolveDirectModuleLink('mod-clock'),
-        'https://bodock-class-753210.web.app/?module=clock',
+        'https://fast.bodock.753210.xyz/?module=clock',
       );
       expect(bodockResolveDirectModuleLink('oobe'), isEmpty);
       expect(bodockResolveDirectModuleLink('sys-rtdb'), isEmpty);
@@ -77,7 +77,7 @@ void main() {
       }
     });
 
-    test('Embedded Meal/MsgDock inside Bo-dock stays on bodock-class-753210.web.app/Flutter; non-embed uses standalone HTML', () {
+    test('Embedded Meal/MsgDock inside Bo-dock stays on fast.bodock.753210.xyz/Flutter; non-embed uses standalone HTML', () {
       const mealMod = BodockModuleManifest(
         id: 'meal-call',
         name: 'MealCallDock',
@@ -87,11 +87,11 @@ void main() {
       );
       expect(
         mealMod.resolveWebModuleUrl(embed: false),
-        'https://bodock.web.app/web-modules/meal/',
+        'https://bodock.753210.xyz/web-modules/meal/',
       );
       expect(
         mealMod.resolveWebModuleUrl(embed: true),
-        contains('bodock-class-753210.web.app'),
+        contains('fast.bodock.753210.xyz'),
       );
     });
   });
