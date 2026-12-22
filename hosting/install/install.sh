@@ -34,6 +34,8 @@ check_python3() {
 check_python3
 
 exec "$PYTHON_BIN" - "$@" <<'PYEOF'
+from __future__ import annotations
+
 import argparse
 import http.server
 import json
@@ -180,13 +182,14 @@ def validate_https_url(url: str, *, allow_file_for_test: bool = False) -> str:
     raw = url.strip()
     if any(ch.isspace() for ch in raw) or "\\" in raw:
         raise InstallError("Invalid characters in download URL", 400, "validation_failed")
-    low = raw.lower()
-    if "%2e" in low or "%2f" in low or "%5c" in low:
-        raise InstallError("Encoded path traversal in URL is not allowed", 400, "validation_failed")
 
     parsed = urllib.parse.urlparse(raw)
     if allow_file_for_test and parsed.scheme == "file" and os.environ.get("INSTALL_SH_ALLOW_LOCAL_FILE") == "1":
         return raw
+
+    path_low = (parsed.path or "").lower()
+    if "%2e" in path_low or "%2f" in path_low or "%5c" in path_low:
+        raise InstallError("Encoded path traversal in URL is not allowed", 400, "validation_failed")
 
     if parsed.scheme != "https":
         raise InstallError(f"Only HTTPS URLs are allowed (got '{parsed.scheme}')", 400, "validation_failed")

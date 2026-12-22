@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
@@ -19,6 +20,7 @@ internal sealed class MainForm : Form
     private const int MaxWebMessageBytes = 65536;
 
     private readonly WebView2 _webView;
+    private readonly Label _statusLabel;
     private readonly InstallEngine _engine = new();
     private readonly SemaphoreSlim _installGate = new(1, 1);
 
@@ -31,12 +33,26 @@ internal sealed class MainForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(7, 11, 20);
 
+        _statusLabel = new Label
+        {
+            Dock = DockStyle.Fill,
+            ForeColor = Color.FromArgb(226, 232, 240),
+            BackColor = Color.FromArgb(7, 11, 20),
+            TextAlign = ContentAlignment.MiddleCenter,
+            Font = new Font("Segoe UI", 11f, FontStyle.Regular),
+            Text = "인스톨러를 준비하는 중...",
+            Visible = true,
+        };
+
         _webView = new WebView2
         {
             Dock = DockStyle.Fill,
             DefaultBackgroundColor = Color.FromArgb(7, 11, 20),
+            Visible = false,
         };
+
         Controls.Add(_webView);
+        Controls.Add(_statusLabel);
 
         Load += OnFormLoadAsync;
     }
@@ -45,6 +61,39 @@ internal sealed class MainForm : Form
     {
         try
         {
+            SetStatusText("Microsoft Edge WebView2 런타임을 확인하는 중...");
+            if (!WebView2Bootstrapper.IsRuntimeInstalled(out _))
+            {
+                var installChoice = MessageBox.Show(
+                    this,
+                    "이 인스톨러를 실행하려면 Microsoft Edge WebView2 런타임이 필요합니다.\n\n" +
+                    "지금 Microsoft 공식 WebView2 런타임을 다운로드해 설치할까요?\n" +
+                    "('아니오'를 선택하면 웹 브라우저에서 직접 설치할 수 있습니다.)",
+                    WindowTitle,
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Information);
+
+                if (installChoice != DialogResult.Yes)
+                {
+                    OfferBrowserFallbackAndExit(
+                        $"WebView2 런타임 설치가 취소되었습니다.\n\n웹 브라우저에서 {StartUrl} 에 접속해 직접 설치할까요?");
+                    return;
+                }
+
+                var installed = await WebView2Bootstrapper.DownloadAndInstallAsync(
+                    SetStatusText,
+                    CancellationToken.None);
+
+                if (!installed)
+                {
+                    OfferBrowserFallbackAndExit(
+                        $"WebView2 런타임 설치가 완료되지 않았습니다.\n\n웹 브라우저에서 {StartUrl} 에 접속해 직접 설치할까요?");
+                    return;
+                }
+            }
+
+            SetStatusText("인스톨러 화면을 불러오는 중...");
+
             var userDataFolder = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "Bo-dock-Installer",
@@ -60,27 +109,158 @@ internal sealed class MainForm : Form
             core.Settings.UserAgent = core.Settings.UserAgent + LauncherUaToken;
 
             core.NavigationStarting += OnNavigationStarting;
+            core.NewWindowRequested += OnNewWindowRequested;
             core.WebMessageReceived += OnWebMessageReceivedAsync;
+
+            _statusLabel.Visible = false;
+            _webView.Visible = true;
 
             // Zero silent install on startup: only load the installer web UI.
             core.Navigate(StartUrl);
         }
         catch (Exception ex)
         {
+            Trace.TraceError($"[BodockInstaller] WebView2 initialization failed: {ex}");
             MessageBox.Show(
                 this,
                 $"WebView2 런타임을 초기화하지 못했습니다.\n{ex.Message}\n\n웹 브라우저에서 {StartUrl} 에 직접 접속해 설치할 수 있습니다.",
                 WindowTitle,
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Error);
+            ExitGracefully();
+        }
+    }
+
+    private void OfferBrowserFallbackAndExit(string message)
+    {
+        var openBrowser = MessageBox.Show(
+            this,
+            message,
+            WindowTitle,
+            MessageBoxButtons.YesNo,
+            MessageBoxIcon.Information);
+
+        if (openBrowser == DialogResult.Yes)
+        {
+            TryOpenExternalUrl(StartUrl, out _);
+        }
+
+        ExitGracefully();
+    }
+
+    private void ExitGracefully()
+    {
+        if (IsDisposed)
+        {
+            Application.Exit();
+            return;
+        }
+
+        if (IsHandleCreated)
+        {
+            BeginInvoke(() =>
+            {
+                try
+                {
+                    if (!IsDisposed)
+                        Close();
+                }
+                finally
+                {
+                    Application.Exit();
+                }
+            });
+        }
+        else
+        {
+            Close();
+            Application.Exit();
+        }
+    }
+
+    private void SetStatusText(string text)
+    {
+        if (IsDisposed)
+            return;
+
+        if (InvokeRequired)
+        {
+            BeginInvoke(() =>
+            {
+                if (!IsDisposed)
+                    _statusLabel.Text = text;
+            });
+        }
+        else
+        {
+            _statusLabel.Text = text;
         }
     }
 
     private void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
     {
-        if (!UrlValidator.IsAllowedOrigin(e.Uri))
+        if (UrlValidator.IsAllowedOrigin(e.Uri))
         {
-            e.Cancel = true;
+            return;
+        }
+
+        e.Cancel = true;
+
+        if (UrlValidator.IsAllowedExternalUrl(e.Uri))
+        {
+            HandleExternalOpen(e.Uri);
+        }
+        else
+        {
+            Trace.TraceWarning($"[BodockInstaller] Blocked navigation to untrusted URL: {e.Uri}");
+        }
+    }
+
+    private void OnNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
+    {
+        e.Handled = true;
+
+        if (UrlValidator.IsAllowedExternalUrl(e.Uri))
+        {
+            HandleExternalOpen(e.Uri);
+        }
+        else
+        {
+            Trace.TraceWarning($"[BodockInstaller] Blocked popup to untrusted URL: {e.Uri}");
+        }
+    }
+
+    private void HandleExternalOpen(string url)
+    {
+        if (!TryOpenExternalUrl(url, out var error))
+        {
+            PostMessage(new { type = "error", message = $"외부 브라우저를 열지 못했습니다: {error}" });
+        }
+    }
+
+    private static bool TryOpenExternalUrl(string url, out string? error)
+    {
+        if (!UrlValidator.IsAllowedExternalUrl(url))
+        {
+            error = $"허용되지 않은 URL입니다: {url}";
+            Trace.TraceWarning($"[BodockInstaller] Rejected external URL open: {url}");
+            return false;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo(url)
+            {
+                UseShellExecute = true,
+            });
+            error = null;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            Trace.TraceError($"[BodockInstaller] Failed to open external URL '{url}': {ex}");
+            return false;
         }
     }
 
@@ -119,7 +299,24 @@ internal sealed class MainForm : Form
             return;
         }
 
-        if (request is null || !string.Equals(request.Action, "install", StringComparison.OrdinalIgnoreCase))
+        if (request is null)
+        {
+            return;
+        }
+
+        if (string.Equals(request.Action, "openExternal", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(request.Action, "openUrl", StringComparison.OrdinalIgnoreCase))
+        {
+            if (string.IsNullOrWhiteSpace(request.Url) || !UrlValidator.IsAllowedExternalUrl(request.Url))
+            {
+                PostMessage(new { type = "error", message = $"허용되지 않은 외부 URL입니다: {request.Url}" });
+                return;
+            }
+            HandleExternalOpen(request.Url);
+            return;
+        }
+
+        if (!string.Equals(request.Action, "install", StringComparison.OrdinalIgnoreCase))
         {
             return;
         }
