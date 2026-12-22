@@ -245,7 +245,16 @@ namespace BoDockInstaller
             }
             catch (Exception ex)
             {
-                ShowOfflineErrorPage("WebView2 런타임 초기화에 실패했습니다: " + ex.Message);
+                MessageBox.Show(
+                    this,
+                    "WebView2 런타임을 찾지 못했거나 초기화하지 못했습니다.\n" +
+                    "Microsoft Edge WebView2 런타임을 설치한 뒤 다시 실행해 주세요.\n\n" +
+                    ex.Message,
+                    "Bo-dock 인스톨러",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error
+                );
+                Application.Exit();
             }
         }
 
@@ -305,26 +314,27 @@ namespace BoDockInstaller
 
         private void PostJsonToWeb(string json)
         {
-            if (this.IsDisposed || _webView == null || _webView.CoreWebView2 == null) return;
+            if (this.IsDisposed) return;
+            Action postOnUiThread = () =>
+            {
+                try
+                {
+                    if (!this.IsDisposed && _webView != null && _webView.CoreWebView2 != null)
+                    {
+                        _webView.CoreWebView2.PostWebMessageAsString(json);
+                    }
+                }
+                catch { }
+            };
             try
             {
                 if (this.InvokeRequired)
                 {
-                    this.BeginInvoke(new Action(() =>
-                    {
-                        try
-                        {
-                            if (!this.IsDisposed && _webView != null && _webView.CoreWebView2 != null)
-                            {
-                                _webView.CoreWebView2.PostWebMessageAsString(json);
-                            }
-                        }
-                        catch { }
-                    }));
+                    this.BeginInvoke(postOnUiThread);
                 }
                 else
                 {
-                    _webView.CoreWebView2.PostWebMessageAsString(json);
+                    postOnUiThread();
                 }
             }
             catch { }

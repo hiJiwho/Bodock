@@ -371,6 +371,28 @@ class StaticContractAndSyntaxTests(unittest.TestCase):
             r"\$context\s*=\s*\$listener\.EndGetContext\(\$async\)\s*\r?\n\s*\$async\s*=\s*\$null",
         )
 
+    def test_legacy_bodock_installer_ui_thread_and_missing_webview2_exit(self) -> None:
+        legacy_cs = (REPO_ROOT / "tools" / "installer" / "BoDockInstaller.cs").read_text(encoding="utf-8")
+        # PostJsonToWeb must marshal via InvokeRequired/BeginInvoke BEFORE accessing CoreWebView2
+        pj_idx = legacy_cs.index("private void PostJsonToWeb(string json)")
+        next_idx = legacy_cs.index("private void OnWebMessageReceived", pj_idx)
+        pj_body = legacy_cs[pj_idx:next_idx]
+        guard_line = pj_body.index("if (this.IsDisposed) return;")
+        action_idx = pj_body.index("Action postOnUiThread")
+        invoke_idx = pj_body.index("this.InvokeRequired")
+        begin_invoke_idx = pj_body.index("this.BeginInvoke(postOnUiThread)")
+        self.assertLess(guard_line, action_idx)
+        self.assertLess(action_idx, invoke_idx)
+        self.assertLess(invoke_idx, begin_invoke_idx)
+        self.assertNotIn("CoreWebView2", pj_body[:action_idx])
+
+        # InitializeWebViewAsync catch must show MessageBox and exit instead of staying black forever
+        init_idx = legacy_cs.index("catch (Exception ex)")
+        nav_idx = legacy_cs.index("private void NavigateToOnlineSite()", init_idx)
+        catch_body = legacy_cs[init_idx:nav_idx]
+        self.assertIn("MessageBox.Show(", catch_body)
+        self.assertIn("Application.Exit();", catch_body)
+
     def test_windows_installer_csharp_contracts(self) -> None:
         csproj = (WIN_LAUNCHER_DIR / "BodockInstaller.csproj").read_text(encoding="utf-8")
         manifest = (WIN_LAUNCHER_DIR / "app.manifest").read_text(encoding="utf-8")

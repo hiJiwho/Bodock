@@ -155,5 +155,30 @@ void main() {
         expect(find.byType(RoutinePresetSheet), findsOneWidget);
       },
     );
+
+    testWidgets(
+      'dismissing RoutinePresetSheet resets open guard so button reopens cleanly without stalling',
+      (tester) async {
+        await pumpHome(tester);
+
+        final routineBtn = find.byKey(const Key('routine_preset_button'));
+        expect(routineBtn, findsOneWidget);
+
+        // Open, dismiss, and immediately reopen to ensure finally resets _isRoutinePresetSheetOpen.
+        await tester.tap(routineBtn);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.byType(RoutinePresetSheet), findsOneWidget);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byType(RoutinePresetSheet), findsNothing);
+
+        await tester.tap(routineBtn);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.byType(RoutinePresetSheet), findsOneWidget);
+      },
+    );
   });
 }
