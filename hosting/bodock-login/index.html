@@ -219,19 +219,11 @@
   </main>
 
   <script>
-    const firebaseConfig = {
-      apiKey: "AIzaSyDT4dWnjT28XtorYFsGBslKtlMBtwfpllA",
-      authDomain: "bodock-4e0af.firebaseapp.com",
-      projectId: "bodock",
-      storageBucket: "bodock.firebasestorage.app",
-      messagingSenderId: "502474443872",
-      appId: "1:502474443872:web:4c400aea1557e15519c705",
-      databaseURL: "https://bodock-default-rtdb.asia-southeast1.firebasedatabase.app"
-    };
+    const BODOCK_FIREBASE_APP_ID = "1:502474443872:web:4c400aea1557e15519c705";
+    const CODOCK_FIREBASE_APP_ID = "1:502474443872:web:78b5911745c2be2b19c705";
     const RTDB_BASE = "https://bodock-default-rtdb.asia-southeast1.firebasedatabase.app";
     const PENDING_OAUTH_KEY = "bodock_pending_oauth_v1";
     const PENDING_TTL_MS = 10 * 60 * 1000;
-    firebase.initializeApp(firebaseConfig);
 
     const CANONICAL_LOGIN_ORIGIN = 'https://login.bodock.753210.xyz';
     const UNAUTHORIZED_REDIRECT_HOSTS = new Set([
@@ -239,6 +231,47 @@
       'bodock-login-os.web.app',
     ]);
     const params = new URLSearchParams(location.search);
+
+    function loadPendingState() {
+      for (const store of [sessionStorage, localStorage]) {
+        try {
+          const raw = store.getItem(PENDING_OAUTH_KEY);
+          if (!raw) continue;
+          const parsed = JSON.parse(raw);
+          if (parsed && (!parsed.ts || Date.now() - parsed.ts < PENDING_TTL_MS)) {
+            return parsed;
+          }
+        } catch {}
+      }
+      return null;
+    }
+
+    function isCodockRedirectUrl(rawUrl) {
+      if (!rawUrl) return false;
+      try {
+        const host = new URL(rawUrl).hostname.toLowerCase();
+        return host === 'codock.753210.xyz' || host === 'edit.codock.753210.xyz' || host === 'codock-by-jiwho.web.app' || host.endsWith('.codock.753210.xyz');
+      } catch {
+        return false;
+      }
+    }
+
+    const restoredPending = loadPendingState();
+    const initialRedirect = params.get('redirect') || (restoredPending && restoredPending.redirect) || 'https://fast.bodock.753210.xyz';
+    const isCodockApp =
+      (params.get('app') || (restoredPending && restoredPending.app) || '').trim().toLowerCase() === 'codock' ||
+      isCodockRedirectUrl(initialRedirect);
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyDT4dWnjT28XtorYFsGBslKtlMBtwfpllA",
+      authDomain: "bodock-4e0af.firebaseapp.com",
+      projectId: "bodock",
+      storageBucket: "bodock.firebasestorage.app",
+      messagingSenderId: "502474443872",
+      appId: isCodockApp ? CODOCK_FIREBASE_APP_ID : BODOCK_FIREBASE_APP_ID,
+      databaseURL: "https://bodock-default-rtdb.asia-southeast1.firebasedatabase.app"
+    };
+    firebase.initializeApp(firebaseConfig);
     const statusEl = document.getElementById('status');
     const popupFallbackBox = document.getElementById('popupFallbackBox');
     const domainFallbackBox = document.getElementById('domainFallbackBox');
@@ -282,22 +315,8 @@
       }
     }
 
-    function loadPendingState() {
-      for (const store of [sessionStorage, localStorage]) {
-        try {
-          const raw = store.getItem(PENDING_OAUTH_KEY);
-          if (!raw) continue;
-          const parsed = JSON.parse(raw);
-          if (parsed && (!parsed.ts || Date.now() - parsed.ts < PENDING_TTL_MS)) {
-            return parsed;
-          }
-        } catch {}
-      }
-      return null;
-    }
-
     function savePendingState(meta) {
-      const payload = JSON.stringify({ ...meta, ts: Date.now() });
+      const payload = JSON.stringify({ app: isCodockApp ? 'codock' : 'bodock', ...meta, ts: Date.now() });
       try { sessionStorage.setItem(PENDING_OAUTH_KEY, payload); } catch {}
       try { localStorage.setItem(PENDING_OAUTH_KEY, payload); } catch {}
     }
@@ -307,10 +326,9 @@
       try { localStorage.removeItem(PENDING_OAUTH_KEY); } catch {}
     }
 
-    const restoredPending = loadPendingState();
     let target = params.get('target') || (restoredPending && restoredPending.target) || 'web';
     let port = params.get('port') || (restoredPending && restoredPending.port) || '1217';
-    let redirect = params.get('redirect') || (restoredPending && restoredPending.redirect) || 'https://fast.bodock.753210.xyz';
+    let redirect = initialRedirect;
 
     // Tabs
     const tabLogin = document.getElementById('tabLogin');
@@ -321,7 +339,6 @@
     const loginPanel = document.getElementById('loginPanel');
     const signupPanel = document.getElementById('signupPanel');
     const pageTitle = document.getElementById('pageTitle');
-    const isCodockApp = (params.get('app') || '').trim().toLowerCase() === 'codock';
 
     function applyCodockBranding() {
       if (!isCodockApp) return;
