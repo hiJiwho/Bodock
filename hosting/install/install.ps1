@@ -1,6 +1,7 @@
 #Requires -Version 5.1
 param(
     [switch]$AllowLocalhostOrigins = $false,
+    [switch]$NoConfirm = $false,
     [int]$IdleTimeoutSeconds = 300
 )
 
@@ -58,6 +59,59 @@ function Test-AllowedHostHeader {
     param([string]$HostHeader)
     if ([string]::IsNullOrWhiteSpace($HostHeader)) { return $false }
     return ($HostHeader.Trim().ToLowerInvariant() -cmatch $HostHeaderPattern)
+}
+
+
+$TrustedOriginsPath = Join-Path (Join-Path $env:LOCALAPPDATA 'Bo-dock-Installer') 'trusted-origins.json'
+$SessionConsentedOrigins = @{}
+
+function Confirm-OriginConsent {
+    param([string]$Origin)
+    if ([string]::IsNullOrWhiteSpace($Origin)) { return $true }
+    if ($NoConfirm -or $env:INSTALL_PS1_NO_CONFIRM -eq '1') { return $true }
+    if ($SessionConsentedOrigins.ContainsKey($Origin)) {
+        return [bool]$SessionConsentedOrigins[$Origin]
+    }
+    try {
+        if (Test-Path $TrustedOriginsPath) {
+            $saved = Get-Content -Path $TrustedOriginsPath -Raw | ConvertFrom-Json
+            if ($saved -and ($saved -contains $Origin)) {
+                $SessionConsentedOrigins[$Origin] = $true
+                return $true
+            }
+        }
+    } catch {}
+
+    $approved = $false
+    try {
+        Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
+        $msg = "Allow installer web page (" + $Origin + ") to connect to local Bo-dock installer bridge?"
+        $res = [System.Windows.Forms.MessageBox]::Show(
+            $msg,
+            'Bo-dock Local Installer Consent',
+            [System.Windows.Forms.MessageBoxButtons]::YesNo,
+            [System.Windows.Forms.MessageBoxIcon]::Question
+        )
+        $approved = ($res -eq [System.Windows.Forms.DialogResult]::Yes)
+    } catch {
+        $approved = $false
+    }
+
+    $SessionConsentedOrigins[$Origin] = $approved
+    if ($approved) {
+        try {
+            $dir = Split-Path -Parent $TrustedOriginsPath
+            if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+            $list = @()
+            if (Test-Path $TrustedOriginsPath) {
+                $existing = Get-Content -Path $TrustedOriginsPath -Raw | ConvertFrom-Json
+                if ($existing) { $list = @($existing) }
+            }
+            if ($list -notcontains $Origin) { $list += $Origin }
+            ConvertTo-Json -InputObject $list | Set-Content -Path $TrustedOriginsPath -Encoding ASCII
+        } catch {}
+    }
+    return $approved
 }
 
 function Get-ValidatedOrigin {
@@ -486,11 +540,20 @@ try {
         }
 
         if ($method -eq 'GET' -and $path -eq '/ping') {
+            if (-not [string]::IsNullOrEmpty($allowedOrigin) -and (-not (Confirm-OriginConsent -Origin $allowedOrigin))) {
+                Send-JsonResponse -Response $response -StatusCode 403 -AllowedOrigin $allowedOrigin -Payload @{
+                    status  = 'error'
+                    error   = 'origin_denied'
+                    message = 'User denied local installer bridge consent for this origin.'
+                }
+                continue
+            }
             $deadline = [DateTime]::UtcNow.AddSeconds($IdleTimeoutSeconds)
             Send-JsonResponse -Response $response -StatusCode 200 -AllowedOrigin $allowedOrigin -Payload @{
                 status  = 'ready'
                 os      = 'windows'
                 version = $AgentVersion
+                consent = 'granted'
             }
             continue
         }

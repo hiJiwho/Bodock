@@ -117,13 +117,18 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
-      - name: Build Unified Windows WebView2 Launcher (Install.exe)
+      - name: Build Split Windows WebView2 Installers (BoDock-Install.exe & Codock-Install.exe)
         shell: pwsh
         run: |
-          dotnet publish tools/windows_installer/BodockInstaller.csproj -c Release -r win-x64 --self-contained true -o dist/windows_installer
-          Copy-Item dist/windows_installer/Install.exe release-assets/Install.exe -Force
-          $item = Get-Item release-assets/Install.exe
-          Write-Host ("Install.exe size: {0} bytes ({1:N2} MB)" -f $item.Length, ($item.Length / 1MB))
+          dotnet publish tools/windows_installer/BodockInstaller.csproj -c Release -r win-x64 --self-contained true -p:InstallerVariant=bodock -o dist/windows_installer_bodock
+          dotnet publish tools/windows_installer/BodockInstaller.csproj -c Release -r win-x64 --self-contained true -p:InstallerVariant=codock -o dist/windows_installer_codock
+          Copy-Item dist/windows_installer_bodock/BoDock-Install.exe release-assets/BoDock-Install.exe -Force
+          Copy-Item dist/windows_installer_bodock/BoDock-Install.exe release-assets/Install.exe -Force
+          Copy-Item dist/windows_installer_codock/Codock-Install.exe release-assets/Codock-Install.exe -Force
+          foreach ($f in @('BoDock-Install.exe', 'Codock-Install.exe', 'Install.exe')) {
+            $item = Get-Item "release-assets/$f"
+            Write-Host ("{0} size: {1} bytes ({2:N2} MB)" -f $f, $item.Length, ($item.Length / 1MB))
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: bodock-windows
