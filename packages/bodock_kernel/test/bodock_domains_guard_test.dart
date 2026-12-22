@@ -91,38 +91,38 @@ Directory _findRepoRoot() {
 }
 
 void main() {
-  group('BodockDomains — canonical *.web.app defaults', () {
-    test('Primary hosting endpoints default to *.web.app', () {
-      expect(BodockDomains.portalBaseUrl, 'https://bodock.web.app');
-      expect(BodockDomains.webLauncherBaseUrl, 'https://bodock-class-753210.web.app');
-      expect(BodockDomains.loginPortalBaseUrl, 'https://bodock-login.web.app');
-      expect(BodockDomains.cdnBaseUrl, 'https://bdo.web.app');
-      expect(BodockDomains.teacherConsoleBaseUrl, 'https://bodock-teacher.web.app');
-      expect(BodockDomains.cloudConnectPortalUrl, 'https://clouddock.web.app/connect/');
-      expect(BodockDomains.brandLogoUrl, 'https://bodock.web.app/favicon.png');
-      expect(BodockDomains.brandIdentityUrl, 'https://bodock.web.app/brand/identity.json');
-      expect(BodockDomains.storeRegistryMirrorUrl, 'https://bodock.web.app/store/registry.json');
-      expect(BodockDomains.sysmodRegistryUrl, 'https://bdo.web.app/sysmod/registry.json');
-      expect(BodockDomains.kernelVersionUrl, 'https://bdo.web.app/kernel/version.json');
-      expect(BodockDomains.standaloneMealModuleUrl, 'https://bodock.web.app/web-modules/meal/');
-      expect(BodockDomains.standaloneMsgDockModuleUrl, 'https://bodock.web.app/web-modules/msgdock/');
-      expect(BodockDomains.pdfPenViewerUrl, 'https://bdo.web.app/pdf-pen/');
-      expect(BodockDomains.textbookProViewerUrl, 'https://bdo.web.app/textbookpro/');
-      expect(BodockDomains.hwpViewerUrl, 'https://bdo.web.app/hwp-viewer/');
+  group('BodockDomains — canonical *.753210.xyz defaults', () {
+    test('Primary hosting endpoints default to *.753210.xyz', () {
+      expect(BodockDomains.portalBaseUrl, 'https://bodock.753210.xyz');
+      expect(BodockDomains.webLauncherBaseUrl, 'https://fast.bodock.753210.xyz');
+      expect(BodockDomains.loginPortalBaseUrl, 'https://login.bodock.753210.xyz');
+      expect(BodockDomains.cdnBaseUrl, 'https://bdo.753210.xyz');
+      expect(BodockDomains.teacherConsoleBaseUrl, 'https://teach.753210.xyz');
+      expect(BodockDomains.cloudConnectPortalUrl, 'https://clouddock.753210.xyz/connect/');
+      expect(BodockDomains.brandLogoUrl, 'https://bodock.753210.xyz/favicon.png');
+      expect(BodockDomains.brandIdentityUrl, 'https://bodock.753210.xyz/brand/identity.json');
+      expect(BodockDomains.storeRegistryMirrorUrl, 'https://bodock.753210.xyz/store/registry.json');
+      expect(BodockDomains.sysmodRegistryUrl, 'https://bdo.753210.xyz/sysmod/registry.json');
+      expect(BodockDomains.kernelVersionUrl, 'https://bdo.753210.xyz/kernel/version.json');
+      expect(BodockDomains.standaloneMealModuleUrl, 'https://bodock.753210.xyz/web-modules/meal/');
+      expect(BodockDomains.standaloneMsgDockModuleUrl, 'https://bodock.753210.xyz/web-modules/msgdock/');
+      expect(BodockDomains.pdfPenViewerUrl, 'https://bdo.753210.xyz/pdf-pen/');
+      expect(BodockDomains.textbookProViewerUrl, 'https://bdo.753210.xyz/textbookpro/');
+      expect(BodockDomains.hwpViewerUrl, 'https://bdo.753210.xyz/hwp-viewer/');
     });
 
-    test('URL builders generate canonical *.web.app links', () {
+    test('URL builders generate canonical *.753210.xyz links', () {
       expect(
         BodockDomains.moduleWebUrl('clock'),
-        'https://bodock-class-753210.web.app/?module=clock',
+        'https://fast.bodock.753210.xyz/?module=clock',
       );
       expect(
         BodockDomains.moduleWebUrl('clock', role: 'teacher'),
-        'https://bodock-class-753210.web.app/?role=teacher&module=clock',
+        'https://fast.bodock.753210.xyz/?role=teacher&module=clock',
       );
       expect(
         BodockDomains.classroomLinkPreview(schoolId: '', dedicatedRoom: false),
-        '학교를 선택하면 연동 주소가 생성됩니다 (https://bodock-class-753210.web.app)',
+        '학교를 선택하면 연동 주소가 생성됩니다 (https://fast.bodock.753210.xyz)',
       );
       expect(
         BodockDomains.classroomLinkPreview(
@@ -130,7 +130,7 @@ void main() {
           dedicatedRoom: false,
           classCode: '302',
         ),
-        'https://bodock-class-753210.web.app/7041143/302',
+        'https://fast.bodock.753210.xyz/7041143/302',
       );
       expect(
         BodockDomains.classroomLinkPreview(
@@ -138,28 +138,28 @@ void main() {
           dedicatedRoom: true,
           roomId: 'science-1',
         ),
-        'https://bodock-class-753210.web.app/7041143/science-1',
+        'https://fast.bodock.753210.xyz/7041143/science-1',
       );
     });
 
-    test('Legacy .753210.xyz alias canonicalization & local dev passthrough', () {
+    test('Legacy *.web.app alias canonicalization & local dev passthrough', () {
       expect(
         BodockDomains.canonicalizeLegacyAliasUrl(
-          'https://bodock.753210.xyz/web-modules/meal/?school=7041143',
+          'https://bodock.web.app/web-modules/meal/?school=7041143',
         ),
-        'https://bodock.web.app/web-modules/meal/?school=7041143',
+        'https://bodock.753210.xyz/web-modules/meal/?school=7041143',
       );
       expect(
         BodockDomains.canonicalizeLegacyAliasUrl(
-          'https://fast.bodock.753210.xyz/?module=clock#timer',
+          'https://bodock-class-753210.web.app/?module=clock#timer',
         ),
-        'https://bodock-class-753210.web.app/?module=clock#timer',
+        'https://fast.bodock.753210.xyz/?module=clock#timer',
       );
       expect(
         BodockDomains.canonicalizeLegacyAliasUrl(
-          'https://login.bodock.753210.xyz/?target=web&port=1217',
+          'https://bodock-login.web.app/?target=web&port=1217',
         ),
-        'https://bodock-login.web.app/?target=web&port=1217',
+        'https://login.bodock.753210.xyz/?target=web&port=1217',
       );
       expect(
         BodockDomains.canonicalizeLegacyAliasUrl('http://127.0.0.2:8080/?module=clock'),
@@ -169,12 +169,11 @@ void main() {
         BodockDomains.canonicalizeLegacyAliasUrl('http://localhost:3000/'),
         'http://localhost:3000/',
       );
-      // Cloudflare Worker API proxy is not rewritten to Firebase Hosting.
       expect(
         BodockDomains.canonicalizeLegacyAliasUrl(
-          'https://comcigan.753210.xyz/api/comcigan/by-neis?office=B10',
+          'https://bodock.753210.xyz/api/comcigan/by-neis?office=B10',
         ),
-        'https://comcigan.753210.xyz/api/comcigan/by-neis?office=B10',
+        'https://bodock.753210.xyz/api/comcigan/by-neis?office=B10',
       );
       expect(
         BodockDomains.isDeprecatedSystemModuleUrl(
@@ -184,12 +183,12 @@ void main() {
       );
       expect(
         BodockDomains.isDeprecatedSystemModuleUrl(
-          'https://bodock-class-753210.web.app/?module=clock',
+          'https://fast.bodock.753210.xyz/?module=clock',
         ),
         isFalse,
       );
-      expect(BodockDomains.isLegacyAliasHost('fast.bodock.753210.xyz'), isTrue);
-      expect(BodockDomains.isLegacyAliasHost('bodock.web.app'), isFalse);
+      expect(BodockDomains.isLegacyAliasHost('bodock-class-753210.web.app'), isTrue);
+      expect(BodockDomains.isLegacyAliasHost('bodock.753210.xyz'), isFalse);
     });
   });
 

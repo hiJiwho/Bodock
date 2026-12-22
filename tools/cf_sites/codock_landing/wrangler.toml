@@ -1,9 +1,0 @@
-name = "codock-landing"
-compatibility_date = "2026-01-01"
-routes = [
-  { pattern = "codock.753210.xyz", custom_domain = true }
-]
-
-[assets]
-directory = "../../../hosting/codock"
-not_found_handling = "single-page-application"

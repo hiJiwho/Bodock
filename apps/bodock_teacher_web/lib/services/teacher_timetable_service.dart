@@ -173,7 +173,7 @@ class TeacherTimetableService {
     if (schoolName.isNotEmpty && schoolName != '우리학교') {
       return Uri.parse('$base/api/comcigan/by-school').replace(
         queryParameters: {
-          'schoolName': schoolName,
+          'school': schoolName,
           'grade': '${session.homeroomGrade}',
           'class': '${session.homeroomClass}',
         },

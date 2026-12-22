@@ -79,7 +79,7 @@ void main() {
       () async {
         final mockClient = _RoutingMockHttpClient((request) async {
           final uri = request.url;
-          if (uri.host == 'comcigan.753210.xyz' &&
+          if (uri.host == 'bodock.753210.xyz' &&
               uri.path == '/api/comcigan/lookup') {
             return _jsonResponse(<String, dynamic>{
               'ok': true,
@@ -180,7 +180,7 @@ void main() {
         // Verify worker request URL contains code, offset, grade, and class.
         final workerCalls = mockClient.requestedUris
             .where((u) =>
-                u.host == 'comcigan.753210.xyz' &&
+                u.host == 'bodock.753210.xyz' &&
                 u.path == '/api/comcigan/lookup')
             .toList();
         expect(workerCalls, hasLength(1));
@@ -234,7 +234,7 @@ void main() {
     test('maps weekday 1..5 accurately to 월..금 and includes offset in lookup URL', () async {
       final mockClient = _RoutingMockHttpClient((request) async {
         final uri = request.url;
-        if (uri.host == 'comcigan.753210.xyz' &&
+        if (uri.host == 'bodock.753210.xyz' &&
             uri.path == '/api/comcigan/lookup') {
           return _jsonResponse(<String, dynamic>{
             'ok': true,
@@ -293,7 +293,7 @@ void main() {
       }
 
       final workerCall = mockClient.requestedUris.firstWhere(
-        (u) => u.host == 'comcigan.753210.xyz' && u.path == '/api/comcigan/lookup',
+        (u) => u.host == 'bodock.753210.xyz' && u.path == '/api/comcigan/lookup',
       );
       expect(workerCall.queryParameters['offset'], '1');
       expect(workerCall.queryParameters['grade'], '3');
@@ -303,7 +303,7 @@ void main() {
     test('falls back to NEIS when comcigan-v2 returns only empty placeholders', () async {
       final mockClient = _RoutingMockHttpClient((request) async {
         final uri = request.url;
-        if (uri.host == 'comcigan.753210.xyz' &&
+        if (uri.host == 'bodock.753210.xyz' &&
             uri.path == '/api/comcigan/lookup') {
           return _jsonResponse(<String, dynamic>{
             'ok': true,
@@ -366,7 +366,7 @@ void main() {
     test('falls back to NEIS when comcigan worker returns HTTP 500 error', () async {
       final mockClient = _RoutingMockHttpClient((request) async {
         final uri = request.url;
-        if (uri.host == 'comcigan.753210.xyz' &&
+        if (uri.host == 'bodock.753210.xyz' &&
             uri.path == '/api/comcigan/lookup') {
           return http.Response('Internal Server Error', 500);
         }
@@ -413,7 +413,7 @@ void main() {
     test('preserves legacy __parsed__ and raw 자료492/자료446/자료147 parsing', () async {
       final rawMockClient = _RoutingMockHttpClient((request) async {
         final uri = request.url;
-        if (uri.host == 'comcigan.753210.xyz' &&
+        if (uri.host == 'bodock.753210.xyz' &&
             uri.path == '/api/comcigan/lookup') {
           return _jsonResponse(<String, dynamic>{
             '분리': 100,

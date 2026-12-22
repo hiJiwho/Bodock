@@ -1,19 +1,17 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <InstallerVariant Condition="'$(InstallerVariant)' == ''">bodock</InstallerVariant>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <AssemblyName>Install</AssemblyName>
     <RootNamespace>BodockInstaller</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Version>1.0.0</Version>
     <FileVersion>1.0.0.0</FileVersion>
     <AssemblyVersion>1.0.0.0</AssemblyVersion>
-    <Product>Bo-dock Unified Installer</Product>
     <Company>Bo-dock</Company>
-    <Description>Lightweight WebView2 online installer for Bo-dock and Codock Studio</Description>
     <Copyright>Copyright (c) Bo-dock</Copyright>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
@@ -22,6 +20,20 @@
     <EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
     <PublishTrimmed>false</PublishTrimmed>
     <DebugType>none</DebugType>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(InstallerVariant)' == 'bodock'">
+    <AssemblyName>BoDock-Install</AssemblyName>
+    <Product>Bo-dock Installer</Product>
+    <Description>Lightweight WebView2 online installer for Bo-dock</Description>
+    <DefineConstants>$(DefineConstants);INSTALLER_BODOCK</DefineConstants>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(InstallerVariant)' == 'codock'">
+    <AssemblyName>Codock-Install</AssemblyName>
+    <Product>Codock Studio Installer</Product>
+    <Description>Lightweight WebView2 online installer for Codock Studio</Description>
+    <DefineConstants>$(DefineConstants);INSTALLER_CODOCK</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>

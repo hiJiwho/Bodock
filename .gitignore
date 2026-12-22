@@ -8,8 +8,8 @@ firebase-debug.log
 node_modules/
 *.iml
 .idea/
-# Local wrangler cache & certificates
-.wrangler/
+# Local certificates & Firebase Functions dependencies
+functions/node_modules/
 *.cer
 *.pfx
 *.jks

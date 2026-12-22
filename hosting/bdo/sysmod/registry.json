@@ -35,7 +35,7 @@
       "size": 2304,
       "sizeBytes": 2304,
       "updatedAt": "2026-12-06T09:38:00.000Z",
-      "downloadUrl": "https://bdo.web.app/sysmod/second-layer-0.7.1.0.bodock"
+      "downloadUrl": "https://bdo.753210.xyz/sysmod/second-layer-0.7.1.0.bodock"
     },
     {
       "id": "sys-auth",
@@ -59,7 +59,7 @@
       "size": 3131,
       "sizeBytes": 3131,
       "updatedAt": "2026-12-06T09:38:00.000Z",
-      "downloadUrl": "https://bdo.web.app/sysmod/sys-auth-0.7.1.0.bodock"
+      "downloadUrl": "https://bdo.753210.xyz/sysmod/sys-auth-0.7.1.0.bodock"
     },
     {
       "id": "sys-drive",
@@ -83,7 +83,7 @@
       "size": 2593,
       "sizeBytes": 2593,
       "updatedAt": "2026-12-06T09:38:00.000Z",
-      "downloadUrl": "https://bdo.web.app/sysmod/sys-drive-0.7.1.0.bodock"
+      "downloadUrl": "https://bdo.753210.xyz/sysmod/sys-drive-0.7.1.0.bodock"
     },
     {
       "id": "sys-neis",
@@ -107,7 +107,7 @@
       "size": 2749,
       "sizeBytes": 2749,
       "updatedAt": "2026-12-06T09:38:00.000Z",
-      "downloadUrl": "https://bdo.web.app/sysmod/sys-neis-0.7.1.0.bodock"
+      "downloadUrl": "https://bdo.753210.xyz/sysmod/sys-neis-0.7.1.0.bodock"
     },
     {
       "id": "sys-pdf",
@@ -131,7 +131,7 @@
       "size": 1415,
       "sizeBytes": 1415,
       "updatedAt": "2026-12-06T09:38:00.000Z",
-      "downloadUrl": "https://bdo.web.app/sysmod/sys-pdf-0.7.1.0.bodock"
+      "downloadUrl": "https://bdo.753210.xyz/sysmod/sys-pdf-0.7.1.0.bodock"
     },
     {
       "id": "sys-rtdb",
@@ -155,7 +155,7 @@
       "size": 2459,
       "sizeBytes": 2459,
       "updatedAt": "2026-12-06T09:38:00.000Z",
-      "downloadUrl": "https://bdo.web.app/sysmod/sys-rtdb-0.7.1.0.bodock"
+      "downloadUrl": "https://bdo.753210.xyz/sysmod/sys-rtdb-0.7.1.0.bodock"
     },
     {
       "id": "sys-school",
@@ -179,7 +179,7 @@
       "size": 2566,
       "sizeBytes": 2566,
       "updatedAt": "2026-12-06T09:38:00.000Z",
-      "downloadUrl": "https://bdo.web.app/sysmod/sys-school-0.7.1.0.bodock"
+      "downloadUrl": "https://bdo.753210.xyz/sysmod/sys-school-0.7.1.0.bodock"
     },
     {
       "id": "sys-store",
@@ -199,14 +199,14 @@
       ],
       "autoStart": true,
       "required": true,
-      "registryUrl": "https://bodock.web.app/registry.json",
-      "cdnBaseUrl": "https://bdo.web.app/modules",
+      "registryUrl": "https://bodock.753210.xyz/registry.json",
+      "cdnBaseUrl": "https://bdo.753210.xyz/modules",
       "bundle": "sys-store-0.7.1.0.bodock",
       "sha256": "23ea6834adb8f7cf7cc1176d35fa589e7630c090edf7c8616a871c7e523fa4fe",
       "size": 2291,
       "sizeBytes": 2291,
       "updatedAt": "2026-12-06T09:38:00.000Z",
-      "downloadUrl": "https://bdo.web.app/sysmod/sys-store-0.7.1.0.bodock"
+      "downloadUrl": "https://bdo.753210.xyz/sysmod/sys-store-0.7.1.0.bodock"
     },
     {
       "id": "oobe",

@@ -1,0 +1,114 @@
+(function (global) {
+  'use strict';
+
+  var SSO_ORIGIN = 'https://login.bodock.753210.xyz';
+  var SSO_BRIDGE_URL = SSO_ORIGIN + '/sso.html';
+  var CHANNEL_NAME = 'bodock-sso-v1';
+  var iframePromise = null;
+  var logoutListeners = [];
+
+  function ensureBridgeIframe() {
+    if (iframePromise) return iframePromise;
+    iframePromise = new Promise(function (resolve, reject) {
+      if (typeof document === 'undefined' || !document.body) {
+        reject(new Error('DOM unavailable'));
+        return;
+      }
+      var iframe = document.createElement('iframe');
+      iframe.src = SSO_BRIDGE_URL;
+      iframe.style.display = 'none';
+      iframe.setAttribute('aria-hidden', 'true');
+      iframe.setAttribute('tabindex', '-1');
+      var timer = setTimeout(function () {
+        reject(new Error('SSO bridge load timeout'));
+      }, 4000);
+      iframe.onload = function () {
+        clearTimeout(timer);
+        resolve(iframe);
+      };
+      iframe.onerror = function () {
+        clearTimeout(timer);
+        reject(new Error('SSO bridge load failed'));
+      };
+      document.body.appendChild(iframe);
+    });
+    return iframePromise;
+  }
+
+  function restoreSession(timeoutMs) {
+    var ms = typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs : 3500;
+    return ensureBridgeIframe().then(function (iframe) {
+      return new Promise(function (resolve) {
+        var reqId = 'sso_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+        var done = false;
+        function cleanup() {
+          if (done) return;
+          done = true;
+          global.removeEventListener('message', onMsg);
+          clearTimeout(timer);
+        }
+        function onMsg(event) {
+          if (event.origin !== SSO_ORIGIN) return;
+          var d = event.data;
+          if (!d || d.type !== 'BODOCK_SSO_SESSION' || d.requestId !== reqId) return;
+          cleanup();
+          resolve(d.authenticated ? d.session : null);
+        }
+        var timer = setTimeout(function () {
+          cleanup();
+          resolve(null);
+        }, ms);
+        global.addEventListener('message', onMsg);
+        try {
+          iframe.contentWindow.postMessage({ type: 'BODOCK_SSO_REQUEST', requestId: reqId }, SSO_ORIGIN);
+        } catch (_) {
+          cleanup();
+          resolve(null);
+        }
+      });
+    }).catch(function () {
+      return null;
+    });
+  }
+
+  function triggerLogout() {
+    try {
+      document.cookie = 'bodock_sso=; Domain=.753210.xyz; Path=/; Max-Age=0; Secure; SameSite=Lax';
+    } catch (_) {}
+    try {
+      if (typeof BroadcastChannel === 'function') {
+        var bc = new BroadcastChannel(CHANNEL_NAME);
+        bc.postMessage({ type: 'BODOCK_SSO_LOGOUT', ts: Date.now() });
+        bc.close();
+      }
+    } catch (_) {}
+    return ensureBridgeIframe().then(function (iframe) {
+      try {
+        iframe.contentWindow.postMessage({ type: 'BODOCK_SSO_LOGOUT' }, SSO_ORIGIN);
+      } catch (_) {}
+      return true;
+    }).catch(function () {
+      return false;
+    });
+  }
+
+  function onLogout(cb) {
+    if (typeof cb === 'function') logoutListeners.push(cb);
+  }
+
+  global.addEventListener('message', function (event) {
+    if (event.origin !== SSO_ORIGIN) return;
+    if (event.data && event.data.type === 'BODOCK_SSO_LOGOUT') {
+      logoutListeners.forEach(function (fn) {
+        try { fn(); } catch (_) {}
+      });
+    }
+  });
+
+  global.BodockSso = {
+    SSO_ORIGIN: SSO_ORIGIN,
+    restoreSession: restoreSession,
+    triggerLogout: triggerLogout,
+    onLogout: onLogout
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

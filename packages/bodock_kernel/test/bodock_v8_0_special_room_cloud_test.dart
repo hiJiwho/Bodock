@@ -237,15 +237,15 @@ void main() {
     test('exposes canonical Firebase Hosting and refresh worker URLs', () {
       expect(
         kBoardestCloudConnectUrl,
-        'https://boardest-cloud-connect.web.app',
+        'https://clouddock.753210.xyz/connect',
       );
       expect(
         kBoardestTeacherOAuthUrl,
-        'https://boardest-teacher-oauth.web.app',
+        'https://login.bodock.753210.xyz',
       );
       expect(
         kBoardestTokenRefreshWorkerUrl,
-        'https://boardest-cloud-token.jiwho.workers.dev/api/auth/token/refresh',
+        'https://bodock.753210.xyz/api/auth/token/refresh',
       );
 
       expect(BodockDriveWriteService.cloudConnectUrl, kBoardestCloudConnectUrl);

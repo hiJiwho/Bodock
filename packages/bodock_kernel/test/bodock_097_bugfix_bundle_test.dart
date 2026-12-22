@@ -140,7 +140,7 @@ void main() {
     );
 
     testWidgets(
-      '2) OOBE role selection says Bo-dock and school registration uses web.app with Korean placeholder',
+      '2) OOBE role selection says Bo-dock and school registration uses 753210.xyz with Korean placeholder',
       (tester) async {
         tester.view.physicalSize = const Size(1280, 1000);
         tester.view.devicePixelRatio = 1.0;
@@ -170,10 +170,10 @@ void main() {
         await tester.tap(find.textContaining('모드로 계속'));
         await tester.pumpAndSettle();
 
-        expect(find.textContaining('bodock.753210.xyz'), findsNothing);
+        expect(find.textContaining('bodock-class-753210.web.app'), findsNothing);
         expect(
           find.textContaining(
-            '학교를 선택하면 연동 주소가 생성됩니다 (https://bodock-class-753210.web.app)',
+            '학교를 선택하면 연동 주소가 생성됩니다 (https://fast.bodock.753210.xyz)',
           ),
           findsOneWidget,
         );

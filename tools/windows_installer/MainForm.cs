@@ -6,7 +6,15 @@ namespace BodockInstaller;
 
 internal sealed class MainForm : Form
 {
-    private const string StartUrl = "https://install.753210.xyz/";
+#if INSTALLER_CODOCK
+    private const string StartUrl = "https://windows.codock.install.753210.xyz/";
+    private const string WindowTitle = "Codock Studio 인스톨러";
+    private const string LockedAppId = "codock";
+#else
+    private const string StartUrl = "https://windows.bodock.install.753210.xyz/";
+    private const string WindowTitle = "Bo-dock 인스톨러";
+    private const string LockedAppId = "bodock";
+#endif
     private const string LauncherUaToken = " bodock-inst";
     private const int MaxWebMessageBytes = 65536;
 
@@ -16,7 +24,7 @@ internal sealed class MainForm : Form
 
     public MainForm()
     {
-        Text = "Bo-dock 통합 인스톨러";
+        Text = WindowTitle;
         Width = 920;
         Height = 720;
         MinimumSize = new Size(640, 520);
@@ -62,7 +70,7 @@ internal sealed class MainForm : Form
             MessageBox.Show(
                 this,
                 $"WebView2 런타임을 초기화하지 못했습니다.\n{ex.Message}\n\n웹 브라우저에서 {StartUrl} 에 직접 접속해 설치할 수 있습니다.",
-                "Bo-dock 통합 인스톨러",
+                WindowTitle,
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Error);
         }

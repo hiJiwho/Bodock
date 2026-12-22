@@ -22,14 +22,14 @@ Bo-dock separates **sandboxed in-container module execution** from **external te
 | Surface | Transport & Entry | Auth & Scope | Permitted Capabilities | Blocked / Out-of-Scope |
 |---|---|---|---|---|
 | **In-Container JS SDK (`window.BodockSDK` v2.0.0)** | In-app WebView/iframe bridge (`https://bodock.web.app/sdk/bodock-sdk.js`, CORS `Access-Control-Allow-Origin: *`) | Module sandbox (`first` / `second` / `third`); **no OAuth or RTDB token exposed** | `school.getProfile`, `neis.*`, `timetable.*`, module-scoped `kv`/`storage`, `toast`, `theme`, `widget`, `ui` | `auth`, `cloud-core` (`sys-drive`/`sys-cloud`), `class-messaging`, `fs`, `net`, `zip`, `os.launchProcess`, `os.windowOverlay` |
-| **BDM Cloud Public REST API (`https://cloud.bodock.753210.xyz`)** | External HTTPS JSON/binary REST (Cloudflare Worker, allowlisted CORS + `OPTIONS` preflight) | Caller-supplied `Authorization: Bearer <Google OAuth access_token>` (`drive.appdata` via `bodock-login.web.app`) | Teacher `appDataFolder` file list/meta/download/upload, `.tbp` link listing, `.web.BDM`/`.flutter.BDM` metadata inspection, class-shared file queries | Full Google Drive root access (unless caller explicitly holds `drive.file`), unauthenticated access, cross-teacher Drive access |
+| **BDM Cloud Public REST API (`https://bodock.753210.xyz`)** | External HTTPS JSON/binary REST (Cloudflare Worker, allowlisted CORS + `OPTIONS` preflight) | Caller-supplied `Authorization: Bearer <Google OAuth access_token>` (`drive.appdata` via `bodock-login.web.app`) | Teacher `appDataFolder` file list/meta/download/upload, `.tbp` link listing, `.web.BDM`/`.flutter.BDM` metadata inspection, class-shared file queries | Full Google Drive root access (unless caller explicitly holds `drive.file`), unauthenticated access, cross-teacher Drive access |
 | **Firebase RTDB Direct HTTP (`https://jiwhosboardest-default-rtdb.firebaseio.com`)** | Direct Firebase REST / SSE governed by `database.rules.json` | Public `.read` on classroom feeds; Firebase Auth ID token (`?auth=<idToken>`) required on protected writes | Classroom meal calls, class messages, class tasks, timetables, room notices | Unauthenticated writes to `eat_calls`, `meal_calls`, `messages`, `fcm_tokens`, `cloud_notes`, `bodock_teachers` |
 | **Comcigan Timetable Proxy (`https://comcigan.753210.xyz`)** | Public HTTPS JSON proxy (Cloudflare Worker) | Public read-only (no auth) | School search, class/teacher timetable lookup | Any write or user-private data |
 
 ---
 
 ## 3. In-Container JS SDK (`window.BodockSDK` v2.0.0)
-Embedded `.web.BDM` modules load `https://bodock.web.app/sdk/bodock-sdk.js` (served with `Access-Control-Allow-Origin: *`, `Access-Control-Allow-Methods: GET, HEAD, OPTIONS`, `Access-Control-Allow-Headers: Content-Type` on both Firebase Hosting and Cloudflare Workers Assets) and invoke Bo-dock host APIs through `window.BodockSDK`:
+Embedded `.web.BDM` modules load `https://bodock.web.app/sdk/bodock-sdk.js` (served with `Access-Control-Allow-Origin: *`, `Access-Control-Allow-Methods: GET, HEAD, OPTIONS`, `Access-Control-Allow-Headers: Content-Type` on both Firebase Hosting and Firebase Functions Assets) and invoke Bo-dock host APIs through `window.BodockSDK`:
 
 | Namespace | Methods / Properties | Permission Tier |
 |---|---|---|
@@ -60,9 +60,9 @@ https://bodock-login.web.app/?role=teacher&target=web&redirect=<encoded_return_u
 
 ---
 
-## 5. BDM Cloud Public REST API (`https://cloud.bodock.753210.xyz`)
+## 5. BDM Cloud Public REST API (`https://bodock.753210.xyz`)
 
-Base URL constant: `BodockDomains.bdmCloudApiBaseUrl` (`https://cloud.bodock.753210.xyz`), implemented by Cloudflare Worker `tools/bdm_cloud_worker/src/index.js` (`bodock-bdm-cloud-api`).
+Base URL constant: `BodockDomains.bdmCloudApiBaseUrl` (`https://bodock.753210.xyz`), implemented by Cloudflare Worker `functions/src/bdm_cloud.js/src/index.js` (`bodock-bdm-cloud-api`).
 
 ### 5.1 Authentication
 - Every `/api/bdm-cloud/*` endpoint (except `/health` and `/api/bdm-cloud/health`) requires a teacher Google OAuth access token obtained from `https://bodock-login.web.app` with at least the `https://www.googleapis.com/auth/drive.appdata` scope:
@@ -234,11 +234,11 @@ All error responses follow a uniform envelope (with CORS headers preserved for a
 
 ```bash
 # 1. List teacher appDataFolder files
-curl -sS "https://cloud.bodock.753210.xyz/api/bdm-cloud/files?kind=all&pageSize=20" \
+curl -sS "https://bodock.753210.xyz/api/bdm-cloud/files?kind=all&pageSize=20" \
   -H "Authorization: Bearer ${GOOGLE_ACCESS_TOKEN}"
 
 # 2. Upload a TBP link tagged for class 2-3
-curl -sS -X POST "https://cloud.bodock.753210.xyz/api/bdm-cloud/files" \
+curl -sS -X POST "https://bodock.753210.xyz/api/bdm-cloud/files" \
   -H "Authorization: Bearer ${GOOGLE_ACCESS_TOKEN}" \
   -H "Content-Type: application/json" \
   -d '{
@@ -249,14 +249,14 @@ curl -sS -X POST "https://cloud.bodock.753210.xyz/api/bdm-cloud/files" \
   }'
 
 # 3. Download raw file bytes
-curl -sSL "https://cloud.bodock.753210.xyz/api/bdm-cloud/files/${FILE_ID}?alt=media&download=1" \
+curl -sSL "https://bodock.753210.xyz/api/bdm-cloud/files/${FILE_ID}?alt=media&download=1" \
   -H "Authorization: Bearer ${GOOGLE_ACCESS_TOKEN}" -o downloaded.bin
 ```
 
 ```javascript
 // Browser fetch from an allowlisted origin (triggers OPTIONS preflight automatically)
 const token = sessionStorage.getItem('bodock_teacher_access_token');
-const res = await fetch('https://cloud.bodock.753210.xyz/api/bdm-cloud/tbp-links', {
+const res = await fetch('https://bodock.753210.xyz/api/bdm-cloud/tbp-links', {
   headers: { Authorization: `Bearer ${token}` },
 });
 const data = await res.json();
@@ -267,9 +267,9 @@ console.log(data.links);
 ```
 
 ### 5.7 Deployment & Cloudflare Dashboard Requirements
-- `.github/workflows/deploy-web.yml` runs `node test_bdm_cloud.mjs`, publishes `tools/bdm_cloud_worker` into the `web-dist` branch for token-free Cloudflare Workers Git Integration, and runs `wrangler deploy` if `CLOUDFLARE_API_TOKEN` is configured.
+- `.github/workflows/deploy-web.yml` runs `node test_bdm_cloud.mjs`, publishes `functions/src/bdm_cloud.js` into the `web-dist` branch for token-free Firebase Functions Git Integration, and runs `wrangler deploy` if `CLOUDFLARE_API_TOKEN` is configured.
 - **One-time Cloudflare Dashboard setup** (when activating live routing for the first time):
-  1. Create Worker `bodock-bdm-cloud-api` linked to `hiJiwho/Bodock` branch `web-dist` with root directory `tools/bdm_cloud_worker` (or deploy via `wrangler deploy`).
+  1. Create Worker `bodock-bdm-cloud-api` linked to `hiJiwho/Bodock` branch `web-dist` with root directory `functions/src/bdm_cloud.js` (or deploy via `wrangler deploy`).
   2. Bind Custom Domain `cloud.bodock.753210.xyz` in **Workers & Pages -> Settings -> Domains & Routes**.
   3. No secrets are required. Optionally set `ALLOWED_ORIGINS` or `RTDB_BASE_URL` as plain environment variables if overriding defaults.
 

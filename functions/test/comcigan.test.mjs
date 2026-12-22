@@ -11,7 +11,7 @@ import worker, {
   parseSchoolSearchRows,
   buildFallbackPayload,
   clearComciSessionCache,
-} from './src/index.js';
+} from '../src/comcigan.js';
 
 let passed = 0;
 async function runTest(name, fn) {

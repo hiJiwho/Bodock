@@ -109,6 +109,35 @@
     html.embed-mode .header { display: none !important; }
   </style>
   <script>
+  // Track AG-2: Cross-Subdomain SSO session marker (.753210.xyz) + BroadcastChannel logout
+  function persistCrossSubdomainSso(payload) {
+    try {
+      if (!payload) return;
+      var record = {
+        email: payload.email || '',
+        name: payload.name || '',
+        photo: payload.photo || '',
+        accessToken: payload.accessToken || payload.token || '',
+        idToken: payload.idToken || '',
+        expiresAt: payload.expiresAt || (Date.now() + 55 * 60 * 1000),
+        updatedAt: Date.now()
+      };
+      localStorage.setItem('bodock_sso_session_v1', JSON.stringify(record));
+      document.cookie = 'bodock_sso=1; Domain=.753210.xyz; Path=/; Max-Age=3300; Secure; SameSite=Lax';
+    } catch (_) {}
+  }
+  function clearCrossSubdomainSso() {
+    try { localStorage.removeItem('bodock_sso_session_v1'); } catch (_) {}
+    try { document.cookie = 'bodock_sso=; Domain=.753210.xyz; Path=/; Max-Age=0; Secure; SameSite=Lax'; } catch (_) {}
+    try {
+      if (typeof BroadcastChannel === 'function') {
+        var ch = new BroadcastChannel('bodock-sso-v1');
+        ch.postMessage({ type: 'BODOCK_SSO_LOGOUT', ts: Date.now() });
+        ch.close();
+      }
+    } catch (_) {}
+  }
+
     (function(){var q=new URLSearchParams(location.search);if(q.get('embed')==='1'||q.get('chrome')==='0')document.documentElement.classList.add('embed-mode');})();
   </script>
 </head>

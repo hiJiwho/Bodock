@@ -50,8 +50,9 @@ void main() {
         ),
       );
       expect(yml, isNot(contains('--self-contained false')));
+      expect(yml, contains('release-assets/BoDock-Install.exe'));
+      expect(yml, contains('release-assets/Codock-Install.exe'));
       expect(yml, contains('release-assets/Install.exe'));
-      expect(yml, contains('Install.exe size:'));
     });
 
     test('docs/INSTALLERS_DEPLOY.md documents self-contained Install.exe', () {

@@ -1,4 +1,4 @@
-name: Build & Deploy Web Sites (Cloudflare Workers)
+name: Build & Deploy Web Sites (Firebase Hosting & Functions)
 
 on:
   workflow_dispatch:
@@ -14,9 +14,11 @@ on:
       - 'hosting/bdm/**'
       - 'hosting/bodock-shell/**'
       - 'hosting/bdo/**'
-      - 'tools/comcigan_worker/**'
-      - 'tools/bdm_cloud_worker/**'
-      - 'tools/cf_sites/**'
+      - 'hosting/clouddock/**'
+      - 'hosting/install/**'
+      - 'functions/**'
+      - 'tools/sso_tests/**'
+      - 'tools/landing_tests/**'
       - 'firebase.json'
       - '.firebaserc'
       - '.github/workflows/deploy-web.yml'
@@ -29,7 +31,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deploy-workers:
+  deploy-firebase:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Bodock
@@ -53,23 +55,28 @@ jobs:
         with:
           node-version: 22
 
-      - name: Test Comcigan Worker
-        working-directory: Bodock/tools/comcigan_worker
-        run: node test_comcigan.mjs
+      - name: Test Firebase Functions (BDM Cloud, Comcigan, Cloud Auth)
+        working-directory: Bodock/functions
+        run: |
+          node --test test/bdm_cloud.test.mjs
+          node --test test/comcigan.test.mjs
+          node --test test/cloud_auth.test.mjs
 
-      - name: Test BDM Cloud Worker
-        working-directory: Bodock/tools/bdm_cloud_worker
-        run: node test_bdm_cloud.mjs
+      - name: Test Cross-Subdomain SSO Bridge & Landing Pages
+        working-directory: Bodock
+        run: |
+          node --test tools/sso_tests/test_sso_bridge.mjs
+          node --test tools/landing_tests/test_landing_pages.mjs
 
-      - name: Build Bo-dock Web (teach & fast.bodock)
+      - name: Build Bo-dock Web (fast.bodock.753210.xyz & teach.753210.xyz)
         working-directory: Bodock/apps/bodock_class
         env:
           BODOCK_FIREBASE_API_KEY: ${{ secrets.BODOCK_FIREBASE_API_KEY }}
         run: |
           flutter pub get
           flutter build web --release --no-tree-shake-icons --no-wasm-dry-run --dart-define="BODOCK_FIREBASE_API_KEY=${BODOCK_FIREBASE_API_KEY:-}"
-          grep -q "bodock-login\.web\.app" build/web/main.dart.js
-          ! grep -q "login\.753210\.xyz" build/web/main.dart.js
+          grep -q "login\.bodock\.753210\.xyz" build/web/main.dart.js
+          ! grep -q "bodock-login\.web\.app" build/web/main.dart.js
           grep -q "NotoSansKR-Regular\.otf" build/web/assets/FontManifest.json
           grep -q '"family":"Roboto"' build/web/assets/FontManifest.json
           grep -q "SEOLEIMcool\.ttf" build/web/assets/FontManifest.json
@@ -96,7 +103,7 @@ jobs:
           fi
           echo "Verified BODOCK_FIREBASE_API_KEY is embedded in build/web/main.dart.js."
 
-      - name: Build Bo-dock Teacher Web (bodock-teacher.web.app)
+      - name: Build Bo-dock Teacher Web (teach.753210.xyz)
         working-directory: Bodock/apps/bodock_teacher_web
         env:
           BODOCK_FIREBASE_API_KEY: ${{ secrets.BODOCK_FIREBASE_API_KEY }}
@@ -111,7 +118,7 @@ jobs:
           test -s build/web/assets/assets/fonts/NotoSansKR-Regular.otf
           test -s build/web/assets/packages/bodock_kernel/assets/fonts/NotoSansKR-Regular.otf
 
-      - name: Build Codock Web (edit.codock)
+      - name: Build Codock Web (edit.codock.753210.xyz)
         working-directory: Codock
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
@@ -130,56 +137,21 @@ jobs:
             Bodock/hosting/codock
             Bodock/hosting/bodock-login
             Bodock/hosting/bdm
+            Bodock/hosting/clouddock
+            Bodock/hosting/install
             Codock/dist
 
-      - name: Publish prebuilt web-dist branch (for token-free Cloudflare Workers Git Integration & Firebase Hosting)
-        run: |
-          rm -rf /tmp/web-dist
-          mkdir -p /tmp/web-dist/apps/bodock_class/build /tmp/web-dist/apps/bodock_teacher_web/build /tmp/web-dist/Codock /tmp/web-dist/hosting /tmp/web-dist/tools
-          cp -r Bodock/apps/bodock_class/build/web /tmp/web-dist/apps/bodock_class/build/web
-          cp -r Bodock/apps/bodock_teacher_web/build/web /tmp/web-dist/apps/bodock_teacher_web/build/web
-          cp -r Codock/dist /tmp/web-dist/Codock/dist
-          cp -r Bodock/hosting/bodock-login /tmp/web-dist/hosting/bodock-login
-          cp -r Bodock/hosting/bodock /tmp/web-dist/hosting/bodock
-          cp -r Bodock/hosting/codock /tmp/web-dist/hosting/codock
-          cp -r Bodock/hosting/bdm /tmp/web-dist/hosting/bdm
-          cp -r Bodock/tools/cf_sites /tmp/web-dist/tools/cf_sites
-          cp -r Bodock/tools/comcigan_worker /tmp/web-dist/tools/comcigan_worker
-          cp -r Bodock/tools/bdm_cloud_worker /tmp/web-dist/tools/bdm_cloud_worker
-          cp Bodock/firebase.json /tmp/web-dist/firebase.json
-          if [[ -f Bodock/.firebaserc ]]; then
-            cp Bodock/.firebaserc /tmp/web-dist/.firebaserc
-          fi
-          sed -i 's|\.\./\.\./\.\./\.\./Codock/dist|../../../Codock/dist|g' /tmp/web-dist/tools/cf_sites/codock_edit/wrangler.toml
-          cd /tmp/web-dist
-          git init -b web-dist
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -m "chore(web-dist): publish prebuilt Bo-dock & Codock web assets (${GITHUB_SHA::7})"
-          git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          git push --force origin web-dist
+      - name: Deploy Firebase Hosting (bodock project)
+        working-directory: Bodock
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Deploy Cloudflare Workers (requires CLOUDFLARE_API_TOKEN secret)
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          GOOGLE_APPLICATION_CREDENTIALS: /tmp/firebase-sa.json
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_BODOCK }}
         run: |
-          if [[ -z "${CLOUDFLARE_API_TOKEN:-}" ]]; then
-            echo "Skipping direct CLI deploy: CLOUDFLARE_API_TOKEN secret is not set (prebuilt assets published to web-dist branch)."
+          if [[ -z "${FIREBASE_SERVICE_ACCOUNT:-}" ]]; then
+            echo "Skipping Firebase Hosting deploy: FIREBASE_SERVICE_ACCOUNT_BODOCK secret is not set."
             exit 0
           fi
-          npx --yes wrangler deploy --config Bodock/tools/cf_sites/bodock_login/wrangler.toml
-          npx --yes wrangler deploy --config Bodock/tools/cf_sites/bodock_teacher/wrangler.toml
-          npx --yes wrangler deploy --config Bodock/tools/cf_sites/bodock_fast/wrangler.toml
-          npx --yes wrangler deploy --config Bodock/tools/cf_sites/bodock_landing/wrangler.toml
-          npx --yes wrangler deploy --config Bodock/tools/cf_sites/bodock_mod/wrangler.toml
-          npx --yes wrangler deploy --config Bodock/tools/cf_sites/codock_landing/wrangler.toml
-          npx --yes wrangler deploy --config Bodock/tools/cf_sites/codock_edit/wrangler.toml
-          npx --yes wrangler deploy --config Bodock/tools/comcigan_worker/wrangler.toml
-          npx --yes wrangler deploy --config Bodock/tools/bdm_cloud_worker/wrangler.toml
-          if [[ -f Bodock/tools/cf_sites/sysmod_host/wrangler.toml ]] && [[ -f Bodock/tools/cf_sites/sysmod_host/src/index.js ]]; then
-            npx --yes wrangler deploy --config Bodock/tools/cf_sites/sysmod_host/wrangler.toml
-          fi
+          printf '%s' "${FIREBASE_SERVICE_ACCOUNT}" > /tmp/firebase-sa.json
+          trap 'rm -f /tmp/firebase-sa.json' EXIT
+          npx --yes firebase-tools deploy --project bodock \
+            --only hosting:bodock,hosting:bdo,hosting:codock,hosting:codock-edit,hosting:bodock-login,hosting:bodock-shell,hosting:bdmsys,hosting:bdmmod,hosting:bodock-by-jiwho
