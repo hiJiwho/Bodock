@@ -292,3 +292,15 @@ test('panel-unsupported includes Codock Web Studio and Bo-dock Android APK fallb
     'Bo-dock은 현재 선택한 Android 환경을 지원하지 않습니다.',
   );
 });
+
+test('hosting/install includes compact modal wrapper for connected local bridge progress UI', () => {
+  const indexHtml = fs.readFileSync(path.join(installDir, 'index.html'), 'utf8');
+  const stylesCss = fs.readFileSync(path.join(installDir, 'styles.css'), 'utf8');
+  const appSource = fs.readFileSync(path.join(installDir, 'app.js'), 'utf8');
+
+  assert.ok(indexHtml.includes('id="gui-modal-backdrop"'), 'index.html must include #gui-modal-backdrop');
+  assert.ok(indexHtml.includes('id="gui-modal-close-btn"'), 'index.html must include #gui-modal-close-btn');
+  assert.ok(stylesCss.includes('.gui-modal-backdrop.is-modal'), 'styles.css must style .gui-modal-backdrop.is-modal');
+  assert.ok(stylesCss.includes('max-width: 520px;'), 'modal width should be compact (~520px)');
+  assert.ok(appSource.includes("classList.toggle('is-modal'"), 'app.js must toggle modal mode when bridge connects');
+});

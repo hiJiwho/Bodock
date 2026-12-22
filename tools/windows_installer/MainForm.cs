@@ -27,9 +27,12 @@ internal sealed class MainForm : Form
     public MainForm()
     {
         Text = WindowTitle;
-        Width = 920;
-        Height = 720;
-        MinimumSize = new Size(640, 520);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        AutoScaleDimensions = new SizeF(96f, 96f);
+        Size = new Size(720, 520);
+        MinimumSize = new Size(720, 520);
+        FormBorderStyle = FormBorderStyle.FixedSingle;
+        MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(7, 11, 20);
 
@@ -386,17 +389,23 @@ internal sealed class MainForm : Form
 
     private void PostMessage(object payload)
     {
-        if (IsDisposed || _webView.CoreWebView2 is null)
+        if (IsDisposed)
             return;
 
         var json = JsonSerializer.Serialize(payload);
-        if (InvokeRequired)
-        {
-            BeginInvoke(() => _webView.CoreWebView2?.PostWebMessageAsJson(json));
-        }
-        else
-        {
-            _webView.CoreWebView2.PostWebMessageAsJson(json);
-        }
+        PostJsonToWeb(json);
+    }
+
+    internal void PostJsonToWeb(string json)
+    {
+        UiThreadDispatcher.Dispatch(
+            isDisposed: IsDisposed,
+            invokeRequired: InvokeRequired,
+            beginInvoke: action => BeginInvoke(action),
+            action: () =>
+            {
+                if (!IsDisposed)
+                    _webView.CoreWebView2?.PostWebMessageAsJson(json);
+            });
     }
 }

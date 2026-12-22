@@ -558,6 +558,8 @@
       cmdSteps: document.getElementById('cmd-steps'),
       winExeWrap: document.getElementById('win-exe-wrap'),
       winExeBtn: document.getElementById('win-exe-btn'),
+      guiModalBackdrop: document.getElementById('gui-modal-backdrop'),
+      guiModalCloseBtn: document.getElementById('gui-modal-close-btn'),
       panelGui: document.getElementById('panel-gui'),
       guiHeading: document.getElementById('gui-heading'),
       optDesktopWrap: document.getElementById('opt-desktop-wrap'),
@@ -571,6 +573,8 @@
       progressLog: document.getElementById('progress-log'),
       fallbackList: document.getElementById('fallback-list'),
     };
+
+    let modalDismissed = false;
 
     const controller = createInstallerController({
       onStateChange: render,
@@ -657,6 +661,11 @@
       el.panelAndroid.classList.add('hidden');
       el.panelCommand.classList.add('hidden');
       el.panelGui.classList.add('hidden');
+      if (el.guiModalBackdrop) {
+        el.guiModalBackdrop.classList.add('hidden');
+        el.guiModalBackdrop.classList.remove('is-modal');
+      }
+      if (el.guiModalCloseBtn) el.guiModalCloseBtn.classList.add('hidden');
 
       if (state.phase === STATES.MANIFEST_ERROR) {
         el.panelError.classList.remove('hidden');
@@ -708,6 +717,14 @@
       } else {
         // OPTIONS_READY, INSTALLING, DONE, INSTALL_ERROR
         el.panelGui.classList.remove('hidden');
+        const showAsModal = !state.isLauncher && (state.bridgeConnected || state.phase === STATES.INSTALLING || state.phase === STATES.DONE || state.phase === STATES.INSTALL_ERROR);
+        if (el.guiModalBackdrop) {
+          el.guiModalBackdrop.classList.remove('hidden');
+          el.guiModalBackdrop.classList.toggle('is-modal', showAsModal && !modalDismissed);
+        }
+        if (el.guiModalCloseBtn) {
+          el.guiModalCloseBtn.classList.toggle('hidden', !showAsModal || modalDismissed);
+        }
         el.guiHeading.textContent = state.isLauncher
           ? '설치 옵션 설정 (Windows Install.exe)'
           : `설치 옵션 설정 (${state.os === 'macos' ? 'macOS' : 'Windows'} 로컬 에이전트 연결됨)`;
@@ -812,6 +829,13 @@
     el.optLaunch.addEventListener('change', () => controller.setOption('launchAfterInstall', el.optLaunch.checked));
     el.installStartBtn.addEventListener('click', () => controller.startInstall());
     el.installRetryBtn.addEventListener('click', () => controller.retryAfterError());
+    if (el.guiModalCloseBtn) {
+      el.guiModalCloseBtn.addEventListener('click', () => {
+        modalDismissed = true;
+        if (el.guiModalBackdrop) el.guiModalBackdrop.classList.remove('is-modal');
+        el.guiModalCloseBtn.classList.add('hidden');
+      });
+    }
 
     document.addEventListener('visibilitychange', () => controller.handleVisibilityChange());
     if (window.chrome && window.chrome.webview && typeof window.chrome.webview.addEventListener === 'function') {

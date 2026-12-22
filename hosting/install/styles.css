@@ -450,3 +450,42 @@ a:hover {
     align-items: stretch;
   }
 }
+
+.gui-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.gui-modal-head .card-title {
+  margin: 0;
+}
+
+.gui-modal-close {
+  padding: 5px 11px;
+  font-size: 0.8rem;
+}
+
+.gui-modal-backdrop.is-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(4, 7, 14, 0.76);
+  backdrop-filter: blur(8px);
+}
+
+.gui-modal-backdrop.is-modal #panel-gui {
+  width: 100%;
+  max-width: 520px;
+  max-height: 90vh;
+  overflow-y: auto;
+  margin-bottom: 0;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  border-color: var(--border-active);
+}

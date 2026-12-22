@@ -156,4 +156,18 @@ assert.ok(ctaBtnMatch[1].includes('flex-wrap: wrap;'), 'hosting/clouddock/index.
 assert.ok(ctaBtnMatch[1].includes('gap: 8px;'), 'hosting/clouddock/index.html .cta-btn must include gap: 8px;');
 assert.ok(ctaBtnMatch[1].includes('justify-content: center;'), 'hosting/clouddock/index.html .cta-btn must include justify-content: center;');
 
+// --- /brand/** CORS headers for fast.bodock.753210.xyz -> bodock.753210.xyz/brand/identity.json ---
+const bodockHosting = firebaseJson.hosting.find((h) => h.target === 'bodock');
+assert.ok(bodockHosting, 'firebase.json must contain bodock target');
+const brandHeaderRule = bodockHosting.headers.find((r) => r.source === '/brand/**');
+assert.ok(brandHeaderRule, 'firebase.json bodock target must include /brand/** header rule');
+const brandHeaderMap = Object.fromEntries(brandHeaderRule.headers.map((h) => [h.key, h.value]));
+assert.equal(brandHeaderMap['Access-Control-Allow-Origin'], '*');
+assert.equal(brandHeaderMap['Cache-Control'], 'public, max-age=3600');
+
+const bodockHeadersFile = fs.readFileSync(path.join(root, 'hosting/bodock/_headers'), 'utf8');
+assert.ok(bodockHeadersFile.includes('/brand/*'), 'hosting/bodock/_headers must include /brand/* block');
+assert.match(bodockHeadersFile, /\/brand\/\*[\s\S]*?Access-Control-Allow-Origin:\s*\*/);
+assert.match(bodockHeadersFile, /\/brand\/\*[\s\S]*?Cache-Control:\s*public,\s*max-age=3600/);
+
 console.log('ALL LANDING PAGE & HOSTING REGRESSION TESTS PASSED');
