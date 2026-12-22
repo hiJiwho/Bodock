@@ -43,6 +43,19 @@ abstract final class BodockDomains {
   /// Teacher web console hostname.
   static const String teacherConsoleHost = 'teach.753210.xyz';
 
+  /// Teacher fast-entry alias hostname.
+  static const String teacherFastHost = 'teacher.fast.bodock.753210.xyz';
+
+  /// Legacy Firebase Hosting default hostname for the teacher console.
+  static const String legacyTeacherConsoleHost = 'bodock-teacher.web.app';
+
+  /// Hostnames whose initial Bo-dock role defaults to `'teacher'`.
+  static const Set<String> teacherDefaultRoleHosts = <String>{
+    teacherConsoleHost,
+    legacyTeacherConsoleHost,
+    teacherFastHost,
+  };
+
   /// CloudDock connect web portal URL.
   static const String cloudConnectPortalUrl =
       'https://clouddock.753210.xyz/connect/';
@@ -253,5 +266,36 @@ abstract final class BodockDomains {
         host.endsWith('.753210.xyz') ||
         host == 'bodock-login.web.app' ||
         host == 'bodock-login-os.web.app';
+  }
+
+  /// Returns `true` if [host] is a teacher-default entry host
+  /// (`teach.753210.xyz`, `bodock-teacher.web.app`, or
+  /// `teacher.fast.bodock.753210.xyz`).
+  static bool isTeacherDefaultHost(String host) {
+    final lower = host.trim().toLowerCase();
+    if (lower.isEmpty) return false;
+    return teacherDefaultRoleHosts.contains(lower);
+  }
+
+  /// Resolves the default initial Bo-dock role for [uri] (e.g. `Uri.base` on web).
+  ///
+  /// Precedence:
+  /// 1. Explicit valid `?role=` query parameter (`teacher` or `class`).
+  /// 2. Known teacher-default entry hosts ([teacherDefaultRoleHosts]) -> `'teacher'`.
+  /// 3. [fallback] (defaults to `'class'`).
+  static String resolveDefaultRoleForUri(
+    Uri? uri, {
+    String fallback = 'class',
+  }) {
+    if (uri != null) {
+      final queryRole = uri.queryParameters['role']?.trim().toLowerCase();
+      if (queryRole == 'teacher' || queryRole == 'class') {
+        return queryRole;
+      }
+      if (isTeacherDefaultHost(uri.host)) {
+        return 'teacher';
+      }
+    }
+    return fallback;
   }
 }

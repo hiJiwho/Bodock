@@ -268,3 +268,27 @@ test('controller handles manifest load error, install error, and fallback downlo
   assert.equal(fallbacksAndroid[0].id, 'bodock');
   assert.ok(fallbacksAndroid[0].downloadUrl.endsWith('.apk'));
 });
+
+test('panel-unsupported includes Codock Web Studio and Bo-dock Android APK fallback links, and app.js uses natural Korean/OS casing', () => {
+  const indexHtml = fs.readFileSync(path.join(installDir, 'index.html'), 'utf8');
+  const panelMatch = indexHtml.match(/<section id="panel-unsupported"[\s\S]*?<\/section>/);
+  assert.ok(panelMatch, 'hosting/install/index.html must contain #panel-unsupported');
+  const panelHtml = panelMatch[0];
+  assert.ok(panelHtml.includes('https://codock.753210.xyz'), '#panel-unsupported must link to https://codock.753210.xyz');
+  assert.ok(panelHtml.includes('https://android.bodock.install.753210.xyz'), '#panel-unsupported must link to https://android.bodock.install.753210.xyz');
+
+  const appSource = fs.readFileSync(path.join(installDir, 'app.js'), 'utf8');
+  assert.ok(!appSource.includes('은(는)'), 'hosting/install/app.js must not use awkward 은(는) particle');
+
+  assert.equal(App.formatOsLabel('android'), 'Android');
+  assert.equal(App.formatOsLabel('windows'), 'Windows');
+  assert.equal(App.formatOsLabel('macos'), 'macOS');
+  assert.equal(
+    App.formatUnsupportedAppMessage('Codock Studio', 'android'),
+    'Codock Studio는 현재 선택한 Android 환경을 지원하지 않습니다.',
+  );
+  assert.equal(
+    App.formatUnsupportedAppMessage('Bo-dock', 'android'),
+    'Bo-dock은 현재 선택한 Android 환경을 지원하지 않습니다.',
+  );
+});

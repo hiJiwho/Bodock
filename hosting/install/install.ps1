@@ -500,6 +500,7 @@ Write-AgentLog -Level 'INFO' -Message 'Return to https://install.753210.xyz in y
 
 $shouldExit = $false
 $deadline = [DateTime]::UtcNow.AddSeconds($IdleTimeoutSeconds)
+$async = $null
 
 try {
     while (-not $shouldExit -and $listener.IsListening) {
@@ -508,7 +509,9 @@ try {
             break
         }
 
-        $async = $listener.BeginGetContext($null, $null)
+        if ($null -eq $async) {
+            $async = $listener.BeginGetContext($null, $null)
+        }
         if (-not $async.AsyncWaitHandle.WaitOne(1000)) {
             continue
         }
@@ -516,7 +519,9 @@ try {
         $context = $null
         try {
             $context = $listener.EndGetContext($async)
+            $async = $null
         } catch {
+            $async = $null
             if (-not $listener.IsListening) { break }
             continue
         }

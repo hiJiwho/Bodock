@@ -357,6 +357,20 @@ class StaticContractAndSyntaxTests(unittest.TestCase):
         self.assertNotIn("New-Service", text)
         self.assertNotIn("bodock-tools", text)
 
+        # Fix 5: Reuse $async across WaitOne(1000) timeouts instead of leaking orphaned BeginGetContext handles
+        loop_idx = text.index("while (-not $shouldExit -and $listener.IsListening)")
+        pre_loop = text[:loop_idx]
+        in_loop = text[loop_idx:]
+        self.assertIn("$async = $null", pre_loop, "$async = $null must be declared before the listener while loop")
+        self.assertRegex(
+            in_loop,
+            r"if\s*\(\$null\s*-eq\s*\$async\)\s*\{\s*\$async\s*=\s*\$listener\.BeginGetContext\(\$null,\s*\$null\)\s*\}",
+        )
+        self.assertRegex(
+            in_loop,
+            r"\$context\s*=\s*\$listener\.EndGetContext\(\$async\)\s*\r?\n\s*\$async\s*=\s*\$null",
+        )
+
     def test_windows_installer_csharp_contracts(self) -> None:
         csproj = (WIN_LAUNCHER_DIR / "BodockInstaller.csproj").read_text(encoding="utf-8")
         manifest = (WIN_LAUNCHER_DIR / "app.manifest").read_text(encoding="utf-8")

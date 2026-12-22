@@ -805,12 +805,15 @@ class BodockModuleManager extends ChangeNotifier {
     this.sysmodRegistryUrl = BodockDomains.sysmodRegistryUrl,
     BodockSyscalls? syscalls,
     BodockDriveWriteService? driveWriteService,
+    String? initialUserRole,
   })  : fallbackRegistryUrl = fallbackRegistryUrl ??
             (registryUrl == defaultStoreRegistryUrl
                 ? fallbackStoreRegistryUrl
                 : null),
         syscalls = syscalls ?? BodockSyscalls(),
-        _driveWriteService = driveWriteService ?? BodockDriveWriteService() {
+        _driveWriteService = driveWriteService ?? BodockDriveWriteService(),
+        _defaultUserRole = _normalizeInitialRole(initialUserRole),
+        _userRole = _normalizeInitialRole(initialUserRole) {
     if (!kIsWeb && HttpOverrides.current == null) {
       installBodockHttpOverrides();
     }
@@ -1164,6 +1167,29 @@ class BodockModuleManager extends ChangeNotifier {
 
   static const List<String> validRoles = ['teacher', 'class'];
   static const List<String> activeRoles = ['teacher', 'class'];
+
+  /// Resolves the default initial user role from [uri] (defaults to `Uri.base`
+  /// on web) via [BodockDomains.resolveDefaultRoleForUri].
+  /// Returns `'class'` on non-web platforms unless [isWeb] is explicitly `true`.
+  static String resolveInitialRole({
+    Uri? uri,
+    bool isWeb = kIsWeb,
+  }) {
+    if (!isWeb) return 'class';
+    final resolved = BodockDomains.resolveDefaultRoleForUri(
+      uri ?? Uri.base,
+      fallback: 'class',
+    );
+    return validRoles.contains(resolved) ? resolved : 'class';
+  }
+
+  static String _normalizeInitialRole(String? role) {
+    if (role != null) {
+      final normalized = role.trim().toLowerCase();
+      if (validRoles.contains(normalized)) return normalized;
+    }
+    return resolveInitialRole();
+  }
   static const Set<String> hiddenStudentModuleIds = {
     'mod-student',
     'mod-timetable-student',
@@ -1424,7 +1450,8 @@ class BodockModuleManager extends ChangeNotifier {
   String _pptOverlayTarget = 'ppt';
 
   // Persisted Boardest-style OOBE / school & teacher profile state
-  String _userRole = 'class';
+  final String _defaultUserRole;
+  String _userRole;
   String _schoolId = '';
   String _schoolName = '';
   int _comciganCode = 0;
@@ -3369,7 +3396,7 @@ class BodockModuleManager extends ChangeNotifier {
 
   /// Resets the persisted OOBE profile so the OOBE wizard runs again on next boot.
   Future<void> resetOobe() async {
-    _userRole = 'class';
+    _userRole = _defaultUserRole;
     _schoolId = '';
     _schoolName = '';
     _comciganCode = 0;
@@ -3504,8 +3531,8 @@ class BodockModuleManager extends ChangeNotifier {
     if (rawOobe != null && rawOobe.isNotEmpty) {
       try {
         final decoded = jsonDecode(rawOobe) as Map<String, dynamic>;
-        final role = decoded['role']?.toString() ?? 'class';
-        _userRole = validRoles.contains(role) ? role : 'class';
+        final role = decoded['role']?.toString() ?? _defaultUserRole;
+        _userRole = validRoles.contains(role) ? role : _defaultUserRole;
         _schoolId = decoded['schoolId']?.toString() ?? '';
         _schoolName = decoded['schoolName']?.toString() ?? '';
         _comciganCode = _parseIntValue(decoded['comciganCode']);
@@ -3585,8 +3612,8 @@ class BodockModuleManager extends ChangeNotifier {
     if (rawOobe != null && rawOobe.isNotEmpty) {
       try {
         final decoded = jsonDecode(rawOobe) as Map<String, dynamic>;
-        final role = decoded['role']?.toString() ?? 'class';
-        _userRole = validRoles.contains(role) ? role : 'class';
+        final role = decoded['role']?.toString() ?? _defaultUserRole;
+        _userRole = validRoles.contains(role) ? role : _defaultUserRole;
         _schoolId = decoded['schoolId']?.toString() ?? '';
         _schoolName = decoded['schoolName']?.toString() ?? '';
         _comciganCode = _parseIntValue(decoded['comciganCode']);
