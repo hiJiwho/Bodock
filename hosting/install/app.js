@@ -97,6 +97,14 @@
     return `${name}${particle} 현재 선택한 ${osLabel} 환경을 지원하지 않습니다.`;
   }
 
+  function resolveInstallerTitle(selectedApps) {
+    const isCodockOnly =
+      Array.isArray(selectedApps) &&
+      selectedApps.length === 1 &&
+      String(selectedApps[0] || '').toLowerCase() === 'codock';
+    return isCodockOnly ? 'Codock 통합 인스톨러' : 'Bo-dock 통합 인스톨러';
+  }
+
   function getAppMeta(manifest, appId) {
     if (!manifest || !Array.isArray(manifest.apps)) return null;
     const key = String(appId || '').toLowerCase();
@@ -204,6 +212,7 @@
     const isDocumentHidden = (deps && deps.isDocumentHidden) || (() => (
       typeof document !== 'undefined' ? Boolean(document.hidden) : false
     ));
+    const doc = (deps && deps.document) || (typeof document !== 'undefined' ? document : null);
     const setTimer = (deps && deps.setTimeout) || setTimeout;
     const clearTimer = (deps && deps.clearTimeout) || clearTimeout;
     const onStateChange = (deps && deps.onStateChange) || (() => {});
@@ -369,6 +378,14 @@
         state.selectedApps = resolved.selectedApps.slice();
         state.isLauncher = resolved.isLauncher;
         state.phase = computeIdlePhase(state);
+        if (doc) {
+          const installerTitle = resolveInstallerTitle(state.selectedApps);
+          doc.title = installerTitle;
+          if (typeof doc.querySelector === 'function') {
+            const h1 = doc.querySelector('h1');
+            if (h1) h1.textContent = installerTitle;
+          }
+        }
         notify();
 
         if (state.phase === STATES.WAITING_BRIDGE) {
@@ -861,6 +878,7 @@
     DEFAULT_BRIDGE_URL,
     formatOsLabel,
     formatUnsupportedAppMessage,
+    resolveInstallerTitle,
     validateManifest,
     buildInstallPayload,
     getFallbackDownloads,

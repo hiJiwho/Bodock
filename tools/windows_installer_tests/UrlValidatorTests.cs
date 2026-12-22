@@ -68,4 +68,23 @@ public sealed class UrlValidatorTests
     {
         Assert.Equal(expected, UrlValidator.IsAllowedWebView2BootstrapperUrl(url));
     }
+
+    [Theory]
+    [InlineData("https://aka.ms/vs/17/release/vc_redist.x64.exe", true)]
+    [InlineData("https://download.visualstudio.microsoft.com/download/pr/ced55bd0-7b56-4221-832d-ba87f2f40e8c/CC0FF0EB1DC3F5188AE6300FAEF32BF5BEEBA4BDD6E8E445A9184072096B713B/VC_redist.x64.exe", true)]
+    [InlineData("https://download.visualstudio.microsoft.com/download/pr/11111111-2222-3333-4444-555555555555/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/VC_redist.x64.exe", true)]
+    [InlineData("http://aka.ms/vs/17/release/vc_redist.x64.exe", false)]
+    [InlineData("https://aka.ms/vs/17/release/vc_redist.x86.exe", false)]
+    [InlineData("https://aka.ms/other", false)]
+    [InlineData("https://aka.ms:8443/vs/17/release/vc_redist.x64.exe", false)]
+    [InlineData("https://aka.ms/vs/17/release/../release/vc_redist.x64.exe", false)]
+    [InlineData("https://download.visualstudio.microsoft.com/download/pr/not-a-guid/CC0FF0EB1DC3F5188AE6300FAEF32BF5BEEBA4BDD6E8E445A9184072096B713B/VC_redist.x64.exe", false)]
+    [InlineData("https://download.visualstudio.microsoft.com/download/pr/ced55bd0-7b56-4221-832d-ba87f2f40e8c/short/VC_redist.x64.exe", false)]
+    [InlineData("https://download.visualstudio.microsoft.com/download/pr/ced55bd0-7b56-4221-832d-ba87f2f40e8c/CC0FF0EB1DC3F5188AE6300FAEF32BF5BEEBA4BDD6E8E445A9184072096B713B/other.exe", false)]
+    [InlineData("https://go.microsoft.com/fwlink/p/?LinkId=2124703", false)]
+    [InlineData("https://evil.example.com/vs/17/release/vc_redist.x64.exe", false)]
+    public void ValidatesVcRedistUrls(string url, bool expected)
+    {
+        Assert.Equal(expected, UrlValidator.IsAllowedVcRedistUrl(url));
+    }
 }

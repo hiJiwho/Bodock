@@ -304,3 +304,55 @@ test('hosting/install includes compact modal wrapper for connected local bridge 
   assert.ok(stylesCss.includes('max-width: 520px;'), 'modal width should be compact (~520px)');
   assert.ok(appSource.includes("classList.toggle('is-modal'"), 'app.js must toggle modal mode when bridge connects');
 });
+
+test('QA-D: boot() sets h1 textContent and document.title based on codock-only vs default selection', async () => {
+  assert.equal(App.resolveInstallerTitle(['codock']), 'Codock 통합 인스톨러');
+  assert.equal(App.resolveInstallerTitle(['bodock']), 'Bo-dock 통합 인스톨러');
+  assert.equal(App.resolveInstallerTitle(['bodock', 'codock']), 'Bo-dock 통합 인스톨러');
+  assert.equal(App.resolveInstallerTitle([]), 'Bo-dock 통합 인스톨러');
+
+  const cases = [
+    {
+      hostname: 'windows.codock.install.753210.xyz',
+      search: '',
+      expected: 'Codock 통합 인스톨러',
+    },
+    {
+      hostname: 'install.753210.xyz',
+      search: '?app=codock',
+      expected: 'Codock 통합 인스톨러',
+    },
+    {
+      hostname: 'windows.bodock.install.753210.xyz',
+      search: '',
+      expected: 'Bo-dock 통합 인스톨러',
+    },
+    {
+      hostname: 'install.753210.xyz',
+      search: '?app=bodock,codock',
+      expected: 'Bo-dock 통합 인스톨러',
+    },
+  ];
+
+  for (const tc of cases) {
+    const h1 = { textContent: 'initial' };
+    const mockDoc = {
+      title: 'initial',
+      querySelector: (sel) => (sel === 'h1' ? h1 : null),
+    };
+    const ctrl = App.createInstallerController({
+      fetch: async (url) => {
+        if (url === './apps.json') return { ok: true, status: 200, json: async () => appsManifest };
+        throw new Error('ECONNREFUSED');
+      },
+      getLocation: () => ({ hostname: tc.hostname, search: tc.search }),
+      getUserAgent: () => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+      document: mockDoc,
+      pingIntervalMs: 10000,
+    });
+    await ctrl.boot();
+    ctrl.stopPolling();
+    assert.equal(h1.textContent, tc.expected, `h1 mismatch for ${tc.hostname}${tc.search}`);
+    assert.equal(mockDoc.title, tc.expected, `document.title mismatch for ${tc.hostname}${tc.search}`);
+  }
+});

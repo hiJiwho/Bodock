@@ -12,6 +12,10 @@ internal static class UrlValidator
         @"\A/hiJiwho/(Bodock-releases|Bodock|Codock)/",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
+    private static readonly Regex AllowedVcRedistCdnPathRegex = new(
+        @"\A/download/pr/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{64}/VC_redist\.x64\.exe\z",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
     private static readonly HashSet<string> AllowedStaticHosts = new(StringComparer.OrdinalIgnoreCase)
     {
         "objects.githubusercontent.com",
@@ -72,6 +76,31 @@ internal static class UrlValidator
         {
             if (host.EndsWith(suffix, StringComparison.Ordinal))
                 return true;
+        }
+
+        return false;
+    }
+
+    public static bool IsAllowedVcRedistUrl(string? url)
+    {
+        if (!TryParseSafeHttpsUri(url, out var trimmed, out var uri))
+            return false;
+
+        if (!HasSafePath(trimmed, uri))
+            return false;
+
+        var host = uri.Host.ToLowerInvariant();
+        if (host == "aka.ms")
+        {
+            return string.Equals(
+                uri.AbsolutePath,
+                "/vs/17/release/vc_redist.x64.exe",
+                StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (host == "download.visualstudio.microsoft.com")
+        {
+            return AllowedVcRedistCdnPathRegex.IsMatch(uri.AbsolutePath);
         }
 
         return false;

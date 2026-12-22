@@ -73,14 +73,45 @@ internal sealed class InstallEngine
             var launched = false;
             if (options.LaunchAfterInstall)
             {
-                reportProgress(descriptor.Id, $"{descriptor.DisplayName} 실행 중...");
-                Process.Start(new ProcessStartInfo
+                var vcReady = VcRedistBootstrapper.IsRuntimeInstalled(out _);
+                if (!vcReady)
                 {
-                    FileName = exePath,
-                    WorkingDirectory = workDir,
-                    UseShellExecute = true,
-                });
-                launched = true;
+                    reportProgress(descriptor.Id, "Visual C++ 런타임이 설치되어 있지 않아 설치를 시도합니다...");
+                    try
+                    {
+                        vcReady = await VcRedistBootstrapper.DownloadAndInstallAsync(
+                            msg => reportProgress(descriptor.Id, msg),
+                            ct).ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        Trace.TraceWarning($"[BodockInstaller] Pre-launch VC++ Redistributable install failed: {ex}");
+                        reportProgress(descriptor.Id, $"Visual C++ 런타임 설치 실패: {ex.Message}");
+                    }
+
+                    if (!vcReady)
+                    {
+                        vcReady = VcRedistBootstrapper.IsRuntimeInstalled(out _);
+                    }
+                }
+
+                if (vcReady)
+                {
+                    reportProgress(descriptor.Id, $"{descriptor.DisplayName} 실행 중...");
+                    Process.Start(new ProcessStartInfo
+                    {
+                        FileName = exePath,
+                        WorkingDirectory = workDir,
+                        UseShellExecute = true,
+                    });
+                    launched = true;
+                }
+                else
+                {
+                    reportProgress(
+                        descriptor.Id,
+                        "Visual C++ 런타임이 설치되지 않아 자동 실행을 건너뜁니다. Microsoft Visual C++ 2015-2022(x64) 설치 후 앱을 실행해 주세요.");
+                }
             }
 
             return new WebInstallResultItem

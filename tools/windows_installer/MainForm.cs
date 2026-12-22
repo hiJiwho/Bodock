@@ -95,6 +95,49 @@ internal sealed class MainForm : Form
                 }
             }
 
+            SetStatusText("Microsoft Visual C++ 런타임을 확인하는 중...");
+            if (!VcRedistBootstrapper.IsRuntimeInstalled(out _))
+            {
+                var vcChoice = MessageBox.Show(
+                    this,
+                    "앱 실행에 필요한 Microsoft Visual C++ 2015-2022 재배포 가능 패키지(x64)가 설치되어 있지 않습니다.\n\n" +
+                    "지금 Microsoft 공식 패키지를 다운로드해 설치할까요?\n" +
+                    "('아니오'를 선택하면 설치를 건너뛰고 계속 진행합니다.)",
+                    WindowTitle,
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Information);
+
+                if (vcChoice == DialogResult.Yes)
+                {
+                    try
+                    {
+                        var vcInstalled = await VcRedistBootstrapper.DownloadAndInstallAsync(
+                            SetStatusText,
+                            CancellationToken.None);
+
+                        if (!vcInstalled)
+                        {
+                            MessageBox.Show(
+                                this,
+                                "Visual C++ 런타임 설치가 완료되지 않았습니다.\n앱 실행 시 런타임이 필요할 수 있습니다. 인스톨러는 계속 진행합니다.",
+                                WindowTitle,
+                                MessageBoxButtons.OK,
+                                MessageBoxIcon.Warning);
+                        }
+                    }
+                    catch (Exception vcEx)
+                    {
+                        Trace.TraceWarning($"[BodockInstaller] VC++ Redistributable install failed: {vcEx}");
+                        MessageBox.Show(
+                            this,
+                            $"Visual C++ 런타임 설치 중 오류가 발생했습니다.\n{vcEx.Message}\n\n인스톨러는 계속 진행합니다.",
+                            WindowTitle,
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Warning);
+                    }
+                }
+            }
+
             SetStatusText("인스톨러 화면을 불러오는 중...");
 
             var userDataFolder = Path.Combine(

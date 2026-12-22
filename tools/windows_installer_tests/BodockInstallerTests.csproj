@@ -12,10 +12,12 @@
     <Compile Include="../windows_installer/AppCatalog.cs" Link="AppCatalog.cs" />
     <Compile Include="../windows_installer/DownloadFileHelper.cs" Link="DownloadFileHelper.cs" />
     <Compile Include="../windows_installer/UiThreadDispatcher.cs" Link="UiThreadDispatcher.cs" />
+    <Compile Include="../windows_installer/VcRedistBootstrapper.cs" Link="VcRedistBootstrapper.cs" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="Microsoft.Win32.Registry" Version="5.0.0" />
     <PackageReference Include="xunit" Version="2.9.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
   </ItemGroup>
