@@ -81,6 +81,7 @@
       }
     })();
   </script>
+  <script src="https://login.bodock.753210.xyz/sso-client.js" defer></script>
 </head>
 <body>
   <header class="bar">
@@ -171,7 +172,7 @@
       // 0. QR (Zero-Persistence CloudDock QR Session Module: class.basic.qr / teacher.basic.qr)
       if (modId === 'qr') {
         const sid = (new URLSearchParams(location.search).get('sid')) || (crypto.randomUUID ? crypto.randomUUID().slice(0, 12) : String(Date.now()));
-        const connectUrl = `https://clouddock.web.app/connect/?role=teacher&sid=${encodeURIComponent(sid)}&school=${encodeURIComponent(roomKey)}`;
+        const connectUrl = `https://clouddock.753210.xyz/connect/?role=teacher&sid=${encodeURIComponent(sid)}&school=${encodeURIComponent(roomKey)}`;
         body.replaceChildren();
         const box = document.createElement('div');
         box.className = 'box';
@@ -296,7 +297,7 @@
           const cl = document.getElementById('ttClass').value.trim();
           document.getElementById('ttMsg').textContent = 'comcigan.753210.xyz에서 실시간 시간표 조회 중...';
           try {
-            const r = await fetch(`https://comcigan.753210.xyz/api/comcigan/by-neis?office=${encodeURIComponent(of)}&neisCode=${encodeURIComponent(sc)}&grade=${encodeURIComponent(gr)}&class=${encodeURIComponent(cl)}`);
+            const r = await fetch(`https://bodock.753210.xyz/api/comcigan/by-neis?office=${encodeURIComponent(of)}&neisCode=${encodeURIComponent(sc)}&grade=${encodeURIComponent(gr)}&class=${encodeURIComponent(cl)}`);
             const j = await r.json();
             if (j.ok && j.timetable) {
               const next = {};

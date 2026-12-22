@@ -25,13 +25,13 @@ abstract final class BodockDomains {
   // ---------------------------------------------------------------------------
 
   /// Official Bo-dock portal & standalone HTML web modules host.
-  static const String portalBaseUrl = 'https://bodock.web.app';
+  static const String portalBaseUrl = 'https://bodock.753210.xyz';
 
   /// Official Bo-dock Flutter Web launcher / class shell host.
-  static const String webLauncherBaseUrl = 'https://bodock-class-753210.web.app';
+  static const String webLauncherBaseUrl = 'https://fast.bodock.753210.xyz';
 
   /// Unified Google OAuth login portal host (Firebase Hosting target `bodock-login`).
-  static const String loginPortalBaseUrl = 'https://bodock-login.web.app';
+  static const String loginPortalBaseUrl = 'https://login.bodock.753210.xyz';
 
   /// Authorized fallback login portal host when `bodock-login.web.app` returns
   /// `auth/unauthorized-domain` before Firebase Console Authorized domains update.
@@ -40,21 +40,34 @@ abstract final class BodockDomains {
   static const String loginPortalFallbackUrl = 'https://login.bodock.753210.xyz';
 
   /// Short CDN & Layer 1A sysmod / kernel version host.
-  static const String cdnBaseUrl = 'https://bdo.web.app';
+  static const String cdnBaseUrl = 'https://bdo.753210.xyz';
 
   /// Teacher web console host.
-  static const String teacherConsoleBaseUrl = 'https://bodock-teacher.web.app';
+  static const String teacherConsoleBaseUrl = 'https://teach.753210.xyz';
+
+  /// Teacher web console hostname.
+  static const String teacherConsoleHost = 'teach.753210.xyz';
 
   /// CloudDock connect web portal URL.
-  static const String cloudConnectPortalUrl = 'https://clouddock.web.app/connect/';
+  static const String cloudConnectPortalUrl =
+      'https://clouddock.753210.xyz/connect/';
 
   /// Legacy Boardest CloudDock QR pairing host (authorized Firebase Hosting domain).
   static const String legacyCloudConnectBaseUrl =
-      'https://boardest-cloud-connect.web.app';
+      'https://clouddock.753210.xyz/connect';
 
   /// Legacy Boardest Teacher OAuth host (authorized Firebase Hosting domain).
   static const String legacyTeacherOAuthBaseUrl =
-      'https://boardest-teacher-oauth.web.app';
+      'https://login.bodock.753210.xyz';
+
+  /// Codock Studio landing portal host (strictly separated from Bo-dock).
+  static const String codockPortalBaseUrl = 'https://codock.753210.xyz';
+
+  /// Codock Studio web editor host.
+  static const String codockEditorBaseUrl = 'https://edit.codock.753210.xyz';
+
+  /// Unified installer portal host.
+  static const String installerPortalBaseUrl = 'https://install.753210.xyz';
 
   // ---------------------------------------------------------------------------
   // Derived Canonical Endpoints (*.web.app)
@@ -109,22 +122,27 @@ abstract final class BodockDomains {
 
   /// Cloudflare Worker JSON API proxy for Comcigan timetables.
   /// (Hosted on Cloudflare Workers Custom Domain, not Firebase Hosting.)
-  static const String comciganProxyBaseUrl = 'https://comcigan.753210.xyz';
+  static const String comciganProxyBaseUrl = portalBaseUrl;
 
   /// Cloudflare Worker public REST API for BDM Cloud (teacher Google Drive
   /// `appDataFolder`, TBP links, `.BDM` metadata, and class-shared files).
   /// (Hosted on Cloudflare Workers Custom Domain, not Firebase Hosting.)
-  static const String bdmCloudApiBaseUrl = 'https://cloud.bodock.753210.xyz';
+  static const String bdmCloudApiBaseUrl = portalBaseUrl;
+
+  /// Firebase Functions OAuth token exchange / refresh API base URL.
+  static const String cloudAuthApiBaseUrl = portalBaseUrl;
 
   /// Map of external `.753210.xyz` alias hosts to their canonical `*.web.app`
   /// primary origins for backward-compatible link normalization / fallback.
   static const Map<String, String> legacyExternalAliases = <String, String>{
-    'bodock.753210.xyz': portalBaseUrl,
-    'fast.bodock.753210.xyz': webLauncherBaseUrl,
-    'teach.753210.xyz': webLauncherBaseUrl,
-    'login.bodock.753210.xyz': loginPortalBaseUrl,
-    'bdo.753210.xyz': cdnBaseUrl,
-    'bdm.753210.xyz': webLauncherBaseUrl,
+    'bodock.web.app': portalBaseUrl,
+    'bodock-class-753210.web.app': webLauncherBaseUrl,
+    'bodock-teacher.web.app': teacherConsoleBaseUrl,
+    'bodock-login.web.app': loginPortalBaseUrl,
+    'bdo.web.app': cdnBaseUrl,
+    'bdm.web.app': 'https://bdm.753210.xyz',
+    'clouddock.web.app': 'https://clouddock.753210.xyz',
+    'codock-by-jiwho.web.app': codockPortalBaseUrl,
   };
 
   // ---------------------------------------------------------------------------

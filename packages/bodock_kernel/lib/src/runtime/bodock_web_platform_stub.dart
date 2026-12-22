@@ -137,3 +137,14 @@ void Function() bodockWebListenStorageChanges(
 
 /// Broadcasts a storage key update to sibling tabs/popups on Flutter Web.
 void bodockWebBroadcastStorageKey(String key) {}
+
+/// Restores an active cross-subdomain SSO session via `login.bodock.753210.xyz/sso.html`.
+/// Always returns `null` off web.
+Future<Map<String, String>?> bodockWebRestoreSsoSession({
+  Duration timeout = const Duration(milliseconds: 3500),
+}) async =>
+    null;
+
+/// Triggers global cross-subdomain SSO logout across `*.753210.xyz`.
+/// No-op off web.
+Future<void> bodockWebTriggerSsoLogout() async {}

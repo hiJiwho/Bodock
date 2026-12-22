@@ -13,7 +13,7 @@ const String kBoardestTeacherOAuthUrl = BodockDomains.legacyTeacherOAuthBaseUrl;
 
 /// Canonical Cloudflare Worker endpoint for Google OAuth2 refresh token exchange.
 const String kBoardestTokenRefreshWorkerUrl =
-    'https://boardest-cloud-token.jiwho.workers.dev/api/auth/token/refresh';
+    '${BodockDomains.cloudAuthApiBaseUrl}/api/auth/token/refresh';
 
 /// Top-level helper delegating to [BodockDriveWriteService.isTokenNearExpiry].
 bool isTokenNearExpiry(

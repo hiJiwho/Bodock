@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>Bo-dock SSO Bridge</title>
+</head>
+<body>
+<script>
+(function () {
+  'use strict';
+
+  var ORIGIN_RE = /^https:\/\/([a-z0-9-]+\.)*753210\.xyz$/i;
+  var LOCAL_ORIGIN_RE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i;
+  var STORAGE_KEY = 'bodock_sso_session_v1';
+  var LOGOUT_KEY = 'bodock_sso_logout_ts';
+  var COOKIE_NAME = 'bodock_sso';
+  var CHANNEL_NAME = 'bodock-sso-v1';
+
+  function isAllowedOrigin(origin) {
+    if (typeof origin !== 'string' || !origin) return false;
+    return ORIGIN_RE.test(origin) || LOCAL_ORIGIN_RE.test(origin);
+  }
+
+  function readSession() {
+    try {
+      var raw = window.localStorage.getItem(STORAGE_KEY);
+      if (!raw) return null;
+      var parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return null;
+      if (parsed.expiresAt && Number(parsed.expiresAt) > 0 && Date.now() >= Number(parsed.expiresAt)) {
+        return null;
+      }
+      return {
+        email: parsed.email || '',
+        name: parsed.name || '',
+        photo: parsed.photo || '',
+        accessToken: parsed.accessToken || '',
+        idToken: parsed.idToken || '',
+        expiresAt: parsed.expiresAt || 0,
+        updatedAt: parsed.updatedAt || 0
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function clearSession() {
+    try { window.localStorage.removeItem(STORAGE_KEY); } catch (_) {}
+    try { window.localStorage.setItem(LOGOUT_KEY, String(Date.now())); } catch (_) {}
+    try {
+      document.cookie = COOKIE_NAME + '=; Domain=.753210.xyz; Path=/; Max-Age=0; Secure; SameSite=Lax';
+    } catch (_) {}
+  }
+
+  var bc = null;
+  try {
+    if (typeof BroadcastChannel === 'function') {
+      bc = new BroadcastChannel(CHANNEL_NAME);
+      bc.onmessage = function (ev) {
+        if (ev && ev.data && ev.data.type === 'BODOCK_SSO_LOGOUT') {
+          try {
+            if (window.parent && window.parent !== window) {
+              window.parent.postMessage({ type: 'BODOCK_SSO_LOGOUT' }, '*');
+            }
+          } catch (_) {}
+        }
+      };
+    }
+  } catch (_) {}
+
+  window.addEventListener('message', function (event) {
+    if (!isAllowedOrigin(event.origin)) return;
+    var data = event.data;
+    if (!data || typeof data !== 'object') return;
+
+    if (data.type === 'BODOCK_SSO_REQUEST') {
+      var session = readSession();
+      try {
+        event.source.postMessage(
+          {
+            type: 'BODOCK_SSO_SESSION',
+            requestId: data.requestId || '',
+            authenticated: Boolean(session && (session.accessToken || session.idToken || session.email)),
+            session: session
+          },
+          event.origin
+        );
+      } catch (_) {}
+      return;
+    }
+
+    if (data.type === 'BODOCK_SSO_LOGOUT') {
+      clearSession();
+      try { if (bc) bc.postMessage({ type: 'BODOCK_SSO_LOGOUT', ts: Date.now() }); } catch (_) {}
+      try {
+        event.source.postMessage(
+          { type: 'BODOCK_SSO_LOGOUT_ACK', requestId: data.requestId || '' },
+          event.origin
+        );
+      } catch (_) {}
+    }
+  });
+})();
+</script>
+</body>
+</html>

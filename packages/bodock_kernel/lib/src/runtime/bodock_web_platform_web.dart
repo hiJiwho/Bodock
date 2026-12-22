@@ -950,3 +950,46 @@ Future<BodockPickedFile?> bodockWebPickFile({
   input.click();
   return completer.future;
 }
+
+/// Restores an active cross-subdomain SSO session via `window.BodockSso`.
+Future<Map<String, String>?> bodockWebRestoreSsoSession({
+  Duration timeout = const Duration(milliseconds: 3500),
+}) async {
+  try {
+    final sso = js_util.getProperty<Object?>(html.window, 'BodockSso');
+    if (sso == null) return null;
+    final promise = js_util.callMethod<Object>(
+      sso,
+      'restoreSession',
+      <Object>[timeout.inMilliseconds],
+    );
+    final result = await js_util.promiseToFuture<Object?>(promise);
+    if (result == null) return null;
+    final map = <String, String>{};
+    for (final key in const <String>[
+      'email',
+      'name',
+      'photo',
+      'accessToken',
+      'idToken',
+    ]) {
+      final v = js_util.getProperty<Object?>(result, key);
+      if (v != null && v.toString().isNotEmpty) {
+        map[key] = v.toString();
+      }
+    }
+    return map.isEmpty ? null : map;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Triggers global cross-subdomain SSO logout across `*.753210.xyz`.
+Future<void> bodockWebTriggerSsoLogout() async {
+  try {
+    final sso = js_util.getProperty<Object?>(html.window, 'BodockSso');
+    if (sso == null) return;
+    final promise = js_util.callMethod<Object>(sso, 'triggerLogout', const <Object>[]);
+    await js_util.promiseToFuture<Object?>(promise);
+  } catch (_) {}
+}
