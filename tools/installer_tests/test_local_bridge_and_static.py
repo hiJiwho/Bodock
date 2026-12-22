@@ -294,6 +294,30 @@ class LiveMacBridgeTests(unittest.TestCase):
             self.assertIn("zip_slip", res_evil.stderr)
 
 
+
+    def test_origin_denied_returns_403(self) -> None:
+        port = find_free_port()
+        proc = self._start_bridge(port, extra_env={"INSTALL_SH_DENY_ORIGIN": "1"})
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            conn.request(
+                "GET",
+                "/ping",
+                headers={
+                    "Host": f"127.0.0.1:{port}",
+                    "Origin": "https://install.753210.xyz",
+                },
+            )
+            resp = conn.getresponse()
+            body = json.loads(resp.read().decode("utf-8"))
+            self.assertEqual(resp.status, 403)
+            self.assertEqual(body.get("error"), "origin_denied")
+            conn.close()
+        finally:
+            proc.terminate()
+            proc.wait(timeout=5)
+
+
 class StaticContractAndSyntaxTests(unittest.TestCase):
     def test_install_sh_bash_syntax(self) -> None:
         res = subprocess.run(["bash", "-n", str(INSTALL_SH)], capture_output=True, text=True, check=False)
@@ -344,12 +368,14 @@ class StaticContractAndSyntaxTests(unittest.TestCase):
         self.assertIn("<RuntimeIdentifier>win-x64</RuntimeIdentifier>", csproj)
         self.assertIn("<IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>", csproj)
         self.assertIn("<PublishTrimmed>false</PublishTrimmed>", csproj)
-        self.assertIn("<AssemblyName>Install</AssemblyName>", csproj)
+        self.assertIn("<AssemblyName>BoDock-Install</AssemblyName>", csproj)
+        self.assertIn("<AssemblyName>Codock-Install</AssemblyName>", csproj)
         self.assertIn("Microsoft.Web.WebView2", csproj)
         self.assertIn('level="asInvoker"', manifest)
 
         self.assertIn(" bodock-inst", main_form)
-        self.assertIn("https://install.753210.xyz/", main_form)
+        self.assertIn("https://windows.bodock.install.753210.xyz/", main_form)
+        self.assertIn("https://windows.codock.install.753210.xyz/", main_form)
         self.assertIn("WebMessageReceived", main_form)
         self.assertIn("IsAllowedOrigin(core.Source)", main_form)
         self.assertIn("AreHostObjectsAllowed = false", main_form)

@@ -92,6 +92,59 @@ def validate_host_header(host_header: str, port: int) -> bool:
     return val in (f"127.0.0.1:{port}", f"localhost:{port}")
 
 
+
+_SESSION_ORIGIN_CONSENT: dict[str, bool] = {}
+
+def _trusted_origins_file() -> Path:
+    return Path.home() / ".config" / "bodock-installer" / "trusted-origins.json"
+
+def confirm_origin_consent(origin: str) -> bool:
+    if not origin:
+        return True
+    if os.environ.get("INSTALL_SH_DENY_ORIGIN", "") == "1":
+        return False
+    if os.environ.get("INSTALL_SH_NO_CONFIRM", "") == "1":
+        return True
+    if os.environ.get("INSTALL_SH_ALLOW_NON_DARWIN", "") == "1" and os.environ.get("INSTALL_SH_REQUIRE_CONSENT", "") != "1":
+        return True
+    if origin in _SESSION_ORIGIN_CONSENT:
+        return _SESSION_ORIGIN_CONSENT[origin]
+    cfg_path = _trusted_origins_file()
+    try:
+        if cfg_path.exists():
+            saved = json.loads(cfg_path.read_text(encoding="utf-8"))
+            if isinstance(saved, list) and origin in saved:
+                _SESSION_ORIGIN_CONSENT[origin] = True
+                return True
+    except Exception:
+        pass
+    approved = False
+    try:
+        if sys.platform == "darwin":
+            script = (
+                f'display dialog "Allow {origin} to connect to local Bo-dock installer bridge?" '
+                'buttons {"Deny", "Allow"} default button "Allow" with title "Bo-dock Installer Consent"'
+            )
+            res = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=60)
+            approved = res.returncode == 0 and "Allow" in (res.stdout or "")
+    except Exception:
+        approved = False
+    _SESSION_ORIGIN_CONSENT[origin] = approved
+    if approved:
+        try:
+            cfg_path.parent.mkdir(parents=True, exist_ok=True)
+            saved = []
+            if cfg_path.exists():
+                cur = json.loads(cfg_path.read_text(encoding="utf-8"))
+                if isinstance(cur, list):
+                    saved = cur
+            if origin not in saved:
+                saved.append(origin)
+            cfg_path.write_text(json.dumps(saved, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+    return approved
+
 def validate_origin(origin: str) -> str | None:
     if not isinstance(origin, str) or not origin.strip():
         return None
@@ -489,9 +542,20 @@ def make_handler(bound_port: int):
             if not ok:
                 return
             if self.path == "/ping":
+                if allowed_origin and not confirm_origin_consent(allowed_origin):
+                    self._send_json(
+                        403,
+                        {
+                            "status": "error",
+                            "error": "origin_denied",
+                            "message": "User denied local installer bridge consent for this origin.",
+                        },
+                        allowed_origin,
+                    )
+                    return
                 self._send_json(
                     200,
-                    {"status": "ready", "os": "macos", "version": AGENT_VERSION},
+                    {"status": "ready", "os": "macos", "version": AGENT_VERSION, "consent": "granted"},
                     allowed_origin,
                 )
                 return
@@ -592,12 +656,15 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--yes", "-y", action="store_true", help="Skip interactive confirmation")
     parser.add_argument("--no-launch", action="store_true", help="Do not launch installed apps")
     parser.add_argument("--apps-json", default=DEFAULT_APPS_JSON_URL, help="URL or local path to apps.json")
+    parser.add_argument("--no-confirm", action="store_true", help="Skip interactive origin consent dialog")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="Loopback port for bridge mode")
     return parser.parse_args(argv)
 
 
 def main(argv: list[str]) -> int:
     args = parse_args(argv)
+    if getattr(args, "no_confirm", False):
+        os.environ["INSTALL_SH_NO_CONFIRM"] = "1"
 
     if not args.app:
         return serve_bridge(args.port)
