@@ -28,12 +28,14 @@ class BodockStoreView extends StatefulWidget {
     this.onOpenModule,
     this.onModuleInstalled,
     this.onPickLocalFile,
+    this.onClose,
   });
 
   final BodockModuleManager manager;
   final FutureOr<void> Function(BodockModuleManifest module)? onOpenModule;
   final Future<void> Function(BodockModuleManifest module)? onModuleInstalled;
   final Future<BodockPickedFile?> Function()? onPickLocalFile;
+  final VoidCallback? onClose;
 
   /// Normalizes a module ID for Store deduplication and matching.
   @visibleForTesting
@@ -115,7 +117,10 @@ class _BodockStoreViewState extends State<BodockStoreView> {
   }
 
   bool _matchesSearch(BodockModuleManifest m) {
-    if (BodockStoreCuration.isExcludedCodockModule(m)) return false;
+    if (BodockStoreCuration.isExcludedCodockModule(m) &&
+        _findInstalledModule(m) == null) {
+      return false;
+    }
     final q = _searchQuery.trim();
     if (q.isEmpty) return true;
     return BodockStoreCuration.searchScore(
@@ -1034,6 +1039,9 @@ class _BodockStoreViewState extends State<BodockStoreView> {
 
           return CallbackShortcuts(
             bindings: <ShortcutActivator, VoidCallback>{
+              if (widget.onClose != null)
+                const SingleActivator(LogicalKeyboardKey.escape):
+                    widget.onClose!,
               const SingleActivator(LogicalKeyboardKey.pageDown): () =>
                   _scrollByPage(_activeScrollController, direction: 1),
               const SingleActivator(LogicalKeyboardKey.pageUp): () =>
@@ -1150,6 +1158,13 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                         ),
                         onPressed: _loading || _updatingAll ? null : _refresh,
                       ),
+                      if (widget.onClose != null)
+                        IconButton(
+                          key: const Key('bodock_store_close_button'),
+                          icon: const Icon(Icons.close_rounded),
+                          tooltip: 'Back',
+                          onPressed: widget.onClose,
+                        ),
                     ],
                   ),
                 ),
@@ -1853,9 +1868,16 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         _favoritesOnly ||
         _recentOnly;
 
+    final installedIds = <String>{
+      for (final m in widget.manager.installedModules) m.id,
+    };
+
     final baseVisible = _dedupeCatalog(allCatalog).where((m) {
       if (_isHiddenModule(m)) return false;
-      if (BodockStoreCuration.isExcludedCodockModule(m)) return false;
+      if (BodockStoreCuration.isExcludedCodockModule(m) &&
+          _findInstalledModule(m) == null) {
+        return false;
+      }
       if (_filter != 'all' && m.layer.name != _filter) return false;
       if (!_showAllRoles &&
           !hasQuery &&
@@ -1876,6 +1898,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       selectedGradeBandId: _selectedGradeBandId,
       selectedLessonPhaseId: _selectedLessonPhaseId,
       currentRole: currentRole,
+      keepExcludedIds: installedIds,
     );
     if (_favoritesOnly) {
       filtered = filtered

@@ -851,6 +851,7 @@ class _BodockClassShellState extends State<BodockClassShell>
                     Expanded(
                       child: BodockStoreView(
                         manager: _manager,
+                        onClose: () => Navigator.of(storeCtx).maybePop(),
                         onOpenModule: (mod) => _openModule(mod),
                         onModuleInstalled: (_) async {
                           if (mounted) setState(() {});

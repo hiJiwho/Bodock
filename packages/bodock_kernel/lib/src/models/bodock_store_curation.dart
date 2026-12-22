@@ -691,12 +691,13 @@ class BodockStoreCuration {
     String? selectedGradeBandId,
     String? selectedLessonPhaseId,
     String? currentRole,
+    Set<String> keepExcludedIds = const {},
   }) {
     final trimmedQuery = query.trim();
     final scored = <({BodockModuleManifest module, int score})>[];
 
     for (final m in modules) {
-      if (isExcludedCodockModule(m)) continue;
+      if (isExcludedCodockModule(m) && !keepExcludedIds.contains(m.id)) continue;
       if (selectedTagId != null &&
           selectedTagId.isNotEmpty &&
           !moduleHasTag(m, selectedTagId)) {

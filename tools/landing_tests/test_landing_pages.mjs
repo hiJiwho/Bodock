@@ -170,4 +170,29 @@ assert.ok(bodockHeadersFile.includes('/brand/*'), 'hosting/bodock/_headers must 
 assert.match(bodockHeadersFile, /\/brand\/\*[\s\S]*?Access-Control-Allow-Origin:\s*\*/);
 assert.match(bodockHeadersFile, /\/brand\/\*[\s\S]*?Cache-Control:\s*public,\s*max-age=3600/);
 
+
+// --- PR: Remove legacy bodock project hosting targets from .firebaserc & deploy-web.yml ---
+const bodockProjectTargets = firebaserc.targets?.bodock?.hosting || {};
+assert.deepEqual(
+  Object.keys(bodockProjectTargets).sort(),
+  ['bdmmod', 'bdmsys', 'bodock-by-jiwho'],
+  '.firebaserc targets.bodock.hosting must keep only bdmsys, bdmmod, and bodock-by-jiwho',
+);
+for (const removedTarget of ['bodock', 'bdo', 'codock', 'codock-edit', 'bodock-login']) {
+  assert.ok(
+    !Object.prototype.hasOwnProperty.call(bodockProjectTargets, removedTarget),
+    `.firebaserc targets.bodock.hosting must not contain removed target '${removedTarget}'`,
+  );
+}
+assert.ok(
+  deployWebYml.includes('--only hosting:bdmsys,hosting:bdmmod,hosting:bodock-by-jiwho'),
+  'deploy-web.yml must deploy only hosting:bdmsys,hosting:bdmmod,hosting:bodock-by-jiwho',
+);
+for (const keptTarget of ['bodock', 'bdo', 'codock', 'codock-edit', 'bodock-login', 'bdmsys', 'bdmmod', 'bodock-by-jiwho']) {
+  assert.ok(
+    firebaseJson.hosting.some((h) => h.target === keptTarget),
+    `firebase.json must keep hosting block for '${keptTarget}'`,
+  );
+}
+
 console.log('ALL LANDING PAGE & HOSTING REGRESSION TESTS PASSED');
