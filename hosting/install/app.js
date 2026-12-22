@@ -226,7 +226,17 @@
           cache: 'no-store',
           signal: controller ? controller.signal : undefined,
         });
-        if (!res || !res.ok) return null;
+        if (!res) return null;
+        if (res.status === 403) {
+          try {
+            const errData = await res.json();
+            if (errData && errData.error === 'origin_denied') {
+              return { denied: true, message: errData.message || '로컬 인스톨러 브리지 Origin 승인이 거부되었습니다.' };
+            }
+          } catch (_) {}
+          return null;
+        }
+        if (!res.ok) return null;
         const data = await res.json();
         if (data && data.status === 'ready' && (data.os === 'windows' || data.os === 'macos')) {
           return data;
@@ -256,6 +266,14 @@
       const pong = await pingOnce();
       if (!pollingActive) return;
 
+      if (pong && pong.denied) {
+        pollingActive = false;
+        state.bridgeConnected = false;
+        state.phase = STATES.BRIDGE_DENIED;
+        state.errorMessage = pong.message || '로컬 인스톨러 브리지 Origin 승인이 거부되었습니다. 에이전트를 다시 실행해 주세요.';
+        emit();
+        return;
+      }
       if (pong) {
         state.bridgeConnected = true;
         state.bridgeOs = pong.os;
@@ -285,7 +303,7 @@
     function handleVisibilityChange() {
       if (isDocumentHidden()) {
         stopPolling();
-      } else if (state.phase === STATES.WAITING_BRIDGE) {
+      } else if (state.phase === STATES.WAITING_BRIDGE || state.phase === STATES.BRIDGE_DENIED) {
         startPolling();
       }
     }
@@ -646,7 +664,15 @@
             '<li>위 명령어를 복사해 붙여넣고 Enter를 누르면 로컬 에이전트가 시작됩니다.</li>' +
             '<li>연결이 감지되면 이 페이지가 자동으로 설치 옵션 화면으로 전환됩니다.</li>';
           el.winExeWrap.classList.remove('hidden');
-          el.winExeBtn.href = site.windowsLauncherUrl || 'https://github.com/hiJiwho/Bodock-releases/releases/latest/download/Install.exe';
+          const selectedWinApps = getSupportedSelectedApps(state.manifest, 'windows', state.selectedApps);
+          const singleWinApp = selectedWinApps.length === 1 ? selectedWinApps[0] : null;
+          const resolvedWinLauncherUrl =
+            (singleWinApp && singleWinApp.platforms && singleWinApp.platforms.windows && singleWinApp.platforms.windows.launcherUrl) ||
+            (singleWinApp && singleWinApp.id === 'codock' && site.windowsCodockLauncherUrl) ||
+            site.windowsBodockLauncherUrl ||
+            site.windowsLauncherUrl ||
+            'https://github.com/hiJiwho/Bodock-releases/releases/latest/download/BoDock-Install.exe';
+          el.winExeBtn.href = resolvedWinLauncherUrl;
         }
       } else {
         // OPTIONS_READY, INSTALLING, DONE, INSTALL_ERROR

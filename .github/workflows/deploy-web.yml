@@ -141,6 +141,9 @@ jobs:
             Bodock/hosting/install
             Codock/dist
 
+      # NOTE (Track AI-2): CI->Live Hosting deploy gap visibility.
+      # When secrets.FIREBASE_SERVICE_ACCOUNT_BODOCK is not configured, this workflow
+      # builds and uploads artifacts only and skips live Firebase Hosting deployment.
       - name: Deploy Firebase Hosting (bodock project)
         working-directory: Bodock
         env:
@@ -148,7 +151,15 @@ jobs:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_BODOCK }}
         run: |
           if [[ -z "${FIREBASE_SERVICE_ACCOUNT:-}" ]]; then
-            echo "Skipping Firebase Hosting deploy: FIREBASE_SERVICE_ACCOUNT_BODOCK secret is not set."
+            echo "::warning title=Live Hosting Deploy Skipped::FIREBASE_SERVICE_ACCOUNT_BODOCK secret is not set. Web build artifacts were uploaded, but live Firebase Hosting sites were NOT updated."
+            if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+              {
+                echo "### Firebase Hosting Live Deploy Skipped"
+                echo ""
+                echo "- \`FIREBASE_SERVICE_ACCOUNT_BODOCK\` 시크릿이 등록되지 않아 **빌드 아티팩트 업로드까지만 수행**되었으며 라이브 Firebase Hosting 배포는 건너뛰었습니다."
+                echo "- 라이브 사이트 자동 반영을 위해 Repository Settings → Secrets and variables → Actions에 \`FIREBASE_SERVICE_ACCOUNT_BODOCK\` 서비스 계정 JSON을 등록하거나 로컬에서 \`firebase deploy\`를 실행해 주세요."
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
             exit 0
           fi
           printf '%s' "${FIREBASE_SERVICE_ACCOUNT}" > /tmp/firebase-sa.json

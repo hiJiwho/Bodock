@@ -134,6 +134,19 @@
               "value": "nosniff"
             }
           ]
+        },
+        {
+          "source": "/**/*.bodock",
+          "headers": [
+            {
+              "key": "Content-Type",
+              "value": "application/octet-stream"
+            },
+            {
+              "key": "X-Content-Type-Options",
+              "value": "nosniff"
+            }
+          ]
         }
       ],
       "rewrites": [
@@ -208,6 +221,19 @@
               "value": "*"
             }
           ]
+        },
+        {
+          "source": "/**/*.bodock",
+          "headers": [
+            {
+              "key": "Content-Type",
+              "value": "application/octet-stream"
+            },
+            {
+              "key": "X-Content-Type-Options",
+              "value": "nosniff"
+            }
+          ]
         }
       ]
     },
@@ -247,6 +273,15 @@
           ]
         },
         {
+          "source": "**",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "no-cache, no-store, must-revalidate"
+            }
+          ]
+        },
+        {
           "source": "/.well-known/{webauthn,assetlinks.json}",
           "headers": [
             {
@@ -260,15 +295,6 @@
             {
               "key": "Cache-Control",
               "value": "public, max-age=300"
-            }
-          ]
-        },
-        {
-          "source": "**",
-          "headers": [
-            {
-              "key": "Cache-Control",
-              "value": "no-cache, no-store, must-revalidate"
             }
           ]
         }
@@ -357,7 +383,7 @@
           "headers": [
             {
               "key": "Cache-Control",
-              "value": "public, max-age=86400, stale-while-revalidate=604800"
+              "value": "public, max-age=0, must-revalidate"
             }
           ]
         },
@@ -600,10 +626,6 @@
             {
               "key": "Referrer-Policy",
               "value": "strict-origin-when-cross-origin"
-            },
-            {
-              "key": "X-Frame-Options",
-              "value": "DENY"
             }
           ]
         },
@@ -634,23 +656,63 @@
           ]
         },
         {
+          "source": "/",
+          "headers": [
+            {
+              "key": "X-Frame-Options",
+              "value": "DENY"
+            },
+            {
+              "key": "Cache-Control",
+              "value": "no-cache, no-store, must-revalidate"
+            }
+          ]
+        },
+        {
+          "source": "/index.html",
+          "headers": [
+            {
+              "key": "X-Frame-Options",
+              "value": "DENY"
+            },
+            {
+              "key": "Cache-Control",
+              "value": "no-cache, no-store, must-revalidate"
+            }
+          ]
+        },
+        {
+          "source": "/sso-client.js",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "public, max-age=300, must-revalidate"
+            }
+          ]
+        },
+        {
           "source": "/sso.html",
           "headers": [
             {
               "key": "Content-Security-Policy",
-              "value": "frame-ancestors https://753210.xyz https://*.753210.xyz;"
+              "value": "frame-ancestors https://753210.xyz https://*.753210.xyz https://bodock-teacher.web.app http://localhost:* http://127.0.0.1:*"
             },
             {
               "key": "Cache-Control",
-              "value": "no-store, no-cache, must-revalidate"
+              "value": "no-cache, no-store, must-revalidate"
+            }
+          ]
+        },
+        {
+          "source": "/sso",
+          "headers": [
+            {
+              "key": "Content-Security-Policy",
+              "value": "frame-ancestors https://753210.xyz https://*.753210.xyz https://bodock-teacher.web.app http://localhost:* http://127.0.0.1:*"
             },
             {
-              "key": "Referrer-Policy",
-              "value": "strict-origin-when-cross-origin"
-            },
-            {
-              "key": "X-Content-Type-Options",
-              "value": "nosniff"
+              "key": "Cache-Control",
+              "value": "no-cache, no-store, must-revalidate"
             }
           ]
         }

@@ -292,7 +292,18 @@ class BodockDriveWriteService {
           code = 'FORBIDDEN';
         }
       } else if (statusCode == 404) {
-        code = 'NOT_FOUND';
+        final trimmedLower = body.trimLeft().toLowerCase();
+        final ctLower =
+            (headers?['content-type'] ?? headers?['Content-Type'] ?? '').toLowerCase();
+        final isHtmlFallback = ctLower.contains('text/html') ||
+            trimmedLower.startsWith('<!doctype') ||
+            trimmedLower.startsWith('<html');
+        if (isHtmlFallback) {
+          code = 'SERVICE_UNAVAILABLE';
+          message ??= '클라우드 저장소 API가 현재 배포 중이거나 일시적으로 이용할 수 없습니다. 잠시 후 다시 시도해 주세요.';
+        } else {
+          code = 'NOT_FOUND';
+        }
       } else if (statusCode == 429) {
         code = 'RATE_LIMITED';
       } else if (statusCode == 503) {

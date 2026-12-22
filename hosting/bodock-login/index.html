@@ -138,7 +138,7 @@
     } catch (_) {}
   }
 
-    (function(){var q=new URLSearchParams(location.search);if(q.get('embed')==='1'||q.get('chrome')==='0')document.documentElement.classList.add('embed-mode');})();
+    (function(){var q=new URLSearchParams(location.search);if(q.get('embed')==='1'||q.get('chrome')==='0')document.documentElement.classList.add('embed-mode');if(q.get('action')==='logout'){clearCrossSubdomainSso();}})();
   </script>
 </head>
 <body>
@@ -534,7 +534,8 @@
       }
 
       // Same-window redirect back to teach.753210.xyz / fast.bodock.753210.xyz / redirect URL.
-      const dest = new URL(activeRedirect);
+      const safeRedirect = isAllowedRedirectOrigin(activeRedirect) ? activeRedirect : 'https://fast.bodock.753210.xyz';
+      const dest = new URL(safeRedirect);
       dest.searchParams.set('auth', 'success');
       dest.searchParams.set('token', payload.token);
       dest.searchParams.set('accessToken', payload.token);
@@ -599,6 +600,14 @@
         } catch {}
       }
 
+      persistCrossSubdomainSso({
+        email,
+        name,
+        photo: (result.user && result.user.photoURL) || '',
+        accessToken,
+        idToken,
+        expiresAt: Date.now() + 55 * 60 * 1000,
+      });
       clearPendingState();
       await completeRedirect({
         token: accessToken,

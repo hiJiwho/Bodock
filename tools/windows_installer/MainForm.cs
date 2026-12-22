@@ -149,6 +149,12 @@ internal sealed class MainForm : Form
                     PostMessage(new { type = "error", message = $"허용되지 않은 앱 ID입니다: {item.Id}" });
                     return;
                 }
+                if (!string.IsNullOrEmpty(LockedAppId) &&
+                    !string.Equals(descriptor.Id, LockedAppId, StringComparison.OrdinalIgnoreCase))
+                {
+                    PostMessage(new { type = "error", message = $"이 인스톨러는 {LockedAppId} 전용입니다: {descriptor.Id}" });
+                    return;
+                }
                 if (!seen.Add(descriptor.Id))
                 {
                     continue;
