@@ -956,15 +956,17 @@ Future<Map<String, String>?> bodockWebRestoreSsoSession({
   Duration timeout = const Duration(milliseconds: 3500),
 }) async {
   try {
-    final sso = js_util.getProperty<Object?>(html.window, 'BodockSso');
-    if (sso == null) return null;
-    final promise = js_util.callMethod<Object>(
-      sso,
-      'restoreSession',
-      <Object>[timeout.inMilliseconds],
+    final sso = globalContext.getProperty<JSAny?>('BodockSso'.toJS);
+    if (sso == null || !sso.isA<JSObject>()) return null;
+    final ssoObj = sso as JSObject;
+    final promise = ssoObj.callMethod<JSAny?>(
+      'restoreSession'.toJS,
+      timeout.inMilliseconds.toJS,
     );
-    final result = await js_util.promiseToFuture<Object?>(promise);
-    if (result == null) return null;
+    if (promise == null || !promise.isA<JSPromise>()) return null;
+    final result = await (promise as JSPromise<JSAny?>).toDart;
+    if (result == null || !result.isA<JSObject>()) return null;
+    final resultObj = result as JSObject;
     final map = <String, String>{};
     for (final key in const <String>[
       'email',
@@ -973,9 +975,10 @@ Future<Map<String, String>?> bodockWebRestoreSsoSession({
       'accessToken',
       'idToken',
     ]) {
-      final v = js_util.getProperty<Object?>(result, key);
-      if (v != null && v.toString().isNotEmpty) {
-        map[key] = v.toString();
+      final v = resultObj.getProperty<JSAny?>(key.toJS);
+      final str = v?.dartify()?.toString() ?? '';
+      if (str.isNotEmpty) {
+        map[key] = str;
       }
     }
     return map.isEmpty ? null : map;
@@ -987,9 +990,11 @@ Future<Map<String, String>?> bodockWebRestoreSsoSession({
 /// Triggers global cross-subdomain SSO logout across `*.753210.xyz`.
 Future<void> bodockWebTriggerSsoLogout() async {
   try {
-    final sso = js_util.getProperty<Object?>(html.window, 'BodockSso');
-    if (sso == null) return;
-    final promise = js_util.callMethod<Object>(sso, 'triggerLogout', const <Object>[]);
-    await js_util.promiseToFuture<Object?>(promise);
+    final sso = globalContext.getProperty<JSAny?>('BodockSso'.toJS);
+    if (sso == null || !sso.isA<JSObject>()) return;
+    final promise = (sso as JSObject).callMethod<JSAny?>('triggerLogout'.toJS);
+    if (promise != null && promise.isA<JSPromise>()) {
+      await (promise as JSPromise<JSAny?>).toDart;
+    }
   } catch (_) {}
 }
