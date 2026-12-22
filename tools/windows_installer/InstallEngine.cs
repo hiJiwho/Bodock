@@ -130,23 +130,15 @@ internal sealed class InstallEngine
             resp.EnsureSuccessStatusCode();
 
             await using var input = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-            await using var output = File.Create(destinationPath);
-            var buffer = new byte[65536];
-            long total = 0;
-            int read;
-            while ((read = await input.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
-            {
-                total += read;
-                if (total > MaxDownloadBytes)
-                    throw new InvalidOperationException("다운로드 파일 크기가 허용 한도를 초과했습니다.");
-                await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
-            }
-            await output.FlushAsync(ct).ConfigureAwait(false);
-
-            var magic = new byte[2];
-            using var fs = File.OpenRead(destinationPath);
-            if (fs.Read(magic, 0, 2) < 2 || magic[0] != 0x50 || magic[1] != 0x4B)
-                throw new InvalidOperationException("다운로드한 파일이 올바른 ZIP 아카이브가 아닙니다.");
+            await DownloadFileHelper.WriteAndValidateHeaderAsync(
+                input,
+                destinationPath,
+                MaxDownloadBytes,
+                "다운로드 파일 크기가 허용 한도를 초과했습니다.",
+                0x50,
+                0x4B,
+                "다운로드한 파일이 올바른 ZIP 아카이브가 아닙니다.",
+                ct).ConfigureAwait(false);
 
             return;
         }
