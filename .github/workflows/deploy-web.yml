@@ -165,4 +165,4 @@ jobs:
           printf '%s' "${FIREBASE_SERVICE_ACCOUNT}" > /tmp/firebase-sa.json
           trap 'rm -f /tmp/firebase-sa.json' EXIT
           npx --yes firebase-tools deploy --project bodock \
-            --only hosting:bodock,hosting:bdo,hosting:codock,hosting:codock-edit,hosting:bodock-login,hosting:bdmsys,hosting:bdmmod,hosting:bodock-by-jiwho
+            --only hosting:bdmsys,hosting:bdmmod,hosting:bodock-by-jiwho

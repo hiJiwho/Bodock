@@ -7,21 +7,6 @@
   "targets": {
     "bodock": {
       "hosting": {
-        "bodock": [
-          "bodock"
-        ],
-        "bdo": [
-          "bdo"
-        ],
-        "codock": [
-          "codock"
-        ],
-        "codock-edit": [
-          "codock-edit"
-        ],
-        "bodock-login": [
-          "bodock-login"
-        ],
         "bdmsys": [
           "bdmsys"
         ],
