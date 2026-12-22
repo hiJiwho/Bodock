@@ -137,7 +137,7 @@ function Get-ValidatedOrigin {
 function Test-AllowedDownloadUrl {
     param([string]$Url)
     if ([string]::IsNullOrWhiteSpace($Url)) { return $false }
-    if ($Url -match '[\s\\]' -or $Url -match '(?i)%2e|%2f|%5c') { return $false }
+    if ($Url -match '[\s\\]') { return $false }
 
     $uri = $null
     if (-not [Uri]::TryCreate($Url.Trim(), [UriKind]::Absolute, [ref]$uri)) {
@@ -146,6 +146,7 @@ function Test-AllowedDownloadUrl {
     if ($uri.Scheme -ne 'https') { return $false }
     if ($uri.Port -ne 443) { return $false }
     if (-not [string]::IsNullOrEmpty($uri.UserInfo)) { return $false }
+    if ($uri.AbsolutePath -match '(?i)%2e|%2f|%5c') { return $false }
 
     foreach ($seg in $uri.Segments) {
         $cleanSeg = $seg.TrimEnd('/')

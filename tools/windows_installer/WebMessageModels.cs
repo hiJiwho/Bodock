@@ -7,6 +7,9 @@ internal sealed class WebInstallRequest
     [JsonPropertyName("action")]
     public string? Action { get; set; }
 
+    [JsonPropertyName("url")]
+    public string? Url { get; set; }
+
     [JsonPropertyName("apps")]
     public List<WebInstallAppItem>? Apps { get; set; }
 

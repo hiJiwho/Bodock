@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import http.client
 import json
 import os
@@ -341,6 +343,8 @@ class StaticContractAndSyntaxTests(unittest.TestCase):
         self.assertIn("WScript.Shell", text)
         self.assertIn("LOCALAPPDATA", text)
         self.assertIn("Zip-slip", text)
+        self.assertIn("$uri.AbsolutePath -match '(?i)%2e|%2f|%5c'", text)
+        self.assertIn("release-assets.githubusercontent.com", text)
 
         # Forbidden patterns (no wildcard bind, no wildcard ACAO, no admin/registry/service, no bodock-tools)
         self.assertNotIn("http://+:", text)
@@ -367,15 +371,29 @@ class StaticContractAndSyntaxTests(unittest.TestCase):
         self.assertNotIn("<SelfContained>false</SelfContained>", csproj)
         self.assertIn("<RuntimeIdentifier>win-x64</RuntimeIdentifier>", csproj)
         self.assertIn("<IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>", csproj)
+        self.assertIn("<EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>", csproj)
         self.assertIn("<PublishTrimmed>false</PublishTrimmed>", csproj)
         self.assertIn("<AssemblyName>BoDock-Install</AssemblyName>", csproj)
         self.assertIn("<AssemblyName>Codock-Install</AssemblyName>", csproj)
         self.assertIn("Microsoft.Web.WebView2", csproj)
         self.assertIn('level="asInvoker"', manifest)
 
+        bootstrapper = (WIN_LAUNCHER_DIR / "WebView2Bootstrapper.cs").read_text(encoding="utf-8")
+        self.assertIn("GetAvailableBrowserVersionString", bootstrapper)
+        self.assertIn("https://go.microsoft.com/fwlink/p/?LinkId=2124703", bootstrapper)
+        self.assertIn("IsAllowedWebView2BootstrapperUrl", bootstrapper)
+        self.assertIn("UseShellExecute = true", bootstrapper)
+
         self.assertIn(" bodock-inst", main_form)
         self.assertIn("https://windows.bodock.install.753210.xyz/", main_form)
         self.assertIn("https://windows.codock.install.753210.xyz/", main_form)
+        self.assertIn("WebView2Bootstrapper.IsRuntimeInstalled", main_form)
+        self.assertIn("WebView2Bootstrapper.DownloadAndInstallAsync", main_form)
+        self.assertIn("ExitGracefully()", main_form)
+        self.assertIn("Application.Exit()", main_form)
+        self.assertIn("NewWindowRequested", main_form)
+        self.assertIn("IsAllowedExternalUrl", main_form)
+        self.assertIn("UseShellExecute = true", main_form)
         self.assertIn("WebMessageReceived", main_form)
         self.assertIn("IsAllowedOrigin(core.Source)", main_form)
         self.assertIn("AreHostObjectsAllowed = false", main_form)
@@ -383,6 +401,10 @@ class StaticContractAndSyntaxTests(unittest.TestCase):
         self.assertIn(r"install\.753210\.xyz", url_val)
         self.assertIn("bodock-install.web.app", url_val)
         self.assertIn("Bodock-releases|Bodock|Codock", url_val)
+        self.assertIn("release-assets.githubusercontent.com", url_val)
+        self.assertIn("uri.AbsolutePath.ToLowerInvariant()", url_val)
+        self.assertIn("IsAllowedExternalUrl", url_val)
+        self.assertIn("IsAllowedWebView2BootstrapperUrl", url_val)
         self.assertIn('["bodock"]', catalog)
         self.assertIn('["codock"]', catalog)
         self.assertNotIn("bodock-tools", catalog)
@@ -405,6 +427,33 @@ class StaticContractAndSyntaxTests(unittest.TestCase):
         # Ensure existing release assets remain intact
         self.assertIn("bodock-launcher-windows.zip", yml)
         self.assertIn("bodock-launcher-android.apk", yml)
+        self.assertIn("dotnet test tools/windows_installer_tests/BodockInstallerTests.csproj", yml)
+
+    def test_install_sh_accepts_release_assets_signed_redirect_url_with_encoded_query(self) -> None:
+        script_text = INSTALL_SH.read_text(encoding="utf-8")
+        marker = "<<'PYEOF'"
+        start = script_text.index(marker) + len(marker)
+        end = script_text.index("\nPYEOF", start)
+        py_src = script_text[start:end]
+
+        ns: dict[str, object] = {}
+        exec(compile(py_src, str(INSTALL_SH), "exec"), ns)
+        validate = ns["validate_https_url"]
+        install_err = ns["InstallError"]
+
+        signed_url = (
+            "https://release-assets.githubusercontent.com/github-production-release-asset/"
+            "1491055976/5962579f-d7e9-41da-b1f7-d4ba735b2007"
+            "?sp=r&sv=2018-11-09&rsct=application%2Foctet-stream"
+            "&sig=pkcDq1G0E2d14hkKzu%2FqtJTq36vr2xKMZAeEk3wGeH4o%3D"
+            "&response-content-type=application%2Foctet-stream"
+        )
+        self.assertEqual(validate(signed_url), signed_url)
+
+        with self.assertRaises(install_err):
+            validate("https://release-assets.githubusercontent.com/github-production-release-asset/%2e%2e/secret")
+        with self.assertRaises(install_err):
+            validate("https://release-assets.githubusercontent.com/github-production-release-asset/a%2fb")
 
 
 if __name__ == "__main__":
