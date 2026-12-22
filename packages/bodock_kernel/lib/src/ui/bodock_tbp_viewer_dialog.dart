@@ -1819,16 +1819,21 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     }
     try {
       await _webViewController
-          .reclaimHostFocus()
+          .reclaimHostFocus(blurDom: false)
           .timeout(const Duration(milliseconds: 300));
     } catch (_) {}
     try {
       await _webViewController
           .disposePlatformWebView()
-          .timeout(const Duration(milliseconds: 1800));
+          .timeout(const Duration(milliseconds: 2200));
     } catch (_) {
       // Never block closing the viewer if WebView2 teardown stalls.
     }
+    try {
+      await _webViewController
+          .reclaimHostFocus(blurDom: false)
+          .timeout(const Duration(milliseconds: 200));
+    } catch (_) {}
     if (!mounted) return;
     // Strictly pop/remove ONLY this dialog's own active route. Never fall back
     // to popping an underlying CloudDock sub-window route if dialogRoute is
@@ -2432,15 +2437,19 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   }
 
   KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
-
     if (event.logicalKey == LogicalKeyboardKey.escape) {
-      if (_pageJumpFocusNode.hasFocus) {
-        _pageJumpFocusNode.unfocus();
+      if (event is KeyRepeatEvent) {
+        return KeyEventResult.handled;
       }
-      unawaited(_handleClosePressed());
-      return KeyEventResult.handled;
+      if (event is KeyDownEvent) {
+        if (_pageJumpFocusNode.hasFocus) {
+          _pageJumpFocusNode.unfocus();
+        }
+        unawaited(_handleClosePressed());
+        return KeyEventResult.handled;
+      }
     }
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
 
     // Do not hijack key presses while typing inside a text field.
     if (_pageJumpFocusNode.hasFocus) {

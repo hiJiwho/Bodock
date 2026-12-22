@@ -203,7 +203,7 @@ void main() {
       ];
       final xyzPattern = RegExp(r'753210\.xyz', caseSensitive: false);
       final webAppUrlPattern = RegExp(
-        r'https?://[a-z0-9.-]+\.web\.app',
+        r'(?:https?://)?[a-z0-9.-]+\.web\.app',
         caseSensitive: false,
       );
 

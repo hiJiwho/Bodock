@@ -35,6 +35,7 @@ void main() {
   });
 
   tearDown(() {
+    BodockModalOverlayRegistry.clockNow = DateTime.now;
     BodockModalOverlayRegistry.instance.resetForTest();
   });
 
@@ -42,6 +43,7 @@ void main() {
     testWidgets(
       '(a)(b) 1st Esc closes only TBP dialog keeping CloudDock open; fresh Esc after settle closes sub-window',
       (tester) async {
+        BodockModalOverlayRegistry.clockNow = () => tester.binding.clock.now();
         _setDesktopViewport(tester);
         var subWindowClosedCount = 0;
         final manager = BodockModuleManager();
@@ -88,8 +90,8 @@ void main() {
         expect(find.byType(BodockTbpViewerDialog), findsNothing);
         expect(subWindowClosedCount, 0);
 
-        // Wait past post-frame & short post-pop guard so fresh Esc works.
-        await tester.pump(const Duration(milliseconds: 200));
+        // Wait past post-frame & post-pop cooldown (650ms) so fresh Esc works.
+        await tester.pump(const Duration(milliseconds: 700));
         expect(BodockModalOverlayRegistry.instance.hasActiveOverlay, isFalse);
         expect(BodockModalOverlayRegistry.instance.isEscapeBlocked, isFalse);
 
@@ -155,6 +157,7 @@ void main() {
     testWidgets(
       '(d) consecutive TBP open/close cycles do not leak modal overlay tokens',
       (tester) async {
+        BodockModalOverlayRegistry.clockNow = () => tester.binding.clock.now();
         _setDesktopViewport(tester);
         var subWindowClosedCount = 0;
         final manager = BodockModuleManager();
@@ -196,7 +199,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 300));
           }
 
-        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pump(const Duration(milliseconds: 700));
         expect(BodockModalOverlayRegistry.instance.activeCount.value, 0);
         expect(BodockModalOverlayRegistry.instance.isEscapeBlocked, isFalse);
         expect(subWindowClosedCount, 0);

@@ -5,7 +5,7 @@ import 'package:http/http.dart' as http;
 /// Shared endpoints and constants for Bo-dock Teacher Web Console.
 abstract final class TeacherConsoleConstants {
   static const String appTitle =
-      'Bodock-Teacher.web.app — Bo-dock 교사용 통합 웹 콘솔 (v0.9.7)';
+      '${BodockDomains.teacherConsoleHost} — Bo-dock 교사용 통합 웹 콘솔 (v0.9.7)';
   static const String appVersion = 'v0.9.7';
   static const String teacherOAuthUrl = BodockDomains.loginPortalBaseUrl;
   static const String teacherOAuthFallbackUrl = BodockDomains.loginPortalFallbackUrl;
