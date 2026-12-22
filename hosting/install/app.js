@@ -66,6 +66,37 @@
     return manifest;
   }
 
+  function formatOsLabel(os) {
+    const key = String(os || '').trim().toLowerCase();
+    if (key === 'windows') return 'Windows';
+    if (key === 'macos') return 'macOS';
+    if (key === 'android') return 'Android';
+    return os ? String(os) : '알 수 없음';
+  }
+
+  function pickKoreanTopicParticle(text) {
+    const trimmed = String(text || '').trim();
+    if (!trimmed) return '는';
+    const lastChar = trimmed[trimmed.length - 1];
+    const code = lastChar.charCodeAt(0);
+    // Hangul syllables: U+AC00..U+D7A3
+    if (code >= 0xac00 && code <= 0xd7a3) {
+      return (code - 0xac00) % 28 !== 0 ? '은' : '는';
+    }
+    // Common ASCII/English endings (e.g., Codock Studio -> 는, Bo-dock -> 은)
+    const lower = lastChar.toLowerCase();
+    if ('aeiouyrw'.includes(lower)) return '는';
+    if (/[a-z0-9]/.test(lower)) return '은';
+    return '는';
+  }
+
+  function formatUnsupportedAppMessage(appName, os) {
+    const name = String(appName || '').trim();
+    const osLabel = formatOsLabel(os);
+    const particle = pickKoreanTopicParticle(name);
+    return `${name}${particle} 현재 선택한 ${osLabel} 환경을 지원하지 않습니다.`;
+  }
+
   function getAppMeta(manifest, appId) {
     if (!manifest || !Array.isArray(manifest.apps)) return null;
     const key = String(appId || '').toLowerCase();
@@ -90,7 +121,7 @@
       if (!meta || !Parser.isAppSupportedOnOs(meta, os)) continue;
       const plat = meta.platforms[os];
       if (!plat || !plat.downloadUrl) {
-        throw new Error(`${meta.name}의 ${os} 다운로드 URL이 설정되지 않았습니다.`);
+        throw new Error(`${meta.name}의 ${formatOsLabel(os)} 다운로드 URL이 설정되지 않았습니다.`);
       }
       items.push({
         id: meta.id,
@@ -555,7 +586,7 @@
         el.statusText.textContent = 'Install.exe 런처 연결됨';
       } else if (state.bridgeConnected) {
         el.statusPill.dataset.state = 'ready';
-        el.statusText.textContent = `로컬 에이전트 연결됨 (${state.bridgeOs})`;
+        el.statusText.textContent = `로컬 에이전트 연결됨 (${formatOsLabel(state.bridgeOs)})`;
       } else if (state.os === 'android') {
         el.statusPill.dataset.state = 'ready';
         el.statusText.textContent = 'Android APK 다운로드 모드';
@@ -613,7 +644,7 @@
           desc.className = 'app-card-desc';
           desc.textContent = supported
             ? app.tagline
-            : `${app.name}은(는) 현재 선택한 ${state.os} 환경을 지원하지 않습니다.`;
+            : formatUnsupportedAppMessage(app.name, state.os);
 
           card.append(head, desc);
           el.appGrid.appendChild(card);
@@ -804,6 +835,8 @@
   return {
     STATES,
     DEFAULT_BRIDGE_URL,
+    formatOsLabel,
+    formatUnsupportedAppMessage,
     validateManifest,
     buildInstallPayload,
     getFallbackDownloads,

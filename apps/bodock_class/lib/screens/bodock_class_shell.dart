@@ -92,6 +92,7 @@ class _BodockClassShellState extends State<BodockClassShell>
     WidgetsBinding.instance.addObserver(this);
     _manager = BodockModuleManager(
       syscalls: BodockSyscalls(onOpenModule: _openModuleById),
+      initialUserRole: BodockModuleManager.resolveInitialRole(),
     );
     _manager.addListener(_onManagerChanged);
     BodockNativeWindowLauncher.openModuleIds.addListener(_onSubWindowsChanged);

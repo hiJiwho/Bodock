@@ -20,6 +20,49 @@
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Bo-dock 스마트 스쿨 런처">
+  <script>
+    (function () {
+      var ROUTES = {
+        'class.fast.bodock.753210.xyz':    { origin: 'https://fast.bodock.753210.xyz', defaultRole: 'class' },
+        'teacher.fast.bodock.753210.xyz':  { origin: 'https://teach.753210.xyz', defaultRole: 'teacher' },
+        'login.bodock.753210.xyz':         { origin: 'https://login.bodock.753210.xyz' },
+        'student.login.bodock.753210.xyz': { origin: 'https://login.bodock.753210.xyz', defaultRole: 'student' },
+        'teacher.login.bodock.753210.xyz': { origin: 'https://login.bodock.753210.xyz', defaultRole: 'teacher' },
+        'mod.bodock.753210.xyz':           { origin: 'https://bdm.753210.xyz', pathPrefix: '/mod' },
+        'sys.mod.bodock.753210.xyz':       { origin: 'https://bdm.753210.xyz', pathPrefix: '/sys' },
+        'all.mod.bodock.753210.xyz':       { origin: 'https://bdm.753210.xyz', pathPrefix: '/mod' },
+        'class.mod.bodock.753210.xyz':     { origin: 'https://bdm.753210.xyz', pathPrefix: '/mod', defaultRole: 'class' },
+        'student.mod.bodock.753210.xyz':   { origin: 'https://bdm.753210.xyz', pathPrefix: '/mod', defaultRole: 'student' },
+        'teacher.mod.bodock.753210.xyz':   { origin: 'https://bdm.753210.xyz', pathPrefix: '/mod', defaultRole: 'teacher' },
+        'codock.753210.xyz':               { origin: 'https://codock.753210.xyz' },
+        'edit.codock.753210.xyz':          { origin: 'https://edit.codock.753210.xyz' }
+      };
+
+      var host = location.hostname.toLowerCase();
+      var rule = Object.prototype.hasOwnProperty.call(ROUTES, host) ? ROUTES[host] : null;
+      if (!rule) return;
+
+      var pathname = location.pathname || '/';
+      if (rule.pathPrefix && pathname !== '/' && !/^\/(mod|sys|class|teacher|student|store)(\/|$)/.test(pathname)) {
+        pathname = rule.pathPrefix + (pathname.charAt(0) === '/' ? pathname : '/' + pathname);
+      }
+      var url = new URL(pathname, rule.origin);
+      var params = new URLSearchParams(location.search);
+      if (rule.defaultRole && !params.has('role')) {
+        params.set('role', rule.defaultRole);
+      }
+      var qs = params.toString();
+      url.search = qs ? '?' + qs : '';
+      url.hash = location.hash || '';
+
+      var target = url.toString();
+      window.__BODOCK_REDIRECT_TARGET__ = target;
+
+      if (url.origin !== location.origin) {
+        window.location.replace(target);
+      }
+    })();
+  </script>
   <link rel="preload" href="main.dart.js" as="script">
 <style>
     html, body {
