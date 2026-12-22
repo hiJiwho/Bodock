@@ -289,7 +289,7 @@ abstract final class BodockDomains {
   }) {
     if (uri != null) {
       final queryRole = uri.queryParameters['role']?.trim().toLowerCase();
-      if (queryRole == 'teacher' || queryRole == 'class') {
+      if (queryRole != null && (queryRole == 'teacher' || queryRole == 'class')) {
         return queryRole;
       }
       if (isTeacherDefaultHost(uri.host)) {
