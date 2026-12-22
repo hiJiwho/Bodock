@@ -343,7 +343,7 @@ class StaticContractAndSyntaxTests(unittest.TestCase):
         self.assertIn("WScript.Shell", text)
         self.assertIn("LOCALAPPDATA", text)
         self.assertIn("Zip-slip", text)
-        self.assertIn("$uri.AbsolutePath -match '(?i)%2e|%2f|%5c'", text)
+        self.assertIn("$rawPath -match '(?i)%2e|%2f|%5c'", text)
         self.assertIn("release-assets.githubusercontent.com", text)
 
         # Forbidden patterns (no wildcard bind, no wildcard ACAO, no admin/registry/service, no bodock-tools)
@@ -402,7 +402,7 @@ class StaticContractAndSyntaxTests(unittest.TestCase):
         self.assertIn("bodock-install.web.app", url_val)
         self.assertIn("Bodock-releases|Bodock|Codock", url_val)
         self.assertIn("release-assets.githubusercontent.com", url_val)
-        self.assertIn("uri.AbsolutePath.ToLowerInvariant()", url_val)
+        self.assertIn("rawPath.ToLowerInvariant()", url_val)
         self.assertIn("IsAllowedExternalUrl", url_val)
         self.assertIn("IsAllowedWebView2BootstrapperUrl", url_val)
         self.assertIn('["bodock"]', catalog)
