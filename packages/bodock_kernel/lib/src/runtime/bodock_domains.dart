@@ -212,9 +212,7 @@ abstract final class BodockDomains {
   static bool isLegacyAliasHost(String host) {
     final lower = host.trim().toLowerCase();
     if (lower.isEmpty) return false;
-    return legacyExternalAliases.containsKey(lower) ||
-        lower == legacyAliasRootDomain ||
-        lower.endsWith('.$legacyAliasRootDomain');
+    return legacyExternalAliases.containsKey(lower);
   }
 
   /// Normalizes a legacy `.753210.xyz` external alias URL to its canonical
