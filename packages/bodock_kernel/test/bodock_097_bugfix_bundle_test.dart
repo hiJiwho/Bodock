@@ -12,6 +12,17 @@ class _DriveExpiredSessionManager extends BodockModuleManager {
 
   @override
   String? get cloudTeacherEmail => 'teacher@school.kr';
+
+  @override
+  Future<void> disconnectCloudSession() async {}
+
+  @override
+  Future<BodockTeacherAuthResult> startTeacherGoogleLogin({
+    Duration timeout = const Duration(minutes: 3),
+    String? loginPortalBaseUrl,
+  }) async {
+    return const BodockTeacherAuthResult(success: true);
+  }
 }
 
 class _InstantOobeManager extends BodockModuleManager {
