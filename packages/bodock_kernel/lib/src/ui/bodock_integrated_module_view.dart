@@ -8858,6 +8858,7 @@ class _BodockTbpLinkFormDialogState extends State<_BodockTbpLinkFormDialog> {
   late final TextEditingController _urlCtrl;
   late final FocusNode _titleFocusNode;
   late final FocusNode _urlFocusNode;
+  String? _urlError;
 
   @override
   void initState() {
@@ -8878,9 +8879,15 @@ class _BodockTbpLinkFormDialogState extends State<_BodockTbpLinkFormDialog> {
   }
 
   void _submit() {
+    final trimmedUrl = _urlCtrl.text.trim();
+    if (!BodockTbpLink.isValidTbpUrl(trimmedUrl)) {
+      setState(() => _urlError = '유효한 http(s) TBP 링크를 입력해 주세요.');
+      _urlFocusNode.requestFocus();
+      return;
+    }
     Navigator.of(context).pop((
       title: _titleCtrl.text.trim(),
-      url: _urlCtrl.text.trim(),
+      url: trimmedUrl,
     ));
   }
 
@@ -8929,10 +8936,16 @@ class _BodockTbpLinkFormDialogState extends State<_BodockTbpLinkFormDialog> {
                     controller: _urlCtrl,
                     focusNode: _urlFocusNode,
                     textInputAction: TextInputAction.done,
+                    onChanged: (_) {
+                      if (_urlError != null) {
+                        setState(() => _urlError = null);
+                      }
+                    },
                     onSubmitted: (_) => _submit(),
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'TBP 웹 URL',
                       hintText: 'https://s3.ap-northeast-2.amazonaws.com/...',
+                      errorText: _urlError,
                     ),
                   ),
                 ),
@@ -8971,6 +8984,7 @@ class _BodockRenameDriveFileDialog extends StatefulWidget {
 class _BodockRenameDriveFileDialogState
     extends State<_BodockRenameDriveFileDialog> {
   late final TextEditingController _ctrl;
+  String? _nameError;
 
   @override
   void initState() {
@@ -8985,7 +8999,12 @@ class _BodockRenameDriveFileDialogState
   }
 
   void _submit() {
-    Navigator.of(context).pop(_ctrl.text.trim());
+    final trimmed = _ctrl.text.trim();
+    if (trimmed.isEmpty) {
+      setState(() => _nameError = '새 파일 이름을 입력해 주세요.');
+      return;
+    }
+    Navigator.of(context).pop(trimmed);
   }
 
   @override
@@ -8997,9 +9016,15 @@ class _BodockRenameDriveFileDialogState
         key: const Key('bodock_drive_file_rename_input'),
         controller: _ctrl,
         autofocus: true,
-        decoration: const InputDecoration(
+        onChanged: (_) {
+          if (_nameError != null) {
+            setState(() => _nameError = null);
+          }
+        },
+        decoration: InputDecoration(
           labelText: '새 파일 이름',
           hintText: '예: 수업자료_수정본.pdf',
+          errorText: _nameError,
         ),
         onSubmitted: (_) => _submit(),
       ),
