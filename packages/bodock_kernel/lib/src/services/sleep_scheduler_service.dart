@@ -71,9 +71,11 @@ class BodockSleepScheduler extends ChangeNotifier {
   Future<void> loadPreferences() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      if (_disposed) return;
       _enabled = prefs.getBool(_prefEnabled) ?? false;
-      _delayMinutesAfterDismissal = prefs.getInt(_prefDelayMinutes) ?? 20;
-      _lastPeriod = prefs.getInt(_prefLastPeriod) ?? 7;
+      _delayMinutesAfterDismissal =
+          (prefs.getInt(_prefDelayMinutes) ?? 20).clamp(0, 240);
+      _lastPeriod = (prefs.getInt(_prefLastPeriod) ?? 7).clamp(1, 10);
       final rawAction = prefs.getString(_prefAction);
       _action = rawAction == 'suspend'
           ? BodockSleepAction.suspend
@@ -108,6 +110,7 @@ class BodockSleepScheduler extends ChangeNotifier {
       );
     } catch (_) {}
 
+    if (_disposed) return;
     if (_enabled) {
       start();
     } else {
@@ -132,9 +135,9 @@ class BodockSleepScheduler extends ChangeNotifier {
     );
     if (slots.isEmpty) return null;
     final dismissalMin = slots.last.endMinutes + _delayMinutesAfterDismissal;
-    final h = (dismissalMin ~/ 60).clamp(0, 23);
-    final m = (dismissalMin % 60).clamp(0, 59);
-    return DateTime(date.year, date.month, date.day, h, m);
+    final safeMinutes = dismissalMin < 0 ? 0 : dismissalMin;
+    return DateTime(date.year, date.month, date.day)
+        .add(Duration(minutes: safeMinutes));
   }
 
   DateTime? get nextScheduledSleepAt {
@@ -154,7 +157,7 @@ class BodockSleepScheduler extends ChangeNotifier {
 
   void start() {
     _timer?.cancel();
-    if (!_enabled) return;
+    if (!_enabled || _disposed) return;
     _timer = Timer.periodic(const Duration(minutes: 1), (_) {
       unawaited(checkAndTriggerIfDue());
     });
