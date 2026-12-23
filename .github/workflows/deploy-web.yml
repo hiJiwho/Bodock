@@ -90,7 +90,7 @@ jobs:
           BODOCK_FIREBASE_API_KEY: ${{ secrets.BODOCK_FIREBASE_API_KEY }}
         run: |
           if [[ -z "${BODOCK_FIREBASE_API_KEY:-}" ]]; then
-            echo "Skipping BODOCK_FIREBASE_API_KEY check: secret is not set."
+            echo "::warning title=API Key Secret Missing::BODOCK_FIREBASE_API_KEY secret is not set; skipping bundle verification."
             exit 0
           fi
           if [[ ! -f build/web/main.dart.js ]]; then
@@ -151,7 +151,7 @@ jobs:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_BODOCK }}
         run: |
           if [[ -z "${FIREBASE_SERVICE_ACCOUNT:-}" ]]; then
-            echo "::warning title=Live Hosting Deploy Skipped::FIREBASE_SERVICE_ACCOUNT_BODOCK secret is not set. Web build artifacts were uploaded, but live Firebase Hosting sites were NOT updated."
+            MSG="FIREBASE_SERVICE_ACCOUNT_BODOCK secret is not set. Web build artifacts were uploaded, but live Firebase Hosting sites were NOT updated."
             if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
               {
                 echo "### Firebase Hosting Live Deploy Skipped"
@@ -160,9 +160,16 @@ jobs:
                 echo "- 라이브 사이트 자동 반영을 위해 Repository Settings → Secrets and variables → Actions에 \`FIREBASE_SERVICE_ACCOUNT_BODOCK\` 서비스 계정 JSON을 등록하거나 로컬에서 \`firebase deploy\`를 실행해 주세요."
               } >> "$GITHUB_STEP_SUMMARY"
             fi
+            if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+              echo "::error title=Live Hosting Deploy Blocked::${MSG}"
+              exit 1
+            fi
+            echo "::warning title=Live Hosting Deploy Skipped::${MSG}"
             exit 0
           fi
           printf '%s' "${FIREBASE_SERVICE_ACCOUNT}" > /tmp/firebase-sa.json
+          chmod 600 /tmp/firebase-sa.json
           trap 'rm -f /tmp/firebase-sa.json' EXIT
+          node -e "JSON.parse(require('fs').readFileSync('/tmp/firebase-sa.json','utf8'))"
           npx --yes firebase-tools deploy --project bodock \
             --only hosting:bdmsys,hosting:bdmmod,hosting:bodock-by-jiwho
