@@ -112,6 +112,25 @@ class BodockNativeWebViewController extends ChangeNotifier {
   String? get currentHtml => _currentHtml;
   static const MethodChannel _windowOverlayChannel =
       MethodChannel('com.bodock/window_overlay');
+  static bool _nativeWebViewUsedNotified = false;
+
+  /// Notifies the Windows runner once per process that a native WebView2
+  /// controller was created so Main Home / sub-window teardown skips
+  /// `~WebviewBridge() -> UnregisterTexture` crashes on exit.
+  static Future<void> markNativeWebViewUsedOnce() async {
+    if (_nativeWebViewUsedNotified) return;
+    _nativeWebViewUsedNotified = true;
+    try {
+      await _windowOverlayChannel.invokeMethod<bool>('markNativeWebViewUsed');
+    } on MissingPluginException {
+      // Non-Windows or headless tests without window_overlay channel.
+    } catch (_) {}
+  }
+
+  @visibleForTesting
+  static void resetNativeWebViewUsedFlagForTest() {
+    _nativeWebViewUsedNotified = false;
+  }
 
   bool get isDisposed => _disposed;
   String? get lastError => _lastError;
@@ -1015,6 +1034,7 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
         }
         if (wc == null) {
           wc = ww.WebviewController();
+          unawaited(BodockNativeWebViewController.markNativeWebViewUsedOnce());
           await wc.initialize().timeout(const Duration(seconds: 8));
           slot = BodockNativeWebViewController._slotForWindowsController(
             wc,

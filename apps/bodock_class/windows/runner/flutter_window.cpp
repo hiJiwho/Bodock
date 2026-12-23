@@ -4,6 +4,7 @@
 #include <dwmapi.h>
 #include <flutter_windows.h>
 
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <optional>
@@ -28,6 +29,7 @@ namespace {
 constexpr int kSubWindowMinLogicalWidth = 960;
 constexpr int kSubWindowMinLogicalHeight = 640;
 constexpr UINT_PTR kFlutterViewSubclassId = 0xB0D0C001;
+std::atomic<bool> g_native_webview_created{false};
 
 int MinInt(int a, int b) { return a < b ? a : b; }
 int ClampInt(int v, int lo, int hi) {
@@ -526,6 +528,9 @@ bool FlutterWindow::OnCreate() {
             SendMessage(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
           }
           result->Success(flutter::EncodableValue(true));
+        } else if (call.method_name() == "markNativeWebViewUsed") {
+          g_native_webview_created.store(true);
+          result->Success(flutter::EncodableValue(true));
         } else if (call.method_name() == "closeWindow") {
           if (hwnd != nullptr) {
             PostMessage(hwnd, WM_CLOSE, 0, 0);
@@ -733,11 +738,16 @@ void FlutterWindow::OnDestroy() {
     g_overlay_channel->SetMethodCallHandler(nullptr);
     g_overlay_channel = nullptr;
   }
-  // Sub-windows may keep parked WebView2 instances alive (PR #180 pool).
-  // Skipping controller teardown avoids ~WebviewBridge() -> UnregisterTexture
-  // crashing inside flutter_windows.dll (0xC0000005 -> 0xC000041D).
-  if (flutter_controller_ && !is_sub_window_) {
-    flutter_controller_ = nullptr;
+  // Sub-windows or any process that created a native WebView2 (PR #180 pool)
+  // must skip controller teardown so ~FlutterWindow() / ~WebviewWindowsPlugin()
+  // -> ~WebviewBridge() -> UnregisterTexture cannot fault in flutter_windows.dll.
+  if (flutter_controller_) {
+    if (is_sub_window_ || g_native_webview_created.load()) {
+      flutter_controller_.release();
+      ::TerminateProcess(::GetCurrentProcess(), 0);
+    } else {
+      flutter_controller_ = nullptr;
+    }
   }
 
   Win32Window::OnDestroy();
@@ -786,18 +796,19 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     }
   }
 
-  if (message == WM_CLOSE && is_sub_window_) {
-    // Sub-windows run as isolated OS processes and may hold parked WebView2
-    // instances (PR #180 park-and-reuse pool, never calling wc.dispose()).
-    // Normal DestroyWindow/OnDestroy triggers ~WebviewWindowsPlugin() ->
-    // ~WebviewBridge() -> UnregisterTexture, crashing inside
-    // flutter_windows.dll (0xC0000005 -> 0xC000041D). Hide immediately and
-    // terminate this sub-window process cleanly with exit code 0.
+  if ((message == WM_CLOSE || message == WM_QUERYENDSESSION) &&
+      (is_sub_window_ || g_native_webview_created.load())) {
+    // Any process with parked WebView2 instances (sub-window or Main Home)
+    // must bypass ~WebviewWindowsPlugin() -> ~WebviewBridge() ->
+    // UnregisterTexture (0xC0000005 -> 0xC000041D in flutter_windows.dll).
     if (hwnd != nullptr && ::IsWindow(hwnd)) {
       ::ShowWindow(hwnd, SW_HIDE);
     }
+    if (flutter_controller_) {
+      flutter_controller_.release();
+    }
     ::TerminateProcess(::GetCurrentProcess(), 0);
-    return 0;
+    return message == WM_QUERYENDSESSION ? TRUE : 0;
   }
 
   // Give Flutter, including plugins, an opportunity to handle window messages.
