@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import '../services/bodock_tbp_link_service.dart';
+import '../services/bodock_tbp_link_store.dart';
 import 'dart:io';
 import 'dart:math';
 
@@ -181,29 +182,75 @@ class BodockModuleManager extends ChangeNotifier {
   static const String _savedTbpLinksPrefKey = 'bodock_saved_tbp_links_v1';
   final List<BodockTbpLink> _savedTbpLinks = <BodockTbpLink>[];
   bool _tbpLinksLoaded = false;
+  BodockTbpLinkStore _tbpLinkStore = BodockTbpLinkStore();
+
+  /// Overrides the dedicated TBP link store (used by tests or custom host paths).
+  void configureTbpLinkStore(BodockTbpLinkStore store) {
+    _tbpLinkStore = store;
+    _tbpLinksLoaded = false;
+    _savedTbpLinks.clear();
+  }
+
+  void _mergeRestoredTbpLinks(List<BodockTbpLink> restored) {
+    if (restored.isEmpty) return;
+    final existingIds = _savedTbpLinks.map((e) => e.id).toSet();
+    for (final item in restored) {
+      if (existingIds.add(item.id)) {
+        _savedTbpLinks.add(item);
+      }
+    }
+  }
 
   Future<void> _ensureTbpLinksLoaded([SharedPreferences? existingPrefs]) async {
     if (_tbpLinksLoaded) return;
     _tbpLinksLoaded = true;
     try {
+      if (_tbpLinkStore.isFileBacked) {
+        if (await _tbpLinkStore.hasStoredFile()) {
+          final restored = await _tbpLinkStore.loadLinks();
+          _mergeRestoredTbpLinks(restored);
+          return;
+        }
+        // One-time migration from legacy SharedPreferences key into dedicated file.
+        final prefs = existingPrefs ?? await SharedPreferences.getInstance();
+        final raw = prefs.getString(_savedTbpLinksPrefKey);
+        if (raw != null && raw.isNotEmpty) {
+          final restored = BodockTbpLink.decodeList(raw);
+          _mergeRestoredTbpLinks(restored);
+          if (_savedTbpLinks.isNotEmpty) {
+            await _tbpLinkStore.saveAll(_savedTbpLinks);
+          }
+        }
+        return;
+      }
       final prefs = existingPrefs ?? await SharedPreferences.getInstance();
       final raw = prefs.getString(_savedTbpLinksPrefKey);
       if (raw != null && raw.isNotEmpty) {
-        final restored = BodockTbpLink.decodeList(raw);
-        if (restored.isNotEmpty) {
-          final existingIds = _savedTbpLinks.map((e) => e.id).toSet();
-          for (final item in restored) {
-            if (existingIds.add(item.id)) {
-              _savedTbpLinks.add(item);
-            }
-          }
-        }
+        _mergeRestoredTbpLinks(BodockTbpLink.decodeList(raw));
       }
     } catch (_) {}
   }
 
-  Future<void> _persistTbpLinks() async {
+  Future<void> _persistTbpLinks({
+    BodockTbpLink? upserted,
+    String? deletedId,
+  }) async {
     try {
+      if (_tbpLinkStore.isFileBacked) {
+        List<BodockTbpLink> merged;
+        if (upserted != null) {
+          merged = await _tbpLinkStore.upsertLink(upserted);
+        } else if (deletedId != null) {
+          merged = await _tbpLinkStore.deleteLink(deletedId);
+        } else {
+          await _tbpLinkStore.saveAll(_savedTbpLinks);
+          merged = List<BodockTbpLink>.of(_savedTbpLinks);
+        }
+        _savedTbpLinks
+          ..clear()
+          ..addAll(merged);
+        return;
+      }
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(
         _savedTbpLinksPrefKey,
@@ -4588,7 +4635,7 @@ class BodockModuleManager extends ChangeNotifier {
             pageTurnMode: rawPageTurnMode.isEmpty ? null : rawPageTurnMode,
           );
           _savedTbpLinks.insert(0, link);
-          await _persistTbpLinks();
+          await _persistTbpLinks(upserted: link);
           String uploadedDriveId = '';
           String storageOrigin = 'local-cache';
           if (accessToken != null && accessToken.isNotEmpty) {
@@ -4658,7 +4705,7 @@ class BodockModuleManager extends ChangeNotifier {
           } else {
             _savedTbpLinks.insert(0, updatedLink);
           }
-          await _persistTbpLinks();
+          await _persistTbpLinks(upserted: updatedLink);
           return {
             'ok': true,
             'file': updatedLink.toFileEntry(),
@@ -4670,7 +4717,7 @@ class BodockModuleManager extends ChangeNotifier {
             return {'ok': false, 'error': '삭제할 TBP ID가 필요합니다.'};
           }
           _savedTbpLinks.removeWhere((e) => e.id == deleteId);
-          await _persistTbpLinks();
+          await _persistTbpLinks(deletedId: deleteId);
           if (accessToken != null &&
               accessToken.isNotEmpty &&
               !deleteId.startsWith('tbp_')) {
