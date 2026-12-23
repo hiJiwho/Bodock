@@ -10503,10 +10503,11 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     Future<http.Response> patchJson(Uri uri, Map<String, Object?> payload) {
       final body = jsonEncode(payload);
       const headers = {'Content-Type': 'application/json'};
-      return (client != null
-              ? client.patch(uri, headers: headers, body: body)
-              : http.patch(uri, headers: headers, body: body))
-          .timeout(const Duration(seconds: 6));
+      return _runWithEphemeralHttpClient(
+        client,
+        const Duration(seconds: 6),
+        (c) => c.patch(uri, headers: headers, body: body),
+      );
     }
 
 
@@ -10625,18 +10626,15 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
       });
       final checkInClient = _classroomAlertHttpClientOverride;
       unawaited(
-        (checkInClient != null
-                ? checkInClient.patch(
-                    checkInUri,
-                    headers: const {'Content-Type': 'application/json'},
-                    body: checkInBody,
-                  )
-                : http.patch(
-                    checkInUri,
-                    headers: const {'Content-Type': 'application/json'},
-                    body: checkInBody,
-                  ))
-            .timeout(const Duration(seconds: 5))
+        _runWithEphemeralHttpClient(
+          checkInClient,
+          const Duration(seconds: 5),
+          (c) => c.patch(
+            checkInUri,
+            headers: const {'Content-Type': 'application/json'},
+            body: checkInBody,
+          ),
+        )
             .then((resp) {
               if (resp.statusCode == 401 || resp.statusCode == 403) {
                 _rtdbUnauthorizedPaths.add(checkInPath);
@@ -10659,8 +10657,11 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
         final pollClient = _classroomAlertHttpClientOverride;
         Future<http.Response> doGet(String? token) {
           final uri = buildBodockRtdbUri(_rtdbBaseUrl, relPath, idToken: token);
-          return (pollClient != null ? pollClient.get(uri) : http.get(uri))
-              .timeout(const Duration(seconds: 5));
+          return _runWithEphemeralHttpClient(
+            pollClient,
+            const Duration(seconds: 5),
+            (c) => c.get(uri),
+          );
         }
 
         var resp = await doGet(_classroomAuthIdToken);
@@ -11357,11 +11358,11 @@ class _DirectComciganClient {
     Duration? timeout,
   }) {
     final effectiveTimeout = timeout ?? _timeout;
-    final client = _httpClient;
-    if (client != null) {
-      return client.get(uri, headers: headers).timeout(effectiveTimeout);
-    }
-    return http.get(uri, headers: headers).timeout(effectiveTimeout);
+    return _runWithEphemeralHttpClient(
+      _httpClient,
+      effectiveTimeout,
+      (c) => c.get(uri, headers: headers),
+    );
   }
 
   String? _baseUrl;
@@ -12180,3 +12181,35 @@ class _ComciganAes256 {
     return out;
   }
 }
+
+
+/// Optional test factory for ephemeral [http.Client] instances created by
+/// [_runWithEphemeralHttpClient] when no injected client is provided.
+@visibleForTesting
+http.Client Function()? bodockModuleManagerEphemeralClientFactoryForTest;
+
+Future<http.Response> _runWithEphemeralHttpClient(
+  http.Client? injected,
+  Duration timeout,
+  Future<http.Response> Function(http.Client client) request,
+) async {
+  if (injected != null) {
+    return request(injected).timeout(timeout);
+  }
+  final client = bodockModuleManagerEphemeralClientFactoryForTest?.call() ??
+      http.Client();
+  try {
+    return await request(client).timeout(timeout);
+  } finally {
+    client.close();
+  }
+}
+
+/// Exposed for unit testing [_runWithEphemeralHttpClient] cleanup on timeout.
+@visibleForTesting
+Future<http.Response> runWithEphemeralHttpClientForTest(
+  http.Client? injected,
+  Duration timeout,
+  Future<http.Response> Function(http.Client client) request,
+) =>
+    _runWithEphemeralHttpClient(injected, timeout, request);
