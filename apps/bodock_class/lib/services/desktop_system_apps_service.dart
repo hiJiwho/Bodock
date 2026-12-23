@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -8,6 +9,8 @@ import '../models/launcher_item.dart';
 /// Scans real installed OS applications AND extracts their real icons as Base64 PNG
 /// on Windows (Start Menu .lnk + System.Drawing.Icon) and macOS (/Applications .app + sips).
 class DesktopSystemAppsService {
+  static Future<List<LauncherItem>>? _inFlightWindowsScan;
+
   @visibleForTesting
   static Duration windowsScanTimeout = const Duration(seconds: 40);
 
@@ -21,15 +24,94 @@ class DesktopSystemAppsService {
   )? windowsProcessRunnerOverride;
 
   @visibleForTesting
+  static Future<Process> Function(
+    String executable,
+    List<String> arguments,
+  )? windowsProcessStarterOverride;
+
+  @visibleForTesting
+  static const String windowsScanPowerShellScript = r'''
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Drawing
+$ws = New-Object -ComObject WScript.Shell
+$dirs = @("$env:ProgramData\Microsoft\Windows\Start Menu\Programs", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs")
+$seen = @{}
+$out = @()
+foreach ($d in $dirs) {
+  if (-not (Test-Path $d)) { continue }
+  Get-ChildItem -Path $d -Filter *.lnk -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
+    $name = [System.IO.Path]::GetFileNameWithoutExtension($_.Name)
+    if ($name -match 'uninstall|제거|readme|help') { return }
+    $key = $name.ToLowerInvariant()
+    if ($seen.ContainsKey($key)) { return }
+    $seen[$key] = $true
+    $iconB64 = $null
+    try {
+      $sc = $ws.CreateShortcut($_.FullName)
+      $target = $sc.TargetPath
+      if ($target -and ($target -notlike '\\*') -and (Test-Path -LiteralPath $target)) {
+        $ico = [System.Drawing.Icon]::ExtractAssociatedIcon($target)
+        if ($ico) {
+          $bmp = $ico.ToBitmap()
+          $ms = New-Object System.IO.MemoryStream
+          $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+          $iconB64 = [Convert]::ToBase64String($ms.ToArray())
+          $ms.Dispose(); $bmp.Dispose(); $ico.Dispose()
+        }
+      }
+    } catch {}
+    $out += [PSCustomObject]@{ name = $name; path = $_.FullName; iconBase64 = $iconB64 }
+  }
+}
+$out | Sort-Object name | ConvertTo-Json -Compress
+''';
+
+  @visibleForTesting
   static void resetForTest() {
+    _inFlightWindowsScan = null;
     windowsScanTimeout = const Duration(seconds: 40);
     isWindowsOverride = null;
     windowsProcessRunnerOverride = null;
+    windowsProcessStarterOverride = null;
+  }
+
+  /// Runs a subprocess and forcefully kills it on [TimeoutException] so hung
+  /// PowerShell scans do not pile up across retries or lazy rescans.
+  @visibleForTesting
+  static Future<ProcessResult> runProcessWithKill(
+    String executable,
+    List<String> arguments,
+    Duration timeout, {
+    Future<Process> Function(String executable, List<String> arguments)?
+        processStarter,
+  }) async {
+    final starter =
+        processStarter ?? windowsProcessStarterOverride ?? Process.start;
+    final process = await starter(executable, arguments);
+    final stdoutFuture = const Utf8Decoder(allowMalformed: true)
+        .bind(process.stdout)
+        .join();
+    final stderrFuture = const Utf8Decoder(allowMalformed: true)
+        .bind(process.stderr)
+        .join();
+    try {
+      final exitCode = await process.exitCode.timeout(timeout);
+      final outputs = await Future.wait([stdoutFuture, stderrFuture]);
+      return ProcessResult(process.pid, exitCode, outputs[0], outputs[1]);
+    } on TimeoutException {
+      process.kill(ProcessSignal.sigkill);
+      unawaited(stdoutFuture.catchError((_) => ''));
+      unawaited(stderrFuture.catchError((_) => ''));
+      rethrow;
+    }
   }
 
   static Future<List<LauncherItem>> scanDesktopApps() async {
     if (kIsWeb) return const [];
-    if (isWindowsOverride ?? Platform.isWindows) return _scanWindowsApps();
+    if (isWindowsOverride ?? Platform.isWindows) {
+      return _inFlightWindowsScan ??= _scanWindowsApps()
+          .whenComplete(() => _inFlightWindowsScan = null);
+    }
     if (Platform.isMacOS) return _scanMacOsApps();
     return const [];
   }
@@ -57,57 +139,21 @@ class DesktopSystemAppsService {
   }
 
   static Future<List<LauncherItem>> _scanWindowsApps() async {
-    const psScript = r'''
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-Add-Type -AssemblyName System.Drawing
-$ws = New-Object -ComObject WScript.Shell
-$dirs = @("$env:ProgramData\Microsoft\Windows\Start Menu\Programs", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs")
-$seen = @{}
-$out = @()
-foreach ($d in $dirs) {
-  if (-not (Test-Path $d)) { continue }
-  Get-ChildItem -Path $d -Filter *.lnk -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
-    $name = [System.IO.Path]::GetFileNameWithoutExtension($_.Name)
-    if ($name -match 'uninstall|제거|readme|help') { return }
-    $key = $name.ToLowerInvariant()
-    if ($seen.ContainsKey($key)) { return }
-    $seen[$key] = $true
-    $iconB64 = $null
-    try {
-      $sc = $ws.CreateShortcut($_.FullName)
-      $target = $sc.TargetPath
-      if ($target -and (Test-Path $target)) {
-        $ico = [System.Drawing.Icon]::ExtractAssociatedIcon($target)
-        if ($ico) {
-          $bmp = $ico.ToBitmap()
-          $ms = New-Object System.IO.MemoryStream
-          $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
-          $iconB64 = [Convert]::ToBase64String($ms.ToArray())
-          $ms.Dispose(); $bmp.Dispose(); $ico.Dispose()
-        }
-      }
-    } catch {}
-    $out += [PSCustomObject]@{ name = $name; path = $_.FullName; iconBase64 = $iconB64 }
-  }
-}
-$out | Sort-Object name | ConvertTo-Json -Compress
-''';
-
     const maxAttempts = 2;
     final args = [
       '-NoProfile',
+      '-NonInteractive',
       '-ExecutionPolicy',
       'Bypass',
       '-Command',
-      psScript,
+      windowsScanPowerShellScript,
     ];
     for (var attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
         final runner = windowsProcessRunnerOverride;
         final res = await (runner != null
-                ? runner('powershell', args)
-                : Process.run('powershell', args, stdoutEncoding: utf8))
-            .timeout(windowsScanTimeout);
+            ? runner('powershell', args).timeout(windowsScanTimeout)
+            : runProcessWithKill('powershell', args, windowsScanTimeout));
         if (res.exitCode != 0) {
           debugPrint(
             '[DesktopSystemApps] Windows app scan attempt $attempt/$maxAttempts '

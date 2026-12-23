@@ -410,8 +410,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   Future<void> _bootstrap() async {
     var state = await _engine.connect();
-    final apps = await _service.getInstalledApps();
-    final sortedApps = await _sortAppsWithAospComparator(apps);
     if (!mounted) return;
 
     final viewportSize = MediaQuery.sizeOf(context);
@@ -504,7 +502,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         LauncherGridOption.fromDimensions(state.countX, state.countY);
     setState(() {
       _workspaceState = state;
-      _installedApps = sortedApps;
       _isVerticalBarLayout = wantsVerticalBar;
       _pendingVerticalBar = wantsVerticalBar;
       _pendingGridOption = gridOption;
@@ -515,6 +512,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         gridRows: state.countY,
       );
     });
+    unawaited(_rescanInstalledAppsIfEmpty());
   }
 
   void _scheduleDeviceProfileSync(Size mediaSize, bool wantsVerticalBar) {
