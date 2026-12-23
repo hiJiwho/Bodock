@@ -1558,21 +1558,25 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           ? _workspaceState!.countX > _workspaceState!.countY
           : _isVerticalBarLayout;
       final custom = await WorkspacePersistenceService.loadCustomPresets()
-          .timeout(const Duration(seconds: 2));
+          .timeout(
+            const Duration(seconds: 2),
+            onTimeout: () => _customPresets,
+          );
       final savedBackup = await WorkspacePersistenceService.loadUndoBackup(
         isLandscape: isLandscape,
-      ).timeout(const Duration(seconds: 2));
+      ).timeout(
+        const Duration(seconds: 2),
+        onTimeout: () => _lastPresetBackup,
+      );
       if (!mounted) return;
       setState(() {
         _customPresets = custom;
         _lastPresetBackup = savedBackup;
       });
-      if (kIsWeb) {
-        FocusManager.instance.primaryFocus?.unfocus();
-      }
+      FocusManager.instance.primaryFocus?.unfocus();
       await showModalBottomSheet<void>(
         context: context,
-        useRootNavigator: !kIsWeb,
+        useRootNavigator: true,
         enableDrag: !kIsWeb,
         isScrollControlled: true,
         sheetAnimationStyle: bodockSheetAnimationStyle(context),
@@ -2668,63 +2672,68 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             ),
           ),
           SizedBox(width: 8.0 * s),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: verticalHitSlop),
-            child: Tooltip(
-              message: '수업 루틴 프리셋 (원클릭 위젯 묶음 전환)',
-              child: Semantics(
-                label: '수업 루틴 프리셋 열기',
-                button: true,
-                child: Material(
-                  color: Colors.white.withValues(
-                    alpha: bodockHighContrastOf(context) ? 0.24 : 0.14,
-                  ),
-                  shape: StadiumBorder(
-                    side: bodockBorderSide(
-                      context,
-                      Colors.white.withValues(alpha: 0.24),
-                      width: 1.0,
-                      highContrastColor: Colors.white,
-                      highContrastWidth: 2.0,
+          GestureDetector(
+            key: const Key('routine_preset_button_hit_area'),
+            behavior: HitTestBehavior.opaque,
+            onTap: _openRoutinePresetSheet,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: verticalHitSlop),
+              child: Tooltip(
+                message: '수업 루틴 프리셋 (원클릭 위젯 묶음 전환)',
+                child: Semantics(
+                  label: '수업 루틴 프리셋 열기',
+                  button: true,
+                  child: Material(
+                    color: Colors.white.withValues(
+                      alpha: bodockHighContrastOf(context) ? 0.24 : 0.14,
                     ),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    key: const Key('routine_preset_button'),
-                    onTap: _openRoutinePresetSheet,
-                    mouseCursor: SystemMouseCursors.click,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(
-                        minWidth: 48.0,
-                        minHeight: minPillHeight,
+                    shape: StadiumBorder(
+                      side: bodockBorderSide(
+                        context,
+                        Colors.white.withValues(alpha: 0.24),
+                        width: 1.0,
+                        highContrastColor: Colors.white,
+                        highContrastWidth: 2.0,
                       ),
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: 12.0 * s,
-                          vertical: 8.0 * s,
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      key: const Key('routine_preset_button'),
+                      onTap: _openRoutinePresetSheet,
+                      mouseCursor: SystemMouseCursors.click,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minWidth: 48.0,
+                          minHeight: minPillHeight,
                         ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.dashboard_customize_rounded,
-                              size: 15.0 * s,
-                              color: Colors.white.withValues(alpha: 0.92),
-                            ),
-                            SizedBox(width: 4.0 * s),
-                            Text(
-                              '수업 루틴',
-                              style: TextStyle(
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 12.0 * s,
+                            vertical: 8.0 * s,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.dashboard_customize_rounded,
+                                size: 15.0 * s,
                                 color: Colors.white.withValues(alpha: 0.92),
-                                fontSize: 12.0 * s,
-                                fontWeight: bodockBoostFontWeight(
-                                  FontWeight.w500,
-                                  boldText: bodockBoldTextOf(context),
-                                ),
-                                height: 1.1,
                               ),
-                            ),
-                          ],
+                              SizedBox(width: 4.0 * s),
+                              Text(
+                                '수업 루틴',
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.92),
+                                  fontSize: 12.0 * s,
+                                  fontWeight: bodockBoostFontWeight(
+                                    FontWeight.w500,
+                                    boldText: bodockBoldTextOf(context),
+                                  ),
+                                  height: 1.1,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
