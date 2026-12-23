@@ -4362,6 +4362,10 @@ class _BodockIntegratedModuleViewState
     final isSubstitutedSchoolDay = (!_mealDinnerTab && meal?['isExactDate'] == false) ||
         (!_mealDinnerTab && mealYmd.length == 8 && mealYmd != requestedYmd) ||
         (!_mealDinnerTab && isTargetWeekend && (meal == null || parsedDishes.isEmpty));
+    final isPastSubstitutedDay = isSubstitutedSchoolDay &&
+        mealYmd.length == 8 &&
+        mealYmd.compareTo(requestedYmd) < 0;
+    final substitutedDayLabel = isPastSubstitutedDay ? '최근 등원일' : '다음 등원일';
     final effectiveDate = actualMealDate ??
         (isTargetWeekend ? _nextSchoolDay(targetDate) : targetDate);
     final fallbackDateLabel =
@@ -4443,7 +4447,7 @@ class _BodockIntegratedModuleViewState
     final canGoNext = nextOffset <= _maxMealDayOffset;
 
     final cardTitle = isSubstitutedSchoolDay
-        ? '다음 등원일 급식 · $fallbackDateLabel (NEIS)'
+        ? '$substitutedDayLabel 급식 · $fallbackDateLabel (NEIS)'
         : switch (_mealDayOffset) {
             0 => '오늘의 급식 (NEIS)',
             1 => '내일의 급식 (NEIS)',
@@ -4497,7 +4501,7 @@ class _BodockIntegratedModuleViewState
                   key: const Key('bodock_meal_today_tab'),
                   label: Text(
                     isSubstitutedSchoolDay && _mealDayOffset == 0
-                        ? '다음 등원일'
+                        ? substitutedDayLabel
                         : '오늘',
                   ),
                   selected: _mealDayOffset == 0,
