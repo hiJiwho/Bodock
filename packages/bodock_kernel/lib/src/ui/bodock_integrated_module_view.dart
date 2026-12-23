@@ -3692,6 +3692,10 @@ class _BodockIntegratedModuleViewState
     if (result == null || !mounted) return;
     final trimmedTitle = result.title;
     final trimmedUrl = result.url;
+    if (!BodockTbpLink.isValidTbpUrl(trimmedUrl)) {
+      _showCloudSnackBar('유효한 http(s) TBP 링크를 입력해 주세요.');
+      return;
+    }
     final res = await widget.manager.syscalls.ipcCall(
       'sys-cloud',
       isEdit ? 'updateTbpLink' : 'saveTbpLink',

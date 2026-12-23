@@ -4632,6 +4632,8 @@ class BodockModuleManager extends ChangeNotifier {
               'error': '유효한 http(s) TBP 링크를 입력해 주세요.',
             };
           }
+          final hasLocalPathParam = params.containsKey('localPath');
+          final hasPageTurnModeParam = params.containsKey('pageTurnMode');
           final updateLocalPath = (params['localPath'] ?? '').toString().trim();
           final updatePageTurnMode = (params['pageTurnMode'] ?? '').toString().trim();
           final existingIdx =
@@ -4641,7 +4643,10 @@ class BodockModuleManager extends ChangeNotifier {
                   title: updateTitle.isEmpty ? '스마트 교과서' : updateTitle,
                   url: updateUrl,
                   localPath: updateLocalPath.isEmpty ? null : updateLocalPath,
+                  clearLocalPath: hasLocalPathParam && updateLocalPath.isEmpty,
                   pageTurnMode: updatePageTurnMode.isEmpty ? null : updatePageTurnMode,
+                  clearPageTurnMode:
+                      hasPageTurnModeParam && updatePageTurnMode.isEmpty,
                 )
               : BodockTbpLink(
                   id: updateId.isEmpty
