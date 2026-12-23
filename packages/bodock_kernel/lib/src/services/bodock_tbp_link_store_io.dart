@@ -55,22 +55,26 @@ class BodockTbpLinkStore {
   Future<List<BodockTbpLink>> loadLinks() async {
     final path = _resolvedPath;
     if (path == null || path.isEmpty) return const <BodockTbpLink>[];
-    final file = File(path);
-    if (!await file.exists()) return const <BodockTbpLink>[];
-    final raw = await file.readAsString();
-    if (raw.trim().isEmpty) return const <BodockTbpLink>[];
-    final decoded = jsonDecode(raw);
-    if (decoded is Map) {
-      final linksRaw = decoded['links'];
-      if (linksRaw is List) {
-        return _parseList(linksRaw);
+    try {
+      final file = File(path);
+      if (!await file.exists()) return const <BodockTbpLink>[];
+      final raw = await file.readAsString();
+      if (raw.trim().isEmpty) return const <BodockTbpLink>[];
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        final linksRaw = decoded['links'];
+        if (linksRaw is List) {
+          return _parseList(linksRaw);
+        }
+        return const <BodockTbpLink>[];
+      }
+      if (decoded is List) {
+        return _parseList(decoded);
       }
       return const <BodockTbpLink>[];
+    } catch (_) {
+      return const <BodockTbpLink>[];
     }
-    if (decoded is List) {
-      return _parseList(decoded);
-    }
-    return const <BodockTbpLink>[];
   }
 
   Future<void> saveAll(List<BodockTbpLink> links) async {
