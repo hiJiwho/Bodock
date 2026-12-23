@@ -2196,6 +2196,7 @@ class _BodockIntegratedModuleViewState
   Future<void> _openTimeSettingsDialog() async {
     final saved = await showDialog<BodockTimeSettings>(
       context: context,
+      useRootNavigator: true,
       builder: (_) => _BodockTimeSettingsDialog(
         initial: _effectiveTimeSettings,
       ),
@@ -8527,6 +8528,21 @@ class _BodockTimeSettingsDialogState extends State<_BodockTimeSettingsDialog> {
     );
   }
 
+  void _handleResetPressed() {
+    FocusScope.of(context).unfocus();
+    _resetToDefaults();
+  }
+
+  void _handleCancelPressed() {
+    FocusScope.of(context).unfocus();
+    Navigator.of(context).pop();
+  }
+
+  void _handleSavePressed() {
+    FocusScope.of(context).unfocus();
+    Navigator.of(context).pop(_buildDraft());
+  }
+
   @override
   Widget build(BuildContext context) {
     final draft = _buildDraft();
@@ -8534,184 +8550,240 @@ class _BodockTimeSettingsDialogState extends State<_BodockTimeSettingsDialog> {
       draft,
       periodCount: 7,
     ).where((s) => s.isClassPeriod).toList();
+    final viewport = MediaQuery.sizeOf(context);
+    final maxDialogHeight = (viewport.height - 48).clamp(320.0, 660.0);
 
-    return AlertDialog(
+    return Dialog(
       key: const Key('bodock_time_settings_dialog'),
       backgroundColor: BodockSurfaceTokens.surface,
-      title: const Row(
-        children: [
-          Icon(
-            Icons.schedule_rounded,
-            color: BodockSurfaceTokens.accent,
-            size: 20,
-          ),
-          SizedBox(width: 8),
-          Text(
-            '교시 시정표 설정',
-            style: TextStyle(
-              color: BodockSurfaceTokens.textPrimary,
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-        ],
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: const BorderSide(color: BodockSurfaceTokens.outline),
       ),
-      content: SizedBox(
-        width: 440,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 480,
+          maxHeight: maxDialogHeight,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(22, 20, 22, 12),
+              child: Row(
                 children: [
-                  Expanded(
-                    child: _field(
-                      '1교시 시작 (HH:MM)',
-                      _firstStartCtrl,
-                      key: const Key('bodock_ts_first_period_start'),
-                      hint: '08:40',
-                    ),
+                  Icon(
+                    Icons.schedule_rounded,
+                    color: BodockSurfaceTokens.accent,
+                    size: 20,
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _field(
-                      '수업 시간 (분)',
-                      _lessonDurCtrl,
-                      key: const Key('bodock_ts_lesson_duration'),
-                      hint: '45',
-                      numeric: true,
+                  SizedBox(width: 8),
+                  Text(
+                    '교시 시정표 설정',
+                    style: TextStyle(
+                      color: BodockSurfaceTokens.textPrimary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: _field(
-                      '쉬는 시간 (분)',
-                      _breakDurCtrl,
-                      key: const Key('bodock_ts_break_duration'),
-                      hint: '10',
-                      numeric: true,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _field(
-                      '점심 시간 (분)',
-                      _lunchDurCtrl,
-                      key: const Key('bodock_ts_lunch_duration'),
-                      hint: '50',
-                      numeric: true,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              _field(
-                '점심 전 교시 (예: 4교시 후 점심)',
-                _lunchAfterCtrl,
-                key: const Key('bodock_ts_lunch_after_period'),
-                hint: '4',
-                numeric: true,
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: _field('아침 조회 시작', _morningStartCtrl, hint: '08:25'),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _field('아침 조회 종료', _morningEndCtrl, hint: '08:40'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: _field('종례 시작', _afternoonStartCtrl, hint: '16:10'),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _field('종례 종료', _afternoonEndCtrl, hint: '16:30'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: BodockSurfaceTokens.surfaceAlt,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: BodockSurfaceTokens.outline),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      '미리보기 (1~7교시)',
-                      style: TextStyle(
-                        color: BodockSurfaceTokens.textSecondary,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final slot in previewSlots)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: BodockSurfaceTokens.surface,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(
-                                color: BodockSurfaceTokens.outline,
-                              ),
-                            ),
-                            child: Text(
-                              '${slot.period}교시 ${slot.startText}~${slot.endText}',
-                              style: const TextStyle(
-                                color: BodockSurfaceTokens.textPrimary,
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                              ),
+            ),
+            Flexible(
+              child: ClipRect(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(22, 4, 22, 16),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _field(
+                              '1교시 시작 (HH:MM)',
+                              _firstStartCtrl,
+                              key: const Key('bodock_ts_first_period_start'),
+                              hint: '08:40',
                             ),
                           ),
-                      ],
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: _field(
+                              '수업 시간 (분)',
+                              _lessonDurCtrl,
+                              key: const Key('bodock_ts_lesson_duration'),
+                              hint: '45',
+                              numeric: true,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _field(
+                              '쉬는 시간 (분)',
+                              _breakDurCtrl,
+                              key: const Key('bodock_ts_break_duration'),
+                              hint: '10',
+                              numeric: true,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: _field(
+                              '점심 시간 (분)',
+                              _lunchDurCtrl,
+                              key: const Key('bodock_ts_lunch_duration'),
+                              hint: '50',
+                              numeric: true,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      _field(
+                        '점심 전 교시 (예: 4교시 후 점심)',
+                        _lunchAfterCtrl,
+                        key: const Key('bodock_ts_lunch_after_period'),
+                        hint: '4',
+                        numeric: true,
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _field(
+                              '아침 조회 시작',
+                              _morningStartCtrl,
+                              hint: '08:25',
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: _field(
+                              '아침 조회 종료',
+                              _morningEndCtrl,
+                              hint: '08:40',
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _field(
+                              '종례 시작',
+                              _afternoonStartCtrl,
+                              hint: '16:10',
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: _field(
+                              '종례 종료',
+                              _afternoonEndCtrl,
+                              hint: '16:30',
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: BodockSurfaceTokens.surfaceAlt,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: BodockSurfaceTokens.outline,
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              '미리보기 (1~7교시)',
+                              style: TextStyle(
+                                color: BodockSurfaceTokens.textSecondary,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                for (final slot in previewSlots)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: BodockSurfaceTokens.surface,
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color: BodockSurfaceTokens.outline,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      '${slot.period}교시 ${slot.startText}~${slot.endText}',
+                                      style: const TextStyle(
+                                        color: BodockSurfaceTokens.textPrimary,
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const Divider(height: 1, color: BodockSurfaceTokens.outline),
+            Material(
+              color: BodockSurfaceTokens.surface,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(
+                      key: const Key('bodock_time_settings_reset_button'),
+                      onPressed: _handleResetPressed,
+                      child: const Text('기본값'),
+                    ),
+                    const SizedBox(width: 8),
+                    TextButton(
+                      key: const Key('bodock_time_settings_cancel_button'),
+                      onPressed: _handleCancelPressed,
+                      child: const Text('취소'),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      key: const Key('bodock_time_settings_save_button'),
+                      onPressed: _handleSavePressed,
+                      child: const Text('저장'),
                     ),
                   ],
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
-      actions: [
-        TextButton(
-          key: const Key('bodock_time_settings_reset_button'),
-          onPressed: _resetToDefaults,
-          child: const Text('기본값'),
-        ),
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('취소'),
-        ),
-        FilledButton(
-          key: const Key('bodock_time_settings_save_button'),
-          onPressed: () => Navigator.of(context).pop(_buildDraft()),
-          child: const Text('저장'),
-        ),
-      ],
     );
   }
 }
