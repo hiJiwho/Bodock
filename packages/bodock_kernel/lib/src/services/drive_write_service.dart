@@ -594,6 +594,7 @@ class BodockDriveWriteService {
     required Future<http.Response> Function() request,
     int maxRetries = 2,
     Duration initialBackoff = const Duration(milliseconds: 300),
+    Duration maxRetryDelay = const Duration(seconds: 15),
   }) async {
     var attempt = 0;
     while (true) {
@@ -606,9 +607,12 @@ class BodockDriveWriteService {
       final retryAfterSec = parseRetryAfterSeconds(
         response.headers['retry-after'] ?? response.headers['Retry-After'],
       );
-      final waitDuration = retryAfterSec != null
+      var waitDuration = retryAfterSec != null
           ? Duration(seconds: retryAfterSec)
           : Duration(milliseconds: initialBackoff.inMilliseconds * (1 << attempt));
+      if (waitDuration > maxRetryDelay) {
+        waitDuration = maxRetryDelay;
+      }
       attempt++;
       await _retryDelay(waitDuration);
     }
@@ -725,8 +729,12 @@ class BodockDriveWriteService {
     Future<void> Function(BodockTokenRefreshResult refreshed)? onTokenRefreshed,
   }) async {
     var effectiveAccess = accessToken;
+    var effectiveRefresh = refreshToken;
     Future<void> handleRefresh(BodockTokenRefreshResult res) async {
       effectiveAccess = res.accessToken;
+      if (res.refreshToken != null && res.refreshToken!.trim().isNotEmpty) {
+        effectiveRefresh = res.refreshToken!.trim();
+      }
       if (onTokenRefreshed != null) {
         await onTokenRefreshed(res);
       }
@@ -740,7 +748,7 @@ class BodockDriveWriteService {
       targetParentId = await ensureFolder(
         folderName: folderName,
         accessToken: effectiveAccess,
-        refreshToken: refreshToken,
+        refreshToken: effectiveRefresh,
         onTokenRefreshed: handleRefresh,
       );
     }
@@ -777,7 +785,7 @@ class BodockDriveWriteService {
     try {
       final resp = await executeWithAutoRefresh(
         accessToken: effectiveAccess,
-        refreshToken: refreshToken,
+        refreshToken: effectiveRefresh,
         onTokenRefreshed: handleRefresh,
         request: (tok) {
           final headers = {
@@ -863,7 +871,7 @@ class BodockDriveWriteService {
     try {
       final resp = await executeWithAutoRefresh(
         accessToken: accessToken,
-        refreshToken: refreshToken,
+        refreshToken: effectiveRefresh,
         onTokenRefreshed: onTokenRefreshed,
         request: (tok) => _client
             .patch(
@@ -924,7 +932,7 @@ class BodockDriveWriteService {
     try {
       final resp = await executeWithAutoRefresh(
         accessToken: accessToken,
-        refreshToken: refreshToken,
+        refreshToken: effectiveRefresh,
         onTokenRefreshed: onTokenRefreshed,
         request: (tok) => _client
             .delete(
@@ -969,7 +977,7 @@ class BodockDriveWriteService {
       try {
         final contentResp = await executeWithAutoRefresh(
           accessToken: effectiveAccess,
-          refreshToken: refreshToken,
+          refreshToken: effectiveRefresh,
           onTokenRefreshed: handleRefresh,
           request: (tok) => _client
               .get(
@@ -1005,7 +1013,7 @@ class BodockDriveWriteService {
       final ok = await deleteFile(
         fileId: targetId,
         accessToken: effectiveAccess,
-        refreshToken: refreshToken,
+        refreshToken: effectiveRefresh,
         onTokenRefreshed: handleRefresh,
       );
       if (ok) {
@@ -1020,7 +1028,7 @@ class BodockDriveWriteService {
       final pointerOk = await deleteFile(
         fileId: fileId,
         accessToken: effectiveAccess,
-        refreshToken: refreshToken,
+        refreshToken: effectiveRefresh,
         onTokenRefreshed: handleRefresh,
       );
       if (pointerOk) {
