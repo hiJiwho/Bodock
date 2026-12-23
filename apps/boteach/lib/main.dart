@@ -981,67 +981,30 @@ class _BoteachWorkspaceScreenState extends State<BoteachWorkspaceScreen> {
   }
 
   Future<void> _openSchoolSettingsDialog() async {
-    final idCtrl = TextEditingController(text: _schoolId);
-    final nameCtrl = TextEditingController(text: _schoolName);
-    final saved = await showDialog<bool>(
+    final result = await showDialog<({String schoolId, String schoolName})>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF111827),
-        title: const Text('Bo-teach 학교 · 계정 설정'),
-        content: SizedBox(
-          width: 380,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: idCtrl,
-                decoration: const InputDecoration(
-                  labelText: '학교 ID (Boardest Control)',
-                  hintText: '예: demo',
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(
-                  labelText: '학교명',
-                  hintText: '예: 보디스트 고등학교',
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('취소'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('저장'),
-          ),
-        ],
+      builder: (_) => _BoteachSchoolSettingsDialog(
+        initialSchoolId: _schoolId,
+        initialSchoolName: _schoolName,
       ),
     );
-    if (saved == true && mounted) {
-      final nextId = idCtrl.text.trim();
-      final nextName = nameCtrl.text.trim();
-      await _manager.saveOobeProfile(
-        role: 'teacher',
-        schoolId: nextId,
-        schoolName: nextName,
-        grade: _targetGrade,
-        classNo: _targetClass,
-      );
-      setState(() {
-        _schoolId = nextId;
-        _schoolName = nextName;
-        _pushLog('학교 프로필 저장: ${nextName.isNotEmpty ? nextName : nextId}');
-      });
-      await _refreshOnlineClassrooms();
-    }
-    idCtrl.dispose();
-    nameCtrl.dispose();
+    if (result == null || !mounted) return;
+    final nextId = result.schoolId;
+    final nextName = result.schoolName;
+    await _manager.saveOobeProfile(
+      role: 'teacher',
+      schoolId: nextId,
+      schoolName: nextName,
+      grade: _targetGrade,
+      classNo: _targetClass,
+    );
+    if (!mounted) return;
+    setState(() {
+      _schoolId = nextId;
+      _schoolName = nextName;
+      _pushLog('학교 프로필 저장: ${nextName.isNotEmpty ? nextName : nextId}');
+    });
+    await _refreshOnlineClassrooms();
   }
 
   static Color _parseAccent(String hex) {
@@ -2080,6 +2043,84 @@ class _BoteachWorkspaceScreenState extends State<BoteachWorkspaceScreen> {
           child,
         ],
       ),
+    );
+  }
+}
+
+class _BoteachSchoolSettingsDialog extends StatefulWidget {
+  const _BoteachSchoolSettingsDialog({
+    required this.initialSchoolId,
+    required this.initialSchoolName,
+  });
+
+  final String initialSchoolId;
+  final String initialSchoolName;
+
+  @override
+  State<_BoteachSchoolSettingsDialog> createState() =>
+      _BoteachSchoolSettingsDialogState();
+}
+
+class _BoteachSchoolSettingsDialogState
+    extends State<_BoteachSchoolSettingsDialog> {
+  late final TextEditingController _idCtrl;
+  late final TextEditingController _nameCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _idCtrl = TextEditingController(text: widget.initialSchoolId);
+    _nameCtrl = TextEditingController(text: widget.initialSchoolName);
+  }
+
+  @override
+  void dispose() {
+    _idCtrl.dispose();
+    _nameCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: const Color(0xFF111827),
+      title: const Text('Bo-teach 학교 · 계정 설정'),
+      content: SizedBox(
+        width: 380,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _idCtrl,
+              decoration: const InputDecoration(
+                labelText: '학교 ID (Boardest Control)',
+                hintText: '예: demo',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _nameCtrl,
+              decoration: const InputDecoration(
+                labelText: '학교명',
+                hintText: '예: 보디스트 고등학교',
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('취소'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, (
+            schoolId: _idCtrl.text.trim(),
+            schoolName: _nameCtrl.text.trim(),
+          )),
+          child: const Text('저장'),
+        ),
+      ],
     );
   }
 }
