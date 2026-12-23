@@ -84,7 +84,7 @@ void main() {
         // Let cooldown finish cleanly with zero leaked tokens.
         await tester.pump(const Duration(milliseconds: 400));
         expect(BodockModalOverlayRegistry.instance.activeCount.value, 0);
-        await tester.pump(const Duration(milliseconds: 700));
+        await tester.pump(const Duration(milliseconds: 1800));
         expect(BodockModalOverlayRegistry.instance.isEscapeBlocked, isFalse);
         expect(subWindowClosedCount, 0);
       },
@@ -142,7 +142,7 @@ void main() {
         }
 
         expect(BodockModalOverlayRegistry.instance.activeCount.value, 0);
-        await tester.pump(const Duration(milliseconds: 700));
+        await tester.pump(const Duration(milliseconds: 2000));
         expect(BodockModalOverlayRegistry.instance.isEscapeBlocked, isFalse);
       },
     );

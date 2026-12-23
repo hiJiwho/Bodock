@@ -943,22 +943,24 @@ class _BodockModuleViewState extends State<BodockModuleView> {
         Focus(
           autofocus: !widget.isWidgetMode,
           onKeyEvent: (_, event) {
-            if (event is KeyDownEvent &&
-                event.logicalKey == LogicalKeyboardKey.escape) {
-              if (BodockModalOverlayRegistry.instance.isEscapeBlocked) {
-                return KeyEventResult.handled;
-              }
-              final route = ModalRoute.of(context);
-              if (route != null && !route.isCurrent) {
-                return KeyEventResult.handled;
-              }
-              if (Navigator.of(context, rootNavigator: true).canPop()) {
-                return KeyEventResult.handled;
-              }
-              handleEsc();
+            if (event.logicalKey != LogicalKeyboardKey.escape) {
+              return KeyEventResult.ignored;
+            }
+            if (BodockModalOverlayRegistry.instance.isEscapeBlocked) {
+              BodockModalOverlayRegistry.instance.noteBlockedEscape();
               return KeyEventResult.handled;
             }
-            return KeyEventResult.ignored;
+            final route = ModalRoute.of(context);
+            if (route != null && !route.isCurrent) {
+              return KeyEventResult.handled;
+            }
+            if (Navigator.of(context, rootNavigator: true).canPop()) {
+              return KeyEventResult.handled;
+            }
+            if (event is KeyDownEvent) {
+              handleEsc();
+            }
+            return KeyEventResult.handled;
           },
           child: _bdmWidget!,
         ),

@@ -399,14 +399,16 @@ class BodockNativeWebViewController extends ChangeNotifier {
   static Future<void> _awaitTextureUnmountFrame() async {
     try {
       final binding = WidgetsBinding.instance;
-      final completer = Completer<void>();
-      binding.addPostFrameCallback((_) {
-        if (!completer.isCompleted) {
-          completer.complete();
-        }
-      });
-      binding.scheduleFrame();
-      await completer.future.timeout(const Duration(milliseconds: 120));
+      for (var i = 0; i < 2; i++) {
+        final completer = Completer<void>();
+        binding.addPostFrameCallback((_) {
+          if (!completer.isCompleted) {
+            completer.complete();
+          }
+        });
+        binding.scheduleFrame();
+        await completer.future.timeout(const Duration(milliseconds: 125));
+      }
     } catch (_) {
       // Non-binding unit tests or already-shutting-down bindings.
     }
@@ -423,10 +425,10 @@ class BodockNativeWebViewController extends ChangeNotifier {
       try {
         await wc.stop().timeout(const Duration(milliseconds: 250));
       } catch (_) {}
-      // 3. Give any in-flight raster frame / COM callback a brief drain beat
+      // 3. Give any in-flight raster frame / COM callback a drain beat
       //    before erasing WebviewBridge and destroying TextureBridgeGpu.
       try {
-        await Future<void>.delayed(const Duration(milliseconds: 48));
+        await Future<void>.delayed(const Duration(milliseconds: 160));
       } catch (_) {}
       try {
         await wc.dispose().timeout(const Duration(milliseconds: 1500));

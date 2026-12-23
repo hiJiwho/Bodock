@@ -36,7 +36,8 @@ namespace BoDockInstaller
         private const string CustomUserAgentTag = "bodock-win-install";
         private const string ProductVersion = "1.0.0";
         private const string RunRegPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
-        private const string RunRegValueName = "BoDock";
+        private const string RunRegValueName = "BoDockClass";
+        private const string LegacyRunRegValueName = "BoDock";
         private const string UninstallRegPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\BoDock";
 
         private WebView2 _webView;
@@ -710,14 +711,20 @@ namespace BoDockInstaller
                     }
                 }
 
-                // HKCU\Software\Microsoft\Windows\CurrentVersion\Run\BoDock
+                // HKCU\Software\Microsoft\Windows\CurrentVersion\Run\BoDockClass (canonical)
+                // Always remove legacy "BoDock" entry to avoid duplicate boot auto-start.
                 using (RegistryKey runKey = Registry.CurrentUser.CreateSubKey(RunRegPath))
                 {
                     if (runKey != null)
                     {
+                        if (runKey.GetValue(LegacyRunRegValueName) != null)
+                        {
+                            runKey.DeleteValue(LegacyRunRegValueName, false);
+                        }
+
                         if (autostart && !string.IsNullOrEmpty(targetExe))
                         {
-                            runKey.SetValue(RunRegValueName, "\"" + targetExe + "\"");
+                            runKey.SetValue(RunRegValueName, "\"" + targetExe + "\" --desktop-takeover");
                         }
                         else
                         {
@@ -820,14 +827,21 @@ namespace BoDockInstaller
             {
                 KillBoDockProcesses();
 
-                // Remove HKCU Run autostart
+                // Remove HKCU Run autostart (canonical + legacy)
                 try
                 {
                     using (RegistryKey runKey = Registry.CurrentUser.OpenSubKey(RunRegPath, true))
                     {
-                        if (runKey != null && runKey.GetValue(RunRegValueName) != null)
+                        if (runKey != null)
                         {
-                            runKey.DeleteValue(RunRegValueName, false);
+                            if (runKey.GetValue(RunRegValueName) != null)
+                            {
+                                runKey.DeleteValue(RunRegValueName, false);
+                            }
+                            if (runKey.GetValue(LegacyRunRegValueName) != null)
+                            {
+                                runKey.DeleteValue(LegacyRunRegValueName, false);
+                            }
                         }
                     }
                 }

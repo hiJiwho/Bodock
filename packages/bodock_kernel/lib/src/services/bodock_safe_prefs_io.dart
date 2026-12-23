@@ -1,0 +1,438 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Diagnostic record describing a SharedPreferences corruption detection or
+/// startup recovery event.
+class BodockPrefsRecoveryEvent {
+  const BodockPrefsRecoveryEvent({
+    required this.filePath,
+    required this.reason,
+    required this.byteLength,
+    required this.timestamp,
+    this.backupPath,
+    this.detail,
+  });
+
+  final String filePath;
+  final String? backupPath;
+  final String reason;
+  final int byteLength;
+  final DateTime timestamp;
+  final String? detail;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+        'filePath': filePath,
+        'backupPath': backupPath,
+        'reason': reason,
+        'byteLength': byteLength,
+        'timestamp': timestamp.toUtc().toIso8601String(),
+        if (detail != null) 'detail': detail,
+      };
+
+  String toLogLine() {
+    final backupPart = backupPath != null ? ' backup=$backupPath' : '';
+    final detailPart = detail != null ? ' detail=$detail' : '';
+    return '[BodockSafePrefs] recovery reason=$reason bytes=$byteLength '
+        'path=$filePath$backupPart ts=${timestamp.toUtc().toIso8601String()}'
+        '$detailPart';
+  }
+}
+
+/// Validates, quarantines, recovers, and atomically persists Windows
+/// `shared_preferences.json` so power-loss / hard-reset corruption (such as
+/// all-`0x00` NUL bytes) never causes `SharedPreferences.getInstance()` to
+/// hang startup on the splash screen.
+class BodockSafePrefsGuard {
+  BodockSafePrefsGuard._();
+
+  static const String defaultCompanyDir = 'com.launcher3';
+  static const String defaultProductDir = 'Bo-dock';
+  static const String defaultPrefsFileName = 'shared_preferences.json';
+  static const String defaultRecoveryLogFileName =
+      'shared_preferences_recovery.log';
+
+  static BodockPrefsRecoveryEvent? _lastRecovery;
+  static final List<BodockPrefsRecoveryEvent> _recoveryHistory =
+      <BodockPrefsRecoveryEvent>[];
+
+  /// Most recent recovery event recorded in this process, if any.
+  static BodockPrefsRecoveryEvent? get lastRecovery => _lastRecovery;
+
+  /// All recovery events recorded in this process.
+  static List<BodockPrefsRecoveryEvent> get recoveryHistory =>
+      List<BodockPrefsRecoveryEvent>.unmodifiable(_recoveryHistory);
+
+  /// Clears in-memory recovery diagnostics (for unit tests only).
+  @visibleForTesting
+  static void clearDiagnosticsForTesting() {
+    _lastRecovery = null;
+    _recoveryHistory.clear();
+  }
+
+  /// Resolves `%APPDATA%\com.launcher3\Bo-dock\shared_preferences.json` on
+  /// Windows. Returns `null` on non-Windows platforms (unless [forceWindows] is
+  /// set for testing) or when `APPDATA` is missing/empty.
+  static String? resolveDefaultWindowsPrefsPath({
+    Map<String, String>? envOverride,
+    bool forceWindows = false,
+  }) {
+    if (!forceWindows && !Platform.isWindows) return null;
+    final env = envOverride ?? Platform.environment;
+    final appData = env['APPDATA']?.trim();
+    if (appData == null || appData.isEmpty) return null;
+    final sep = appData.contains('\\') ? '\\' : Platform.pathSeparator;
+    final normalized =
+        appData.endsWith('\\') || appData.endsWith('/') ? appData.substring(0, appData.length - 1) : appData;
+    return '$normalized$sep$defaultCompanyDir$sep$defaultProductDir$sep$defaultPrefsFileName';
+  }
+
+  /// Inspects raw bytes of a `shared_preferences.json` file.
+  ///
+  /// Returns `null` when [bytes] represent a valid UTF-8 JSON object (`Map`),
+  /// or a machine-readable reason string (`'empty'`, `'all_nul'`,
+  /// `'contains_nul'`, `'invalid_json'`, `'non_object_json'`).
+  static String? inspectCorruptionReason(List<int> bytes) {
+    if (bytes.isEmpty) {
+      return 'empty';
+    }
+    var nonZeroCount = 0;
+    var hasNul = false;
+    for (final b in bytes) {
+      if (b == 0) {
+        hasNul = true;
+      } else {
+        nonZeroCount++;
+      }
+    }
+    if (nonZeroCount == 0) {
+      return 'all_nul';
+    }
+    if (hasNul) {
+      return 'contains_nul';
+    }
+    final String text;
+    try {
+      text = utf8.decode(bytes);
+    } catch (_) {
+      return 'invalid_json';
+    }
+    if (text.trim().isEmpty) {
+      return 'empty';
+    }
+    try {
+      final decoded = jsonDecode(text);
+      if (decoded is! Map) {
+        return 'non_object_json';
+      }
+      return null;
+    } catch (_) {
+      return 'invalid_json';
+    }
+  }
+
+  /// Formats a filesystem-safe UTC timestamp (`YYYYMMDDTHHMMSSZ`).
+  static String _formatTimestamp(DateTime dt) {
+    final utc = dt.toUtc();
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${utc.year.toString().padLeft(4, '0')}'
+        '${two(utc.month)}'
+        '${two(utc.day)}'
+        'T${two(utc.hour)}'
+        '${two(utc.minute)}'
+        '${two(utc.second)}Z';
+  }
+
+  static String _uniqueBackupPath(String filePath, DateTime timestamp) {
+    final base = '$filePath.corrupt-${_formatTimestamp(timestamp)}';
+    if (!File(base).existsSync()) return base;
+    for (var i = 1; i <= 999; i++) {
+      final candidate = '$base-$i';
+      if (!File(candidate).existsSync()) return candidate;
+    }
+    return '$base-${timestamp.microsecondsSinceEpoch}';
+  }
+
+  static String _defaultRecoveryLogPath(String prefsFilePath) {
+    final parent = File(prefsFilePath).parent.path;
+    final sep = parent.contains('\\') ? '\\' : Platform.pathSeparator;
+    return '$parent$sep$defaultRecoveryLogFileName';
+  }
+
+  static void _recordEvent(
+    BodockPrefsRecoveryEvent event, {
+    bool writeRecoveryLog = true,
+    String? recoveryLogPath,
+  }) {
+    _lastRecovery = event;
+    _recoveryHistory.add(event);
+    debugPrint(event.toLogLine());
+    if (!writeRecoveryLog) return;
+    try {
+      final logPath = recoveryLogPath ?? _defaultRecoveryLogPath(event.filePath);
+      final logFile = File(logPath);
+      if (!logFile.parent.existsSync()) {
+        logFile.parent.createSync(recursive: true);
+      }
+      logFile.writeAsStringSync(
+        '${jsonEncode(event.toJson())}\n',
+        mode: FileMode.append,
+        flush: true,
+      );
+    } catch (e) {
+      debugPrint('[BodockSafePrefs] Failed to write recovery log: $e');
+    }
+  }
+
+  /// Synchronously validates [filePath]. If the file exists and is empty,
+  /// all-NUL, contains NUL bytes, or is invalid/non-object JSON, quarantines it
+  /// by renaming to `<filePath>.corrupt-<timestamp>` and records a
+  /// [BodockPrefsRecoveryEvent].
+  ///
+  /// Returns `null` when the file does not exist or is valid JSON object.
+  static BodockPrefsRecoveryEvent? validateAndQuarantineFileSync(
+    String filePath, {
+    DateTime Function()? now,
+    bool writeRecoveryLog = true,
+    String? recoveryLogPath,
+  }) {
+    final file = File(filePath);
+    if (!file.existsSync()) return null;
+
+    final ts = (now ?? DateTime.now)().toUtc();
+    List<int> bytes;
+    try {
+      bytes = file.readAsBytesSync();
+    } catch (e) {
+      final backupPath = _tryQuarantineRenameSync(file, ts);
+      final event = BodockPrefsRecoveryEvent(
+        filePath: filePath,
+        backupPath: backupPath,
+        reason: 'read_error',
+        byteLength: 0,
+        timestamp: ts,
+        detail: e.toString(),
+      );
+      _recordEvent(
+        event,
+        writeRecoveryLog: writeRecoveryLog,
+        recoveryLogPath: recoveryLogPath,
+      );
+      return event;
+    }
+
+    final reason = inspectCorruptionReason(bytes);
+    if (reason == null) return null;
+
+    final backupPath = _tryQuarantineRenameSync(file, ts);
+    final event = BodockPrefsRecoveryEvent(
+      filePath: filePath,
+      backupPath: backupPath,
+      reason: reason,
+      byteLength: bytes.length,
+      timestamp: ts,
+      detail: backupPath == null ? 'quarantine rename failed' : null,
+    );
+    _recordEvent(
+      event,
+      writeRecoveryLog: writeRecoveryLog,
+      recoveryLogPath: recoveryLogPath,
+    );
+    return event;
+  }
+
+  static String? _tryQuarantineRenameSync(File file, DateTime ts) {
+    final targetPath = _uniqueBackupPath(file.path, ts);
+    try {
+      file.renameSync(targetPath);
+      return targetPath;
+    } catch (renameErr) {
+      debugPrint(
+        '[BodockSafePrefs] rename failed ($renameErr), attempting copy+delete',
+      );
+      try {
+        file.copySync(targetPath);
+        file.deleteSync();
+        return targetPath;
+      } catch (copyErr) {
+        debugPrint('[BodockSafePrefs] quarantine copy+delete failed: $copyErr');
+        return null;
+      }
+    }
+  }
+
+  /// Async wrapper around [validateAndQuarantineFileSync].
+  static Future<BodockPrefsRecoveryEvent?> validateAndQuarantineFile(
+    String filePath, {
+    DateTime Function()? now,
+    bool writeRecoveryLog = true,
+    String? recoveryLogPath,
+  }) async {
+    return validateAndQuarantineFileSync(
+      filePath,
+      now: now,
+      writeRecoveryLog: writeRecoveryLog,
+      recoveryLogPath: recoveryLogPath,
+    );
+  }
+
+  /// Validates and quarantines the startup `shared_preferences.json` file.
+  /// Never throws; safe to call unconditionally before `runApp(...)`.
+  static BodockPrefsRecoveryEvent? ensureHealthyStartupPrefsSync({
+    String? prefsPathOverride,
+    String? recoveryLogPath,
+    DateTime Function()? now,
+  }) {
+    try {
+      final path = prefsPathOverride ?? resolveDefaultWindowsPrefsPath();
+      if (path == null || path.isEmpty) return null;
+      return validateAndQuarantineFileSync(
+        path,
+        now: now,
+        recoveryLogPath: recoveryLogPath,
+      );
+    } catch (e) {
+      debugPrint('[BodockSafePrefs] ensureHealthyStartupPrefsSync error: $e');
+      return null;
+    }
+  }
+
+  /// Async wrapper around [ensureHealthyStartupPrefsSync].
+  static Future<BodockPrefsRecoveryEvent?> ensureHealthyStartupPrefs({
+    String? prefsPathOverride,
+    String? recoveryLogPath,
+    DateTime Function()? now,
+  }) async {
+    return ensureHealthyStartupPrefsSync(
+      prefsPathOverride: prefsPathOverride,
+      recoveryLogPath: recoveryLogPath,
+      now: now,
+    );
+  }
+
+  /// Records a runtime initialization/parse exception even when the backing
+  /// file path could not be directly quarantined.
+  static void recordInitFailure({
+    required String filePath,
+    required Object error,
+    String reason = 'init_exception',
+    String? backupPath,
+    DateTime Function()? now,
+  }) {
+    final event = BodockPrefsRecoveryEvent(
+      filePath: filePath,
+      backupPath: backupPath,
+      reason: reason,
+      byteLength: 0,
+      timestamp: (now ?? DateTime.now)().toUtc(),
+      detail: error.toString(),
+    );
+    _recordEvent(event, writeRecoveryLog: false);
+  }
+
+  /// Safely obtains [SharedPreferences] without allowing corrupt backing JSON
+  /// to abort or hang startup. On failure: records the failure, attempts to
+  /// quarantine the corrupt file once, retries [getter] once, and returns
+  /// `null` if recovery still fails so callers can boot with defaults.
+  static Future<SharedPreferences?> safeGetInstance({
+    Future<SharedPreferences> Function()? getter,
+    String? prefsPathOverride,
+    String? recoveryLogPath,
+    DateTime Function()? now,
+  }) async {
+    final resolve = getter ?? SharedPreferences.getInstance;
+    try {
+      return await resolve();
+    } catch (e) {
+      final path = prefsPathOverride ?? resolveDefaultWindowsPrefsPath();
+      BodockPrefsRecoveryEvent? quarantineEvent;
+      if (path != null && path.isNotEmpty) {
+        quarantineEvent = await validateAndQuarantineFile(
+          path,
+          now: now,
+          recoveryLogPath: recoveryLogPath,
+        );
+      }
+      if (quarantineEvent == null) {
+        recordInitFailure(
+          filePath: path ?? defaultPrefsFileName,
+          error: e,
+          now: now,
+        );
+      }
+      try {
+        return await resolve();
+      } catch (retryError) {
+        recordInitFailure(
+          filePath: path ?? defaultPrefsFileName,
+          error: retryError,
+          reason: 'init_retry_failed',
+          backupPath: quarantineEvent?.backupPath,
+          now: now,
+        );
+        return null;
+      }
+    }
+  }
+
+  /// Atomically writes [jsonContent] to [filePath] via `<filePath>.tmp` +
+  /// `flush: true` + `renameSync`. Refuses to overwrite the target with empty
+  /// or invalid/non-object JSON.
+  static void writeJsonAtomicSync(
+    String filePath,
+    String jsonContent,
+  ) {
+    final encoded = utf8.encode(jsonContent);
+    final reason = inspectCorruptionReason(encoded);
+    if (reason != null) {
+      throw FormatException(
+        'Refusing atomic prefs write: invalid JSON object ($reason)',
+      );
+    }
+    final target = File(filePath);
+    if (!target.parent.existsSync()) {
+      target.parent.createSync(recursive: true);
+    }
+    final tmpFile = File('$filePath.tmp');
+    try {
+      tmpFile.writeAsBytesSync(encoded, flush: true);
+      tmpFile.renameSync(filePath);
+    } catch (_) {
+      try {
+        if (tmpFile.existsSync()) tmpFile.deleteSync();
+      } catch (_) {}
+      rethrow;
+    }
+  }
+
+  /// Async atomic JSON write (`<filePath>.tmp` + `flush: true` + `rename`).
+  /// Refuses to overwrite the target with empty or invalid/non-object JSON.
+  static Future<void> writeJsonAtomic(
+    String filePath,
+    String jsonContent,
+  ) async {
+    final encoded = utf8.encode(jsonContent);
+    final reason = inspectCorruptionReason(encoded);
+    if (reason != null) {
+      throw FormatException(
+        'Refusing atomic prefs write: invalid JSON object ($reason)',
+      );
+    }
+    final target = File(filePath);
+    if (!await target.parent.exists()) {
+      await target.parent.create(recursive: true);
+    }
+    final tmpFile = File('$filePath.tmp');
+    try {
+      await tmpFile.writeAsBytes(encoded, flush: true);
+      await tmpFile.rename(filePath);
+    } catch (_) {
+      try {
+        if (await tmpFile.exists()) await tmpFile.delete();
+      } catch (_) {}
+      rethrow;
+    }
+  }
+}

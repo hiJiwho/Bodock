@@ -10,42 +10,189 @@ class WindowsSystemAppEntry {
   final String launchPath;
 }
 
+typedef WindowsRegCommandRunner = Future<ProcessResult> Function(
+  String executable,
+  List<String> arguments,
+);
+
+class WindowsAutoStartMigrationResult {
+  const WindowsAutoStartMigrationResult({
+    this.cleanedLegacyNames = const <String>[],
+    this.wroteCanonical = false,
+    this.removedCanonical = false,
+  });
+
+  final List<String> cleanedLegacyNames;
+  final bool wroteCanonical;
+  final bool removedCanonical;
+
+  bool get changed =>
+      cleanedLegacyNames.isNotEmpty || wroteCanonical || removedCanonical;
+}
+
 /// Manages Windows boot-time desktop takeover (HKCU Run auto-start + fullscreen shell mode)
 /// and scans installed Windows Start Menu apps so real system apps appear in Bo-dock Class.
 class WindowsDesktopShellService {
-  static const String _runRegKey =
+  static const String runRegKey =
       r'HKCU\Software\Microsoft\Windows\CurrentVersion\Run';
-  static const String _runValueName = 'BoDockClass';
+  static const String runValueName = 'BoDockClass';
 
-  static Future<bool> setBootAutoStart(bool enabled) async {
-    if (!Platform.isWindows) return false;
+  /// Legacy Run value name(s) previously written by the Windows installer
+  /// (`tools/installer/BoDockInstaller.cs`) that caused duplicate boot launches.
+  static const List<String> legacyRunValueNames = <String>['BoDock'];
+
+  static String canonicalRunCommand(String executablePath) =>
+      '"$executablePath" --desktop-takeover';
+
+  static Future<bool> _hasRunValue(
+    String valueName,
+    WindowsRegCommandRunner runner,
+  ) async {
+    final res = await runner('reg', ['query', runRegKey, '/v', valueName]);
+    return res.exitCode == 0;
+  }
+
+  static Future<bool> _deleteRunValue(
+    String valueName,
+    WindowsRegCommandRunner runner,
+  ) async {
+    final res = await runner('reg', [
+      'delete',
+      runRegKey,
+      '/v',
+      valueName,
+      '/f',
+    ]);
+    return res.exitCode == 0;
+  }
+
+  /// Sets the single canonical Windows boot auto-start entry ([runValueName])
+  /// and removes any duplicate legacy Run entries ([legacyRunValueNames]).
+  static Future<bool> setBootAutoStart(
+    bool enabled, {
+    WindowsRegCommandRunner? commandRunner,
+    bool? isWindowsOverride,
+    String? executablePath,
+  }) async {
+    final isWin = isWindowsOverride ?? Platform.isWindows;
+    if (!isWin) return false;
+    final runner = commandRunner ?? Process.run;
     try {
+      var ok = false;
       if (enabled) {
-        final exe = Platform.resolvedExecutable;
-        final res = await Process.run('reg', [
+        final exe = executablePath ?? Platform.resolvedExecutable;
+        final res = await runner('reg', [
           'add',
-          _runRegKey,
+          runRegKey,
           '/v',
-          _runValueName,
+          runValueName,
           '/t',
           'REG_SZ',
           '/d',
-          '"$exe" --desktop-takeover',
+          canonicalRunCommand(exe),
           '/f',
         ]);
-        return res.exitCode == 0;
+        ok = res.exitCode == 0;
       } else {
-        final res = await Process.run('reg', [
-          'delete',
-          _runRegKey,
-          '/v',
-          _runValueName,
-          '/f',
-        ]);
-        return res.exitCode == 0;
+        if (await _hasRunValue(runValueName, runner)) {
+          ok = await _deleteRunValue(runValueName, runner);
+        } else {
+          ok = true;
+        }
       }
+
+      // Always clean up legacy duplicate Run entries so only one entry can ever exist.
+      for (final legacyName in legacyRunValueNames) {
+        if (await _hasRunValue(legacyName, runner)) {
+          await _deleteRunValue(legacyName, runner);
+        }
+      }
+      return ok;
     } catch (_) {
       return false;
+    }
+  }
+
+  /// Cleans up duplicate/legacy Run entries left by older installers or builds.
+  ///
+  /// - When [desiredEnabled] is `true`, ensures [runValueName] is registered
+  ///   and removes every entry in [legacyRunValueNames].
+  /// - When [desiredEnabled] is `false`, ensures both [runValueName] and every
+  ///   entry in [legacyRunValueNames] are removed.
+  /// - When [desiredEnabled] is `null`, removes legacy entries; if a legacy
+  ///   entry existed and [runValueName] was absent, migrates it to
+  ///   [runValueName] so auto-start intent is preserved.
+  static Future<WindowsAutoStartMigrationResult> migrateLegacyAutoStart({
+    bool? desiredEnabled,
+    WindowsRegCommandRunner? commandRunner,
+    bool? isWindowsOverride,
+    String? executablePath,
+  }) async {
+    final isWin = isWindowsOverride ?? Platform.isWindows;
+    if (!isWin) return const WindowsAutoStartMigrationResult();
+    final runner = commandRunner ?? Process.run;
+    try {
+      final hasCanonical = await _hasRunValue(runValueName, runner);
+      final presentLegacy = <String>[];
+      for (final legacyName in legacyRunValueNames) {
+        if (await _hasRunValue(legacyName, runner)) {
+          presentLegacy.add(legacyName);
+        }
+      }
+
+      var wroteCanonical = false;
+      var removedCanonical = false;
+      final cleanedLegacy = <String>[];
+
+      if (desiredEnabled == true) {
+        if (!hasCanonical) {
+          final exe = executablePath ?? Platform.resolvedExecutable;
+          final res = await runner('reg', [
+            'add',
+            runRegKey,
+            '/v',
+            runValueName,
+            '/t',
+            'REG_SZ',
+            '/d',
+            canonicalRunCommand(exe),
+            '/f',
+          ]);
+          wroteCanonical = res.exitCode == 0;
+        }
+      } else if (desiredEnabled == false) {
+        if (hasCanonical) {
+          removedCanonical = await _deleteRunValue(runValueName, runner);
+        }
+      } else if (presentLegacy.isNotEmpty && !hasCanonical) {
+        final exe = executablePath ?? Platform.resolvedExecutable;
+        final res = await runner('reg', [
+          'add',
+          runRegKey,
+          '/v',
+          runValueName,
+          '/t',
+          'REG_SZ',
+          '/d',
+          canonicalRunCommand(exe),
+          '/f',
+        ]);
+        wroteCanonical = res.exitCode == 0;
+      }
+
+      for (final legacyName in presentLegacy) {
+        if (await _deleteRunValue(legacyName, runner)) {
+          cleanedLegacy.add(legacyName);
+        }
+      }
+
+      return WindowsAutoStartMigrationResult(
+        cleanedLegacyNames: cleanedLegacy,
+        wroteCanonical: wroteCanonical,
+        removedCanonical: removedCanonical,
+      );
+    } catch (_) {
+      return const WindowsAutoStartMigrationResult();
     }
   }
 
