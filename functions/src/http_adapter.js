@@ -44,13 +44,19 @@ export function adaptFetchHandler(handler, envProvider = () => process.env) {
         res.setHeader(key, val);
       });
 
+      if (fetchResponse.status === 204 || fetchResponse.status === 304) {
+        res.end();
+        return;
+      }
+
       const arrayBuffer = await fetchResponse.arrayBuffer();
       res.send(Buffer.from(arrayBuffer));
     } catch (err) {
+      console.error('[http_adapter] Unhandled error:', err);
       res.status(500).json({
         ok: false,
         error: 'INTERNAL_ERROR',
-        message: err?.message || String(err),
+        message: 'Internal server error',
       });
     }
   };
