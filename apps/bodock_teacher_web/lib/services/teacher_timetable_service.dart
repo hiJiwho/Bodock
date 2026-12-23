@@ -30,10 +30,25 @@ class TeacherTimetableService {
       : _client = httpClient ?? http.Client(),
         _ownsClient = httpClient == null;
 
+  static const int maxCacheEntries = 64;
+
   final http.Client _client;
   final bool _ownsClient;
   final Map<String, List<TeacherScheduleSlot>> _homeroomCache = {};
   final Map<String, List<TeacherScheduleSlot>> _teachingCache = {};
+
+  static void _putBoundedCache(
+    Map<String, List<TeacherScheduleSlot>> cache,
+    String key,
+    List<TeacherScheduleSlot> value,
+  ) {
+    // Re-insert so recently used keys move to the tail (LRU eviction).
+    cache.remove(key);
+    cache[key] = List<TeacherScheduleSlot>.unmodifiable(value);
+    while (cache.length > maxCacheEntries) {
+      cache.remove(cache.keys.first);
+    }
+  }
 
   static bool _isJsonResponse(http.Response response) {
     final ct = (response.headers['content-type'] ?? '').toLowerCase();
@@ -108,7 +123,7 @@ class TeacherTimetableService {
             );
             homeroomSlots.addAll(parsed);
             if (homeroomSlots.isNotEmpty) {
-              _homeroomCache[cacheKey] = List<TeacherScheduleSlot>.unmodifiable(homeroomSlots);
+              _putBoundedCache(_homeroomCache, cacheKey, homeroomSlots);
               sourceLabel = '컴시간 실시간 연동';
             }
           }
@@ -121,6 +136,11 @@ class TeacherTimetableService {
           errorMessage =
               '실시간 시간표 API가 현재 점검 중이거나 배포 대기 중입니다 (HTTP ${response.statusCode}). 잠시 후 다시 시도해 주세요.';
         } else {
+          final cached = _homeroomCache[cacheKey];
+          if (cached != null && cached.isNotEmpty) {
+            homeroomSlots.addAll(cached);
+            sourceLabel = '오프라인 캐시 시간표';
+          }
           errorMessage = '시간표 서버 응답 오류 (HTTP ${response.statusCode})';
         }
       }
@@ -154,7 +174,7 @@ class TeacherTimetableService {
             );
             myTeachingSlots.addAll(parsed);
             if (myTeachingSlots.isNotEmpty) {
-              _teachingCache[cacheKey] = List<TeacherScheduleSlot>.unmodifiable(myTeachingSlots);
+              _putBoundedCache(_teachingCache, cacheKey, myTeachingSlots);
               if (sourceLabel.isEmpty) {
                 sourceLabel = '컴시간 교사 시간표';
               }
@@ -170,7 +190,13 @@ class TeacherTimetableService {
           }
         }
       } catch (_) {
-        // Non-fatal if homeroom succeeded; keep errorMessage if both empty.
+        final cached = _teachingCache[cacheKey];
+        if (cached != null && cached.isNotEmpty) {
+          myTeachingSlots.addAll(cached);
+          if (sourceLabel.isEmpty) {
+            sourceLabel = '오프라인 캐시 시간표';
+          }
+        }
       }
     }
 
@@ -361,6 +387,8 @@ class TeacherTimetableService {
   }
 
   void dispose() {
+    _homeroomCache.clear();
+    _teachingCache.clear();
     if (_ownsClient) {
       _client.close();
     }
