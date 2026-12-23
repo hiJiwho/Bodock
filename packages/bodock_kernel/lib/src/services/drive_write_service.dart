@@ -218,6 +218,7 @@ class BodockDriveWriteService {
     this.customRefresher,
     Future<void> Function(Duration)? retryDelay,
   })  : _client = httpClient ?? http.Client(),
+        _ownsClient = httpClient == null,
         _retryDelay = retryDelay ?? Future<void>.delayed;
 
   final Future<void> Function(Duration) _retryDelay;
@@ -411,10 +412,30 @@ class BodockDriveWriteService {
   static final RegExp hex32Pattern = RegExp(r'^[0-9a-fA-F]{32}(?:\.[^/\\]+)?$');
 
   final http.Client _client;
+  final bool _ownsClient;
+  bool _closed = false;
+  final Map<String, Future<BodockTokenRefreshResult?>> _inFlightRefreshes =
+      <String, Future<BodockTokenRefreshResult?>>{};
   final String oauthWorkerUrl;
   final String? oauthClientId;
   final String? oauthClientSecret;
   final BodockTokenRefresher? customRefresher;
+
+  /// Whether [close] / [dispose] has been called on this service.
+  bool get isClosed => _closed;
+
+  /// Closes the internally allocated [http.Client] (if not caller-injected).
+  /// Safe to call multiple times; never closes an externally provided client.
+  void close() {
+    if (_closed) return;
+    _closed = true;
+    if (_ownsClient) {
+      _client.close();
+    }
+  }
+
+  /// Alias for [close] to match Flutter service lifecycle conventions.
+  void dispose() => close();
 
   /// Returns true if [nameOrPointer] is a 32-hex Boardest TBP pointer filename.
   static bool is32HexPointerName(String nameOrPointer) {
@@ -471,10 +492,31 @@ class BodockDriveWriteService {
     String refreshToken, {
     String? email,
     String? teacherId,
-  }) async {
+  }) {
     final token = refreshToken.trim();
-    if (token.isEmpty) return null;
+    if (token.isEmpty) return Future<BodockTokenRefreshResult?>.value(null);
 
+    final inFlight = _inFlightRefreshes[token];
+    if (inFlight != null) return inFlight;
+
+    final future = _refreshAccessTokenImpl(
+      token,
+      email: email,
+      teacherId: teacherId,
+    );
+    _inFlightRefreshes[token] = future;
+    return future.whenComplete(() {
+      if (identical(_inFlightRefreshes[token], future)) {
+        _inFlightRefreshes.remove(token);
+      }
+    });
+  }
+
+  Future<BodockTokenRefreshResult?> _refreshAccessTokenImpl(
+    String token, {
+    String? email,
+    String? teacherId,
+  }) async {
     if (customRefresher != null) {
       return customRefresher!(token);
     }
