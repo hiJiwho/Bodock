@@ -6,6 +6,7 @@ import 'package:bodock_kernel/bodock_kernel.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:webview_windows/webview_windows.dart' as ww;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -158,6 +159,7 @@ void main() {
     tearDown(() async {
       BodockModalOverlayRegistry.clockNow = DateTime.now;
       BodockModalOverlayRegistry.instance.resetForTest();
+      BodockNativeWebViewController.resetWindowsPoolForTest();
       BodockTbpCloseDiag.resetForTest();
       if (await tmpDir.exists()) {
         await tmpDir.delete(recursive: true);
@@ -227,6 +229,30 @@ void main() {
       final content = File(logPath).readAsStringSync();
       expect(content, contains('SubWindow.onKeyEvent.blocked'));
       expect(content, contains('tbpGuard=true'));
+    });
+
+    test('Windows detach parks WebView (stop -> about:blank -> suspend) without native dispose', () async {
+      final ops = <String>[];
+      BodockNativeWebViewController.windowsParkOpOverride = (op, wc) async {
+        ops.add(op);
+      };
+
+      final controller = BodockNativeWebViewController();
+      addTearDown(controller.dispose);
+      final fakeWinWc = ww.WebviewController();
+      controller.attachWindowsForTest(fakeWinWc);
+
+      expect(BodockNativeWebViewController.parkedWindowsCountForTest, 0);
+      await controller.detachWindowsForBackgroundDispose();
+      await BodockNativeWebViewController.awaitPendingWindowsDispose();
+
+      expect(ops, <String>['stop', 'loadBlank', 'suspend']);
+      expect(BodockNativeWebViewController.parkedWindowsCountForTest, 1);
+
+      final content = await File(logPath).readAsString();
+      expect(content, contains('NativeWebView.detachWindowsForBackgroundDispose'));
+      expect(content, contains('NativeWebView.park.start'));
+      expect(content, contains('NativeWebView.park.done'));
     });
   });
 }
