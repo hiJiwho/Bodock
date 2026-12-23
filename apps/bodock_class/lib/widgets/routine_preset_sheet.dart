@@ -44,39 +44,16 @@ class RoutinePresetSheet extends StatelessWidget {
       };
 
   Future<void> _promptSaveCurrent(BuildContext context) async {
-    final controller = TextEditingController();
     final name = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        insetPadding: responsiveDialogInsetPadding(ctx),
-        title: const Text('현재 화면 프리셋 저장'),
-        content: SingleChildScrollView(
-          child: TextField(
-            key: const Key('routine_preset_save_name_field'),
-            controller: controller,
-            autofocus: true,
-            maxLength: 24,
-            decoration: const InputDecoration(
-              hintText: '예: 수학 모둠 수업, 동아리 활동',
-              border: OutlineInputBorder(),
-            ),
-            onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('취소'),
-          ),
-          FilledButton(
-            key: const Key('routine_preset_save_confirm_button'),
-            onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
-            child: const Text('저장'),
-          ),
-        ],
+      builder: (_) => const _RoutinePresetNameDialog(
+        title: '현재 화면 프리셋 저장',
+        confirmLabel: '저장',
+        fieldKey: Key('routine_preset_save_name_field'),
+        confirmButtonKey: Key('routine_preset_save_confirm_button'),
+        hintText: '예: 수학 모둠 수업, 동아리 활동',
       ),
     );
-    Future<void>.delayed(const Duration(milliseconds: 300), controller.dispose);
     if (name != null && name.isNotEmpty) {
       await onSaveCurrentAsPreset(name);
     }
@@ -86,38 +63,16 @@ class RoutinePresetSheet extends StatelessWidget {
     BuildContext context,
     ClassroomRoutinePreset preset,
   ) async {
-    final controller = TextEditingController(text: preset.name);
     final newName = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        insetPadding: responsiveDialogInsetPadding(ctx),
-        title: const Text('프리셋 이름 변경'),
-        content: SingleChildScrollView(
-          child: TextField(
-            key: const Key('routine_preset_rename_field'),
-            controller: controller,
-            autofocus: true,
-            maxLength: 24,
-            decoration: const InputDecoration(
-              border: OutlineInputBorder(),
-            ),
-            onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('취소'),
-          ),
-          FilledButton(
-            key: const Key('routine_preset_rename_confirm_button'),
-            onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
-            child: const Text('변경'),
-          ),
-        ],
+      builder: (_) => _RoutinePresetNameDialog(
+        title: '프리셋 이름 변경',
+        confirmLabel: '변경',
+        fieldKey: const Key('routine_preset_rename_field'),
+        confirmButtonKey: const Key('routine_preset_rename_confirm_button'),
+        initialText: preset.name,
       ),
     );
-    Future<void>.delayed(const Duration(milliseconds: 300), controller.dispose);
     if (newName != null && newName.isNotEmpty && newName != preset.name) {
       await onRenameCustomPreset(preset, newName);
     }
@@ -479,6 +434,76 @@ class RoutinePresetSheet extends StatelessWidget {
           fontWeight: FontWeight.w600,
         ),
       ),
+    );
+  }
+}
+
+class _RoutinePresetNameDialog extends StatefulWidget {
+  const _RoutinePresetNameDialog({
+    required this.title,
+    required this.confirmLabel,
+    required this.fieldKey,
+    required this.confirmButtonKey,
+    this.initialText = '',
+    this.hintText,
+  });
+
+  final String title;
+  final String confirmLabel;
+  final Key fieldKey;
+  final Key confirmButtonKey;
+  final String initialText;
+  final String? hintText;
+
+  @override
+  State<_RoutinePresetNameDialog> createState() =>
+      _RoutinePresetNameDialogState();
+}
+
+class _RoutinePresetNameDialogState extends State<_RoutinePresetNameDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialText);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      insetPadding: responsiveDialogInsetPadding(context),
+      title: Text(widget.title),
+      content: SingleChildScrollView(
+        child: TextField(
+          key: widget.fieldKey,
+          controller: _controller,
+          autofocus: true,
+          maxLength: 24,
+          decoration: InputDecoration(
+            hintText: widget.hintText,
+            border: const OutlineInputBorder(),
+          ),
+          onSubmitted: (v) => Navigator.of(context).pop(v.trim()),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('취소'),
+        ),
+        FilledButton(
+          key: widget.confirmButtonKey,
+          onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
+          child: Text(widget.confirmLabel),
+        ),
+      ],
     );
   }
 }
