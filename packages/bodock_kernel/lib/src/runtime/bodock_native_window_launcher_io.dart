@@ -53,6 +53,11 @@ class BodockNativeWindowLauncher {
       _inFlightLaunches =
       <String, Future<BodockNativeWindowLaunchResult>>{};
   static Timer? _pollTimer;
+  static bool _pollingInFlight = false;
+
+  /// Timeout applied to `isProcessAlive` liveness checks during polling.
+  @visibleForTesting
+  static Duration isProcessAliveTimeout = const Duration(seconds: 2);
 
   /// Optional test hook overriding `Process.start`.
   @visibleForTesting
@@ -266,24 +271,30 @@ class BodockNativeWindowLauncher {
   /// Checks all tracked detached sub-window PIDs and removes any that have exited.
   @visibleForTesting
   static Future<void> pollActiveProcesses() async {
+    if (_pollingInFlight) return;
     if (_pidsByModule.isEmpty) {
       _pollTimer?.cancel();
       _pollTimer = null;
       return;
     }
 
-    final snapshot = <MapEntry<String, int>>[];
-    for (final entry in _pidsByModule.entries) {
-      for (final pid in entry.value) {
-        snapshot.add(MapEntry<String, int>(entry.key, pid));
+    _pollingInFlight = true;
+    try {
+      final snapshot = <MapEntry<String, int>>[];
+      for (final entry in _pidsByModule.entries) {
+        for (final pid in entry.value) {
+          snapshot.add(MapEntry<String, int>(entry.key, pid));
+        }
       }
-    }
 
-    for (final pair in snapshot) {
-      final alive = await _isPidAlive(pair.value);
-      if (!alive) {
-        _untrackPid(pair.key, pair.value);
+      for (final pair in snapshot) {
+        final alive = await _isPidAlive(pair.value);
+        if (!alive) {
+          _untrackPid(pair.key, pair.value);
+        }
       }
+    } finally {
+      _pollingInFlight = false;
     }
   }
 
@@ -291,14 +302,17 @@ class BodockNativeWindowLauncher {
     if (pid <= 0) return false;
     final override = isProcessAliveOverride;
     if (override != null) {
-      return override(pid);
+      try {
+        return await override(pid).timeout(isProcessAliveTimeout);
+      } catch (_) {
+        return true;
+      }
     }
     if (Platform.isWindows) {
       try {
-        final alive = await _windowChannel.invokeMethod<bool>(
-          'isProcessAlive',
-          pid,
-        );
+        final alive = await _windowChannel
+            .invokeMethod<bool>('isProcessAlive', pid)
+            .timeout(isProcessAliveTimeout);
         if (alive != null) return alive;
       } catch (_) {}
       return true;
@@ -445,6 +459,8 @@ class BodockNativeWindowLauncher {
   static void disposeForTest() {
     _pollTimer?.cancel();
     _pollTimer = null;
+    _pollingInFlight = false;
+    isProcessAliveTimeout = const Duration(seconds: 2);
     _pidsByModule.clear();
     _pidBySingletonKey.clear();
     _inFlightLaunches.clear();
@@ -456,4 +472,8 @@ class BodockNativeWindowLauncher {
     exitOverride = null;
     restoreHomeFocusOverride = null;
   }
+
+  /// Alias for [disposeForTest].
+  @visibleForTesting
+  static void resetForTest() => disposeForTest();
 }
