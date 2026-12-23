@@ -2370,129 +2370,36 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     final isEdit = existing != null;
     final clampedRx = rx.clamp(0.0, 1.0);
     final clampedRy = ry.clamp(0.0, 1.0);
-    final titleCtrl = TextEditingController(text: existing?.title ?? '');
-    final urlCtrl = TextEditingController(text: existing?.url ?? '');
-    var selectedType =
+    final initialSelectedType =
         BodockTbpHotspotMeta.resolve(existing?.type ?? initialType).$1;
 
-    final result = await showDialog<String>(
+    final result = await showDialog<_HotspotPinDialogResult>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) {
-          final meta = BodockTbpHotspotMeta.resolve(selectedType);
-          return AlertDialog(
-            key: const Key('bodock_tbp_hotspot_pin_dialog'),
-            title: Row(
-              children: [
-                Text(meta.$3, style: const TextStyle(fontSize: 18)),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    isEdit ? '핫스팟 핀 편집' : '핫스팟 핀 추가',
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                Text(
-                  'X ${(clampedRx * 100).toStringAsFixed(0)}% · Y ${(clampedRy * 100).toStringAsFixed(0)}%',
-                  style: const TextStyle(fontSize: 11, color: Colors.black54),
-                ),
-              ],
-            ),
-            content: SizedBox(
-              width: 380,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (_currentDhash.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Text(
-                        '페이지 해시: $_currentDhash',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontFamily: 'monospace',
-                        ),
-                      ),
-                    ),
-                  TextField(
-                    key: const Key('bodock_tbp_pin_title_input'),
-                    controller: titleCtrl,
-                    decoration: const InputDecoration(
-                      labelText: '핫스팟 이름',
-                      hintText: '예: 탐구 영상 / 활동지 PDF',
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  DropdownButtonFormField<String>(
-                    key: const Key('bodock_tbp_pin_type_dropdown'),
-                    initialValue: selectedType,
-                    decoration: const InputDecoration(labelText: '자료 유형'),
-                    items: [
-                      for (final t in BodockTbpHotspotMeta.types)
-                        DropdownMenuItem(
-                          value: t.$1,
-                          child: Text('${t.$3} ${t.$2}'),
-                        ),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) {
-                        setModalState(() => selectedType = v);
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    key: const Key('bodock_tbp_pin_url_input'),
-                    controller: urlCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'URL 또는 파일 경로',
-                      hintText: 'https://...',
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              if (isEdit)
-                TextButton(
-                  key: const Key('bodock_tbp_pin_delete_button'),
-                  onPressed: () => Navigator.of(ctx).pop('delete'),
-                  child: const Text('삭제'),
-                ),
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop('cancel'),
-                child: const Text('취소'),
-              ),
-              FilledButton(
-                key: const Key('bodock_tbp_pin_save_button'),
-                onPressed: () {
-                  if (selectedType != 'memo' && urlCtrl.text.trim().isEmpty) {
-                    return;
-                  }
-                  Navigator.of(ctx).pop('save');
-                },
-                child: Text(isEdit ? '저장' : '핀 추가'),
-              ),
-            ],
-          );
-        },
+      builder: (ctx) => _HotspotPinDialog(
+        isEdit: isEdit,
+        clampedRx: clampedRx,
+        clampedRy: clampedRy,
+        currentDhash: _currentDhash,
+        initialTitle: existing?.title ?? '',
+        initialUrl: existing?.url ?? '',
+        initialSelectedType: initialSelectedType,
       ),
     );
 
-    if (!mounted || result == null || result == 'cancel') return;
-    if (result == 'delete' && existing != null) {
+    if (!mounted || result == null || result.action == 'cancel') return;
+    if (result.action == 'delete' && existing != null) {
       setState(() {
         _hotspots.removeWhere((h) => h.id == existing.id);
       });
       await _saveCurrentState();
       return;
     }
-    if (result == 'save') {
+    if (result.action == 'save') {
+      final selectedType = result.selectedType;
       final meta = BodockTbpHotspotMeta.resolve(selectedType);
-      final rawUrl = urlCtrl.text.trim().isEmpty && selectedType == 'memo'
+      final rawUrl = result.url.isEmpty && selectedType == 'memo'
           ? 'memo://note'
-          : urlCtrl.text.trim();
+          : result.url;
       final spot = BodockTbpHotspot(
         id: existing?.id ?? 'hs_${DateTime.now().millisecondsSinceEpoch}',
         page: existing?.page ?? _currentPage,
@@ -2505,7 +2412,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
         ry: clampedRy,
         type: meta.$1,
         icon: meta.$3,
-        title: titleCtrl.text.trim().isEmpty ? meta.$2 : titleCtrl.text.trim(),
+        title: result.title.isEmpty ? meta.$2 : result.title,
         url: rawUrl,
         createdAtMs:
             existing?.createdAtMs ?? DateTime.now().millisecondsSinceEpoch,
@@ -2527,143 +2434,39 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   }
 
   Future<void> _showHotspotsDialog() async {
-    final titleCtrl = TextEditingController();
-    final urlCtrl = TextEditingController();
     await showDialog<void>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) {
-          final pageHotspots = _activeHotspots;
-          return AlertDialog(
-            key: const Key('bodock_tbp_hotspots_dialog'),
-            title: Text('$_currentPage 쪽 자료 · 핫스팟 (BBplus)'),
-            content: SizedBox(
-              width: 380,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (_currentDhash.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Text(
-                        '페이지 dHash: $_currentDhash',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontFamily: 'monospace',
-                        ),
-                      ),
-                    ),
-                  if (pageHotspots.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 8),
-                      child: Text(
-                        '현재 쪽에 등록된 자료가 없습니다. 화면 우클릭으로 핀을 추가할 수도 있습니다.',
-                      ),
-                    )
-                  else
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxHeight: 160),
-                      child: ListView.builder(
-                        shrinkWrap: true,
-                        itemCount: pageHotspots.length,
-                        itemBuilder: (_, idx) {
-                          final hs = pageHotspots[idx];
-                          final meta = BodockTbpHotspotMeta.resolve(hs.type);
-                          return ListTile(
-                            dense: true,
-                            leading: Text(
-                              hs.icon ?? meta.$3,
-                              style: const TextStyle(fontSize: 18),
-                            ),
-                            title: Text(hs.title),
-                            subtitle: Text(
-                              hs.url,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            onTap: () async {
-                              if (widget.onOpenHotspotUrl != null) {
-                                await widget.onOpenHotspotUrl!(hs.url);
-                              }
-                            },
-                            trailing: IconButton(
-                              icon: const Icon(
-                                Icons.delete_outline_rounded,
-                                size: 18,
-                              ),
-                              onPressed: () async {
-                                setState(() {
-                                  _hotspots.removeWhere((h) => h.id == hs.id);
-                                });
-                                setDialogState(() {});
-                                await _saveCurrentState();
-                              },
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  const Divider(),
-                  TextField(
-                    key: const Key('bodock_tbp_hotspot_title_input'),
-                    controller: titleCtrl,
-                    decoration: const InputDecoration(
-                      labelText: '자료 이름',
-                      hintText: '예: 참고 영상 / 활동지 PDF',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    key: const Key('bodock_tbp_hotspot_url_input'),
-                    controller: urlCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'URL 또는 파일 경로',
-                      hintText: 'https://...',
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('닫기'),
-              ),
-              FilledButton(
-                key: const Key('bodock_tbp_hotspot_add_button'),
-                onPressed: () async {
-                  final rawUrl = urlCtrl.text.trim();
-                  if (rawUrl.isEmpty) return;
-                  final offsetCount = pageHotspots.length;
-                  final rx = (0.2 + (offsetCount % 5) * 0.14).clamp(0.1, 0.88);
-                  final ry = (0.22 + (offsetCount ~/ 5) * 0.14).clamp(0.15, 0.82);
-                  final hs = BodockTbpHotspot(
-                    id: 'hs_${DateTime.now().millisecondsSinceEpoch}',
-                    page: _currentPage,
-                    dhash: _currentDhash.isNotEmpty ? _currentDhash : null,
-                    rx: rx,
-                    ry: ry,
-                    type: 'url',
-                    icon: '🌐',
-                    title: titleCtrl.text.trim().isEmpty
-                        ? '수업 자료'
-                        : titleCtrl.text.trim(),
-                    url: rawUrl,
-                    createdAtMs: DateTime.now().millisecondsSinceEpoch,
-                  );
-                  setState(() {
-                    _hotspots.add(hs);
-                  });
-                  titleCtrl.clear();
-                  urlCtrl.clear();
-                  setDialogState(() {});
-                  await _saveCurrentState();
-                },
-                child: const Text('등록'),
-              ),
-            ],
+      builder: (ctx) => _HotspotsListDialog(
+        currentPage: _currentPage,
+        currentDhash: _currentDhash,
+        getActiveHotspots: () => _activeHotspots,
+        onOpenHotspotUrl: widget.onOpenHotspotUrl,
+        onDeleteHotspot: (id) async {
+          setState(() {
+            _hotspots.removeWhere((h) => h.id == id);
+          });
+          await _saveCurrentState();
+        },
+        onAddHotspot: (title, rawUrl) async {
+          final offsetCount = _activeHotspots.length;
+          final rx = (0.2 + (offsetCount % 5) * 0.14).clamp(0.1, 0.88);
+          final ry = (0.22 + (offsetCount ~/ 5) * 0.14).clamp(0.15, 0.82);
+          final hs = BodockTbpHotspot(
+            id: 'hs_${DateTime.now().millisecondsSinceEpoch}',
+            page: _currentPage,
+            dhash: _currentDhash.isNotEmpty ? _currentDhash : null,
+            rx: rx,
+            ry: ry,
+            type: 'url',
+            icon: '🌐',
+            title: title.isEmpty ? '수업 자료' : title,
+            url: rawUrl,
+            createdAtMs: DateTime.now().millisecondsSinceEpoch,
           );
+          setState(() {
+            _hotspots.add(hs);
+          });
+          await _saveCurrentState();
         },
       ),
     );
@@ -4166,6 +3969,329 @@ class _NewClassDialogState extends State<_NewClassDialog> {
           key: const Key('bodock_tbp_new_class_confirm'),
           onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
           child: const Text('추가'),
+        ),
+      ],
+    );
+  }
+}
+
+class _HotspotPinDialogResult {
+  const _HotspotPinDialogResult({
+    required this.action,
+    this.title = '',
+    this.url = '',
+    this.selectedType = 'url',
+  });
+
+  final String action;
+  final String title;
+  final String url;
+  final String selectedType;
+}
+
+class _HotspotPinDialog extends StatefulWidget {
+  const _HotspotPinDialog({
+    required this.isEdit,
+    required this.clampedRx,
+    required this.clampedRy,
+    required this.currentDhash,
+    required this.initialTitle,
+    required this.initialUrl,
+    required this.initialSelectedType,
+  });
+
+  final bool isEdit;
+  final double clampedRx;
+  final double clampedRy;
+  final String currentDhash;
+  final String initialTitle;
+  final String initialUrl;
+  final String initialSelectedType;
+
+  @override
+  State<_HotspotPinDialog> createState() => _HotspotPinDialogState();
+}
+
+class _HotspotPinDialogState extends State<_HotspotPinDialog> {
+  late final TextEditingController _titleCtrl;
+  late final TextEditingController _urlCtrl;
+  late String _selectedType;
+
+  @override
+  void initState() {
+    super.initState();
+    _titleCtrl = TextEditingController(text: widget.initialTitle);
+    _urlCtrl = TextEditingController(text: widget.initialUrl);
+    _selectedType = widget.initialSelectedType;
+  }
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _urlCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final meta = BodockTbpHotspotMeta.resolve(_selectedType);
+    return AlertDialog(
+      key: const Key('bodock_tbp_hotspot_pin_dialog'),
+      title: Row(
+        children: [
+          Text(meta.$3, style: const TextStyle(fontSize: 18)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              widget.isEdit ? '핫스팟 핀 편집' : '핫스팟 핀 추가',
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          Text(
+            'X ${(widget.clampedRx * 100).toStringAsFixed(0)}% · Y ${(widget.clampedRy * 100).toStringAsFixed(0)}%',
+            style: const TextStyle(fontSize: 11, color: Colors.black54),
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: 380,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (widget.currentDhash.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  '페이지 해시: ${widget.currentDhash}',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontFamily: 'monospace',
+                  ),
+                ),
+              ),
+            TextField(
+              key: const Key('bodock_tbp_pin_title_input'),
+              controller: _titleCtrl,
+              decoration: const InputDecoration(
+                labelText: '핫스팟 이름',
+                hintText: '예: 탐구 영상 / 활동지 PDF',
+              ),
+            ),
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              key: const Key('bodock_tbp_pin_type_dropdown'),
+              initialValue: _selectedType,
+              decoration: const InputDecoration(labelText: '자료 유형'),
+              items: [
+                for (final t in BodockTbpHotspotMeta.types)
+                  DropdownMenuItem(
+                    value: t.$1,
+                    child: Text('${t.$3} ${t.$2}'),
+                  ),
+              ],
+              onChanged: (v) {
+                if (v != null) {
+                  setState(() => _selectedType = v);
+                }
+              },
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const Key('bodock_tbp_pin_url_input'),
+              controller: _urlCtrl,
+              decoration: const InputDecoration(
+                labelText: 'URL 또는 파일 경로',
+                hintText: 'https://...',
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        if (widget.isEdit)
+          TextButton(
+            key: const Key('bodock_tbp_pin_delete_button'),
+            onPressed: () => Navigator.of(context).pop(
+              const _HotspotPinDialogResult(action: 'delete'),
+            ),
+            child: const Text('삭제'),
+          ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(
+            const _HotspotPinDialogResult(action: 'cancel'),
+          ),
+          child: const Text('취소'),
+        ),
+        FilledButton(
+          key: const Key('bodock_tbp_pin_save_button'),
+          onPressed: () {
+            if (_selectedType != 'memo' && _urlCtrl.text.trim().isEmpty) {
+              return;
+            }
+            Navigator.of(context).pop(
+              _HotspotPinDialogResult(
+                action: 'save',
+                title: _titleCtrl.text.trim(),
+                url: _urlCtrl.text.trim(),
+                selectedType: _selectedType,
+              ),
+            );
+          },
+          child: Text(widget.isEdit ? '저장' : '핀 추가'),
+        ),
+      ],
+    );
+  }
+}
+
+class _HotspotsListDialog extends StatefulWidget {
+  const _HotspotsListDialog({
+    required this.currentPage,
+    required this.currentDhash,
+    required this.getActiveHotspots,
+    required this.onDeleteHotspot,
+    required this.onAddHotspot,
+    this.onOpenHotspotUrl,
+  });
+
+  final int currentPage;
+  final String currentDhash;
+  final List<BodockTbpHotspot> Function() getActiveHotspots;
+  final Future<void> Function(String url)? onOpenHotspotUrl;
+  final Future<void> Function(String id) onDeleteHotspot;
+  final Future<void> Function(String title, String rawUrl) onAddHotspot;
+
+  @override
+  State<_HotspotsListDialog> createState() => _HotspotsListDialogState();
+}
+
+class _HotspotsListDialogState extends State<_HotspotsListDialog> {
+  late final TextEditingController _titleCtrl;
+  late final TextEditingController _urlCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _titleCtrl = TextEditingController();
+    _urlCtrl = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _urlCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pageHotspots = widget.getActiveHotspots();
+    return AlertDialog(
+      key: const Key('bodock_tbp_hotspots_dialog'),
+      title: Text('${widget.currentPage} 쪽 자료 · 핫스팟 (BBplus)'),
+      content: SizedBox(
+        width: 380,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (widget.currentDhash.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  '페이지 dHash: ${widget.currentDhash}',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontFamily: 'monospace',
+                  ),
+                ),
+              ),
+            if (pageHotspots.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                  '현재 쪽에 등록된 자료가 없습니다. 화면 우클릭으로 핀을 추가할 수도 있습니다.',
+                ),
+              )
+            else
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 160),
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: pageHotspots.length,
+                  itemBuilder: (_, idx) {
+                    final hs = pageHotspots[idx];
+                    final meta = BodockTbpHotspotMeta.resolve(hs.type);
+                    return ListTile(
+                      dense: true,
+                      leading: Text(
+                        hs.icon ?? meta.$3,
+                        style: const TextStyle(fontSize: 18),
+                      ),
+                      title: Text(hs.title),
+                      subtitle: Text(
+                        hs.url,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      onTap: () async {
+                        if (widget.onOpenHotspotUrl != null) {
+                          await widget.onOpenHotspotUrl!(hs.url);
+                        }
+                      },
+                      trailing: IconButton(
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          size: 18,
+                        ),
+                        onPressed: () async {
+                          await widget.onDeleteHotspot(hs.id);
+                          if (mounted) setState(() {});
+                        },
+                      ),
+                    );
+                  },
+                ),
+              ),
+            const Divider(),
+            TextField(
+              key: const Key('bodock_tbp_hotspot_title_input'),
+              controller: _titleCtrl,
+              decoration: const InputDecoration(
+                labelText: '자료 이름',
+                hintText: '예: 참고 영상 / 활동지 PDF',
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              key: const Key('bodock_tbp_hotspot_url_input'),
+              controller: _urlCtrl,
+              decoration: const InputDecoration(
+                labelText: 'URL 또는 파일 경로',
+                hintText: 'https://...',
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('닫기'),
+        ),
+        FilledButton(
+          key: const Key('bodock_tbp_hotspot_add_button'),
+          onPressed: () async {
+            final rawUrl = _urlCtrl.text.trim();
+            if (rawUrl.isEmpty) return;
+            final title = _titleCtrl.text.trim();
+            _titleCtrl.clear();
+            _urlCtrl.clear();
+            await widget.onAddHotspot(title, rawUrl);
+            if (mounted) setState(() {});
+          },
+          child: const Text('등록'),
         ),
       ],
     );
