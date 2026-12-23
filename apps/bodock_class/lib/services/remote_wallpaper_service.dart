@@ -41,6 +41,7 @@ class RemoteWallpaperService {
       'bodock_github_default_wallpaper_last_modified_v1';
 
   Future<String?>? _inFlightSync;
+  int _tmpSeq = 0;
 
   /// Returns an existing locally cached GitHub default wallpaper file path if
   /// available and non-corrupt, enabling instant boot without network I/O.
@@ -256,31 +257,45 @@ class RemoteWallpaperService {
     return ordered;
   }
 
+  @visibleForTesting
+  Future<String?> writeAtomicallyForTest({
+    required Uint8List bytes,
+    required String extension,
+    required Directory cacheDirOverride,
+  }) {
+    return _writeAtomically(
+      bytes: bytes,
+      extension: extension,
+      cacheDirOverride: cacheDirOverride,
+    );
+  }
+
   Future<String?> _writeAtomically({
     required Uint8List bytes,
     required String extension,
+    Directory? cacheDirOverride,
   }) async {
-    final dir = await _resolveCacheDirectory(create: true);
+    final dir = cacheDirOverride ?? await _resolveCacheDirectory(create: true);
     if (dir == null) return null;
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
+    }
 
     final sep = Platform.pathSeparator;
     final targetPath = '${dir.path}$sep$_cacheFilePrefix.$extension';
     final tempPath =
-        '${dir.path}$sep$_cacheFilePrefix.$extension.${DateTime.now().microsecondsSinceEpoch}.tmp';
+        '${dir.path}$sep$_cacheFilePrefix.$extension.$pid.${++_tmpSeq}.tmp';
     final tempFile = File(tempPath);
-    final targetFile = File(targetPath);
 
     try {
       await tempFile.writeAsBytes(bytes, flush: true);
 
       try {
         await tempFile.rename(targetPath);
-      } catch (_) {
-        // Windows rename can fail if target exists; replace safely.
-        if (await targetFile.exists()) {
-          await targetFile.delete();
-        }
-        await tempFile.rename(targetPath);
+      } on FileSystemException {
+        // Windows rename can fail if target exists or is briefly locked;
+        // overwrite via copy without deleting the existing valid wallpaper first.
+        await tempFile.copy(targetPath);
       }
 
       // Clean up stale cached files with other extensions.
@@ -296,12 +311,13 @@ class RemoteWallpaperService {
 
       return targetPath;
     } catch (_) {
+      return null;
+    } finally {
       try {
         if (await tempFile.exists()) {
           await tempFile.delete();
         }
       } catch (_) {}
-      return null;
     }
   }
 

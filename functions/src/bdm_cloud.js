@@ -27,6 +27,7 @@ export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MiB
 
 export const DEFAULT_ALLOWED_ORIGINS = [
   'https://bodock.web.app',
+  'https://bodock-by-jiwho.web.app',
   'https://bodock-class-753210.web.app',
   'https://bodock-login.web.app',
   'https://bodock-teacher.web.app',
@@ -38,6 +39,7 @@ export const DEFAULT_ALLOWED_ORIGINS = [
   'https://teach.753210.xyz',
   'https://login.bodock.753210.xyz',
   'https://bdm.753210.xyz',
+  'https://clouddock.753210.xyz',
   'https://codock.753210.xyz',
   'https://edit.codock.753210.xyz',
 ];

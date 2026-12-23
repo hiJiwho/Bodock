@@ -29,6 +29,8 @@ console.log('Running BDM Cloud Worker unit tests...');
 // 1. CORS & Origin policy tests
 await runTest('isAllowedOrigin permits official domains and local dev origins, rejects untrusted origins', () => {
   assert.equal(isAllowedOrigin('https://bodock.web.app'), true);
+  assert.equal(isAllowedOrigin('https://bodock-by-jiwho.web.app'), true);
+  assert.equal(isAllowedOrigin('https://clouddock.753210.xyz'), true);
   assert.equal(isAllowedOrigin('https://bodock-class-753210.web.app'), true);
   assert.equal(isAllowedOrigin('https://edit.codock.753210.xyz'), true);
   assert.equal(isAllowedOrigin('http://localhost:3000'), true);

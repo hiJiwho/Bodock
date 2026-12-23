@@ -108,7 +108,9 @@ function Confirm-OriginConsent {
                 if ($existing) { $list = @($existing) }
             }
             if ($list -notcontains $Origin) { $list += $Origin }
-            ConvertTo-Json -InputObject $list | Set-Content -Path $TrustedOriginsPath -Encoding ASCII
+            $tmpTrust = $TrustedOriginsPath + '.tmp'
+            ConvertTo-Json -InputObject @($list) | Set-Content -Path $tmpTrust -Encoding ASCII
+            Move-Item -Path $tmpTrust -Destination $TrustedOriginsPath -Force
         } catch {}
     }
     return $approved
@@ -285,6 +287,10 @@ function Invoke-VerifiedDownload {
             } finally {
                 $outStream.Dispose()
                 $inStream.Dispose()
+            }
+
+            if ($total -eq 0) {
+                throw 'Downloaded archive is empty.'
             }
 
             $magic = New-Object byte[] 2
