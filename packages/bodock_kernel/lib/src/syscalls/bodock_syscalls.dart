@@ -235,13 +235,28 @@ class BodockSyscalls {
           .toUpperCase();
       if (resultCode.startsWith('ERROR-')) return true;
 
-      // Reject generic echo stubs like `{ok: true, service: 'sys-neis', method: '...'}`
-      // that carry no domain payload keys.
-      if (isNeis &&
-          decoded.isNotEmpty &&
+      // Reject generic echo stubs like `{ok: true, service: 'sys-cloud', method: '...'}`
+      // that carry no domain payload keys so built-in L0 handlers still execute.
+      if (decoded.isNotEmpty &&
           decoded.keys.every(
             (k) => _genericStubEnvelopeKeys.contains(k.toString()),
           )) {
+        return true;
+      }
+
+      final aliases = BodockModuleIds.aliasesFor(serviceId);
+      final isCloud = aliases.contains('sys-drive') ||
+          aliases.contains('sys-cloud') ||
+          aliases.contains('cloud-core');
+      if (isCloud &&
+          (method == 'saveTbpLink' || method == 'updateTbpLink') &&
+          decoded['file'] is! Map) {
+        return true;
+      }
+      if (isCloud &&
+          method == 'deleteTbpLink' &&
+          decoded['deletedId'] == null &&
+          decoded['removed'] != true) {
         return true;
       }
 
