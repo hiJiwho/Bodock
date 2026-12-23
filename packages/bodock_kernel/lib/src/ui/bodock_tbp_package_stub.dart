@@ -61,6 +61,7 @@ Future<BodockTbpDownloadResult> handleTbpDownloadRequestImpl({
   required String downloadUrl,
   required String filename,
   http.Client? client,
+  Duration timeout = const Duration(seconds: 20),
 }) async {
   return BodockTbpDownloadResult(
     status: BodockTbpDownloadStatus.external,
