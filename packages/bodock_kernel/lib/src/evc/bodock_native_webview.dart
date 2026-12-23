@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show MethodChannel, MissingPluginException;
 
 import '../models/bodock_module.dart';
+import '../ui/bodock_tbp_close_diag_stub.dart'
+    if (dart.library.io) '../ui/bodock_tbp_close_diag_io.dart';
 import 'bodock_local_html_host.dart';
 import 'package:webview_flutter/webview_flutter.dart' as wf;
 import 'package:webview_windows/webview_windows.dart' as ww;
@@ -469,6 +471,10 @@ class BodockNativeWebViewController extends ChangeNotifier {
     _windowsController = null;
     _flutterController = null;
     _safeNotifyListeners();
+    BodockTbpCloseDiag.log(
+      'NativeWebView.detachWindowsForBackgroundDispose',
+      'hasWc=${wc != null}',
+    );
     if (wc != null) {
       await _awaitTextureUnmountFrame();
     }
@@ -568,6 +574,7 @@ class BodockNativeWebViewController extends ChangeNotifier {
     cancelSubs?.call();
     final wc = _windowsController;
     _windowsController = null;
+    BodockTbpCloseDiag.log('NativeWebView.dispose', 'hasWc=${wc != null}');
     if (wc != null) {
       unawaited(
         _awaitTextureUnmountFrame().then((_) => _enqueueWindowsDispose(wc)),

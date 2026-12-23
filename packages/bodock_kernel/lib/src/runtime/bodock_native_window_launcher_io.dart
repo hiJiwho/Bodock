@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../evc/bodock_bdm_spec.dart';
+import '../ui/bodock_tbp_close_diag_stub.dart'
+    if (dart.library.io) '../ui/bodock_tbp_close_diag_io.dart';
 import 'bodock_sub_window_args.dart';
 
 /// Result of attempting to spawn a native OS module sub-window process.
@@ -381,6 +383,10 @@ class BodockNativeWindowLauncher {
 
   /// Closes the current native OS window via the `closeWindow` channel method.
   static Future<bool> closeNativeWindow() async {
+    BodockTbpCloseDiag.log(
+      'NativeWindowLauncher.closeNativeWindow',
+      'isWindows=${Platform.isWindows} hasExitOverride=${exitOverride != null}',
+    );
     if (Platform.isWindows) {
       try {
         final result = await _windowChannel.invokeMethod<bool>('closeWindow');

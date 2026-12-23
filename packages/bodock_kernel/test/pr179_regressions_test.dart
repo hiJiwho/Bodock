@@ -1,0 +1,131 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:bodock_kernel/bodock_kernel.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('PR #179 [1] Cross-process CloudDock session signal', () {
+    late Directory tmpDir;
+    late String signalPath;
+
+    setUp(() async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      tmpDir = await Directory.systemTemp.createTemp('bodock_pr179_signal_');
+      signalPath = '${tmpDir.path}${Platform.pathSeparator}cloud_session_signal.json';
+      BodockCloudSessionSignal.isEnabledOverride = true;
+      BodockCloudSessionSignal.signalFilePathOverride = signalPath;
+    });
+
+    tearDown(() async {
+      BodockCloudSessionSignal.resetForTest();
+      if (await tmpDir.exists()) {
+        await tmpDir.delete(recursive: true);
+      }
+    });
+
+    test('writes non-secret metadata atomically and syncs manager connect/disconnect', () async {
+      final homeManager = BodockModuleManager();
+      addTearDown(homeManager.dispose);
+
+      expect(homeManager.cloudConnected, isFalse);
+
+      // Simulate another OS process (mod-cloud sub-window) approving OTP/QR.
+      final tsConnect = DateTime.now().millisecondsSinceEpoch;
+      await BodockCloudSessionSignal.write(
+        connected: true,
+        senderId: 'other_process_peer',
+        cloudId: '42',
+        teacherEmail: 'teacher@school.kr',
+        teacherName: '김교사',
+        ts: tsConnect,
+      );
+
+      // Verify zero-persistence / no secret tokens stored on disk.
+      final rawText = await File(signalPath).readAsString();
+      final decoded = jsonDecode(rawText) as Map<String, dynamic>;
+      expect(decoded['connected'], isTrue);
+      expect(decoded['cloudId'], '42');
+      expect(decoded['teacherEmail'], 'teacher@school.kr');
+      expect(decoded.containsKey('accessToken'), isFalse);
+      expect(decoded.containsKey('refreshToken'), isFalse);
+
+      // Home manager polls and reflects connected state immediately.
+      await homeManager.pollCloudSessionSignalNowForTest();
+      expect(homeManager.cloudConnected, isTrue);
+      expect(homeManager.cloudId, '42');
+      expect(homeManager.cloudTeacherEmail, 'teacher@school.kr');
+      expect(homeManager.cloudQrStatusText, 'Google Drive 연결됨');
+
+      // Simulate disconnect from the other process.
+      await BodockCloudSessionSignal.write(
+        connected: false,
+        senderId: 'other_process_peer',
+        ts: tsConnect + 1000,
+      );
+      await homeManager.pollCloudSessionSignalNowForTest();
+      expect(homeManager.cloudConnected, isFalse);
+      expect(homeManager.cloudId, isNull);
+    });
+  });
+
+  group('PR #179 [2] TBP close guard & diagnostic file log', () {
+    late Directory tmpDir;
+    late String logPath;
+
+    setUp(() async {
+      tmpDir = await Directory.systemTemp.createTemp('bodock_pr179_diag_');
+      logPath = '${tmpDir.path}${Platform.pathSeparator}tbp_close_diag.log';
+      BodockTbpCloseDiag.logFilePathOverride = logPath;
+      BodockModalOverlayRegistry.instance.resetForTest();
+    });
+
+    tearDown(() async {
+      BodockModalOverlayRegistry.clockNow = DateTime.now;
+      BodockModalOverlayRegistry.instance.resetForTest();
+      BodockTbpCloseDiag.resetForTest();
+      if (await tmpDir.exists()) {
+        await tmpDir.delete(recursive: true);
+      }
+    });
+
+    test('markTbpClosed records tbpClosedAt epoch and blocks Escape for 2s', () {
+      var now = DateTime(2026, 12, 23, 15, 0, 0);
+      BodockModalOverlayRegistry.clockNow = () => now;
+      final reg = BodockModalOverlayRegistry.instance;
+
+      expect(reg.tbpClosedAtEpochMs, isNull);
+      expect(reg.isWithinTbpCloseGuard(), isFalse);
+      expect(reg.isEscapeBlocked, isFalse);
+
+      reg.markTbpClosed();
+      expect(reg.tbpClosedAtEpochMs, now.millisecondsSinceEpoch);
+      expect(reg.isWithinTbpCloseGuard(), isTrue);
+      expect(reg.isEscapeBlocked, isTrue);
+
+      // Still blocked at +1900ms
+      now = now.add(const Duration(milliseconds: 1900));
+      expect(reg.isWithinTbpCloseGuard(), isTrue);
+      expect(reg.isEscapeBlocked, isTrue);
+
+      // Guard expires at +2100ms
+      now = now.add(const Duration(milliseconds: 200));
+      expect(reg.isWithinTbpCloseGuard(), isFalse);
+      expect(reg.isEscapeBlocked, isFalse);
+    });
+
+    test('BodockTbpCloseDiag appends timestamp, pid, event, and details to log file', () async {
+      BodockTbpCloseDiag.log(
+        'SubWindow._handleEscapeClose',
+        'ignored=true blocked=true reason=escape',
+      );
+      final content = await File(logPath).readAsString();
+      expect(content, contains('pid=$pid'));
+      expect(content, contains('SubWindow._handleEscapeClose'));
+      expect(content, contains('ignored=true blocked=true reason=escape'));
+    });
+  });
+}

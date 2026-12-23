@@ -4761,7 +4761,11 @@ class _BodockCloudLiveBodyState extends State<_BodockCloudLiveBody> {
     required VoidCallback onRefreshQr,
   }) {
     const cyan = Color(0xFF38BDF8);
-    return LayoutBuilder(
+    return GestureDetector(
+      key: const Key('clouddock_disconnected_body_tap'),
+      behavior: HitTestBehavior.opaque,
+      onTap: widget.isResizing ? null : widget.onOpenCloud,
+      child: LayoutBuilder(
       builder: (context, c) {
         final bw = c.maxWidth;
         final bh = c.maxHeight;
@@ -5026,6 +5030,7 @@ class _BodockCloudLiveBodyState extends State<_BodockCloudLiveBody> {
           ),
         );
       },
+    ),
     );
   }
 

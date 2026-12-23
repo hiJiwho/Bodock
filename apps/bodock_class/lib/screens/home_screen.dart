@@ -209,6 +209,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   late LauncherPreferences _preferences;
   EngineWorkspaceState? _workspaceState;
   List<LauncherItem> _installedApps = [];
+  bool _rescanningInstalledApps = false;
   int _currentPageIndex = 0;
 
   // Responsive AOSP DeviceProfile tracking (portrait <-> vertical-bar landscape)
@@ -687,8 +688,29 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   // Sheet open / close controls (AOSP All Apps & WidgetsFullSheet)
   // ---------------------------------------------------------------------------
 
+  Future<void> _rescanInstalledAppsIfEmpty() async {
+    if (_installedApps.isNotEmpty || _rescanningInstalledApps || !mounted) {
+      return;
+    }
+    _rescanningInstalledApps = true;
+    try {
+      final apps = await _service.getInstalledApps();
+      if (!mounted || apps.isEmpty) return;
+      final sortedApps = await _sortAppsWithAospComparator(apps);
+      if (!mounted || sortedApps.isEmpty) return;
+      setState(() => _installedApps = sortedApps);
+    } catch (e) {
+      debugPrint('[HomeScreen] Lazy installed-apps rescan failed: $e');
+    } finally {
+      _rescanningInstalledApps = false;
+    }
+  }
+
   void _openAllAppsDrawer({bool autoFocusSearch = false}) {
     _allAppsPreviousFocus = FocusManager.instance.primaryFocus;
+    if (_installedApps.isEmpty) {
+      unawaited(_rescanInstalledAppsIfEmpty());
+    }
     if (_resizingItemId != null) {
       setState(() => _resizingItemId = null);
     }
