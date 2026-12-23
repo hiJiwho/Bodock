@@ -181,35 +181,75 @@ class BodockModuleManager extends ChangeNotifier {
   static const String _savedTbpLinksPrefKey = 'bodock_saved_tbp_links_v1';
   final List<BodockTbpLink> _savedTbpLinks = <BodockTbpLink>[];
   bool _tbpLinksLoaded = false;
+  Future<void>? _tbpLinksLoadFuture;
+  String? _tbpLinksLoadError;
+  String? _tbpLinksPersistError;
+
+  @visibleForTesting
+  Future<SharedPreferences> Function()? tbpPrefsLoaderOverride;
+
+  String? get tbpLinksLoadError => _tbpLinksLoadError;
+  String? get tbpLinksPersistError => _tbpLinksPersistError;
+
+  Future<SharedPreferences> _getTbpPrefs([SharedPreferences? existingPrefs]) {
+    if (existingPrefs != null) return Future<SharedPreferences>.value(existingPrefs);
+    final loader = tbpPrefsLoaderOverride;
+    if (loader != null) return loader();
+    return SharedPreferences.getInstance();
+  }
 
   Future<void> _ensureTbpLinksLoaded([SharedPreferences? existingPrefs]) async {
     if (_tbpLinksLoaded) return;
-    _tbpLinksLoaded = true;
-    try {
-      final prefs = existingPrefs ?? await SharedPreferences.getInstance();
-      final raw = prefs.getString(_savedTbpLinksPrefKey);
-      if (raw != null && raw.isNotEmpty) {
-        final restored = BodockTbpLink.decodeList(raw);
-        if (restored.isNotEmpty) {
-          final existingIds = _savedTbpLinks.map((e) => e.id).toSet();
-          for (final item in restored) {
-            if (existingIds.add(item.id)) {
-              _savedTbpLinks.add(item);
+    final inFlight = _tbpLinksLoadFuture;
+    if (inFlight != null) {
+      await inFlight;
+      return;
+    }
+    final future = () async {
+      try {
+        final prefs = await _getTbpPrefs(existingPrefs);
+        final raw = prefs.getString(_savedTbpLinksPrefKey);
+        if (raw != null && raw.isNotEmpty) {
+          final restored = BodockTbpLink.decodeList(raw);
+          if (restored.isNotEmpty) {
+            final existingIds = _savedTbpLinks.map((e) => e.id).toSet();
+            for (final item in restored) {
+              if (existingIds.add(item.id)) {
+                _savedTbpLinks.add(item);
+              }
             }
           }
         }
+        _tbpLinksLoadError = null;
+        _tbpLinksLoaded = true;
+      } catch (e) {
+        _tbpLinksLoaded = false;
+        _tbpLinksLoadError = e.toString();
+      } finally {
+        _tbpLinksLoadFuture = null;
       }
-    } catch (_) {}
+    }();
+    _tbpLinksLoadFuture = future;
+    await future;
   }
 
-  Future<void> _persistTbpLinks() async {
+  Future<bool> _persistTbpLinks() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
+      final prefs = await _getTbpPrefs();
+      final ok = await prefs.setString(
         _savedTbpLinksPrefKey,
         BodockTbpLink.encodeList(_savedTbpLinks),
       );
-    } catch (_) {}
+      if (!ok) {
+        _tbpLinksPersistError = 'SharedPreferences.setString returned false';
+        return false;
+      }
+      _tbpLinksPersistError = null;
+      return true;
+    } catch (e) {
+      _tbpLinksPersistError = e.toString();
+      return false;
+    }
   }
 
   /// Returns locally persisted TBP links as file-entry maps without
@@ -4588,7 +4628,14 @@ class BodockModuleManager extends ChangeNotifier {
             pageTurnMode: rawPageTurnMode.isEmpty ? null : rawPageTurnMode,
           );
           _savedTbpLinks.insert(0, link);
-          await _persistTbpLinks();
+          final savedOk = await _persistTbpLinks();
+          if (!savedOk) {
+            _savedTbpLinks.removeWhere((e) => e.id == link.id);
+            return {
+              'ok': false,
+              'error': 'TBP 링크 저장 실패: ${_tbpLinksPersistError ?? 'unknown'}',
+            };
+          }
           String uploadedDriveId = '';
           String storageOrigin = 'local-cache';
           if (accessToken != null && accessToken.isNotEmpty) {
@@ -4653,12 +4700,24 @@ class BodockModuleManager extends ChangeNotifier {
                   localPath: updateLocalPath.isEmpty ? null : updateLocalPath,
                   pageTurnMode: updatePageTurnMode.isEmpty ? null : updatePageTurnMode,
                 );
+          final prevLink = existingIdx >= 0 ? _savedTbpLinks[existingIdx] : null;
           if (existingIdx >= 0) {
             _savedTbpLinks[existingIdx] = updatedLink;
           } else {
             _savedTbpLinks.insert(0, updatedLink);
           }
-          await _persistTbpLinks();
+          final updatedOk = await _persistTbpLinks();
+          if (!updatedOk) {
+            if (prevLink != null && existingIdx >= 0) {
+              _savedTbpLinks[existingIdx] = prevLink;
+            } else {
+              _savedTbpLinks.removeWhere((e) => e.id == updatedLink.id);
+            }
+            return {
+              'ok': false,
+              'error': 'TBP 링크 수정 저장 실패: ${_tbpLinksPersistError ?? 'unknown'}',
+            };
+          }
           return {
             'ok': true,
             'file': updatedLink.toFileEntry(),
@@ -4669,8 +4728,18 @@ class BodockModuleManager extends ChangeNotifier {
           if (deleteId.isEmpty) {
             return {'ok': false, 'error': '삭제할 TBP ID가 필요합니다.'};
           }
+          final removedLinks = _savedTbpLinks
+              .where((e) => e.id == deleteId)
+              .toList(growable: false);
           _savedTbpLinks.removeWhere((e) => e.id == deleteId);
-          await _persistTbpLinks();
+          final deletedOk = await _persistTbpLinks();
+          if (!deletedOk) {
+            _savedTbpLinks.insertAll(0, removedLinks);
+            return {
+              'ok': false,
+              'error': 'TBP 링크 삭제 저장 실패: ${_tbpLinksPersistError ?? 'unknown'}',
+            };
+          }
           if (accessToken != null &&
               accessToken.isNotEmpty &&
               !deleteId.startsWith('tbp_')) {
