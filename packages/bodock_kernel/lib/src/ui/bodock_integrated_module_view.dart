@@ -3670,51 +3670,17 @@ class _BodockIntegratedModuleViewState
     String initialUrl = '',
   }) async {
     final isEdit = editingId != null && editingId.isNotEmpty;
-    final titleCtrl = TextEditingController(text: initialTitle);
-    final urlCtrl = TextEditingController(text: initialUrl);
-    final confirmed = await showDialog<bool>(
+    final result = await showDialog<({String title, String url})>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        key: const Key('bodock_add_tbp_dialog'),
-        title: Text(isEdit ? 'TBP 스마트 교과서 링크 수정' : 'TBP 스마트 교과서 링크 추가'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              key: const Key('bodock_tbp_title_input'),
-              controller: titleCtrl,
-              decoration: const InputDecoration(
-                labelText: '교과서 이름',
-                hintText: '예: 중2 국어 2-1 (지학사)',
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              key: const Key('bodock_tbp_url_input'),
-              controller: urlCtrl,
-              decoration: const InputDecoration(
-                labelText: 'TBP 웹 URL',
-                hintText: 'https://s3.ap-northeast-2.amazonaws.com/...',
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('취소'),
-          ),
-          FilledButton(
-            key: const Key('bodock_tbp_save_button'),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('저장'),
-          ),
-        ],
+      builder: (ctx) => _BodockTbpLinkFormDialog(
+        isEdit: isEdit,
+        initialTitle: initialTitle,
+        initialUrl: initialUrl,
       ),
     );
-    if (confirmed != true || !mounted) return;
-    final trimmedTitle = titleCtrl.text.trim();
-    final trimmedUrl = urlCtrl.text.trim();
+    if (result == null || !mounted) return;
+    final trimmedTitle = result.title;
+    final trimmedUrl = result.url;
     final res = await widget.manager.syscalls.ipcCall(
       'sys-cloud',
       isEdit ? 'updateTbpLink' : 'saveTbpLink',
@@ -3983,37 +3949,13 @@ class _BodockIntegratedModuleViewState
       return;
     }
 
-    final ctrl = TextEditingController(text: currentName);
-    final confirmed = await showDialog<bool>(
+    final trimmedName = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        key: const Key('bodock_rename_drive_file_dialog'),
-        title: const Text('파일 이름 변경'),
-        content: TextField(
-          key: const Key('bodock_drive_file_rename_input'),
-          controller: ctrl,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: '새 파일 이름',
-            hintText: '예: 수업자료_수정본.pdf',
-          ),
-          onSubmitted: (_) => Navigator.of(ctx).pop(true),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('취소'),
-          ),
-          FilledButton(
-            key: const Key('bodock_drive_file_rename_save_button'),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('변경'),
-          ),
-        ],
+      builder: (ctx) => _BodockRenameDriveFileDialog(
+        initialName: currentName,
       ),
     );
-    if (confirmed != true || !mounted) return;
-    final trimmedName = ctrl.text.trim();
+    if (trimmedName == null || !mounted) return;
     if (trimmedName.isEmpty) {
       _showCloudSnackBar('새 파일 이름을 입력해 주세요.');
       return;
@@ -8753,6 +8695,152 @@ class _BodockTimeSettingsDialogState extends State<_BodockTimeSettingsDialog> {
           key: const Key('bodock_time_settings_save_button'),
           onPressed: () => Navigator.of(context).pop(_buildDraft()),
           child: const Text('저장'),
+        ),
+      ],
+    );
+  }
+}
+
+
+/// Stateful dialog for adding/editing TBP textbook links so both
+/// [TextEditingController] instances are disposed cleanly with the route.
+class _BodockTbpLinkFormDialog extends StatefulWidget {
+  const _BodockTbpLinkFormDialog({
+    required this.isEdit,
+    required this.initialTitle,
+    required this.initialUrl,
+  });
+
+  final bool isEdit;
+  final String initialTitle;
+  final String initialUrl;
+
+  @override
+  State<_BodockTbpLinkFormDialog> createState() =>
+      _BodockTbpLinkFormDialogState();
+}
+
+class _BodockTbpLinkFormDialogState extends State<_BodockTbpLinkFormDialog> {
+  late final TextEditingController _titleCtrl;
+  late final TextEditingController _urlCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _titleCtrl = TextEditingController(text: widget.initialTitle);
+    _urlCtrl = TextEditingController(text: widget.initialUrl);
+  }
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _urlCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      key: const Key('bodock_add_tbp_dialog'),
+      title: Text(
+        widget.isEdit ? 'TBP 스마트 교과서 링크 수정' : 'TBP 스마트 교과서 링크 추가',
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            key: const Key('bodock_tbp_title_input'),
+            controller: _titleCtrl,
+            decoration: const InputDecoration(
+              labelText: '교과서 이름',
+              hintText: '예: 중2 국어 2-1 (지학사)',
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            key: const Key('bodock_tbp_url_input'),
+            controller: _urlCtrl,
+            decoration: const InputDecoration(
+              labelText: 'TBP 웹 URL',
+              hintText: 'https://s3.ap-northeast-2.amazonaws.com/...',
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('취소'),
+        ),
+        FilledButton(
+          key: const Key('bodock_tbp_save_button'),
+          onPressed: () => Navigator.of(context).pop((
+            title: _titleCtrl.text.trim(),
+            url: _urlCtrl.text.trim(),
+          )),
+          child: const Text('저장'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Stateful dialog for renaming Drive files so its [TextEditingController]
+/// is disposed cleanly when the dialog route finishes unmounting.
+class _BodockRenameDriveFileDialog extends StatefulWidget {
+  const _BodockRenameDriveFileDialog({required this.initialName});
+
+  final String initialName;
+
+  @override
+  State<_BodockRenameDriveFileDialog> createState() =>
+      _BodockRenameDriveFileDialogState();
+}
+
+class _BodockRenameDriveFileDialogState
+    extends State<_BodockRenameDriveFileDialog> {
+  late final TextEditingController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = TextEditingController(text: widget.initialName);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    Navigator.of(context).pop(_ctrl.text.trim());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      key: const Key('bodock_rename_drive_file_dialog'),
+      title: const Text('파일 이름 변경'),
+      content: TextField(
+        key: const Key('bodock_drive_file_rename_input'),
+        controller: _ctrl,
+        autofocus: true,
+        decoration: const InputDecoration(
+          labelText: '새 파일 이름',
+          hintText: '예: 수업자료_수정본.pdf',
+        ),
+        onSubmitted: (_) => _submit(),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('취소'),
+        ),
+        FilledButton(
+          key: const Key('bodock_drive_file_rename_save_button'),
+          onPressed: _submit,
+          child: const Text('변경'),
         ),
       ],
     );
