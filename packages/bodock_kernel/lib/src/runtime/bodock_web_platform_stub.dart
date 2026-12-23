@@ -138,6 +138,37 @@ void Function() bodockWebListenStorageChanges(
 /// Broadcasts a storage key update to sibling tabs/popups on Flutter Web.
 void bodockWebBroadcastStorageKey(String key) {}
 
+final List<void Function(Map<String, dynamic> payload)>
+    _stubCloudSessionListeners = <void Function(Map<String, dynamic>)>[];
+
+/// Subscribes to same-origin CloudDock session broadcasts (BroadcastChannel on Web;
+/// in-memory bus on non-web for unit/widget tests).
+void Function() bodockWebListenCloudSession(
+  void Function(Map<String, dynamic> payload) onMessage,
+) {
+  _stubCloudSessionListeners.add(onMessage);
+  return () {
+    _stubCloudSessionListeners.remove(onMessage);
+  };
+}
+
+/// Broadcasts a CloudDock session message (RAM-only, zero-persistence) to sibling tabs/popups.
+void bodockWebBroadcastCloudSession(Map<String, dynamic> payload) {
+  final snapshot = List<void Function(Map<String, dynamic>)>.from(
+    _stubCloudSessionListeners,
+  );
+  for (final listener in snapshot) {
+    try {
+      listener(Map<String, dynamic>.from(payload));
+    } catch (_) {}
+  }
+}
+
+/// Clears in-memory CloudDock session listeners (test-only helper).
+void bodockWebResetCloudSessionBusForTest() {
+  _stubCloudSessionListeners.clear();
+}
+
 /// Restores an active cross-subdomain SSO session via `login.bodock.753210.xyz/sso.html`.
 /// Always returns `null` off web.
 Future<Map<String, String>?> bodockWebRestoreSsoSession({

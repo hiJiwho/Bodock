@@ -566,6 +566,71 @@ class BodockPenController extends ChangeNotifier {
   String exportJson() =>
       jsonEncode(_strokes.map((s) => s.toJson()).toList(growable: false));
 
+  /// Exports strokes with coordinates normalized to [0..1] relative to [surface]
+  /// so ink stays anchored across window resizes and WebView zoom changes.
+  String exportNormalizedJson(Size surface) {
+    if (surface.width <= 0 || surface.height <= 0) {
+      return exportJson();
+    }
+    final normalizedStrokes = _strokes.map((s) {
+      final m = s.toJson();
+      m['p'] = s.points
+          .map((pt) => [pt.dx / surface.width, pt.dy / surface.height])
+          .toList(growable: false);
+      return m;
+    }).toList(growable: false);
+    return jsonEncode(<String, dynamic>{
+      'normalized': true,
+      'strokes': normalizedStrokes,
+    });
+  }
+
+  /// Imports either normalized (`{"normalized": true, "strokes": [...]}`) or
+  /// legacy logical-pixel stroke JSON, scaling normalized points to [surface].
+  void importNormalizedJson(String raw, Size surface) {
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(raw);
+    } catch (_) {
+      return;
+    }
+    if (decoded is Map &&
+        decoded['normalized'] == true &&
+        decoded['strokes'] is List) {
+      final hasSurface = surface.width > 0 && surface.height > 0;
+      final rawList = decoded['strokes'] as List;
+      final parsed = <BodockPenStroke>[];
+      for (final item in rawList) {
+        if (item is! Map) continue;
+        final stroke = BodockPenStroke.fromJson(Map<String, dynamic>.from(item));
+        if (hasSurface) {
+          parsed.add(
+            BodockPenStroke(
+              points: stroke.points
+                  .map((pt) => Offset(pt.dx * surface.width, pt.dy * surface.height))
+                  .toList(growable: false),
+              colorValue: stroke.colorValue,
+              strokeWidth: stroke.strokeWidth,
+              isEraser: stroke.isEraser,
+              isHighlighter: stroke.isHighlighter,
+              shapeType: stroke.shapeType,
+            ),
+          );
+        } else {
+          parsed.add(stroke);
+        }
+      }
+      _strokes
+        ..clear()
+        ..addAll(parsed);
+      _undoStack.clear();
+      _redoStack.clear();
+      notifyListeners();
+      return;
+    }
+    importJson(raw);
+  }
+
   String exportAllPagesJson() => jsonEncode({
         'page': _currentPage,
         'pages': _pages
@@ -621,11 +686,13 @@ class BodockPenController extends ChangeNotifier {
 class BodockNativePenEngine extends StatelessWidget {
   final BodockPenController controller;
   final Color backgroundColor;
+  final void Function(Offset localPosition)? onSecondaryTap;
 
   const BodockNativePenEngine({
     super.key,
     required this.controller,
     this.backgroundColor = Colors.transparent,
+    this.onSecondaryTap,
   });
 
   @override
@@ -668,6 +735,9 @@ class BodockNativePenEngine extends StatelessWidget {
           onPanStart: (d) => controller.beginStroke(d.localPosition),
           onPanUpdate: (d) => controller.appendPoint(d.localPosition),
           onPanEnd: (_) => controller.endStroke(),
+          onSecondaryTapUp: onSecondaryTap == null
+              ? null
+              : (d) => onSecondaryTap!(d.localPosition),
           child: canvas,
         );
       },
