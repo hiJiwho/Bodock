@@ -38,7 +38,7 @@ void main() {
         return http.Response('', 204);
       });
       final svc = BodockDriveWriteService(
-        client: client,
+        httpClient: client,
         customRefresher: (tok) async {
           seenRefreshTokens.add(tok);
           return BodockTokenRefreshResult(

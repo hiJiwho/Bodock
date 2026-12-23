@@ -729,12 +729,8 @@ class BodockDriveWriteService {
     Future<void> Function(BodockTokenRefreshResult refreshed)? onTokenRefreshed,
   }) async {
     var effectiveAccess = accessToken;
-    var effectiveRefresh = refreshToken;
     Future<void> handleRefresh(BodockTokenRefreshResult res) async {
       effectiveAccess = res.accessToken;
-      if (res.refreshToken != null && res.refreshToken!.trim().isNotEmpty) {
-        effectiveRefresh = res.refreshToken!.trim();
-      }
       if (onTokenRefreshed != null) {
         await onTokenRefreshed(res);
       }
@@ -748,7 +744,7 @@ class BodockDriveWriteService {
       targetParentId = await ensureFolder(
         folderName: folderName,
         accessToken: effectiveAccess,
-        refreshToken: effectiveRefresh,
+        refreshToken: refreshToken,
         onTokenRefreshed: handleRefresh,
       );
     }
@@ -785,7 +781,7 @@ class BodockDriveWriteService {
     try {
       final resp = await executeWithAutoRefresh(
         accessToken: effectiveAccess,
-        refreshToken: effectiveRefresh,
+        refreshToken: refreshToken,
         onTokenRefreshed: handleRefresh,
         request: (tok) {
           final headers = {
@@ -871,7 +867,7 @@ class BodockDriveWriteService {
     try {
       final resp = await executeWithAutoRefresh(
         accessToken: accessToken,
-        refreshToken: effectiveRefresh,
+        refreshToken: refreshToken,
         onTokenRefreshed: onTokenRefreshed,
         request: (tok) => _client
             .patch(
@@ -932,7 +928,7 @@ class BodockDriveWriteService {
     try {
       final resp = await executeWithAutoRefresh(
         accessToken: accessToken,
-        refreshToken: effectiveRefresh,
+        refreshToken: refreshToken,
         onTokenRefreshed: onTokenRefreshed,
         request: (tok) => _client
             .delete(
@@ -961,8 +957,12 @@ class BodockDriveWriteService {
     Future<void> Function(BodockTokenRefreshResult refreshed)? onTokenRefreshed,
   }) async {
     var effectiveAccess = accessToken;
+    var effectiveRefresh = refreshToken;
     Future<void> handleRefresh(BodockTokenRefreshResult res) async {
       effectiveAccess = res.accessToken;
+      if (res.refreshToken != null && res.refreshToken!.trim().isNotEmpty) {
+        effectiveRefresh = res.refreshToken!.trim();
+      }
       if (onTokenRefreshed != null) {
         await onTokenRefreshed(res);
       }
