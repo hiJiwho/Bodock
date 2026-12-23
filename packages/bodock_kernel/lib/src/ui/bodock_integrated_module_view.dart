@@ -184,6 +184,7 @@ class _BodockIntegratedModuleViewState
   bool _cloudSortByType = false;
   bool _driveIsFallback = false;
   String? _driveErrorMessage;
+  bool _driveAuthExpired = false;
   bool _submittingCloudOtp = false;
   String? _cloudOtpStatusMessage;
   bool _cloudOtpStatusIsError = false;
@@ -505,6 +506,7 @@ class _BodockIntegratedModuleViewState
       _driveFiles = _driveFiles.where(_isLocalSavedTbpEntry).toList();
       _driveIsFallback = false;
       _driveErrorMessage = null;
+      _driveAuthExpired = false;
       _statusRequiresRetry = false;
       _statusMessage = null;
     } else if (!_lastTrackedDriveConnected &&
@@ -1739,6 +1741,35 @@ class _BodockIntegratedModuleViewState
     return merged;
   }
 
+  Future<void> _handleCloudRetry() async {
+    if (_driveAuthExpired) {
+      if (mounted) {
+        setState(() {
+          _loading = true;
+          _driveAuthExpired = false;
+          _driveErrorMessage = null;
+          _statusRequiresRetry = false;
+          _statusMessage = '만료된 세션을 초기화하고 다시 로그인하는 중...';
+        });
+      }
+      await widget.manager.disconnectCloudSession();
+      final authRes = await widget.manager.startTeacherGoogleLogin();
+      if (!mounted) return;
+      await _refreshDriveFiles();
+      if (!authRes.success &&
+          mounted &&
+          authRes.error != null &&
+          authRes.error!.trim().isNotEmpty) {
+        setState(() {
+          _statusRequiresRetry = false;
+          _statusMessage = bodockSanitizeDisplayText(authRes.error);
+        });
+      }
+      return;
+    }
+    await _refreshDriveFiles();
+  }
+
   Future<void> _refreshDriveFiles() async {
     _lastTrackedDriveConnected = _isDriveConnected;
     List<Map<String, dynamic>> savedTbpLinks = const <Map<String, dynamic>>[];
@@ -1753,6 +1784,7 @@ class _BodockIntegratedModuleViewState
           _driveFiles = savedTbpLinks.where(_isLocalSavedTbpEntry).toList();
           _driveIsFallback = false;
           _driveErrorMessage = null;
+          _driveAuthExpired = false;
           _statusRequiresRetry = false;
           _statusMessage = null;
           _loading = false;
@@ -1765,6 +1797,7 @@ class _BodockIntegratedModuleViewState
         _loading = true;
         _driveIsFallback = false;
         _driveErrorMessage = null;
+        _driveAuthExpired = false;
         _statusRequiresRetry = false;
         _statusMessage = 'Google Drive (appDataFolder) 동기화 중...';
       });
@@ -1777,6 +1810,13 @@ class _BodockIntegratedModuleViewState
       );
       if (res is Map && res['ok'] == false) {
         final rawErr = res['error']?.toString();
+        final origin = (res['origin'] ?? '').toString().trim().toLowerCase();
+        final lowerErr = (rawErr ?? '').toLowerCase();
+        final isAuthExpired = origin == 'auth-expired' ||
+            lowerErr.contains('만료') ||
+            lowerErr.contains('401') ||
+            lowerErr.contains('expired') ||
+            lowerErr.contains('unauthenticated');
         final msg = bodockSanitizeDisplayText(
           rawErr,
           fallback: 'Google Drive 파일을 불러오지 못했습니다. 다시 시도해 주세요.',
@@ -1793,6 +1833,7 @@ class _BodockIntegratedModuleViewState
             _driveFiles = merged;
             _driveIsFallback = false;
             _driveErrorMessage = msg;
+            _driveAuthExpired = isAuthExpired;
             _loading = false;
             _statusRequiresRetry = true;
             _statusMessage = msg;
@@ -3010,7 +3051,7 @@ class _BodockIntegratedModuleViewState
                         });
                       }
                     } else {
-                      await _refreshDriveFiles();
+                      await _handleCloudRetry();
                     }
                   },
             style: FilledButton.styleFrom(
@@ -3061,7 +3102,7 @@ class _BodockIntegratedModuleViewState
                     bodockLooksLikeRawJson(_statusMessage))
                   _buildSanitizedInfoFallback(
                     message: _statusMessage,
-                    onRetry: _refreshDriveFiles,
+                    onRetry: _handleCloudRetry,
                   )
                 else
                   Text(
@@ -3430,7 +3471,7 @@ class _BodockIntegratedModuleViewState
                             const SizedBox(width: 8),
                             OutlinedButton.icon(
                               key: const Key('bodock_cloud_retry_button'),
-                              onPressed: _loading ? null : _refreshDriveFiles,
+                              onPressed: _loading ? null : _handleCloudRetry,
                               style: OutlinedButton.styleFrom(
                                 visualDensity: VisualDensity.compact,
                               ),
