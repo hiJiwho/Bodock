@@ -1,4 +1,5 @@
-import 'dart:async' show unawaited;
+import 'dart:async' show TimeoutException, unawaited;
+import 'dart:convert' show Utf8Decoder;
 import 'dart:io';
 import 'dart:ui' show ImageFilter;
 
@@ -41,6 +42,106 @@ class BodockClassShell extends StatefulWidget {
     BodockModuleManager manager,
   ) =>
       _BodockClassShellState.collectDrawerModulesForManager(manager);
+
+  /// Strips control characters and unsafe quotes from native file-picker titles
+  /// before passing them to PowerShell/AppleScript/Zenity subprocesses.
+  @visibleForTesting
+  static String sanitizeNativePickerTitle(String rawTitle) {
+    final cleaned = rawTitle
+        .replaceAll(RegExp(r'[\r\n\x00-\x1F]+'), ' ')
+        .replaceAll("'", '')
+        .replaceAll('"', '')
+        .replaceAll('`', '')
+        .replaceAll(r'$', '')
+        .replaceAll(r'\', '')
+        .trim();
+    return cleaned.isEmpty ? '이미지 선택' : cleaned;
+  }
+
+  /// Builds `(executable, args)` for the platform's native image picker.
+  @visibleForTesting
+  static (String, List<String>)? buildNativeImagePickerCommand({
+    required String operatingSystem,
+    required String dialogTitle,
+  }) {
+    final safeTitle = sanitizeNativePickerTitle(dialogTitle);
+    switch (operatingSystem) {
+      case 'windows':
+        return (
+          'powershell',
+          [
+            '-NoProfile',
+            '-NonInteractive',
+            '-STA',
+            '-Command',
+            'Add-Type -AssemblyName System.Windows.Forms; '
+                '\$d = New-Object System.Windows.Forms.OpenFileDialog; '
+                "\$d.Filter = 'Image Files (*.png;*.jpg;*.jpeg;*.webp;*.bmp)|*.png;*.jpg;*.jpeg;*.webp;*.bmp|All Files (*.*)|*.*'; "
+                "\$d.Title = '$safeTitle'; "
+                'if (\$d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write(\$d.FileName) }',
+          ],
+        );
+      case 'macos':
+        return (
+          'osascript',
+          [
+            '-e',
+            'POSIX path of (choose file of type {"public.image"} with prompt "$safeTitle")',
+          ],
+        );
+      case 'linux':
+        return (
+          'zenity',
+          [
+            '--file-selection',
+            '--title=$safeTitle',
+            '--file-filter=Image Files | *.png *.jpg *.jpeg *.webp *.bmp',
+          ],
+        );
+      default:
+        return null;
+    }
+  }
+
+  /// Runs a native file-picker command with a bounded [timeout] and kills the
+  /// subprocess with [ProcessSignal.sigkill] if it hangs past the deadline.
+  @visibleForTesting
+  static Future<String?> runNativeImagePickerCommand({
+    required String executable,
+    required List<String> arguments,
+    Duration timeout = const Duration(minutes: 2),
+    Future<Process> Function(String executable, List<String> arguments)?
+        processStarter,
+  }) async {
+    final starter = processStarter ?? Process.start;
+    final proc = await starter(executable, arguments);
+    final stdoutFuture = proc.stdout
+        .transform(const Utf8Decoder(allowMalformed: true))
+        .join();
+    final stderrFuture = proc.stderr
+        .transform(const Utf8Decoder(allowMalformed: true))
+        .join();
+    try {
+      final exitCode = await proc.exitCode.timeout(timeout);
+      final out = await stdoutFuture.timeout(
+        const Duration(seconds: 2),
+        onTimeout: () => '',
+      );
+      unawaited(stderrFuture.catchError((_) => ''));
+      if (exitCode == 0) {
+        final trimmed = out.trim();
+        return trimmed.isEmpty ? null : trimmed;
+      }
+      return null;
+    } on TimeoutException {
+      try {
+        proc.kill(ProcessSignal.sigkill);
+      } catch (_) {}
+      unawaited(stdoutFuture.catchError((_) => ''));
+      unawaited(stderrFuture.catchError((_) => ''));
+      return null;
+    }
+  }
 
   @override
   State<BodockClassShell> createState() => _BodockClassShellState();
@@ -996,53 +1097,22 @@ class _BodockClassShellState extends State<BodockClassShell>
   }) async {
     if (!kIsWeb && Platform.isAndroid) {
       return _launcherService.pickWallpaperImage();
-    } else if (!kIsWeb && Platform.isWindows) {
-      try {
-        final result = await Process.run('powershell', [
-          '-NoProfile',
-          '-STA',
-          '-Command',
-          'Add-Type -AssemblyName System.Windows.Forms; '
-              '\$d = New-Object System.Windows.Forms.OpenFileDialog; '
-              '\$d.Filter = "Image Files (*.png;*.jpg;*.jpeg;*.webp;*.bmp)|*.png;*.jpg;*.jpeg;*.webp;*.bmp|All Files (*.*)|*.*"; '
-              '\$d.Title = "$dialogTitle"; '
-              'if (\$d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write(\$d.FileName) }',
-        ]);
-        if (result.exitCode == 0) {
-          final path = result.stdout.toString().trim();
-          return path.isEmpty ? null : path;
+    } else if (!kIsWeb) {
+      final cmd = BodockClassShell.buildNativeImagePickerCommand(
+        operatingSystem: Platform.operatingSystem,
+        dialogTitle: dialogTitle,
+      );
+      if (cmd != null) {
+        try {
+          final picked = await BodockClassShell.runNativeImagePickerCommand(
+            executable: cmd.$1,
+            arguments: cmd.$2,
+          );
+          if (picked != null) return picked;
+          if (Platform.isMacOS || Platform.isLinux) return null;
+        } catch (_) {
+          // Fall back to path input dialog below.
         }
-      } catch (_) {
-        // Fall back to path input dialog below.
-      }
-    } else if (!kIsWeb && Platform.isMacOS) {
-      try {
-        final result = await Process.run('osascript', [
-          '-e',
-          'POSIX path of (choose file of type {"public.image"} with prompt "$dialogTitle")',
-        ]);
-        if (result.exitCode == 0) {
-          final path = result.stdout.toString().trim();
-          return path.isEmpty ? null : path;
-        }
-        return null;
-      } catch (_) {
-        // Fall back to path input dialog below.
-      }
-    } else if (!kIsWeb && Platform.isLinux) {
-      try {
-        final result = await Process.run('zenity', [
-          '--file-selection',
-          '--title=$dialogTitle',
-          '--file-filter=Image Files | *.png *.jpg *.jpeg *.webp *.bmp',
-        ]);
-        if (result.exitCode == 0) {
-          final path = result.stdout.toString().trim();
-          return path.isEmpty ? null : path;
-        }
-        return null;
-      } catch (_) {
-        // Fall back to path input dialog below.
       }
     }
 
