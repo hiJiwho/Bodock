@@ -111,7 +111,7 @@ class BodockAbSlotStore {
   final Map<String, Uint8List> _decryptedCache = {};
   final Map<String, Uint8List> _webSlotBytes = {};
   final Map<String, Future<void>> _moduleOpChains = {};
-  Future<void> _indexPersistChain = Future<void>.value();
+  Future<void>? _indexPersistChain;
   int _tmpWriteSeq = 0;
 
   BodockAbSlotStore(Directory this.rootDir);
@@ -220,23 +220,23 @@ class BodockAbSlotStore {
   Future<T> _runSerializedForModule<T>(
     String moduleId,
     Future<T> Function() action,
-  ) {
-    final prev = _moduleOpChains[moduleId] ?? Future<void>.value();
-    final completer = Completer<T>();
-    late final Future<void> chain;
-    chain = prev.catchError((_) {}).then((_) async {
-      try {
-        completer.complete(await action());
-      } catch (e, st) {
-        completer.completeError(e, st);
-      } finally {
-        if (identical(_moduleOpChains[moduleId], chain)) {
-          _moduleOpChains.remove(moduleId);
-        }
+  ) async {
+    final prev = _moduleOpChains[moduleId];
+    final gate = Completer<void>();
+    _moduleOpChains[moduleId] = gate.future;
+    if (prev != null) {
+      await prev;
+    }
+    try {
+      return await action();
+    } finally {
+      if (identical(_moduleOpChains[moduleId], gate.future)) {
+        _moduleOpChains.remove(moduleId);
       }
-    });
-    _moduleOpChains[moduleId] = chain;
-    return completer.future;
+      if (!gate.isCompleted) {
+        gate.complete();
+      }
+    }
   }
 
   Future<bool> silentAbUpdate({
@@ -447,42 +447,56 @@ class BodockAbSlotStore {
 
   Future<void> _atomicWriteBytes(File target, Uint8List bytes) async {
     final tmp = File('${target.path}.$pid.${++_tmpWriteSeq}.tmp');
+    var renamed = false;
     try {
       await tmp.writeAsBytes(bytes, flush: true);
       try {
         await tmp.rename(target.path);
+        renamed = true;
       } on FileSystemException {
         await tmp.copy(target.path);
       }
     } finally {
-      try {
-        if (await tmp.exists()) {
-          await tmp.delete();
-        }
-      } catch (_) {}
+      if (!renamed) {
+        try {
+          if (await tmp.exists()) {
+            await tmp.delete();
+          }
+        } catch (_) {}
+      }
     }
   }
 
   Future<void> _atomicWriteString(File target, String content) async {
     final tmp = File('${target.path}.$pid.${++_tmpWriteSeq}.tmp');
+    var renamed = false;
     try {
       await tmp.writeAsString(content, flush: true);
       try {
         await tmp.rename(target.path);
+        renamed = true;
       } on FileSystemException {
         await tmp.copy(target.path);
       }
     } finally {
-      try {
-        if (await tmp.exists()) {
-          await tmp.delete();
-        }
-      } catch (_) {}
+      if (!renamed) {
+        try {
+          if (await tmp.exists()) {
+            await tmp.delete();
+          }
+        } catch (_) {}
+      }
     }
   }
 
-  Future<void> _persistIndex() {
-    final next = _indexPersistChain.catchError((_) {}).then((_) async {
+  Future<void> _persistIndex() async {
+    final prev = _indexPersistChain;
+    final gate = Completer<void>();
+    _indexPersistChain = gate.future;
+    if (prev != null) {
+      await prev;
+    }
+    try {
       final map = <String, dynamic>{};
       for (final entry in _records.entries) {
         map[entry.key] = entry.value.toJson();
@@ -493,8 +507,13 @@ class BodockAbSlotStore {
         return;
       }
       await _atomicWriteString(_indexFile, encoded);
-    });
-    _indexPersistChain = next;
-    return next;
+    } finally {
+      if (identical(_indexPersistChain, gate.future)) {
+        _indexPersistChain = null;
+      }
+      if (!gate.isCompleted) {
+        gate.complete();
+      }
+    }
   }
 }
