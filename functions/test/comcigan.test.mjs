@@ -647,4 +647,24 @@ await runTest('/api/comcigan/by-neis and /api/comcigan/by-teacher use dynamic ke
   }
 });
 
+
+// --- PR: /api/comcigan/health & query validation ---
+{
+  const healthRes = await worker.fetch(new Request('https://comcigan.753210.xyz/api/comcigan/health'));
+  assert.equal(healthRes.status, 200);
+  const healthBody = await healthRes.json();
+  assert.equal(healthBody.ok, true);
+  assert.equal(healthBody.service, 'comcigan');
+
+  for (const bad of ['abc', '-10', '1.5', '0']) {
+    const res = await worker.fetch(
+      new Request(`https://comcigan.753210.xyz/api/comcigan/timetable?code=${encodeURIComponent(bad)}`)
+    );
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.fallback, true);
+  }
+  console.log('  [PASS] /api/comcigan/health and invalid timetable code query validation');
+}
+
 console.log(`\nAll ${passed} Comcigan Worker tests passed!`);
