@@ -559,172 +559,55 @@ class _BodockClassShellState extends State<BodockClassShell>
   }
 
   Future<void> _openSpecialRoomDialog() async {
-    var enabled = _isSpecialRoomActive;
-    var selectedType = _isSpecialRoomActive
-        ? _specialRoomType
-        : BodockSpecialRoomType.reservableSpecialRoom;
-    final roomCtrl = TextEditingController(text: _specialRoomName);
-    final abbrCtrl = TextEditingController(text: _specialRoomTeacherAbbr);
-
-    try {
-      if (!mounted) return;
-      final saved = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setDlgState) => AlertDialog(
-            backgroundColor: BodockColors.surface,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(20),
-              side: BorderSide(
-                color: BodockColors.cyan.withValues(alpha: 0.28),
-              ),
-            ),
-            title: const Row(
-              children: [
-                Icon(Icons.meeting_room_rounded, color: BodockColors.cyan),
-                SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    '특별실 모드 설정',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
-            content: SizedBox(
-              width: 420,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SwitchListTile(
-                      key: const Key('bodock_special_room_toggle'),
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text(
-                        '특별실 모드 활성화',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      subtitle: Text(
-                        enabled
-                            ? '홈 화면 상단에 [특별실 · 방이름] 배지가 표시됩니다.'
-                            : '일반 교실 모드로 동작합니다.',
-                        style: const TextStyle(
-                          color: Color(0xFF94A3B8),
-                          fontSize: 12,
-                        ),
-                      ),
-                      value: enabled,
-                      onChanged: (v) => setDlgState(() {
-                        enabled = v;
-                        if (v &&
-                            selectedType ==
-                                BodockSpecialRoomType.regularClassroom) {
-                          selectedType =
-                              BodockSpecialRoomType.reservableSpecialRoom;
-                        }
-                      }),
-                    ),
-                    if (enabled) ...[
-                      const SizedBox(height: 10),
-                      const Text(
-                        '특별실 유형',
-                        style: TextStyle(
-                          color: BodockColors.cyan,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final type in BodockSpecialRoomType.values.where(
-                            (t) => t != BodockSpecialRoomType.regularClassroom,
-                          ))
-                            ChoiceChip(
-                              label: Text(type.label),
-                              selected: selectedType == type,
-                              onSelected: (_) =>
-                                  setDlgState(() => selectedType = type),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      TextField(
-                        key: const Key('bodock_special_room_name_field'),
-                        controller: roomCtrl,
-                        decoration: const InputDecoration(
-                          labelText: '특별실 이름 (예: 과학실, 음악실, 미술실)',
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        key: const Key('bodock_special_room_teacher_field'),
-                        controller: abbrCtrl,
-                        decoration: const InputDecoration(
-                          labelText: '담당 교사 약칭 (선택)',
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('취소'),
-              ),
-              FilledButton(
-                key: const Key('bodock_special_room_save_button'),
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('저장'),
-              ),
-            ],
-          ),
-        ),
-      );
-      if (saved == true) {
-        final nextType =
-            enabled ? selectedType : BodockSpecialRoomType.regularClassroom;
-        final nextName = enabled ? roomCtrl.text.trim() : '';
-        final nextAbbr = enabled ? abbrCtrl.text.trim() : '';
-        await BodockSpecialRoomService.saveSettings(
-          type: nextType,
-          roomName: nextName,
-          teacherAbbr: nextAbbr,
-        );
-        if (!mounted) return;
-        setState(() {
-          _specialRoomType = nextType;
-          _specialRoomName = nextName;
-          _specialRoomTeacherAbbr = nextAbbr;
-          _specialRoomDashboardCollapsed = false;
-          _specialRoomNoticeDismissed = false;
-        });
-        if (enabled) {
-          unawaited(_loadSpecialRoomNotice(refreshTimetable: true));
-        }
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              enabled
-                  ? '특별실 모드가 적용되었습니다 (특별실 · $_specialRoomDisplayName).'
-                  : '일반 교실 모드로 전환되었습니다.',
-            ),
-          ),
-        );
-      }
-    } finally {
-      roomCtrl.dispose();
-      abbrCtrl.dispose();
+    if (!mounted) return;
+    final result = await showDialog<
+        ({
+          bool enabled,
+          BodockSpecialRoomType type,
+          String roomName,
+          String teacherAbbr,
+        })>(
+      context: context,
+      builder: (_) => _SpecialRoomSettingsDialog(
+        initialEnabled: _isSpecialRoomActive,
+        initialType: _isSpecialRoomActive
+            ? _specialRoomType
+            : BodockSpecialRoomType.reservableSpecialRoom,
+        initialRoomName: _specialRoomName,
+        initialTeacherAbbr: _specialRoomTeacherAbbr,
+      ),
+    );
+    if (result == null || !mounted) return;
+    final enabled = result.enabled;
+    final nextType =
+        enabled ? result.type : BodockSpecialRoomType.regularClassroom;
+    final nextName = enabled ? result.roomName : '';
+    final nextAbbr = enabled ? result.teacherAbbr : '';
+    await BodockSpecialRoomService.saveSettings(
+      type: nextType,
+      roomName: nextName,
+      teacherAbbr: nextAbbr,
+    );
+    if (!mounted) return;
+    setState(() {
+      _specialRoomType = nextType;
+      _specialRoomName = nextName;
+      _specialRoomTeacherAbbr = nextAbbr;
+      _specialRoomDashboardCollapsed = false;
+      _specialRoomNoticeDismissed = false;
+    });
+    if (enabled) {
+      unawaited(_loadSpecialRoomNotice(refreshTimetable: true));
     }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          enabled
+              ? '특별실 모드가 적용되었습니다 (특별실 · $_specialRoomDisplayName).'
+              : '일반 교실 모드로 전환되었습니다.',
+        ),
+      ),
+    );
   }
 
   Future<void> _initPlatformPreferences() async {
@@ -989,105 +872,50 @@ class _BodockClassShellState extends State<BodockClassShell>
 
   Future<void> _openSchoolProfileDialog() async {
     final map = await _loadSchoolProfileMap();
-    final schoolCtrl =
-        TextEditingController(text: (map['schoolName'] ?? '').toString());
-    final codeCtrl =
-        TextEditingController(text: (map['schoolCode'] ?? '').toString());
-    final gradeCtrl =
-        TextEditingController(text: (map['grade'] ?? '1').toString());
-    final classCtrl =
-        TextEditingController(text: (map['classNo'] ?? '1').toString());
-    try {
-      if (!mounted) return;
-      final saved = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('학교 · 학급 설정 (NEIS · 학사 연동)'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: schoolCtrl,
-                decoration:
-                    const InputDecoration(labelText: '학교명 (예: 서울고등학교)'),
-              ),
-              TextField(
-                controller: codeCtrl,
-                decoration:
-                    const InputDecoration(labelText: 'NEIS 학교코드 (선택)'),
-              ),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: gradeCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: '학년'),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextField(
-                      controller: classCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: '반'),
-                    ),
-                  ),
-                ],
-              ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('취소'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('저장'),
-            ),
-          ],
+    if (!mounted) return;
+    final result = await showDialog<
+        ({
+          String schoolName,
+          String schoolCode,
+          int grade,
+          int classNo,
+        })>(
+      context: context,
+      builder: (_) => _SchoolProfileSettingsDialog(
+        initialSchoolName: (map['schoolName'] ?? '').toString(),
+        initialSchoolCode: (map['schoolCode'] ?? '').toString(),
+        initialGrade: (map['grade'] ?? '1').toString(),
+        initialClassNo: (map['classNo'] ?? '1').toString(),
+      ),
+    );
+    if (result == null || !mounted) return;
+    if (!_manager.syscalls.hasService('sys-school')) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('학교 연동 서비스(sys-school)를 사용할 수 없습니다.'),
         ),
       );
-      if (saved == true) {
-        if (!_manager.syscalls.hasService('sys-school')) {
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('학교 연동 서비스(sys-school)를 사용할 수 없습니다.'),
-              ),
-            );
-          }
-          return;
-        }
-        try {
-          await _manager.syscalls.ipcCall('sys-school', 'setProfile', {
-            'schoolName': schoolCtrl.text.trim(),
-            'schoolCode': codeCtrl.text.trim(),
-            'grade': int.tryParse(gradeCtrl.text.trim()) ?? 1,
-            'classNo': int.tryParse(classCtrl.text.trim()) ?? 1,
-          });
-          if (mounted) {
-            _syncClassroomAlertPolling();
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('학교 · 학급 설정이 저장되었습니다.')),
-            );
-          }
-        } catch (e) {
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('학교 · 학급 설정 저장 중 오류가 발생했습니다: $e')),
-            );
-          }
-        }
+      return;
+    }
+    try {
+      await _manager.syscalls.ipcCall('sys-school', 'setProfile', {
+        'schoolName': result.schoolName,
+        'schoolCode': result.schoolCode,
+        'grade': result.grade,
+        'classNo': result.classNo,
+      });
+      if (mounted) {
+        _syncClassroomAlertPolling();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('학교 · 학급 설정이 저장되었습니다.')),
+        );
       }
-    } finally {
-      schoolCtrl.dispose();
-      codeCtrl.dispose();
-      gradeCtrl.dispose();
-      classCtrl.dispose();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('학교 · 학급 설정 저장 중 오류가 발생했습니다: $e')),
+        );
+      }
     }
   }
 
@@ -1117,36 +945,15 @@ class _BodockClassShellState extends State<BodockClassShell>
     }
 
     if (!mounted) return null;
-    final ctrl = TextEditingController(text: initialPath ?? '');
-    try {
-      final picked = await showDialog<String>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(dialogTitle),
-          content: TextField(
-            controller: ctrl,
-            decoration: const InputDecoration(
-              labelText: '이미지 파일 경로 (PNG/JPG/WEBP)',
-              hintText: '예: C:\\Users\\...\\wallpaper.jpg',
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('취소'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-              child: const Text('적용'),
-            ),
-          ],
-        ),
-      );
-      if (picked == null || picked.trim().isEmpty) return null;
-      return picked.trim();
-    } finally {
-      ctrl.dispose();
-    }
+    final picked = await showDialog<String>(
+      context: context,
+      builder: (_) => _ImagePathInputDialog(
+        dialogTitle: dialogTitle,
+        initialPath: initialPath ?? '',
+      ),
+    );
+    if (picked == null || picked.trim().isEmpty) return null;
+    return picked.trim();
   }
 
   Future<void> _openChangeWallpaperPicker() async {
@@ -1379,302 +1186,27 @@ class _BodockClassShellState extends State<BodockClassShell>
 
   Future<void> _openQuickModuleSearchDialog() async {
     if (!mounted) return;
-    final ctrl = TextEditingController();
-    try {
-      await showGeneralDialog<void>(
-        context: context,
-        barrierDismissible: true,
-        barrierLabel: '모듈 빠른 검색 닫기',
-        barrierColor: Colors.black.withValues(alpha: 0.58),
-        transitionDuration: bodockMotionDuration(context, const Duration(milliseconds: 160)),
-        pageBuilder: (dialogCtx, _, _) => AnimatedBuilder(
-          animation: _manager,
-          builder: (dialogCtx, _) => StatefulBuilder(
-            builder: (dialogCtx, setDlgState) {
-              final allEntries = _buildQuickLauncherEntries();
-              final query = ctrl.text.trim().toLowerCase();
-              final filtered = query.isEmpty
-                  ? allEntries
-                  : allEntries.where((entry) {
-                      if (entry.title.toLowerCase().contains(query)) {
-                        return true;
-                      }
-                      if (entry.rawName.toLowerCase().contains(query)) {
-                        return true;
-                      }
-                      if (entry.moduleId.toLowerCase().contains(query)) {
-                        return true;
-                      }
-                      if (entry.developer.isNotEmpty &&
-                          entry.developer.toLowerCase().contains(query)) {
-                        return true;
-                      }
-                      if (entry.isThirdParty &&
-                          (query.contains('서드파티') ||
-                              query.contains('3rd') ||
-                              query.contains('third'))) {
-                        return true;
-                      }
-                      return false;
-                    }).toList();
-
-              void launchEntry(_QuickLauncherEntry entry) {
-                Navigator.pop(dialogCtx);
-                if (entry.moduleId == 'sys-store') {
-                  _openStore();
-                } else {
-                  _openModuleById(entry.moduleId, const {});
-                }
-              }
-
-              final dialogSize = MediaQuery.sizeOf(dialogCtx);
-              final dialogBottomInset =
-                  MediaQuery.viewInsetsOf(dialogCtx).bottom;
-              final topPad = isShortViewport(dialogSize.height) ? 16.0 : 64.0;
-              return SafeArea(
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      16,
-                      topPad,
-                      16,
-                      dialogBottomInset + 12,
-                    ),
-                    child: ConstrainedBox(
-                      constraints:
-                          const BoxConstraints(maxWidth: 540, maxHeight: 480),
-                      child: Material(
-                        type: MaterialType.transparency,
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(22),
-                          child: BackdropFilter(
-                            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color:
-                                    BodockColors.surface.withValues(alpha: 0.94),
-                                borderRadius: BorderRadius.circular(22),
-                                border: Border.all(
-                                  color:
-                                      BodockColors.cyan.withValues(alpha: 0.35),
-                                  width: 1.2,
-                                ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.45),
-                                    blurRadius: 32,
-                                    offset: const Offset(0, 14),
-                                  ),
-                                ],
-                              ),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      16,
-                                      12,
-                                      12,
-                                      10,
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        const Icon(
-                                          Icons.search_rounded,
-                                          color: BodockColors.cyan,
-                                        ),
-                                        const SizedBox(width: 10),
-                                        Expanded(
-                                          child: TextField(
-                                            controller: ctrl,
-                                            autofocus: true,
-                                            style: const TextStyle(
-                                              color: Colors.white,
-                                              fontSize: 15,
-                                            ),
-                                            decoration: const InputDecoration(
-                                              hintText:
-                                                  '모듈 이름, ID, 개발자 검색 및 실행 (Ctrl+K)',
-                                              hintStyle: TextStyle(
-                                                color: Color(0xFF94A3B8),
-                                              ),
-                                              border: InputBorder.none,
-                                              isDense: true,
-                                            ),
-                                            onChanged: (_) =>
-                                                setDlgState(() {}),
-                                            onSubmitted: (_) {
-                                              if (filtered.isNotEmpty) {
-                                                launchEntry(filtered.first);
-                                              }
-                                            },
-                                          ),
-                                        ),
-                                        IconButton(
-                                          tooltip: '닫기',
-                                          icon: const Icon(
-                                            Icons.close_rounded,
-                                            size: 20,
-                                            color: Color(0xFF94A3B8),
-                                          ),
-                                          onPressed: () =>
-                                              Navigator.pop(dialogCtx),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  Divider(
-                                    height: 1,
-                                    color: Colors.white.withValues(alpha: 0.1),
-                                  ),
-                                  Flexible(
-                                    child: filtered.isEmpty
-                                        ? const Padding(
-                                            padding: EdgeInsets.all(24),
-                                            child: Text(
-                                              '일치하는 모듈이 없습니다.',
-                                              style: TextStyle(
-                                                color: Color(0xFF94A3B8),
-                                              ),
-                                            ),
-                                          )
-                                        : ListView.builder(
-                                            shrinkWrap: true,
-                                            padding: const EdgeInsets.symmetric(
-                                              vertical: 6,
-                                            ),
-                                            itemCount: filtered.length,
-                                            itemBuilder: (_, idx) {
-                                              final entry = filtered[idx];
-                                              final metaParts = <String>[
-                                                entry.moduleId,
-                                                if (entry.developer.isNotEmpty)
-                                                  entry.developer,
-                                                if (entry.version.isNotEmpty)
-                                                  'v${entry.version}',
-                                              ];
-                                              return ListTile(
-                                                dense: true,
-                                                leading: Container(
-                                                  width: 34,
-                                                  height: 34,
-                                                  decoration: BoxDecoration(
-                                                    color: Color(
-                                                      entry.colorValue,
-                                                    ).withValues(alpha: 0.2),
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                      10,
-                                                    ),
-                                                  ),
-                                                  child: Icon(
-                                                    entry.iconData,
-                                                    size: 18,
-                                                    color:
-                                                        Color(entry.colorValue),
-                                                  ),
-                                                ),
-                                                title: Row(
-                                                  children: [
-                                                    Flexible(
-                                                      child: Text(
-                                                        entry.title,
-                                                        maxLines: 1,
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
-                                                        style: const TextStyle(
-                                                          color: Colors.white,
-                                                          fontWeight:
-                                                              FontWeight.w600,
-                                                          fontSize: 14,
-                                                        ),
-                                                      ),
-                                                    ),
-                                                    if (entry.isThirdParty) ...[
-                                                      const SizedBox(width: 8),
-                                                      Container(
-                                                        padding:
-                                                            const EdgeInsets
-                                                                .symmetric(
-                                                          horizontal: 7,
-                                                          vertical: 2,
-                                                        ),
-                                                        decoration:
-                                                            BoxDecoration(
-                                                          color: const Color(
-                                                            0xFF10B981,
-                                                          ).withValues(
-                                                            alpha: 0.16,
-                                                          ),
-                                                          borderRadius:
-                                                              BorderRadius
-                                                                  .circular(99),
-                                                          border: Border.all(
-                                                            color: const Color(
-                                                              0xFF22D3EE,
-                                                            ).withValues(
-                                                              alpha: 0.45,
-                                                            ),
-                                                            width: 0.8,
-                                                          ),
-                                                        ),
-                                                        child: const Text(
-                                                          '서드파티',
-                                                          maxLines: 1,
-                                                          softWrap: false,
-                                                          style: TextStyle(
-                                                            color: Color(
-                                                              0xFF34D399,
-                                                            ),
-                                                            fontSize: 10,
-                                                            fontWeight:
-                                                                FontWeight.w700,
-                                                            height: 1.1,
-                                                          ),
-                                                        ),
-                                                      ),
-                                                    ],
-                                                  ],
-                                                ),
-                                                subtitle: Text(
-                                                  metaParts.join(' · '),
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: const TextStyle(
-                                                    color: Color(0xFF94A3B8),
-                                                    fontSize: 11.5,
-                                                  ),
-                                                ),
-                                                trailing: const Icon(
-                                                  Icons
-                                                      .arrow_forward_ios_rounded,
-                                                  size: 13,
-                                                  color: Color(0xFF64748B),
-                                                ),
-                                                onTap: () => launchEntry(entry),
-                                              );
-                                            },
-                                          ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-      );
-    } finally {
-      ctrl.dispose();
-    }
+    await showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: '모듈 빠른 검색 닫기',
+      barrierColor: Colors.black.withValues(alpha: 0.58),
+      transitionDuration:
+          bodockMotionDuration(context, const Duration(milliseconds: 160)),
+      pageBuilder: (dialogCtx, _, _) => _QuickModuleSearchDialog(
+        manager: _manager,
+        entriesBuilder: _buildQuickLauncherEntries,
+        onLaunchEntry: (entry) {
+          Navigator.pop(dialogCtx);
+          if (entry.moduleId == 'sys-store') {
+            _openStore();
+          } else {
+            _openModuleById(entry.moduleId, const {});
+          }
+        },
+        onClose: () => Navigator.pop(dialogCtx),
+      ),
+    );
   }
 
   Widget _buildSettingsCategoryHeader(String title, IconData icon) {
@@ -4010,4 +3542,602 @@ Future<void> confirmClassroomAlertBanner(
   BodockClassroomAlert alert,
 ) {
   return manager.respondToClassroomAlert(alert, response: 'confirmed');
+}
+
+class _SpecialRoomSettingsDialog extends StatefulWidget {
+  const _SpecialRoomSettingsDialog({
+    required this.initialEnabled,
+    required this.initialType,
+    required this.initialRoomName,
+    required this.initialTeacherAbbr,
+  });
+
+  final bool initialEnabled;
+  final BodockSpecialRoomType initialType;
+  final String initialRoomName;
+  final String initialTeacherAbbr;
+
+  @override
+  State<_SpecialRoomSettingsDialog> createState() =>
+      _SpecialRoomSettingsDialogState();
+}
+
+class _SpecialRoomSettingsDialogState
+    extends State<_SpecialRoomSettingsDialog> {
+  late bool _enabled;
+  late BodockSpecialRoomType _selectedType;
+  late final TextEditingController _roomCtrl;
+  late final TextEditingController _abbrCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _enabled = widget.initialEnabled;
+    _selectedType = widget.initialType;
+    _roomCtrl = TextEditingController(text: widget.initialRoomName);
+    _abbrCtrl = TextEditingController(text: widget.initialTeacherAbbr);
+  }
+
+  @override
+  void dispose() {
+    _roomCtrl.dispose();
+    _abbrCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: BodockColors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(
+          color: BodockColors.cyan.withValues(alpha: 0.28),
+        ),
+      ),
+      title: const Row(
+        children: [
+          Icon(Icons.meeting_room_rounded, color: BodockColors.cyan),
+          SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              '특별실 모드 설정',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SwitchListTile(
+                key: const Key('bodock_special_room_toggle'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text(
+                  '특별실 모드 활성화',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                subtitle: Text(
+                  _enabled
+                      ? '홈 화면 상단에 [특별실 · 방이름] 배지가 표시됩니다.'
+                      : '일반 교실 모드로 동작합니다.',
+                  style: const TextStyle(
+                    color: Color(0xFF94A3B8),
+                    fontSize: 12,
+                  ),
+                ),
+                value: _enabled,
+                onChanged: (v) => setState(() {
+                  _enabled = v;
+                  if (v &&
+                      _selectedType == BodockSpecialRoomType.regularClassroom) {
+                    _selectedType = BodockSpecialRoomType.reservableSpecialRoom;
+                  }
+                }),
+              ),
+              if (_enabled) ...[
+                const SizedBox(height: 10),
+                const Text(
+                  '특별실 유형',
+                  style: TextStyle(
+                    color: BodockColors.cyan,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final type in BodockSpecialRoomType.values.where(
+                      (t) => t != BodockSpecialRoomType.regularClassroom,
+                    ))
+                      ChoiceChip(
+                        label: Text(type.label),
+                        selected: _selectedType == type,
+                        onSelected: (_) => setState(() => _selectedType = type),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  key: const Key('bodock_special_room_name_field'),
+                  controller: _roomCtrl,
+                  decoration: const InputDecoration(
+                    labelText: '특별실 이름 (예: 과학실, 음악실, 미술실)',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  key: const Key('bodock_special_room_teacher_field'),
+                  controller: _abbrCtrl,
+                  decoration: const InputDecoration(
+                    labelText: '담당 교사 약칭 (선택)',
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('취소'),
+        ),
+        FilledButton(
+          key: const Key('bodock_special_room_save_button'),
+          onPressed: () => Navigator.pop(context, (
+            enabled: _enabled,
+            type: _selectedType,
+            roomName: _roomCtrl.text.trim(),
+            teacherAbbr: _abbrCtrl.text.trim(),
+          )),
+          child: const Text('저장'),
+        ),
+      ],
+    );
+  }
+}
+
+class _SchoolProfileSettingsDialog extends StatefulWidget {
+  const _SchoolProfileSettingsDialog({
+    required this.initialSchoolName,
+    required this.initialSchoolCode,
+    required this.initialGrade,
+    required this.initialClassNo,
+  });
+
+  final String initialSchoolName;
+  final String initialSchoolCode;
+  final String initialGrade;
+  final String initialClassNo;
+
+  @override
+  State<_SchoolProfileSettingsDialog> createState() =>
+      _SchoolProfileSettingsDialogState();
+}
+
+class _SchoolProfileSettingsDialogState
+    extends State<_SchoolProfileSettingsDialog> {
+  late final TextEditingController _schoolCtrl;
+  late final TextEditingController _codeCtrl;
+  late final TextEditingController _gradeCtrl;
+  late final TextEditingController _classCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _schoolCtrl = TextEditingController(text: widget.initialSchoolName);
+    _codeCtrl = TextEditingController(text: widget.initialSchoolCode);
+    _gradeCtrl = TextEditingController(text: widget.initialGrade);
+    _classCtrl = TextEditingController(text: widget.initialClassNo);
+  }
+
+  @override
+  void dispose() {
+    _schoolCtrl.dispose();
+    _codeCtrl.dispose();
+    _gradeCtrl.dispose();
+    _classCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('학교 · 학급 설정 (NEIS · 학사 연동)'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _schoolCtrl,
+              decoration:
+                  const InputDecoration(labelText: '학교명 (예: 서울고등학교)'),
+            ),
+            TextField(
+              controller: _codeCtrl,
+              decoration:
+                  const InputDecoration(labelText: 'NEIS 학교코드 (선택)'),
+            ),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _gradeCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: '학년'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextField(
+                    controller: _classCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: '반'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('취소'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, (
+            schoolName: _schoolCtrl.text.trim(),
+            schoolCode: _codeCtrl.text.trim(),
+            grade: int.tryParse(_gradeCtrl.text.trim()) ?? 1,
+            classNo: int.tryParse(_classCtrl.text.trim()) ?? 1,
+          )),
+          child: const Text('저장'),
+        ),
+      ],
+    );
+  }
+}
+
+class _ImagePathInputDialog extends StatefulWidget {
+  const _ImagePathInputDialog({
+    required this.dialogTitle,
+    required this.initialPath,
+  });
+
+  final String dialogTitle;
+  final String initialPath;
+
+  @override
+  State<_ImagePathInputDialog> createState() => _ImagePathInputDialogState();
+}
+
+class _ImagePathInputDialogState extends State<_ImagePathInputDialog> {
+  late final TextEditingController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = TextEditingController(text: widget.initialPath);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.dialogTitle),
+      content: TextField(
+        controller: _ctrl,
+        decoration: const InputDecoration(
+          labelText: '이미지 파일 경로 (PNG/JPG/WEBP)',
+          hintText: r'예: C:\Users\...\wallpaper.jpg',
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('취소'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _ctrl.text.trim()),
+          child: const Text('적용'),
+        ),
+      ],
+    );
+  }
+}
+
+class _QuickModuleSearchDialog extends StatefulWidget {
+  const _QuickModuleSearchDialog({
+    required this.manager,
+    required this.entriesBuilder,
+    required this.onLaunchEntry,
+    required this.onClose,
+  });
+
+  final BodockModuleManager manager;
+  final List<_QuickLauncherEntry> Function() entriesBuilder;
+  final void Function(_QuickLauncherEntry entry) onLaunchEntry;
+  final VoidCallback onClose;
+
+  @override
+  State<_QuickModuleSearchDialog> createState() =>
+      _QuickModuleSearchDialogState();
+}
+
+class _QuickModuleSearchDialogState extends State<_QuickModuleSearchDialog> {
+  final TextEditingController _ctrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: widget.manager,
+      builder: (dialogCtx, _) {
+        final allEntries = widget.entriesBuilder();
+        final query = _ctrl.text.trim().toLowerCase();
+        final filtered = query.isEmpty
+            ? allEntries
+            : allEntries.where((entry) {
+                if (entry.title.toLowerCase().contains(query)) return true;
+                if (entry.rawName.toLowerCase().contains(query)) return true;
+                if (entry.moduleId.toLowerCase().contains(query)) return true;
+                if (entry.developer.isNotEmpty &&
+                    entry.developer.toLowerCase().contains(query)) {
+                  return true;
+                }
+                if (entry.isThirdParty &&
+                    (query.contains('서드파티') ||
+                        query.contains('3rd') ||
+                        query.contains('third'))) {
+                  return true;
+                }
+                return false;
+              }).toList();
+
+        final dialogSize = MediaQuery.sizeOf(dialogCtx);
+        final dialogBottomInset = MediaQuery.viewInsetsOf(dialogCtx).bottom;
+        final topPad = isShortViewport(dialogSize.height) ? 16.0 : 64.0;
+        return SafeArea(
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                16,
+                topPad,
+                16,
+                dialogBottomInset + 12,
+              ),
+              child: ConstrainedBox(
+                constraints:
+                    const BoxConstraints(maxWidth: 540, maxHeight: 480),
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(22),
+                    child: BackdropFilter(
+                      filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: BodockColors.surface.withValues(alpha: 0.94),
+                          borderRadius: BorderRadius.circular(22),
+                          border: Border.all(
+                            color: BodockColors.cyan.withValues(alpha: 0.35),
+                            width: 1.2,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.45),
+                              blurRadius: 32,
+                              offset: const Offset(0, 14),
+                            ),
+                          ],
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Padding(
+                              padding:
+                                  const EdgeInsets.fromLTRB(16, 12, 12, 10),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.search_rounded,
+                                    color: BodockColors.cyan,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: TextField(
+                                      controller: _ctrl,
+                                      autofocus: true,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 15,
+                                      ),
+                                      decoration: const InputDecoration(
+                                        hintText:
+                                            '모듈 이름, ID, 개발자 검색 및 실행 (Ctrl+K)',
+                                        hintStyle: TextStyle(
+                                          color: Color(0xFF94A3B8),
+                                        ),
+                                        border: InputBorder.none,
+                                        isDense: true,
+                                      ),
+                                      onChanged: (_) => setState(() {}),
+                                      onSubmitted: (_) {
+                                        if (filtered.isNotEmpty) {
+                                          widget.onLaunchEntry(filtered.first);
+                                        }
+                                      },
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: '닫기',
+                                    icon: const Icon(
+                                      Icons.close_rounded,
+                                      size: 20,
+                                      color: Color(0xFF94A3B8),
+                                    ),
+                                    onPressed: widget.onClose,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Divider(
+                              height: 1,
+                              color: Colors.white.withValues(alpha: 0.1),
+                            ),
+                            Flexible(
+                              child: filtered.isEmpty
+                                  ? const Padding(
+                                      padding: EdgeInsets.all(24),
+                                      child: Text(
+                                        '일치하는 모듈이 없습니다.',
+                                        style: TextStyle(
+                                          color: Color(0xFF94A3B8),
+                                        ),
+                                      ),
+                                    )
+                                  : ListView.builder(
+                                      shrinkWrap: true,
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 6,
+                                      ),
+                                      itemCount: filtered.length,
+                                      itemBuilder: (_, idx) {
+                                        final entry = filtered[idx];
+                                        final metaParts = <String>[
+                                          entry.moduleId,
+                                          if (entry.developer.isNotEmpty)
+                                            entry.developer,
+                                          if (entry.version.isNotEmpty)
+                                            'v${entry.version}',
+                                        ];
+                                        return ListTile(
+                                          dense: true,
+                                          leading: Container(
+                                            width: 34,
+                                            height: 34,
+                                            decoration: BoxDecoration(
+                                              color: Color(
+                                                entry.colorValue,
+                                              ).withValues(alpha: 0.2),
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                            ),
+                                            child: Icon(
+                                              entry.iconData,
+                                              size: 18,
+                                              color: Color(entry.colorValue),
+                                            ),
+                                          ),
+                                          title: Row(
+                                            children: [
+                                              Flexible(
+                                                child: Text(
+                                                  entry.title,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    color: Colors.white,
+                                                    fontWeight: FontWeight.w600,
+                                                    fontSize: 14,
+                                                  ),
+                                                ),
+                                              ),
+                                              if (entry.isThirdParty) ...[
+                                                const SizedBox(width: 8),
+                                                Container(
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                    horizontal: 7,
+                                                    vertical: 2,
+                                                  ),
+                                                  decoration: BoxDecoration(
+                                                    color: const Color(
+                                                      0xFF10B981,
+                                                    ).withValues(alpha: 0.16),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                      99,
+                                                    ),
+                                                    border: Border.all(
+                                                      color: const Color(
+                                                        0xFF22D3EE,
+                                                      ).withValues(alpha: 0.45),
+                                                      width: 0.8,
+                                                    ),
+                                                  ),
+                                                  child: const Text(
+                                                    '서드파티',
+                                                    maxLines: 1,
+                                                    softWrap: false,
+                                                    style: TextStyle(
+                                                      color: Color(0xFF34D399),
+                                                      fontSize: 10,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      height: 1.1,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                          subtitle: Text(
+                                            metaParts.join(' · '),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              color: Color(0xFF94A3B8),
+                                              fontSize: 11.5,
+                                            ),
+                                          ),
+                                          trailing: const Icon(
+                                            Icons.arrow_forward_ios_rounded,
+                                            size: 13,
+                                            color: Color(0xFF64748B),
+                                          ),
+                                          onTap: () =>
+                                              widget.onLaunchEntry(entry),
+                                        );
+                                      },
+                                    ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
 }
