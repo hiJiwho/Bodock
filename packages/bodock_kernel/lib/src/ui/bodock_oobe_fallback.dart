@@ -564,6 +564,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
   }
 
   Future<void> _skipModuleInstall() async {
+    if (_savingProfile) return;
     setState(() => _savingProfile = true);
     try {
       await _finalizeOobeProfile();
@@ -579,7 +580,9 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
   }
 
   Future<void> _installChosenModules() async {
+    if (_savingProfile) return;
     setState(() {
+      _savingProfile = true;
       _step = _BootstrapStep.installingModules;
       _error = null;
       _status = '선택한 퍼스트파티 모듈 설치 중...';
@@ -591,6 +594,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
         .where((m) => _selectedIds.contains(m.id))
         .toList();
     final failedNames = <String>[];
+    final failedDetails = <String>[];
 
     for (var i = 0; i < targets.length; i++) {
       final mod = targets[i];
@@ -604,17 +608,22 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
       }
       try {
         await widget.manager.installModule(mod);
-      } catch (_) {
+      } catch (e) {
         failedNames.add(mod.name);
+        failedDetails.add('${mod.name}: $e');
       }
     }
 
     if (!mounted) return;
-    if (failedNames.isNotEmpty && targets.length == failedNames.length) {
+    if (failedNames.isNotEmpty) {
+      final isAllFailed = targets.length == failedNames.length;
+      final header = isAllFailed
+          ? '선택한 모듈 설치에 실패했습니다 (${failedNames.join(', ')}).'
+          : '일부 모듈 설치에 실패했습니다 (${failedNames.join(', ')}).';
       setState(() {
+        _savingProfile = false;
         _step = _BootstrapStep.modulePicker;
-        _error =
-            '선택한 모듈 설치에 실패했습니다 (${failedNames.join(', ')}).\n네트워크 연결을 확인 후 다시 시도해 주세요.';
+        _error = '$header\n${failedDetails.join('\n')}';
       });
       return;
     }
@@ -624,6 +633,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
+        _savingProfile = false;
         _step = _BootstrapStep.modulePicker;
         _error = '학교 프로필 저장 중 오류가 발생했습니다: $e';
       });
