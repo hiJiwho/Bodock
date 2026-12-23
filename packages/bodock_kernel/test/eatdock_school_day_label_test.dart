@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:bodock_kernel/bodock_kernel.dart';
+import 'package:bodock_kernel/src/ui/bodock_integrated_module_view.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
