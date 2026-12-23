@@ -10,12 +10,29 @@ import '../models/launcher_item.dart';
 /// on Windows (Start Menu .lnk + System.Drawing.Icon) and macOS (/Applications .app + sips).
 class DesktopSystemAppsService {
   static Future<List<LauncherItem>>? _inFlightWindowsScan;
+  static Future<List<LauncherItem>>? _inFlightMacOsScan;
+  static int _macOsTempFileCounter = 0;
 
   @visibleForTesting
   static Duration windowsScanTimeout = const Duration(seconds: 40);
 
   @visibleForTesting
+  static Duration macOsSipsTimeout = const Duration(seconds: 10);
+
+  @visibleForTesting
   static bool? isWindowsOverride;
+
+  @visibleForTesting
+  static bool? isMacOsOverride;
+
+  @visibleForTesting
+  static List<String>? macOsAppsDirsOverride;
+
+  @visibleForTesting
+  static Future<Process> Function(
+    String executable,
+    List<String> arguments,
+  )? macOsProcessStarterOverride;
 
   @visibleForTesting
   static Future<ProcessResult> Function(
@@ -69,10 +86,16 @@ $out | Sort-Object name | ConvertTo-Json -Compress
   @visibleForTesting
   static void resetForTest() {
     _inFlightWindowsScan = null;
+    _inFlightMacOsScan = null;
+    _macOsTempFileCounter = 0;
     windowsScanTimeout = const Duration(seconds: 40);
+    macOsSipsTimeout = const Duration(seconds: 10);
     isWindowsOverride = null;
+    isMacOsOverride = null;
+    macOsAppsDirsOverride = null;
     windowsProcessRunnerOverride = null;
     windowsProcessStarterOverride = null;
+    macOsProcessStarterOverride = null;
   }
 
   /// Runs a subprocess and forcefully kills it on [TimeoutException] so hung
@@ -112,7 +135,10 @@ $out | Sort-Object name | ConvertTo-Json -Compress
       return _inFlightWindowsScan ??= _scanWindowsApps()
           .whenComplete(() => _inFlightWindowsScan = null);
     }
-    if (Platform.isMacOS) return _scanMacOsApps();
+    if (isMacOsOverride ?? Platform.isMacOS) {
+      return _inFlightMacOsScan ??= _scanMacOsApps()
+          .whenComplete(() => _inFlightMacOsScan = null);
+    }
     return const [];
   }
 
@@ -195,8 +221,59 @@ $out | Sort-Object name | ConvertTo-Json -Compress
     return const [];
   }
 
+  /// Converts a macOS `.icns` file to a 64x64 Base64 PNG using `sips` with a
+  /// hard timeout (`SIGKILL` on hang), PID-scoped temp file path, and guaranteed
+  /// `finally` cleanup even when `sips` fails or times out.
+  @visibleForTesting
+  static Future<String?> extractMacOsIconBase64(
+    String icnsPath, {
+    Directory? tempDir,
+    Future<Process> Function(String executable, List<String> arguments)?
+        processStarter,
+  }) async {
+    final baseTempDir = tempDir ?? Directory.systemTemp;
+    final tmpFile = File(
+      '${baseTempDir.path}/bodock_ico_${pid}_${++_macOsTempFileCounter}.png',
+    );
+    try {
+      final sips = await runProcessWithKill(
+        'sips',
+        [
+          '-s',
+          'format',
+          'png',
+          '-z',
+          '64',
+          '64',
+          icnsPath,
+          '--out',
+          tmpFile.path,
+        ],
+        macOsSipsTimeout,
+        processStarter:
+            processStarter ?? macOsProcessStarterOverride ?? Process.start,
+      );
+      if (sips.exitCode == 0 && await tmpFile.exists()) {
+        final bytes = await tmpFile.readAsBytes();
+        if (bytes.isNotEmpty) {
+          return base64Encode(bytes);
+        }
+      }
+      return null;
+    } catch (_) {
+      return null;
+    } finally {
+      try {
+        if (await tmpFile.exists()) {
+          await tmpFile.delete();
+        }
+      } catch (_) {}
+    }
+  }
+
   static Future<List<LauncherItem>> _scanMacOsApps() async {
-    const dirs = ['/Applications', '/System/Applications'];
+    final dirs =
+        macOsAppsDirsOverride ?? const ['/Applications', '/System/Applications'];
     final seen = <String>{};
     final items = <LauncherItem>[];
     var id = -6000;
@@ -224,16 +301,7 @@ $out | Sort-Object name | ConvertTo-Json -Compress
               }
             }
             if (icns != null) {
-              final tmpPng =
-                  '${Directory.systemTemp.path}/bodock_ico_${id.abs()}.png';
-              final sips = await Process.run(
-                'sips',
-                ['-s', 'format', 'png', '-z', '64', '64', icns.path, '--out', tmpPng],
-              );
-              if (sips.exitCode == 0 && await File(tmpPng).exists()) {
-                iconB64 = base64Encode(await File(tmpPng).readAsBytes());
-                await File(tmpPng).delete();
-              }
+              iconB64 = await extractMacOsIconBase64(icns.path);
             }
           }
         } catch (_) {}
