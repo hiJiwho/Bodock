@@ -10,6 +10,27 @@ import 'bodock_tbp_storage_stub.dart' show BodockTbpCreateResult;
 
 export 'bodock_tbp_storage_stub.dart' show BodockTbpCreateResult;
 
+int _atomicWriteSeq = 0;
+
+void _writeStringAtomically(File target, String content) {
+  final seq = ++_atomicWriteSeq;
+  final tmp = File('${target.path}.$pid.$seq.tmp');
+  try {
+    tmp.writeAsStringSync(content, flush: true);
+    try {
+      tmp.renameSync(target.path);
+    } on FileSystemException {
+      tmp.copySync(target.path);
+    }
+  } finally {
+    if (tmp.existsSync()) {
+      try {
+        tmp.deleteSync();
+      } catch (_) {}
+    }
+  }
+}
+
 String _joinPath(String a, String b) {
   final sep = Platform.pathSeparator;
   final cleanA = a.endsWith('/') || a.endsWith('\\')
@@ -121,12 +142,18 @@ Future<BodockTbpCreateResult?> createTbpPackageStorageImpl({
   final metaJson = jsonEncode(metaData);
   final manifestJson = jsonEncode(manifestData);
 
-  File(_joinPath(outputDir.path, 'manifest.json'))
-      .writeAsStringSync(manifestJson, flush: true);
-  File(_joinPath(outputDir.path, 'meta.bstsave'))
-      .writeAsStringSync(metaJson, flush: true);
-  File(_joinPath(outputDir.path, 'info.json'))
-      .writeAsStringSync(metaJson, flush: true);
+  _writeStringAtomically(
+    File(_joinPath(outputDir.path, 'manifest.json')),
+    manifestJson,
+  );
+  _writeStringAtomically(
+    File(_joinPath(outputDir.path, 'meta.bstsave')),
+    metaJson,
+  );
+  _writeStringAtomically(
+    File(_joinPath(outputDir.path, 'info.json')),
+    metaJson,
+  );
 
   String? archivePath;
   if (packageAsBstTbp) {
@@ -238,12 +265,12 @@ Future<void> saveTbpStrokeJsonStorageImpl({
     final safeHash = _sanitizeKey(dHash);
     final penName = _penFileName(classId, safeHash);
     final penFile = File(_joinPath(penDir.path, penName));
-    penFile.writeAsStringSync(strokeJson, flush: true);
+    _writeStringAtomically(penFile, strokeJson);
 
     final rawClass = (classId ?? '').trim();
     if (rawClass.isEmpty || rawClass == '전체' || rawClass == '기본') {
       final bstPenFile = File(_joinPath(penDir.path, '$safeHash.bstpen'));
-      bstPenFile.writeAsStringSync(strokeJson, flush: true);
+      _writeStringAtomically(bstPenFile, strokeJson);
     }
   } catch (_) {}
 }
@@ -294,7 +321,7 @@ Future<void> saveTbpHotspotsJsonStorageImpl({
       dir.createSync(recursive: true);
     }
     final file = File(_joinPath(dir.path, 'hotspot.bstsave'));
-    file.writeAsStringSync(jsonEncode(hotspots), flush: true);
+    _writeStringAtomically(file, jsonEncode(hotspots));
   } catch (_) {}
 }
 
@@ -313,7 +340,7 @@ Future<bool> checkExistingTbpDownloadStorageImpl({
         safeFilename,
       ),
     );
-    return file.existsSync();
+    return file.existsSync() && file.lengthSync() > 0;
   } catch (_) {
     return false;
   }
