@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
@@ -399,7 +400,9 @@ class _BodockNoiseMeterPanelState extends State<BodockNoiseMeterPanel> {
                       ),
                       const SizedBox(height: 4),
                       const Text(
-                        '마이크 권한이 없거나 무음 장치일 때는 브라우저 마이크 권한을 허용하거나 아래 테스트 버튼으로 소음 알림을 시연할 수 있습니다.',
+                        kIsWeb
+                            ? '마이크 권한이 없거나 무음 장치일 때는 브라우저 마이크 권한을 허용하거나 아래 테스트 버튼으로 소음 알림을 시연할 수 있습니다.'
+                            : '마이크 권한이 없거나 무음 장치일 때는 운영체제(Windows/앱)의 마이크 권한과 입력 장치를 확인하거나 아래 테스트 버튼으로 소음 알림을 시연할 수 있습니다.',
                         style: TextStyle(
                           color: BodockSurfaceTokens.textSecondary,
                           fontSize: 12,
