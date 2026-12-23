@@ -1575,6 +1575,11 @@ class BodockModuleManager extends ChangeNotifier {
     'bst-textbookpro',
   ];
 
+  @visibleForTesting
+  DateTime Function()? nowOverride;
+
+  DateTime _currentNow() => (nowOverride ?? DateTime.now)();
+
   // Cached live school widget payloads (persisted in memory + SharedPreferences)
   Map<String, dynamic>? _cachedTodayTimetable;
   Map<String, dynamic>? _cachedTodayMeal;
@@ -2145,7 +2150,86 @@ class BodockModuleManager extends ChangeNotifier {
       _teacherEmail.isNotEmpty || _teacherDriveToken.isNotEmpty;
   bool get oobeCompleted => _oobeCompleted;
 
-  Map<String, dynamic>? get cachedTodayTimetable => _cachedTodayTimetable;
+  /// Returns `true` when [cached] carries explicit week bounds (`weekFromYmd`/
+  /// `weekToYmd` or legacy `weekFromMd`/`weekToMd`) that do NOT match the
+  /// Mon–Fri school week of [now].
+  static bool isTimetableCacheWeekStale(
+    Map<String, dynamic>? cached,
+    DateTime now,
+  ) {
+    if (cached == null || cached.isEmpty) return true;
+    final fromRaw =
+        (cached['weekFromYmd'] ?? cached['weekFromMd'])?.toString().trim() ??
+            '';
+    final toRaw =
+        (cached['weekToYmd'] ?? cached['weekToMd'])?.toString().trim() ?? '';
+    if (fromRaw.isEmpty && toRaw.isEmpty) return false;
+
+    final base = DateTime(now.year, now.month, now.day);
+    final monday = base.subtract(Duration(days: base.weekday - 1));
+    final friday = monday.add(const Duration(days: 4));
+    final expectedFrom = _formatYmd(monday);
+    final expectedTo = _formatYmd(friday);
+
+    if (fromRaw.isNotEmpty && fromRaw != expectedFrom) return true;
+    if (toRaw.isNotEmpty && toRaw != expectedTo) return true;
+    return false;
+  }
+
+  /// Reconciles a cached timetable map for [now]:
+  /// - Returns `null` if its explicit week bounds belong to a different week.
+  /// - If `weekday` or `isWeekend` rolled over within the same week and a
+  ///   5-day `days` matrix is present, re-slices `periods` for today's weekday.
+  Map<String, dynamic>? _reconcileTimetableCacheForDate(
+    Map<String, dynamic>? cached,
+    DateTime now,
+  ) {
+    if (cached == null || cached.isEmpty) return null;
+    if (isTimetableCacheWeekStale(cached, now)) return null;
+
+    final isWeekend =
+        now.weekday == DateTime.saturday || now.weekday == DateTime.sunday;
+    final expectedWeekday = isWeekend ? 1 : now.weekday.clamp(1, 5);
+    final cachedWeekday = (cached['weekday'] as num?)?.toInt();
+    final cachedIsWeekend = cached['isWeekend'] is bool
+        ? cached['isWeekend'] as bool
+        : null;
+    final needsDaySync =
+        (cachedWeekday != null && cachedWeekday != expectedWeekday) ||
+            (cachedIsWeekend != null && cachedIsWeekend != isWeekend);
+    if (!needsDaySync) return cached;
+
+    final rawDays = cached['days'];
+    if (rawDays is List && rawDays.length >= 5) {
+      final parsedDays = List<List<Map<String, dynamic>>>.generate(5, (i) {
+        final day = rawDays[i];
+        if (day is List) {
+          return day
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+        }
+        return const <Map<String, dynamic>>[];
+      });
+      final resliced = _pickDisplayPeriods(
+        parsedDays,
+        weekday: expectedWeekday,
+        isWeekend: isWeekend,
+      );
+      if (resliced.isNotEmpty) {
+        return <String, dynamic>{
+          ...cached,
+          'weekday': expectedWeekday,
+          'isWeekend': isWeekend,
+          'periods': resliced,
+        };
+      }
+    }
+    return cached;
+  }
+
+  Map<String, dynamic>? get cachedTodayTimetable =>
+      _reconcileTimetableCacheForDate(_cachedTodayTimetable, _currentNow());
   Map<String, dynamic>? get cachedTodayMeal => _cachedTodayMeal;
   Map<String, dynamic>? get cachedTomorrowMeal => _cachedTomorrowMeal;
   Map<String, dynamic>? get cachedTeacherTimetable => _cachedTeacherTimetable;
@@ -3319,20 +3403,22 @@ class BodockModuleManager extends ChangeNotifier {
     int? classNo,
     int offset = 0,
     int? weekday,
+    bool forceRefresh = false,
   }) async {
     final res = await syscalls.ipcCall('sys-neis', 'getTimetable', {
       'grade': ?grade,
       'classNo': ?classNo,
       'offset': offset,
       'weekday': ?weekday,
+      if (forceRefresh) 'forceRefresh': true,
     });
     return res is Map<String, dynamic> ? res : <String, dynamic>{};
   }
 
   /// Refreshes today's timetable, today's meal, and tomorrow's meal caches in parallel.
-  Future<void> refreshSchoolWidgets() async {
+  Future<void> refreshSchoolWidgets({bool forceRefresh = true}) async {
     await Future.wait([
-      fetchTimetable(),
+      fetchTimetable(forceRefresh: forceRefresh),
       fetchMeal(offsetDays: 0),
       fetchMeal(offsetDays: 1),
     ]);
@@ -3665,8 +3751,16 @@ class BodockModuleManager extends ChangeNotifier {
         } catch (_) {}
       }
 
-      _cachedTodayTimetable =
+      final loadedTimetable =
           _decodeCachedMap(prefs.getString(_cacheTodayTimetablePrefKey));
+      if (loadedTimetable != null &&
+          isTimetableCacheWeekStale(loadedTimetable, _currentNow())) {
+        _cachedTodayTimetable = null;
+        await prefs.remove(_cacheTodayTimetablePrefKey);
+      } else {
+        _cachedTodayTimetable =
+            _reconcileTimetableCacheForDate(loadedTimetable, _currentNow());
+      }
       _cachedTodayMeal =
           _decodeCachedMap(prefs.getString(_cacheTodayMealPrefKey));
       _cachedTomorrowMeal =
@@ -3753,8 +3847,16 @@ class BodockModuleManager extends ChangeNotifier {
         } catch (_) {}
       }
 
-      _cachedTodayTimetable =
+      final loadedTimetable =
           _decodeCachedMap(prefs.getString(_cacheTodayTimetablePrefKey));
+      if (loadedTimetable != null &&
+          isTimetableCacheWeekStale(loadedTimetable, _currentNow())) {
+        _cachedTodayTimetable = null;
+        await prefs.remove(_cacheTodayTimetablePrefKey);
+      } else {
+        _cachedTodayTimetable =
+            _reconcileTimetableCacheForDate(loadedTimetable, _currentNow());
+      }
       _cachedTodayMeal =
           _decodeCachedMap(prefs.getString(_cacheTodayMealPrefKey));
       _cachedTomorrowMeal =
@@ -6290,7 +6392,8 @@ class BodockModuleManager extends ChangeNotifier {
     final grade = (params['grade'] as num?)?.toInt() ?? _grade;
     final classNo = (params['classNo'] as num?)?.toInt() ?? _classNo;
     final offset = (params['offset'] as num?)?.toInt() ?? 0;
-    final now = DateTime.now();
+    final now = _currentNow();
+    final forceRefresh = params['forceRefresh'] == true;
     final rawWeekday = (params['weekday'] as num?)?.toInt() ?? now.weekday;
     final isWeekend =
         rawWeekday == DateTime.saturday || rawWeekday == DateTime.sunday;
@@ -6303,6 +6406,22 @@ class BodockModuleManager extends ChangeNotifier {
         grade == _grade &&
         classNo == _classNo &&
         weekday == todayExpectedWeekday;
+    final targetWeekBase =
+        DateTime(now.year, now.month, now.day).add(Duration(days: offset * 7));
+    final targetWeekMonday =
+        targetWeekBase.subtract(Duration(days: targetWeekBase.weekday - 1));
+    final targetWeekFromYmd = _formatYmd(targetWeekMonday);
+    final targetWeekToYmd =
+        _formatYmd(targetWeekMonday.add(const Duration(days: 4)));
+    if (forceRefresh &&
+        isOwnCurrentTimetable &&
+        _cachedTodayTimetable != null &&
+        isTimetableCacheWeekStale(_cachedTodayTimetable, now)) {
+      _cachedTodayTimetable = null;
+      final prefs = await BodockSafePrefsGuard.safeGetInstance();
+      await prefs?.remove(_cacheTodayTimetablePrefKey);
+      notifyListeners();
+    }
 
     if (params['mode']?.toString().trim().toLowerCase() == 'teacher') {
       final teacherRes = await fetchTeacherTimetable(
@@ -6388,6 +6507,8 @@ class BodockModuleManager extends ChangeNotifier {
               'classNo': classNo,
               'weekday': weekday,
               'isWeekend': isWeekend,
+              'weekFromYmd': targetWeekFromYmd,
+              'weekToYmd': targetWeekToYmd,
               'comciganCode': code,
               'schoolName': _schoolName.isNotEmpty
                   ? _schoolName
@@ -6459,6 +6580,8 @@ class BodockModuleManager extends ChangeNotifier {
               'classNo': classNo,
               'weekday': weekday,
               'isWeekend': isWeekend,
+              'weekFromYmd': targetWeekFromYmd,
+              'weekToYmd': targetWeekToYmd,
               'comciganCode': code,
               'schoolName': _schoolName,
               'schoolKind': _schoolKind,
@@ -6519,35 +6642,54 @@ class BodockModuleManager extends ChangeNotifier {
       }
     }
 
-    // 3. Cached fallback (KV store or in-memory cache)
+    // 3. Cached fallback (KV store or in-memory cache — reject stale-week entries)
     try {
       final cached = await syscalls.kvGet('sys-neis', cacheKey);
       if (cached is Map<String, dynamic>) {
-        final fallbackCached = buildComciganFallbackPayload(
-          warning: 'Comcigan/NEIS unavailable; using cached timetable.',
-          cachedFallback: cached,
-        );
-        if (isOwnCurrentTimetable) {
-          _cachedTodayTimetable = fallbackCached;
-          notifyListeners();
+        final reconciled = isOwnCurrentTimetable
+            ? _reconcileTimetableCacheForDate(cached, now)
+            : cached;
+        if (reconciled != null) {
+          final fallbackCached = buildComciganFallbackPayload(
+            warning: 'Comcigan/NEIS unavailable; using cached timetable.',
+            cachedFallback: reconciled,
+          );
+          if (isOwnCurrentTimetable) {
+            await _storeTimetableCache(fallbackCached);
+          }
+          return fallbackCached;
+        } else {
+          await syscalls.kvRemove('sys-neis', cacheKey);
         }
-        return fallbackCached;
       }
     } on Object catch (_) {}
 
     if (isOwnCurrentTimetable && _cachedTodayTimetable != null) {
-      final cachedMem = _cachedTodayTimetable!;
-      final memGrade = (cachedMem['grade'] as num?)?.toInt();
-      final memClass = (cachedMem['classNo'] as num?)?.toInt();
-      final memSchool = (cachedMem['schoolName'] ?? '').toString().trim();
-      final identityMatches = (memGrade == null || memGrade == grade) &&
-          (memClass == null || memClass == classNo) &&
-          (memSchool.isEmpty || _schoolName.isEmpty || memSchool == _schoolName);
-      if (identityMatches) {
-        return buildComciganFallbackPayload(
-          warning: 'Comcigan/NEIS unavailable; using in-memory cached timetable.',
-          cachedFallback: cachedMem,
-        );
+      final reconciledMem =
+          _reconcileTimetableCacheForDate(_cachedTodayTimetable, now);
+      if (reconciledMem != null) {
+        final memGrade = (reconciledMem['grade'] as num?)?.toInt();
+        final memClass = (reconciledMem['classNo'] as num?)?.toInt();
+        final memSchool = (reconciledMem['schoolName'] ?? '').toString().trim();
+        final identityMatches = (memGrade == null || memGrade == grade) &&
+            (memClass == null || memClass == classNo) &&
+            (memSchool.isEmpty || _schoolName.isEmpty || memSchool == _schoolName);
+        if (identityMatches) {
+          final fallbackMem = buildComciganFallbackPayload(
+            warning:
+                'Comcigan/NEIS unavailable; using in-memory cached timetable.',
+            cachedFallback: reconciledMem,
+          );
+          if (!identical(reconciledMem, _cachedTodayTimetable)) {
+            await _storeTimetableCache(fallbackMem);
+          }
+          return fallbackMem;
+        }
+      } else {
+        _cachedTodayTimetable = null;
+        final prefs = await BodockSafePrefsGuard.safeGetInstance();
+        await prefs?.remove(_cacheTodayTimetablePrefKey);
+        notifyListeners();
       }
     }
 
@@ -6567,8 +6709,8 @@ class BodockModuleManager extends ChangeNotifier {
 
   Future<void> _storeTimetableCache(Map<String, dynamic> result) async {
     _cachedTodayTimetable = result;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_cacheTodayTimetablePrefKey, jsonEncode(result));
+    final prefs = await BodockSafePrefsGuard.safeGetInstance();
+    await prefs?.setString(_cacheTodayTimetablePrefKey, jsonEncode(result));
     notifyListeners();
   }
 
@@ -6614,7 +6756,7 @@ class BodockModuleManager extends ChangeNotifier {
       endpoints.addAll(const ['hisTimetable', 'misTimetable', 'elsTimetable']);
     }
 
-    final now = DateTime.now();
+    final now = _currentNow();
     final base = DateTime(now.year, now.month, now.day)
         .add(Duration(days: offset * 7));
     // Monday of the current week (on Sat/Sun this is the just-finished Mon-Fri week)
