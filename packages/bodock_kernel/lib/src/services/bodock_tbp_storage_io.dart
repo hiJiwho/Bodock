@@ -12,11 +12,11 @@ export 'bodock_tbp_storage_stub.dart' show BodockTbpCreateResult;
 
 int _atomicWriteSeq = 0;
 
-void _writeStringAtomically(File target, String content) {
+void _writeBytesAtomically(File target, List<int> bytes) {
   final seq = ++_atomicWriteSeq;
   final tmp = File('${target.path}.$pid.$seq.tmp');
   try {
-    tmp.writeAsStringSync(content, flush: true);
+    tmp.writeAsBytesSync(bytes, flush: true);
     try {
       tmp.renameSync(target.path);
     } on FileSystemException {
@@ -29,6 +29,10 @@ void _writeStringAtomically(File target, String content) {
       } catch (_) {}
     }
   }
+}
+
+void _writeStringAtomically(File target, String content) {
+  _writeBytesAtomically(target, utf8.encode(content));
 }
 
 String _joinPath(String a, String b) {
@@ -72,15 +76,29 @@ String _sanitizeKey(String key) {
   return _sanitizeSegment(trimmed, fallback: 'default');
 }
 
+String _sanitizeClassId(String? classId) {
+  var raw = (classId ?? '').trim();
+  if (raw.startsWith('[') && raw.endsWith(']') && raw.length >= 2) {
+    raw = raw.substring(1, raw.length - 1).trim();
+  }
+  if (raw.isEmpty || raw == '전체' || raw == '기본') {
+    return '기본';
+  }
+  final cleaned = raw
+      .replaceAll('..', '_')
+      .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1F]'), '_')
+      .trim();
+  if (cleaned.isEmpty || cleaned == '.' || cleaned == '..') {
+    return '기본';
+  }
+  return cleaned;
+}
+
 String _penFileName(String? classId, String dHash) {
-  final raw = (classId ?? '').trim();
-  final safeClass = (raw.isEmpty || raw == '전체') ? '기본' : raw;
+  final safeClass = _sanitizeClassId(classId);
   final safeHash = _sanitizeKey(dHash);
   if (safeClass == '기본') {
     return '기본_$safeHash.pen';
-  }
-  if (safeClass.startsWith('[') && safeClass.endsWith(']')) {
-    return '$safeClass$safeHash.pen';
   }
   return '[$safeClass]$safeHash.pen';
 }
@@ -188,11 +206,14 @@ Future<bool> packageBstTbpStorageImpl({
 
     final rootNorm = sourceDir.absolute.path.replaceAll('\\', '/');
     final prefix = rootNorm.endsWith('/') ? rootNorm : '$rootNorm/';
+    final outFile = File(outputBstTbpPath);
+    final outNorm = outFile.absolute.path.replaceAll('\\', '/');
     final archive = Archive();
 
-    for (final entity in sourceDir.listSync(recursive: true)) {
+    for (final entity in sourceDir.listSync(recursive: true, followLinks: false)) {
       if (entity is! File) continue;
       final fullNorm = entity.absolute.path.replaceAll('\\', '/');
+      if (fullNorm == outNorm || fullNorm.endsWith('.tmp')) continue;
       if (!fullNorm.startsWith(prefix)) continue;
       final relative = fullNorm.substring(prefix.length);
       if (relative.isEmpty || relative.contains('..')) continue;
@@ -202,11 +223,10 @@ Future<bool> packageBstTbpStorageImpl({
     }
 
     final encoded = ZipEncoder().encode(archive);
-    final outFile = File(outputBstTbpPath);
     if (!outFile.parent.existsSync()) {
       outFile.parent.createSync(recursive: true);
     }
-    outFile.writeAsBytesSync(encoded, flush: true);
+    _writeBytesAtomically(outFile, encoded);
     return true;
   } catch (_) {
     return false;
@@ -223,8 +243,7 @@ Future<String?> loadTbpStrokeJsonStorageImpl({
     final root = tbpFolderPath.trim();
     final safeHash = _sanitizeKey(dHash);
     final penName = _penFileName(classId, safeHash);
-    final rawClass = (classId ?? '').trim();
-    final safeClass = (rawClass.isEmpty || rawClass == '전체') ? '기본' : rawClass;
+    final safeClass = _sanitizeClassId(classId);
 
     final candidates = <String>[
       _joinPath(_joinPath(root, 'PEN'), penName),
