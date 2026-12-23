@@ -116,23 +116,37 @@ class _BodockTbpCreatorDialogState extends State<BodockTbpCreatorDialog> {
   }
 
   Future<void> _handlePickDirectory() async {
-    if (widget.onPickDirectory == null) return;
-    final picked = await widget.onPickDirectory!();
-    if (picked != null && picked.trim().isNotEmpty && mounted) {
+    if (widget.onPickDirectory == null || _isCreating) return;
+    try {
+      final picked = await widget.onPickDirectory!();
+      if (picked != null && picked.trim().isNotEmpty && mounted) {
+        setState(() {
+          _dirController.text = picked.trim();
+          _errorMessage = null;
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
       setState(() {
-        _dirController.text = picked.trim();
+        _errorMessage = '저장 폴더 선택 중 오류 발생: $e';
       });
     }
   }
 
   Future<void> _handleSubmit() async {
+    if (_isCreating) return;
     if (!_formKey.currentState!.validate()) return;
     final rawTitle = _titleController.text.trim();
     var rawUrl = _urlController.text.trim();
-    if (rawUrl.isNotEmpty &&
-        !rawUrl.startsWith('http://') &&
-        !rawUrl.startsWith('https://')) {
+    final lowerUrl = rawUrl.toLowerCase();
+    final hasExplicitScheme =
+        RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*:').hasMatch(rawUrl);
+    if (rawUrl.isNotEmpty && !hasExplicitScheme) {
       rawUrl = 'https://$rawUrl';
+    } else if (lowerUrl.startsWith('http://')) {
+      rawUrl = 'http://${rawUrl.substring(7)}';
+    } else if (lowerUrl.startsWith('https://')) {
+      rawUrl = 'https://${rawUrl.substring(8)}';
     }
     if (!BodockTbpLink.isValidTbpUrl(rawUrl)) {
       setState(() {
