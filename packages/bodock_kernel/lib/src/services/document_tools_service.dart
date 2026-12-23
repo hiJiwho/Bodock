@@ -187,11 +187,14 @@ class BodockPowerPointBridge {
   BodockPowerPointBridge({
     BodockProcessRunner? processRunner,
     bool? isWindowsOverride,
+    Duration commandTimeout = const Duration(seconds: 10),
   })  : _runProcess = processRunner ?? Process.run,
-        _isWindowsOverride = isWindowsOverride;
+        _isWindowsOverride = isWindowsOverride,
+        _commandTimeout = commandTimeout;
 
   final BodockProcessRunner _runProcess;
   final bool? _isWindowsOverride;
+  final Duration _commandTimeout;
 
   bool get isSupported => _isWindowsOverride ?? Platform.isWindows;
 
@@ -227,8 +230,15 @@ try {
     try {
       final res = await _runProcess(
         'powershell',
-        ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', script],
-      );
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-ExecutionPolicy',
+          'Bypass',
+          '-Command',
+          script,
+        ],
+      ).timeout(_commandTimeout);
       final out = res.stdout.toString().trim();
       if (out.isEmpty) {
         return const BodockPptSlideState(isRunning: false);
@@ -264,8 +274,15 @@ try {
     try {
       final res = await _runProcess(
         'powershell',
-        ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', script],
-      );
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-ExecutionPolicy',
+          'Bypass',
+          '-Command',
+          script,
+        ],
+      ).timeout(_commandTimeout);
       return res.exitCode == 0 && res.stdout.toString().contains('OK');
     } catch (_) {
       return false;
@@ -280,11 +297,14 @@ class BodockDocumentConverter {
   BodockDocumentConverter({
     BodockProcessRunner? processRunner,
     bool? isWindowsOverride,
+    Duration commandTimeout = const Duration(seconds: 45),
   })  : _runProcess = processRunner ?? Process.run,
-        _isWindowsOverride = isWindowsOverride;
+        _isWindowsOverride = isWindowsOverride,
+        _commandTimeout = commandTimeout;
 
   final BodockProcessRunner _runProcess;
   final bool? _isWindowsOverride;
+  final Duration _commandTimeout;
 
   bool get _isWindows => _isWindowsOverride ?? Platform.isWindows;
 
@@ -341,8 +361,15 @@ try {
       try {
         final res = await _runProcess(
           'powershell',
-          ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', comScript],
-        );
+          [
+            '-NoProfile',
+            '-NonInteractive',
+            '-ExecutionPolicy',
+            'Bypass',
+            '-Command',
+            comScript,
+          ],
+        ).timeout(_commandTimeout);
         if (res.exitCode == 0 &&
             res.stdout.toString().contains('OK') &&
             await File(expectedPdf).exists()) {
@@ -356,7 +383,7 @@ try {
       final res = await _runProcess(
         'soffice',
         ['--headless', '--convert-to', 'pdf', '--outdir', outDir.path, hwpPath],
-      );
+      ).timeout(_commandTimeout);
       if (res.exitCode == 0 && await File(expectedPdf).exists()) {
         return expectedPdf;
       }
