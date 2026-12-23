@@ -846,6 +846,13 @@ async function fetchComciganTimetable(schoolCode, grade, classNo, weekOffset = 0
   };
 }
 
+
+function parsePositiveInt(raw, fallback = 0) {
+  if (raw === null || raw === undefined || String(raw).trim() === '') return fallback;
+  const n = Number(raw);
+  return Number.isInteger(n) && n > 0 ? n : fallback;
+}
+
 export default {
   async fetch(request) {
     try {
@@ -855,7 +862,7 @@ export default {
       const url = new URL(request.url);
       const path = url.pathname.replace(/\/+$/, '') || '/';
 
-      if (path === '/health') {
+      if (path === '/health' || path === '/api/comcigan/health') {
         return jsonResp({ ok: true, service: 'comcigan', ts: Date.now() });
       }
 
@@ -888,12 +895,13 @@ export default {
       }
 
       if (path === '/api/comcigan/timetable' || path === '/api/comcigan/lookup') {
-        const code = Number(url.searchParams.get('code') || 0);
-        const grade = Number(url.searchParams.get('grade') || 1);
-        const classNo = Number(url.searchParams.get('class') || 1);
-        const offset = Number(url.searchParams.get('offset') || 0);
+        const code = parsePositiveInt(url.searchParams.get('code'), 0);
+        const grade = parsePositiveInt(url.searchParams.get('grade'), 1);
+        const classNo = parsePositiveInt(url.searchParams.get('class'), 1);
+        const rawOffset = Number(url.searchParams.get('offset') || 0);
+        const offset = Number.isInteger(rawOffset) ? rawOffset : 0;
         if (!code) {
-          return buildFallbackResponse('code(컴시간 학교코드) 파라미터가 필요합니다.');
+          return buildFallbackResponse('유효한 code(컴시간 학교코드) 양의 정수 파라미터가 필요합니다.');
         }
         try {
           const result = await fetchComciganTimetable(code, grade, classNo, offset);
@@ -907,7 +915,7 @@ export default {
         const region = (url.searchParams.get('region') || '').trim();
         const school = (url.searchParams.get('school') || '').trim();
         const teacher = (url.searchParams.get('teacher') || '').trim();
-        const directCode = Number(url.searchParams.get('code') || 0);
+        const directCode = parsePositiveInt(url.searchParams.get('code'), 0);
         const anonymousMatchKey = toAnonymousTeacherKey(teacher);
         if ((!school && !directCode) || !teacher) {
           return buildFallbackResponse('school(또는 code), teacher 파라미터가 필요합니다.', {
@@ -954,8 +962,8 @@ export default {
       if (path === '/api/comcigan/by-school') {
         const region = (url.searchParams.get('region') || '').trim();
         const school = (url.searchParams.get('school') || '').trim();
-        const grade = Number(url.searchParams.get('grade') || 1);
-        const classNo = Number(url.searchParams.get('class') || 1);
+        const grade = parsePositiveInt(url.searchParams.get('grade'), 1);
+        const classNo = parsePositiveInt(url.searchParams.get('class'), 1);
         if (!school) {
           return buildFallbackResponse('school 파라미터가 필요합니다.');
         }
@@ -992,8 +1000,8 @@ export default {
       if (path === '/api/comcigan/by-neis') {
         const office = (url.searchParams.get('office') || '').trim();
         const neisCode = (url.searchParams.get('neisCode') || url.searchParams.get('code') || '').trim();
-        const grade = Number(url.searchParams.get('grade') || 1);
-        const classNo = Number(url.searchParams.get('class') || 1);
+        const grade = parsePositiveInt(url.searchParams.get('grade'), 1);
+        const classNo = parsePositiveInt(url.searchParams.get('class'), 1);
         if (!office || !neisCode) {
           return buildFallbackResponse('office 및 neisCode 파라미터가 필요합니다.');
         }
@@ -1013,7 +1021,7 @@ export default {
           const regionShort = region.replace(/(특별시|광역시|특별자치시|특별자치도|도|교육청)/g, '').trim();
           let candidates = await searchComciganSchools(school);
           if (candidates.length === 0) candidates = await searchComciganSchools(school.replace(/학교$/, ''));
-          const matched = candidates.filter((c) => c.region.includes(regionShort));
+          const matched = candidates.filter((c) => String(c?.region || '').includes(regionShort));
           if (matched.length === 1) {
             const tt = await fetchComciganTimetable(matched[0].code, grade, classNo);
             return jsonResp({ ...tt, neis: { office, neisCode, region, school }, matchedSchool: matched[0] }, 200);
