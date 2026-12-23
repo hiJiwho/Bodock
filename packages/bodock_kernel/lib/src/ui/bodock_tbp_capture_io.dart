@@ -1,12 +1,61 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
+int _tbpCaptureTmpSeq = 0;
+
+String _sanitizeTbpCaptureFileName(String raw) {
+  final segments = raw
+      .trim()
+      .split(RegExp(r'[/\\]+'))
+      .where((s) => s.isNotEmpty)
+      .toList();
+  final base = segments.isEmpty ? '' : segments.last;
+  final cleaned = base
+      .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1F]'), '_')
+      .replaceAll(RegExp(r'[. ]+$'), '')
+      .trim();
+  if (cleaned.isEmpty || cleaned == '.' || cleaned == '..') {
+    return 'tbp_capture.png';
+  }
+  return cleaned;
+}
+
+/// Saves a PNG capture into [dir] using a sanitized filename and atomic
+/// `.tmp` -> rename (with Windows copy fallback).
+@visibleForTesting
+Future<String> saveTbpCapturePngToDir(
+  Uint8List bytes,
+  String fileName,
+  Directory dir,
+) async {
+  if (!await dir.exists()) {
+    await dir.create(recursive: true);
+  }
+  final safeName = _sanitizeTbpCaptureFileName(fileName);
+  final sep = Platform.pathSeparator;
+  final target = File('${dir.path}$sep$safeName');
+  final tmp = File('${target.path}.$pid.${++_tbpCaptureTmpSeq}.tmp');
+  try {
+    await tmp.writeAsBytes(bytes, flush: true);
+    try {
+      await tmp.rename(target.path);
+    } on FileSystemException {
+      await tmp.copy(target.path);
+    }
+  } finally {
+    try {
+      if (await tmp.exists()) {
+        await tmp.delete();
+      }
+    } catch (_) {}
+  }
+  return target.path;
+}
+
 /// Saves a PNG capture of the TBP viewer to the system temporary directory
 /// and returns the saved file path.
-Future<String?> saveTbpCapturePng(Uint8List bytes, String fileName) async {
-  final dir = Directory.systemTemp;
-  final sep = Platform.pathSeparator;
-  final target = File('${dir.path}$sep$fileName');
-  await target.writeAsBytes(bytes, flush: true);
-  return target.path;
+Future<String?> saveTbpCapturePng(Uint8List bytes, String fileName) {
+  return saveTbpCapturePngToDir(bytes, fileName, Directory.systemTemp);
 }
