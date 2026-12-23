@@ -25,11 +25,15 @@ class BodockConnectivityService extends ChangeNotifier {
   BodockConnectivityService({
     DateTime Function()? clock,
     Future<bool> Function()? probeOverride,
+    http.Client Function()? httpClientFactory,
+    Duration probeTimeout = const Duration(seconds: 4),
     List<Duration>? backoffSchedule,
     this.failureThreshold = 2,
     this.enablePeriodicProbe = true,
   })  : _clock = clock ?? DateTime.now,
         _probeOverride = probeOverride,
+        _httpClientFactory = httpClientFactory,
+        _probeTimeout = probeTimeout,
         _backoffSchedule = backoffSchedule ??
             const <Duration>[
               Duration(seconds: 15),
@@ -42,6 +46,8 @@ class BodockConnectivityService extends ChangeNotifier {
 
   final DateTime Function() _clock;
   final Future<bool> Function()? _probeOverride;
+  final http.Client Function()? _httpClientFactory;
+  final Duration _probeTimeout;
   final List<Duration> _backoffSchedule;
 
   /// Number of consecutive network failures before flipping to offline.
@@ -57,7 +63,7 @@ class BodockConnectivityService extends ChangeNotifier {
   String? _lastSource;
   Timer? _probeTimer;
   int _backoffIndex = 0;
-  bool _probeInFlight = false;
+  Future<bool>? _inFlightCheck;
   bool _disposed = false;
   final List<VoidCallback> _onRecoveredListeners = <VoidCallback>[];
 
@@ -142,16 +148,26 @@ class BodockConnectivityService extends ChangeNotifier {
     }
   }
 
-  /// Immediately runs a single lightweight connectivity check (deduplicated).
-  Future<bool> checkNow() async {
-    if (_disposed) return false;
-    if (_probeInFlight) return isOnline;
+  /// Immediately runs a single lightweight connectivity check (single-flight).
+  Future<bool> checkNow() {
+    if (_disposed) return Future<bool>.value(false);
+    final existing = _inFlightCheck;
+    if (existing != null) return existing;
     if (kIsWeb && _probeOverride == null) {
       // On web, cross-origin HEAD probes are blocked by CORS; do not force
       // offline state on manual retry — rely on actual HTTP/RTDB signals.
-      return !isOffline;
+      return Future<bool>.value(!isOffline);
     }
-    _probeInFlight = true;
+    final future = _executeCheckNow();
+    _inFlightCheck = future;
+    return future.whenComplete(() {
+      if (identical(_inFlightCheck, future)) {
+        _inFlightCheck = null;
+      }
+    });
+  }
+
+  Future<bool> _executeCheckNow() async {
     try {
       final ok = await _runProbe();
       if (_disposed) return false;
@@ -166,8 +182,6 @@ class BodockConnectivityService extends ChangeNotifier {
         reportFailure(source: 'probe', error: e, immediate: true);
       }
       return false;
-    } finally {
-      _probeInFlight = false;
     }
   }
 
@@ -180,13 +194,16 @@ class BodockConnectivityService extends ChangeNotifier {
       // unless a probe override is injected.
       return false;
     }
+    final client = _httpClientFactory?.call() ?? http.Client();
     try {
-      final response = await http
+      final response = await client
           .head(_defaultProbeUri)
-          .timeout(const Duration(seconds: 4));
+          .timeout(_probeTimeout);
       return response.statusCode >= 200 && response.statusCode < 400;
     } catch (_) {
       return false;
+    } finally {
+      client.close();
     }
   }
 
