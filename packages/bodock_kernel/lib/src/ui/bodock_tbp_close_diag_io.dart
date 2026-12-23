@@ -1,0 +1,49 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
+
+/// Diagnostic file + debugPrint logger for TBP viewer close, WebView2 dispose,
+/// and sub-window Escape/close paths.
+///
+/// Writes to `%APPDATA%\com.launcher3\Bo-dock\tbp_close_diag.log` on Windows
+/// (or [logFilePathOverride] in tests) with timestamp, PID, event, and details
+/// so real-device logs unambiguously separate native crashes from Dart close
+/// calls.
+class BodockTbpCloseDiag {
+  @visibleForTesting
+  static String? logFilePathOverride;
+
+  static String? _resolveLogPath() {
+    final override = logFilePathOverride;
+    if (override != null && override.isNotEmpty) return override;
+    if (!Platform.isWindows) return null;
+    final appData = Platform.environment['APPDATA'];
+    if (appData == null || appData.trim().isEmpty) return null;
+    return '$appData${Platform.pathSeparator}com.launcher3'
+        '${Platform.pathSeparator}Bo-dock'
+        '${Platform.pathSeparator}tbp_close_diag.log';
+  }
+
+  static void log(String event, [String details = '']) {
+    final ts = DateTime.now().toIso8601String();
+    final line = details.isEmpty
+        ? '$ts pid=$pid $event'
+        : '$ts pid=$pid $event $details';
+    debugPrint('[TbpCloseDiag] $line');
+    final path = _resolveLogPath();
+    if (path == null || path.isEmpty) return;
+    try {
+      final file = File(path);
+      final parent = file.parent;
+      if (!parent.existsSync()) {
+        parent.createSync(recursive: true);
+      }
+      file.writeAsStringSync('$line\n', mode: FileMode.append, flush: true);
+    } catch (_) {}
+  }
+
+  @visibleForTesting
+  static void resetForTest() {
+    logFilePathOverride = null;
+  }
+}

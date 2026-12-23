@@ -8,9 +8,28 @@ import '../models/launcher_item.dart';
 /// Scans real installed OS applications AND extracts their real icons as Base64 PNG
 /// on Windows (Start Menu .lnk + System.Drawing.Icon) and macOS (/Applications .app + sips).
 class DesktopSystemAppsService {
+  @visibleForTesting
+  static Duration windowsScanTimeout = const Duration(seconds: 40);
+
+  @visibleForTesting
+  static bool? isWindowsOverride;
+
+  @visibleForTesting
+  static Future<ProcessResult> Function(
+    String executable,
+    List<String> arguments,
+  )? windowsProcessRunnerOverride;
+
+  @visibleForTesting
+  static void resetForTest() {
+    windowsScanTimeout = const Duration(seconds: 40);
+    isWindowsOverride = null;
+    windowsProcessRunnerOverride = null;
+  }
+
   static Future<List<LauncherItem>> scanDesktopApps() async {
     if (kIsWeb) return const [];
-    if (Platform.isWindows) return _scanWindowsApps();
+    if (isWindowsOverride ?? Platform.isWindows) return _scanWindowsApps();
     if (Platform.isMacOS) return _scanMacOsApps();
     return const [];
   }
@@ -74,34 +93,60 @@ foreach ($d in $dirs) {
 $out | Sort-Object name | ConvertTo-Json -Compress
 ''';
 
-    try {
-      final res = await Process.run(
-        'powershell',
-        ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', psScript],
-        stdoutEncoding: utf8,
-      ).timeout(const Duration(seconds: 20));
-      if (res.exitCode != 0) return const [];
-      final raw = (res.stdout as String).trim();
-      if (raw.isEmpty) return const [];
-      final decoded = jsonDecode(raw);
-      final list = decoded is List ? decoded : [decoded];
-      var id = -5000;
-      return list.whereType<Map>().map((m) {
-        final name = (m['name'] ?? '').toString();
-        final path = (m['path'] ?? '').toString();
-        final iconB64 = m['iconBase64'] as String?;
-        return LauncherItem(
-          id: id--,
-          title: name,
-          itemType: AospFavorites.itemTypeApplication,
-          packageName: 'win:$path',
-          iconBase64: iconB64,
-          colorValue: 0xFF334155,
+    const maxAttempts = 2;
+    final args = [
+      '-NoProfile',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-Command',
+      psScript,
+    ];
+    for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        final runner = windowsProcessRunnerOverride;
+        final res = await (runner != null
+                ? runner('powershell', args)
+                : Process.run('powershell', args, stdoutEncoding: utf8))
+            .timeout(windowsScanTimeout);
+        if (res.exitCode != 0) {
+          debugPrint(
+            '[DesktopSystemApps] Windows app scan attempt $attempt/$maxAttempts '
+            'failed: exitCode=${res.exitCode} stderr=${res.stderr}',
+          );
+          continue;
+        }
+        final raw = (res.stdout?.toString() ?? '').trim();
+        if (raw.isEmpty) {
+          debugPrint(
+            '[DesktopSystemApps] Windows app scan attempt $attempt/$maxAttempts '
+            'returned empty stdout.',
+          );
+          continue;
+        }
+        final decoded = jsonDecode(raw);
+        final list = decoded is List ? decoded : [decoded];
+        var id = -5000;
+        return list.whereType<Map>().map((m) {
+          final name = (m['name'] ?? '').toString();
+          final path = (m['path'] ?? '').toString();
+          final iconB64 = m['iconBase64'] as String?;
+          return LauncherItem(
+            id: id--,
+            title: name,
+            itemType: AospFavorites.itemTypeApplication,
+            packageName: 'win:$path',
+            iconBase64: iconB64,
+            colorValue: 0xFF334155,
+          );
+        }).toList();
+      } catch (e) {
+        debugPrint(
+          '[DesktopSystemApps] Windows app scan attempt $attempt/$maxAttempts '
+          'error: $e',
         );
-      }).toList();
-    } catch (_) {
-      return const [];
+      }
     }
+    return const [];
   }
 
   static Future<List<LauncherItem>> _scanMacOsApps() async {

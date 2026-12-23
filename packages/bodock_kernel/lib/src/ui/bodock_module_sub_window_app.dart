@@ -15,6 +15,8 @@ import '../runtime/bodock_sub_window_args.dart';
 import '../syscalls/bodock_syscalls.dart';
 import '../theme/bodock_design_system.dart';
 import 'bodock_modal_overlay_registry.dart';
+import 'bodock_tbp_close_diag_stub.dart'
+    if (dart.library.io) 'bodock_tbp_close_diag_io.dart';
 import 'bodock_custom_title_bar.dart';
 import 'bodock_module_launcher.dart';
 
@@ -96,13 +98,26 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
 
   bool get _shouldIgnoreEscapeForOverlay {
     if (BodockModalOverlayRegistry.instance.isEscapeBlocked) return true;
+    if (BodockModalOverlayRegistry.instance.isWithinTbpCloseGuard()) {
+      return true;
+    }
     if (_overlayPopFrameGuard || _isOverlayPopCooldownActive) return true;
     if (_navigatorKey.currentState?.canPop() == true) return true;
     return false;
   }
 
   void _handleEscapeClose() {
-    if (_shouldIgnoreEscapeForOverlay) return;
+    final reg = BodockModalOverlayRegistry.instance;
+    final ignored = _shouldIgnoreEscapeForOverlay;
+    BodockTbpCloseDiag.log(
+      'SubWindow._handleEscapeClose',
+      'ignored=$ignored blocked=${reg.isEscapeBlocked} '
+      'tbpGuard=${reg.isWithinTbpCloseGuard()} '
+      'tbpClosedAt=${reg.tbpClosedAtEpochMs} '
+      'frameGuard=$_overlayPopFrameGuard '
+      'canPop=${_navigatorKey.currentState?.canPop() == true}',
+    );
+    if (ignored) return;
     unawaited(_handleClose(reason: 'escape'));
   }
   bool _isMaximized = true;
@@ -315,11 +330,13 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
   Future<void> _handleClose({String reason = 'unknown'}) async {
     if (_closing) return;
     _closing = true;
-    debugPrint(
-      '[SubWindow] _handleClose(reason=$reason, '
-      'blocked=${BodockModalOverlayRegistry.instance.isEscapeBlocked}, '
-      'frameGuard=$_overlayPopFrameGuard, '
-      'canPop=${_navigatorKey.currentState?.canPop() == true})',
+    BodockTbpCloseDiag.log(
+      'SubWindow._handleClose',
+      'reason=$reason '
+      'blocked=${BodockModalOverlayRegistry.instance.isEscapeBlocked} '
+      'tbpClosedAt=${BodockModalOverlayRegistry.instance.tbpClosedAtEpochMs} '
+      'frameGuard=$_overlayPopFrameGuard '
+      'canPop=${_navigatorKey.currentState?.canPop() == true}',
     );
     await _persistCurrentWindowSize();
     final override = widget.onCloseOverride;

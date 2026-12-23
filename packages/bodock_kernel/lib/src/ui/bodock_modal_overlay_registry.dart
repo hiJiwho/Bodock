@@ -42,6 +42,27 @@ class BodockModalOverlayRegistry {
   /// unconditionally suppressed (t0-anchored from Esc consumption / close start).
   DateTime? _escapeBlackoutUntil;
 
+  /// Wall-clock epoch (ms) recorded when the TBP viewer starts/completes close.
+  int? _tbpClosedAtEpochMs;
+
+  /// Last recorded TBP viewer close epoch in milliseconds (or null).
+  int? get tbpClosedAtEpochMs => _tbpClosedAtEpochMs;
+
+  /// Records TBP viewer close timestamp and enforces a 2-second Escape guard.
+  void markTbpClosed({Duration guard = const Duration(seconds: 2)}) {
+    _tbpClosedAtEpochMs = clockNow().millisecondsSinceEpoch;
+    blackoutEscape(duration: guard);
+  }
+
+  /// Whether we are within [window] of the most recent TBP viewer close.
+  bool isWithinTbpCloseGuard({Duration window = const Duration(seconds: 2)}) {
+    final closedAt = _tbpClosedAtEpochMs;
+    if (closedAt == null) return false;
+    final elapsedMs = clockNow().millisecondsSinceEpoch - closedAt;
+    if (elapsedMs < 0) return false;
+    return elapsedMs < window.inMilliseconds;
+  }
+
   /// Suppresses sub-window Escape-close for [duration] from now so sequences
   /// like "Esc consumed -> save -> pop -> async WebView2 teardown -> cooldown"
   /// stay completely shielded.
@@ -112,7 +133,8 @@ class BodockModalOverlayRegistry {
       _activeTokens.isNotEmpty ||
       _isReleaseCooldownActive ||
       _releaseFrameGuard ||
-      _isEscapeBlackoutActive;
+      _isEscapeBlackoutActive ||
+      isWithinTbpCloseGuard();
 
   /// Acquires an ownership token for a modal overlay.
   Object acquire() {
@@ -177,6 +199,7 @@ class BodockModalOverlayRegistry {
     _cooldownStartFrame = null;
     _cooldownDuration = Duration.zero;
     _escapeBlackoutUntil = null;
+    _tbpClosedAtEpochMs = null;
     _releaseGuardGen = 0;
     activeCount.value = 0;
   }

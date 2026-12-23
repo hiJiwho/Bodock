@@ -17,6 +17,8 @@ import '../services/bodock_tbp_storage_service.dart';
 import 'bodock_tbp_capture_stub.dart'
     if (dart.library.io) 'bodock_tbp_capture_io.dart';
 import 'bodock_modal_overlay_registry.dart';
+import 'bodock_tbp_close_diag_stub.dart'
+    if (dart.library.io) 'bodock_tbp_close_diag_io.dart';
 import 'bodock_tbp_dhash_engine.dart';
 import 'bodock_tbp_package_stub.dart'
     if (dart.library.io) 'bodock_tbp_package_io.dart';
@@ -1979,12 +1981,15 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   Future<void> _handleClosePressed({String source = 'unknown'}) async {
     if (_isClosing) return;
     _isClosing = true;
-    debugPrint('[TbpViewer] _handleClosePressed(source=$source)');
+    BodockTbpCloseDiag.log(
+      'TbpViewer._handleClosePressed.start',
+      'source=$source engine=${_webViewController.engineName}',
+    );
 
     // (1) t0 anchor — suppress Escape-close from the moment close starts,
     // covering save, texture unmount, pop, reverse animation, and teardown.
     BodockModalOverlayRegistry.instance
-        .blackoutEscape(duration: const Duration(seconds: 2));
+        .markTbpClosed(guard: const Duration(seconds: 2));
 
     final dialogRoute = ModalRoute.of(context);
     final routeNav = dialogRoute?.navigator ?? Navigator.of(context);
@@ -2041,19 +2046,25 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
       }
     }
 
+    BodockTbpCloseDiag.log(
+      'TbpViewer._handleClosePressed.afterPop',
+      'source=$source mounted=$mounted',
+    );
     // (4) Wait for background COM dispose to finish BEFORE reclaiming Win32
     // host focus so AttachThreadInput never touches a tearing-down WebView2.
     unawaited(_teardownPlatformWebViewAfterPop());
 
-    // (5) Extend blackout after pop to cover dispose + cooldown window.
+    // (5) Extend blackout + tbpClosedAt after pop to cover dispose + cooldown.
     BodockModalOverlayRegistry.instance
-        .blackoutEscape(duration: const Duration(milliseconds: 1800));
+        .markTbpClosed(guard: const Duration(seconds: 2));
   }
 
   Future<void> _teardownPlatformWebViewAfterPop() async {
+    BodockTbpCloseDiag.log('TbpViewer._teardownAfterPop.start');
     try {
       await BodockNativeWebViewController.awaitPendingWindowsDispose();
     } catch (_) {}
+    BodockTbpCloseDiag.log('TbpViewer._teardownAfterPop.afterPendingDispose');
     try {
       await _webViewController
           .disposePlatformWebView()
@@ -2066,6 +2077,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
           .reclaimHostFocus(blurDom: false)
           .timeout(const Duration(milliseconds: 300));
     } catch (_) {}
+    BodockTbpCloseDiag.log('TbpViewer._teardownAfterPop.done');
     // Brief safety margin after native teardown completes.
     BodockModalOverlayRegistry.instance
         .blackoutEscape(duration: const Duration(milliseconds: 600));
