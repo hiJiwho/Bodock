@@ -564,6 +564,86 @@ void main() {
         expect(BodockModalOverlayRegistry.instance.isEscapeBlocked, isFalse);
       },
     );
+
+    testWidgets(
+      'PR #178: WebView2 Escape bridge registers on document creation (before onPageFinished) and closes TBP on 1st Esc',
+      (tester) async {
+        tester.view.physicalSize = const Size(1440, 1000);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        final webCtrl = BodockNativeWebViewController();
+        addTearDown(webCtrl.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (ctx) => Center(
+                  child: ElevatedButton(
+                    key: const Key('open_tbp_early_esc'),
+                    onPressed: () {
+                      showDialog<void>(
+                        context: ctx,
+                        builder: (_) => BodockTbpViewerDialog(
+                          title: '초기 Esc 브리지 테스트',
+                          url: 'https://example.com/tbp-early-esc',
+                          webViewController: webCtrl,
+                          onOpenExternal: () async {},
+                        ),
+                      );
+                    },
+                    child: const Text('열기'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.byKey(const Key('open_tbp_early_esc')));
+        // Pump once without waiting for onPageFinished
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 20));
+        expect(find.byType(BodockTbpViewerDialog), findsOneWidget);
+
+        // Escape bridge must already be registered as a document-created script
+        expect(webCtrl.registeredDocumentScripts, isNotEmpty);
+        final regScript = webCtrl.registeredDocumentScripts.first;
+        expect(regScript, contains('bodock_tbp_escape'));
+        expect(regScript, contains('MutationObserver'));
+        expect(regScript, contains("addEventListener('load'"));
+        expect(regScript, contains("addEventListener('keyup'"));
+
+        // 1st Esc via JS bridge before onPageFinished closes TBP immediately
+        webCtrl.dispatchJsMessage('{"type":"bodock_tbp_escape"}');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 150));
+        expect(find.byType(BodockTbpViewerDialog), findsNothing);
+        expect(find.byKey(const Key('open_tbp_early_esc')), findsOneWidget);
+        expect(BodockModalOverlayRegistry.instance.isEscapeBlocked, isTrue);
+      },
+    );
+
+    test(
+      'PR #178: BodockNativeWebView registers addScriptToExecuteOnDocumentCreated before navigation and dHash iframe load binds immediately',
+      () {
+        final repoRoot = _findRepoRoot();
+        final wvSrc = File(
+          '${repoRoot.path}/packages/bodock_kernel/lib/src/evc/bodock_native_webview.dart',
+        ).readAsStringSync();
+        final addIdx = wvSrc.indexOf('addScriptToExecuteOnDocumentCreated');
+        final loadUrlIdx = wvSrc.indexOf('await _controller.loadUrl(');
+        expect(addIdx, greaterThan(0));
+        expect(loadUrlIdx, greaterThan(addIdx));
+
+        final dhashJs = BodockTbpDhashEngine.buildHashJsScript();
+        expect(dhashJs, contains("frameEl.addEventListener('load'"));
+        expect(
+          dhashJs,
+          contains('bindDocEvents(frameEl.contentDocument, frameEl.contentWindow, 0, 0)'),
+        );
+      },
+    );
   });
 
   group('AH-2: CloudDock QR & kernel/hosting *.753210.xyz unification', () {

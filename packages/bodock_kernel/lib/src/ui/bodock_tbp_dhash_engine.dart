@@ -493,9 +493,16 @@ class BodockTbpDhashEngine {
           try {
             if (!frames[fb].__bstLoadBound) {
               frames[fb].__bstLoadBound = true;
-              frames[fb].addEventListener('load', function() {
-                if (window.__bstScheduleBurstCheck) window.__bstScheduleBurstCheck();
-              });
+              (function(frameEl) {
+                frameEl.addEventListener('load', function() {
+                  try {
+                    if (frameEl.contentDocument) {
+                      bindDocEvents(frameEl.contentDocument, frameEl.contentWindow, 0, 0);
+                    }
+                  } catch(_) {}
+                  if (window.__bstScheduleBurstCheck) window.__bstScheduleBurstCheck();
+                });
+              })(frames[fb]);
             }
             if (frames[fb].contentDocument) {
               bindDocEvents(frames[fb].contentDocument, frames[fb].contentWindow, 0, 0);

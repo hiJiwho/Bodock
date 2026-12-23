@@ -1761,8 +1761,10 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     _dhashEngine.onDhashMessage(raw);
   }
 
-  Future<void> _installWebViewEscapeBridge() async {
-    const script = '''
+  /// Canonical JS Escape bridge injected at WebView2 document creation
+  /// (`addScriptToExecuteOnDocumentCreated`, covering top-level + child iframes
+  /// before `onPageFinished`) and re-ensured idempotently on page start/finish.
+  static const String webViewEscapeBridgeScript = '''
 (function() {
   function postEsc() {
     var payload = JSON.stringify({ type: 'bodock_tbp_escape' });
@@ -1786,42 +1788,74 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   }
   function onEscKey(e) {
     if (e && (e.key === 'Escape' || e.keyCode === 27)) {
-      if (e.repeat) return;
       try {
         e.preventDefault(); e.stopPropagation();
         if (e.stopImmediatePropagation) e.stopImmediatePropagation();
       } catch (_) {}
-      postEsc();
+      if (e.type === 'keydown' && !e.repeat) {
+        postEsc();
+      }
+    }
+  }
+  function bindFrame(f) {
+    if (!f) return;
+    try {
+      if (f.contentWindow || f.contentDocument) {
+        bindTarget(f.contentWindow, f.contentDocument);
+      }
+    } catch (_) {}
+    if (!f.__bodockTbpEscLoadBound) {
+      f.__bodockTbpEscLoadBound = true;
+      try {
+        f.addEventListener('load', function() {
+          try { bindTarget(f.contentWindow, f.contentDocument); } catch (_) {}
+        });
+      } catch (_) {}
     }
   }
   function bindTarget(win, doc) {
     if (win && !win.__bodockTbpEscBound) {
       win.__bodockTbpEscBound = true;
       try { win.addEventListener('keydown', onEscKey, true); } catch (_) {}
+      try { win.addEventListener('keyup', onEscKey, true); } catch (_) {}
     }
     if (doc && !doc.__bodockTbpEscBound) {
       doc.__bodockTbpEscBound = true;
       try { doc.addEventListener('keydown', onEscKey, true); } catch (_) {}
+      try { doc.addEventListener('keyup', onEscKey, true); } catch (_) {}
     }
     if (!doc || !doc.querySelectorAll) return;
     try {
       var frames = doc.querySelectorAll('iframe');
       for (var i = 0; i < frames.length; i++) {
-        (function(f) {
-          try {
-            if (f.contentWindow || f.contentDocument) {
-              bindTarget(f.contentWindow, f.contentDocument);
+        bindFrame(frames[i]);
+      }
+    } catch (_) {}
+    try {
+      if (!doc.__bodockTbpEscObs && typeof MutationObserver !== 'undefined') {
+        doc.__bodockTbpEscObs = true;
+        var root = doc.documentElement || doc.body;
+        if (root) {
+          var obs = new MutationObserver(function(mutations) {
+            for (var m = 0; m < mutations.length; m++) {
+              var added = mutations[m].addedNodes;
+              if (!added) continue;
+              for (var n = 0; n < added.length; n++) {
+                var node = added[n];
+                if (!node || node.nodeType !== 1) continue;
+                if (node.tagName === 'IFRAME') {
+                  bindFrame(node);
+                } else if (node.querySelectorAll) {
+                  var nested = node.querySelectorAll('iframe');
+                  for (var k = 0; k < nested.length; k++) {
+                    bindFrame(nested[k]);
+                  }
+                }
+              }
             }
-          } catch (_) {}
-          if (!f.__bodockTbpEscLoadBound) {
-            f.__bodockTbpEscLoadBound = true;
-            try {
-              f.addEventListener('load', function() {
-                try { bindTarget(f.contentWindow, f.contentDocument); } catch (_) {}
-              });
-            } catch (_) {}
-          }
-        })(frames[i]);
+          });
+          obs.observe(root, { childList: true, subtree: true });
+        }
       }
     } catch (_) {}
   }
@@ -1829,8 +1863,10 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   bindTarget(window, document);
 })();
 ''';
+
+  Future<void> _installWebViewEscapeBridge() async {
     try {
-      await _webViewController.evaluateJavascript(script);
+      await _webViewController.evaluateJavascript(webViewEscapeBridgeScript);
     } catch (_) {}
   }
 
@@ -3343,6 +3379,11 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                                                                 _webViewController,
                                                             initialUrl:
                                                                 activeUrl,
+                                                            initialDocumentScripts:
+                                                                const <String>[
+                                                              _BodockTbpViewerDialogState
+                                                                  .webViewEscapeBridgeScript,
+                                                            ],
                                                             onJsMessage:
                                                                 _onWebViewJsMessage,
                                                             onRetry: () =>
@@ -3354,6 +3395,9 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                                                             ),
                                                             onPageStarted: (_) {
                                                               _startBlankScreenWatchdog();
+                                                              unawaited(
+                                                                _installWebViewEscapeBridge(),
+                                                              );
                                                               if (mounted &&
                                                                   (_webViewPageLoaded ||
                                                                       _webViewContentReady ||

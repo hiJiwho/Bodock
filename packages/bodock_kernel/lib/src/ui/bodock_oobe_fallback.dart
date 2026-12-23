@@ -829,6 +829,9 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
           style: FilledButton.styleFrom(
             backgroundColor: BodockColors.primary,
             foregroundColor: Colors.white,
+            minimumSize: const Size(0, 48),
+            visualDensity: VisualDensity.standard,
+            tapTargetSize: MaterialTapTargetSize.padded,
             padding: const EdgeInsets.symmetric(vertical: 15),
           ),
           onPressed: () {
@@ -1031,6 +1034,9 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
                   style: FilledButton.styleFrom(
                     backgroundColor: Colors.white,
                     foregroundColor: const Color(0xFF0F172A),
+                    minimumSize: const Size(0, 48),
+                    visualDensity: VisualDensity.standard,
+                    tapTargetSize: MaterialTapTargetSize.padded,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                   ),
                   onPressed: (_loggingInTeacher || _savingProfile)
@@ -1161,6 +1167,9 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
                       style: FilledButton.styleFrom(
                         backgroundColor: const Color(0xFF1E293B),
                         foregroundColor: BodockColors.cyan,
+                        minimumSize: const Size(48, 48),
+                        visualDensity: VisualDensity.standard,
+                        tapTargetSize: MaterialTapTargetSize.padded,
                         padding: const EdgeInsets.symmetric(horizontal: 14),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
@@ -1576,6 +1585,9 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
                   style: TextButton.styleFrom(
                     foregroundColor: Colors.white,
                     backgroundColor: const Color(0xFFDC2626),
+                    minimumSize: const Size(48, 48),
+                    visualDensity: VisualDensity.standard,
+                    tapTargetSize: MaterialTapTargetSize.padded,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
                       vertical: 8,
@@ -1631,11 +1643,13 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
                     style: OutlinedButton.styleFrom(
                       foregroundColor: Colors.white,
                       side: const BorderSide(color: Color(0xFFFCA5A5)),
+                      minimumSize: const Size(48, 48),
+                      visualDensity: VisualDensity.standard,
+                      tapTargetSize: MaterialTapTargetSize.padded,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 12,
                         vertical: 8,
                       ),
-                      visualDensity: VisualDensity.compact,
                     ),
                     onPressed: _advanceToModulePicker,
                     child: const Text(
@@ -1659,6 +1673,9 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
               style: OutlinedButton.styleFrom(
                 foregroundColor: const Color(0xFFCBD5E1),
                 side: const BorderSide(color: Color(0xFF334155)),
+                minimumSize: const Size(48, 48),
+                visualDensity: VisualDensity.standard,
+                tapTargetSize: MaterialTapTargetSize.padded,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
               ),
@@ -1679,6 +1696,9 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
                 style: FilledButton.styleFrom(
                   backgroundColor: BodockColors.primary,
                   foregroundColor: Colors.white,
+                  minimumSize: const Size(0, 48),
+                  visualDensity: VisualDensity.standard,
+                  tapTargetSize: MaterialTapTargetSize.padded,
                   padding: const EdgeInsets.symmetric(vertical: 14),
                 ),
                 onPressed: (_savingProfile || _loggingInTeacher)
@@ -1814,6 +1834,9 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
               style: FilledButton.styleFrom(
                 backgroundColor: BodockColors.primary,
                 foregroundColor: Colors.white,
+                minimumSize: const Size(48, 48),
+                visualDensity: VisualDensity.standard,
+                tapTargetSize: MaterialTapTargetSize.padded,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
               ),
@@ -1830,6 +1853,9 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
                 style: OutlinedButton.styleFrom(
                   foregroundColor: const Color(0xFFCBD5E1),
                   side: const BorderSide(color: Color(0xFF334155)),
+                  minimumSize: const Size(48, 48),
+                  visualDensity: VisualDensity.standard,
+                  tapTargetSize: MaterialTapTargetSize.padded,
                   padding:
                       const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 ),
@@ -2059,7 +2085,9 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
                   style: OutlinedButton.styleFrom(
                     foregroundColor: BodockColors.textPrimary,
                     side: const BorderSide(color: BodockColors.border),
-                    minimumSize: const Size(72, 46),
+                    minimumSize: const Size(72, 48),
+                    visualDensity: VisualDensity.standard,
+                    tapTargetSize: MaterialTapTargetSize.padded,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 18,
                       vertical: 14,
@@ -2082,7 +2110,9 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
                   key: const Key('oobe-step3-skip-btn'),
                   style: TextButton.styleFrom(
                     foregroundColor: BodockColors.textSecondary,
-                    minimumSize: const Size(76, 46),
+                    minimumSize: const Size(76, 48),
+                    visualDensity: VisualDensity.standard,
+                    tapTargetSize: MaterialTapTargetSize.padded,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 14,
                       vertical: 14,
@@ -2104,7 +2134,9 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
                     style: FilledButton.styleFrom(
                       backgroundColor: BodockColors.primary,
                       foregroundColor: Colors.white,
-                      minimumSize: const Size(0, 46),
+                      minimumSize: const Size(0, 48),
+                      visualDensity: VisualDensity.standard,
+                      tapTargetSize: MaterialTapTargetSize.padded,
                       padding: const EdgeInsets.symmetric(vertical: 14),
                     ),
                     onPressed: _savingProfile

@@ -79,7 +79,12 @@ class BodockNativeWebViewController extends ChangeNotifier {
   String? get lastError => _lastError;
   String? get hostedHtmlUrl => _hostedHtmlHandle?.url;
   bool get isLoopbackHostedHtml => _hostedHtmlHandle?.isLoopbackHttp ?? false;
+  final List<String> _registeredDocumentScripts = <String>[];
   List<String> get evaluatedScripts => List.unmodifiable(_evaluatedScripts);
+  /// Document-created scripts registered on the active platform WebView before
+  /// navigation (WebView2 `addScriptToExecuteOnDocumentCreated` / headless test).
+  List<String> get registeredDocumentScripts =>
+      List<String>.unmodifiable(_registeredDocumentScripts);
 
   bool get _hasTransport =>
       _customTransport != null ||
@@ -557,6 +562,7 @@ class BodockNativeWebView extends StatefulWidget {
     this.baseUrl,
     this.controller,
     this.jsChannelName = 'BodockNativeChannel',
+    this.initialDocumentScripts = const <String>[],
     this.onJsMessage,
     this.onPageStarted,
     this.onPageFinished,
@@ -571,6 +577,9 @@ class BodockNativeWebView extends StatefulWidget {
   final String? baseUrl;
   final BodockNativeWebViewController? controller;
   final String jsChannelName;
+  /// Scripts registered to run on every document (and child iframe) creation
+  /// before page scripts execute and before [onPageFinished] fires.
+  final List<String> initialDocumentScripts;
   final void Function(String rawMessage)? onJsMessage;
   final void Function(String url)? onPageStarted;
   final void Function(String url)? onPageFinished;
@@ -798,6 +807,15 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
           if (identical(_windowsMsgSub, msgSub)) _windowsMsgSub = null;
           if (identical(_windowsLoadingSub, loadingSub)) _windowsLoadingSub = null;
         };
+        for (final script in widget.initialDocumentScripts) {
+          if (script.trim().isEmpty) continue;
+          try {
+            await wc
+                .addScriptToExecuteOnDocumentCreated(script)
+                .timeout(const Duration(seconds: 2));
+            _controller._registeredDocumentScripts.add(script);
+          } catch (_) {}
+        }
         _controller._attachWindows(wc);
         // Start the load timeout now that WebView2 init & prior teardown finished.
         _pageFinished = false;
@@ -828,6 +846,12 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
   }
 
   Future<void> _mountHeadless({String? error}) async {
+    for (final script in widget.initialDocumentScripts) {
+      if (script.trim().isNotEmpty &&
+          !_controller._registeredDocumentScripts.contains(script)) {
+        _controller._registeredDocumentScripts.add(script);
+      }
+    }
     _controller._attachHeadless(error: error);
     if (error != null && error.isNotEmpty) {
       _loadTimeoutTimer?.cancel();
