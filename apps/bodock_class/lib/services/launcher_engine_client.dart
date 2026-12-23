@@ -21,33 +21,58 @@ class LauncherEngineClient {
     PlatformIoBridge? ioBridge,
     this.enableProcessSpawn = true,
     this.seedDefaultSystemApps = true,
+    Duration connectTimeout = const Duration(seconds: 8),
+    Duration rpcTimeout = const Duration(seconds: 5),
   })  : _channel = channel ?? const MethodChannel('com.launcher3.flutter/engine'),
         _customTransport = rpcTransport,
-        _ioBridge = ioBridge ?? createPlatformIoBridge();
+        _ioBridge = ioBridge ?? createPlatformIoBridge(),
+        _connectTimeout = connectTimeout,
+        _rpcTimeout = rpcTimeout,
+        _fallback = _FallbackWorkspaceMirror(
+          seedDefaultSystemApps: seedDefaultSystemApps,
+        );
 
   final MethodChannel _channel;
   final EngineRpcTransport? _customTransport;
   final PlatformIoBridge _ioBridge;
   final bool enableProcessSpawn;
   final bool seedDefaultSystemApps;
+  final Duration _connectTimeout;
+  final Duration _rpcTimeout;
 
   EngineBackend _backend = EngineBackend.standaloneFallback;
   JvmEngineProcess? _jvmProcess;
-
-  late _FallbackWorkspaceMirror _fallback;
+  final _FallbackWorkspaceMirror _fallback;
   bool _initialized = false;
+  int _lifecycleEpoch = 0;
+  Future<EngineWorkspaceState>? _connectInFlight;
 
   EngineBackend get backend => _backend;
 
-  Future<EngineWorkspaceState> connect() async {
+  Future<EngineWorkspaceState> connect() {
     if (_initialized) {
       return getState();
     }
-    _fallback = _FallbackWorkspaceMirror(
-      seedDefaultSystemApps: seedDefaultSystemApps,
-    );
+    final existing = _connectInFlight;
+    if (existing != null) {
+      return existing;
+    }
+    final epoch = _lifecycleEpoch;
+    late final Future<EngineWorkspaceState> work;
+    work = _connectInternal(epoch).whenComplete(() {
+      if (identical(_connectInFlight, work)) {
+        _connectInFlight = null;
+      }
+    });
+    _connectInFlight = work;
+    return work;
+  }
 
+  Future<EngineWorkspaceState> _connectInternal(int epoch) async {
     if (_customTransport != null) {
+      if (epoch != _lifecycleEpoch) {
+        return _fallback.state(EngineBackend.standaloneFallback);
+      }
       _backend = EngineBackend.androidJava;
       _initialized = true;
       return getState();
@@ -58,7 +83,10 @@ class LauncherEngineClient {
         final raw = await _channel.invokeMethod<String>(
           'callEngine',
           {'request': jsonEncode({'method': 'ping'})},
-        );
+        ).timeout(_connectTimeout);
+        if (epoch != _lifecycleEpoch) {
+          return _fallback.state(EngineBackend.standaloneFallback);
+        }
         if (raw != null) {
           final parsed = _decodeJsonObject(raw);
           if (parsed != null && parsed['ok'] == true) {
@@ -71,12 +99,23 @@ class LauncherEngineClient {
         // Fallback below.
       } on MissingPluginException {
         // Fallback below.
+      } on TimeoutException {
+        // Fallback below.
       }
     }
 
     if (enableProcessSpawn && !kIsWeb && _ioBridge.isDesktop) {
-      final started = await _ioBridge.startJvmEngine();
+      JvmEngineProcess? started;
+      try {
+        started = await _ioBridge.startJvmEngine().timeout(_connectTimeout);
+      } catch (_) {
+        started = null;
+      }
       if (started != null) {
+        if (epoch != _lifecycleEpoch) {
+          await started.dispose();
+          return _fallback.state(EngineBackend.standaloneFallback);
+        }
         _jvmProcess = started;
         _backend = EngineBackend.jvmStdio;
         _initialized = true;
@@ -84,6 +123,9 @@ class LauncherEngineClient {
       }
     }
 
+    if (epoch != _lifecycleEpoch) {
+      return _fallback.state(EngineBackend.standaloneFallback);
+    }
     _backend = EngineBackend.standaloneFallback;
     _initialized = true;
     return _fallback.state(_backend);
@@ -108,7 +150,7 @@ class LauncherEngineClient {
     final encoded = jsonEncode(request);
     if (_customTransport != null) {
       try {
-        final raw = await _customTransport(encoded);
+        final raw = await _customTransport(encoded).timeout(_rpcTimeout);
         final parsed = _decodeJsonObject(raw);
         if (parsed != null) return parsed;
       } catch (_) {}
@@ -120,7 +162,7 @@ class LauncherEngineClient {
         final raw = await _channel.invokeMethod<String>(
           'callEngine',
           {'request': encoded},
-        );
+        ).timeout(_rpcTimeout);
         final parsed = _decodeJsonObject(raw);
         if (parsed != null) return parsed;
       } catch (_) {}
@@ -133,7 +175,7 @@ class LauncherEngineClient {
         return _fallback.handle(request, _backend);
       }
       try {
-        final raw = await process.sendLine(encoded);
+        final raw = await process.sendLine(encoded).timeout(_rpcTimeout);
         final parsed = _decodeJsonObject(raw);
         if (parsed != null) return parsed;
       } catch (_) {}
@@ -521,8 +563,13 @@ class LauncherEngineClient {
   }
 
   Future<void> dispose() async {
-    await _jvmProcess?.dispose();
+    _lifecycleEpoch++;
+    _initialized = false;
+    _backend = EngineBackend.standaloneFallback;
+    _connectInFlight = null;
+    final process = _jvmProcess;
     _jvmProcess = null;
+    await process?.dispose();
   }
 }
 
