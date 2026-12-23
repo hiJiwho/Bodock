@@ -171,10 +171,18 @@
     document.getElementById('gateBtn').onclick = () => firebase.auth().signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e => { document.getElementById('gateMsg').textContent = String(e.message || e); });
     firebase.auth().onAuthStateChanged(async (u) => {
       if (!u) { _gate.style.display = 'flex'; ADMIN_TOKEN = ''; return; }
-      ADMIN_TOKEN = await u.getIdToken();
-      const r = await _origFetch(`https://bodock-default-rtdb.asia-southeast1.firebasedatabase.app/bodock_admins/${u.uid}.json?auth=${encodeURIComponent(ADMIN_TOKEN)}`);
-      if ((await r.json()) === true) { _gate.style.display = 'none'; if (typeof loadSchools === 'function') loadSchools(); }
-      else { ADMIN_TOKEN = ''; document.getElementById('gateMsg').textContent = '관리자 권한이 없는 계정입니다: ' + (u.email || u.uid); firebase.auth().signOut(); }
+      try {
+        ADMIN_TOKEN = await u.getIdToken();
+        const r = await _origFetch(`https://bodock-default-rtdb.asia-southeast1.firebasedatabase.app/bodock_admins/${u.uid}.json?auth=${encodeURIComponent(ADMIN_TOKEN)}`);
+        if (!r.ok) {
+          throw new Error(`권한 확인 실패 (HTTP ${r.status})`);
+        }
+        if ((await r.json()) === true) { _gate.style.display = 'none'; if (typeof loadSchools === 'function') loadSchools(); }
+        else { ADMIN_TOKEN = ''; document.getElementById('gateMsg').textContent = '관리자 권한이 없는 계정입니다: ' + (u.email || u.uid); firebase.auth().signOut(); }
+      } catch (e) {
+        ADMIN_TOKEN = '';
+        document.getElementById('gateMsg').textContent = '관리자 인증 확인 오류: ' + String(e && e.message ? e.message : e);
+      }
     });
     const RTDB_BASE = "https://bodock-default-rtdb.asia-southeast1.firebasedatabase.app";
     const statusEl = document.getElementById('regStatus');
@@ -186,6 +194,7 @@
       statusEl.textContent = 'NEIS 검색 중...';
       try {
         const res = await fetch(`https://open.neis.go.kr/hub/schoolInfo?Type=json&SCHUL_NM=${encodeURIComponent(q)}`);
+        if (!res.ok) { statusEl.textContent = `NEIS 검색 실패 (HTTP ${res.status})`; return; }
         const data = await res.json();
         const rows = data?.schoolInfo?.[1]?.row || [];
         if (!rows.length) { box.classList.add('hidden'); statusEl.textContent = '검색 결과가 없습니다.'; return; }
@@ -251,12 +260,16 @@
           delBtn.textContent = '삭제';
           delBtn.addEventListener('click', async () => {
             if (!confirm(`학교 ID "${id}"를 삭제할까요?`)) return;
-            const delRes = await fetch(`${RTDB_BASE}/bodock_schools/${encodeURIComponent(id)}.json`, { method: 'DELETE' });
-            if (!delRes.ok) {
-              statusEl.textContent = `삭제 실패 (HTTP ${delRes.status})`;
-              return;
+            try {
+              const delRes = await fetch(`${RTDB_BASE}/bodock_schools/${encodeURIComponent(id)}.json`, { method: 'DELETE' });
+              if (!delRes.ok) {
+                statusEl.textContent = `삭제 실패 (HTTP ${delRes.status})`;
+                return;
+              }
+              await loadSchools();
+            } catch (e) {
+              statusEl.textContent = '삭제 오류: ' + String(e && e.message ? e.message : e);
             }
-            await loadSchools();
           });
           row.append(infoWrap, delBtn);
           listEl.appendChild(row);
@@ -280,13 +293,21 @@
         return;
       }
       statusEl.textContent = '등록 중...';
-      await fetch(`${RTDB_BASE}/bodock_schools/${encodeURIComponent(schoolId)}.json`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ schoolId, schoolName, officeCode, schoolCode, updatedAt: Date.now() }),
-      });
-      statusEl.textContent = `✓ ${schoolName} (${schoolId}) 등록 완료!`;
-      // loadSchools() is invoked after admin auth succeeds in onAuthStateChanged.
+      try {
+        const res = await fetch(`${RTDB_BASE}/bodock_schools/${encodeURIComponent(schoolId)}.json`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ schoolId, schoolName, officeCode, schoolCode, updatedAt: Date.now() }),
+        });
+        if (!res.ok) {
+          statusEl.textContent = `등록 실패 (HTTP ${res.status})`;
+          return;
+        }
+        statusEl.textContent = `✓ ${schoolName} (${schoolId}) 등록 완료!`;
+        await loadSchools();
+      } catch (e) {
+        statusEl.textContent = '등록 오류: ' + String(e && e.message ? e.message : e);
+      }
     };
 
     // loadSchools() is invoked after admin auth succeeds in onAuthStateChanged.
