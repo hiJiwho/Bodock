@@ -1,9 +1,61 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path_provider/path_provider.dart';
 
-/// Desktop/mobile file saver for PenDock exports (PNG / SVG).
+int _penExportTmpSeq = 0;
+
+String _sanitizePenExportFileName(String raw) {
+  final segments = raw
+      .trim()
+      .split(RegExp(r'[/\\]+'))
+      .where((s) => s.isNotEmpty)
+      .toList();
+  final base = segments.isEmpty ? '' : segments.last;
+  final cleaned = base
+      .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1F]'), '_')
+      .replaceAll(RegExp(r'[. ]+$'), '')
+      .trim();
+  if (cleaned.isEmpty || cleaned == '.' || cleaned == '..') {
+    return 'pendock_export';
+  }
+  return cleaned;
+}
+
+/// Saves PenDock export bytes into [targetDir] using a sanitized filename and
+/// atomic `.tmp` -> rename (with Windows copy fallback).
+@visibleForTesting
+Future<String> saveBodockPenExportFileToDir({
+  required Uint8List bytes,
+  required String fileName,
+  required Directory targetDir,
+}) async {
+  if (!await targetDir.exists()) {
+    await targetDir.create(recursive: true);
+  }
+  final safeName = _sanitizePenExportFileName(fileName);
+  final sep = Platform.pathSeparator;
+  final file = File('${targetDir.path}$sep$safeName');
+  final tmp = File('${file.path}.$pid.${++_penExportTmpSeq}.tmp');
+  try {
+    await tmp.writeAsBytes(bytes, flush: true);
+    try {
+      await tmp.rename(file.path);
+    } on FileSystemException {
+      await tmp.copy(file.path);
+    }
+  } finally {
+    try {
+      if (await tmp.exists()) {
+        await tmp.delete();
+      }
+    } catch (_) {}
+  }
+  return file.path;
+}
+
+/// Desktop/mobile file saver for PenDock exports.
 /// Saves to Downloads when available, falling back to documents or temp dir.
 Future<String?> saveBodockPenExportFile({
   required Uint8List bytes,
@@ -21,15 +73,9 @@ Future<String?> saveBodockPenExportFile({
   }
   targetDir ??= Directory.systemTemp;
 
-  if (!await targetDir.exists()) {
-    await targetDir.create(recursive: true);
-  }
-  final sanitized = fileName
-      .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1F]'), '_')
-      .trim();
-  final safeName = sanitized.isEmpty ? 'pendock_export' : sanitized;
-  final sep = Platform.pathSeparator;
-  final file = File('${targetDir.path}$sep$safeName');
-  await file.writeAsBytes(bytes, flush: true);
-  return file.path;
+  return saveBodockPenExportFileToDir(
+    bytes: bytes,
+    fileName: fileName,
+    targetDir: targetDir,
+  );
 }
