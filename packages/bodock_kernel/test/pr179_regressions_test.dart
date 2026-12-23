@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:bodock_kernel/bodock_kernel.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -70,6 +72,76 @@ void main() {
       expect(homeManager.cloudConnected, isFalse);
       expect(homeManager.cloudId, isNull);
     });
+
+    test('serializes rapid concurrent writes in order and leaves no orphan .tmp files', () async {
+      final firstStarted = Completer<void>();
+      final allowFirstRename = Completer<void>();
+      var renameCalls = 0;
+
+      BodockCloudSessionSignal.renameOverride = (tmp, dst) async {
+        renameCalls++;
+        if (renameCalls == 1) {
+          firstStarted.complete();
+          await allowFirstRename.future;
+        }
+        await File(tmp).rename(dst);
+      };
+
+      final tsBase = DateTime.now().millisecondsSinceEpoch;
+      final w1 = BodockCloudSessionSignal.write(
+        connected: true,
+        senderId: 'peer_a',
+        cloudId: '99',
+        ts: tsBase,
+      );
+      final w2 = BodockCloudSessionSignal.write(
+        connected: false,
+        senderId: 'peer_a',
+        ts: tsBase + 10,
+      );
+
+      await firstStarted.future;
+      allowFirstRename.complete();
+      await Future.wait([w1, w2]);
+
+      final decoded = await BodockCloudSessionSignal.read();
+      expect(decoded, isNotNull);
+      expect(decoded!['connected'], isFalse);
+      expect(decoded['ts'], tsBase + 10);
+
+      final leftovers = tmpDir
+          .listSync()
+          .where((e) => e.path.contains('.tmp.'))
+          .toList();
+      expect(leftovers, isEmpty);
+    });
+
+    test('retries rename on lock, falls back to copy, and cleans up .tmp even if copy fails', () async {
+      var renameAttempts = 0;
+      var copyAttempts = 0;
+      BodockCloudSessionSignal.renameOverride = (tmp, dst) async {
+        renameAttempts++;
+        throw const FileSystemException('simulated sharing violation');
+      };
+      BodockCloudSessionSignal.copyOverride = (tmp, dst) async {
+        copyAttempts++;
+        throw const FileSystemException('simulated copy lock');
+      };
+
+      await BodockCloudSessionSignal.write(
+        connected: true,
+        senderId: 'peer_b',
+        ts: DateTime.now().millisecondsSinceEpoch,
+      );
+
+      expect(renameAttempts, 3);
+      expect(copyAttempts, 1);
+      final leftovers = tmpDir
+          .listSync()
+          .where((e) => e.path.contains('.tmp.'))
+          .toList();
+      expect(leftovers, isEmpty);
+    });
   });
 
   group('PR #179 [2] TBP close guard & diagnostic file log', () {
@@ -126,6 +198,35 @@ void main() {
       expect(content, contains('pid=$pid'));
       expect(content, contains('SubWindow._handleEscapeClose'));
       expect(content, contains('ignored=true blocked=true reason=escape'));
+    });
+
+    testWidgets('SubWindow logs blocked Escape to tbp_close_diag.log while TBP close guard is active', (
+      WidgetTester tester,
+    ) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final manager = BodockModuleManager();
+      addTearDown(manager.dispose);
+
+      var closeCount = 0;
+      await tester.pumpWidget(
+        BodockModuleSubWindowApp(
+          args: const BodockSubWindowArgs(moduleId: 'mod-cloud', bare: true),
+          manager: manager,
+          onCloseOverride: () => closeCount++,
+        ),
+      );
+      await tester.pump();
+
+      BodockModalOverlayRegistry.instance.markTbpClosed();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+
+      expect(closeCount, 0);
+      final content = File(logPath).readAsStringSync();
+      expect(content, contains('SubWindow.onKeyEvent.blocked'));
+      expect(content, contains('tbpGuard=true'));
     });
   });
 }

@@ -17,14 +17,24 @@ class BodockCloudSessionSignal {
   @visibleForTesting
   static bool? isEnabledOverride;
 
+  @visibleForTesting
+  static Future<void> Function(String srcPath, String targetPath)?
+      renameOverride;
+
+  @visibleForTesting
+  static Future<void> Function(String srcPath, String targetPath)? copyOverride;
+
+  static int _writeSeq = 0;
+  static Future<void> _writeQueue = Future<void>.value();
+
   static bool get isSupported => isEnabledOverride ?? Platform.isWindows;
 
   static String? _resolveFilePath() {
     final override = signalFilePathOverride;
     if (override != null && override.isNotEmpty) return override;
     if (!Platform.isWindows) return null;
-    final appData = Platform.environment['APPDATA'];
-    if (appData == null || appData.trim().isEmpty) return null;
+    final appData = Platform.environment['APPDATA']?.trim();
+    if (appData == null || appData.isEmpty) return null;
     return '$appData${Platform.pathSeparator}com.launcher3'
         '${Platform.pathSeparator}Bo-dock'
         '${Platform.pathSeparator}cloud_session_signal.json';
@@ -37,10 +47,34 @@ class BodockCloudSessionSignal {
     String? teacherEmail,
     String? teacherName,
     int? ts,
+  }) {
+    final next = _writeQueue.then(
+      (_) => _writeInternal(
+        connected: connected,
+        senderId: senderId,
+        cloudId: cloudId,
+        teacherEmail: teacherEmail,
+        teacherName: teacherName,
+        ts: ts,
+      ),
+    );
+    _writeQueue = next.catchError((_) {});
+    return next;
+  }
+
+  static Future<void> _writeInternal({
+    required bool connected,
+    required String senderId,
+    String? cloudId,
+    String? teacherEmail,
+    String? teacherName,
+    int? ts,
   }) async {
     if (!isSupported) return;
     final path = _resolveFilePath();
     if (path == null || path.isEmpty) return;
+    File? tmp;
+    var renamed = false;
     try {
       final target = File(path);
       final parent = target.parent;
@@ -60,19 +94,43 @@ class BodockCloudSessionSignal {
           'teacherName': teacherName.trim(),
         'ts': ts ?? DateTime.now().millisecondsSinceEpoch,
       };
-      final tmp = File('$path.tmp.$pid.${DateTime.now().microsecondsSinceEpoch}');
+      final seq = ++_writeSeq;
+      tmp = File(
+        '$path.tmp.$pid.${DateTime.now().microsecondsSinceEpoch}.$seq',
+      );
       await tmp.writeAsString(jsonEncode(payload), flush: true);
-      try {
-        await tmp.rename(path);
-      } catch (_) {
-        // Windows rename can occasionally fail if target is concurrently opened
-        // for read; fall back to direct copy+delete.
-        await tmp.copy(path);
+
+      // Retry atomic rename briefly for transient Windows sharing locks
+      // before falling back to direct copy.
+      final renameFn =
+          renameOverride ?? (src, dst) => File(src).rename(dst);
+      for (var attempt = 0; attempt < 3; attempt++) {
         try {
-          await tmp.delete();
+          await renameFn(tmp.path, path);
+          renamed = true;
+          break;
+        } catch (_) {
+          if (attempt < 2) {
+            await Future<void>.delayed(
+              Duration(milliseconds: 20 * (attempt + 1)),
+            );
+          }
+        }
+      }
+      if (!renamed) {
+        final copyFn = copyOverride ?? (src, dst) => File(src).copy(dst);
+        await copyFn(tmp.path, path);
+      }
+    } catch (_) {
+    } finally {
+      if (!renamed && tmp != null) {
+        try {
+          if (await tmp.exists()) {
+            await tmp.delete();
+          }
         } catch (_) {}
       }
-    } catch (_) {}
+    }
   }
 
   static Future<Map<String, dynamic>?> read() async {
@@ -97,5 +155,7 @@ class BodockCloudSessionSignal {
   static void resetForTest() {
     signalFilePathOverride = null;
     isEnabledOverride = null;
+    renameOverride = null;
+    copyOverride = null;
   }
 }

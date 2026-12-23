@@ -17,8 +17,8 @@ class BodockTbpCloseDiag {
     final override = logFilePathOverride;
     if (override != null && override.isNotEmpty) return override;
     if (!Platform.isWindows) return null;
-    final appData = Platform.environment['APPDATA'];
-    if (appData == null || appData.trim().isEmpty) return null;
+    final appData = Platform.environment['APPDATA']?.trim();
+    if (appData == null || appData.isEmpty) return null;
     return '$appData${Platform.pathSeparator}com.launcher3'
         '${Platform.pathSeparator}Bo-dock'
         '${Platform.pathSeparator}tbp_close_diag.log';

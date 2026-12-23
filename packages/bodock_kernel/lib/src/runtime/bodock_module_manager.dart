@@ -8346,6 +8346,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
   void Function()? _cloudWebStorageSyncDispose;
   void Function()? _cloudBroadcastSyncDispose;
   Timer? _cloudSignalPollTimer;
+  bool _isCloudSignalPolling = false;
   int _lastAppliedCloudSignalTs = 0;
   late final String _cloudTabPeerId = 'peer_${_randomHex(8)}';
 
@@ -8390,7 +8391,20 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
   Future<void> pollCloudSessionSignalNowForTest() => _pollCloudSessionSignal();
 
   Future<void> _pollCloudSessionSignal() async {
-    if (_disposed || !BodockCloudSessionSignal.isSupported) return;
+    if (_disposed ||
+        _isCloudSignalPolling ||
+        !BodockCloudSessionSignal.isSupported) {
+      return;
+    }
+    _isCloudSignalPolling = true;
+    try {
+      await _pollCloudSessionSignalBody();
+    } finally {
+      _isCloudSignalPolling = false;
+    }
+  }
+
+  Future<void> _pollCloudSessionSignalBody() async {
     final signal = await BodockCloudSessionSignal.read();
     if (_disposed || signal == null) return;
     final senderId = signal['senderId']?.toString() ?? '';
