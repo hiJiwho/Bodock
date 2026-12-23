@@ -691,6 +691,116 @@ void main() {
       expect(connectHtml, isNot(contains('bodock.web.app')));
     });
   });
+
+  test(
+    'PR #178: TBP close detaches Windows WebView2 texture BEFORE Navigator.pop and reclaims focus AFTER dispose',
+    () {
+      final dialogSrc = File(
+        'lib/src/ui/bodock_tbp_viewer_dialog.dart',
+      ).readAsStringSync();
+      final webviewSrc = File(
+        'lib/src/evc/bodock_native_webview.dart',
+      ).readAsStringSync();
+
+      // 1. _handleClosePressed must detach Windows texture before popping dialog
+      final closeIdx = dialogSrc.indexOf('Future<void> _handleClosePressed(');
+      final teardownIdx = dialogSrc.indexOf('Future<void> _teardownPlatformWebViewAfterPop(');
+      expect(closeIdx, greaterThan(0));
+      expect(teardownIdx, greaterThan(closeIdx));
+      final closeBody = dialogSrc.substring(closeIdx, teardownIdx);
+      expect(closeBody, contains('detachWindowsForBackgroundDispose()'));
+      expect(
+        closeBody.indexOf('detachWindowsForBackgroundDispose()'),
+        lessThan(closeBody.indexOf('routeNav.pop()')),
+      );
+
+      // 2. _teardownPlatformWebViewAfterPop must await pending dispose BEFORE reclaimHostFocus
+      final teardownEnd = dialogSrc.indexOf('Future<void> _onPageJumpSubmitted', teardownIdx);
+      final teardownBody = dialogSrc.substring(teardownIdx, teardownEnd);
+      expect(teardownBody, contains('awaitPendingWindowsDispose()'));
+      expect(
+        teardownBody.indexOf('awaitPendingWindowsDispose()'),
+        lessThan(teardownBody.indexOf('reclaimHostFocus(blurDom: false)')),
+      );
+
+      // 3. PopScope(canPop: false) guards TBP dialog against DismissIntent bypass
+      expect(dialogSrc, contains('PopScope('));
+      expect(dialogSrc, contains('canPop: false'));
+
+      // 4. BodockNativeWebViewController.dispose() must await _awaitTextureUnmountFrame before _enqueueWindowsDispose
+      final dispIdx = webviewSrc.indexOf('void dispose() {');
+      expect(dispIdx, greaterThan(0));
+      final dispBody = webviewSrc.substring(dispIdx, dispIdx + 600);
+      expect(dispBody, contains('_awaitTextureUnmountFrame().then((_) => _enqueueWindowsDispose(wc))'));
+    },
+  );
+
+  testWidgets(
+    'PR #178: TBP title-bar focus + single Esc closes ONLY TBP dialog and never closes host sub-window',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      BodockModalOverlayRegistry.instance.resetForTest();
+      final webCtrl = BodockNativeWebViewController();
+      webCtrl.headlessJsEvaluator = (_) async => null;
+      addTearDown(webCtrl.dispose);
+
+      var hostClosed = false;
+      final hostNavKey = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: hostNavKey,
+          home: Focus(
+            autofocus: true,
+            onKeyEvent: (_, event) {
+              if (event.logicalKey == LogicalKeyboardKey.escape &&
+                  event is KeyDownEvent &&
+                  !BodockModalOverlayRegistry.instance.isEscapeBlocked) {
+                hostClosed = true;
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            },
+            child: const Scaffold(body: Text('CloudDock SubWindow Host')),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      unawaited(
+        showDialog<void>(
+          context: hostNavKey.currentContext!,
+          builder: (_) => BodockTbpViewerDialog(
+            title: 'Kor2-1.tbp',
+            url: 'https://example.invalid/kor2-1.html',
+            webViewController: webCtrl,
+            onOpenExternal: () async {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Click TBP title bar (simulating real-device Flutter focus)
+      await tester.tap(find.text('Kor2-1.tbp'));
+      await tester.pump();
+
+      // Press Esc once (KeyDown + KeyUp)
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(find.byKey(const Key('bodock_tbp_viewer_dialog')), findsNothing);
+      expect(find.text('CloudDock SubWindow Host'), findsOneWidget);
+      expect(hostClosed, isFalse);
+      expect(BodockModalOverlayRegistry.instance.isEscapeBlocked, isTrue);
+
+      BodockModalOverlayRegistry.instance.resetForTest();
+    },
+  );
 }
 
 class _DelayedDisposeWebViewController extends BodockNativeWebViewController {

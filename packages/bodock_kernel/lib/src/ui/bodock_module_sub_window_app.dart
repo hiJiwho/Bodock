@@ -103,7 +103,7 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
 
   void _handleEscapeClose() {
     if (_shouldIgnoreEscapeForOverlay) return;
-    unawaited(_handleClose());
+    unawaited(_handleClose(reason: 'escape'));
   }
   bool _isMaximized = true;
   Timer? _resizeDebounce;
@@ -312,9 +312,15 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
     }
   }
 
-  Future<void> _handleClose() async {
+  Future<void> _handleClose({String reason = 'unknown'}) async {
     if (_closing) return;
     _closing = true;
+    debugPrint(
+      '[SubWindow] _handleClose(reason=$reason, '
+      'blocked=${BodockModalOverlayRegistry.instance.isEscapeBlocked}, '
+      'frameGuard=$_overlayPopFrameGuard, '
+      'canPop=${_navigatorKey.currentState?.canPop() == true})',
+    );
     await _persistCurrentWindowSize();
     final override = widget.onCloseOverride;
     if (override != null) {
@@ -385,7 +391,7 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
                           _overlayPopFrameGuard) {
                         return;
                       }
-                      unawaited(_handleClose());
+                      unawaited(_handleClose(reason: 'titlebar_close'));
                     },
                     onDragStart: _isMaximized
                         ? null
@@ -414,7 +420,7 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
                               hideHeader: true,
                               onClose: () {
                                 if (_shouldIgnoreEscapeForOverlay) return;
-                                unawaited(_handleClose());
+                                unawaited(_handleClose(reason: 'module_on_close'));
                               },
                             ),
                           ),

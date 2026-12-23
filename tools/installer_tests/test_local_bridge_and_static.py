@@ -513,6 +513,12 @@ class StaticContractAndSyntaxTests(unittest.TestCase):
         self.assertIn(r"install\.753210\.xyz", url_val)
         self.assertIn("bodock-install.web.app", url_val)
         self.assertIn("Bodock-releases|Bodock|Codock", url_val)
+        self.assertIn("ProcessCleanupHelper.StopAppProcessesAsync", engine)
+        self.assertIn("ProcessCleanupHelper.ExtractEntryWithRetry", engine)
+        self.assertLess(
+            engine.index("ProcessCleanupHelper.StopAppProcessesAsync"),
+            engine.index("ExtractZipSafely(zipPath, installDir)"),
+        )
         self.assertIn("release-assets.githubusercontent.com", url_val)
         self.assertIn("rawPath.ToLowerInvariant()", url_val)
         self.assertIn("IsAllowedExternalUrl", url_val)

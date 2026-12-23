@@ -449,6 +449,35 @@ class BodockNativeWebViewController extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// Waits for any serialized background Windows WebView2 teardown to settle.
+  static Future<void> awaitPendingWindowsDispose() =>
+      _awaitPendingWindowsDispose();
+
+  /// Detaches the Windows WebView2 texture from the Flutter layer tree and
+  /// waits for two unmount frames (~32 ms) before scheduling slow COM
+  /// `suspend/stop/dispose` in the background. Safe to call right before
+  /// `Navigator.pop()` so `dispose()` never races with `TextureBridgeGpu`.
+  Future<void> detachWindowsForBackgroundDispose() async {
+    _disposeGeneration++;
+    _loadGeneration++;
+    _windowsReady = false;
+    _isReady = false;
+    final cancelSubs = _onCancelWindowsSubs;
+    _onCancelWindowsSubs = null;
+    cancelSubs?.call();
+    final wc = _windowsController;
+    _windowsController = null;
+    _flutterController = null;
+    _safeNotifyListeners();
+    if (wc != null) {
+      await _awaitTextureUnmountFrame();
+    }
+    unawaited(releaseHostedHtml());
+    if (wc != null) {
+      unawaited(_enqueueWindowsDispose(wc));
+    }
+  }
+
   Future<void> disposePlatformWebView() async {
     _disposeGeneration++;
     _loadGeneration++;
@@ -540,7 +569,9 @@ class BodockNativeWebViewController extends ChangeNotifier {
     final wc = _windowsController;
     _windowsController = null;
     if (wc != null) {
-      unawaited(_enqueueWindowsDispose(wc));
+      unawaited(
+        _awaitTextureUnmountFrame().then((_) => _enqueueWindowsDispose(wc)),
+      );
     }
     _flutterController = null;
     super.dispose();

@@ -4873,40 +4873,70 @@ class _BodockCloudLiveBodyState extends State<_BodockCloudLiveBody> {
                           ),
                         ],
                         const SizedBox(height: 6),
-                        GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: widget.isResizing ? null : onRefreshQr,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: cyan.withValues(alpha: 0.20),
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(
-                                color: cyan.withValues(alpha: 0.55),
-                                width: 0.9,
+                        Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            key: const Key('clouddock_qr_refresh_button'),
+                            mouseCursor: SystemMouseCursors.click,
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: (widget.isResizing || creatingQr)
+                                ? null
+                                : onRefreshQr,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(
+                                minHeight: 36,
+                                minWidth: 88,
                               ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.refresh_rounded,
-                                  size: 12,
-                                  color: cyan,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  'QR 새로고침',
-                                  style: TextStyle(
-                                    color: widget.style.primaryTextColor,
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w800,
+                              child: Center(
+                                widthFactor: 1.0,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: cyan.withValues(
+                                      alpha: creatingQr ? 0.10 : 0.20,
+                                    ),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: cyan.withValues(
+                                        alpha: creatingQr ? 0.30 : 0.55,
+                                      ),
+                                      width: 0.9,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (creatingQr)
+                                        const SizedBox(
+                                          width: 12,
+                                          height: 12,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 1.8,
+                                            color: cyan,
+                                          ),
+                                        )
+                                      else
+                                        const Icon(
+                                          Icons.refresh_rounded,
+                                          size: 13,
+                                          color: cyan,
+                                        ),
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        'QR 새로고침',
+                                        style: TextStyle(
+                                          color: widget.style.primaryTextColor,
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                              ],
+                              ),
                             ),
                           ),
                         ),
@@ -4945,23 +4975,47 @@ class _BodockCloudLiveBodyState extends State<_BodockCloudLiveBody> {
                 ),
                 if (bh >= 132) ...[
                   const SizedBox(height: 4),
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: widget.isResizing ? null : onRefreshQr,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: cyan.withValues(alpha: 0.18),
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: cyan.withValues(alpha: 0.5)),
-                      ),
-                      child: const Text(
-                        'QR 새로고침',
-                        style: TextStyle(
-                          color: cyan,
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w800,
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      key: const Key('clouddock_qr_refresh_button'),
+                      mouseCursor: SystemMouseCursors.click,
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: (widget.isResizing || creatingQr)
+                          ? null
+                          : onRefreshQr,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minHeight: 34,
+                          minWidth: 84,
+                        ),
+                        child: Center(
+                          widthFactor: 1.0,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: cyan.withValues(
+                                alpha: creatingQr ? 0.10 : 0.18,
+                              ),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: cyan.withValues(
+                                  alpha: creatingQr ? 0.28 : 0.5,
+                                ),
+                              ),
+                            ),
+                            child: const Text(
+                              'QR 새로고침',
+                              style: TextStyle(
+                                color: cyan,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),

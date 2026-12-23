@@ -46,6 +46,13 @@ internal sealed class InstallEngine
             reportProgress(descriptor.Id, $"{descriptor.DisplayName} 다운로드 중...");
             await DownloadVerifiedAsync(downloadUrl, zipPath, ct).ConfigureAwait(false);
 
+            reportProgress(descriptor.Id, $"실행 중인 {descriptor.DisplayName} 종료 확인 중...");
+            await ProcessCleanupHelper.StopAppProcessesAsync(
+                installDir,
+                descriptor,
+                msg => reportProgress(descriptor.Id, msg),
+                ct).ConfigureAwait(false);
+
             reportProgress(descriptor.Id, $"{descriptor.DisplayName} 압축 해제 중...");
             ExtractZipSafely(zipPath, installDir);
 
@@ -210,7 +217,9 @@ internal sealed class InstallEngine
             if (!string.IsNullOrEmpty(parent))
                 Directory.CreateDirectory(parent);
 
-            entry.ExtractToFile(destFull, overwrite: true);
+            ProcessCleanupHelper.ExtractEntryWithRetry(
+                () => entry.ExtractToFile(destFull, overwrite: true),
+                name);
         }
     }
 

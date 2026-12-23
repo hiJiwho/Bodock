@@ -1489,6 +1489,7 @@ class BodockModuleManager extends ChangeNotifier {
   // Shared reactive CloudDock state & background RTDB polling
   bool _cloudConnected = false;
   bool _cloudCreatingQr = false;
+  int _cloudQrRequestGen = 0;
   bool _cloudLoadingFiles = false;
   bool _cloudUsingLiveDrive = false;
   String? _cloudTeacherName;
@@ -8553,6 +8554,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
   }
 
   Future<void> _createCloudQrSession() async {
+    final requestGen = ++_cloudQrRequestGen;
     _stopCloudQrPolling();
     _cloudCreatingQr = true;
     _cloudQrStatusText = 'Firebase RTDB 패스키 세션 생성 중...';
@@ -8602,9 +8604,24 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
       rtdbReady = false;
     }
 
+    if (_disposed || requestGen != _cloudQrRequestGen) {
+      if (rtdbReady) {
+        unawaited(_deleteCloudRtdbSession(sessionId));
+      }
+      return;
+    }
+
+    final computedOtp = await _computeCurrentSteganoOtp();
+    if (_disposed || requestGen != _cloudQrRequestGen) {
+      if (rtdbReady) {
+        unawaited(_deleteCloudRtdbSession(sessionId));
+      }
+      return;
+    }
+
     _cloudSessionId = sessionId;
     _cloudQrUrl = pairUrl;
-    _cloudOtp = await _computeCurrentSteganoOtp();
+    _cloudOtp = computedOtp;
     _cloudQrStartedAt = DateTime.now();
     _cloudCreatingQr = false;
     _cloudQrStatusText = rtdbReady
