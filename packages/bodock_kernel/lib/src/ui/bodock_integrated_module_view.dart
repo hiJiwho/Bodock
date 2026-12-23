@@ -3733,6 +3733,7 @@ class _BodockIntegratedModuleViewState
       _showCloudSnackBar(res['error'].toString());
     } else {
       setState(() => _loading = false);
+      _showCloudSnackBar('TBP 링크 저장에 실패했습니다. 다시 시도해 주세요.');
     }
   }
 
@@ -8810,19 +8811,32 @@ class _BodockTbpLinkFormDialog extends StatefulWidget {
 class _BodockTbpLinkFormDialogState extends State<_BodockTbpLinkFormDialog> {
   late final TextEditingController _titleCtrl;
   late final TextEditingController _urlCtrl;
+  late final FocusNode _titleFocusNode;
+  late final FocusNode _urlFocusNode;
 
   @override
   void initState() {
     super.initState();
     _titleCtrl = TextEditingController(text: widget.initialTitle);
     _urlCtrl = TextEditingController(text: widget.initialUrl);
+    _titleFocusNode = FocusNode(debugLabel: 'tbp_link_title');
+    _urlFocusNode = FocusNode(debugLabel: 'tbp_link_url');
   }
 
   @override
   void dispose() {
+    _titleFocusNode.dispose();
+    _urlFocusNode.dispose();
     _titleCtrl.dispose();
     _urlCtrl.dispose();
     super.dispose();
+  }
+
+  void _submit() {
+    Navigator.of(context).pop((
+      title: _titleCtrl.text.trim(),
+      url: _urlCtrl.text.trim(),
+    ));
   }
 
   @override
@@ -8832,27 +8846,55 @@ class _BodockTbpLinkFormDialogState extends State<_BodockTbpLinkFormDialog> {
       title: Text(
         widget.isEdit ? 'TBP 스마트 교과서 링크 수정' : 'TBP 스마트 교과서 링크 추가',
       ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(
-            key: const Key('bodock_tbp_title_input'),
-            controller: _titleCtrl,
-            decoration: const InputDecoration(
-              labelText: '교과서 이름',
-              hintText: '예: 중2 국어 2-1 (지학사)',
-            ),
+      content: SizedBox(
+        width: 420,
+        child: FocusTraversalGroup(
+          policy: OrderedTraversalPolicy(),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              FocusTraversalOrder(
+                order: const NumericFocusOrder(1),
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onTap: () => _titleFocusNode.requestFocus(),
+                  child: TextField(
+                    key: const Key('bodock_tbp_title_input'),
+                    controller: _titleCtrl,
+                    focusNode: _titleFocusNode,
+                    autofocus: true,
+                    textInputAction: TextInputAction.next,
+                    onSubmitted: (_) => _urlFocusNode.requestFocus(),
+                    decoration: const InputDecoration(
+                      labelText: '교과서 이름',
+                      hintText: '예: 중2 국어 2-1 (지학사)',
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              FocusTraversalOrder(
+                order: const NumericFocusOrder(2),
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onTap: () => _urlFocusNode.requestFocus(),
+                  child: TextField(
+                    key: const Key('bodock_tbp_url_input'),
+                    controller: _urlCtrl,
+                    focusNode: _urlFocusNode,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) => _submit(),
+                    decoration: const InputDecoration(
+                      labelText: 'TBP 웹 URL',
+                      hintText: 'https://s3.ap-northeast-2.amazonaws.com/...',
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 10),
-          TextField(
-            key: const Key('bodock_tbp_url_input'),
-            controller: _urlCtrl,
-            decoration: const InputDecoration(
-              labelText: 'TBP 웹 URL',
-              hintText: 'https://s3.ap-northeast-2.amazonaws.com/...',
-            ),
-          ),
-        ],
+        ),
       ),
       actions: [
         TextButton(
@@ -8861,10 +8903,7 @@ class _BodockTbpLinkFormDialogState extends State<_BodockTbpLinkFormDialog> {
         ),
         FilledButton(
           key: const Key('bodock_tbp_save_button'),
-          onPressed: () => Navigator.of(context).pop((
-            title: _titleCtrl.text.trim(),
-            url: _urlCtrl.text.trim(),
-          )),
+          onPressed: _submit,
           child: const Text('저장'),
         ),
       ],
