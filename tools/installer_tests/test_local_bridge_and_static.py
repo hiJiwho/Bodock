@@ -651,5 +651,15 @@ class StaticContractAndSyntaxTests(unittest.TestCase):
                     i += 1
         self.assertEqual(issues, [], f"Unrecognized C# string escape(s): {issues}")
 
+
+    def test_install_sh_concurrency_and_download_guards(self):
+        sh_text = (INSTALL_DIR / "install.sh").read_text(encoding="utf-8")
+        self.assertIn("_CONSENT_LOCK = threading.Lock()", sh_text)
+        self.assertIn("_INSTALL_LOCK = threading.Lock()", sh_text)
+        self.assertIn("os.replace(tmp_path, cfg_path)", sh_text)
+        self.assertIn('error": "install_in_progress"', sh_text)
+        self.assertIn("Downloaded archive is empty", sh_text)
+        self.assertIn("(http.client.HTTPException, TimeoutError, OSError)", sh_text)
+
 if __name__ == "__main__":
     unittest.main()
