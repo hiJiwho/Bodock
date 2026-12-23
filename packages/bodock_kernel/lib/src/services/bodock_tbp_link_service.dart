@@ -47,19 +47,21 @@ class BodockTbpLink {
       return false;
     }
 
-    // Reject a second "://" before query/fragment (e.g. double-pasted URLs like
-    // "http://127.0.hhttp://127.0.0.1:8123/a.html0.1:8123/a.html").
+    // Extract raw authority before first '/', '?' or '#' so valid paths
+    // containing embedded URLs (e.g. "/redirect/https://www.neis.go.kr") are
+    // allowed while double-pasted authorities remain rejected.
     final rest = trimmed.substring(schemeEnd);
     final queryOrFragIdx = rest.indexOf(RegExp(r'[?#]'));
     final authorityAndPath =
         queryOrFragIdx >= 0 ? rest.substring(0, queryOrFragIdx) : rest;
-    if (authorityAndPath.contains('://')) return false;
-
-    // Extract raw authority before first '/', '?' or '#'.
     final slashIdx = authorityAndPath.indexOf('/');
     final authority =
         slashIdx >= 0 ? authorityAndPath.substring(0, slashIdx) : authorityAndPath;
-    if (authority.isEmpty || authority.contains('@')) return false;
+    if (authority.isEmpty ||
+        authority.contains('@') ||
+        authority.contains('://')) {
+      return false;
+    }
 
     // Validate host & optional port directly on raw authority so empty ports
     // (e.g. "host:") and malformed IPv6 brackets are rejected.
