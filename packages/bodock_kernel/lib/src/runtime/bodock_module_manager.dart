@@ -267,6 +267,18 @@ class BodockModuleManager extends ChangeNotifier {
     await future;
   }
 
+  /// Ensures existing TBP links are loaded (with 1 automatic retry) before any
+  /// mutating operation (`saveTbpLink`, `updateTbpLink`, `deleteTbpLink`) so a
+  /// transient load error on SharedPreferences platforms never overwrites or
+  /// wipes previously saved links.
+  Future<bool> _ensureTbpLinksLoadedForMutation() async {
+    await _ensureTbpLinksLoaded();
+    if (!_tbpLinksLoaded) {
+      await _ensureTbpLinksLoaded();
+    }
+    return _tbpLinksLoaded;
+  }
+
   Future<bool> _persistTbpLinks({
     BodockTbpLink? upserted,
     String? deletedId,
@@ -4763,7 +4775,12 @@ class BodockModuleManager extends ChangeNotifier {
             'origin': 'local-fallback',
           };
         case 'saveTbpLink':
-          await _ensureTbpLinksLoaded();
+          if (!await _ensureTbpLinksLoadedForMutation()) {
+            return {
+              'ok': false,
+              'error': '기존 TBP 링크를 불러오지 못해 작업을 중단했습니다: ${_tbpLinksLoadError ?? 'unknown'}',
+            };
+          }
           final rawUrl = (params['url'] ?? '').toString().trim();
           final rawTitle = (params['title'] ?? '').toString().trim();
           if (!BodockTbpLink.isValidTbpUrl(rawUrl)) {
@@ -4824,7 +4841,12 @@ class BodockModuleManager extends ChangeNotifier {
             'file': link.toFileEntry(),
           };
         case 'updateTbpLink':
-          await _ensureTbpLinksLoaded();
+          if (!await _ensureTbpLinksLoadedForMutation()) {
+            return {
+              'ok': false,
+              'error': '기존 TBP 링크를 불러오지 못해 작업을 중단했습니다: ${_tbpLinksLoadError ?? 'unknown'}',
+            };
+          }
           final updateId = (params['id'] ?? '').toString().trim();
           final updateUrl = (params['url'] ?? '').toString().trim();
           final updateTitle = (params['title'] ?? '').toString().trim();
@@ -4883,7 +4905,12 @@ class BodockModuleManager extends ChangeNotifier {
             'file': updatedLink.toFileEntry(),
           };
         case 'deleteTbpLink':
-          await _ensureTbpLinksLoaded();
+          if (!await _ensureTbpLinksLoadedForMutation()) {
+            return {
+              'ok': false,
+              'error': '기존 TBP 링크를 불러오지 못해 작업을 중단했습니다: ${_tbpLinksLoadError ?? 'unknown'}',
+            };
+          }
           final deleteId = (params['id'] ?? '').toString().trim();
           if (deleteId.isEmpty) {
             return {'ok': false, 'error': '삭제할 TBP ID가 필요합니다.'};
