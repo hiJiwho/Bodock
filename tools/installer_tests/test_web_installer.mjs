@@ -356,3 +356,67 @@ test('QA-D: boot() sets h1 textContent and document.title based on codock-only v
     assert.equal(mockDoc.title, tc.expected, `document.title mismatch for ${tc.hostname}${tc.search}`);
   }
 });
+
+
+test('origin_denied notifies listeners without ReferenceError (emit->notify) and startInstall guards double-submit/timeout', async () => {
+  const manifest = appsManifest;
+  const observed = [];
+  let installCalls = 0;
+
+  const ctrlDenied = App.createInstallerController({
+    manifestUrl: '/apps.json',
+    pingIntervalMs: 1000,
+    getLocation: () => ({ hostname: 'windows.bodock.install.753210.xyz', search: '' }),
+    getUserAgent: () => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+    isDocumentHidden: () => false,
+    document: { title: '', querySelector: () => null },
+    fetch: async (url) => {
+      if (url === '/apps.json') return { ok: true, status: 200, json: async () => manifest };
+      if (url.endsWith('/ping')) {
+        return { ok: false, status: 403, json: async () => ({ error: 'origin_denied', message: 'denied' }) };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    },
+    onStateChange: (s) => observed.push(s.phase),
+  });
+
+  await ctrlDenied.boot();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(ctrlDenied.getState().phase, App.STATES.BRIDGE_DENIED);
+  assert.ok(observed.includes(App.STATES.BRIDGE_DENIED));
+
+  const ctrlTimeout = App.createInstallerController({
+    manifestUrl: '/apps.json',
+    pingIntervalMs: 1000,
+    installTimeoutMs: 30,
+    getLocation: () => ({ hostname: 'windows.bodock.install.753210.xyz', search: '' }),
+    getUserAgent: () => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+    isDocumentHidden: () => false,
+    document: { title: '', querySelector: () => null },
+    fetch: async (url, init) => {
+      if (url === '/apps.json') return { ok: true, status: 200, json: async () => manifest };
+      if (url.endsWith('/ping')) {
+        return { ok: true, status: 200, json: async () => ({ status: 'ready', os: 'windows', version: '1.0.0' }) };
+      }
+      if (url.endsWith('/install')) {
+        installCalls += 1;
+        return new Promise((_resolve, reject) => {
+          init.signal.addEventListener('abort', () => reject(new Error('aborted')));
+        });
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    },
+  });
+
+  await ctrlTimeout.boot();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(ctrlTimeout.getState().phase, App.STATES.OPTIONS_READY);
+
+  const p1 = ctrlTimeout.startInstall();
+  const p2 = ctrlTimeout.startInstall();
+  assert.equal(await p2, null);
+  assert.equal(installCalls, 1);
+  assert.equal(await p1, null);
+  assert.equal(ctrlTimeout.getState().phase, App.STATES.INSTALL_ERROR);
+  assert.ok(ctrlTimeout.getState().errorMessage.includes('초과'));
+});
