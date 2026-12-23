@@ -37,10 +37,11 @@ class BodockDeepLinkDeduplicator {
     final normalized = rawUri.trim();
     if (normalized.isEmpty) return false;
     final now = _clock();
-    if (_lastUri == normalized &&
-        _lastAt != null &&
-        now.difference(_lastAt!) < window) {
-      return false;
+    if (_lastUri == normalized && _lastAt != null) {
+      final diff = now.difference(_lastAt!);
+      if (!diff.isNegative && diff < window) {
+        return false;
+      }
     }
     _lastUri = normalized;
     _lastAt = now;
@@ -66,6 +67,7 @@ class BodockDeepLinkService {
     'mod-teacher',
     'mod-mealcall-teacher',
     'mod-assessment-teacher',
+    'mod-msgdock-teacher',
   };
 
   static const Map<String, String> _hostToModuleMap = {
@@ -168,7 +170,8 @@ class BodockDeepLinkService {
       // Auth/OAuth/Connect routes always target CloudDock and cannot be hijacked by ?module=.
       moduleId = 'mod-clouddock';
     } else if (queryParameters['module']?.trim().isNotEmpty == true) {
-      moduleId = queryParameters['module']!.trim();
+      final rawModule = queryParameters['module']!.trim();
+      moduleId = _hostToModuleMap[rawModule.toLowerCase()] ?? rawModule;
     } else if (action == 'open' && effectiveSegments.isNotEmpty) {
       final candidate = effectiveSegments.first.toLowerCase();
       moduleId = _hostToModuleMap[candidate] ?? effectiveSegments.first;
@@ -193,7 +196,11 @@ class BodockDeepLinkService {
   }) {
     final target = route.moduleId?.trim();
     if (target == null || target.isEmpty) return null;
-    if (userRole != 'teacher' && _teacherOnlyModules.contains(target)) {
+    final normalizedTarget = target.toLowerCase();
+    final canonicalTarget =
+        _hostToModuleMap[normalizedTarget] ?? normalizedTarget;
+    if (userRole != 'teacher' &&
+        _teacherOnlyModules.contains(canonicalTarget)) {
       return null;
     }
     return target;
