@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -284,12 +285,17 @@ Future<BodockTbpPackageInfo?> resolveTbpPackageInfoImpl(
 /// Intercepts a WebView `downloadRequest` and caches supported files under
 /// `<tbpFolderPath>/Downloads/<dHash>/<filename>` so existing annotations are
 /// preserved across opens (mirrors Boardest `TbpDownloadInterceptor`).
+final Map<String, Future<BodockTbpDownloadResult>> _inFlightTbpDownloads =
+    <String, Future<BodockTbpDownloadResult>>{};
+int _tbpDownloadTempSeq = 0;
+
 Future<BodockTbpDownloadResult> handleTbpDownloadRequestImpl({
   required String tbpFolderPath,
   required String currentDhash,
   required String downloadUrl,
   required String filename,
   http.Client? client,
+  Duration timeout = const Duration(seconds: 20),
 }) async {
   final safeFilename = _sanitizeSegment(filename, fallback: 'resource');
   final safeHash = _sanitizeSegment(currentDhash, fallback: 'default');
@@ -302,8 +308,8 @@ Future<BodockTbpDownloadResult> handleTbpDownloadRequestImpl({
   final saveDir = Directory(_joinPath(_joinPath(baseFolder, 'Downloads'), safeHash));
   final targetFile = File(_joinPath(saveDir.path, safeFilename));
 
-  // Existing cached file -> reuse without re-downloading to preserve annotations.
-  if (targetFile.existsSync()) {
+  // Existing non-empty cached file -> reuse without re-downloading to preserve annotations.
+  if (targetFile.existsSync() && targetFile.lengthSync() > 0) {
     return BodockTbpDownloadResult(
       status: BodockTbpDownloadStatus.cached,
       filename: safeFilename,
@@ -330,38 +336,84 @@ Future<BodockTbpDownloadResult> handleTbpDownloadRequestImpl({
     );
   }
 
-  final ownsClient = client == null;
-  final httpClient = client ?? http.Client();
-  try {
-    final response = await httpClient.get(uri);
-    if (response.statusCode < 200 || response.statusCode >= 300) {
+  final dedupeKey = targetFile.absolute.path;
+  final existing = _inFlightTbpDownloads[dedupeKey];
+  if (existing != null) {
+    return await existing;
+  }
+
+  final work = () async {
+    final ownsClient = client == null;
+    final httpClient = client ?? http.Client();
+    File? tmpFile;
+    try {
+      final response = await httpClient.get(uri).timeout(timeout);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        return BodockTbpDownloadResult(
+          status: BodockTbpDownloadStatus.failed,
+          filename: safeFilename,
+          url: downloadUrl,
+          error: 'HTTP ${response.statusCode}',
+        );
+      }
+      if (response.bodyBytes.isEmpty) {
+        return BodockTbpDownloadResult(
+          status: BodockTbpDownloadStatus.failed,
+          filename: safeFilename,
+          url: downloadUrl,
+          error: '다운로드 응답이 비어 있습니다',
+        );
+      }
+      if (!saveDir.existsSync()) {
+        saveDir.createSync(recursive: true);
+      }
+      final seq = ++_tbpDownloadTempSeq;
+      tmpFile = File('${targetFile.path}.$pid.$seq.tmp');
+      tmpFile.writeAsBytesSync(response.bodyBytes, flush: true);
+      try {
+        tmpFile.renameSync(targetFile.path);
+      } on FileSystemException {
+        // Fallback if target is transiently locked on Windows.
+        tmpFile.copySync(targetFile.path);
+      }
+      return BodockTbpDownloadResult(
+        status: BodockTbpDownloadStatus.downloaded,
+        filename: safeFilename,
+        url: downloadUrl,
+        filePath: targetFile.path,
+      );
+    } on TimeoutException {
       return BodockTbpDownloadResult(
         status: BodockTbpDownloadStatus.failed,
         filename: safeFilename,
         url: downloadUrl,
-        error: 'HTTP ${response.statusCode}',
+        error: '다운로드 시간 초과 (${timeout.inSeconds}s)',
       );
+    } catch (e) {
+      return BodockTbpDownloadResult(
+        status: BodockTbpDownloadStatus.failed,
+        filename: safeFilename,
+        url: downloadUrl,
+        error: e.toString(),
+      );
+    } finally {
+      if (tmpFile != null && tmpFile.existsSync()) {
+        try {
+          tmpFile.deleteSync();
+        } catch (_) {}
+      }
+      if (ownsClient) {
+        httpClient.close();
+      }
     }
-    if (!saveDir.existsSync()) {
-      saveDir.createSync(recursive: true);
-    }
-    targetFile.writeAsBytesSync(response.bodyBytes, flush: true);
-    return BodockTbpDownloadResult(
-      status: BodockTbpDownloadStatus.downloaded,
-      filename: safeFilename,
-      url: downloadUrl,
-      filePath: targetFile.path,
-    );
-  } catch (e) {
-    return BodockTbpDownloadResult(
-      status: BodockTbpDownloadStatus.failed,
-      filename: safeFilename,
-      url: downloadUrl,
-      error: e.toString(),
-    );
+  }();
+
+  _inFlightTbpDownloads[dedupeKey] = work;
+  try {
+    return await work;
   } finally {
-    if (ownsClient) {
-      httpClient.close();
+    if (identical(_inFlightTbpDownloads[dedupeKey], work)) {
+      _inFlightTbpDownloads.remove(dedupeKey);
     }
   }
 }
