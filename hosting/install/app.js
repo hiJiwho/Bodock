@@ -218,6 +218,7 @@
     const onStateChange = (deps && deps.onStateChange) || (() => {});
     const manifestUrl = (deps && deps.manifestUrl) || './apps.json';
     const pingTimeoutMs = (deps && deps.pingTimeoutMs) || PING_TIMEOUT_MS;
+    const installTimeoutMs = (deps && deps.installTimeoutMs) || 180000;
     const pingIntervalMs = (deps && deps.pingIntervalMs) || PING_INTERVAL_MS;
 
     const state = createInitialState();
@@ -311,7 +312,7 @@
         state.bridgeConnected = false;
         state.phase = STATES.BRIDGE_DENIED;
         state.errorMessage = pong.message || '로컬 인스톨러 브리지 Origin 승인이 거부되었습니다. 에이전트를 다시 실행해 주세요.';
-        emit();
+        notify();
         return;
       }
       if (pong) {
@@ -470,6 +471,9 @@
     }
 
     async function startInstall() {
+      if (state.phase === STATES.INSTALLING) {
+        return null;
+      }
       let payload;
       try {
         payload = buildInstallPayload(state.manifest, state.os, state.selectedApps, state.options);
@@ -499,6 +503,14 @@
       }
 
       // Mode B: Local HTTP agent bridge (127.0.0.1:54321)
+      const controller = typeof AbortController === 'function' ? new AbortController() : null;
+      let timedOut = false;
+      const installTimer = controller
+        ? setTimer(() => {
+          timedOut = true;
+          try { controller.abort(); } catch (_) {}
+        }, installTimeoutMs)
+        : null;
       try {
         const res = await fetchImpl(`${bridgeBaseUrl()}/install`, {
           method: 'POST',
@@ -507,6 +519,7 @@
           cache: 'no-store',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
+          signal: controller ? controller.signal : undefined,
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || data.status === 'error') {
@@ -520,10 +533,14 @@
         return { transport: 'http', payload, response: data };
       } catch (err) {
         state.phase = STATES.INSTALL_ERROR;
-        state.errorMessage = err && err.message ? err.message : '로컬 에이전트와 통신하지 못했습니다.';
+        state.errorMessage = timedOut
+          ? '로컬 에이전트 설치 응답 시간이 초과되었습니다.'
+          : (err && err.message ? err.message : '로컬 에이전트와 통신하지 못했습니다.');
         state.progressLogs.push(`[오류] ${state.errorMessage}`);
         notify();
         return null;
+      } finally {
+        if (installTimer !== null) clearTimer(installTimer);
       }
     }
 

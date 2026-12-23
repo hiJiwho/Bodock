@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 class WindowsSystemAppEntry {
   const WindowsSystemAppEntry({
     required this.name,
@@ -41,6 +43,16 @@ class WindowsDesktopShellService {
   /// (`tools/installer/BoDockInstaller.cs`) that caused duplicate boot launches.
   static const List<String> legacyRunValueNames = <String>['BoDock'];
 
+  /// Maximum duration to wait for each `reg.exe` registry subprocess call.
+  @visibleForTesting
+  static Duration regCommandTimeout = const Duration(seconds: 10);
+
+  static Future<ProcessResult> _runReg(
+    WindowsRegCommandRunner runner,
+    List<String> args,
+  ) =>
+      runner('reg', args).timeout(regCommandTimeout);
+
   static String canonicalRunCommand(String executablePath) =>
       '"$executablePath" --desktop-takeover';
 
@@ -48,7 +60,7 @@ class WindowsDesktopShellService {
     String valueName,
     WindowsRegCommandRunner runner,
   ) async {
-    final res = await runner('reg', ['query', runRegKey, '/v', valueName]);
+    final res = await _runReg(runner, ['query', runRegKey, '/v', valueName]);
     return res.exitCode == 0;
   }
 
@@ -56,7 +68,7 @@ class WindowsDesktopShellService {
     String valueName,
     WindowsRegCommandRunner runner,
   ) async {
-    final res = await runner('reg', ['query', runRegKey, '/v', valueName]);
+    final res = await _runReg(runner, ['query', runRegKey, '/v', valueName]);
     if (res.exitCode != 0) return null;
     final out = res.stdout?.toString() ?? '';
     final pattern = RegExp(
@@ -119,7 +131,7 @@ class WindowsDesktopShellService {
     String valueName,
     WindowsRegCommandRunner runner,
   ) async {
-    final res = await runner('reg', [
+    final res = await _runReg(runner, [
       'delete',
       runRegKey,
       '/v',
@@ -144,7 +156,7 @@ class WindowsDesktopShellService {
       var ok = false;
       if (enabled) {
         final exe = executablePath ?? Platform.resolvedExecutable;
-        final res = await runner('reg', [
+        final res = await _runReg(runner, [
           'add',
           runRegKey,
           '/v',
@@ -212,7 +224,7 @@ class WindowsDesktopShellService {
 
       Future<bool> writeCanonicalForCurrentExe() async {
         final exe = executablePath ?? Platform.resolvedExecutable;
-        final res = await runner('reg', [
+        final res = await _runReg(runner, [
           'add',
           runRegKey,
           '/v',

@@ -1,46 +1,75 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
-import 'dart:io' show Directory, File, Platform, Process;
+import 'dart:io' show Directory, File, Platform, Process, ProcessResult;
+
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import 'platform_io_types.dart';
 
 PlatformIoBridge createBridge() => _IoPlatformBridge();
 
 class _IoJvmEngineProcess implements JvmEngineProcess {
-  _IoJvmEngineProcess(this._process) {
+  _IoJvmEngineProcess(
+    this._process, {
+    Duration rpcTimeout = const Duration(seconds: 5),
+  }) : _rpcTimeout = rpcTimeout {
     _stdoutSub = _process.stdout
         .transform(utf8.decoder)
         .transform(const LineSplitter())
         .listen(
       (line) {
         if (_pendingReplies.isNotEmpty) {
-          _pendingReplies.removeFirst().complete(line);
+          final pending = _pendingReplies.removeFirst();
+          if (!pending.isCompleted) {
+            pending.complete(line);
+          }
         }
       },
       onDone: () {
-        while (_pendingReplies.isNotEmpty) {
-          _pendingReplies
-              .removeFirst()
-              .completeError(StateError('JVM engine terminated'));
-        }
+        _failPendingReplies(StateError('JVM engine terminated'));
       },
     );
   }
 
   final Process _process;
+  final Duration _rpcTimeout;
   StreamSubscription<String>? _stdoutSub;
   final Queue<Completer<String>> _pendingReplies = Queue<Completer<String>>();
   Future<void> _rpcMutex = Future<void>.value();
+  bool _disposed = false;
+
+  void _failPendingReplies(Object error) {
+    while (_pendingReplies.isNotEmpty) {
+      final pending = _pendingReplies.removeFirst();
+      if (!pending.isCompleted) {
+        pending.completeError(error);
+      }
+    }
+  }
 
   @override
   Future<String> sendLine(String requestJson) {
+    if (_disposed) {
+      return Future<String>.error(StateError('JVM engine disposed'));
+    }
     final next = _rpcMutex.then((_) async {
+      if (_disposed) {
+        throw StateError('JVM engine disposed');
+      }
       final completer = Completer<String>();
       _pendingReplies.addLast(completer);
-      _process.stdin.writeln(requestJson);
-      await _process.stdin.flush();
-      return completer.future.timeout(const Duration(seconds: 5));
+      try {
+        _process.stdin.writeln(requestJson);
+        await _process.stdin.flush();
+        return await completer.future.timeout(_rpcTimeout);
+      } on TimeoutException {
+        _pendingReplies.remove(completer);
+        rethrow;
+      } catch (_) {
+        _pendingReplies.remove(completer);
+        rethrow;
+      }
     });
     _rpcMutex = next.then((_) {}, onError: (_) {});
     return next;
@@ -48,13 +77,53 @@ class _IoJvmEngineProcess implements JvmEngineProcess {
 
   @override
   Future<void> dispose() async {
+    _disposed = true;
     await _stdoutSub?.cancel();
     _stdoutSub = null;
+    _failPendingReplies(StateError('JVM engine disposed'));
     _process.kill();
   }
 }
 
+/// Creates a [_IoJvmEngineProcess] backed by [process] for unit testing.
+@visibleForTesting
+JvmEngineProcess createJvmEngineProcessForTest(
+  Process process, {
+  Duration rpcTimeout = const Duration(seconds: 5),
+}) =>
+    _IoJvmEngineProcess(process, rpcTimeout: rpcTimeout);
+
 class _IoPlatformBridge extends PlatformIoBridge {
+  @visibleForTesting
+  static Duration externalUrlTimeout = const Duration(seconds: 10);
+
+  @visibleForTesting
+  static Future<ProcessResult> Function(
+    String executable,
+    List<String> arguments,
+  )? externalUrlRunnerOverride;
+
+  @visibleForTesting
+  static Future<Process> Function(
+    String executable,
+    List<String> arguments,
+  )? jvmProcessStarterOverride;
+
+  @visibleForTesting
+  static String? engineJarPathOverride;
+
+  @visibleForTesting
+  static Duration jvmRpcTimeout = const Duration(seconds: 5);
+
+  @visibleForTesting
+  static void resetForTest() {
+    externalUrlTimeout = const Duration(seconds: 10);
+    externalUrlRunnerOverride = null;
+    jvmProcessStarterOverride = null;
+    engineJarPathOverride = null;
+    jvmRpcTimeout = const Duration(seconds: 5);
+  }
+
   @override
   HostOs get currentHostOs {
     if (Platform.isAndroid) return HostOs.android;
@@ -69,13 +138,15 @@ class _IoPlatformBridge extends PlatformIoBridge {
     if (!isDesktop) {
       return null;
     }
-    final jarPath = _locateEngineJar();
+    final jarPath = engineJarPathOverride ?? _locateEngineJar();
     if (jarPath == null) {
       return null;
     }
+    _IoJvmEngineProcess? handle;
     try {
-      final process = await Process.start('java', ['-jar', jarPath, '--stdio']);
-      final handle = _IoJvmEngineProcess(process);
+      final starter = jvmProcessStarterOverride ?? Process.start;
+      final process = await starter('java', ['-jar', jarPath, '--stdio']);
+      handle = _IoJvmEngineProcess(process, rpcTimeout: jvmRpcTimeout);
       final ping = await handle.sendLine(jsonEncode({'method': 'ping'}));
       final parsed = jsonDecode(ping) as Map<String, dynamic>;
       if (parsed['ok'] == true) {
@@ -84,6 +155,7 @@ class _IoPlatformBridge extends PlatformIoBridge {
       await handle.dispose();
       return null;
     } catch (_) {
+      await handle?.dispose();
       return null;
     }
   }
@@ -107,22 +179,57 @@ class _IoPlatformBridge extends PlatformIoBridge {
 
   @override
   Future<bool> openExternalUrl(String url) async {
+    final runner = externalUrlRunnerOverride ?? Process.run;
     try {
       if (Platform.isMacOS) {
-        final result = await Process.run('open', [url]);
+        final result = await runner('open', [url]).timeout(externalUrlTimeout);
         return result.exitCode == 0;
       }
       if (Platform.isWindows) {
-        final result = await Process.run('cmd', ['/c', 'start', '', url]);
+        final result = await runner('cmd', ['/c', 'start', '', url])
+            .timeout(externalUrlTimeout);
         return result.exitCode == 0;
       }
       if (Platform.isLinux) {
-        final result = await Process.run('xdg-open', [url]);
+        final result =
+            await runner('xdg-open', [url]).timeout(externalUrlTimeout);
         return result.exitCode == 0;
       }
     } catch (_) {
       return false;
     }
     return false;
+  }
+}
+
+/// Resets test hooks on [_IoPlatformBridge].
+@visibleForTesting
+void resetIoPlatformBridgeForTest() => _IoPlatformBridge.resetForTest();
+
+/// Configures test overrides on [_IoPlatformBridge].
+@visibleForTesting
+void configureIoPlatformBridgeForTest({
+  Duration? externalUrlTimeout,
+  Future<ProcessResult> Function(String executable, List<String> arguments)?
+      externalUrlRunnerOverride,
+  Future<Process> Function(String executable, List<String> arguments)?
+      jvmProcessStarterOverride,
+  String? engineJarPathOverride,
+  Duration? jvmRpcTimeout,
+}) {
+  if (externalUrlTimeout != null) {
+    _IoPlatformBridge.externalUrlTimeout = externalUrlTimeout;
+  }
+  if (externalUrlRunnerOverride != null) {
+    _IoPlatformBridge.externalUrlRunnerOverride = externalUrlRunnerOverride;
+  }
+  if (jvmProcessStarterOverride != null) {
+    _IoPlatformBridge.jvmProcessStarterOverride = jvmProcessStarterOverride;
+  }
+  if (engineJarPathOverride != null) {
+    _IoPlatformBridge.engineJarPathOverride = engineJarPathOverride;
+  }
+  if (jvmRpcTimeout != null) {
+    _IoPlatformBridge.jvmRpcTimeout = jvmRpcTimeout;
   }
 }

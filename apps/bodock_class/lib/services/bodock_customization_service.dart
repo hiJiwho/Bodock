@@ -39,15 +39,33 @@ class BodockCustomizationService extends ChangeNotifier {
   final Map<String, BodockItemCustomization> _items = {};
   final List<String> _photoWidgetPaths = [];
   String? _customWallpaperPath;
+  bool _disposed = false;
+  int _mutationGen = 0;
 
   List<String> get photoWidgetPaths => List.unmodifiable(_photoWidgetPaths);
   String? get customWallpaperPath => _customWallpaperPath;
 
   BodockItemCustomization? getFor(String targetId) => _items[targetId];
 
+  void _safeNotify() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
   Future<void> load() async {
+    final loadGen = _mutationGen;
     try {
       final prefs = await SharedPreferences.getInstance();
+      if (_disposed || loadGen != _mutationGen) return;
+
+      final loadedItems = <String, BodockItemCustomization>{};
       final raw = prefs.getString(_prefKey);
       if (raw != null && raw.isNotEmpty) {
         try {
@@ -56,7 +74,7 @@ class BodockCustomizationService extends ChangeNotifier {
             decoded.forEach((k, v) {
               if (v is Map) {
                 try {
-                  _items[k.toString()] = BodockItemCustomization.fromJson(
+                  loadedItems[k.toString()] = BodockItemCustomization.fromJson(
                     Map<String, dynamic>.from(v),
                   );
                 } catch (_) {}
@@ -65,57 +83,70 @@ class BodockCustomizationService extends ChangeNotifier {
           }
         } catch (_) {}
       }
+
+      _items
+        ..clear()
+        ..addAll(loadedItems);
+
       final rawPhotos = prefs.getStringList(_photoWidgetsKey);
+      _photoWidgetPaths.clear();
       if (rawPhotos != null) {
-        _photoWidgetPaths
-          ..clear()
-          ..addAll(rawPhotos);
+        _photoWidgetPaths.addAll(rawPhotos);
       }
+
       final savedWallpaper = prefs.getString(_customWallpaperKey);
       _customWallpaperPath =
           (savedWallpaper != null && savedWallpaper.trim().isNotEmpty)
               ? savedWallpaper.trim()
               : null;
     } catch (_) {}
-    notifyListeners();
+    if (_disposed || loadGen != _mutationGen) return;
+    _safeNotify();
   }
 
   Future<void> setCustomWallpaperPath(String? imagePath) async {
     final trimmed = imagePath?.trim();
-    final prefs = await SharedPreferences.getInstance();
+    _mutationGen++;
     if (trimmed == null || trimmed.isEmpty) {
       _customWallpaperPath = null;
-      await prefs.remove(_customWallpaperKey);
     } else {
       _customWallpaperPath = trimmed;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    if (trimmed == null || trimmed.isEmpty) {
+      await prefs.remove(_customWallpaperKey);
+    } else {
       await prefs.setString(_customWallpaperKey, trimmed);
     }
-    notifyListeners();
+    _safeNotify();
   }
 
   Future<void> saveCustomization(BodockItemCustomization item) async {
+    _mutationGen++;
     _items[item.targetId] = item;
     final prefs = await SharedPreferences.getInstance();
     final encoded = <String, dynamic>{};
     _items.forEach((k, v) => encoded[k] = v.toJson());
     await prefs.setString(_prefKey, jsonEncode(encoded));
-    notifyListeners();
+    _safeNotify();
   }
 
   Future<void> addPhotoWidget(String imagePath) async {
     if (imagePath.trim().isEmpty) return;
+    _mutationGen++;
     _photoWidgetPaths.add(imagePath.trim());
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(_photoWidgetsKey, _photoWidgetPaths);
-    notifyListeners();
+    _safeNotify();
   }
 
   Future<void> removePhotoWidget(int index) async {
     if (index < 0 || index >= _photoWidgetPaths.length) return;
+    _mutationGen++;
     _photoWidgetPaths.removeAt(index);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(_photoWidgetsKey, _photoWidgetPaths);
-    notifyListeners();
+    _safeNotify();
   }
 
   bool fileExists(String? path) =>

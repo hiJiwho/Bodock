@@ -112,4 +112,129 @@ const env = { GOOGLE_CLIENT_ID: 'cid-123', GOOGLE_CLIENT_SECRET: 'csec-456' };
   assert.equal(res.status, 400);
 }
 
+
+// Cache-Control: no-store & Pragma: no-cache on token responses (RFC 6749 §5.1)
+{
+  const res = await handler.fetch(
+    new Request('https://bodock.753210.xyz/api/auth/token/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://bodock.753210.xyz' },
+      body: JSON.stringify({ refresh_token: '1//refresh-headers' }),
+    }),
+    env
+  );
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('Cache-Control'), 'no-store');
+  assert.equal(res.headers.get('Pragma'), 'no-cache');
+}
+
+// Non-object JSON body and whitespace-only fields -> 400
+for (const payload of ['[]', 'null', '"str"', '{"code":"   ","redirect_uri":"https://login.bodock.753210.xyz/"}']) {
+  const path = payload.includes('redirect_uri') ? '/api/auth/token/exchange' : '/api/auth/token/refresh';
+  const res = await handler.fetch(
+    new Request(`https://bodock.753210.xyz${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://login.bodock.753210.xyz' },
+      body: payload,
+    }),
+    env
+  );
+  assert.equal(res.status, 400);
+  assert.equal(res.headers.get('Cache-Control'), 'no-store');
+}
+
+// Upstream network failure -> 502 with CORS & no-store
+{
+  const failHandler = createCloudAuthHandler(async () => {
+    throw new Error('ECONNRESET');
+  });
+  const res = await failHandler.fetch(
+    new Request('https://bodock.753210.xyz/api/auth/token/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://login.bodock.753210.xyz' },
+      body: JSON.stringify({ refresh_token: '1//r' }),
+    }),
+    env
+  );
+  assert.equal(res.status, 502);
+  assert.equal(res.headers.get('Access-Control-Allow-Origin'), 'https://login.bodock.753210.xyz');
+  assert.equal(res.headers.get('Cache-Control'), 'no-store');
+  const body = await res.json();
+  assert.equal(body.ok, false);
+  assert.equal(body.error, 'UPSTREAM_ERROR');
+}
+
+// Upstream timeout -> 504 with CORS & no-store
+{
+  const slowHandler = createCloudAuthHandler(
+    (_url, init) =>
+      new Promise((_resolve, reject) => {
+        init.signal.addEventListener('abort', () => {
+          const e = new Error('aborted');
+          e.name = 'AbortError';
+          reject(e);
+        });
+      }),
+    { upstreamTimeoutMs: 25 }
+  );
+  const res = await slowHandler.fetch(
+    new Request('https://bodock.753210.xyz/api/auth/token/exchange', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://teach.753210.xyz' },
+      body: JSON.stringify({ code: 'abc', redirect_uri: 'https://teach.753210.xyz/' }),
+    }),
+    env
+  );
+  assert.equal(res.status, 504);
+  assert.equal(res.headers.get('Access-Control-Allow-Origin'), 'https://teach.753210.xyz');
+  assert.equal(res.headers.get('Cache-Control'), 'no-store');
+  const body = await res.json();
+  assert.equal(body.error, 'UPSTREAM_TIMEOUT');
+}
+
+// http_adapter: 204 calls res.end() without body, thrown error hides internal message
+{
+  const { adaptFetchHandler } = await import('../src/http_adapter.js');
+  const mockRes204 = {
+    statusCode: 0,
+    headers: {},
+    ended: false,
+    sent: null,
+    status(c) { this.statusCode = c; return this; },
+    setHeader(k, v) { this.headers[k] = v; },
+    end() { this.ended = true; },
+    send(b) { this.sent = b; },
+    json(b) { this.sent = b; },
+  };
+  const fn204 = adaptFetchHandler({
+    async fetch() { return new Response(null, { status: 204 }); },
+  });
+  await fn204({ method: 'OPTIONS', headers: { host: 'bodock.753210.xyz' }, url: '/api/auth/token/refresh' }, mockRes204);
+  assert.equal(mockRes204.statusCode, 204);
+  assert.equal(mockRes204.ended, true);
+  assert.equal(mockRes204.sent, null);
+
+  const origConsoleError = console.error;
+  console.error = () => {};
+  try {
+    const mockRes500 = {
+      statusCode: 0,
+      sent: null,
+      status(c) { this.statusCode = c; return this; },
+      setHeader() {},
+      end() {},
+      send(b) { this.sent = b; },
+      json(b) { this.sent = b; },
+    };
+    const fn500 = adaptFetchHandler({
+      async fetch() { throw new Error('secret-internal-stack'); },
+    });
+    await fn500({ method: 'GET', headers: { host: 'bodock.753210.xyz' }, url: '/api/auth/health' }, mockRes500);
+    assert.equal(mockRes500.statusCode, 500);
+    assert.equal(mockRes500.sent.message, 'Internal server error');
+  } finally {
+    console.error = origConsoleError;
+  }
+}
+
 console.log('ALL CLOUD AUTH FUNCTION TESTS PASSED');

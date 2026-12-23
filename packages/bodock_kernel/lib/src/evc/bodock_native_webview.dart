@@ -23,6 +23,42 @@ abstract class BodockNativeWebViewTransport {
   Future<void> loadHtmlString(String html, {String? baseUrl});
 }
 
+/// Reusable Windows WebView2 slot kept parked (suspended on `about:blank`)
+/// across dialog closes instead of calling `webview_windows 0.4.0`'s
+/// `WebviewController.dispose()`.
+///
+/// `webview_windows 0.4.0`'s native `~WebviewBridge()` calls deprecated
+/// 1-arg `TextureRegistrar::UnregisterTexture(id)` (which removes the texture
+/// asynchronously on the raster thread) and immediately destroys
+/// `TextureBridgeGpu`, `flutter::TextureVariant`, and `Webview` without
+/// closing `ICoreWebView2Controller`, causing `0xC0000409` fail-fast crashes
+/// inside `flutter_windows.dll` during TBP viewer close.
+class _WindowsWebViewSlot {
+  _WindowsWebViewSlot(this.controller, {this.scriptSignature = ''}) {
+    _webMessageSub = controller.webMessage.listen((msg) {
+      onWebMessage?.call(msg);
+    });
+  }
+
+  final ww.WebviewController controller;
+  final String scriptSignature;
+  final Set<String> registeredScripts = <String>{};
+  void Function(dynamic msg)? onWebMessage;
+  bool _subDisposed = false;
+  // Kept alive for the lifetime of the pooled controller because
+  // `webview_windows` exposes `webMessage` as a single-subscription stream.
+  late final StreamSubscription<dynamic> _webMessageSub;
+
+  bool get isSubDisposed => _subDisposed;
+
+  void disposeSub() {
+    onWebMessage = null;
+    if (_subDisposed) return;
+    _subDisposed = true;
+    unawaited(_webMessageSub.cancel());
+  }
+}
+
 /// Low-level, domain-agnostic controller for [BodockNativeWebView].
 ///
 /// Contains ZERO domain logic and ZERO `BodockSDK` injection.
@@ -421,28 +457,189 @@ class BodockNativeWebViewController extends ChangeNotifier {
     }
   }
 
+  static final Map<ww.WebviewController, _WindowsWebViewSlot>
+      _windowsSlotsByController =
+      <ww.WebviewController, _WindowsWebViewSlot>{};
+  static final Map<String, List<_WindowsWebViewSlot>>
+      _parkedWindowsSlotsBySignature =
+      <String, List<_WindowsWebViewSlot>>{};
+  static const int _maxParkedWindowsSlots = 2;
+
+  static int get _totalParkedWindowsSlots =>
+      _parkedWindowsSlotsBySignature.values
+          .fold<int>(0, (sum, list) => sum + list.length);
+
+  static String windowsPoolSignatureForScripts(List<String> scripts) {
+    final normalized = scripts
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList()
+      ..sort();
+    return normalized.join('\u0000');
+  }
+
+  @visibleForTesting
+  static Future<void> Function(
+    String op,
+    ww.WebviewController wc,
+  )? windowsParkOpOverride;
+
+  @visibleForTesting
+  static int get parkedWindowsCountForTest => _totalParkedWindowsSlots;
+
+  @visibleForTesting
+  static int get trackedWindowsSlotCountForTest =>
+      _windowsSlotsByController.length;
+
+  @visibleForTesting
+  static int parkedWindowsCountForScriptsForTest(List<String> scripts) {
+    final sig = windowsPoolSignatureForScripts(scripts);
+    return _parkedWindowsSlotsBySignature[sig]?.length ?? 0;
+  }
+
+  @visibleForTesting
+  static ww.WebviewController? takeParkedWindowsControllerForTest(
+    List<String> scripts,
+  ) {
+    final sig = windowsPoolSignatureForScripts(scripts);
+    return _takeParkedWindowsSlot(sig)?.controller;
+  }
+
+  @visibleForTesting
+  static bool releaseUnparkedWindowsSlotForTest(ww.WebviewController wc) {
+    final slot = _windowsSlotsByController[wc];
+    _releaseUnparkedWindowsSlot(wc);
+    return slot?.isSubDisposed ?? false;
+  }
+
+  @visibleForTesting
+  static void resetWindowsPoolForTest() {
+    for (final slot in _windowsSlotsByController.values) {
+      slot.disposeSub();
+    }
+    _parkedWindowsSlotsBySignature.clear();
+    _windowsSlotsByController.clear();
+    windowsParkOpOverride = null;
+    _pendingWindowsDispose = Future<void>.value();
+  }
+
+  static _WindowsWebViewSlot _slotForWindowsController(
+    ww.WebviewController wc, {
+    String scriptSignature = '',
+  }) {
+    return _windowsSlotsByController.putIfAbsent(
+      wc,
+      () => _WindowsWebViewSlot(wc, scriptSignature: scriptSignature),
+    );
+  }
+
+  static _WindowsWebViewSlot? _takeParkedWindowsSlot(String scriptSignature) {
+    final bucket = _parkedWindowsSlotsBySignature[scriptSignature];
+    if (bucket == null || bucket.isEmpty) return null;
+    final slot = bucket.removeLast();
+    if (bucket.isEmpty) {
+      _parkedWindowsSlotsBySignature.remove(scriptSignature);
+    }
+    return slot;
+  }
+
+  /// Drops an overflow or dead-on-resume slot from the Dart tracking map and
+  /// cancels its `webMessage` subscription WITHOUT calling native `wc.dispose()`.
+  static void _releaseUnparkedWindowsSlot(ww.WebviewController wc) {
+    final removed = _windowsSlotsByController.remove(wc);
+    removed?.disposeSub();
+  }
+
+  static Future<void> _runWindowsParkOp(
+    String op,
+    ww.WebviewController wc,
+    Future<void> Function() action,
+  ) async {
+    final override = windowsParkOpOverride;
+    if (override != null) {
+      await override(op, wc);
+      return;
+    }
+    await action();
+  }
+
+  /// Safely parks a Windows WebView2 controller (stop -> about:blank ->
+  /// suspend) and returns it to the reusable pool WITHOUT calling
+  /// `wc.dispose()`, avoiding `webview_windows 0.4.0`'s native `0xC0000409`
+  /// fail-fast crash in `flutter_windows.dll` during `~WebviewBridge()`.
   static Future<void> _enqueueWindowsDispose(ww.WebviewController wc) {
+    final slot = _windowsSlotsByController[wc];
+    if (slot != null) {
+      slot.onWebMessage = null;
+    }
     final next = _pendingWindowsDispose.then((_) async {
-      // 1. Suspend first: acquires TextureBridge::mutex_ and stops GPU capture
-      //    so any concurrent raster-thread GetSurfaceDescriptor returns null.
+      BodockTbpCloseDiag.log(
+        'NativeWebView.park.start',
+        'parked=$_totalParkedWindowsSlots',
+      );
+      // 1. Stop any active navigation/timers first.
       try {
-        await wc.suspend().timeout(const Duration(milliseconds: 250));
+        await _runWindowsParkOp(
+          'stop',
+          wc,
+          () => wc.stop().timeout(const Duration(milliseconds: 250)),
+        );
       } catch (_) {}
-      // 2. Stop any active navigation before releasing the COM controller.
+      // 2. Navigate to about:blank to release textbook DOM/audio/video/JS.
       try {
-        await wc.stop().timeout(const Duration(milliseconds: 250));
+        await _runWindowsParkOp(
+          'loadBlank',
+          wc,
+          () => wc
+              .loadUrl('about:blank')
+              .timeout(const Duration(milliseconds: 250)),
+        );
       } catch (_) {}
-      // 3. Give any in-flight raster frame / COM callback a drain beat
-      //    before erasing WebviewBridge and destroying TextureBridgeGpu.
+      // 3. Suspend: stops TextureBridge GPU capture & suspends renderer.
       try {
-        await Future<void>.delayed(const Duration(milliseconds: 160));
+        await _runWindowsParkOp(
+          'suspend',
+          wc,
+          () => wc.suspend().timeout(const Duration(milliseconds: 250)),
+        );
       } catch (_) {}
-      try {
-        await wc.dispose().timeout(const Duration(milliseconds: 1500));
-      } catch (_) {}
+      // 4. Park in signature-partitioned pool (never invoke native `wc.dispose()`).
+      if (slot != null && !slot.isSubDisposed) {
+        final bucket = _parkedWindowsSlotsBySignature.putIfAbsent(
+          slot.scriptSignature,
+          () => <_WindowsWebViewSlot>[],
+        );
+        if (!bucket.contains(slot)) {
+          if (_totalParkedWindowsSlots < _maxParkedWindowsSlots) {
+            bucket.add(slot);
+          } else {
+            if (bucket.isEmpty) {
+              _parkedWindowsSlotsBySignature.remove(slot.scriptSignature);
+            }
+            _releaseUnparkedWindowsSlot(wc);
+          }
+        }
+      }
+      BodockTbpCloseDiag.log(
+        'NativeWebView.park.done',
+        'parked=$_totalParkedWindowsSlots tracked=${_windowsSlotsByController.length}',
+      );
     });
     _pendingWindowsDispose = next.catchError((_) {});
     return _pendingWindowsDispose;
+  }
+
+  @visibleForTesting
+  void attachWindowsForTest(
+    ww.WebviewController controller, {
+    List<String> initialDocumentScripts = const <String>[],
+  }) {
+    final sig = windowsPoolSignatureForScripts(initialDocumentScripts);
+    BodockNativeWebViewController._slotForWindowsController(
+      controller,
+      scriptSignature: sig,
+    );
+    _attachWindows(controller);
   }
 
   static Future<void> _awaitPendingWindowsDispose() async {
@@ -633,7 +830,6 @@ class BodockNativeWebView extends StatefulWidget {
 class _BodockNativeWebViewState extends State<BodockNativeWebView> {
   late final BodockNativeWebViewController _controller;
   late final bool _ownsController;
-  StreamSubscription<dynamic>? _windowsMsgSub;
   int _initGeneration = 0;
   StreamSubscription<ww.LoadingState>? _windowsLoadingSub;
   Timer? _loadTimeoutTimer;
@@ -721,7 +917,6 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
     _initGeneration++;
     _loadTimeoutTimer?.cancel();
     unawaited(_windowsLoadingSub?.cancel());
-    unawaited(_windowsMsgSub?.cancel());
     if (_ownsController) {
       _controller.dispose();
     } else {
@@ -786,10 +981,46 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
           disposeGen != _controller._disposeGeneration) {
         return;
       }
+      final scriptSignature =
+          BodockNativeWebViewController.windowsPoolSignatureForScripts(
+        widget.initialDocumentScripts,
+      );
       ww.WebviewController? wc;
+      _WindowsWebViewSlot? slot;
       try {
-        wc = ww.WebviewController();
-        await wc.initialize().timeout(const Duration(seconds: 8));
+        final parked = BodockNativeWebViewController._takeParkedWindowsSlot(
+          scriptSignature,
+        );
+        if (parked != null) {
+          try {
+            await parked.controller
+                .resume()
+                .timeout(const Duration(seconds: 2));
+            try {
+              await parked.controller
+                  .setZoomFactor(1.0)
+                  .timeout(const Duration(seconds: 2));
+            } catch (_) {}
+            slot = parked;
+            wc = parked.controller;
+            BodockTbpCloseDiag.log('NativeWebView.reuseParked', 'resumed=true');
+          } catch (_) {
+            // Parked renderer died; clean up Dart slot/sub without native dispose.
+            BodockNativeWebViewController._releaseUnparkedWindowsSlot(
+              parked.controller,
+            );
+            slot = null;
+            wc = null;
+          }
+        }
+        if (wc == null) {
+          wc = ww.WebviewController();
+          await wc.initialize().timeout(const Duration(seconds: 8));
+          slot = BodockNativeWebViewController._slotForWindowsController(
+            wc,
+            scriptSignature: scriptSignature,
+          );
+        }
         if (!mounted ||
             _controller.isDisposed ||
             gen != _initGeneration ||
@@ -807,12 +1038,13 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
           await BodockNativeWebViewController._enqueueWindowsDispose(wc);
           return;
         }
-        _windowsMsgSub = wc.webMessage.listen((msg) {
+        final activeSlot = slot!;
+        void handleWebMessage(dynamic msg) {
           final raw = msg is Map || msg is List
               ? jsonEncode(msg)
               : msg.toString();
           _controller.dispatchJsMessage(raw);
-        });
+        }
         _windowsLoadingSub = wc.loadingState.listen((state) {
           if (!mounted) return;
           final activeUrl =
@@ -837,24 +1069,32 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
             _markPageFinished(activeUrl);
           }
         });
-        final msgSub = _windowsMsgSub;
         final loadingSub = _windowsLoadingSub;
         _controller._onCancelWindowsSubs = () {
-          unawaited(msgSub?.cancel());
+          if (identical(activeSlot.onWebMessage, handleWebMessage)) {
+            activeSlot.onWebMessage = null;
+          }
           unawaited(loadingSub?.cancel());
-          if (identical(_windowsMsgSub, msgSub)) _windowsMsgSub = null;
           if (identical(_windowsLoadingSub, loadingSub)) _windowsLoadingSub = null;
         };
         for (final script in widget.initialDocumentScripts) {
           if (script.trim().isEmpty) continue;
+          if (activeSlot.registeredScripts.contains(script)) {
+            _controller._registeredDocumentScripts.add(script);
+            continue;
+          }
           try {
             await wc
                 .addScriptToExecuteOnDocumentCreated(script)
                 .timeout(const Duration(seconds: 2));
+            activeSlot.registeredScripts.add(script);
             _controller._registeredDocumentScripts.add(script);
           } catch (_) {}
         }
         _controller._attachWindows(wc);
+        // Bind webMessage only right before issuing the new navigation so any
+        // stale messages drained during resume()/setup are dropped.
+        activeSlot.onWebMessage = handleWebMessage;
         // Start the load timeout now that WebView2 init & prior teardown finished.
         _pageFinished = false;
         _startLoadTimeout();

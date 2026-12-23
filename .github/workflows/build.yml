@@ -3,6 +3,8 @@ name: Build & Release Bo-dock (Android, Windows, macOS)
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -173,7 +175,7 @@ jobs:
 
   publish-latest-release:
     needs: [build-android, build-windows, build-macos]
-    if: always() && !cancelled() && needs.build-android.result == 'success' && needs.build-windows.result == 'success'
+    if: always() && !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.build-android.result == 'success' && needs.build-windows.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5

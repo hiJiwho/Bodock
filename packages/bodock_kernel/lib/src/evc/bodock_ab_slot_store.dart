@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -109,6 +110,9 @@ class BodockAbSlotStore {
   final Set<String> _inUseModules = {};
   final Map<String, Uint8List> _decryptedCache = {};
   final Map<String, Uint8List> _webSlotBytes = {};
+  final Map<String, Future<void>> _moduleOpChains = {};
+  Future<void>? _indexPersistChain;
+  int _tmpWriteSeq = 0;
 
   BodockAbSlotStore(Directory this.rootDir);
 
@@ -213,7 +217,51 @@ class BodockAbSlotStore {
   ///
   /// If [skipIfInUse] is true and the module is currently running, returns `false`
   /// so `sys-store` can retry on next idle window.
+  Future<T> _runSerializedForModule<T>(
+    String moduleId,
+    Future<T> Function() action,
+  ) async {
+    final prev = _moduleOpChains[moduleId];
+    final gate = Completer<void>();
+    _moduleOpChains[moduleId] = gate.future;
+    if (prev != null) {
+      await prev;
+    }
+    try {
+      return await action();
+    } finally {
+      if (identical(_moduleOpChains[moduleId], gate.future)) {
+        _moduleOpChains.remove(moduleId);
+      }
+      if (!gate.isCompleted) {
+        gate.complete();
+      }
+    }
+  }
+
   Future<bool> silentAbUpdate({
+    required String moduleId,
+    required String tier,
+    required String version,
+    required Uint8List encryptedBytes,
+    String? expectedSha256,
+    String? masterKey,
+    bool skipIfInUse = true,
+  }) {
+    return _runSerializedForModule(moduleId, () async {
+      return _silentAbUpdateUnlocked(
+        moduleId: moduleId,
+        tier: tier,
+        version: version,
+        encryptedBytes: encryptedBytes,
+        expectedSha256: expectedSha256,
+        masterKey: masterKey,
+        skipIfInUse: skipIfInUse,
+      );
+    });
+  }
+
+  Future<bool> _silentAbUpdateUnlocked({
     required String moduleId,
     required String tier,
     required String version,
@@ -261,16 +309,7 @@ class BodockAbSlotStore {
         _webSlotBytes[slotKey] = Uint8List.fromList(encryptedBytes);
       } else {
         final file = _slotFile(moduleId, targetSlot, tier: tier);
-        final tmpFile = File('${file.path}.tmp');
-        try {
-          await tmpFile.writeAsBytes(encryptedBytes, flush: true);
-          await tmpFile.rename(file.path);
-        } catch (_) {
-          try {
-            if (await tmpFile.exists()) await tmpFile.delete();
-          } catch (_) {}
-          rethrow;
-        }
+        await _atomicWriteBytes(file, encryptedBytes);
       }
     } catch (_) {
       // Roll back enabled flag so the previous active slot remains usable.
@@ -406,17 +445,75 @@ class BodockAbSlotStore {
     } catch (_) {}
   }
 
+  Future<void> _atomicWriteBytes(File target, Uint8List bytes) async {
+    final tmp = File('${target.path}.$pid.${++_tmpWriteSeq}.tmp');
+    var renamed = false;
+    try {
+      await tmp.writeAsBytes(bytes, flush: true);
+      try {
+        await tmp.rename(target.path);
+        renamed = true;
+      } on FileSystemException {
+        await tmp.copy(target.path);
+      }
+    } finally {
+      if (!renamed) {
+        try {
+          if (await tmp.exists()) {
+            await tmp.delete();
+          }
+        } catch (_) {}
+      }
+    }
+  }
+
+  Future<void> _atomicWriteString(File target, String content) async {
+    final tmp = File('${target.path}.$pid.${++_tmpWriteSeq}.tmp');
+    var renamed = false;
+    try {
+      await tmp.writeAsString(content, flush: true);
+      try {
+        await tmp.rename(target.path);
+        renamed = true;
+      } on FileSystemException {
+        await tmp.copy(target.path);
+      }
+    } finally {
+      if (!renamed) {
+        try {
+          if (await tmp.exists()) {
+            await tmp.delete();
+          }
+        } catch (_) {}
+      }
+    }
+  }
+
   Future<void> _persistIndex() async {
-    final map = <String, dynamic>{};
-    for (final entry in _records.entries) {
-      map[entry.key] = entry.value.toJson();
+    final prev = _indexPersistChain;
+    final gate = Completer<void>();
+    _indexPersistChain = gate.future;
+    if (prev != null) {
+      await prev;
     }
-    if (isWebStore) {
-      await bodockWebSaveModulePackage(_webIndexKey, jsonEncode(map));
-      return;
+    try {
+      final map = <String, dynamic>{};
+      for (final entry in _records.entries) {
+        map[entry.key] = entry.value.toJson();
+      }
+      final encoded = jsonEncode(map);
+      if (isWebStore) {
+        await bodockWebSaveModulePackage(_webIndexKey, encoded);
+        return;
+      }
+      await _atomicWriteString(_indexFile, encoded);
+    } finally {
+      if (identical(_indexPersistChain, gate.future)) {
+        _indexPersistChain = null;
+      }
+      if (!gate.isCompleted) {
+        gate.complete();
+      }
     }
-    final tmp = File('${_indexFile.path}.tmp');
-    await tmp.writeAsString(jsonEncode(map), flush: true);
-    await tmp.rename(_indexFile.path);
   }
 }
