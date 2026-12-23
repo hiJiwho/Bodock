@@ -63,6 +63,7 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
   _ClockToolMode _mode = _ClockToolMode.timer;
 
   // Countdown timer state
+  late int _timerBaseSeconds;
   late int _timerTotalSeconds;
   late int _timerRemainingSeconds;
   bool _timerRunning = false;
@@ -82,6 +83,7 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
     final initial = widget.initialTimerSeconds > 0
         ? widget.initialTimerSeconds
         : 5 * 60;
+    _timerBaseSeconds = initial;
     _timerTotalSeconds = initial;
     _timerRemainingSeconds = initial;
     _now = DateTime.now();
@@ -162,6 +164,7 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
           ? _ClockToolMode.stopwatch
           : _ClockToolMode.timer;
 
+      final savedBase = (decoded['timerBaseSeconds'] as num?)?.toInt();
       final savedTotal = (decoded['timerTotalSeconds'] as num?)?.toInt();
       var savedRemaining = (decoded['timerRemainingSeconds'] as num?)?.toInt();
       var savedTimerRunning = decoded['timerRunning'] == true;
@@ -201,6 +204,11 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
         if (savedTotal != null && savedTotal > 0) {
           _timerTotalSeconds = savedTotal;
         }
+        if (savedBase != null && savedBase > 0) {
+          _timerBaseSeconds = savedBase;
+        } else if (savedTotal != null && savedTotal > 0) {
+          _timerBaseSeconds = savedTotal;
+        }
         if (savedRemaining != null && savedRemaining >= 0) {
           _timerRemainingSeconds = savedRemaining;
         }
@@ -239,6 +247,7 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
       final nowMs = DateTime.now().millisecondsSinceEpoch;
       final payload = <String, dynamic>{
         'mode': _mode == _ClockToolMode.stopwatch ? 'stopwatch' : 'timer',
+        'timerBaseSeconds': _timerBaseSeconds,
         'timerTotalSeconds': _timerTotalSeconds,
         'timerRemainingSeconds': _timerRemainingSeconds,
         'timerRunning': _timerRunning,
@@ -396,6 +405,7 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
     ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
     setState(() {
       _mode = _ClockToolMode.timer;
+      _timerBaseSeconds = minutes * 60;
       _timerTotalSeconds = minutes * 60;
       _timerRemainingSeconds = minutes * 60;
       _timerRunning = false;
@@ -439,7 +449,8 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
         _timerEndEpochMs = null;
       } else {
         if (_timerRemainingSeconds <= 0) {
-          _timerRemainingSeconds = _timerTotalSeconds;
+          _timerTotalSeconds = _timerBaseSeconds;
+          _timerRemainingSeconds = _timerBaseSeconds;
         }
         _timerFinished = false;
         _finishAlertTriggered = false;
@@ -488,7 +499,8 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
       _timerEndEpochMs = null;
       _timerFinished = false;
       _finishAlertTriggered = false;
-      _timerRemainingSeconds = _timerTotalSeconds;
+      _timerTotalSeconds = _timerBaseSeconds;
+      _timerRemainingSeconds = _timerBaseSeconds;
     });
     unawaited(_saveState());
   }
@@ -842,7 +854,8 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
                         child: ChoiceChip(
                           key: Key('bodock_clock_preset_$mins'),
                           label: Text('$mins분'),
-                          selected: _timerTotalSeconds == mins * 60 &&
+                          selected: _timerBaseSeconds == mins * 60 &&
+                              _timerTotalSeconds == mins * 60 &&
                               !_timerRunning &&
                               _timerRemainingSeconds == mins * 60,
                           onSelected: (_) => _selectPresetMinutes(mins),
