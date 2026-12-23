@@ -90,8 +90,8 @@ void main() {
         expect(find.byType(BodockTbpViewerDialog), findsNothing);
         expect(subWindowClosedCount, 0);
 
-        // Wait past post-frame & post-pop cooldown (650ms) so fresh Esc works.
-        await tester.pump(const Duration(milliseconds: 700));
+        // Wait past post-frame, blackout (2s), and post-pop cooldown (1500ms) so fresh Esc works.
+        await tester.pump(const Duration(milliseconds: 2000));
         expect(BodockModalOverlayRegistry.instance.hasActiveOverlay, isFalse);
         expect(BodockModalOverlayRegistry.instance.isEscapeBlocked, isFalse);
 
@@ -199,7 +199,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 300));
           }
 
-        await tester.pump(const Duration(milliseconds: 700));
+        await tester.pump(const Duration(milliseconds: 2000));
         expect(BodockModalOverlayRegistry.instance.activeCount.value, 0);
         expect(BodockModalOverlayRegistry.instance.isEscapeBlocked, isFalse);
         expect(subWindowClosedCount, 0);

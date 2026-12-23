@@ -353,19 +353,18 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
       home: Focus(
           autofocus: true,
           onKeyEvent: (_, event) {
-            if (event.logicalKey == LogicalKeyboardKey.escape) {
-              if (event is KeyRepeatEvent) {
-                return KeyEventResult.handled;
-              }
-              if (event is KeyDownEvent) {
-                if (_shouldIgnoreEscapeForOverlay) {
-                  return KeyEventResult.handled;
-                }
-                _handleEscapeClose();
-                return KeyEventResult.handled;
-              }
+            if (event.logicalKey != LogicalKeyboardKey.escape) {
+              return KeyEventResult.ignored;
             }
-            return KeyEventResult.ignored;
+            // Consume all Escape phases (KeyDown/Repeat/KeyUp) here.
+            if (_shouldIgnoreEscapeForOverlay) {
+              BodockModalOverlayRegistry.instance.noteBlockedEscape();
+              return KeyEventResult.handled;
+            }
+            if (event is KeyDownEvent) {
+              _handleEscapeClose();
+            }
+            return KeyEventResult.handled;
           },
           child: Scaffold(
             backgroundColor: BodockSurfaceTokens.bg,

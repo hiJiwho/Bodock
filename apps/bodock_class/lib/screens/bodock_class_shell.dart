@@ -640,6 +640,9 @@ class _BodockClassShellState extends State<BodockClassShell>
           autoStart = true;
         } else {
           autoStart = prefs.getBool(_prefWinAutoStartEnabled) ?? true;
+          await WindowsDesktopShellService.migrateLegacyAutoStart(
+            desiredEnabled: autoStart,
+          );
         }
       }
 

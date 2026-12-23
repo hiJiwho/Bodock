@@ -7,6 +7,7 @@ import '../evc/bodock_bdm_spec.dart' show BodockModuleIds;
 import '../models/bodock_module.dart';
 import '../runtime/bodock_domains.dart';
 import '../runtime/bodock_module_manager.dart';
+import '../services/bodock_safe_prefs.dart';
 import '../oobe/bodock_brand_identity.dart';
 import '../theme/bodock_design_system.dart';
 
@@ -130,7 +131,18 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
       });
     }
 
-    await widget.manager.loadLocalState();
+    try {
+      await widget.manager.loadLocalState();
+    } catch (e) {
+      debugPrint(
+        '[BodockOobeFallback] loadLocalState failed, continuing with defaults: $e',
+      );
+      BodockSafePrefsGuard.recordInitFailure(
+        filePath: BodockSafePrefsGuard.defaultPrefsFileName,
+        error: e,
+        reason: 'load_local_state_exception',
+      );
+    }
     if (widget.skipRemoteBootstrap) {
       if (!mounted) return;
       setState(() {

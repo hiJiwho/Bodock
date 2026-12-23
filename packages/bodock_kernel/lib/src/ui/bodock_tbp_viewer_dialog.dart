@@ -1794,6 +1794,13 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
 
   Future<void> _handleClosePressed() async {
     if (_isClosing) return;
+    _isClosing = true;
+
+    // (1) t0 anchor — suppress Escape-close from the moment close starts,
+    // covering save, pop, reverse animation, and background WebView2 teardown.
+    BodockModalOverlayRegistry.instance
+        .blackoutEscape(duration: const Duration(seconds: 2));
+
     final dialogRoute = ModalRoute.of(context);
     final routeNav = dialogRoute?.navigator ?? Navigator.of(context);
     setState(() => _isClosing = true);
@@ -1817,6 +1824,37 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     } catch (_) {
       // Never block closing the viewer if persistence I/O stalls or throws.
     }
+
+    // (2) Pop immediately after saving so the UI never freezes for seconds
+    // waiting on WebView2 teardown (strictly pop/remove ONLY this dialog route).
+    if (mounted) {
+      var popped = false;
+      if (dialogRoute != null && dialogRoute.isActive) {
+        if (dialogRoute.isCurrent && routeNav.canPop()) {
+          routeNav.pop();
+          popped = true;
+        } else {
+          routeNav.removeRoute(dialogRoute);
+          popped = true;
+        }
+      } else if (dialogRoute == null && routeNav.canPop()) {
+        routeNav.pop();
+        popped = true;
+      }
+      if (!popped && mounted) {
+        setState(() => _isClosing = false);
+      }
+    }
+
+    // (3) Tear down WebView2 in the background (serialized with dispose()).
+    unawaited(_teardownPlatformWebViewAfterPop());
+
+    // (4) Extend blackout after pop to cover dispose + cooldown window.
+    BodockModalOverlayRegistry.instance
+        .blackoutEscape(duration: const Duration(milliseconds: 1800));
+  }
+
+  Future<void> _teardownPlatformWebViewAfterPop() async {
     try {
       await _webViewController
           .reclaimHostFocus(blurDom: false)
@@ -1825,35 +1863,13 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     try {
       await _webViewController
           .disposePlatformWebView()
-          .timeout(const Duration(milliseconds: 2200));
+          .timeout(const Duration(milliseconds: 2600));
     } catch (_) {
       // Never block closing the viewer if WebView2 teardown stalls.
     }
-    try {
-      await _webViewController
-          .reclaimHostFocus(blurDom: false)
-          .timeout(const Duration(milliseconds: 200));
-    } catch (_) {}
-    if (!mounted) return;
-    // Strictly pop/remove ONLY this dialog's own active route. Never fall back
-    // to popping an underlying CloudDock sub-window route if dialogRoute is
-    // already inactive.
-    var popped = false;
-    if (dialogRoute != null && dialogRoute.isActive) {
-      if (dialogRoute.isCurrent && routeNav.canPop()) {
-        routeNav.pop();
-        popped = true;
-      } else {
-        routeNav.removeRoute(dialogRoute);
-        popped = true;
-      }
-    } else if (dialogRoute == null && routeNav.canPop()) {
-      routeNav.pop();
-      popped = true;
-    }
-    if (!popped && mounted) {
-      setState(() => _isClosing = false);
-    }
+    // Brief safety margin after native teardown completes.
+    BodockModalOverlayRegistry.instance
+        .blackoutEscape(duration: const Duration(milliseconds: 600));
   }
 
   Future<void> _onPageJumpSubmitted([String? rawValue]) async {
@@ -2438,16 +2454,20 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
 
   KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
     if (event.logicalKey == LogicalKeyboardKey.escape) {
-      if (event is KeyRepeatEvent) {
-        return KeyEventResult.handled;
-      }
-      if (event is KeyDownEvent) {
+      // Consume every Esc phase (KeyDown/KeyRepeat/KeyUp) while the TBP viewer
+      // dialog is mounted so Esc never bubbles to the CloudDock sub-window.
+      if (event is KeyDownEvent && !_isClosing) {
         if (_pageJumpFocusNode.hasFocus) {
           _pageJumpFocusNode.unfocus();
         }
+        BodockModalOverlayRegistry.instance.blackoutEscape(
+          duration: const Duration(seconds: 2),
+        );
         unawaited(_handleClosePressed());
-        return KeyEventResult.handled;
+      } else {
+        BodockModalOverlayRegistry.instance.noteBlockedEscape();
       }
+      return KeyEventResult.handled;
     }
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
 

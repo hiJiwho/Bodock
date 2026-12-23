@@ -117,8 +117,9 @@ void main() {
         expect(find.byKey(const Key('bodock_sub_window_content')), findsOneWidget);
         expect(subWindowClosedCount, 0);
 
-        // Cooldown expires cleanly with zero leaked tokens.
-        await tester.pump(const Duration(milliseconds: 500));
+        // Cooldown/blackout expires cleanly with zero leaked tokens.
+        // Note: the blocked Esc at ~520ms extended blackout by 400ms; total 2s+ from t0.
+        await tester.pump(const Duration(milliseconds: 1600));
         expect(BodockModalOverlayRegistry.instance.activeCount.value, 0);
         expect(BodockModalOverlayRegistry.instance.isEscapeBlocked, isFalse);
         expect(subWindowClosedCount, 0);
@@ -308,19 +309,261 @@ void main() {
           expect(subWindowClosedCount, 0);
         }
 
-        await tester.pump(const Duration(milliseconds: 900));
+        await tester.pump(const Duration(milliseconds: 2500));
         expect(BodockModalOverlayRegistry.instance.activeCount.value, 0);
         expect(BodockModalOverlayRegistry.instance.isEscapeBlocked, isFalse);
         expect(subWindowClosedCount, 0);
       },
     );
 
-    test('BodockModalOverlayRegistry default cooldown is 650ms for slow Windows teardown', () {
+    test('BodockModalOverlayRegistry default cooldown is 1500ms for slow Windows teardown', () {
       expect(
         BodockModalOverlayRegistry.defaultReleaseCooldown,
-        const Duration(milliseconds: 650),
+        const Duration(milliseconds: 1500),
       );
     });
+
+    testWidgets(
+      '1-4-E #1: blackoutEscape(2s) stays blocked at 1.9s even after release at 300ms and clears at 2.1s',
+      (tester) async {
+        BodockModalOverlayRegistry.clockNow = () => tester.binding.clock.now();
+        final reg = BodockModalOverlayRegistry();
+        final token = reg.acquire();
+        reg.blackoutEscape(duration: const Duration(seconds: 2));
+
+        await tester.pump(const Duration(milliseconds: 300));
+        reg.release(token, deferThroughCurrentFrame: true);
+
+        await tester.pump(const Duration(milliseconds: 1600)); // 1.9s total
+        expect(reg.isEscapeBlocked, isTrue);
+
+        await tester.pump(const Duration(milliseconds: 200)); // 2.1s total
+        expect(reg.isEscapeBlocked, isFalse);
+      },
+    );
+
+    testWidgets(
+      '1-4-E #2: Esc synthetic KeyDown 1.0s after close with delayed WebView dispose keeps sub-window open',
+      (tester) async {
+        BodockModalOverlayRegistry.clockNow = () => tester.binding.clock.now();
+        _setDesktopViewport(tester);
+        var subWindowClosedCount = 0;
+        final manager = BodockModuleManager();
+        addTearDown(manager.dispose);
+
+        final disposeGate = Completer<void>();
+        final webController = _DelayedDisposeWebViewController(disposeGate.future);
+        addTearDown(() {
+          if (!disposeGate.isCompleted) disposeGate.complete();
+          webController.dispose();
+        });
+
+        await tester.pumpWidget(
+          BodockModuleSubWindowApp(
+            args: const BodockSubWindowArgs(
+              moduleId: 'mod-clouddock',
+              title: 'CloudDock',
+            ),
+            manager: manager,
+            onCloseOverride: () {
+              subWindowClosedCount++;
+            },
+          ),
+        );
+        await _pumpUntilSubWindowMounted(tester);
+
+        final ctx = tester.element(find.byKey(const Key('bodock_sub_window_content')));
+        unawaited(
+          showDialog<void>(
+            context: ctx,
+            builder: (_) => BodockTbpViewerDialog(
+              title: 'Kor2-1.tbp',
+              url: 'https://example.com/tbp/kor2-1',
+              webViewController: webController,
+              onOpenExternal: () async {},
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(find.byType(BodockTbpViewerDialog), findsOneWidget);
+
+        webController.dispatchJsMessage('{"type":"bodock_tbp_escape"}');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(find.byType(BodockTbpViewerDialog), findsNothing);
+
+        // 1.0s later (while WebView2 dispose is still pending), send a synthetic Esc.
+        await tester.pump(const Duration(milliseconds: 1000));
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 80));
+
+        expect(find.byKey(const Key('bodock_sub_window_content')), findsOneWidget);
+        expect(subWindowClosedCount, 0);
+
+        disposeGate.complete();
+        await tester.pump(const Duration(milliseconds: 2500));
+        expect(BodockModalOverlayRegistry.instance.isEscapeBlocked, isFalse);
+      },
+    );
+
+    testWidgets(
+      '1-4-E #3: noteBlockedEscape extends blackout by 400ms on each consecutive blocked Escape event',
+      (tester) async {
+        BodockModalOverlayRegistry.clockNow = () => tester.binding.clock.now();
+        final reg = BodockModalOverlayRegistry();
+        reg.blackoutEscape(duration: const Duration(milliseconds: 400));
+
+        for (var i = 0; i < 3; i++) {
+          await tester.pump(const Duration(milliseconds: 250));
+          expect(reg.isEscapeBlocked, isTrue);
+          reg.noteBlockedEscape();
+        }
+
+        // 350ms after the last blocked Esc: still blocked.
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(reg.isEscapeBlocked, isTrue);
+
+        // 50ms later (400ms after last blocked Esc): cleared.
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(reg.isEscapeBlocked, isFalse);
+      },
+    );
+
+    testWidgets(
+      '1-4-E #4: 닫기 button pops BodockTbpViewerDialog immediately before delayed WebView dispose completes',
+      (tester) async {
+        BodockModalOverlayRegistry.clockNow = () => tester.binding.clock.now();
+        _setDesktopViewport(tester);
+        var subWindowClosedCount = 0;
+        final manager = BodockModuleManager();
+        addTearDown(manager.dispose);
+
+        final disposeGate = Completer<void>();
+        final webController = _DelayedDisposeWebViewController(disposeGate.future);
+        addTearDown(() {
+          if (!disposeGate.isCompleted) disposeGate.complete();
+          webController.dispose();
+        });
+
+        await tester.pumpWidget(
+          BodockModuleSubWindowApp(
+            args: const BodockSubWindowArgs(
+              moduleId: 'mod-clouddock',
+              title: 'CloudDock',
+            ),
+            manager: manager,
+            onCloseOverride: () {
+              subWindowClosedCount++;
+            },
+          ),
+        );
+        await _pumpUntilSubWindowMounted(tester);
+
+        final ctx = tester.element(find.byKey(const Key('bodock_sub_window_content')));
+        unawaited(
+          showDialog<void>(
+            context: ctx,
+            builder: (_) => BodockTbpViewerDialog(
+              title: 'Kor2-1.tbp',
+              url: 'https://example.com/tbp/kor2-1',
+              webViewController: webController,
+              onOpenExternal: () async {},
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(find.byType(BodockTbpViewerDialog), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('bodock_tbp_close_button')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        // Dialog is already popped while disposePlatformWebView is still pending!
+        expect(find.byType(BodockTbpViewerDialog), findsNothing);
+        expect(webController.disposeStarted, isTrue);
+        expect(webController.disposeCompleted, isFalse);
+        expect(find.byKey(const Key('bodock_sub_window_content')), findsOneWidget);
+        expect(subWindowClosedCount, 0);
+
+        disposeGate.complete();
+        await tester.pump(const Duration(milliseconds: 2500));
+        expect(webController.disposeCompleted, isTrue);
+        expect(subWindowClosedCount, 0);
+      },
+    );
+
+    testWidgets(
+      'Title-bar Flutter focus Esc consumes KeyDown/Repeat/KeyUp, arms blackout, and keeps CloudDock sub-window open',
+      (tester) async {
+        BodockModalOverlayRegistry.clockNow = () => tester.binding.clock.now();
+        _setDesktopViewport(tester);
+        var subWindowClosedCount = 0;
+        final manager = BodockModuleManager();
+        addTearDown(manager.dispose);
+
+        await tester.pumpWidget(
+          BodockModuleSubWindowApp(
+            args: const BodockSubWindowArgs(
+              moduleId: 'mod-clouddock',
+              title: 'CloudDock',
+            ),
+            manager: manager,
+            onCloseOverride: () {
+              subWindowClosedCount++;
+            },
+          ),
+        );
+        await _pumpUntilSubWindowMounted(tester);
+
+        final ctx = tester.element(find.byKey(const Key('bodock_sub_window_content')));
+        unawaited(
+          showDialog<void>(
+            context: ctx,
+            builder: (_) => BodockTbpViewerDialog(
+              title: 'Kor2-1.tbp',
+              url: 'https://example.com/tbp/kor2-1',
+              onOpenExternal: () async {},
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(find.byType(BodockTbpViewerDialog), findsOneWidget);
+
+        // Click the viewer title bar / URL SelectableText so Flutter owns focus inside Dialog.
+        await tester.tap(find.text('Kor2-1.tbp'));
+        await tester.pump();
+
+        // Press Esc across all phases (KeyDown -> KeyRepeat -> KeyUp).
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+        expect(BodockModalOverlayRegistry.instance.isEscapeBlocked, isTrue);
+        await tester.pump(const Duration(milliseconds: 20));
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.escape);
+        await tester.pump(const Duration(milliseconds: 20));
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 150));
+
+        expect(find.byType(BodockTbpViewerDialog), findsNothing);
+        expect(find.byKey(const Key('bodock_sub_window_content')), findsOneWidget);
+        expect(subWindowClosedCount, 0);
+
+        // Delayed follow-up Esc 1.0s later must still be blocked by blackout.
+        await tester.pump(const Duration(milliseconds: 1000));
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        expect(find.byKey(const Key('bodock_sub_window_content')), findsOneWidget);
+        expect(subWindowClosedCount, 0);
+
+        // After blackout expires, sub-window remains alive and no tokens leaked.
+        await tester.pump(const Duration(milliseconds: 2500));
+        expect(BodockModalOverlayRegistry.instance.activeCount.value, 0);
+        expect(BodockModalOverlayRegistry.instance.isEscapeBlocked, isFalse);
+      },
+    );
   });
 
   group('AH-2: CloudDock QR & kernel/hosting *.753210.xyz unification', () {
@@ -368,4 +611,20 @@ void main() {
       expect(connectHtml, isNot(contains('bodock.web.app')));
     });
   });
+}
+
+class _DelayedDisposeWebViewController extends BodockNativeWebViewController {
+  _DelayedDisposeWebViewController(this._gate);
+
+  final Future<void> _gate;
+  bool disposeStarted = false;
+  bool disposeCompleted = false;
+
+  @override
+  Future<void> disposePlatformWebView() async {
+    disposeStarted = true;
+    await _gate;
+    disposeCompleted = true;
+    await super.disposePlatformWebView();
+  }
 }

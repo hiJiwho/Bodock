@@ -25,6 +25,7 @@ import '../services/bodock_class_task_sync.dart';
 import '../services/bodock_url_policy.dart';
 import '../services/bodock_connectivity_service.dart';
 import '../services/bodock_error_sanitizer.dart';
+import '../services/bodock_safe_prefs.dart';
 import 'bodock_root_module_manifest.dart';
 import 'bodock_domains.dart';
 import 'bodock_rtdb_config.dart';
@@ -3510,70 +3511,72 @@ class BodockModuleManager extends ChangeNotifier {
   /// without mutating global keys or triggering background widget refreshes,
   /// preventing concurrent write collisions with the main launcher process.
   Future<void> loadLocalStateForSubWindow({String? roleOverride}) async {
-    final prefs = await SharedPreferences.getInstance();
-    _lowSpecMode = prefs.getBool(_lowSpecModePrefKey) ?? false;
-    final raw = prefs.getString(_installedPrefKey);
-    if (raw != null && raw.isNotEmpty) {
-      try {
-        for (final m in BodockModuleManifest.decodeList(raw)) {
-          _installed[m.id] = m;
-        }
-      } catch (_) {}
-    }
-    final rawIcons = prefs.getString(_customIconsPrefKey);
-    if (rawIcons != null && rawIcons.isNotEmpty) {
-      try {
-        final decoded = jsonDecode(rawIcons) as Map<String, dynamic>;
-        decoded.forEach((k, v) {
-          if (v is String) _customIconPaths[k] = v;
-        });
-      } catch (_) {}
-    }
-    final rawOobe = prefs.getString(_oobeProfilePrefKey);
-    if (rawOobe != null && rawOobe.isNotEmpty) {
-      try {
-        final decoded = jsonDecode(rawOobe) as Map<String, dynamic>;
-        final role = decoded['role']?.toString() ?? _defaultUserRole;
-        _userRole = validRoles.contains(role) ? role : _defaultUserRole;
-        _schoolId = decoded['schoolId']?.toString() ?? '';
-        _schoolName = decoded['schoolName']?.toString() ?? '';
-        _comciganCode = _parseIntValue(decoded['comciganCode']);
-        _atptCode = decoded['atptCode']?.toString() ?? '';
-        _sdSchulCode = decoded['sdSchulCode']?.toString() ?? '';
-        _schoolKind = decoded['schoolKind']?.toString() ?? '';
-        if (decoded['timeSettings'] is Map) {
-          _timeSettings = Map<String, dynamic>.from(
-            decoded['timeSettings'] as Map,
-          );
-        }
-        final parsedGrade = _parseIntValue(decoded['grade']);
-        final parsedClass = _parseIntValue(decoded['classNo']);
-        _grade = parsedGrade > 0 ? parsedGrade : 1;
-        _classNo = parsedClass > 0 ? parsedClass : 1;
-        _teacherDriveToken = decoded['teacherDriveToken']?.toString() ?? '';
-        _teacherEmail = decoded['teacherEmail']?.toString() ?? '';
-        _teacherName = decoded['teacherName']?.toString() ?? '';
-        _dedicatedRoom = decoded['dedicatedRoom'] == true;
-        _roomId = decoded['roomId']?.toString() ?? '';
-        final savedCafeteria = decoded['cafeteriaNum']?.toString().trim() ?? '';
-        _cafeteriaNum = savedCafeteria.isNotEmpty ? savedCafeteria : '1';
-        _teacherId = decoded['teacherId']?.toString() ?? '';
-        _schoolCode = decoded['schoolCode']?.toString() ?? '';
-        _oobeCompleted = decoded['oobeCompleted'] == true;
-      } catch (_) {}
+    final prefs = await BodockSafePrefsGuard.safeGetInstance();
+    if (prefs != null) {
+      _lowSpecMode = prefs.getBool(_lowSpecModePrefKey) ?? false;
+      final raw = prefs.getString(_installedPrefKey);
+      if (raw != null && raw.isNotEmpty) {
+        try {
+          for (final m in BodockModuleManifest.decodeList(raw)) {
+            _installed[m.id] = m;
+          }
+        } catch (_) {}
+      }
+      final rawIcons = prefs.getString(_customIconsPrefKey);
+      if (rawIcons != null && rawIcons.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(rawIcons) as Map<String, dynamic>;
+          decoded.forEach((k, v) {
+            if (v is String) _customIconPaths[k] = v;
+          });
+        } catch (_) {}
+      }
+      final rawOobe = prefs.getString(_oobeProfilePrefKey);
+      if (rawOobe != null && rawOobe.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(rawOobe) as Map<String, dynamic>;
+          final role = decoded['role']?.toString() ?? _defaultUserRole;
+          _userRole = validRoles.contains(role) ? role : _defaultUserRole;
+          _schoolId = decoded['schoolId']?.toString() ?? '';
+          _schoolName = decoded['schoolName']?.toString() ?? '';
+          _comciganCode = _parseIntValue(decoded['comciganCode']);
+          _atptCode = decoded['atptCode']?.toString() ?? '';
+          _sdSchulCode = decoded['sdSchulCode']?.toString() ?? '';
+          _schoolKind = decoded['schoolKind']?.toString() ?? '';
+          if (decoded['timeSettings'] is Map) {
+            _timeSettings = Map<String, dynamic>.from(
+              decoded['timeSettings'] as Map,
+            );
+          }
+          final parsedGrade = _parseIntValue(decoded['grade']);
+          final parsedClass = _parseIntValue(decoded['classNo']);
+          _grade = parsedGrade > 0 ? parsedGrade : 1;
+          _classNo = parsedClass > 0 ? parsedClass : 1;
+          _teacherDriveToken = decoded['teacherDriveToken']?.toString() ?? '';
+          _teacherEmail = decoded['teacherEmail']?.toString() ?? '';
+          _teacherName = decoded['teacherName']?.toString() ?? '';
+          _dedicatedRoom = decoded['dedicatedRoom'] == true;
+          _roomId = decoded['roomId']?.toString() ?? '';
+          final savedCafeteria = decoded['cafeteriaNum']?.toString().trim() ?? '';
+          _cafeteriaNum = savedCafeteria.isNotEmpty ? savedCafeteria : '1';
+          _teacherId = decoded['teacherId']?.toString() ?? '';
+          _schoolCode = decoded['schoolCode']?.toString() ?? '';
+          _oobeCompleted = decoded['oobeCompleted'] == true;
+        } catch (_) {}
+      }
+
+      _cachedTodayTimetable =
+          _decodeCachedMap(prefs.getString(_cacheTodayTimetablePrefKey));
+      _cachedTodayMeal =
+          _decodeCachedMap(prefs.getString(_cacheTodayMealPrefKey));
+      _cachedTomorrowMeal =
+          _decodeCachedMap(prefs.getString(_cacheTomorrowMealPrefKey));
+      await _ensureTbpLinksLoaded(prefs);
     }
 
     if (roleOverride != null && validRoles.contains(roleOverride)) {
       _userRole = roleOverride;
     }
-
-    _cachedTodayTimetable =
-        _decodeCachedMap(prefs.getString(_cacheTodayTimetablePrefKey));
-    _cachedTodayMeal =
-        _decodeCachedMap(prefs.getString(_cacheTodayMealPrefKey));
-    _cachedTomorrowMeal =
-        _decodeCachedMap(prefs.getString(_cacheTomorrowMealPrefKey));
-    await _ensureTbpLinksLoaded(prefs);
 
     if (_teacherDriveToken.isNotEmpty &&
         (_cloudDriveToken == null || _cloudDriveToken!.isEmpty)) {
@@ -3590,72 +3593,74 @@ class BodockModuleManager extends ChangeNotifier {
   }
 
   Future<void> loadLocalState() async {
-    final prefs = await SharedPreferences.getInstance();
-    await _loadCurationPrefs(prefs);
-    _lowSpecMode = prefs.getBool(_lowSpecModePrefKey) ?? false;
-    final raw = prefs.getString(_installedPrefKey);
-    if (raw != null && raw.isNotEmpty) {
-      try {
-        for (final m in BodockModuleManifest.decodeList(raw)) {
-          _installed[m.id] = m;
-        }
-      } catch (_) {}
-    }
-    final rawIcons = prefs.getString(_customIconsPrefKey);
-    if (rawIcons != null && rawIcons.isNotEmpty) {
-      try {
-        final decoded = jsonDecode(rawIcons) as Map<String, dynamic>;
-        decoded.forEach((k, v) {
-          if (v is String) _customIconPaths[k] = v;
-        });
-      } catch (_) {}
-    }
-    final rawOobe = prefs.getString(_oobeProfilePrefKey);
-    if (rawOobe != null && rawOobe.isNotEmpty) {
-      try {
-        final decoded = jsonDecode(rawOobe) as Map<String, dynamic>;
-        final role = decoded['role']?.toString() ?? _defaultUserRole;
-        _userRole = validRoles.contains(role) ? role : _defaultUserRole;
-        _schoolId = decoded['schoolId']?.toString() ?? '';
-        _schoolName = decoded['schoolName']?.toString() ?? '';
-        _comciganCode = _parseIntValue(decoded['comciganCode']);
-        _atptCode = decoded['atptCode']?.toString() ?? '';
-        _sdSchulCode = decoded['sdSchulCode']?.toString() ?? '';
-        _schoolKind = decoded['schoolKind']?.toString() ?? '';
-        if (decoded['timeSettings'] is Map) {
-          _timeSettings = Map<String, dynamic>.from(
-            decoded['timeSettings'] as Map,
+    final prefs = await BodockSafePrefsGuard.safeGetInstance();
+    if (prefs != null) {
+      await _loadCurationPrefs(prefs);
+      _lowSpecMode = prefs.getBool(_lowSpecModePrefKey) ?? false;
+      final raw = prefs.getString(_installedPrefKey);
+      if (raw != null && raw.isNotEmpty) {
+        try {
+          for (final m in BodockModuleManifest.decodeList(raw)) {
+            _installed[m.id] = m;
+          }
+        } catch (_) {}
+      }
+      final rawIcons = prefs.getString(_customIconsPrefKey);
+      if (rawIcons != null && rawIcons.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(rawIcons) as Map<String, dynamic>;
+          decoded.forEach((k, v) {
+            if (v is String) _customIconPaths[k] = v;
+          });
+        } catch (_) {}
+      }
+      final rawOobe = prefs.getString(_oobeProfilePrefKey);
+      if (rawOobe != null && rawOobe.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(rawOobe) as Map<String, dynamic>;
+          final role = decoded['role']?.toString() ?? _defaultUserRole;
+          _userRole = validRoles.contains(role) ? role : _defaultUserRole;
+          _schoolId = decoded['schoolId']?.toString() ?? '';
+          _schoolName = decoded['schoolName']?.toString() ?? '';
+          _comciganCode = _parseIntValue(decoded['comciganCode']);
+          _atptCode = decoded['atptCode']?.toString() ?? '';
+          _sdSchulCode = decoded['sdSchulCode']?.toString() ?? '';
+          _schoolKind = decoded['schoolKind']?.toString() ?? '';
+          if (decoded['timeSettings'] is Map) {
+            _timeSettings = Map<String, dynamic>.from(
+              decoded['timeSettings'] as Map,
+            );
+          }
+          final parsedGrade = _parseIntValue(decoded['grade']);
+          final parsedClass = _parseIntValue(decoded['classNo']);
+          _grade = parsedGrade > 0 ? parsedGrade : 1;
+          _classNo = parsedClass > 0 ? parsedClass : 1;
+          _teacherDriveToken = decoded['teacherDriveToken']?.toString() ?? '';
+          _teacherEmail = decoded['teacherEmail']?.toString() ?? '';
+          _teacherName = decoded['teacherName']?.toString() ?? '';
+          _dedicatedRoom = decoded['dedicatedRoom'] == true;
+          _roomId = decoded['roomId']?.toString() ?? '';
+          final savedCafeteria = decoded['cafeteriaNum']?.toString().trim() ?? '';
+          _cafeteriaNum = savedCafeteria.isNotEmpty ? savedCafeteria : '1';
+          _teacherId = decoded['teacherId']?.toString() ?? '';
+          _schoolCode = decoded['schoolCode']?.toString() ?? '';
+          _oobeCompleted = decoded['oobeCompleted'] == true;
+          await syscalls.kvSet(
+            'sys-school',
+            _sysSchoolProfileKvKey,
+            _buildProfilePayload(),
           );
-        }
-        final parsedGrade = _parseIntValue(decoded['grade']);
-        final parsedClass = _parseIntValue(decoded['classNo']);
-        _grade = parsedGrade > 0 ? parsedGrade : 1;
-        _classNo = parsedClass > 0 ? parsedClass : 1;
-        _teacherDriveToken = decoded['teacherDriveToken']?.toString() ?? '';
-        _teacherEmail = decoded['teacherEmail']?.toString() ?? '';
-        _teacherName = decoded['teacherName']?.toString() ?? '';
-        _dedicatedRoom = decoded['dedicatedRoom'] == true;
-        _roomId = decoded['roomId']?.toString() ?? '';
-        final savedCafeteria = decoded['cafeteriaNum']?.toString().trim() ?? '';
-        _cafeteriaNum = savedCafeteria.isNotEmpty ? savedCafeteria : '1';
-        _teacherId = decoded['teacherId']?.toString() ?? '';
-        _schoolCode = decoded['schoolCode']?.toString() ?? '';
-        _oobeCompleted = decoded['oobeCompleted'] == true;
-        await syscalls.kvSet(
-          'sys-school',
-          _sysSchoolProfileKvKey,
-          _buildProfilePayload(),
-        );
-      } catch (_) {}
-    }
+        } catch (_) {}
+      }
 
-    _cachedTodayTimetable =
-        _decodeCachedMap(prefs.getString(_cacheTodayTimetablePrefKey));
-    _cachedTodayMeal =
-        _decodeCachedMap(prefs.getString(_cacheTodayMealPrefKey));
-    _cachedTomorrowMeal =
-        _decodeCachedMap(prefs.getString(_cacheTomorrowMealPrefKey));
-    await _ensureTbpLinksLoaded(prefs);
+      _cachedTodayTimetable =
+          _decodeCachedMap(prefs.getString(_cacheTodayTimetablePrefKey));
+      _cachedTodayMeal =
+          _decodeCachedMap(prefs.getString(_cacheTodayMealPrefKey));
+      _cachedTomorrowMeal =
+          _decodeCachedMap(prefs.getString(_cacheTomorrowMealPrefKey));
+      await _ensureTbpLinksLoaded(prefs);
+    }
 
     // Propagate restored teacher OAuth credentials into Drive sync automatically.
     if (_teacherDriveToken.isNotEmpty && (_cloudDriveToken == null || _cloudDriveToken!.isEmpty)) {

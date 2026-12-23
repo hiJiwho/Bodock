@@ -14,6 +14,7 @@ void main(List<String> args) {
   WidgetsFlutterBinding.ensureInitialized();
   installBodockGlobalErrorHandlers(appTag: 'Bo-dock Class');
   installBodockHttpOverrides();
+  BodockSafePrefsGuard.ensureHealthyStartupPrefsSync();
 
   final subWindowArgs = BodockSubWindowArgs.tryParse(args);
   if (subWindowArgs != null) {

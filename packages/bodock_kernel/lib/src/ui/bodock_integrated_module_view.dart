@@ -1925,19 +1925,17 @@ class _BodockIntegratedModuleViewState
         focusNode: _moduleFocusNode,
         autofocus: true,
         onKeyEvent: (_, event) {
-          if (event.logicalKey == LogicalKeyboardKey.escape) {
-            if (event is KeyRepeatEvent) {
-              return KeyEventResult.handled;
-            }
-            if (event is KeyDownEvent) {
-              if (_shouldIgnoreEscapeForModal()) {
-                return KeyEventResult.handled;
-              }
-              _handleClose();
-              return KeyEventResult.handled;
-            }
+          if (event.logicalKey != LogicalKeyboardKey.escape) {
+            return KeyEventResult.ignored;
           }
-          return KeyEventResult.ignored;
+          if (_shouldIgnoreEscapeForModal()) {
+            BodockModalOverlayRegistry.instance.noteBlockedEscape();
+            return KeyEventResult.handled;
+          }
+          if (event is KeyDownEvent) {
+            _handleClose();
+          }
+          return KeyEventResult.handled;
         },
           child: ColoredBox(
             color: BodockSurfaceTokens.bg,

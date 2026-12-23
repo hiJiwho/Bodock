@@ -15,7 +15,7 @@ class BodockModalOverlayRegistry {
   /// Default post-close Escape suppression window so delayed or duplicate
   /// Escape key events arriving after WebView2 focus reclaim cannot close the
   /// underlying CloudDock sub-window.
-  static const Duration defaultReleaseCooldown = Duration(milliseconds: 650);
+  static const Duration defaultReleaseCooldown = Duration(milliseconds: 1500);
 
   @visibleForTesting
   static DateTime Function() clockNow = DateTime.now;
@@ -37,6 +37,39 @@ class BodockModalOverlayRegistry {
   DateTime? _cooldownStartWall;
   Duration? _cooldownStartFrame;
   Duration _cooldownDuration = Duration.zero;
+
+  /// Absolute wall-clock timestamp until which sub-window Escape-close is
+  /// unconditionally suppressed (t0-anchored from Esc consumption / close start).
+  DateTime? _escapeBlackoutUntil;
+
+  /// Suppresses sub-window Escape-close for [duration] from now so sequences
+  /// like "Esc consumed -> save -> pop -> async WebView2 teardown -> cooldown"
+  /// stay completely shielded.
+  void blackoutEscape({Duration duration = const Duration(seconds: 2)}) {
+    final until = clockNow().add(duration);
+    if (_escapeBlackoutUntil == null || until.isAfter(_escapeBlackoutUntil!)) {
+      _escapeBlackoutUntil = until;
+    }
+  }
+
+  bool get _isEscapeBlackoutActive {
+    final until = _escapeBlackoutUntil;
+    if (until == null) return false;
+    if (!clockNow().isBefore(until)) {
+      _escapeBlackoutUntil = null;
+      return false;
+    }
+    return true;
+  }
+
+  /// Extends Escape suppression by 400 ms whenever a blocked Escape event
+  /// arrives so synthetic KeyUp / auto-repeat chains cannot slip through.
+  void noteBlockedEscape() {
+    final until = clockNow().add(const Duration(milliseconds: 400));
+    if (_escapeBlackoutUntil == null || until.isAfter(_escapeBlackoutUntil!)) {
+      _escapeBlackoutUntil = until;
+    }
+  }
 
   static Duration? _tryCurrentFrameTimeStamp() {
     try {
@@ -76,7 +109,10 @@ class BodockModalOverlayRegistry {
 
   /// Whether sub-window Escape close should be suppressed right now.
   bool get isEscapeBlocked =>
-      _activeTokens.isNotEmpty || _isReleaseCooldownActive || _releaseFrameGuard;
+      _activeTokens.isNotEmpty ||
+      _isReleaseCooldownActive ||
+      _releaseFrameGuard ||
+      _isEscapeBlackoutActive;
 
   /// Acquires an ownership token for a modal overlay.
   Object acquire() {
@@ -89,7 +125,7 @@ class BodockModalOverlayRegistry {
   /// Releases a previously acquired ownership token.
   ///
   /// When [deferThroughCurrentFrame] is true (default), Escape remains blocked
-  /// through the end of the current frame AND for [cooldown] (default 350 ms)
+  /// through the end of the current frame AND for [cooldown] (default 1500 ms)
   /// so duplicate or delayed Escape events from the closing modal cannot close
   /// the underlying sub-window.
   void release(
@@ -114,6 +150,7 @@ class BodockModalOverlayRegistry {
       _cooldownStartWall = clockNow();
       _cooldownStartFrame = _tryCurrentFrameTimeStamp();
       _cooldownDuration = cooldown;
+      blackoutEscape(duration: cooldown);
     } else {
       _cooldownStartWall = null;
       _cooldownStartFrame = null;
@@ -139,6 +176,7 @@ class BodockModalOverlayRegistry {
     _cooldownStartWall = null;
     _cooldownStartFrame = null;
     _cooldownDuration = Duration.zero;
+    _escapeBlackoutUntil = null;
     _releaseGuardGen = 0;
     activeCount.value = 0;
   }
