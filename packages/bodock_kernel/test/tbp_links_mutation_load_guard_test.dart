@@ -44,7 +44,7 @@ void main() {
 
       final prefs = await SharedPreferences.getInstance();
       final stored = BodockTbpLink.decodeList(
-        prefs.getString('bodock_saved_tbp_links_v1'),
+        prefs.getString('bodock_saved_tbp_links_v1') ?? '',
       );
       expect(stored.length, 2);
       expect(stored.any((e) => e.id == 'tbp_existing_1'), isTrue);
@@ -90,7 +90,7 @@ void main() {
       // Existing SharedPreferences entry must remain intact.
       final prefs = await SharedPreferences.getInstance();
       final stored = BodockTbpLink.decodeList(
-        prefs.getString('bodock_saved_tbp_links_v1'),
+        prefs.getString('bodock_saved_tbp_links_v1') ?? '',
       );
       expect(stored.length, 1);
       expect(stored.single.id, 'tbp_existing_1');
