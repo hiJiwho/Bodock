@@ -724,12 +724,11 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
   Future<void> _openSlotManagerDialog() async {
     await _refreshSlotIndex();
     if (!mounted) return;
-    final newNameController = TextEditingController();
-    try {
-      await showDialog<void>(
-        context: context,
-        builder: (dialogContext) {
-          return StatefulBuilder(
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return _PenDockOwnedTextControllerScope(
+          builder: (context, newNameController) => StatefulBuilder(
             builder: (context, setDialogState) {
               Future<void> refreshDialog() async {
                 await _refreshSlotIndex();
@@ -1025,23 +1024,21 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
                 ],
               );
             },
-          );
-        },
-      );
-    } finally {
-      newNameController.dispose();
-    }
+          ),
+        );
+      },
+    );
   }
 
   Future<String?> _promptRenameSlot(
     BuildContext context,
     String currentName,
   ) async {
-    final ctrl = TextEditingController(text: currentName);
-    try {
-      return await showDialog<String>(
-        context: context,
-        builder: (ctx) => AlertDialog(
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => _PenDockOwnedTextControllerScope(
+        initialText: currentName,
+        builder: (dialogCtx, ctrl) => AlertDialog(
           backgroundColor: BodockSurfaceTokens.surface,
           title: const Text(
             '슬롯 이름 변경',
@@ -1062,23 +1059,21 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
+              onPressed: () => Navigator.of(dialogCtx).pop(),
               child: const Text('취소'),
             ),
             FilledButton(
               key: const Key('pendock_slot_rename_confirm'),
               onPressed: () {
                 final v = ctrl.text.trim();
-                Navigator.of(ctx).pop(v.isEmpty ? null : v);
+                Navigator.of(dialogCtx).pop(v.isEmpty ? null : v);
               },
               child: const Text('변경'),
             ),
           ],
         ),
-      );
-    } finally {
-      ctrl.dispose();
-    }
+      ),
+    );
   }
 
   // ---- PNG & SVG Export ----
@@ -2495,4 +2490,39 @@ class _BodockPenThumbPainter extends CustomPainter {
         oldDelegate.canvasSize != canvasSize ||
         oldDelegate.highlighterAlpha != highlighterAlpha;
   }
+}
+
+class _PenDockOwnedTextControllerScope extends StatefulWidget {
+  const _PenDockOwnedTextControllerScope({
+    required this.builder,
+    this.initialText = '',
+  });
+
+  final String initialText;
+  final Widget Function(BuildContext context, TextEditingController controller)
+      builder;
+
+  @override
+  State<_PenDockOwnedTextControllerScope> createState() =>
+      _PenDockOwnedTextControllerScopeState();
+}
+
+class _PenDockOwnedTextControllerScopeState
+    extends State<_PenDockOwnedTextControllerScope> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialText);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _controller);
 }
