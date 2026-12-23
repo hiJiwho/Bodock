@@ -30,16 +30,12 @@ void main() {
       }
     });
 
-    testWidgets(
-      'S-1a: falls back to built-in L0 when sys-cloud.saveTbpLink returns echo stub and persists alongside Kor2-1 in tbp_links.json',
-      (tester) async {
-        tester.view.physicalSize = const Size(1280, 960);
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
-
-        final storePath = '${tmpDir.path}/tbp_links.json';
-        final store = BodockTbpLinkStore(filePathOverride: storePath);
+    test(
+      'S-1a: BodockTbpLinkStore.upsertLink preserves existing Kor2-1 when saving link1',
+      () async {
+        final store = BodockTbpLinkStore(
+          filePathOverride: '${tmpDir.path}/tbp_links.json',
+        );
         await store.saveAll(<BodockTbpLink>[
           const BodockTbpLink(
             id: 'tbp_existing_kor21',
@@ -48,6 +44,44 @@ void main() {
             createdAtMs: 1700000000000,
           ),
         ]);
+        await store.upsertLink(
+          const BodockTbpLink(
+            id: 'tbp_new_link1',
+            title: 'link1',
+            url: 'https://example.com/tbp',
+            createdAtMs: 1700000001000,
+          ),
+        );
+        final persisted = await store.loadLinks();
+        expect(persisted.length, 2);
+        expect(persisted.any((e) => e.title == 'Kor2-1'), isTrue);
+        expect(
+          persisted.any(
+            (e) => e.title == 'link1' && e.url == 'https://example.com/tbp',
+          ),
+          isTrue,
+        );
+      },
+    );
+
+    testWidgets(
+      'S-1a/b: falls back to built-in L0 on sys-cloud echo stub, focuses title input on tap, and submits via Enter',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 960);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        SharedPreferences.setMockInitialValues(<String, Object>{
+          'bodock_saved_tbp_links_v1': jsonEncode(<Map<String, dynamic>>[
+            <String, dynamic>{
+              'id': 'tbp_existing_kor21',
+              'title': 'Kor2-1',
+              'url': 'https://example.com/kor2-1',
+              'createdAtMs': 1700000000000,
+            },
+          ]),
+        });
 
         // Simulate classroom-mode cloud-core .sys.BDM returning a generic echo stub
         // without `file` payload.
@@ -60,10 +94,10 @@ void main() {
         });
 
         final manager = BodockModuleManager()
-          ..configureTbpLinkStore(store)
+          ..tbpPrefsLoaderOverride = SharedPreferences.getInstance
           ..attachEvcRuntime(evcRuntime);
-        await manager.initialize();
         addTearDown(manager.dispose);
+        await tester.runAsync(() => manager.initialize());
 
         const cloudModule = BodockModuleManifest(
           id: 'mod-clouddock',
@@ -77,10 +111,9 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
-              body: BodockModuleView(
+              body: BodockIntegratedModuleView(
                 module: cloudModule,
                 manager: manager,
-                evcRuntime: evcRuntime,
               ),
             ),
           ),
@@ -89,8 +122,7 @@ void main() {
 
         expect(find.textContaining('Kor2-1'), findsOneWidget);
 
-        // Open TBP link dialog
-        await tester.tap(find.text('TBP 링크 추가'));
+        await tester.tap(find.byKey(const Key('bodock_cloud_add_tbp_button')));
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('bodock_add_tbp_dialog')), findsOneWidget);
 
@@ -113,20 +145,10 @@ void main() {
         await tester.testTextInput.receiveAction(TextInputAction.done);
         await tester.pumpAndSettle();
 
-        // Dialog closes, new link appears in CloudDock list, and tbp_links.json has both Kor2-1 and link1.
+        // Dialog closes and both Kor2-1 and link1 appear in the list.
         expect(find.byKey(const Key('bodock_add_tbp_dialog')), findsNothing);
         expect(find.textContaining('link1'), findsOneWidget);
         expect(find.textContaining('Kor2-1'), findsOneWidget);
-
-        final persisted = await store.loadLinks();
-        expect(persisted.length, 2);
-        expect(
-          persisted.any(
-            (e) => e.title == 'link1' && e.url == 'https://example.com/tbp',
-          ),
-          isTrue,
-        );
-        expect(persisted.any((e) => e.title == 'Kor2-1'), isTrue);
       },
     );
   });
