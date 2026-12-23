@@ -478,27 +478,64 @@ class BodockKernelUpdateService {
     return _launchPlatformInstaller(downloadedFile, info);
   }
 
+  static int _tmpDownloadSeq = 0;
+  static const Duration _defaultDownloadConnectTimeout = Duration(minutes: 5);
+  static const Duration _defaultDownloadChunkTimeout = Duration(seconds: 30);
+
+  @visibleForTesting
+  static Future<File> downloadAssetToTempForTest(
+    BodockKernelUpdateInfo info,
+    Uri uri, {
+    void Function(double progress)? onProgress,
+    http.Client? client,
+    Directory? tempDirOverride,
+    Duration connectTimeout = _defaultDownloadConnectTimeout,
+    Duration chunkTimeout = _defaultDownloadChunkTimeout,
+  }) {
+    return _downloadAssetToTemp(
+      info,
+      uri,
+      onProgress,
+      client: client,
+      tempDirOverride: tempDirOverride,
+      connectTimeout: connectTimeout,
+      chunkTimeout: chunkTimeout,
+    );
+  }
+
   static Future<File> _downloadAssetToTemp(
     BodockKernelUpdateInfo info,
     Uri uri,
-    void Function(double progress)? onProgress,
-  ) async {
+    void Function(double progress)? onProgress, {
+    http.Client? client,
+    Directory? tempDirOverride,
+    Duration connectTimeout = _defaultDownloadConnectTimeout,
+    Duration chunkTimeout = _defaultDownloadChunkTimeout,
+  }) async {
     Directory tempDir;
-    try {
-      tempDir = await getTemporaryDirectory();
-    } catch (_) {
-      tempDir = Directory.systemTemp;
+    if (tempDirOverride != null) {
+      tempDir = tempDirOverride;
+    } else {
+      try {
+        tempDir = await getTemporaryDirectory();
+      } catch (_) {
+        tempDir = Directory.systemTemp;
+      }
     }
 
     final fileName = _resolveDownloadFileName(info, uri);
     final outFile = File('${tempDir.path}${Platform.pathSeparator}$fileName');
+    final tmpFile = File(
+      '${outFile.path}.$pid.${++_tmpDownloadSeq}.tmp',
+    );
 
-    final client = http.Client();
+    final effectiveClient = client ?? http.Client();
+    final ownsClient = client == null;
     try {
       final req = http.Request('GET', uri)
         ..headers['User-Agent'] = bodockBrowserUserAgent
         ..headers['Accept'] = 'application/octet-stream, */*';
-      final streamed = await client.send(req).timeout(const Duration(minutes: 5));
+      final streamed = await effectiveClient.send(req).timeout(connectTimeout);
       if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
         throw HttpException(
           'Update download failed (${streamed.statusCode})',
@@ -508,31 +545,78 @@ class BodockKernelUpdateService {
 
       final totalBytes = streamed.contentLength ?? 0;
       var receivedBytes = 0;
-      final sink = outFile.openWrite();
+      final sink = tmpFile.openWrite();
+      var streamCompleted = false;
       try {
-        await for (final chunk in streamed.stream) {
+        await for (final chunk in streamed.stream.timeout(chunkTimeout)) {
           sink.add(chunk);
           receivedBytes += chunk.length;
           if (totalBytes > 0) {
             onProgress?.call((receivedBytes / totalBytes).clamp(0.0, 0.99));
           }
         }
-      } finally {
         await sink.flush();
-        await sink.close();
+        streamCompleted = true;
+      } finally {
+        if (streamCompleted) {
+          await sink.close();
+        } else {
+          try {
+            await sink.close();
+          } catch (_) {}
+        }
+      }
+
+      if (receivedBytes == 0) {
+        throw HttpException(
+          'Update download returned empty body',
+          uri: uri,
+        );
+      }
+
+      try {
+        await tmpFile.rename(outFile.path);
+      } on FileSystemException {
+        await tmpFile.copy(outFile.path);
       }
       return outFile;
     } finally {
-      client.close();
+      try {
+        if (await tmpFile.exists()) {
+          await tmpFile.delete();
+        }
+      } catch (_) {}
+      if (ownsClient) {
+        effectiveClient.close();
+      }
     }
+  }
+
+  static String _sanitizeDownloadFileName(String raw) {
+    final segments = raw
+        .trim()
+        .split(RegExp(r'[/\\]+'))
+        .where((s) => s.isNotEmpty)
+        .toList();
+    final base = segments.isEmpty ? '' : segments.last;
+    final cleaned = base
+        .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1f]'), '_')
+        .replaceAll(RegExp(r'[. ]+$'), '')
+        .trim();
+    if (cleaned.isEmpty || cleaned == '.' || cleaned == '..') {
+      return '';
+    }
+    return cleaned;
   }
 
   static String _resolveDownloadFileName(BodockKernelUpdateInfo info, Uri uri) {
     if (info.assetName != null && info.assetName!.trim().isNotEmpty) {
-      return info.assetName!.trim();
+      final safe = _sanitizeDownloadFileName(info.assetName!);
+      if (safe.isNotEmpty) return safe;
     }
     if (uri.pathSegments.isNotEmpty && uri.pathSegments.last.contains('.')) {
-      return uri.pathSegments.last;
+      final safe = _sanitizeDownloadFileName(uri.pathSegments.last);
+      if (safe.isNotEmpty) return safe;
     }
     if (Platform.isAndroid) return 'bodock_update.apk';
     return 'bodock_update.zip';

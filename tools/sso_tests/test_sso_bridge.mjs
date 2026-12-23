@@ -46,4 +46,138 @@ for (const rel of [
   assert.ok(html.includes('https://login.bodock.753210.xyz/sso-client.js'), `Missing sso-client.js in ${rel}`);
 }
 
+
+import vm from 'node:vm';
+
+// Runtime test: sso-client.js does not poison iframePromise when DOM is unavailable,
+// recreates detached iframe, and deduplicates/unsubscribes onLogout listeners.
+{
+  const listeners = new Map();
+  let createdCount = 0;
+  let lastIframe = null;
+  const body = {
+    appendChild(el) {
+      el.parentNode = body;
+      el.isConnected = true;
+      setTimeout(() => el.onload && el.onload(), 0);
+    },
+    removeChild(el) {
+      el.isConnected = false;
+      el.parentNode = null;
+    },
+  };
+  const sandbox = {
+    console,
+    setTimeout,
+    clearTimeout,
+    Date,
+    Math,
+    document: {
+      body: null,
+      cookie: '',
+      createElement() {
+        createdCount += 1;
+        lastIframe = {
+          style: {},
+          isConnected: false,
+          parentNode: null,
+          setAttribute() {},
+          contentWindow: {
+            postMessage(msg) {
+              if (msg.type === 'BODOCK_SSO_REQUEST') {
+                const msgHandlers = listeners.get('message') || [];
+                msgHandlers.forEach((fn) =>
+                  fn({
+                    origin: 'https://login.bodock.753210.xyz',
+                    data: { type: 'BODOCK_SSO_SESSION', requestId: msg.requestId, authenticated: true, session: { email: 't@example.com' } },
+                  })
+                );
+              }
+            },
+          },
+        };
+        return lastIframe;
+      },
+    },
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+    removeEventListener(type, fn) {
+      const arr = listeners.get(type) || [];
+      const idx = arr.indexOf(fn);
+      if (idx !== -1) arr.splice(idx, 1);
+    },
+  };
+  sandbox.window = sandbox;
+  vm.runInNewContext(ssoClient, sandbox);
+
+  // Call before document.body exists -> returns null, must not poison cache
+  const first = await sandbox.BodockSso.restoreSession(100);
+  assert.equal(first, null);
+  assert.equal(createdCount, 0);
+
+  // Now document.body exists -> should succeed and create iframe #1
+  sandbox.document.body = body;
+  const second = await sandbox.BodockSso.restoreSession(200);
+  assert.equal(second?.email, 't@example.com');
+  assert.equal(createdCount, 1);
+
+  // Detach iframe -> next call must recreate iframe #2
+  lastIframe.isConnected = false;
+  const third = await sandbox.BodockSso.restoreSession(200);
+  assert.equal(third?.email, 't@example.com');
+  assert.equal(createdCount, 2);
+
+  // onLogout dedupe & unsubscribe
+  let logoutHits = 0;
+  const cb = () => { logoutHits += 1; };
+  const unsub1 = sandbox.BodockSso.onLogout(cb);
+  sandbox.BodockSso.onLogout(cb);
+  (listeners.get('message') || []).forEach((fn) =>
+    fn({ origin: 'https://login.bodock.753210.xyz', data: { type: 'BODOCK_SSO_LOGOUT' } })
+  );
+  assert.equal(logoutHits, 1);
+  unsub1();
+  (listeners.get('message') || []).forEach((fn) =>
+    fn({ origin: 'https://login.bodock.753210.xyz', data: { type: 'BODOCK_SSO_LOGOUT' } })
+  );
+  assert.equal(logoutHits, 1);
+}
+
+// Runtime test: sso.html propagates BroadcastChannel logout via lastAllowedOrigin when referrer is empty
+{
+  const scriptMatch = ssoHtml.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(scriptMatch, 'sso.html inline script missing');
+  const posted = [];
+  let messageHandler = null;
+  let bcInstance = null;
+  const sandbox = {
+    console,
+    Date,
+    URL,
+    localStorage: { getItem: () => null, removeItem() {}, setItem() {} },
+    document: { referrer: '', cookie: '' },
+    parent: { postMessage: (msg, origin) => posted.push({ msg, origin }) },
+    addEventListener(type, fn) { if (type === 'message') messageHandler = fn; },
+    BroadcastChannel: class {
+      constructor() { bcInstance = this; }
+      postMessage() {}
+    },
+  };
+  sandbox.window = sandbox;
+  vm.runInNewContext(scriptMatch[1], sandbox);
+  assert.ok(messageHandler && bcInstance);
+
+  messageHandler({
+    origin: 'https://teach.753210.xyz',
+    data: { type: 'BODOCK_SSO_REQUEST', requestId: 'r1' },
+    source: { postMessage() {} },
+  });
+  bcInstance.onmessage({ data: { type: 'BODOCK_SSO_LOGOUT' } });
+  assert.equal(posted.length, 1);
+  assert.equal(posted[0].msg.type, 'BODOCK_SSO_LOGOUT');
+  assert.equal(posted[0].origin, 'https://teach.753210.xyz');
+}
+
 console.log('ALL SSO BRIDGE TESTS PASSED');

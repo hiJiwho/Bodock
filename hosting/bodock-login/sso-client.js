@@ -5,15 +5,19 @@
   var SSO_BRIDGE_URL = SSO_ORIGIN + '/sso';
   var CHANNEL_NAME = 'bodock-sso-v1';
   var iframePromise = null;
+  var iframeEl = null;
   var logoutListeners = [];
 
   function ensureBridgeIframe() {
+    if (iframeEl && iframeEl.isConnected === false) {
+      iframeEl = null;
+      iframePromise = null;
+    }
     if (iframePromise) return iframePromise;
+    if (typeof document === 'undefined' || !document.body) {
+      return Promise.reject(new Error('DOM unavailable'));
+    }
     iframePromise = new Promise(function (resolve, reject) {
-      if (typeof document === 'undefined' || !document.body) {
-        reject(new Error('DOM unavailable'));
-        return;
-      }
       var iframe = document.createElement('iframe');
       iframe.src = SSO_BRIDGE_URL;
       iframe.style.display = 'none';
@@ -21,6 +25,7 @@
       iframe.setAttribute('tabindex', '-1');
       function failBridge(err) {
         clearTimeout(timer);
+        iframeEl = null;
         iframePromise = null;
         try { if (iframe.parentNode) iframe.parentNode.removeChild(iframe); } catch (_) {}
         reject(err);
@@ -30,6 +35,7 @@
       }, 4000);
       iframe.onload = function () {
         clearTimeout(timer);
+        iframeEl = iframe;
         resolve(iframe);
       };
       iframe.onerror = function () {
@@ -98,7 +104,12 @@
   }
 
   function onLogout(cb) {
-    if (typeof cb === 'function') logoutListeners.push(cb);
+    if (typeof cb !== 'function') return function () {};
+    if (logoutListeners.indexOf(cb) === -1) logoutListeners.push(cb);
+    return function () {
+      var idx = logoutListeners.indexOf(cb);
+      if (idx !== -1) logoutListeners.splice(idx, 1);
+    };
   }
 
   global.addEventListener('message', function (event) {
