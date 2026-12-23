@@ -519,6 +519,7 @@ class _BodockMemoHomeWidgetState extends State<BodockMemoHomeWidget> {
 
   List<_BodockMemoItem> _notes = const <_BodockMemoItem>[];
   bool _loading = true;
+  int _loadGen = 0;
   StreamSubscription<BodockKvChange>? _kvSub;
 
   @override
@@ -553,8 +554,10 @@ class _BodockMemoHomeWidgetState extends State<BodockMemoHomeWidget> {
   }
 
   Future<void> _loadNotes() async {
+    final gen = ++_loadGen;
     try {
       final raw = await widget.manager.syscalls.kvGet(_kvNamespace, _kvKey);
+      if (!mounted || gen != _loadGen) return;
       final parsed = <_BodockMemoItem>[];
       if (raw is List) {
         for (final entry in raw) {
@@ -566,13 +569,13 @@ class _BodockMemoHomeWidgetState extends State<BodockMemoHomeWidget> {
         if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
         return b.updatedAt.compareTo(a.updatedAt);
       });
-      if (!mounted) return;
+      if (!mounted || gen != _loadGen) return;
       setState(() {
         _notes = parsed;
         _loading = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || gen != _loadGen) return;
       setState(() => _loading = false);
     }
   }
