@@ -5567,6 +5567,30 @@ class BodockModuleManager extends ChangeNotifier {
       }
     }
 
+    if (officeCode.isEmpty &&
+        schoolCode.isEmpty &&
+        _schoolName.trim().isEmpty) {
+      return <String, dynamic>{
+        'ok': true,
+        'ymd': requestedYmd,
+        'requestedYmd': requestedYmd,
+        'isExactDate': true,
+        'dateLabel': '${_formatMonthDayWeekday(parsedTarget)} 급식',
+        'offsetDays': offsetDays,
+        'schoolName': '',
+        'officeCode': '',
+        'schoolCode': '',
+        'mealCode': requestedMealCode,
+        'dishes': const <String>[],
+        'calories': '',
+        'ntrInfo': '',
+        'nutrition': '',
+        'nutritionItems': const <Map<String, String>>[],
+        'origin': 'unconfigured',
+        'unconfigured': true,
+      };
+    }
+
     final officeKey = officeCode.isNotEmpty ? officeCode : 'demo';
     final schoolKey = schoolCode.isNotEmpty ? schoolCode : 'demo';
     final cacheKey = requestedMealCode == '2'
