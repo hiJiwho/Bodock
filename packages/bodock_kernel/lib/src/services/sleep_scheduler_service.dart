@@ -39,7 +39,28 @@ class BodockSleepScheduler extends ChangeNotifier {
   BodockSleepAction _action = BodockSleepAction.displayOff;
   DateTime? _lastTriggeredDate;
   Timer? _timer;
+  bool _triggerInFlight = false;
+  bool _disposed = false;
   BodockTimeSettings _timeSettings = const BodockTimeSettings();
+
+  @visibleForTesting
+  static Duration processCommandTimeout = const Duration(seconds: 15);
+
+  @visibleForTesting
+  static Future<ProcessResult> Function(
+    String executable,
+    List<String> arguments,
+  )? processRunnerOverride;
+
+  @visibleForTesting
+  static bool? isWindowsOverride;
+
+  @visibleForTesting
+  static void resetForTest() {
+    processCommandTimeout = const Duration(seconds: 15);
+    processRunnerOverride = null;
+    isWindowsOverride = null;
+  }
 
   bool get enabled => _enabled;
   int get delayMinutesAfterDismissal => _delayMinutesAfterDismissal;
@@ -147,7 +168,7 @@ class BodockSleepScheduler extends ChangeNotifier {
   /// Checks whether the current time has passed today's after-school sleep threshold
   /// and triggers the sleep action once per day.
   Future<bool> checkAndTriggerIfDue() async {
-    if (!_enabled) return false;
+    if (!_enabled || _disposed || _triggerInFlight) return false;
     final now = _clock();
     if (_lastTriggeredDate != null &&
         _lastTriggeredDate!.year == now.year &&
@@ -159,16 +180,22 @@ class BodockSleepScheduler extends ChangeNotifier {
     if (scheduled == null) return false;
     if (now.isBefore(scheduled)) return false;
 
-    final ok = await _executor(_action);
-    if (ok) {
-      _lastTriggeredDate = now;
-      notifyListeners();
+    _triggerInFlight = true;
+    try {
+      final ok = await _executor(_action);
+      if (ok && !_disposed) {
+        _lastTriggeredDate = now;
+        notifyListeners();
+      }
+      return ok;
+    } finally {
+      _triggerInFlight = false;
     }
-    return ok;
   }
 
   @override
   void dispose() {
+    _disposed = true;
     stop();
     super.dispose();
   }
@@ -177,39 +204,41 @@ class BodockSleepScheduler extends ChangeNotifier {
     BodockSleepAction action,
   ) async {
     if (kIsWeb) return false;
+    final runner = processRunnerOverride ?? Process.run;
     try {
-      if (Platform.isWindows) {
+      if (isWindowsOverride ?? Platform.isWindows) {
         if (action == BodockSleepAction.suspend) {
-          final res = await Process.run(
+          final res = await runner(
             'rundll32.exe',
             ['powrprof.dll,SetSuspendState', '0,1,0'],
-          );
+          ).timeout(processCommandTimeout);
           return res.exitCode == 0;
         }
-        final res = await Process.run(
+        final res = await runner(
           'powershell',
           [
             '-NoProfile',
+            '-NonInteractive',
             '-Command',
             r'(Add-Type -MemberDefinition "[DllImport(""user32.dll"")]public static extern int SendMessage(int hWnd, int hMsg, int wParam, int lParam);" -Name a -PassThru)::SendMessage(-1, 0x0112, 0xF170, 2)',
           ],
-        );
+        ).timeout(processCommandTimeout);
         return res.exitCode == 0;
       }
       if (Platform.isMacOS) {
         final cmd = action == BodockSleepAction.suspend
             ? ['sleepnow']
             : ['displaysleepnow'];
-        final res = await Process.run('pmset', cmd);
+        final res = await runner('pmset', cmd).timeout(processCommandTimeout);
         return res.exitCode == 0;
       }
       if (Platform.isLinux) {
-        final res = await Process.run(
+        final res = await runner(
           action == BodockSleepAction.suspend ? 'systemctl' : 'xset',
           action == BodockSleepAction.suspend
               ? ['suspend']
               : ['dpms', 'force', 'off'],
-        );
+        ).timeout(processCommandTimeout);
         return res.exitCode == 0;
       }
     } catch (_) {}
