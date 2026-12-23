@@ -101,19 +101,36 @@ class BodockPdfAnnotatorService {
     return result;
   }
 
-  /// Saves annotations to `<pdfPath>.file.pen`.
+  static int _tmpWriteSeq = 0;
+
+  /// Saves annotations atomically to `<pdfPath>.file.pen`.
   static Future<File> saveSidecar({
     required String pdfPath,
     required Map<int, List<BodockPdfStroke>> pageStrokes,
     int currentPage = 1,
   }) async {
     final file = File(sidecarPathFor(pdfPath));
+    await file.parent.create(recursive: true);
     final payload = encodeFilePen(
       sourcePath: pdfPath,
       pageStrokes: pageStrokes,
       currentPage: currentPage,
     );
-    await file.writeAsString(payload, flush: true);
+    final seq = ++_tmpWriteSeq;
+    final tmp = File(
+      '${file.path}.tmp.$pid.${DateTime.now().microsecondsSinceEpoch}.$seq',
+    );
+    try {
+      await tmp.writeAsString(payload, flush: true);
+      await tmp.rename(file.path);
+    } catch (_) {
+      try {
+        if (await tmp.exists()) {
+          await tmp.delete();
+        }
+      } catch (_) {}
+      rethrow;
+    }
     return file;
   }
 
