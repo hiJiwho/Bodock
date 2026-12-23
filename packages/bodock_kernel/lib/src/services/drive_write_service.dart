@@ -218,6 +218,7 @@ class BodockDriveWriteService {
     this.customRefresher,
     Future<void> Function(Duration)? retryDelay,
   })  : _client = httpClient ?? http.Client(),
+        _ownsClient = httpClient == null,
         _retryDelay = retryDelay ?? Future<void>.delayed;
 
   final Future<void> Function(Duration) _retryDelay;
@@ -411,7 +412,24 @@ class BodockDriveWriteService {
   static final RegExp hex32Pattern = RegExp(r'^[0-9a-fA-F]{32}(?:\.[^/\\]+)?$');
 
   final http.Client _client;
+  final bool _ownsClient;
+  bool _disposed = false;
   final String oauthWorkerUrl;
+
+  bool get isDisposed => _disposed;
+
+  /// Closes the internally owned [http.Client] if one was created by this service.
+  /// Idempotent; does not close caller-injected clients.
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    if (_ownsClient) {
+      _client.close();
+    }
+  }
+
+  /// Alias for [dispose].
+  void close() => dispose();
   final String? oauthClientId;
   final String? oauthClientSecret;
   final BodockTokenRefresher? customRefresher;
