@@ -4877,7 +4877,10 @@ class _BodockCloudLiveBodyState extends State<_BodockCloudLiveBody> {
                           ),
                         ],
                         const SizedBox(height: 6),
-                        Material(
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: (creatingQr && !widget.isResizing) ? () {} : null,
+                          child: Material(
                           color: Colors.transparent,
                           child: InkWell(
                             key: const Key('clouddock_qr_refresh_button'),
@@ -4944,6 +4947,7 @@ class _BodockCloudLiveBodyState extends State<_BodockCloudLiveBody> {
                             ),
                           ),
                         ),
+                        ),
                       ],
                     ),
                   ),
@@ -4979,7 +4983,10 @@ class _BodockCloudLiveBodyState extends State<_BodockCloudLiveBody> {
                 ),
                 if (bh >= 132) ...[
                   const SizedBox(height: 4),
-                  Material(
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: (creatingQr && !widget.isResizing) ? () {} : null,
+                    child: Material(
                     color: Colors.transparent,
                     child: InkWell(
                       key: const Key('clouddock_qr_refresh_button'),
@@ -5023,6 +5030,7 @@ class _BodockCloudLiveBodyState extends State<_BodockCloudLiveBody> {
                         ),
                       ),
                     ),
+                  ),
                   ),
                 ],
               ],

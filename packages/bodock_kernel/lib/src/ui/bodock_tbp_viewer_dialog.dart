@@ -1757,7 +1757,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   void _onWebViewJsMessage(String raw) {
     if (raw.contains('bodock_tbp_escape')) {
       if (_isClosing) return;
-      unawaited(_handleClosePressed());
+      unawaited(_handleClosePressed(source: 'webview_js_escape'));
       return;
     }
     _dhashEngine.onDhashMessage(raw);
@@ -3044,7 +3044,11 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                   ),
                   TextButton(
                     key: const Key('bodock_tbp_close_button'),
-                    onPressed: _isClosing ? null : _handleClosePressed,
+                    onPressed: _isClosing
+                        ? null
+                        : () => unawaited(
+                              _handleClosePressed(source: 'close_button'),
+                            ),
                     child: const Text('닫기'),
                   ),
                 ],
