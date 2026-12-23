@@ -254,5 +254,106 @@ void main() {
       expect(content, contains('NativeWebView.park.start'));
       expect(content, contains('NativeWebView.park.done'));
     });
+
+    test('Windows pool evicts >2nd controller from tracking map without native dispose and cleans up on release', () async {
+      final ops = <String>[];
+      BodockNativeWebViewController.windowsParkOpOverride = (op, wc) async {
+        ops.add(op);
+      };
+
+      final c1 = BodockNativeWebViewController();
+      final c2 = BodockNativeWebViewController();
+      final c3 = BodockNativeWebViewController();
+      addTearDown(() {
+        c1.dispose();
+        c2.dispose();
+        c3.dispose();
+      });
+
+      final w1 = ww.WebviewController();
+      final w2 = ww.WebviewController();
+      final w3 = ww.WebviewController();
+      c1.attachWindowsForTest(w1);
+      c2.attachWindowsForTest(w2);
+      c3.attachWindowsForTest(w3);
+
+      expect(BodockNativeWebViewController.trackedWindowsSlotCountForTest, 3);
+
+      await c1.detachWindowsForBackgroundDispose();
+      await c2.detachWindowsForBackgroundDispose();
+      await c3.detachWindowsForBackgroundDispose();
+      await BodockNativeWebViewController.awaitPendingWindowsDispose();
+
+      // Pool caps at 2, and the 3rd overflow slot is removed from tracking map.
+      expect(BodockNativeWebViewController.parkedWindowsCountForTest, 2);
+      expect(BodockNativeWebViewController.trackedWindowsSlotCountForTest, 2);
+      expect(ops.where((o) => o == 'dispose'), isEmpty);
+
+      // Simulating dead-on-resume cleanup removes slot and cancels webMessage sub.
+      final took = BodockNativeWebViewController
+          .takeParkedWindowsControllerForTest(const <String>[]);
+      expect(took, isNotNull);
+      final subDisposed =
+          BodockNativeWebViewController.releaseUnparkedWindowsSlotForTest(took!);
+      expect(subDisposed, isTrue);
+      expect(BodockNativeWebViewController.parkedWindowsCountForTest, 1);
+      expect(BodockNativeWebViewController.trackedWindowsSlotCountForTest, 1);
+    });
+
+    test('Windows pool partitions parked slots by initialDocumentScripts signature (TBP vs home widget)', () async {
+      BodockNativeWebViewController.windowsParkOpOverride = (op, wc) async {};
+
+      const tbpScripts = <String>['/* tbp-esc */', '/* tbp-dhash */'];
+      const homeScripts = <String>['/* home-ipc */'];
+
+      final tbpCtrl = BodockNativeWebViewController();
+      final homeCtrl = BodockNativeWebViewController();
+      addTearDown(() {
+        tbpCtrl.dispose();
+        homeCtrl.dispose();
+      });
+
+      final tbpWc = ww.WebviewController();
+      final homeWc = ww.WebviewController();
+      tbpCtrl.attachWindowsForTest(tbpWc, initialDocumentScripts: tbpScripts);
+      homeCtrl.attachWindowsForTest(homeWc, initialDocumentScripts: homeScripts);
+
+      await tbpCtrl.detachWindowsForBackgroundDispose();
+      await homeCtrl.detachWindowsForBackgroundDispose();
+      await BodockNativeWebViewController.awaitPendingWindowsDispose();
+
+      expect(BodockNativeWebViewController.parkedWindowsCountForTest, 2);
+      expect(
+        BodockNativeWebViewController.parkedWindowsCountForScriptsForTest(tbpScripts),
+        1,
+      );
+      expect(
+        BodockNativeWebViewController.parkedWindowsCountForScriptsForTest(homeScripts),
+        1,
+      );
+
+      // Unrelated script signature never receives TBP or home widget slot.
+      expect(
+        BodockNativeWebViewController.takeParkedWindowsControllerForTest(
+          const <String>['/* other */'],
+        ),
+        isNull,
+      );
+
+      // Home widget gets only homeWc, never tbpWc.
+      expect(
+        BodockNativeWebViewController.takeParkedWindowsControllerForTest(homeScripts),
+        same(homeWc),
+      );
+
+      // TBP signature is order-insensitive and returns tbpWc.
+      expect(
+        BodockNativeWebViewController.takeParkedWindowsControllerForTest(
+          const <String>[' /* tbp-dhash */ ', '/* tbp-esc */'],
+        ),
+        same(tbpWc),
+      );
+      expect(BodockNativeWebViewController.parkedWindowsCountForTest, 0);
+    });
   });
 }
