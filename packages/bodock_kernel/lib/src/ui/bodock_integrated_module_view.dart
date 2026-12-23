@@ -198,6 +198,10 @@ class _BodockIntegratedModuleViewState
   bool _timetableWeeklyView = true;
   int _timetableWeekOffset = 0;
   int _timetableFetchSeq = 0;
+  int _mealCallLoadGen = 0;
+  int _assessmentsLoadGen = 0;
+  int _roomNoticesLoadGen = 0;
+  int _localMessagesLoadGen = 0;
   final Map<int, Map<String, dynamic>> _extraTimetablesByWeekOffset = {};
   bool _loadingOffsetTimetable = false;
   bool _schoolDataLoading = false;
@@ -736,12 +740,14 @@ class _BodockIntegratedModuleViewState
   }
 
   Future<void> _loadMealCallHistory() async {
+    final gen = ++_mealCallLoadGen;
     try {
       final savedRange = await widget.manager.syscalls.kvGet(
         'sys-school',
         'meal_call_range_settings',
       );
-      if (savedRange is Map && mounted) {
+      if (!mounted || gen != _mealCallLoadGen) return;
+      if (savedRange is Map) {
         final rawMin = (savedRange['minGrade'] as num?)?.toInt() ??
             _defaultMealCallMinGrade;
         final rawMax = (savedRange['maxGrade'] as num?)?.toInt() ??
@@ -763,7 +769,8 @@ class _BodockIntegratedModuleViewState
         'sys-school',
         'meal_call_message',
       );
-      if (savedMsg is String && savedMsg.trim().isNotEmpty && mounted) {
+      if (!mounted || gen != _mealCallLoadGen) return;
+      if (savedMsg is String && savedMsg.trim().isNotEmpty) {
         setState(() {
           _mealCallMessageController.text = savedMsg.trim();
         });
@@ -772,7 +779,8 @@ class _BodockIntegratedModuleViewState
         'sys-school',
         'meal_call_history',
       );
-      if (raw is List && mounted) {
+      if (!mounted || gen != _mealCallLoadGen) return;
+      if (raw is List) {
         setState(() {
           _mealCallHistory
             ..clear()
@@ -788,7 +796,7 @@ class _BodockIntegratedModuleViewState
         'sys-school',
         'last_meal_call',
       );
-      if (!mounted) return;
+      if (!mounted || gen != _mealCallLoadGen) return;
       if (last is Map) {
         setState(() {
           _mealCallHistory
@@ -1070,25 +1078,26 @@ class _BodockIntegratedModuleViewState
   }
 
   Future<void> _loadAssessments() async {
+    final gen = ++_assessmentsLoadGen;
     try {
       final loaded = await widget.manager.loadClassroomTasks(syncRemote: true);
-      if (mounted) {
-        _lastClassTasksVersion = widget.manager.classroomTasksVersion;
-        setState(() {
-          _assessments
-            ..clear()
-            ..addAll(loaded);
-        });
-      }
+      if (!mounted || gen != _assessmentsLoadGen) return;
+      _lastClassTasksVersion = widget.manager.classroomTasksVersion;
+      setState(() {
+        _assessments
+          ..clear()
+          ..addAll(loaded);
+      });
     } catch (_) {}
   }
 
   /// Reads local KV-backed assessment items without triggering remote I/O or
   /// [BodockModuleManager.notifyListeners], avoiding notification loops.
   Future<void> _loadAssessmentsLocalOnly() async {
+    final gen = ++_assessmentsLoadGen;
     try {
       final raw = await widget.manager.syscalls.kvGet('mod-assessment', 'items');
-      if (!mounted) return;
+      if (!mounted || gen != _assessmentsLoadGen) return;
       if (raw is List) {
         final restored = raw
             .whereType<Map>()
@@ -1303,12 +1312,13 @@ class _BodockIntegratedModuleViewState
   }
 
   Future<void> _loadRoomNotices() async {
+    final gen = ++_roomNoticesLoadGen;
     try {
       final raw = await widget.manager.syscalls.kvGet(
         'sys-school',
         _roomNoticesKvKey,
       );
-      if (!mounted) return;
+      if (!mounted || gen != _roomNoticesLoadGen) return;
       if (raw == null) {
         setState(() {
           _roomNotices.clear();
@@ -1499,12 +1509,13 @@ class _BodockIntegratedModuleViewState
   }
 
   Future<void> _loadLocalMessages() async {
+    final gen = ++_localMessagesLoadGen;
     try {
       final raw = await widget.manager.syscalls.kvGet(
         'mod-class-msg',
         _localMessagesKvKey,
       );
-      if (!mounted) return;
+      if (!mounted || gen != _localMessagesLoadGen) return;
       if (raw is List) {
         final restored = raw
             .whereType<Map>()
