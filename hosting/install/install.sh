@@ -37,6 +37,7 @@ exec "$PYTHON_BIN" - "$@" <<'PYEOF'
 from __future__ import annotations
 
 import argparse
+import http.client
 import http.server
 import json
 import os
@@ -96,6 +97,8 @@ def validate_host_header(host_header: str, port: int) -> bool:
 
 
 _SESSION_ORIGIN_CONSENT: dict[str, bool] = {}
+_CONSENT_LOCK = threading.Lock()
+_INSTALL_LOCK = threading.Lock()
 
 def _trusted_origins_file() -> Path:
     return Path.home() / ".config" / "bodock-installer" / "trusted-origins.json"
@@ -109,43 +112,53 @@ def confirm_origin_consent(origin: str) -> bool:
         return True
     if os.environ.get("INSTALL_SH_ALLOW_NON_DARWIN", "") == "1" and os.environ.get("INSTALL_SH_REQUIRE_CONSENT", "") != "1":
         return True
-    if origin in _SESSION_ORIGIN_CONSENT:
-        return _SESSION_ORIGIN_CONSENT[origin]
-    cfg_path = _trusted_origins_file()
-    try:
-        if cfg_path.exists():
-            saved = json.loads(cfg_path.read_text(encoding="utf-8"))
-            if isinstance(saved, list) and origin in saved:
-                _SESSION_ORIGIN_CONSENT[origin] = True
-                return True
-    except Exception:
-        pass
-    approved = False
-    try:
-        if sys.platform == "darwin":
-            script = (
-                f'display dialog "Allow {origin} to connect to local Bo-dock installer bridge?" '
-                'buttons {"Deny", "Allow"} default button "Allow" with title "Bo-dock Installer Consent"'
-            )
-            res = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=60)
-            approved = res.returncode == 0 and "Allow" in (res.stdout or "")
-    except Exception:
-        approved = False
-    _SESSION_ORIGIN_CONSENT[origin] = approved
-    if approved:
+    with _CONSENT_LOCK:
+        if origin in _SESSION_ORIGIN_CONSENT:
+            return _SESSION_ORIGIN_CONSENT[origin]
+        cfg_path = _trusted_origins_file()
         try:
-            cfg_path.parent.mkdir(parents=True, exist_ok=True)
-            saved = []
             if cfg_path.exists():
-                cur = json.loads(cfg_path.read_text(encoding="utf-8"))
-                if isinstance(cur, list):
-                    saved = cur
-            if origin not in saved:
-                saved.append(origin)
-            cfg_path.write_text(json.dumps(saved, indent=2), encoding="utf-8")
+                saved = json.loads(cfg_path.read_text(encoding="utf-8"))
+                if isinstance(saved, list) and origin in saved:
+                    _SESSION_ORIGIN_CONSENT[origin] = True
+                    return True
         except Exception:
             pass
-    return approved
+        approved = False
+        try:
+            if sys.platform == "darwin":
+                script = (
+                    f'display dialog "Allow {origin} to connect to local Bo-dock installer bridge?" '
+                    'buttons {"Deny", "Allow"} default button "Allow" with title "Bo-dock Installer Consent"'
+                )
+                res = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=60)
+                approved = res.returncode == 0 and "Allow" in (res.stdout or "")
+        except Exception:
+            approved = False
+        _SESSION_ORIGIN_CONSENT[origin] = approved
+        if approved:
+            tmp_path = None
+            try:
+                cfg_path.parent.mkdir(parents=True, exist_ok=True)
+                saved = []
+                if cfg_path.exists():
+                    cur = json.loads(cfg_path.read_text(encoding="utf-8"))
+                    if isinstance(cur, list):
+                        saved = cur
+                if origin not in saved:
+                    saved.append(origin)
+                fd, tmp_name = tempfile.mkstemp(prefix=".trusted-origins-", dir=str(cfg_path.parent))
+                tmp_path = Path(tmp_name)
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    fh.write(json.dumps(saved, indent=2))
+                os.replace(tmp_path, cfg_path)
+            except Exception:
+                if tmp_path is not None:
+                    try:
+                        tmp_path.unlink(missing_ok=True)
+                    except Exception:
+                        pass
+        return approved
 
 def validate_origin(origin: str) -> str | None:
     if not isinstance(origin, str) or not origin.strip():
@@ -247,10 +260,14 @@ def download_zip(url: str, dest_zip: Path) -> None:
                 if total > MAX_DOWNLOAD_BYTES:
                     raise InstallError("Download exceeds maximum allowed size", 413, "too_large")
                 out.write(chunk)
+        if total == 0:
+            raise InstallError("Downloaded archive is empty", 502, "download_failed")
     except urllib.error.HTTPError as exc:
         raise InstallError(f"Download failed with HTTP {exc.code}", 502, "download_failed") from exc
     except urllib.error.URLError as exc:
         raise InstallError(f"Download failed: {exc.reason}", 502, "download_failed") from exc
+    except (http.client.HTTPException, TimeoutError, OSError) as exc:
+        raise InstallError(f"Download failed: {exc}", 502, "download_failed") from exc
 
 
 def _is_zip_symlink(info: zipfile.ZipInfo) -> bool:
@@ -630,6 +647,13 @@ def make_handler(bound_port: int):
                 self._send_json(exc.status_code, {"status": "error", "error": exc.code, "message": exc.message}, allowed_origin)
                 return
 
+            if not _INSTALL_LOCK.acquire(blocking=False):
+                self._send_json(
+                    409,
+                    {"status": "error", "error": "install_in_progress", "message": "Another installation is already running."},
+                    allowed_origin,
+                )
+                return
             results = []
             try:
                 for app_id, dl_url in validated_items:
@@ -640,6 +664,8 @@ def make_handler(bound_port: int):
             except Exception as exc:
                 self._send_json(500, {"status": "error", "error": "install_failed", "message": str(exc), "results": results}, allowed_origin)
                 return
+            finally:
+                _INSTALL_LOCK.release()
 
             self._send_json(
                 200,

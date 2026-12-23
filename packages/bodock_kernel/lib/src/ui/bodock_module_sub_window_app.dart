@@ -381,7 +381,16 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
             }
             // Consume all Escape phases (KeyDown/Repeat/KeyUp) here.
             if (_shouldIgnoreEscapeForOverlay) {
-              BodockModalOverlayRegistry.instance.noteBlockedEscape();
+              final reg = BodockModalOverlayRegistry.instance;
+              BodockTbpCloseDiag.log(
+                'SubWindow.onKeyEvent.blocked',
+                'phase=${event.runtimeType} blocked=${reg.isEscapeBlocked} '
+                'tbpGuard=${reg.isWithinTbpCloseGuard()} '
+                'tbpClosedAt=${reg.tbpClosedAtEpochMs} '
+                'frameGuard=$_overlayPopFrameGuard '
+                'canPop=${_navigatorKey.currentState?.canPop() == true}',
+              );
+              reg.noteBlockedEscape();
               return KeyEventResult.handled;
             }
             if (event is KeyDownEvent) {
@@ -404,8 +413,13 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
                     onToggleMaximize: () =>
                         unawaited(_handleToggleMaximize()),
                     onClose: () {
-                      if (BodockModalOverlayRegistry.instance.hasActiveOverlay ||
-                          _overlayPopFrameGuard) {
+                      final reg = BodockModalOverlayRegistry.instance;
+                      if (reg.hasActiveOverlay || _overlayPopFrameGuard) {
+                        BodockTbpCloseDiag.log(
+                          'SubWindow.onClose.blocked',
+                          'reason=titlebar_close hasActiveOverlay=${reg.hasActiveOverlay} '
+                          'frameGuard=$_overlayPopFrameGuard',
+                        );
                         return;
                       }
                       unawaited(_handleClose(reason: 'titlebar_close'));
@@ -436,7 +450,16 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
                               initialParams: _buildInitialParams(),
                               hideHeader: true,
                               onClose: () {
-                                if (_shouldIgnoreEscapeForOverlay) return;
+                                if (_shouldIgnoreEscapeForOverlay) {
+                                  final reg = BodockModalOverlayRegistry.instance;
+                                  BodockTbpCloseDiag.log(
+                                    'SubWindow.onClose.blocked',
+                                    'reason=module_on_close blocked=${reg.isEscapeBlocked} '
+                                    'tbpGuard=${reg.isWithinTbpCloseGuard()} '
+                                    'frameGuard=$_overlayPopFrameGuard',
+                                  );
+                                  return;
+                                }
                                 unawaited(_handleClose(reason: 'module_on_close'));
                               },
                             ),

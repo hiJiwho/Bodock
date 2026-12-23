@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -377,9 +378,13 @@ class BodockSafePrefsGuard {
     }
   }
 
-  /// Atomically writes [jsonContent] to [filePath] via `<filePath>.tmp` +
-  /// `flush: true` + `renameSync`. Refuses to overwrite the target with empty
-  /// or invalid/non-object JSON.
+  static int _tmpWriteSeq = 0;
+  static final Map<String, Future<void>> _writeChains =
+      <String, Future<void>>{};
+
+  /// Atomically writes [jsonContent] to [filePath] via a unique `.tmp` file +
+  /// `flush: true` + `renameSync` (with Windows `copySync` fallback). Refuses
+  /// to overwrite the target with empty or invalid/non-object JSON.
   static void writeJsonAtomicSync(
     String filePath,
     String jsonContent,
@@ -395,44 +400,66 @@ class BodockSafePrefsGuard {
     if (!target.parent.existsSync()) {
       target.parent.createSync(recursive: true);
     }
-    final tmpFile = File('$filePath.tmp');
+    final tmpFile = File('$filePath.$pid.${++_tmpWriteSeq}.tmp');
     try {
       tmpFile.writeAsBytesSync(encoded, flush: true);
-      tmpFile.renameSync(filePath);
-    } catch (_) {
+      try {
+        tmpFile.renameSync(filePath);
+      } on FileSystemException {
+        tmpFile.copySync(filePath);
+      }
+    } finally {
       try {
         if (tmpFile.existsSync()) tmpFile.deleteSync();
       } catch (_) {}
-      rethrow;
     }
   }
 
-  /// Async atomic JSON write (`<filePath>.tmp` + `flush: true` + `rename`).
-  /// Refuses to overwrite the target with empty or invalid/non-object JSON.
+  /// Async atomic JSON write (serialized per target path with unique `.tmp` +
+  /// `flush: true` + `rename` / Windows `copy` fallback). Refuses to overwrite
+  /// the target with empty or invalid/non-object JSON.
   static Future<void> writeJsonAtomic(
     String filePath,
     String jsonContent,
-  ) async {
+  ) {
     final encoded = utf8.encode(jsonContent);
     final reason = inspectCorruptionReason(encoded);
     if (reason != null) {
-      throw FormatException(
-        'Refusing atomic prefs write: invalid JSON object ($reason)',
+      return Future<void>.error(
+        FormatException(
+          'Refusing atomic prefs write: invalid JSON object ($reason)',
+        ),
       );
     }
-    final target = File(filePath);
-    if (!await target.parent.exists()) {
-      await target.parent.create(recursive: true);
-    }
-    final tmpFile = File('$filePath.tmp');
-    try {
-      await tmpFile.writeAsBytes(encoded, flush: true);
-      await tmpFile.rename(filePath);
-    } catch (_) {
+    final prev = _writeChains[filePath] ?? Future<void>.value();
+    final completer = Completer<void>();
+    late final Future<void> chain;
+    chain = prev.catchError((_) {}).then((_) async {
+      final target = File(filePath);
+      final tmpFile = File('$filePath.$pid.${++_tmpWriteSeq}.tmp');
       try {
-        if (await tmpFile.exists()) await tmpFile.delete();
-      } catch (_) {}
-      rethrow;
-    }
+        if (!await target.parent.exists()) {
+          await target.parent.create(recursive: true);
+        }
+        await tmpFile.writeAsBytes(encoded, flush: true);
+        try {
+          await tmpFile.rename(filePath);
+        } on FileSystemException {
+          await tmpFile.copy(filePath);
+        }
+        completer.complete();
+      } catch (e, st) {
+        completer.completeError(e, st);
+      } finally {
+        try {
+          if (await tmpFile.exists()) await tmpFile.delete();
+        } catch (_) {}
+        if (identical(_writeChains[filePath], chain)) {
+          _writeChains.remove(filePath);
+        }
+      }
+    });
+    _writeChains[filePath] = chain;
+    return completer.future;
   }
 }

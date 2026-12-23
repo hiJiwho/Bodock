@@ -328,27 +328,38 @@ class BodockSyscalls {
   /// Optional HTTP client override for deterministic mock testing of `netFetch`.
   http.Client? httpClientOverride;
 
+  /// Optional factory used by `netFetch` when [httpClientOverride] is `null`.
+  @visibleForTesting
+  http.Client Function()? ephemeralHttpClientFactory;
+
   // --- 1. sys.net ---
   Future<Map<String, dynamic>> netFetch(
     String url, {
     String method = 'GET',
     Map<String, String>? headers,
     String? body,
+    Duration timeout = const Duration(seconds: 15),
   }) async {
     final uri = Uri.parse(url);
     final req = http.Request(method.toUpperCase(), uri);
     if (headers != null) req.headers.addAll(headers);
     if (body != null) req.body = body;
-    final client = httpClientOverride;
-    final streamed = await (client != null ? client.send(req) : req.send())
-        .timeout(const Duration(seconds: 15));
-    final resp = await http.Response.fromStream(streamed)
-        .timeout(const Duration(seconds: 15));
-    return {
-      'status': resp.statusCode,
-      'headers': resp.headers,
-      'body': resp.body,
-    };
+    final injectedClient = httpClientOverride;
+    final ownedClient = injectedClient == null
+        ? (ephemeralHttpClientFactory?.call() ?? http.Client())
+        : null;
+    final effectiveClient = injectedClient ?? ownedClient!;
+    try {
+      final streamed = await effectiveClient.send(req).timeout(timeout);
+      final resp = await http.Response.fromStream(streamed).timeout(timeout);
+      return {
+        'status': resp.statusCode,
+        'headers': resp.headers,
+        'body': resp.body,
+      };
+    } finally {
+      ownedClient?.close();
+    }
   }
 
   // --- 2. sys.fs (KV) ---
@@ -423,6 +434,13 @@ class BodockSyscalls {
   ]) async {
     if (onOpenModule != null) {
       await onOpenModule!(moduleId, params);
+    }
+  }
+
+  /// Releases resources owned by this syscalls instance (idempotent).
+  void dispose() {
+    if (!_kvChangesController.isClosed) {
+      _kvChangesController.close();
     }
   }
 }

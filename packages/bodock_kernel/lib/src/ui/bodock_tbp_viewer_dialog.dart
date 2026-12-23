@@ -166,14 +166,18 @@ class BodockTbpPageDHash {
     if (boundary == null) return null;
     try {
       final image = await boundary.toImage(pixelRatio: 0.25);
-      final byteData =
-          await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-      if (byteData == null) return null;
-      return computeFromRgba(
-        byteData.buffer.asUint8List(),
-        image.width,
-        image.height,
-      );
+      try {
+        final byteData =
+            await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+        if (byteData == null) return null;
+        return computeFromRgba(
+          byteData.buffer.asUint8List(),
+          image.width,
+          image.height,
+        );
+      } finally {
+        image.dispose();
+      }
     } catch (_) {
       return null;
     }
@@ -1757,7 +1761,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   void _onWebViewJsMessage(String raw) {
     if (raw.contains('bodock_tbp_escape')) {
       if (_isClosing) return;
-      unawaited(_handleClosePressed());
+      unawaited(_handleClosePressed(source: 'webview_js_escape'));
       return;
     }
     _dhashEngine.onDhashMessage(raw);
@@ -2678,7 +2682,12 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
         return;
       }
       final image = await boundary.toImage(pixelRatio: 2.0);
-      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+      final ByteData? byteData;
+      try {
+        byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+      } finally {
+        image.dispose();
+      }
       if (byteData == null) return;
       final bytes = byteData.buffer.asUint8List();
       final ts = DateTime.now().millisecondsSinceEpoch;
@@ -3044,7 +3053,11 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                   ),
                   TextButton(
                     key: const Key('bodock_tbp_close_button'),
-                    onPressed: _isClosing ? null : _handleClosePressed,
+                    onPressed: _isClosing
+                        ? null
+                        : () => unawaited(
+                              _handleClosePressed(source: 'close_button'),
+                            ),
                     child: const Text('닫기'),
                   ),
                 ],

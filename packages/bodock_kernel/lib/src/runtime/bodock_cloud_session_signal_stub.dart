@@ -8,6 +8,13 @@ class BodockCloudSessionSignal {
   @visibleForTesting
   static bool? isEnabledOverride;
 
+  @visibleForTesting
+  static Future<void> Function(String srcPath, String targetPath)?
+      renameOverride;
+
+  @visibleForTesting
+  static Future<void> Function(String srcPath, String targetPath)? copyOverride;
+
   static bool get isSupported => isEnabledOverride ?? false;
 
   static Future<void> write({
@@ -25,5 +32,7 @@ class BodockCloudSessionSignal {
   static void resetForTest() {
     signalFilePathOverride = null;
     isEnabledOverride = null;
+    renameOverride = null;
+    copyOverride = null;
   }
 }

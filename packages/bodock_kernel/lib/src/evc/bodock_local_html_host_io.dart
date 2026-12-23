@@ -8,7 +8,7 @@ class _IoHostedHtmlHandle implements BodockHostedHtmlHandle {
   _IoHostedHtmlHandle({
     required this.url,
     required this.isLoopbackHttp,
-    required Directory tempDir,
+    Directory? tempDir,
     HttpServer? server,
   })  : _tempDir = tempDir,
         _server = server;
@@ -19,7 +19,7 @@ class _IoHostedHtmlHandle implements BodockHostedHtmlHandle {
   @override
   final bool isLoopbackHttp;
 
-  final Directory _tempDir;
+  final Directory? _tempDir;
   final HttpServer? _server;
   bool _disposed = false;
 
@@ -33,11 +33,14 @@ class _IoHostedHtmlHandle implements BodockHostedHtmlHandle {
         await server.close(force: true);
       } catch (_) {}
     }
-    try {
-      if (await _tempDir.exists()) {
-        await _tempDir.delete(recursive: true);
-      }
-    } catch (_) {}
+    final tempDir = _tempDir;
+    if (tempDir != null) {
+      try {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      } catch (_) {}
+    }
   }
 }
 
@@ -46,14 +49,9 @@ class _IoBodockLocalHtmlHost implements BodockLocalHtmlHost {
 
   @override
   Future<BodockHostedHtmlHandle> hostViaLoopbackHttp(String html) async {
-    final tempDir =
-        await Directory.systemTemp.createTemp('bodock_webview_html_');
-    final htmlFile =
-        File('${tempDir.path}${Platform.pathSeparator}index.html');
+    final bytes = utf8.encode(html);
     HttpServer? server;
     try {
-      final bytes = utf8.encode(html);
-      await htmlFile.writeAsBytes(bytes, flush: true);
       server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       server.listen((HttpRequest request) async {
         try {
@@ -63,14 +61,12 @@ class _IoBodockLocalHtmlHost implements BodockLocalHtmlHost {
             request.response.headers.contentType = ContentType.html;
             request.response.headers
                 .set(HttpHeaders.cacheControlHeader, 'no-store');
+            request.response.headers.contentLength = bytes.length;
             if (request.method.toUpperCase() == 'HEAD') {
-              request.response.headers.contentLength = await htmlFile.length();
               await request.response.close();
               return;
             }
-            final content = await htmlFile.readAsBytes();
-            request.response.headers.contentLength = content.length;
-            request.response.add(content);
+            request.response.add(bytes);
             await request.response.close();
           } else {
             request.response.statusCode = HttpStatus.notFound;
@@ -86,7 +82,6 @@ class _IoBodockLocalHtmlHost implements BodockLocalHtmlHost {
       return _IoHostedHtmlHandle(
         url: url,
         isLoopbackHttp: true,
-        tempDir: tempDir,
         server: server,
       );
     } catch (_) {
@@ -95,11 +90,6 @@ class _IoBodockLocalHtmlHost implements BodockLocalHtmlHost {
           await server.close(force: true);
         } catch (_) {}
       }
-      try {
-        if (await tempDir.exists()) {
-          await tempDir.delete(recursive: true);
-        }
-      } catch (_) {}
       rethrow;
     }
   }

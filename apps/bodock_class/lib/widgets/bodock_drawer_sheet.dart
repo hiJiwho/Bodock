@@ -36,52 +36,20 @@ class _BodockDrawerSheetState extends State<BodockDrawerSheet> {
 
   Future<void> _showCustomizeDialog(String targetId, String defaultLabel) async {
     final existing = widget.customization.getFor(targetId);
-    final labelCtrl =
-        TextEditingController(text: existing?.customLabel ?? defaultLabel);
-    final photoCtrl = TextEditingController(text: existing?.photoPath ?? '');
-
-    final saved = await showDialog<bool>(
+    final result = await showDialog<(String, String)>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('아이콘 · 사진 커스텀'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: labelCtrl,
-                decoration: const InputDecoration(labelText: '표시 이름'),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: photoCtrl,
-                decoration: const InputDecoration(
-                  labelText: '커스텀 사진 파일 경로 (PNG/JPG)',
-                  hintText: '예: C:\\Users\\...\\photo.png 또는 /sdcard/...',
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('취소'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('저장'),
-          ),
-        ],
+      builder: (_) => _DrawerCustomizeDialog(
+        initialLabel: existing?.customLabel ?? defaultLabel,
+        initialPhotoPath: existing?.photoPath ?? '',
       ),
     );
 
-    if (saved == true) {
+    if (result != null && mounted) {
       await widget.customization.saveCustomization(
         BodockItemCustomization(
           targetId: targetId,
-          customLabel: labelCtrl.text.trim(),
-          photoPath: photoCtrl.text.trim(),
+          customLabel: result.$1,
+          photoPath: result.$2,
         ),
       );
     }
@@ -405,6 +373,76 @@ class _BodockDrawerSheetState extends State<BodockDrawerSheet> {
           ),
         );
       },
+    );
+  }
+}
+class _DrawerCustomizeDialog extends StatefulWidget {
+  const _DrawerCustomizeDialog({
+    required this.initialLabel,
+    required this.initialPhotoPath,
+  });
+
+  final String initialLabel;
+  final String initialPhotoPath;
+
+  @override
+  State<_DrawerCustomizeDialog> createState() => _DrawerCustomizeDialogState();
+}
+
+class _DrawerCustomizeDialogState extends State<_DrawerCustomizeDialog> {
+  late final TextEditingController _labelCtrl;
+  late final TextEditingController _photoCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _labelCtrl = TextEditingController(text: widget.initialLabel);
+    _photoCtrl = TextEditingController(text: widget.initialPhotoPath);
+  }
+
+  @override
+  void dispose() {
+    _labelCtrl.dispose();
+    _photoCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('아이콘 · 사진 커스텀'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _labelCtrl,
+              decoration: const InputDecoration(labelText: '표시 이름'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _photoCtrl,
+              decoration: const InputDecoration(
+                labelText: '커스텀 사진 파일 경로 (PNG/JPG)',
+                hintText: '예: C:\\Users\\...\\photo.png 또는 /sdcard/...',
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('취소'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(
+            context,
+            (_labelCtrl.text.trim(), _photoCtrl.text.trim()),
+          ),
+          child: const Text('저장'),
+        ),
+      ],
     );
   }
 }
