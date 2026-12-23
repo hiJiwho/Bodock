@@ -52,6 +52,69 @@ class WindowsDesktopShellService {
     return res.exitCode == 0;
   }
 
+  static Future<String?> _readRunValue(
+    String valueName,
+    WindowsRegCommandRunner runner,
+  ) async {
+    final res = await runner('reg', ['query', runRegKey, '/v', valueName]);
+    if (res.exitCode != 0) return null;
+    final out = res.stdout?.toString() ?? '';
+    final pattern = RegExp(
+      r'^\s*' + RegExp.escape(valueName) + r'\s+REG_(?:EXPAND_)?SZ\s+(.*)$',
+      caseSensitive: false,
+      multiLine: true,
+    );
+    final match = pattern.firstMatch(out);
+    if (match != null) {
+      return (match.group(1) ?? '').trim();
+    }
+    return '';
+  }
+
+  /// Extracts the executable path from a Windows Run command value such as
+  /// `"C:\Users\...\launcher3_app.exe" --desktop-takeover`.
+  static String extractExePathFromRunCommand(String command) {
+    final trimmed = command.trim();
+    if (trimmed.isEmpty) return '';
+    if (trimmed.startsWith('"')) {
+      final endQuote = trimmed.indexOf('"', 1);
+      if (endQuote > 1) {
+        return trimmed.substring(1, endQuote).trim();
+      }
+      return trimmed.substring(1).trim();
+    }
+    final spaceIdx = trimmed.indexOf(RegExp(r'\s'));
+    return spaceIdx > 0 ? trimmed.substring(0, spaceIdx).trim() : trimmed;
+  }
+
+  /// Normalizes a Windows path for case-insensitive equality comparison.
+  static String normalizeWindowsPathForCompare(String path) {
+    var normalized = path.trim().replaceAll('/', r'\');
+    while (normalized.contains(r'\\') && !normalized.startsWith(r'\\')) {
+      normalized = normalized.replaceAll(r'\\', r'\');
+    }
+    while (normalized.length > 3 && normalized.endsWith(r'\')) {
+      normalized = normalized.substring(0, normalized.length - 1);
+    }
+    return normalized.toLowerCase();
+  }
+
+  /// Returns `true` when [rawValue] already points to [currentExe] with the
+  /// canonical `--desktop-takeover` flag.
+  static bool isCanonicalRunCommandForExe(
+    String? rawValue,
+    String currentExe,
+  ) {
+    if (rawValue == null || rawValue.trim().isEmpty) return false;
+    final existingExe = extractExePathFromRunCommand(rawValue);
+    if (existingExe.isEmpty) return false;
+    if (normalizeWindowsPathForCompare(existingExe) !=
+        normalizeWindowsPathForCompare(currentExe)) {
+      return false;
+    }
+    return rawValue.toLowerCase().contains('--desktop-takeover');
+  }
+
   static Future<bool> _deleteRunValue(
     String valueName,
     WindowsRegCommandRunner runner,
@@ -127,12 +190,15 @@ class WindowsDesktopShellService {
     WindowsRegCommandRunner? commandRunner,
     bool? isWindowsOverride,
     String? executablePath,
+    bool Function(String path)? fileExistsOverride,
   }) async {
     final isWin = isWindowsOverride ?? Platform.isWindows;
     if (!isWin) return const WindowsAutoStartMigrationResult();
     final runner = commandRunner ?? Process.run;
+    final fileExists = fileExistsOverride;
     try {
-      final hasCanonical = await _hasRunValue(runValueName, runner);
+      final canonicalValue = await _readRunValue(runValueName, runner);
+      final hasCanonical = canonicalValue != null;
       final presentLegacy = <String>[];
       for (final legacyName in legacyRunValueNames) {
         if (await _hasRunValue(legacyName, runner)) {
@@ -144,27 +210,7 @@ class WindowsDesktopShellService {
       var removedCanonical = false;
       final cleanedLegacy = <String>[];
 
-      if (desiredEnabled == true) {
-        if (!hasCanonical) {
-          final exe = executablePath ?? Platform.resolvedExecutable;
-          final res = await runner('reg', [
-            'add',
-            runRegKey,
-            '/v',
-            runValueName,
-            '/t',
-            'REG_SZ',
-            '/d',
-            canonicalRunCommand(exe),
-            '/f',
-          ]);
-          wroteCanonical = res.exitCode == 0;
-        }
-      } else if (desiredEnabled == false) {
-        if (hasCanonical) {
-          removedCanonical = await _deleteRunValue(runValueName, runner);
-        }
-      } else if (presentLegacy.isNotEmpty && !hasCanonical) {
+      Future<bool> writeCanonicalForCurrentExe() async {
         final exe = executablePath ?? Platform.resolvedExecutable;
         final res = await runner('reg', [
           'add',
@@ -177,7 +223,39 @@ class WindowsDesktopShellService {
           canonicalRunCommand(exe),
           '/f',
         ]);
-        wroteCanonical = res.exitCode == 0;
+        return res.exitCode == 0;
+      }
+
+      bool isCanonicalStale() {
+        if (!hasCanonical) return true;
+        final exe = executablePath ?? Platform.resolvedExecutable;
+        if (!isCanonicalRunCommandForExe(canonicalValue, exe)) {
+          return true;
+        }
+        final recordedExe = extractExePathFromRunCommand(canonicalValue);
+        if (recordedExe.isEmpty) {
+          return true;
+        }
+        if (fileExists != null && !fileExists(recordedExe)) {
+          return true;
+        }
+        return false;
+      }
+
+      if (desiredEnabled == true) {
+        if (isCanonicalStale()) {
+          wroteCanonical = await writeCanonicalForCurrentExe();
+        }
+      } else if (desiredEnabled == false) {
+        if (hasCanonical) {
+          removedCanonical = await _deleteRunValue(runValueName, runner);
+        }
+      } else if (hasCanonical) {
+        if (isCanonicalStale()) {
+          wroteCanonical = await writeCanonicalForCurrentExe();
+        }
+      } else if (presentLegacy.isNotEmpty) {
+        wroteCanonical = await writeCanonicalForCurrentExe();
       }
 
       for (final legacyName in presentLegacy) {

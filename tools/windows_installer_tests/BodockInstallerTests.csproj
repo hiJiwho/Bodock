@@ -13,6 +13,7 @@
     <Compile Include="../windows_installer/DownloadFileHelper.cs" Link="DownloadFileHelper.cs" />
     <Compile Include="../windows_installer/UiThreadDispatcher.cs" Link="UiThreadDispatcher.cs" />
     <Compile Include="../windows_installer/VcRedistBootstrapper.cs" Link="VcRedistBootstrapper.cs" />
+    <Compile Include="../windows_installer/ProcessCleanupHelper.cs" Link="ProcessCleanupHelper.cs" />
   </ItemGroup>
 
   <ItemGroup>

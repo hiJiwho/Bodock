@@ -1,6 +1,7 @@
 import 'package:bodock_kernel/bodock_kernel.dart';
 import 'package:bodock_kernel/src/ui/bodock_integrated_module_view.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -209,6 +210,124 @@ void main() {
         expect(find.byType(Scrollbar), findsOneWidget);
         expect(find.textContaining('외 1개 더 있음'), findsOneWidget);
         expect(find.textContaining('7/7개 설치하고 시작'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'PR #178: Windows compact density OOBE STEP 1/2/3 buttons stay >= 48px and respond to bottom-3px tap',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+        addTearDown(() {
+          debugDefaultTargetPlatformOverride = null;
+        });
+
+        tester.view.physicalSize = const Size(1280, 1000);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final modules = <BodockModuleManifest>[
+          _mkMod(id: 'clock', name: 'ClockDock'),
+          _mkMod(id: 'timetable', name: 'TimetableDock'),
+          _mkMod(id: 'meal', name: 'EatDock'),
+        ];
+        final manager = _Batch4AOobeManager(catalogModules: modules);
+        addTearDown(manager.dispose);
+        var readyCalled = false;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: BodockOobeFallback(
+              manager: manager,
+              presetId: 'class',
+              title: 'Bo-dock Class',
+              onReady: () {
+                readyCalled = true;
+              },
+            ),
+          ),
+        );
+        for (var i = 0; i < 10; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 40)),
+          );
+          await tester.pump();
+          if (find.text('교실 모드로 계속').evaluate().isNotEmpty) break;
+        }
+
+        // STEP 1 primary button >= 48px and responds to bottom-3px tap
+        final step1Btn = find.text('교실 모드로 계속');
+        final step1ButtonWidget = find.ancestor(
+          of: step1Btn,
+          matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+        );
+        await tester.ensureVisible(step1ButtonWidget);
+        expect(tester.getSize(step1ButtonWidget).height, greaterThanOrEqualTo(48.0));
+        await tester.tapAt(
+          tester.getRect(step1ButtonWidget).bottomCenter - const Offset(0, 3),
+        );
+        await tester.pumpAndSettle();
+        expect(find.textContaining('STEP 2 / 3'), findsOneWidget);
+
+        // STEP 2 Prev & Next buttons >= 48px, bottom-3px tap advances to STEP 3
+        final step2Prev = find.byKey(const Key('oobe-step2-prev-btn'));
+        final step2Next = find.byKey(const Key('oobe-step2-next-btn'));
+        expect(tester.getSize(step2Prev).height, greaterThanOrEqualTo(48.0));
+        expect(tester.getSize(step2Next).height, greaterThanOrEqualTo(48.0));
+
+        await tester.enterText(find.byType(TextField).first, '양동중학교');
+        await tester.ensureVisible(step2Next);
+        await tester.tapAt(
+          tester.getRect(step2Next).bottomCenter - const Offset(0, 3),
+        );
+        await tester.pump();
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pumpAndSettle();
+
+        // STEP 3 Prev, Skip, Install buttons all >= 48px
+        expect(find.textContaining('STEP 3 / 3'), findsOneWidget);
+        final step3Prev = find.byKey(const Key('oobe-step3-prev-btn'));
+        final step3Skip = find.byKey(const Key('oobe-step3-skip-btn'));
+        final step3Install = find.byKey(const Key('oobe-step3-install-btn'));
+        expect(tester.getSize(step3Prev).height, greaterThanOrEqualTo(48.0));
+        expect(tester.getSize(step3Skip).height, greaterThanOrEqualTo(48.0));
+        expect(tester.getSize(step3Install).height, greaterThanOrEqualTo(48.0));
+
+        // Bottom-3px tap on STEP 3 Prev returns to STEP 2
+        await tester.ensureVisible(step3Prev);
+        await tester.tapAt(
+          tester.getRect(step3Prev).bottomCenter - const Offset(0, 3),
+        );
+        await tester.pumpAndSettle();
+        expect(find.textContaining('STEP 2 / 3'), findsOneWidget);
+
+        // Advance back to STEP 3 and verify bottom-3px tap on STEP 3 Install triggers install flow
+        await tester.ensureVisible(step2Next);
+        await tester.tapAt(
+          tester.getRect(step2Next).bottomCenter - const Offset(0, 3),
+        );
+        await tester.pump();
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pumpAndSettle();
+        expect(find.textContaining('STEP 3 / 3'), findsOneWidget);
+
+        // Bottom-3px tap on STEP 3 Skip triggers skip flow -> calls onReady
+        await tester.ensureVisible(step3Skip);
+        await tester.tapAt(
+          tester.getRect(step3Skip).bottomCenter - const Offset(0, 3),
+        );
+        await tester.pump();
+        for (var i = 0; i < 10 && !readyCalled; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 40)),
+          );
+          await tester.pump();
+        }
+        expect(readyCalled, isTrue);
       },
     );
   });

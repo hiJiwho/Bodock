@@ -219,5 +219,93 @@ void main() {
       expect(migrated.changed, isFalse);
       expect(reg.invocations, isEmpty);
     });
+
+    test(
+      'PR #178: updates stale BoDockClass pointing to old install path while deleting legacy BoDock',
+      () async {
+        const staleOldPath = r'C:\Users\jiwho\bd99\launcher3_app.exe';
+        final reg = _FakeWindowsRunRegistry({
+          WindowsDesktopShellService.runValueName:
+              '"$staleOldPath" --desktop-takeover',
+          'BoDock': '"$staleOldPath"',
+        });
+
+        final res = await WindowsDesktopShellService.migrateLegacyAutoStart(
+          desiredEnabled: true,
+          commandRunner: reg.run,
+          isWindowsOverride: true,
+          executablePath: exePath,
+        );
+
+        expect(res.wroteCanonical, isTrue);
+        expect(res.cleanedLegacyNames, equals(['BoDock']));
+        expect(
+          reg.values,
+          equals({WindowsDesktopShellService.runValueName: expectedCmd}),
+        );
+
+        // Second run is idempotent
+        final second = await WindowsDesktopShellService.migrateLegacyAutoStart(
+          desiredEnabled: true,
+          commandRunner: reg.run,
+          isWindowsOverride: true,
+          executablePath: exePath,
+        );
+        expect(second.changed, isFalse);
+      },
+    );
+
+    test(
+      'PR #178: treats case/slash variants of current exe as canonical, but rewrites missing --desktop-takeover or stale desiredEnabled=null',
+      () async {
+        final variantReg = _FakeWindowsRunRegistry({
+          WindowsDesktopShellService.runValueName:
+              '"${exePath.replaceAll(r'\', '/').toLowerCase()}" --desktop-takeover',
+        });
+        final variantRes =
+            await WindowsDesktopShellService.migrateLegacyAutoStart(
+          desiredEnabled: true,
+          commandRunner: variantReg.run,
+          isWindowsOverride: true,
+          executablePath: exePath,
+        );
+        expect(variantRes.wroteCanonical, isFalse);
+
+        // Missing --desktop-takeover flag -> rewrites
+        final noFlagReg = _FakeWindowsRunRegistry({
+          WindowsDesktopShellService.runValueName: '"$exePath"',
+        });
+        final noFlagRes =
+            await WindowsDesktopShellService.migrateLegacyAutoStart(
+          desiredEnabled: true,
+          commandRunner: noFlagReg.run,
+          isWindowsOverride: true,
+          executablePath: exePath,
+        );
+        expect(noFlagRes.wroteCanonical, isTrue);
+        expect(
+          noFlagReg.values[WindowsDesktopShellService.runValueName],
+          equals(expectedCmd),
+        );
+
+        // desiredEnabled == null with stale BoDockClass -> updates to current exe
+        final nullDesiredReg = _FakeWindowsRunRegistry({
+          WindowsDesktopShellService.runValueName:
+              r'"C:\Users\jiwho\bd99\launcher3_app.exe" --desktop-takeover',
+        });
+        final nullDesiredRes =
+            await WindowsDesktopShellService.migrateLegacyAutoStart(
+          desiredEnabled: null,
+          commandRunner: nullDesiredReg.run,
+          isWindowsOverride: true,
+          executablePath: exePath,
+        );
+        expect(nullDesiredRes.wroteCanonical, isTrue);
+        expect(
+          nullDesiredReg.values[WindowsDesktopShellService.runValueName],
+          equals(expectedCmd),
+        );
+      },
+    );
   });
 }

@@ -1761,8 +1761,10 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     _dhashEngine.onDhashMessage(raw);
   }
 
-  Future<void> _installWebViewEscapeBridge() async {
-    const script = '''
+  /// Canonical JS Escape bridge injected at WebView2 document creation
+  /// (`addScriptToExecuteOnDocumentCreated`, covering top-level + child iframes
+  /// before `onPageFinished`) and re-ensured idempotently on page start/finish.
+  static const String webViewEscapeBridgeScript = '''
 (function() {
   function postEsc() {
     var payload = JSON.stringify({ type: 'bodock_tbp_escape' });
@@ -1786,42 +1788,74 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   }
   function onEscKey(e) {
     if (e && (e.key === 'Escape' || e.keyCode === 27)) {
-      if (e.repeat) return;
       try {
         e.preventDefault(); e.stopPropagation();
         if (e.stopImmediatePropagation) e.stopImmediatePropagation();
       } catch (_) {}
-      postEsc();
+      if (e.type === 'keydown' && !e.repeat) {
+        postEsc();
+      }
+    }
+  }
+  function bindFrame(f) {
+    if (!f) return;
+    try {
+      if (f.contentWindow || f.contentDocument) {
+        bindTarget(f.contentWindow, f.contentDocument);
+      }
+    } catch (_) {}
+    if (!f.__bodockTbpEscLoadBound) {
+      f.__bodockTbpEscLoadBound = true;
+      try {
+        f.addEventListener('load', function() {
+          try { bindTarget(f.contentWindow, f.contentDocument); } catch (_) {}
+        });
+      } catch (_) {}
     }
   }
   function bindTarget(win, doc) {
     if (win && !win.__bodockTbpEscBound) {
       win.__bodockTbpEscBound = true;
       try { win.addEventListener('keydown', onEscKey, true); } catch (_) {}
+      try { win.addEventListener('keyup', onEscKey, true); } catch (_) {}
     }
     if (doc && !doc.__bodockTbpEscBound) {
       doc.__bodockTbpEscBound = true;
       try { doc.addEventListener('keydown', onEscKey, true); } catch (_) {}
+      try { doc.addEventListener('keyup', onEscKey, true); } catch (_) {}
     }
     if (!doc || !doc.querySelectorAll) return;
     try {
       var frames = doc.querySelectorAll('iframe');
       for (var i = 0; i < frames.length; i++) {
-        (function(f) {
-          try {
-            if (f.contentWindow || f.contentDocument) {
-              bindTarget(f.contentWindow, f.contentDocument);
+        bindFrame(frames[i]);
+      }
+    } catch (_) {}
+    try {
+      if (!doc.__bodockTbpEscObs && typeof MutationObserver !== 'undefined') {
+        doc.__bodockTbpEscObs = true;
+        var root = doc.documentElement || doc.body;
+        if (root) {
+          var obs = new MutationObserver(function(mutations) {
+            for (var m = 0; m < mutations.length; m++) {
+              var added = mutations[m].addedNodes;
+              if (!added) continue;
+              for (var n = 0; n < added.length; n++) {
+                var node = added[n];
+                if (!node || node.nodeType !== 1) continue;
+                if (node.tagName === 'IFRAME') {
+                  bindFrame(node);
+                } else if (node.querySelectorAll) {
+                  var nested = node.querySelectorAll('iframe');
+                  for (var k = 0; k < nested.length; k++) {
+                    bindFrame(nested[k]);
+                  }
+                }
+              }
             }
-          } catch (_) {}
-          if (!f.__bodockTbpEscLoadBound) {
-            f.__bodockTbpEscLoadBound = true;
-            try {
-              f.addEventListener('load', function() {
-                try { bindTarget(f.contentWindow, f.contentDocument); } catch (_) {}
-              });
-            } catch (_) {}
-          }
-        })(frames[i]);
+          });
+          obs.observe(root, { childList: true, subtree: true });
+        }
       }
     } catch (_) {}
   }
@@ -1829,8 +1863,10 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   bindTarget(window, document);
 })();
 ''';
+
+  Future<void> _installWebViewEscapeBridge() async {
     try {
-      await _webViewController.evaluateJavascript(script);
+      await _webViewController.evaluateJavascript(webViewEscapeBridgeScript);
     } catch (_) {}
   }
 
@@ -1940,12 +1976,13 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     }
   }
 
-  Future<void> _handleClosePressed() async {
+  Future<void> _handleClosePressed({String source = 'unknown'}) async {
     if (_isClosing) return;
     _isClosing = true;
+    debugPrint('[TbpViewer] _handleClosePressed(source=$source)');
 
     // (1) t0 anchor — suppress Escape-close from the moment close starts,
-    // covering save, pop, reverse animation, and background WebView2 teardown.
+    // covering save, texture unmount, pop, reverse animation, and teardown.
     BodockModalOverlayRegistry.instance
         .blackoutEscape(duration: const Duration(seconds: 2));
 
@@ -1967,14 +2004,24 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
       // Avoid firing unawaited WebView2 JS cleanup concurrently with teardown.
       _dhashEngine.dispose(runJsCleanup: false);
     }
+
+    // (2) Detach Windows WebView2 texture and wait ~2 unmount frames BEFORE
+    // popping the dialog so `dispose()` never destroys `TextureBridgeGpu`
+    // while the raster thread is still sampling it (prevents sub-window crash).
+    try {
+      await _webViewController
+          .detachWindowsForBackgroundDispose()
+          .timeout(const Duration(milliseconds: 300));
+    } catch (_) {}
+
     try {
       await _saveCurrentState().timeout(const Duration(milliseconds: 250));
     } catch (_) {
       // Never block closing the viewer if persistence I/O stalls or throws.
     }
 
-    // (2) Pop immediately after saving so the UI never freezes for seconds
-    // waiting on WebView2 teardown (strictly pop/remove ONLY this dialog route).
+    // (3) Pop immediately after texture unmount + save so the UI never freezes
+    // waiting on slow COM `wc.dispose()` (strictly pop ONLY this dialog route).
     if (mounted) {
       var popped = false;
       if (dialogRoute != null && dialogRoute.isActive) {
@@ -1994,19 +2041,18 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
       }
     }
 
-    // (3) Tear down WebView2 in the background (serialized with dispose()).
+    // (4) Wait for background COM dispose to finish BEFORE reclaiming Win32
+    // host focus so AttachThreadInput never touches a tearing-down WebView2.
     unawaited(_teardownPlatformWebViewAfterPop());
 
-    // (4) Extend blackout after pop to cover dispose + cooldown window.
+    // (5) Extend blackout after pop to cover dispose + cooldown window.
     BodockModalOverlayRegistry.instance
         .blackoutEscape(duration: const Duration(milliseconds: 1800));
   }
 
   Future<void> _teardownPlatformWebViewAfterPop() async {
     try {
-      await _webViewController
-          .reclaimHostFocus(blurDom: false)
-          .timeout(const Duration(milliseconds: 300));
+      await BodockNativeWebViewController.awaitPendingWindowsDispose();
     } catch (_) {}
     try {
       await _webViewController
@@ -2015,6 +2061,11 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     } catch (_) {
       // Never block closing the viewer if WebView2 teardown stalls.
     }
+    try {
+      await _webViewController
+          .reclaimHostFocus(blurDom: false)
+          .timeout(const Duration(milliseconds: 300));
+    } catch (_) {}
     // Brief safety margin after native teardown completes.
     BodockModalOverlayRegistry.instance
         .blackoutEscape(duration: const Duration(milliseconds: 600));
@@ -2703,7 +2754,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
         BodockModalOverlayRegistry.instance.blackoutEscape(
           duration: const Duration(seconds: 2),
         );
-        unawaited(_handleClosePressed());
+        unawaited(_handleClosePressed(source: 'flutter_key_escape'));
       } else {
         BodockModalOverlayRegistry.instance.noteBlockedEscape();
       }
@@ -2896,7 +2947,15 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     final isEraserActive = isDrawMode && _penController.partialEraserMode;
     final pageHotspots = _activeHotspots;
 
-    return Focus(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop || _isClosing) return;
+        BodockModalOverlayRegistry.instance
+            .blackoutEscape(duration: const Duration(seconds: 2));
+        unawaited(_handleClosePressed(source: 'pop_scope'));
+      },
+      child: Focus(
         focusNode: _keyboardFocus,
         autofocus: true,
         onKeyEvent: _onKeyEvent,
@@ -3343,6 +3402,11 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                                                                 _webViewController,
                                                             initialUrl:
                                                                 activeUrl,
+                                                            initialDocumentScripts:
+                                                                const <String>[
+                                                              _BodockTbpViewerDialogState
+                                                                  .webViewEscapeBridgeScript,
+                                                            ],
                                                             onJsMessage:
                                                                 _onWebViewJsMessage,
                                                             onRetry: () =>
@@ -3354,6 +3418,9 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                                                             ),
                                                             onPageStarted: (_) {
                                                               _startBlankScreenWatchdog();
+                                                              unawaited(
+                                                                _installWebViewEscapeBridge(),
+                                                              );
                                                               if (mounted &&
                                                                   (_webViewPageLoaded ||
                                                                       _webViewContentReady ||
@@ -3880,6 +3947,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
           ),
         ),
       ),
+    ),
     ),
     );
   }
