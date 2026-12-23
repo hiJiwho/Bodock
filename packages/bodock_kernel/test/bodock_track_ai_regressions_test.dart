@@ -146,7 +146,7 @@ void main() {
 
     test('cloud_auth.js accepts both refresh_token and refreshToken', () {
       final cloudAuth = File('${root.path}/functions/src/cloud_auth.js').readAsStringSync();
-      expect(cloudAuth, contains('body.refresh_token || body.refreshToken'));
+      expect(cloudAuth, contains('nonEmptyString(body.refresh_token) || nonEmptyString(body.refreshToken)'));
     });
 
     test('firebase.json preserves bodock 0-redirects and fixes clouddock .well-known header order', () {
