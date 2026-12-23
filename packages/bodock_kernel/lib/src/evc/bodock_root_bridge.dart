@@ -352,6 +352,14 @@ class BodockRootBridge {
   Future<bool> Function(String url, {String? fallbackUrl})? onOpenDeepLink;
   void Function(String message, String level)? onToast;
 
+  @visibleForTesting
+  Future<Process> Function(
+    String executable,
+    List<String> arguments, {
+    String? workingDirectory,
+    ProcessStartMode mode,
+  })? processStarterOverride;
+
   BodockRootBridge({
     http.Client? httpClient,
     this.onOpenModuleApp,
@@ -871,6 +879,7 @@ class BodockRootBridge {
     List<String> arguments = const [],
     String? workingDirectory,
     bool detached = true,
+    Duration timeout = const Duration(seconds: 30),
     BodockTier callerTier = BodockTier.system,
     String callerModuleId = 'root',
   }) async {
@@ -885,9 +894,10 @@ class BodockRootBridge {
     if (kIsWeb) {
       return {'ok': false, 'error': 'Process launch is not supported on Web.'};
     }
+    final starter = processStarterOverride ?? Process.start;
     try {
       if (detached) {
-        final proc = await Process.start(
+        final proc = await starter(
           executable,
           arguments,
           workingDirectory: workingDirectory,
@@ -895,17 +905,46 @@ class BodockRootBridge {
         );
         return {'ok': true, 'pid': proc.pid};
       }
-      final res = await Process.run(
+      final proc = await starter(
         executable,
         arguments,
         workingDirectory: workingDirectory,
+        mode: ProcessStartMode.normal,
       );
-      return {
-        'ok': res.exitCode == 0,
-        'exitCode': res.exitCode,
-        'stdout': res.stdout.toString(),
-        'stderr': res.stderr.toString(),
-      };
+      final stdoutFuture = proc.stdout
+          .transform(const Utf8Decoder(allowMalformed: true))
+          .join();
+      final stderrFuture = proc.stderr
+          .transform(const Utf8Decoder(allowMalformed: true))
+          .join();
+      try {
+        final exitCode = await proc.exitCode.timeout(timeout);
+        final stdoutStr = await stdoutFuture.timeout(
+          const Duration(seconds: 2),
+          onTimeout: () => '',
+        );
+        final stderrStr = await stderrFuture.timeout(
+          const Duration(seconds: 2),
+          onTimeout: () => '',
+        );
+        return {
+          'ok': exitCode == 0,
+          'exitCode': exitCode,
+          'stdout': stdoutStr,
+          'stderr': stderrStr,
+        };
+      } on TimeoutException {
+        try {
+          proc.kill(ProcessSignal.sigkill);
+        } catch (_) {}
+        unawaited(stdoutFuture.catchError((_) => ''));
+        unawaited(stderrFuture.catchError((_) => ''));
+        return {
+          'ok': false,
+          'timedOut': true,
+          'error': 'Process timed out after ${timeout.inMilliseconds}ms',
+        };
+      }
     } catch (e) {
       return {'ok': false, 'error': e.toString()};
     }
