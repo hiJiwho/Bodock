@@ -25,6 +25,7 @@ class BodockTbpDhashEngine {
     this.onDownloadRequested,
     this.jsChannelName = 'BodockNativeChannel',
     this.pollingInterval = const Duration(milliseconds: 1000),
+    this.scriptTimeout = const Duration(seconds: 3),
     this.isWebOverride,
   });
 
@@ -34,6 +35,7 @@ class BodockTbpDhashEngine {
   final void Function(String url, String filename)? onDownloadRequested;
   final String jsChannelName;
   final Duration pollingInterval;
+  final Duration scriptTimeout;
   final bool? isWebOverride;
 
   BodockNativeWebViewController? _controller;
@@ -1599,7 +1601,7 @@ class BodockTbpDhashEngine {
     final ctrl = _controller;
     if (ctrl == null || _disposed) return null;
     try {
-      return await ctrl.evaluateJavascript(script);
+      return await ctrl.evaluateJavascript(script).timeout(scriptTimeout);
     } catch (_) {
       return null;
     }
