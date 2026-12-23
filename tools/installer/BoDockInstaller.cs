@@ -768,7 +768,7 @@ namespace BoDockInstaller
                         {
                             if (hasOtherValidCanonicalInstall)
                             {
-                                Trace.WriteLine("[BoDockInstaller] Preserving existing canonical Run\BoDockClass pointing to: " + existingCanonicalExe);
+                                Trace.WriteLine("[BoDockInstaller] Preserving existing canonical Run\\BoDockClass pointing to: " + existingCanonicalExe);
                             }
                             else
                             {

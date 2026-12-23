@@ -587,5 +587,69 @@ class StaticContractAndSyntaxTests(unittest.TestCase):
             validate("https://release-assets.githubusercontent.com/github-production-release-asset/a%2fb")
 
 
+    def test_csharp_sources_have_no_unrecognized_string_escapes(self) -> None:
+        valid_escapes = set("'\"\\0abfnrtvuxU")
+        cs_files = sorted((REPO_ROOT / "tools").rglob("*.cs"))
+        self.assertGreater(len(cs_files), 0)
+        issues: list[str] = []
+        for cs_path in cs_files:
+            text = cs_path.read_text(encoding="utf-8")
+            i, n, line = 0, len(text), 1
+            while i < n:
+                ch = text[i]
+                if ch == "\n":
+                    line += 1
+                    i += 1
+                elif ch == "/" and i + 1 < n and text[i + 1] == "/":
+                    while i < n and text[i] != "\n":
+                        i += 1
+                elif ch == "/" and i + 1 < n and text[i + 1] == "*":
+                    i += 2
+                    while i + 1 < n and not (text[i] == "*" and text[i + 1] == "/"):
+                        if text[i] == "\n":
+                            line += 1
+                        i += 1
+                    i += 2
+                elif (ch == "@" and i + 1 < n and text[i + 1] == '"') or (
+                    i + 2 < n and text[i : i + 3] in ('$@"', '@$"')
+                ):
+                    i += 3 if text[i : i + 3] in ('$@"', '@$"') else 2
+                    while i < n:
+                        if text[i] == "\n":
+                            line += 1
+                        if text[i] == '"':
+                            if i + 1 < n and text[i + 1] == '"':
+                                i += 2
+                                continue
+                            i += 1
+                            break
+                        i += 1
+                elif ch == '"':
+                    i += 1
+                    while i < n and text[i] != '"':
+                        if text[i] == "\n":
+                            line += 1
+                            break
+                        if text[i] == "\\" and i + 1 < n:
+                            if text[i + 1] not in valid_escapes:
+                                issues.append(f"{cs_path.relative_to(REPO_ROOT)}:{line}: \\{text[i + 1]}")
+                            i += 2
+                            continue
+                        i += 1
+                    if i < n and text[i] == '"':
+                        i += 1
+                elif ch == "'":
+                    i += 1
+                    while i < n and text[i] != "'":
+                        if text[i] == "\\":
+                            i += 2
+                            continue
+                        i += 1
+                    if i < n:
+                        i += 1
+                else:
+                    i += 1
+        self.assertEqual(issues, [], f"Unrecognized C# string escape(s): {issues}")
+
 if __name__ == "__main__":
     unittest.main()
