@@ -733,7 +733,10 @@ void FlutterWindow::OnDestroy() {
     g_overlay_channel->SetMethodCallHandler(nullptr);
     g_overlay_channel = nullptr;
   }
-  if (flutter_controller_) {
+  // Sub-windows may keep parked WebView2 instances alive (PR #180 pool).
+  // Skipping controller teardown avoids ~WebviewBridge() -> UnregisterTexture
+  // crashing inside flutter_windows.dll (0xC0000005 -> 0xC000041D).
+  if (flutter_controller_ && !is_sub_window_) {
     flutter_controller_ = nullptr;
   }
 
@@ -781,6 +784,20 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     if (child != nullptr && ::IsWindow(child) && ::GetFocus() != child) {
       ::SetFocus(child);
     }
+  }
+
+  if (message == WM_CLOSE && is_sub_window_) {
+    // Sub-windows run as isolated OS processes and may hold parked WebView2
+    // instances (PR #180 park-and-reuse pool, never calling wc.dispose()).
+    // Normal DestroyWindow/OnDestroy triggers ~WebviewWindowsPlugin() ->
+    // ~WebviewBridge() -> UnregisterTexture, crashing inside
+    // flutter_windows.dll (0xC0000005 -> 0xC000041D). Hide immediately and
+    // terminate this sub-window process cleanly with exit code 0.
+    if (hwnd != nullptr && ::IsWindow(hwnd)) {
+      ::ShowWindow(hwnd, SW_HIDE);
+    }
+    ::TerminateProcess(::GetCurrentProcess(), 0);
+    return 0;
   }
 
   // Give Flutter, including plugins, an opportunity to handle window messages.
