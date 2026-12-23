@@ -58,7 +58,7 @@ void main() {
       expect(engine.currentDhash, 'ebook_p2');
       expect(engine.knownHashes, containsAll(['page_1', 'ebook_p2']));
       expect(navs, [true, false]);
-      expect(contexts, [(0.35, 0.62), (0.98, 0.02)]);
+      expect(contexts, [(0.35, 0.62), (1.0, 0.0)]);
     });
 
     test('hammingDistance handles 64-bit hex, non-hex strings, and length mismatch',
@@ -253,6 +253,12 @@ void main() {
         webCtrl.dispatchJsMessage(
           jsonEncode({'type': 'hotspotContext', 'rx': 0.35, 'ry': 0.42}),
         );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('bodock_tbp_ctx_add_hotspot')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const Key('bodock_tbp_ctx_add_hotspot')));
         await tester.pumpAndSettle();
         expect(
           find.byKey(const Key('bodock_tbp_hotspot_pin_dialog')),

@@ -4648,6 +4648,22 @@ class _BodockCloudLiveBodyState extends State<_BodockCloudLiveBody> {
   bool _sessionKickstarted = false;
   bool _wasConnected = false;
 
+  @override
+  void initState() {
+    super.initState();
+    widget.manager?.ensureCloudCrossTabSync();
+  }
+
+  @override
+  void didUpdateWidget(covariant _BodockCloudLiveBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.manager != widget.manager) {
+      _sessionKickstarted = false;
+      _wasConnected = false;
+      widget.manager?.ensureCloudCrossTabSync();
+    }
+  }
+
   void _ensureSessionStartedIfNeeded(BodockModuleManager m) {
     if (_sessionKickstarted ||
         m.cloudConnected ||

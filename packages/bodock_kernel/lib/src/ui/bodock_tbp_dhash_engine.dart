@@ -308,14 +308,26 @@ class BodockTbpDhashEngine {
         doc.addEventListener('contextmenu', function(e) {
           e.preventDefault();
           e.stopPropagation();
+          var ox = 0, oy = 0, w = win;
+          try {
+            while (w && w !== window) {
+              var fe = w.frameElement;
+              if (!fe) break;
+              var r = fe.getBoundingClientRect();
+              ox += r.left + (fe.clientLeft || 0);
+              oy += r.top + (fe.clientTop || 0);
+              w = w.parent;
+            }
+          } catch (_) {}
           var vw = (window.__bstGetRealW ? window.__bstGetRealW() : window.innerWidth) || 1536;
           var vh = (window.__bstGetRealH ? window.__bstGetRealH() : window.innerHeight) || 864;
-          var cx = (e.clientX || 0) + (offsetLeft || 0);
-          var cy = (e.clientY || 0) + (offsetTop || 0);
+          var cx = (e.clientX || 0) + ox;
+          var cy = (e.clientY || 0) + oy;
           postToFlutter({
             type: 'hotspotContext',
-            rx: Math.max(0.02, Math.min(0.98, cx / vw)),
-            ry: Math.max(0.02, Math.min(0.98, cy / vh))
+            rx: Math.max(0, Math.min(1, cx / vw)),
+            ry: Math.max(0, Math.min(1, cy / vh)),
+            button: (e.button === 2 ? 'secondary' : 'primary')
           });
           return false;
         }, true);
@@ -834,7 +846,7 @@ class BodockTbpDhashEngine {
         final rx = (data['rx'] as num?)?.toDouble();
         final ry = (data['ry'] as num?)?.toDouble();
         if (rx != null && ry != null) {
-          onWebContextMenu!(rx.clamp(0.02, 0.98), ry.clamp(0.02, 0.98));
+          onWebContextMenu!(rx.clamp(0.0, 1.0), ry.clamp(0.0, 1.0));
         }
       } else if (type == 'downloadRequest' && onDownloadRequested != null) {
         final rawUrl = (data['url'] ?? '').toString().trim();

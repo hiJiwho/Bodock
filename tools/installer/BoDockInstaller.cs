@@ -35,6 +35,8 @@ namespace BoDockInstaller
         private const string TrustedInstallerUrl = "https://boardest-windows-installer.web.app/bodock";
         private const string CustomUserAgentTag = "bodock-win-install";
         private const string ProductVersion = "1.0.0";
+        private const string CanonicalLauncherPackageUrl = "https://github.com/hiJiwho/Bodock-releases/releases/latest/download/bodock-launcher-windows.zip";
+        private const string LegacyShortcutName = "Bo-dock (Legacy).lnk";
         private const string RunRegPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string RunRegValueName = "BoDockClass";
         private const string LegacyRunRegValueName = "BoDock";
@@ -175,6 +177,22 @@ namespace BoDockInstaller
                 && string.Equals(uri.Host, TrustedHost, StringComparison.OrdinalIgnoreCase);
         }
 
+        private static string NormalizeDownloadUrl(string urlString)
+        {
+            if (string.IsNullOrEmpty(urlString)) return urlString;
+            Uri uri;
+            if (!Uri.TryCreate(urlString, UriKind.Absolute, out uri)) return urlString;
+            if (!string.Equals(uri.Scheme, "https", StringComparison.OrdinalIgnoreCase)) return urlString;
+            if (!string.Equals(uri.Host, "github.com", StringComparison.OrdinalIgnoreCase)) return urlString;
+            string path = uri.AbsolutePath ?? "";
+            if (path.StartsWith("/hiJiwho/Bodock-store/", StringComparison.OrdinalIgnoreCase)
+                && path.IndexOf("bodock-latest", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return CanonicalLauncherPackageUrl;
+            }
+            return urlString;
+        }
+
         private bool IsAllowedDownloadUrl(string urlString)
         {
             if (string.IsNullOrEmpty(urlString)) return false;
@@ -182,7 +200,10 @@ namespace BoDockInstaller
             if (!Uri.TryCreate(urlString, UriKind.Absolute, out uri)) return false;
             if (!string.Equals(uri.Scheme, "https", StringComparison.OrdinalIgnoreCase)) return false;
             string host = uri.Host.ToLowerInvariant();
-            return (host == "github.com" && (uri.AbsolutePath.StartsWith("/hiJiwho/Bodock/", StringComparison.OrdinalIgnoreCase) || uri.AbsolutePath.StartsWith("/hiJiwho/Bodock-store/", StringComparison.OrdinalIgnoreCase)))
+            return (host == "github.com" && (
+                    uri.AbsolutePath.StartsWith("/hiJiwho/Bodock/", StringComparison.OrdinalIgnoreCase)
+                    || uri.AbsolutePath.StartsWith("/hiJiwho/Bodock-releases/", StringComparison.OrdinalIgnoreCase)
+                    || uri.AbsolutePath.StartsWith("/hiJiwho/Bodock-store/", StringComparison.OrdinalIgnoreCase)))
                 || host.EndsWith(".githubusercontent.com")
                 || host == TrustedHost;
         }
@@ -516,9 +537,15 @@ namespace BoDockInstaller
         {
             try
             {
-                if (!IsAllowedDownloadUrl(url))
+                string resolvedUrl = NormalizeDownloadUrl(url);
+                if (!string.Equals(resolvedUrl, url, StringComparison.Ordinal))
                 {
-                    SendError(reqId, "허용되지 않은 다운로드 주소입니다: " + url);
+                    Trace.WriteLine("[BoDockInstaller] Normalized legacy download URL: " + url + " -> " + resolvedUrl);
+                }
+
+                if (!IsAllowedDownloadUrl(resolvedUrl))
+                {
+                    SendError(reqId, "허용되지 않은 다운로드 주소입니다: " + resolvedUrl);
                     return;
                 }
 
@@ -527,7 +554,7 @@ namespace BoDockInstaller
                 string zipPath = Path.Combine(_tempWorkDir, safeName);
                 if (File.Exists(zipPath)) File.Delete(zipPath);
 
-                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(resolvedUrl);
                 req.Method = "GET";
                 req.AllowAutoRedirect = true;
                 req.MaximumAutomaticRedirections = 10;
@@ -688,11 +715,14 @@ namespace BoDockInstaller
 
                 if (createDesktop && !string.IsNullOrEmpty(targetExe))
                 {
-                    string desktopLnk = Path.Combine(
-                        Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
-                        "Bo-dock.lnk"
-                    );
-                    CreateShortcut(desktopLnk, targetExe, _installDir, displayName);
+                    string desktopDir = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+                    string primaryDesktopLnk = Path.Combine(desktopDir, "Bo-dock.lnk");
+                    string fallbackDesktopLnk = Path.Combine(desktopDir, LegacyShortcutName);
+                    string desktopLnk = ResolveNonConflictingShortcutPath(primaryDesktopLnk, fallbackDesktopLnk, targetExe);
+                    string shortcutDesc = string.Equals(desktopLnk, fallbackDesktopLnk, StringComparison.OrdinalIgnoreCase)
+                        ? "Bo-dock (Legacy)"
+                        : displayName;
+                    CreateShortcut(desktopLnk, targetExe, _installDir, shortcutDesc);
                 }
 
                 if (createStartMenu && !string.IsNullOrEmpty(targetExe))
@@ -702,7 +732,13 @@ namespace BoDockInstaller
                         "Bo-dock"
                     );
                     Directory.CreateDirectory(startMenuFolder);
-                    CreateShortcut(Path.Combine(startMenuFolder, "Bo-dock.lnk"), targetExe, _installDir, displayName);
+                    string primaryStartLnk = Path.Combine(startMenuFolder, "Bo-dock.lnk");
+                    string fallbackStartLnk = Path.Combine(startMenuFolder, LegacyShortcutName);
+                    string startLnk = ResolveNonConflictingShortcutPath(primaryStartLnk, fallbackStartLnk, targetExe);
+                    string startDesc = string.Equals(startLnk, fallbackStartLnk, StringComparison.OrdinalIgnoreCase)
+                        ? "Bo-dock (Legacy)"
+                        : displayName;
+                    CreateShortcut(startLnk, targetExe, _installDir, startDesc);
 
                     string uninstExe = Path.Combine(_installDir, "BoDockUninstall.exe");
                     if (File.Exists(uninstExe))
@@ -722,11 +758,24 @@ namespace BoDockInstaller
                             runKey.DeleteValue(LegacyRunRegValueName, false);
                         }
 
+                        string existingCanonicalRaw = runKey.GetValue(RunRegValueName) as string;
+                        string existingCanonicalExe = ExtractRunCommandExePath(existingCanonicalRaw);
+                        bool hasOtherValidCanonicalInstall = !string.IsNullOrEmpty(existingCanonicalExe)
+                            && File.Exists(existingCanonicalExe)
+                            && !PathsEqualNormalized(existingCanonicalExe, targetExe);
+
                         if (autostart && !string.IsNullOrEmpty(targetExe))
                         {
-                            runKey.SetValue(RunRegValueName, "\"" + targetExe + "\" --desktop-takeover");
+                            if (hasOtherValidCanonicalInstall)
+                            {
+                                Trace.WriteLine("[BoDockInstaller] Preserving existing canonical Run\BoDockClass pointing to: " + existingCanonicalExe);
+                            }
+                            else
+                            {
+                                runKey.SetValue(RunRegValueName, "\"" + targetExe + "\" --desktop-takeover");
+                            }
                         }
-                        else
+                        else if (!hasOtherValidCanonicalInstall)
                         {
                             if (runKey.GetValue(RunRegValueName) != null)
                             {
@@ -742,6 +791,115 @@ namespace BoDockInstaller
             catch (Exception ex)
             {
                 SendError(reqId, "바로가기/자동 실행 설정 실패: " + ex.Message);
+            }
+        }
+
+        private static bool PathsEqualNormalized(string pathA, string pathB)
+        {
+            if (string.IsNullOrEmpty(pathA) || string.IsNullOrEmpty(pathB)) return false;
+            try
+            {
+                return string.Equals(
+                    Path.GetFullPath(pathA.Trim()),
+                    Path.GetFullPath(pathB.Trim()),
+                    StringComparison.OrdinalIgnoreCase
+                );
+            }
+            catch
+            {
+                return string.Equals(pathA.Trim(), pathB.Trim(), StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        private static bool IsPathInsideDirectory(string path, string directory)
+        {
+            if (string.IsNullOrEmpty(path) || string.IsNullOrEmpty(directory)) return false;
+            try
+            {
+                string fullPath = Path.GetFullPath(path.Trim());
+                string fullDir = Path.GetFullPath(directory.Trim()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                    + Path.DirectorySeparatorChar;
+                return fullPath.StartsWith(fullDir, StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static string ExtractRunCommandExePath(string command)
+        {
+            if (string.IsNullOrWhiteSpace(command)) return "";
+            string trimmed = command.Trim();
+            if (trimmed.StartsWith("\""))
+            {
+                int closingQuote = trimmed.IndexOf('"', 1);
+                if (closingQuote > 1)
+                {
+                    return trimmed.Substring(1, closingQuote - 1).Trim();
+                }
+            }
+            int firstSpace = trimmed.IndexOf(' ');
+            return firstSpace > 0 ? trimmed.Substring(0, firstSpace).Trim() : trimmed;
+        }
+
+        private string GetShortcutTargetPath(string shortcutPath)
+        {
+            if (string.IsNullOrEmpty(shortcutPath) || !File.Exists(shortcutPath)) return "";
+            Type shellType = Type.GetTypeFromProgID("WScript.Shell");
+            if (shellType == null) return "";
+            object shell = null;
+            object shortcut = null;
+            try
+            {
+                shell = Activator.CreateInstance(shellType);
+                shortcut = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { shortcutPath });
+                if (shortcut == null) return "";
+                object target = shortcut.GetType().InvokeMember("TargetPath", BindingFlags.GetProperty, null, shortcut, null);
+                return (target as string ?? "").Trim();
+            }
+            catch
+            {
+                return "";
+            }
+            finally
+            {
+                if (shortcut != null)
+                {
+                    try { Marshal.FinalReleaseComObject(shortcut); } catch { }
+                }
+                if (shell != null)
+                {
+                    try { Marshal.FinalReleaseComObject(shell); } catch { }
+                }
+            }
+        }
+
+        private string ResolveNonConflictingShortcutPath(string primaryPath, string fallbackPath, string targetExe)
+        {
+            if (File.Exists(primaryPath))
+            {
+                string existingTarget = GetShortcutTargetPath(primaryPath);
+                if (!string.IsNullOrEmpty(existingTarget)
+                    && File.Exists(existingTarget)
+                    && !PathsEqualNormalized(existingTarget, targetExe))
+                {
+                    Trace.WriteLine("[BoDockInstaller] Preserving existing shortcut " + primaryPath + " -> " + existingTarget + "; using " + fallbackPath);
+                    return fallbackPath;
+                }
+            }
+            return primaryPath;
+        }
+
+        private void DeleteShortcutIfOwnedOrBroken(string shortcutPath)
+        {
+            if (!File.Exists(shortcutPath)) return;
+            string existingTarget = GetShortcutTargetPath(shortcutPath);
+            if (string.IsNullOrEmpty(existingTarget)
+                || !File.Exists(existingTarget)
+                || IsPathInsideDirectory(existingTarget, _installDir))
+            {
+                File.Delete(shortcutPath);
             }
         }
 
@@ -834,7 +992,12 @@ namespace BoDockInstaller
                     {
                         if (runKey != null)
                         {
-                            if (runKey.GetValue(RunRegValueName) != null)
+                            string existingCanonicalRaw = runKey.GetValue(RunRegValueName) as string;
+                            string existingCanonicalExe = ExtractRunCommandExePath(existingCanonicalRaw);
+                            bool canonicalBelongsToOtherValidInstall = !string.IsNullOrEmpty(existingCanonicalExe)
+                                && File.Exists(existingCanonicalExe)
+                                && !IsPathInsideDirectory(existingCanonicalExe, _installDir);
+                            if (runKey.GetValue(RunRegValueName) != null && !canonicalBelongsToOtherValidInstall)
                             {
                                 runKey.DeleteValue(RunRegValueName, false);
                             }
@@ -857,11 +1020,21 @@ namespace BoDockInstaller
                 // Remove Desktop & Start Menu shortcuts
                 try
                 {
-                    string desktopLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Bo-dock.lnk");
-                    if (File.Exists(desktopLnk)) File.Delete(desktopLnk);
+                    string desktopDir = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+                    DeleteShortcutIfOwnedOrBroken(Path.Combine(desktopDir, "Bo-dock.lnk"));
+                    DeleteShortcutIfOwnedOrBroken(Path.Combine(desktopDir, LegacyShortcutName));
 
                     string startMenuFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Bo-dock");
-                    if (Directory.Exists(startMenuFolder)) Directory.Delete(startMenuFolder, true);
+                    if (Directory.Exists(startMenuFolder))
+                    {
+                        DeleteShortcutIfOwnedOrBroken(Path.Combine(startMenuFolder, "Bo-dock.lnk"));
+                        DeleteShortcutIfOwnedOrBroken(Path.Combine(startMenuFolder, LegacyShortcutName));
+                        DeleteShortcutIfOwnedOrBroken(Path.Combine(startMenuFolder, "Bo-dock 제거.lnk"));
+                        if (Directory.GetFiles(startMenuFolder).Length == 0 && Directory.GetDirectories(startMenuFolder).Length == 0)
+                        {
+                            Directory.Delete(startMenuFolder, false);
+                        }
+                    }
                 }
                 catch { }
 

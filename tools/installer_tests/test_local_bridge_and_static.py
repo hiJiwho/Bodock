@@ -393,6 +393,69 @@ class StaticContractAndSyntaxTests(unittest.TestCase):
         self.assertIn("MessageBox.Show(", catch_body)
         self.assertIn("Application.Exit();", catch_body)
 
+    def test_legacy_bodock_installer_qa_b_url_normalization_and_allowlist(self) -> None:
+        legacy_cs = (REPO_ROOT / "tools" / "installer" / "BoDockInstaller.cs").read_text(encoding="utf-8")
+
+        canonical_url = "https://github.com/hiJiwho/Bodock-releases/releases/latest/download/bodock-launcher-windows.zip"
+        self.assertIn(canonical_url, legacy_cs)
+
+        # IsAllowedDownloadUrl must allow /hiJiwho/Bodock-releases/
+        allow_idx = legacy_cs.index("private bool IsAllowedDownloadUrl(string urlString)")
+        init_idx = legacy_cs.index("private async Task InitializeWebViewAsync()", allow_idx)
+        allow_body = legacy_cs[allow_idx:init_idx]
+        self.assertIn("/hiJiwho/Bodock-releases/", allow_body)
+
+        # NormalizeDownloadUrl must redirect Bodock-store + bodock-latest to CanonicalLauncherPackageUrl
+        norm_idx = legacy_cs.index("private static string NormalizeDownloadUrl(string urlString)")
+        norm_body = legacy_cs[norm_idx:allow_idx]
+        self.assertIn("/hiJiwho/Bodock-store/", norm_body)
+        self.assertIn("bodock-latest", norm_body)
+        self.assertIn("return CanonicalLauncherPackageUrl;", norm_body)
+
+        # HandleDownloadPackage must normalize BEFORE allowlist check and WebRequest.Create, and log normalization
+        dl_idx = legacy_cs.index("private void HandleDownloadPackage(string reqId, string url, string fileName)")
+        ext_idx = legacy_cs.index("private void HandleExtractAndCopyApp(", dl_idx)
+        dl_body = legacy_cs[dl_idx:ext_idx]
+        call_norm_idx = dl_body.index("NormalizeDownloadUrl(url)")
+        call_allow_idx = dl_body.index("IsAllowedDownloadUrl(resolvedUrl)")
+        call_req_idx = dl_body.index("WebRequest.Create(resolvedUrl)")
+        self.assertLess(call_norm_idx, call_allow_idx)
+        self.assertLess(call_allow_idx, call_req_idx)
+        self.assertIn("Trace.WriteLine(", dl_body)
+
+    def test_legacy_bodock_installer_qa_c_shortcut_preservation_and_autostart_dedup(self) -> None:
+        legacy_cs = (REPO_ROOT / "tools" / "installer" / "BoDockInstaller.cs").read_text(encoding="utf-8")
+
+        # QA-C: Must inspect existing shortcut TargetPath and avoid overwriting another valid install's Bo-dock.lnk
+        self.assertIn('private const string LegacyShortcutName = "Bo-dock (Legacy).lnk";', legacy_cs)
+        self.assertIn("private string GetShortcutTargetPath(string shortcutPath)", legacy_cs)
+        self.assertIn('"TargetPath", BindingFlags.GetProperty', legacy_cs)
+        self.assertIn("private string ResolveNonConflictingShortcutPath(", legacy_cs)
+
+        sc_idx = legacy_cs.index("private void HandleCreateShortcutsAndAutostart(")
+        helpers_idx = legacy_cs.index("private static bool PathsEqualNormalized(", sc_idx)
+        sc_body = legacy_cs[sc_idx:helpers_idx]
+        self.assertIn("ResolveNonConflictingShortcutPath(primaryDesktopLnk, fallbackDesktopLnk, targetExe)", sc_body)
+        self.assertIn("ResolveNonConflictingShortcutPath(primaryStartLnk, fallbackStartLnk, targetExe)", sc_body)
+
+        # Autostart dedup (PR #176 alignment): always remove legacy Run\BoDock, never SetValue on LegacyRunRegValueName,
+        # use canonical BoDockClass --desktop-takeover, and preserve other valid canonical installs
+        self.assertIn('private const string RunRegValueName = "BoDockClass";', legacy_cs)
+        self.assertIn('private const string LegacyRunRegValueName = "BoDock";', legacy_cs)
+        self.assertIn("runKey.DeleteValue(LegacyRunRegValueName, false);", sc_body)
+        self.assertIn('--desktop-takeover', sc_body)
+        self.assertNotIn("SetValue(LegacyRunRegValueName", legacy_cs)
+        self.assertIn("hasOtherValidCanonicalInstall", sc_body)
+
+        # Uninstall must clean both RunRegValueName (when owned) and LegacyRunRegValueName,
+        # and only delete shortcuts owned by _installDir or broken
+        uninst_idx = legacy_cs.index("private void HandleUninstallApp(string reqId)")
+        sched_idx = legacy_cs.index("private void ScheduleSelfDestruct()", uninst_idx)
+        uninst_body = legacy_cs[uninst_idx:sched_idx]
+        self.assertIn("runKey.DeleteValue(LegacyRunRegValueName, false);", uninst_body)
+        self.assertIn("DeleteShortcutIfOwnedOrBroken(", uninst_body)
+        self.assertIn("LegacyShortcutName", uninst_body)
+
     def test_windows_installer_csharp_contracts(self) -> None:
         csproj = (WIN_LAUNCHER_DIR / "BodockInstaller.csproj").read_text(encoding="utf-8")
         manifest = (WIN_LAUNCHER_DIR / "app.manifest").read_text(encoding="utf-8")

@@ -2100,6 +2100,8 @@ class BodockModuleManager extends ChangeNotifier {
     _webStorageSyncDispose = null;
     _cloudWebStorageSyncDispose?.call();
     _cloudWebStorageSyncDispose = null;
+    _cloudBroadcastSyncDispose?.call();
+    _cloudBroadcastSyncDispose = null;
     final activeSid = _cloudSessionId;
     _stopCloudQrPolling();
     if (activeSid != null && activeSid.isNotEmpty) {
@@ -8337,21 +8339,148 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
   }
 
   void Function()? _cloudWebStorageSyncDispose;
+  void Function()? _cloudBroadcastSyncDispose;
+  late final String _cloudTabPeerId = 'peer_${_randomHex(8)}';
 
-  /// Ensures cross-tab/popup storage updates (e.g. from `?module=cloud`)
-  /// rehydrate the CloudDock session immediately on Flutter Web.
+  /// Ensures cross-tab/popup updates (both localStorage and RAM-only
+  /// BroadcastChannel) synchronize CloudDock sessions immediately on Web
+  /// without violating zero-persistence defaults for `class` role.
   void ensureCloudCrossTabSync() {
-    if (_disposed || _cloudWebStorageSyncDispose != null) return;
-    _cloudWebStorageSyncDispose = bodockWebListenStorageChanges((key) {
-      if (_disposed) return;
-      if (key.contains('mod-cloud') ||
-          key.contains('bodock_sync_ping_mod-cloud') ||
-          key.contains('class_drive_token') ||
-          key.contains('teacher_drive_token') ||
-          key.contains('sys_auth_session')) {
-        unawaited(reloadCloudSessionFromStorage());
+    if (_disposed) return;
+    if (_cloudWebStorageSyncDispose == null) {
+      _cloudWebStorageSyncDispose = bodockWebListenStorageChanges((key) {
+        if (_disposed) return;
+        if (key.contains('mod-cloud') ||
+            key.contains('bodock_sync_ping_mod-cloud') ||
+            key.contains('class_drive_token') ||
+            key.contains('teacher_drive_token') ||
+            key.contains('sys_auth_session')) {
+          unawaited(reloadCloudSessionFromStorage());
+        }
+      });
+    }
+    if (_cloudBroadcastSyncDispose == null) {
+      _cloudBroadcastSyncDispose = bodockWebListenCloudSession(
+        _handleCloudPeerMessage,
+      );
+      if (!_cloudConnected) {
+        bodockWebBroadcastCloudSession(<String, dynamic>{
+          'type': 'sync_request',
+          'senderId': _cloudTabPeerId,
+        });
       }
+    }
+  }
+
+  void _broadcastCloudConnectedSession({String type = 'session_connected'}) {
+    final token = _cloudDriveToken;
+    if (!_cloudConnected || token == null || token.isEmpty) return;
+    bodockWebBroadcastCloudSession(<String, dynamic>{
+      'type': type,
+      'senderId': _cloudTabPeerId,
+      'accessToken': token,
+      if (_cloudRefreshToken != null && _cloudRefreshToken!.isNotEmpty)
+        'refreshToken': _cloudRefreshToken,
+      if (_cloudFolderId != null && _cloudFolderId!.isNotEmpty)
+        'folderId': _cloudFolderId,
+      if (_cloudTeacherName != null && _cloudTeacherName!.isNotEmpty)
+        'teacherName': _cloudTeacherName,
+      if (_cloudTeacherEmail != null && _cloudTeacherEmail!.isNotEmpty)
+        'teacherEmail': _cloudTeacherEmail,
+      if (_cloudId != null && _cloudId!.isNotEmpty) 'cloudId': _cloudId,
+      if (_cloudOtp != null && _cloudOtp!.isNotEmpty) 'otp': _cloudOtp,
     });
+  }
+
+  void _handleCloudPeerMessage(Map<String, dynamic> payload) {
+    if (_disposed) return;
+    final senderId = payload['senderId']?.toString();
+    if (senderId == _cloudTabPeerId) return;
+
+    final type = (payload['type'] ?? '').toString().trim();
+    if (type == 'sync_request') {
+      if (_cloudConnected &&
+          _cloudDriveToken != null &&
+          _cloudDriveToken!.isNotEmpty) {
+        _broadcastCloudConnectedSession(type: 'sync_response');
+      }
+      return;
+    }
+
+    if (type == 'session_connected' || type == 'sync_response') {
+      _applyCloudPeerSession(payload);
+      return;
+    }
+
+    if (type == 'session_disconnected') {
+      if (!_cloudConnected && _cloudDriveToken == null) return;
+      _stopCloudQrPolling();
+      _cloudConnected = false;
+      _cloudDriveToken = null;
+      _cloudRefreshToken = null;
+      _cloudFolderId = null;
+      _cloudTeacherEmail = null;
+      _cloudTeacherName = null;
+      _cloudId = null;
+      _cloudUsingLiveDrive = false;
+      _cloudDriveFiles.clear();
+      _cloudSessionId = null;
+      _cloudQrUrl = null;
+      _cloudQrStatusText = '연결이 해제되었습니다. 새 QR 세션을 생성합니다...';
+      _safeNotifyListeners();
+    }
+  }
+
+  void _applyCloudPeerSession(Map<String, dynamic> payload) {
+    final accessToken = payload['accessToken']?.toString().trim() ?? '';
+    if (accessToken.isEmpty) return;
+
+    final prevToken = _cloudDriveToken;
+    final prevSid = _cloudSessionId;
+    _stopCloudQrPolling();
+    _cloudCreatingQr = false;
+    _cloudSessionId = null;
+    _cloudQrUrl = null;
+    if (prevSid != null && prevSid.isNotEmpty) {
+      unawaited(_deleteCloudRtdbSession(prevSid));
+    }
+
+    final refreshToken = payload['refreshToken']?.toString().trim();
+    final folderId = payload['folderId']?.toString().trim();
+    final teacherName = payload['teacherName']?.toString().trim();
+    final teacherEmail = payload['teacherEmail']?.toString().trim();
+    final cloudId = payload['cloudId']?.toString().trim();
+    final otp = payload['otp']?.toString().trim();
+
+    _cloudDriveToken = accessToken;
+    if (refreshToken != null && refreshToken.isNotEmpty) {
+      _cloudRefreshToken = refreshToken;
+    }
+    if (folderId != null && folderId.isNotEmpty) {
+      _cloudFolderId = folderId;
+    }
+    if (teacherName != null && teacherName.isNotEmpty) {
+      _cloudTeacherName = teacherName;
+    } else {
+      _cloudTeacherName ??= _teacherName.isNotEmpty ? _teacherName : null;
+    }
+    if (teacherEmail != null && teacherEmail.isNotEmpty) {
+      _cloudTeacherEmail = teacherEmail;
+    }
+    if (cloudId != null && cloudId.isNotEmpty) {
+      _cloudId = cloudId;
+    }
+    if (otp != null && otp.isNotEmpty) {
+      _cloudOtp = otp;
+    }
+
+    _cloudConnected = true;
+    _cloudQrStatusText = 'Google Drive 연결됨';
+    _safeNotifyListeners();
+
+    if (_cloudDriveFiles.isEmpty || prevToken != accessToken) {
+      unawaited(refreshCloudDriveFiles());
+    }
   }
 
   /// Reloads backing storage before rehydrating the CloudDock session,
@@ -8364,10 +8493,18 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
 
   Future<void> ensureCloudSessionStarted() async {
     ensureCloudCrossTabSync();
+    if (!_cloudConnected) {
+      bodockWebBroadcastCloudSession(<String, dynamic>{
+        'type': 'sync_request',
+        'senderId': _cloudTabPeerId,
+      });
+    }
     final token = await _hydrateCloudDriveToken();
     _cloudOtp = await _computeCurrentSteganoOtp();
 
     if (token != null && token.isNotEmpty) {
+      _stopCloudQrPolling();
+      _cloudCreatingQr = false;
       _cloudDriveToken = token;
       _cloudConnected = true;
       _cloudTeacherName ??= _teacherName.isNotEmpty ? _teacherName : null;
@@ -8380,6 +8517,11 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     }
 
     if (_cloudConnected) {
+      _stopCloudQrPolling();
+      _cloudCreatingQr = false;
+      if (_cloudQrStatusText.contains('만료')) {
+        _cloudQrStatusText = 'Google Drive 연결됨';
+      }
       _safeNotifyListeners();
       if (_cloudDriveFiles.isEmpty) {
         await refreshCloudDriveFiles();
@@ -8599,11 +8741,15 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
         (folderId != null && folderId.isNotEmpty) ? folderId : null;
     _cloudTeacherEmail =
         (teacherEmail != null && teacherEmail.isNotEmpty) ? teacherEmail : null;
+    _stopCloudQrPolling();
     _cloudConnected = true;
     _cloudId = 'QR';
     _cloudTeacherName = teacherName;
     _cloudQrStatusText = 'QR 1초 페어링 승인 완료! Google Drive 교안을 불러옵니다.';
-    bodockWebBroadcastStorageKey('mod-cloud');
+    _broadcastCloudConnectedSession();
+    if (shouldPersist) {
+      bodockWebBroadcastStorageKey('mod-cloud');
+    }
     _safeNotifyListeners();
 
     await refreshCloudDriveFiles();
@@ -8714,6 +8860,10 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
       _cloudTeacherName = teacherName;
       _cloudOtp = clean;
       _cloudQrStatusText = 'Cloud #$cid OTP 인증 완료! Google Drive 교안을 불러옵니다.';
+      _broadcastCloudConnectedSession();
+      if (shouldPersist) {
+        bodockWebBroadcastStorageKey('mod-cloud');
+      }
       _safeNotifyListeners();
 
       await refreshCloudDriveFiles();
@@ -8803,6 +8953,10 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     await _removeAuthSessionKv();
     await syscalls.kvRemove('sys-auth', 'class_drive_token');
     await syscalls.kvRemove('sys-auth', 'teacher_drive_token');
+    bodockWebBroadcastCloudSession(<String, dynamic>{
+      'type': 'session_disconnected',
+      'senderId': _cloudTabPeerId,
+    });
     _safeNotifyListeners();
 
     await refreshCloudQrSession();

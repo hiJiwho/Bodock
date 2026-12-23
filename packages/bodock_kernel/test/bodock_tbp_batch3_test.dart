@@ -288,6 +288,8 @@ void main() {
           jsonEncode({'type': 'hotspotContext', 'rx': 0.3, 'ry': 0.4}),
         );
         await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('bodock_tbp_ctx_add_hotspot')));
+        await tester.pumpAndSettle();
         await tester.enterText(
           find.byKey(const Key('bodock_tbp_pin_title_input')),
           '공유 핀',

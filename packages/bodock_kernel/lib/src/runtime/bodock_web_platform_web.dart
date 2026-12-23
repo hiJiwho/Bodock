@@ -786,6 +786,90 @@ void bodockWebBroadcastStorageKey(String key) {
   } catch (_) {}
 }
 
+const String _bodockCloudSessionChannelName = 'bodock-cloud-session';
+
+Map<String, dynamic>? _decodeCloudSessionMessage(dynamic raw) {
+  try {
+    if (raw is String && raw.isNotEmpty) {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        return decoded.map((k, v) => MapEntry(k.toString(), v));
+      }
+    } else if (raw is Map) {
+      return raw.map((k, v) => MapEntry(k.toString(), v));
+    }
+  } catch (_) {}
+  return null;
+}
+
+/// Subscribes to same-origin CloudDock session broadcasts via BroadcastChannel
+/// (with same-origin window.postMessage fallback).
+void Function() bodockWebListenCloudSession(
+  void Function(Map<String, dynamic> payload) onMessage,
+) {
+  html.BroadcastChannel? channel;
+  StreamSubscription<html.MessageEvent>? channelSub;
+  StreamSubscription<html.MessageEvent>? windowSub;
+
+  try {
+    channel = html.BroadcastChannel(_bodockCloudSessionChannelName);
+    channelSub = channel.onMessage.listen((event) {
+      final parsed = _decodeCloudSessionMessage(event.data);
+      if (parsed != null) {
+        onMessage(parsed);
+      }
+    });
+  } catch (_) {}
+
+  try {
+    final expectedOrigin = html.window.location.origin;
+    windowSub = html.window.onMessage.listen((event) {
+      if (event.origin != expectedOrigin) return;
+      final parsed = _decodeCloudSessionMessage(event.data);
+      if (parsed != null && parsed['channel'] == _bodockCloudSessionChannelName) {
+        onMessage(parsed);
+      }
+    });
+  } catch (_) {}
+
+  return () {
+    try {
+      channelSub?.cancel();
+    } catch (_) {}
+    try {
+      channel?.close();
+    } catch (_) {}
+    try {
+      windowSub?.cancel();
+    } catch (_) {}
+  };
+}
+
+/// Broadcasts a RAM-only CloudDock session payload to sibling tabs/popups
+/// without writing tokens to localStorage (preserves zero-persistence on `class` role).
+void bodockWebBroadcastCloudSession(Map<String, dynamic> payload) {
+  final envelope = <String, dynamic>{
+    ...payload,
+    'channel': _bodockCloudSessionChannelName,
+  };
+  final encoded = jsonEncode(envelope);
+  try {
+    final channel = html.BroadcastChannel(_bodockCloudSessionChannelName);
+    channel.postMessage(encoded);
+    channel.close();
+  } catch (_) {}
+  try {
+    final opener = html.window.opener;
+    final origin = html.window.location.origin;
+    if (opener != null && origin.isNotEmpty) {
+      opener.postMessage(encoded, origin);
+    }
+  } catch (_) {}
+}
+
+/// No-op on Flutter Web (test-only helper on stub).
+void bodockWebResetCloudSessionBusForTest() {}
+
 /// Embeds raw HTML (e.g. a downloaded web .BDM module stored in browser storage)
 /// inside an iframe via `srcdoc`, injecting the Bo-dock widget prelude and
 /// validating host `postMessage` bridge traffic.

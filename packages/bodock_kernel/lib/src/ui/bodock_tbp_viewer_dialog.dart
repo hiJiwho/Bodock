@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kPrimaryButton;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -186,6 +187,7 @@ class BodockTbpHotspotMeta {
     ('hwp', 'HWP 문서', '📝', Color(0xFF3B82F6)),
     ('ppt', 'PPT 자료', '📊', Color(0xFFF97316)),
     ('vid', '동영상', '🎬', Color(0xFFFF6B6B)),
+    ('memo', '판서 메모', '✏️', Color(0xFFFACC15)),
   ];
 
   static (String id, String label, String emoji, Color color) resolve(
@@ -243,6 +245,7 @@ class BodockTbpHotspot {
     required this.url,
     this.pageHash,
     this.dhash,
+    this.pageDhash64,
     this.rx,
     this.ry,
     this.type,
@@ -254,6 +257,7 @@ class BodockTbpHotspot {
   final int page;
   final String? pageHash;
   final String? dhash;
+  final String? pageDhash64;
   final double? rx;
   final double? ry;
   final String? type;
@@ -264,7 +268,20 @@ class BodockTbpHotspot {
 
   bool get hasPinPosition => rx != null && ry != null;
 
-  bool matchesPage(int currentPage, String? currentHash) {
+  bool matchesPage(
+    int currentPage,
+    String? currentHash, {
+    String? currentPageDhash64,
+  }) {
+    final cur64 = currentPageDhash64?.trim();
+    final hs64 = pageDhash64?.trim();
+    if (cur64 != null &&
+        cur64.length == 16 &&
+        hs64 != null &&
+        hs64.length == 16) {
+      return BodockTbpPageDHash.hammingDistance(cur64, hs64) <= 6;
+    }
+
     final cur = currentHash?.trim();
     final hasCur = cur != null && cur.isNotEmpty && cur != 'default';
     final d = dhash?.trim();
@@ -293,6 +310,8 @@ class BodockTbpHotspot {
         'page': page,
         if (pageHash != null && pageHash!.isNotEmpty) 'pageHash': pageHash,
         if (dhash != null && dhash!.isNotEmpty) 'dhash': dhash,
+        if (pageDhash64 != null && pageDhash64!.isNotEmpty)
+          'pageDhash64': pageDhash64,
         if (rx != null) 'rx': rx,
         if (ry != null) 'ry': ry,
         if (type != null && type!.isNotEmpty) 'type': type,
@@ -310,6 +329,7 @@ class BodockTbpHotspot {
     if (url.isEmpty) return null;
     final hash = json['pageHash']?.toString().trim();
     final dhash = json['dhash']?.toString().trim();
+    final pageDhash64 = json['pageDhash64']?.toString().trim();
     final rx = (json['rx'] as num?)?.toDouble() ??
         (json['x'] as num?)?.toDouble();
     final ry = (json['ry'] as num?)?.toDouble() ??
@@ -321,8 +341,10 @@ class BodockTbpHotspot {
       page: page < 1 ? 1 : page,
       pageHash: (hash != null && hash.isNotEmpty) ? hash : null,
       dhash: (dhash != null && dhash.isNotEmpty) ? dhash : null,
-      rx: rx?.clamp(0.02, 0.98),
-      ry: ry?.clamp(0.02, 0.98),
+      pageDhash64:
+          (pageDhash64 != null && pageDhash64.isNotEmpty) ? pageDhash64 : null,
+      rx: rx?.clamp(0.0, 1.0),
+      ry: ry?.clamp(0.0, 1.0),
       type: (type != null && type.isNotEmpty) ? type : null,
       icon: (icon != null && icon.isNotEmpty) ? icon : null,
       title: title.isEmpty ? '수업 자료' : title,
@@ -349,11 +371,13 @@ class BodockTbpViewerStateData {
   const BodockTbpViewerStateData({
     this.currentPage = 1,
     this.currentDhash = '',
+    this.currentPageDhash64 = '',
     this.selectedClass = defaultClassId,
     this.availableClasses = defaultClasses,
     this.pageStrokesJson = const <int, String>{},
     this.hashStrokesJson = const <String, String>{},
     this.classHashStrokesJson = const <String, String>{},
+    this.pageDhashStrokesJson = const <String, String>{},
     this.bookmarks = const <BodockTbpBookmark>[],
     this.hotspots = const <BodockTbpHotspot>[],
     this.pageTurnMode,
@@ -361,14 +385,53 @@ class BodockTbpViewerStateData {
 
   final int currentPage;
   final String currentDhash;
+  final String currentPageDhash64;
   final String selectedClass;
   final List<String> availableClasses;
   final Map<int, String> pageStrokesJson;
   final Map<String, String> hashStrokesJson;
   final Map<String, String> classHashStrokesJson;
+  final Map<String, String> pageDhashStrokesJson;
   final List<BodockTbpBookmark> bookmarks;
   final List<BodockTbpHotspot> hotspots;
   final String? pageTurnMode;
+
+  /// Resolves a 64-bit perceptual dHash against stored [pageDhashStrokesJson].
+  /// - Hamming <= 6: match (`status = 'exact'` or `'hamming'`, returns stroke JSON).
+  /// - Hamming 7..18: near candidate (`status = 'near'`, returns null — no auto-migration).
+  /// - Hamming > 18 or invalid: no match (`status = 'none'`, returns null).
+  static ({String status, int distance, String? strokesJson})
+      resolvePageDhashMatch(
+    String currentPageDhash64,
+    Map<String, String> pageDhashStrokesJson,
+  ) {
+    final cur = currentPageDhash64.trim();
+    if (cur.length != 16 || pageDhashStrokesJson.isEmpty) {
+      return (status: 'none', distance: 64, strokesJson: null);
+    }
+    final exact = pageDhashStrokesJson[cur];
+    if (exact != null && exact.trim().isNotEmpty) {
+      return (status: 'exact', distance: 0, strokesJson: exact);
+    }
+    String? bestJson;
+    var bestDist = 65;
+    for (final entry in pageDhashStrokesJson.entries) {
+      final key = entry.key.trim();
+      if (key.length != 16 || entry.value.trim().isEmpty) continue;
+      final d = BodockTbpPageDHash.hammingDistance(cur, key);
+      if (d < bestDist) {
+        bestDist = d;
+        bestJson = entry.value;
+      }
+    }
+    if (bestDist <= 6 && bestJson != null) {
+      return (status: 'hamming', distance: bestDist, strokesJson: bestJson);
+    }
+    if (bestDist <= 18) {
+      return (status: 'near', distance: bestDist, strokesJson: null);
+    }
+    return (status: 'none', distance: bestDist, strokesJson: null);
+  }
 
   static String normalizeClassId(String? raw) {
     final trimmed = (raw ?? '').trim();
@@ -398,6 +461,8 @@ class BodockTbpViewerStateData {
   Map<String, dynamic> toJson() => <String, dynamic>{
         'currentPage': currentPage,
         if (currentDhash.isNotEmpty) 'currentDhash': currentDhash,
+        if (currentPageDhash64.isNotEmpty)
+          'currentPageDhash64': currentPageDhash64,
         'selectedClass': normalizeClassId(selectedClass),
         'availableClasses': availableClasses,
         'pages': <String, dynamic>{
@@ -407,6 +472,8 @@ class BodockTbpViewerStateData {
         if (hashStrokesJson.isNotEmpty) 'hashStrokes': hashStrokesJson,
         if (classHashStrokesJson.isNotEmpty)
           'classHashStrokes': classHashStrokesJson,
+        if (pageDhashStrokesJson.isNotEmpty)
+          'pageDhashStrokes': pageDhashStrokesJson,
         'bookmarks': bookmarks.map((b) => b.toJson()).toList(growable: false),
         'hotspots': hotspots.map((h) => h.toJson()).toList(growable: false),
         if (pageTurnMode != null && pageTurnMode!.isNotEmpty)
@@ -416,6 +483,8 @@ class BodockTbpViewerStateData {
   factory BodockTbpViewerStateData.fromJson(Map<String, dynamic> json) {
     final page = ((json['currentPage'] as num?)?.toInt() ?? 1).clamp(1, 9999);
     final currentDhash = (json['currentDhash'] ?? '').toString().trim();
+    final currentPageDhash64 =
+        (json['currentPageDhash64'] ?? '').toString().trim();
     final selectedClass = normalizeClassId(json['selectedClass']?.toString());
 
     final classSet = <String>{...defaultClasses, selectedClass};
@@ -457,6 +526,16 @@ class BodockTbpViewerStateData {
         }
       }
     }
+    final pageDhashStrokesOut = <String, String>{};
+    final rawPageDhashStrokes = json['pageDhashStrokes'];
+    if (rawPageDhashStrokes is Map) {
+      for (final entry in rawPageDhashStrokes.entries) {
+        final k = entry.key.toString().trim();
+        if (k.isNotEmpty && entry.value != null) {
+          pageDhashStrokesOut[k] = entry.value.toString();
+        }
+      }
+    }
     final bookmarksOut = <BodockTbpBookmark>[];
     final rawBookmarks = json['bookmarks'];
     if (rawBookmarks is List) {
@@ -485,11 +564,13 @@ class BodockTbpViewerStateData {
     return BodockTbpViewerStateData(
       currentPage: page,
       currentDhash: currentDhash,
+      currentPageDhash64: currentPageDhash64,
       selectedClass: selectedClass,
       availableClasses: classSet.toList(),
       pageStrokesJson: pagesOut,
       hashStrokesJson: hashStrokesOut,
       classHashStrokesJson: classHashStrokesOut,
+      pageDhashStrokesJson: pageDhashStrokesOut,
       bookmarks: bookmarksOut,
       hotspots: hotspotsOut,
       pageTurnMode: BodockTbpPageTurnMode.normalize(
@@ -677,6 +758,8 @@ class BodockTbpViewerDialog extends StatefulWidget {
   State<BodockTbpViewerDialog> createState() => _BodockTbpViewerDialogState();
 }
 
+enum _TbpCtxAction { addHotspot, addInkNote, editHotspot, deleteHotspot }
+
 class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   static const Duration _smartLongPressDuration = Duration(milliseconds: 500);
   static const Duration _toastDuration = Duration(milliseconds: 1400);
@@ -704,6 +787,9 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   late final BodockTbpDhashEngine _dhashEngine;
   late final bool _ownsDhashEngine;
   final GlobalKey _captureKey = GlobalKey();
+  final GlobalKey _surfaceKey = GlobalKey();
+  final GlobalKey _pageOnlyKey = GlobalKey();
+  Size _surfaceSize = Size.zero;
   final FocusNode _keyboardFocus = FocusNode();
   final TextEditingController _pageJumpController = TextEditingController();
   final FocusNode _pageJumpFocusNode = FocusNode();
@@ -739,6 +825,8 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   int? _pendingNavDelta;
   DateTime? _pendingNavAt;
   String _currentDhash = '';
+  String _currentPageDhash64 = '';
+  Timer? _pageDhashDebounce;
   String _selectedClass = BodockTbpViewerStateData.defaultClassId;
   List<String> _availableClasses =
       List<String>.from(BodockTbpViewerStateData.defaultClasses);
@@ -748,6 +836,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   Map<int, String> _pageStrokesJson = <int, String>{};
   Map<String, String> _hashStrokesJson = <String, String>{};
   Map<String, String> _classHashStrokesJson = <String, String>{};
+  Map<String, String> _pageDhashStrokesJson = <String, String>{};
   List<BodockTbpBookmark> _bookmarks = <BodockTbpBookmark>[];
   List<BodockTbpHotspot> _hotspots = <BodockTbpHotspot>[];
   bool _isFullscreen = false;
@@ -813,7 +902,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
           onDhashChanged: _onDhashDetected,
           onWebContextMenu: (rx, ry) {
             if (!mounted) return;
-            unawaited(_showAddHotspotPinModal(rx: rx, ry: ry));
+            unawaited(_showTbpContextMenu(rx: rx, ry: ry));
           },
           onNavigationRequested: (isNext) {
             if (!mounted) return;
@@ -887,6 +976,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     _longPressTimer?.cancel();
     _laserFadeTimer?.cancel();
     _feedbackTimer?.cancel();
+    _pageDhashDebounce?.cancel();
     _cancelBlankScreenWatchdog();
     for (final t in _postJumpCheckTimers) {
       t.cancel();
@@ -1060,6 +1150,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     try {
       _currentPage = restored.currentPage;
       _currentDhash = restored.currentDhash;
+      _currentPageDhash64 = restored.currentPageDhash64;
       _selectedClass =
           BodockTbpViewerStateData.normalizeClassId(restored.selectedClass);
       final mergedClasses = <String>{
@@ -1072,6 +1163,8 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
       _hashStrokesJson = Map<String, String>.from(restored.hashStrokesJson);
       _classHashStrokesJson =
           Map<String, String>.from(restored.classHashStrokesJson);
+      _pageDhashStrokesJson =
+          Map<String, String>.from(restored.pageDhashStrokesJson);
       _bookmarks = List<BodockTbpBookmark>.from(restored.bookmarks);
       _hotspots = List<BodockTbpHotspot>.from(restored.hotspots);
       if (!_pageTurnModeManualOverride && restored.pageTurnMode != null) {
@@ -1106,9 +1199,23 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
         return;
       }
 
-      String? raw = _classHashStrokesJson[memKey];
       final isDefaultClass =
           _selectedClass == BodockTbpViewerStateData.defaultClassId;
+      String? raw;
+
+      // 1) 64-bit perceptual pageDhash64 exact / Hamming <= 6 match
+      if (_currentPageDhash64.length == 16 && isDefaultClass) {
+        final match = BodockTbpViewerStateData.resolvePageDhashMatch(
+          _currentPageDhash64,
+          _pageDhashStrokesJson,
+        );
+        if (match.strokesJson != null && match.strokesJson!.trim().isNotEmpty) {
+          raw = match.strokesJson;
+        }
+      }
+
+      // 2) Fallback to classHash -> hash -> page (backward compatibility; near candidates 7..18 do not auto-migrate)
+      raw ??= _classHashStrokesJson[memKey];
       if ((raw == null || raw.trim().isEmpty) && isDefaultClass) {
         if (_currentDhash.isNotEmpty) {
           raw = _hashStrokesJson[_currentDhash];
@@ -1120,7 +1227,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
 
       if (raw != null && raw.trim().isNotEmpty) {
         try {
-          _penController.importJson(raw);
+          _penController.importNormalizedJson(raw, _surfaceSize);
           _pageStrokesMemory[memKey] =
               List<BodockPenStroke>.from(_penController.strokes);
           _lastStrokeCount = _penController.strokes.length;
@@ -1140,7 +1247,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     final snapshot = List<BodockPenStroke>.from(_penController.strokes);
     _pageStrokesMemory[memKey] = snapshot;
 
-    final currentJson = _penController.exportJson();
+    final currentJson = _penController.exportNormalizedJson(_surfaceSize);
     final isDefaultClass =
         _selectedClass == BodockTbpViewerStateData.defaultClassId;
 
@@ -1151,6 +1258,9 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
         if (_currentDhash.isNotEmpty) {
           _hashStrokesJson.remove(_currentDhash);
         }
+        if (_currentPageDhash64.length == 16) {
+          _pageDhashStrokesJson.remove(_currentPageDhash64);
+        }
       }
     } else {
       _classHashStrokesJson[memKey] = currentJson;
@@ -1158,6 +1268,9 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
         _pageStrokesJson[_currentPage] = currentJson;
         if (_currentDhash.isNotEmpty) {
           _hashStrokesJson[_currentDhash] = currentJson;
+        }
+        if (_currentPageDhash64.length == 16) {
+          _pageDhashStrokesJson[_currentPageDhash64] = currentJson;
         }
       }
     }
@@ -1170,11 +1283,13 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
       BodockTbpViewerStateData(
         currentPage: _currentPage,
         currentDhash: _currentDhash,
+        currentPageDhash64: _currentPageDhash64,
         selectedClass: _selectedClass,
         availableClasses: _availableClasses,
         pageStrokesJson: _pageStrokesJson,
         hashStrokesJson: _hashStrokesJson,
         classHashStrokesJson: _classHashStrokesJson,
+        pageDhashStrokesJson: _pageDhashStrokesJson,
         bookmarks: _bookmarks,
         hotspots: _hotspots,
         pageTurnMode: _pageTurnModeManualOverride ? _pageTurnMode : null,
@@ -1448,7 +1563,40 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     } finally {
       _isSwitchingPage = false;
     }
+    _schedulePageDhashCapture();
     unawaited(_saveCurrentState());
+  }
+
+  void _schedulePageDhashCapture() {
+    _pageDhashDebounce?.cancel();
+    _pageDhashDebounce = Timer(const Duration(milliseconds: 400), () {
+      if (!mounted || _isClosing) return;
+      unawaited(_capturePageDhash64());
+    });
+  }
+
+  Future<void> _capturePageDhash64() async {
+    if (!mounted || _isClosing) return;
+    try {
+      final boundary =
+          (_pageOnlyKey.currentContext?.findRenderObject() as RenderRepaintBoundary?) ??
+              (_captureKey.currentContext?.findRenderObject() as RenderRepaintBoundary?);
+      if (boundary == null) return;
+      final computed = await BodockTbpPageDHash.computeFromBoundary(boundary);
+      if (!mounted || _isClosing || computed == null || computed.length != 16) {
+        return;
+      }
+      if (_currentPageDhash64.length == 16 &&
+          BodockTbpPageDHash.hammingDistance(_currentPageDhash64, computed) <= 6) {
+        return;
+      }
+      _currentPageDhash64 = computed;
+      if (_penController.strokes.isEmpty) {
+        _loadStrokesForCurrentState(allowPageFallback: false);
+      } else {
+        _snapshotCurrentStrokesIntoMaps();
+      }
+    } catch (_) {}
   }
 
   void _applyZoomFactorForWidth(double width) {
@@ -1995,6 +2143,8 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
         (h) => h.matchesPage(
           _currentPage,
           _currentDhash.isNotEmpty ? _currentDhash : null,
+          currentPageDhash64:
+              _currentPageDhash64.length == 16 ? _currentPageDhash64 : null,
         ),
       )
       .toList(growable: false);
@@ -2062,17 +2212,101 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     }
   }
 
-  Future<void> _showAddHotspotPinModal({
+  Future<void> _showTbpContextMenu({
     required double rx,
     required double ry,
     BodockTbpHotspot? existing,
   }) async {
+    if (!mounted) return;
+    final safeRx = rx.clamp(0.0, 1.0);
+    final safeRy = ry.clamp(0.0, 1.0);
+    final overlay =
+        Overlay.maybeOf(context)?.context.findRenderObject() as RenderBox?;
+    if (overlay == null) {
+      await _showAddHotspotPinModal(rx: safeRx, ry: safeRy, existing: existing);
+      return;
+    }
+    final surfBox =
+        _surfaceKey.currentContext?.findRenderObject() as RenderBox?;
+    final local = (surfBox != null && surfBox.hasSize)
+        ? Offset(safeRx * surfBox.size.width, safeRy * surfBox.size.height)
+        : Offset(safeRx * overlay.size.width, safeRy * overlay.size.height);
+    final gpos = surfBox != null ? surfBox.localToGlobal(local) : local;
+
+    BodockModalOverlayRegistry.instance
+        .blackoutEscape(duration: const Duration(milliseconds: 400));
+
+    final picked = await showMenu<_TbpCtxAction>(
+      context: context,
+      position: RelativeRect.fromRect(
+        Rect.fromLTWH(gpos.dx, gpos.dy, 1, 1),
+        Offset.zero & overlay.size,
+      ),
+      items: <PopupMenuEntry<_TbpCtxAction>>[
+        if (existing != null)
+          const PopupMenuItem<_TbpCtxAction>(
+            key: Key('bodock_tbp_ctx_edit_hotspot'),
+            value: _TbpCtxAction.editHotspot,
+            child: Text('📌 핫스팟 편집…'),
+          ),
+        if (existing != null)
+          const PopupMenuItem<_TbpCtxAction>(
+            key: Key('bodock_tbp_ctx_delete_hotspot'),
+            value: _TbpCtxAction.deleteHotspot,
+            child: Text('🗑 핫스팟 삭제'),
+          ),
+        if (existing == null)
+          const PopupMenuItem<_TbpCtxAction>(
+            key: Key('bodock_tbp_ctx_add_hotspot'),
+            value: _TbpCtxAction.addHotspot,
+            child: Text('📌 이 위치에 핫스팟 추가…'),
+          ),
+        const PopupMenuItem<_TbpCtxAction>(
+          key: Key('bodock_tbp_ctx_add_ink_note'),
+          value: _TbpCtxAction.addInkNote,
+          child: Text('✏️ 이 위치에 판서 메모…'),
+        ),
+      ],
+    );
+    if (!mounted || picked == null) return;
+    switch (picked) {
+      case _TbpCtxAction.addHotspot:
+        await _showAddHotspotPinModal(rx: safeRx, ry: safeRy);
+      case _TbpCtxAction.editHotspot:
+        await _showAddHotspotPinModal(
+          rx: safeRx,
+          ry: safeRy,
+          existing: existing,
+        );
+      case _TbpCtxAction.deleteHotspot:
+        if (existing != null) {
+          setState(() {
+            _hotspots.removeWhere((h) => h.id == existing.id);
+          });
+          await _saveCurrentState();
+        }
+      case _TbpCtxAction.addInkNote:
+        await _showAddHotspotPinModal(
+          rx: safeRx,
+          ry: safeRy,
+          initialType: 'memo',
+        );
+    }
+  }
+
+  Future<void> _showAddHotspotPinModal({
+    required double rx,
+    required double ry,
+    BodockTbpHotspot? existing,
+    String? initialType,
+  }) async {
     final isEdit = existing != null;
-    final clampedRx = rx.clamp(0.02, 0.98);
-    final clampedRy = ry.clamp(0.02, 0.98);
+    final clampedRx = rx.clamp(0.0, 1.0);
+    final clampedRy = ry.clamp(0.0, 1.0);
     final titleCtrl = TextEditingController(text: existing?.title ?? '');
     final urlCtrl = TextEditingController(text: existing?.url ?? '');
-    var selectedType = BodockTbpHotspotMeta.resolve(existing?.type).$1;
+    var selectedType =
+        BodockTbpHotspotMeta.resolve(existing?.type ?? initialType).$1;
 
     final result = await showDialog<String>(
       context: context,
@@ -2166,7 +2400,9 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
               FilledButton(
                 key: const Key('bodock_tbp_pin_save_button'),
                 onPressed: () {
-                  if (urlCtrl.text.trim().isEmpty) return;
+                  if (selectedType != 'memo' && urlCtrl.text.trim().isEmpty) {
+                    return;
+                  }
                   Navigator.of(ctx).pop('save');
                 },
                 child: Text(isEdit ? '저장' : '핀 추가'),
@@ -2187,13 +2423,17 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     }
     if (result == 'save') {
       final meta = BodockTbpHotspotMeta.resolve(selectedType);
-      final rawUrl = urlCtrl.text.trim();
+      final rawUrl = urlCtrl.text.trim().isEmpty && selectedType == 'memo'
+          ? 'memo://note'
+          : urlCtrl.text.trim();
       final spot = BodockTbpHotspot(
         id: existing?.id ?? 'hs_${DateTime.now().millisecondsSinceEpoch}',
         page: existing?.page ?? _currentPage,
         pageHash: existing?.pageHash,
         dhash: existing?.dhash ??
             (_currentDhash.isNotEmpty ? _currentDhash : null),
+        pageDhash64: existing?.pageDhash64 ??
+            (_currentPageDhash64.length == 16 ? _currentPageDhash64 : null),
         rx: clampedRx,
         ry: clampedRy,
         type: meta.$1,
@@ -2983,6 +3223,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                                           builder: (context, constraints) {
                                             final surfW = constraints.maxWidth;
                                             final surfH = constraints.maxHeight;
+                                            _surfaceSize = Size(surfW, surfH);
                                             WidgetsBinding.instance
                                                 .addPostFrameCallback((_) {
                                               if (mounted) {
@@ -2990,15 +3231,30 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                                               }
                                             });
                                             return Listener(
+                                              key: _surfaceKey,
                                               behavior:
                                                   HitTestBehavior.translucent,
                                               onPointerDown: (event) {
+                                                if (event.kind ==
+                                                        PointerDeviceKind
+                                                            .mouse &&
+                                                    event.buttons !=
+                                                        kPrimaryButton) {
+                                                  return;
+                                                }
                                                 _showLaserAt(
                                                   event.localPosition,
                                                 );
                                                 _onSmartPointerDown(event);
                                               },
                                               onPointerMove: (event) {
+                                                if (event.kind ==
+                                                        PointerDeviceKind
+                                                            .mouse &&
+                                                    event.buttons !=
+                                                        kPrimaryButton) {
+                                                  return;
+                                                }
                                                 _showLaserAt(
                                                   event.localPosition,
                                                 );
@@ -3044,14 +3300,14 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                                                               .localPosition
                                                               .dx /
                                                           surfW)
-                                                      .clamp(0.02, 0.98);
+                                                      .clamp(0.0, 1.0);
                                                   final ry = (details
                                                               .localPosition
                                                               .dy /
                                                           surfH)
-                                                      .clamp(0.02, 0.98);
+                                                      .clamp(0.0, 1.0);
                                                   unawaited(
-                                                    _showAddHotspotPinModal(
+                                                    _showTbpContextMenu(
                                                       rx: rx,
                                                       ry: ry,
                                                     ),
@@ -3077,7 +3333,9 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                                                       fit: StackFit.expand,
                                                       children: [
                                                         if (!kIsWeb && !_isClosing)
-                                                          BodockNativeWebView(
+                                                          RepaintBoundary(
+                                                            key: _pageOnlyKey,
+                                                            child: BodockNativeWebView(
                                                             key: ValueKey(
                                                               'bodock_tbp_webview_${activeUrl.hashCode}_$_webViewReloadNonce',
                                                             ),
@@ -3134,6 +3392,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                                                               unawaited(
                                                                 _installWebViewEscapeBridge(),
                                                               );
+                                                              _schedulePageDhashCapture();
                                                             },
                                                             onError: (_) {
                                                               if (!mounted || _isClosing) return;
@@ -3153,6 +3412,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                                                             },
                                                             backgroundColor:
                                                                 Colors.white,
+                                                          ),
                                                           ),
                                                         if (!kIsWeb &&
                                                             !_isClosing &&
@@ -3255,6 +3515,28 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                                                             ),
                                                             controller:
                                                                 _penController,
+                                                            onSecondaryTap: (p) {
+                                                              if (surfW <= 0 ||
+                                                                  surfH <= 0) {
+                                                                return;
+                                                              }
+                                                              unawaited(
+                                                                _showTbpContextMenu(
+                                                                  rx: (p.dx /
+                                                                          surfW)
+                                                                      .clamp(
+                                                                    0.0,
+                                                                    1.0,
+                                                                  ),
+                                                                  ry: (p.dy /
+                                                                          surfH)
+                                                                      .clamp(
+                                                                    0.0,
+                                                                    1.0,
+                                                                  ),
+                                                                ),
+                                                              );
+                                                            },
                                                           ),
                                                         ),
                                                         // Relative-coordinate hotspot pin overlay (Boardest style)
@@ -3632,7 +3914,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                 }
               : null,
           onSecondaryTap: () => unawaited(
-            _showAddHotspotPinModal(
+            _showTbpContextMenu(
               rx: hs.rx ?? 0.5,
               ry: hs.ry ?? 0.5,
               existing: hs,
