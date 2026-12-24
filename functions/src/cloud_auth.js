@@ -140,6 +140,15 @@ export function createCloudAuthHandler(fetchImpl = fetch, options = {}) {
         if (!code || !redirect_uri) {
           return json({ ok: false, error: 'code and redirect_uri are required' }, 400, tokenHeaders);
         }
+        let redirectOrigin = '';
+        try {
+          redirectOrigin = new URL(redirect_uri).origin;
+        } catch {
+          return json({ ok: false, error: 'redirect_uri must be a valid URL' }, 400, tokenHeaders);
+        }
+        if (!isAllowedOrigin(redirectOrigin, env)) {
+          return json({ ok: false, error: 'redirect_uri origin is not allowed' }, 400, tokenHeaders);
+        }
         const params = new URLSearchParams({
           client_id: env.GOOGLE_CLIENT_ID,
           code,
