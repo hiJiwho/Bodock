@@ -163,6 +163,41 @@ void main() {
       final lastWildcardIdx = cdHeaders.lastIndexWhere((r) => r['source'] == '**');
       expect(wkIdx, greaterThan(lastWildcardIdx));
 
+      // Verify migrated hosting/clouddock/_headers rules live in firebase.json
+      for (final bdmSource in const ['/*.BDM', '/**/*.BDM']) {
+        final rule = cdHeaders.firstWhere((r) => r['source'] == bdmSource);
+        final kv = (rule['headers'] as List).cast<Map<String, dynamic>>();
+        expect(
+          kv.any((h) => h['key'] == 'Content-Type' && h['value'] == 'application/octet-stream'),
+          isTrue,
+          reason: 'clouddock $bdmSource must set Content-Type: application/octet-stream',
+        );
+        expect(
+          kv.any((h) => h['key'] == 'X-Content-Type-Options' && h['value'] == 'nosniff'),
+          isTrue,
+          reason: 'clouddock $bdmSource must set X-Content-Type-Options: nosniff',
+        );
+      }
+      expect(File('${root.path}/hosting/clouddock/_headers').existsSync(), isFalse);
+
+      // Verify webauthn includes both *.web.app and verified *.753210.xyz origins
+      final webauthn = jsonDecode(
+        File('${root.path}/hosting/clouddock/.well-known/webauthn').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      expect(
+        webauthn['origins'],
+        containsAll(const [
+          'https://clouddock.web.app',
+          'https://bodock.web.app',
+          'https://bodock-teacher.web.app',
+          'https://bdo.web.app',
+          'https://clouddock.753210.xyz',
+          'https://bodock.753210.xyz',
+          'https://teach.753210.xyz',
+          'https://bdo.753210.xyz',
+        ]),
+      );
+
       final teacherTarget = hosting.firstWhere((e) => e['target'] == 'bodock-teacher');
       final mainJsRule = (teacherTarget['headers'] as List)
           .cast<Map<String, dynamic>>()
