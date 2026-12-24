@@ -39,6 +39,8 @@ class BodockAbModuleRecord {
 
   String? get activeSha256 => activeSlot == 'a' ? slotASha256 : slotBSha256;
 
+  String? get inactiveSha256 => inactiveSlot == 'a' ? slotASha256 : slotBSha256;
+
   bool get canRollback {
     final prev = inactiveSlot == 'a' ? slotASha256 : slotBSha256;
     return prev != null && prev.isNotEmpty;
@@ -101,7 +103,7 @@ class BodockAbModuleRecord {
 /// 2. Temporarily disable module while staging into the inactive slot (A <-> B).
 /// 3. Verify SHA-256 + BDEC decryption integrity before committing.
 /// 4. Atomically swap active slot and re-enable.
-/// 5. Auto-rollback to previous slot if the new active slot fails to boot.
+/// 5. Auto-rollback to previous slot if the new active slot fails integrity/boot.
 class BodockAbSlotStore {
   static const String _webIndexKey = 'bodock_ab_index_v1';
 
@@ -113,6 +115,12 @@ class BodockAbSlotStore {
   final Map<String, Future<void>> _moduleOpChains = {};
   Future<void>? _indexPersistChain;
   int _tmpWriteSeq = 0;
+
+  /// Optional test hook invoked immediately before persisting `ab_index.json`
+  /// (or web index), enabling deterministic simulation of partial-write / I/O
+  /// failures in unit tests.
+  @visibleForTesting
+  Future<void> Function(String encoded)? onBeforePersistIndex;
 
   BodockAbSlotStore(Directory this.rootDir);
 
@@ -294,12 +302,18 @@ class BodockAbSlotStore {
     }
 
     final existing = _records[moduleId];
+    final prevCached = _decryptedCache[moduleId];
     final targetSlot = existing == null ? 'a' : existing.inactiveSlot;
 
     // Temporarily disable idle module during swap.
     if (existing != null) {
       _records[moduleId] = existing.copyWith(enabled: false);
-      await _persistIndex();
+      try {
+        await _persistIndex();
+      } catch (_) {
+        _records[moduleId] = existing;
+        rethrow;
+      }
     }
 
     try {
@@ -348,11 +362,104 @@ class BodockAbSlotStore {
 
     _records[moduleId] = updated;
     _decryptedCache[moduleId] = decrypted;
-    await _persistIndex();
+    try {
+      await _persistIndex();
+    } catch (_) {
+      // Roll back in-memory state if index persistence fails so memory does not
+      // diverge from disk/IndexedDB and the previous active slot remains usable.
+      if (existing != null) {
+        _records[moduleId] = existing;
+      } else {
+        _records.remove(moduleId);
+      }
+      if (prevCached != null) {
+        _decryptedCache[moduleId] = prevCached;
+      } else {
+        _decryptedCache.remove(moduleId);
+      }
+      if (existing != null) {
+        try {
+          await _persistIndex();
+        } catch (_) {}
+      }
+      rethrow;
+    }
     return true;
   }
 
+  Future<Uint8List?> _readRawSlotBytes(
+    String moduleId,
+    String slot, {
+    required String tier,
+  }) async {
+    if (isWebStore) {
+      final slotKey = _webSlotKey(moduleId, slot);
+      final inMem = _webSlotBytes[slotKey];
+      if (inMem != null) return inMem;
+      final b64 = await bodockWebLoadModulePackage(slotKey);
+      if (b64 == null || b64.isEmpty) return null;
+      try {
+        final decoded = Uint8List.fromList(base64Decode(b64));
+        _webSlotBytes[slotKey] = decoded;
+        return decoded;
+      } catch (e) {
+        debugPrint(
+          '[BodockAbSlotStore] Corrupt base64 in web slot $slotKey: $e',
+        );
+        return null;
+      }
+    }
+    final file = await _resolveExistingSlotFile(moduleId, slot, tier: tier);
+    if (file == null) return null;
+    try {
+      return await file.readAsBytes();
+    } catch (e) {
+      debugPrint(
+        '[BodockAbSlotStore] Failed to read slot file ${file.path}: $e',
+      );
+      return null;
+    }
+  }
+
+  Uint8List? _verifyAndDecryptSlotBytes(
+    String moduleId,
+    Uint8List raw, {
+    required String? expectedSha256,
+    String? masterKey,
+  }) {
+    if (expectedSha256 != null && expectedSha256.isNotEmpty) {
+      final actualSha = BodockModuleCrypto.sha256Hex(raw);
+      if (actualSha.toLowerCase() != expectedSha256.toLowerCase()) {
+        debugPrint(
+          '[BodockAbSlotStore] SHA-256 mismatch reading $moduleId: '
+          'expected $expectedSha256, got $actualSha',
+        );
+        return null;
+      }
+    }
+    if (!BodockModuleCrypto.isEncryptedEnvelope(raw)) {
+      return raw;
+    }
+    try {
+      return BodockModuleCrypto.decrypt(
+        envelope: raw,
+        moduleId: moduleId,
+        masterKey: masterKey,
+      );
+    } catch (e) {
+      debugPrint(
+        '[BodockAbSlotStore] Failed to decrypt slot for $moduleId: $e',
+      );
+      return null;
+    }
+  }
+
   /// Reads and decrypts the active slot bytecode for [moduleId].
+  ///
+  /// Verifies the stored SHA-256 digest and decryption integrity on cache miss.
+  /// If the active slot is missing or corrupted and a valid rollback slot
+  /// exists, automatically rolls back to the previous slot and returns its
+  /// verified bytecode.
   Future<Uint8List?> readActiveBytecode(
     String moduleId, {
     String? masterKey,
@@ -361,88 +468,127 @@ class BodockAbSlotStore {
     if (rec == null || !rec.enabled) return null;
     final cached = _decryptedCache[moduleId];
     if (cached != null) return cached;
-    Uint8List? raw;
-    if (isWebStore) {
-      final slotKey = _webSlotKey(moduleId, rec.activeSlot);
-      raw = _webSlotBytes[slotKey];
-      if (raw == null) {
-        final b64 = await bodockWebLoadModulePackage(slotKey);
-        if (b64 != null && b64.isNotEmpty) {
-          raw = Uint8List.fromList(base64Decode(b64));
-          _webSlotBytes[slotKey] = raw;
-        }
-      }
-    } else {
-      final file = await _resolveExistingSlotFile(
+
+    final raw = await _readRawSlotBytes(
+      moduleId,
+      rec.activeSlot,
+      tier: rec.tier,
+    );
+    if (raw != null) {
+      final verified = _verifyAndDecryptSlotBytes(
         moduleId,
-        rec.activeSlot,
-        tier: rec.tier,
+        raw,
+        expectedSha256: rec.activeSha256,
+        masterKey: masterKey,
       );
-      if (file != null) {
-        raw = await file.readAsBytes();
+      if (verified != null) {
+        _decryptedCache[moduleId] = verified;
+        return verified;
       }
     }
-    if (raw == null) return null;
-    final result = BodockModuleCrypto.isEncryptedEnvelope(raw)
-        ? BodockModuleCrypto.decrypt(
-            envelope: raw,
-            moduleId: moduleId,
-            masterKey: masterKey,
-          )
-        : raw;
-    _decryptedCache[moduleId] = result;
-    return result;
+
+    // Active slot is missing or corrupted — attempt automatic rollback.
+    if (rec.canRollback) {
+      final rolledBack = await rollback(moduleId);
+      if (rolledBack) {
+        final fallbackRec = _records[moduleId];
+        if (fallbackRec != null && fallbackRec.enabled) {
+          final fallbackRaw = await _readRawSlotBytes(
+            moduleId,
+            fallbackRec.activeSlot,
+            tier: fallbackRec.tier,
+          );
+          if (fallbackRaw != null) {
+            final fallbackVerified = _verifyAndDecryptSlotBytes(
+              moduleId,
+              fallbackRaw,
+              expectedSha256: fallbackRec.activeSha256,
+              masterKey: masterKey,
+            );
+            if (fallbackVerified != null) {
+              _decryptedCache[moduleId] = fallbackVerified;
+              return fallbackVerified;
+            }
+          }
+        }
+      }
+    }
+
+    return null;
   }
 
-  /// Rolls back [moduleId] to the previous slot if available.
-  Future<bool> rollback(String moduleId) async {
+  /// Rolls back [moduleId] to the previous slot if available and intact.
+  Future<bool> rollback(String moduleId) {
+    return _runSerializedForModule(moduleId, () => _rollbackUnlocked(moduleId));
+  }
+
+  Future<bool> _rollbackUnlocked(String moduleId) async {
     final rec = _records[moduleId];
     if (rec == null || !rec.canRollback) return false;
     final prevSlot = rec.inactiveSlot;
-    if (isWebStore) {
-      final slotKey = _webSlotKey(moduleId, prevSlot);
-      if (!_webSlotBytes.containsKey(slotKey)) {
-        final b64 = await bodockWebLoadModulePackage(slotKey);
-        if (b64 == null || b64.isEmpty) return false;
-        _webSlotBytes[slotKey] = Uint8List.fromList(base64Decode(b64));
+    final prevRaw = await _readRawSlotBytes(
+      moduleId,
+      prevSlot,
+      tier: rec.tier,
+    );
+    if (prevRaw == null) return false;
+
+    final expectedPrevSha = rec.inactiveSha256;
+    if (expectedPrevSha != null && expectedPrevSha.isNotEmpty) {
+      final actualPrevSha = BodockModuleCrypto.sha256Hex(prevRaw);
+      if (actualPrevSha.toLowerCase() != expectedPrevSha.toLowerCase()) {
+        debugPrint(
+          '[BodockAbSlotStore] Refusing rollback for $moduleId: previous slot '
+          '$prevSlot SHA-256 mismatch',
+        );
+        return false;
       }
-    } else {
-      final prevFile = await _resolveExistingSlotFile(
-        moduleId,
-        prevSlot,
-        tier: rec.tier,
-      );
-      if (prevFile == null) return false;
     }
 
-    _decryptedCache.remove(moduleId);
+    final prevCached = _decryptedCache.remove(moduleId);
     _records[moduleId] = rec.copyWith(
       activeSlot: prevSlot,
       enabled: true,
       updatedAtMs: DateTime.now().millisecondsSinceEpoch,
     );
-    await _persistIndex();
+    try {
+      await _persistIndex();
+    } catch (_) {
+      _records[moduleId] = rec;
+      if (prevCached != null) {
+        _decryptedCache[moduleId] = prevCached;
+      }
+      rethrow;
+    }
     return true;
   }
 
   /// Removes all A/B slot records, cached bytecode, and slot files for [moduleId].
-  Future<void> removeModule(String moduleId) async {
-    final rec = _records.remove(moduleId);
-    _decryptedCache.remove(moduleId);
-    if (isWebStore) {
-      _webSlotBytes.remove(_webSlotKey(moduleId, 'a'));
-      _webSlotBytes.remove(_webSlotKey(moduleId, 'b'));
-    } else if (rec != null) {
-      for (final slot in const ['a', 'b']) {
-        try {
-          final f = _slotFile(moduleId, slot, tier: rec.tier);
-          if (await f.exists()) await f.delete();
-        } catch (_) {}
+  Future<void> removeModule(String moduleId) {
+    return _runSerializedForModule(moduleId, () async {
+      final rec = _records.remove(moduleId);
+      _decryptedCache.remove(moduleId);
+      if (isWebStore) {
+        _webSlotBytes.remove(_webSlotKey(moduleId, 'a'));
+        _webSlotBytes.remove(_webSlotKey(moduleId, 'b'));
+      } else {
+        for (final slot in const ['a', 'b']) {
+          if (rec != null) {
+            try {
+              final f = _slotFile(moduleId, slot, tier: rec.tier);
+              if (await f.exists()) await f.delete();
+            } catch (_) {}
+          }
+          try {
+            final legacy = _legacySlotFile(moduleId, slot);
+            if (await legacy.exists()) await legacy.delete();
+          } catch (_) {}
+        }
       }
-    }
-    try {
-      await _persistIndex();
-    } catch (_) {}
+      try {
+        await _persistIndex();
+      } catch (_) {}
+    });
   }
 
   Future<void> _atomicWriteBytes(File target, Uint8List bytes) async {
@@ -502,6 +648,9 @@ class BodockAbSlotStore {
         map[entry.key] = entry.value.toJson();
       }
       final encoded = jsonEncode(map);
+      if (onBeforePersistIndex != null) {
+        await onBeforePersistIndex!(encoded);
+      }
       if (isWebStore) {
         await bodockWebSaveModulePackage(_webIndexKey, encoded);
         return;
