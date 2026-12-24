@@ -108,6 +108,7 @@ class BodockPermissionGuard {
     'os.windowOverlay',
     'os.platform',
     'bridge.mode',
+    'host',
     'pen',
     // Verified first-party IPC method capabilities (assessment, class-msg,
     // meal-call, meal, calendar, clock, noise, cloud, drive-manager, files,
@@ -148,6 +149,7 @@ class BodockPermissionGuard {
     'os.openDeepLink',
     'os.platform',
     'bridge.mode',
+    'host',
     'pen',
   };
 

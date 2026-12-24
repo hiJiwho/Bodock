@@ -1,0 +1,30 @@
+name: bodock_standalone
+description: "Bo-dock Standalone Runner — Run any eligible .BDM module (e.g. TBP Viewer, PDF Viewer) directly with bodock_kernel only."
+publish_to: 'none'
+version: 0.9.7+0
+
+environment:
+  sdk: ^3.10.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  bodock_kernel:
+    path: ../../packages/bodock_kernel
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  dart_eval: ^1.0.1
+  flutter_eval: ^1.0.1
+  shared_preferences: ^2.5.2
+
+flutter:
+  uses-material-design: true
+
+dependency_overrides:
+  dart_eval:
+    path: ../../third_party/dart_eval
+  flutter_eval:
+    path: ../../third_party/flutter_eval

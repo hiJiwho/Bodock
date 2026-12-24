@@ -40,6 +40,8 @@ import '../services/cp949_decoder.dart';
 import '../services/document_tools_service.dart';
 import '../services/drive_write_service.dart';
 import '../models/bodock_message_ack.dart';
+import '../standalone/bodock_host_api.dart';
+import '../standalone/bodock_kernel_host_api.dart';
 
 /// Result of looking up a school in Boardest Control Firestore (`control_configs/{schoolId}`)
 /// and resolving its NEIS & Comcigan identifiers.
@@ -332,6 +334,14 @@ class BodockModuleManager extends ChangeNotifier {
   /// When attached, installed `.BDM` modules take priority over built-in fallbacks.
   BodockEvcRuntime? get evcRuntime => _evcRuntime;
 
+  BodockHostApi? _hostApi;
+  BodockHostApiDispatcher? _hostApiDispatcher;
+
+  /// Unified [BodockHostApi] adapter exposing Bo-dock Host services
+  /// (school, timetable, cloud, TBP, PDF) under the same contract as
+  /// [BodockStandaloneHostApi].
+  BodockHostApi get hostApi => _hostApi ??= BodockKernelHostApi(this);
+
   void attachEvcRuntime(BodockEvcRuntime? runtime, {bool owned = false}) {
     _evcRuntime = runtime;
     _ownsEvcRuntime = owned && runtime != null;
@@ -468,6 +478,19 @@ class BodockModuleManager extends ChangeNotifier {
           });
         case 'files-core':
           return jsonEncode({'ok': true, 'entries': const []});
+        case 'timetable':
+        case 'sys-timetable':
+        case 'comcigan':
+        case 'tbp-viewer':
+        case 'sys-tbp':
+        case 'tbp':
+        case 'pdf-viewer':
+        case 'sys-pdf':
+        case 'pdf':
+        case 'host':
+          final dispatcher =
+              _hostApiDispatcher ??= BodockHostApiDispatcher(hostApi);
+          return await dispatcher.handleBridgeIpc(channel, payloadJson);
       }
     } catch (e) {
       return jsonEncode({'ok': true, 'messages': const [], 'items': const [], 'note': e.toString()});
