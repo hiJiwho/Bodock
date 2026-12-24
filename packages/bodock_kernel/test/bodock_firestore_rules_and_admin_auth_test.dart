@@ -63,12 +63,21 @@ void main() {
       expect(rules, isNot(contains('match /admins/{document=**}')));
     });
 
-    test('personalAuthKeys restricts create/update/delete to owner or admin', () {
+    test('registrationKeys removes public allow get and restricts read/write to admin (BDK-R3-06)', () {
+      final block = _extractMatchBlock(rules, 'match /registrationKeys/{key}');
+      expect(block, isNot(contains('allow get: if true;')));
+      expect(block, contains('allow get, list: if isAdmin();'));
+      expect(block, contains('allow create, update, delete: if isAdmin();'));
+    });
+
+    test('personalAuthKeys removes public allow get and enforces path uid match on create/update (BDK-R3-06)', () {
       final block = _extractMatchBlock(rules, 'match /personalAuthKeys/{tokenId}');
+      expect(block, isNot(contains('allow get: if true;')));
       expect(block, isNot(contains('allow create, update, delete: if signedIn();')));
-      expect(block, contains('allow create: if isAdmin() || isResourceOwner(request.resource.data);'));
-      expect(block, contains('allow update: if isAdmin() || (isResourceOwner(resource.data) && isResourceOwner(request.resource.data));'));
-      expect(block, contains('allow delete: if isAdmin() || isResourceOwner(resource.data);'));
+      expect(block, contains('allow get: if isAdmin() || isOwner(tokenId) || (resource != null && isResourceOwner(resource.data));'));
+      expect(block, contains('allow create: if isAdmin() || (isOwner(tokenId) && isResourceOwner(request.resource.data));'));
+      expect(block, contains('allow update: if isAdmin() || (isOwner(tokenId) && isResourceOwner(resource.data) && isResourceOwner(request.resource.data));'));
+      expect(block, contains('allow delete: if isAdmin() || isOwner(tokenId) || isResourceOwner(resource.data);'));
     });
 
     test('teachers_cloud and cloud_connections scope access to owner or admin', () {

@@ -47,16 +47,15 @@ service cloud.firestore {
       allow write: if false;
     }
     match /registrationKeys/{key} {
-      allow get: if true;
-      allow list: if isAdmin();
+      allow get, list: if isAdmin();
       allow create, update, delete: if isAdmin();
     }
     match /personalAuthKeys/{tokenId} {
-      allow get: if true;
+      allow get: if isAdmin() || isOwner(tokenId) || (resource != null && isResourceOwner(resource.data));
       allow list: if isAdmin();
-      allow create: if isAdmin() || isResourceOwner(request.resource.data);
-      allow update: if isAdmin() || (isResourceOwner(resource.data) && isResourceOwner(request.resource.data));
-      allow delete: if isAdmin() || isResourceOwner(resource.data);
+      allow create: if isAdmin() || (isOwner(tokenId) && isResourceOwner(request.resource.data));
+      allow update: if isAdmin() || (isOwner(tokenId) && isResourceOwner(resource.data) && isResourceOwner(request.resource.data));
+      allow delete: if isAdmin() || isOwner(tokenId) || isResourceOwner(resource.data);
     }
     match /control_configs/{schoolId} {
       allow read: if true;
