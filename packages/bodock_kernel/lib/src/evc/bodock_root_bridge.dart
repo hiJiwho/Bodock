@@ -1283,6 +1283,21 @@ class BodockRootBridge {
             callerModuleId: callerModuleId,
           );
           return jsonEncode({'ok': true});
+        case 'clipboard.write':
+        case 'os.clipboardSet':
+          BodockPermissionGuard.enforce(
+            callerTier: callerTier,
+            callerModuleId: callerModuleId,
+            capability: 'os.clipboard',
+          );
+          unawaited(
+            osClipboardSet(
+              params['text']?.toString() ?? '',
+              callerTier: callerTier,
+              callerModuleId: callerModuleId,
+            ),
+          );
+          return jsonEncode({'ok': true});
         case 'crypto.sha256':
           BodockPermissionGuard.enforce(
             callerTier: callerTier,
