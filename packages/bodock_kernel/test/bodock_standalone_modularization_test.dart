@@ -1488,6 +1488,11 @@ void main() {
           jsonEncode({'bdmFile': '../evil.BDM'}),
         );
         expect(bodockDiscoverBundledBdm(executableDir: tmp.path), isNull);
+
+        // Malformed standalone_bundle.json -> fails closed (returns null, does not fall back to scan)
+        two.deleteSync();
+        File('${tmp.path}/standalone_bundle.json').writeAsStringSync('{not-json');
+        expect(bodockDiscoverBundledBdm(executableDir: tmp.path), isNull);
       } finally {
         await tmp.delete(recursive: true);
       }

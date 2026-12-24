@@ -132,3 +132,48 @@ firebase deploy --only database --project bodock
    firebase deploy --only database --project bodock
    ```
    > **롤백**: 구버전 앱 호환 이슈 발생 시 직전 커밋의 `database.rules.json`(또는 백업해 둔 `database.jiwhosboardest.json`)으로 복구 후 위 `firebase deploy --only database --project jiwhosboardest`를 재실행하면 즉시 복구됩니다.
+
+---
+
+## 6. Round 4 규칙 강화 반영 내역 (`BDK-R4-01` · PR #302 / `BDK-R4-02` · PR #303)
+
+### 변경 요약
+- **BDK-R4-01 (`#302`, `9e53150`) — 교실 숨김 계정(`.bodock.local`) 경로-신원 바인딩**:
+  - `eat_calls/$doc_id`, `messages/$school/$class_id/latest`, `meal_calls/$school/latest`, `fcm_tokens/$school/$class_key`, `classrooms/$school`, `class_tasks/$school/$class_id`, `teacher_inbox/$school/$target_key`, `timetable_adjustments/$school/$class_key`, `special_rooms/$school/$room_id/reservations`: `.bodock.local` 계정은 본인 소속 `@<school>.bodock.local` 경로에만 쓰기(및 `fcm_tokens` 읽기) 허용.
+  - `school_notices`, `assessments`: `.bodock.local` 계정의 전역 덮어쓰기 차단.
+- **BDK-R4-02 (`#303`, `db3cdd1`) — 무인증 `.read: true` 축소**:
+  - 인증 필수로 전환: `eat_calls` **루트**, `demo_active_devices`, `meal_votes`, `message_responses/$resp_key`, `message_responses/$resp_key/byClass/$class_key`, `cloud_notes/$room_key`.
+  - 인증 필수 + `.bodock.local` 학교 바인딩: `teacher_inbox/$school/$target_key`, `classrooms/$school`.
+  - **EatDock `7081508_1_1` 실기 호환 유지**: `eat_calls/$doc_id`는 `.read: true`를 명시적으로 유지.
+  - 기존 공개/레거시 읽기 유지: `messages/$school/$class_id/latest`, `meal_calls/$school/latest`, `class_tasks/$school/$class_id`, `school_notices`, `bodock_schools`.
+
+### 수동 배포 순서 (선배포 필수)
+1. **클라이언트 선배포 확인**: `BODOCK_FIREBASE_API_KEY`가 주입된 `bodock_class` / `bodock_teacher_web` / `web-modules` 빌드가 현장 기기에 배포·전환되었는지 확인합니다.
+   - CI 검증: `deploy-web.yml`의 `Verified BODOCK_FIREBASE_API_KEY is embedded in build/web/main.dart.js.` 로그, `build.yml`의 `build-windows` `--dart-define="BODOCK_FIREBASE_API_KEY=..."` 환경변수 주입 확인.
+2. **규칙 백업 후 순차 배포 (`firestore:rules` → `database` 두 프로젝트)**:
+   ```bash
+   git checkout main && git pull --ff-only origin main
+   firebase deploy --only firestore:rules --project bodock
+   firebase deploy --only database --project jiwhosboardest
+   firebase deploy --only database --project bodock
+   ```
+3. **롤백**: 이상 발생 시 직전 정상 커밋의 `firestore.rules` / `database.rules.json`(또는 백업 파일)으로 복구 후 위 동일 명령을 재실행합니다.
+
+### 무인증 Read 차단 검증 (`curl` 기대 결과)
+```bash
+RTDB="https://jiwhosboardest-default-rtdb.firebaseio.com"
+
+# 1) 차단되어야 함 — 기대: HTTP 401 {"error" : "Permission denied"}
+curl -s -o /dev/null -w "eat_calls root: %{http_code}\n" "$RTDB/eat_calls.json"
+curl -s -o /dev/null -w "demo_active_devices: %{http_code}\n" "$RTDB/demo_active_devices.json"
+curl -s -o /dev/null -w "meal_votes: %{http_code}\n" "$RTDB/meal_votes.json"
+curl -s -o /dev/null -w "message_responses: %{http_code}\n" "$RTDB/message_responses/test_key.json"
+curl -s -o /dev/null -w "teacher_inbox: %{http_code}\n" "$RTDB/teacher_inbox/7081508/1-1.json"
+curl -s -o /dev/null -w "cloud_notes: %{http_code}\n" "$RTDB/cloud_notes/room1.json"
+curl -s -o /dev/null -w "classrooms: %{http_code}\n" "$RTDB/classrooms/7081508.json"
+
+# 2) 레거시 호환으로 허용되어야 함 — 기대: HTTP 200
+curl -s -o /dev/null -w "eat_calls/7081508_1_1: %{http_code}\n" "$RTDB/eat_calls/7081508_1_1.json"
+curl -s -o /dev/null -w "messages latest: %{http_code}\n" "$RTDB/messages/7081508/1-1/latest.json"
+curl -s -o /dev/null -w "meal_calls latest: %{http_code}\n" "$RTDB/meal_calls/7081508/latest.json"
+```
