@@ -86,16 +86,28 @@ String _sanitizePickerTitle(String title) {
           '-Command',
           '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; '
               'Add-Type -AssemblyName System.Windows.Forms; '
+              '\$owner = New-Object System.Windows.Forms.Form; '
+              '\$owner.TopMost = \$true; '
+              '\$owner.ShowInTaskbar = \$false; '
+              '\$owner.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None; '
+              '\$owner.Opacity = 0; '
+              '\$owner.Width = 1; \$owner.Height = 1; '
+              '\$owner.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen; '
               '\$d = New-Object System.Windows.Forms.OpenFileDialog; '
               "\$d.Filter = 'Bo-dock Module (*.BDM;*.flutter.BDM;*.web.BDM)|*.BDM;*.bdm|All Files (*.*)|*.*'; "
               "\$d.Title = '$safeTitle'; "
-              'if (\$d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write(\$d.FileName) }',
+              'try { '
+              '\$owner.Show(); \$owner.Activate(); '
+              'if (\$d.ShowDialog(\$owner) -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write(\$d.FileName) } '
+              '} finally { \$d.Dispose(); \$owner.Dispose() }',
         ],
       );
     case 'macos':
       return (
         'osascript',
         <String>[
+          '-e',
+          'tell application "System Events" to activate',
           '-e',
           'POSIX path of (choose file with prompt "$safeTitle")',
         ],
@@ -105,6 +117,7 @@ String _sanitizePickerTitle(String title) {
         'zenity',
         <String>[
           '--file-selection',
+          '--modal',
           '--title=$safeTitle',
           '--file-filter=Bo-dock Module (*.BDM) | *.BDM *.bdm *.flutter.BDM *.web.BDM',
           '--file-filter=All Files | *',

@@ -268,7 +268,8 @@ void main() {
       expect(joinCodeRule['.read'], isTrue);
       expect(joinCodeRule['.write'].toString(), contains('auth != null'));
       expect(joinCodeRule['.write'].toString(), contains('teacherUid'));
-      expect(joinCodeRule['.validate'].toString(), contains(r'/^[0-9]{6}$/'));
+      expect(joinCodeRule['.validate'].toString(), contains(r'/^[0-9]{6,8}$/'));
+      expect(joinCodeRule['.write'].toString(), contains("!data.exists() && newData.child('teacherUid').val() == auth.uid"));
       expect(joinCodeRule['.validate'].toString(), contains("'active'"));
       expect(joinCodeRule['.validate'].toString(), contains("'ended'"));
       expect((joinCodeRule[r'$other'] as Map<String, dynamic>)['.validate'], isFalse);
@@ -281,7 +282,7 @@ void main() {
       final metaRule = sessClass['meta'] as Map<String, dynamic>;
       expect(metaRule['.read'], isTrue);
       expect(metaRule['.write'].toString(), contains('teacherUid'));
-      expect(metaRule['.validate'].toString(), contains(r'/^[0-9]{6}$/'));
+      expect(metaRule['.validate'].toString(), contains(r'/^[0-9]{6,8}$/'));
       expect((metaRule[r'$other'] as Map<String, dynamic>)['.validate'], isFalse);
       final qRule = sessClass['active_question'] as Map<String, dynamic>;
       expect(qRule['.read'], isTrue);
@@ -289,9 +290,15 @@ void main() {
       expect((qRule[r'$other'] as Map<String, dynamic>)['.validate'], isFalse);
       final partItem = (sessClass['participants'] as Map)[r'$participant_id'] as Map<String, dynamic>;
       expect(partItem['.write'].toString(), contains("meta/status').val() == 'active'"));
+      expect(partItem['.write'].toString(), contains("meta/teacherUid').val() == auth.uid"));
+      expect(partItem['.write'].toString(), contains("!data.exists()"));
+      expect(partItem['.write'].toString(), contains("newData.child('joinedAt').val() == data.child('joinedAt').val()"));
       expect((partItem[r'$other'] as Map<String, dynamic>)['.validate'], isFalse);
       final respItem = (sessClass['responses'] as Map)[r'$participant_id'] as Map<String, dynamic>;
       expect(respItem['.write'].toString(), contains("meta/status').val() == 'active'"));
+      expect(respItem['.write'].toString(), contains("meta/teacherUid').val() == auth.uid"));
+      expect(respItem['.write'].toString(), contains("!data.exists()"));
+      expect(respItem['.write'].toString(), contains("newData.child('promptId').val() != data.child('promptId').val()"));
       expect((respItem['nickname'] as Map<String, dynamic>)['.validate'].toString(), contains('>= 1'));
       expect((respItem[r'$other'] as Map<String, dynamic>)['.validate'], isFalse);
 

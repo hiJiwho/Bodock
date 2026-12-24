@@ -5,6 +5,7 @@ assert.equal(isAllowedOrigin('https://login.bodock.753210.xyz'), true);
 assert.equal(isAllowedOrigin('https://teach.753210.xyz'), true);
 assert.equal(isAllowedOrigin('https://bodock.753210.xyz'), true);
 assert.equal(isAllowedOrigin('https://evil.example.com'), false);
+assert.equal(isAllowedOrigin('https://evil.753210.xyz'), false);
 
 const calls = [];
 const mockFetch = async (url, init) => {
@@ -99,12 +100,27 @@ const env = { GOOGLE_CLIENT_ID: 'cid-123', GOOGLE_CLIENT_SECRET: 'csec-456' };
   assert.equal(body.access_token, 'ya29.test');
 }
 
+// Missing Origin on sensitive token endpoints -> 403 ORIGIN_REQUIRED (BDK-R4-06)
+for (const path of ['/api/auth/token/exchange', '/api/auth/token/refresh', '/token/exchange', '/token/refresh']) {
+  const res = await handler.fetch(
+    new Request(`https://bodock.753210.xyz${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    }),
+    env
+  );
+  assert.equal(res.status, 403, `Expected 403 for missing Origin on ${path}`);
+  const body = await res.json();
+  assert.equal(body.error, 'ORIGIN_REQUIRED');
+}
+
 // Missing refresh_token -> 400
 {
   const res = await handler.fetch(
     new Request('https://bodock.753210.xyz/api/auth/token/refresh', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Origin: 'https://login.bodock.753210.xyz' },
       body: JSON.stringify({}),
     }),
     env

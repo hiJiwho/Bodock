@@ -526,12 +526,23 @@ class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
         bodockWebRevokeObjectUrl(mount.webUrl);
         return;
       }
+      if (built == null) {
+        bodockWebRevokeObjectUrl(mount.webUrl);
+        final failure = _describeBuildFailure(mount);
+        setState(() {
+          _mount = null;
+          _moduleWidget = null;
+          _loading = false;
+          _errorDetail = failure;
+        });
+        return;
+      }
       widget.onMounted?.call(mount);
       setState(() {
         _mount = mount;
         _moduleWidget = built;
         _loading = false;
-        _errorDetail = built == null ? _describeBuildFailure(mount) : null;
+        _errorDetail = null;
       });
     } on BodockStandaloneUnsupportedModuleException catch (e) {
       if (!mounted || gen != _mountGeneration) return;

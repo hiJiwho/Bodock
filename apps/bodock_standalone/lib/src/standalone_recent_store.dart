@@ -41,6 +41,7 @@ class StandaloneRecentBdmEntry {
     required this.openedAtMs,
     this.filePath,
     this.url,
+    this.pinned = false,
   });
 
   final String fileName;
@@ -50,6 +51,23 @@ class StandaloneRecentBdmEntry {
   final int openedAtMs;
   final String? filePath;
   final String? url;
+  final bool pinned;
+
+  StandaloneRecentBdmEntry copyWith({
+    int? openedAtMs,
+    bool? pinned,
+  }) {
+    return StandaloneRecentBdmEntry(
+      fileName: fileName,
+      moduleId: moduleId,
+      moduleName: moduleName,
+      modKind: modKind,
+      openedAtMs: openedAtMs ?? this.openedAtMs,
+      filePath: filePath,
+      url: url,
+      pinned: pinned ?? this.pinned,
+    );
+  }
 
   String get dedupeKey {
     final u = url?.trim();
@@ -70,6 +88,7 @@ class StandaloneRecentBdmEntry {
         if (filePath != null && filePath!.trim().isNotEmpty)
           'filePath': filePath!.trim(),
         if (url != null && url!.trim().isNotEmpty) 'url': url!.trim(),
+        if (pinned) 'pinned': true,
       };
 
   static StandaloneRecentBdmEntry? fromJson(Object? raw) {
@@ -110,6 +129,7 @@ class StandaloneRecentBdmEntry {
       openedAtMs: openedAtMs,
       filePath: filePath,
       url: validatedUrl,
+      pinned: raw['pinned'] == true,
     );
   }
 }
@@ -142,7 +162,7 @@ class StandaloneRecentStore {
           entries.add(parsed);
         }
       }
-      return entries.take(maxEntries).toList(growable: false);
+      return _sortAndCap(entries);
     } catch (_) {
       return const <StandaloneRecentBdmEntry>[];
     }
@@ -165,7 +185,9 @@ class StandaloneRecentStore {
         (rawPath != null && rawPath.isNotEmpty && !rawPath.contains('\u0000'))
             ? rawPath
             : null;
-    final sanitized = StandaloneRecentBdmEntry(
+    final existing = await load();
+    var preservedPinned = entry.pinned;
+    final sanitizedBase = StandaloneRecentBdmEntry(
       fileName: entry.fileName.trim(),
       moduleId: entry.moduleId.trim(),
       moduleName: entry.moduleName.trim(),
@@ -173,17 +195,56 @@ class StandaloneRecentStore {
       openedAtMs: entry.openedAtMs,
       filePath: safePath,
       url: safeUrl,
+      pinned: preservedPinned,
     );
+    for (final item in existing) {
+      if (item.dedupeKey == sanitizedBase.dedupeKey && item.pinned) {
+        preservedPinned = true;
+        break;
+      }
+    }
+    final sanitized = sanitizedBase.copyWith(pinned: preservedPinned);
 
-    final existing = await load();
-    final next = <StandaloneRecentBdmEntry>[
+    final combined = <StandaloneRecentBdmEntry>[
       sanitized,
       for (final item in existing)
         if (item.dedupeKey != sanitized.dedupeKey) item,
-    ].take(maxEntries).toList(growable: false);
+    ];
+    final next = _sortAndCap(combined);
 
     await _save(next);
     return next;
+  }
+
+  Future<List<StandaloneRecentBdmEntry>> togglePin(String dedupeKey) async {
+    final existing = await load();
+    final updated = existing
+        .map(
+          (item) => item.dedupeKey == dedupeKey
+              ? item.copyWith(pinned: !item.pinned)
+              : item,
+        )
+        .toList(growable: false);
+    final next = _sortAndCap(updated);
+    await _save(next);
+    return next;
+  }
+
+  List<StandaloneRecentBdmEntry> _sortAndCap(
+    List<StandaloneRecentBdmEntry> entries,
+  ) {
+    final pinned = <StandaloneRecentBdmEntry>[];
+    final unpinned = <StandaloneRecentBdmEntry>[];
+    for (final entry in entries) {
+      if (entry.pinned) {
+        pinned.add(entry);
+      } else {
+        unpinned.add(entry);
+      }
+    }
+    return <StandaloneRecentBdmEntry>[...pinned, ...unpinned]
+        .take(maxEntries)
+        .toList(growable: false);
   }
 
   Future<List<StandaloneRecentBdmEntry>> remove(String dedupeKey) async {

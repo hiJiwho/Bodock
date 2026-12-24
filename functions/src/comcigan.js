@@ -70,11 +70,12 @@ function writeTtlCache(cache, key, value, maxEntries = MAX_DATA_CACHE_ENTRIES) {
   cache.set(key, { value, at: Date.now() });
 }
 
-function resolveClientKey(request) {
-  const cfIp = request.headers.get('cf-connecting-ip') || '';
-  if (cfIp.trim()) return cfIp.trim();
+export function resolveClientKey(request) {
   const fwd = request.headers.get('x-forwarded-for') || '';
-  if (fwd.trim()) return fwd.split(',')[0].trim();
+  if (fwd.trim()) {
+    const parts = fwd.split(',').map((s) => s.trim()).filter(Boolean);
+    if (parts.length > 0) return parts[parts.length - 1];
+  }
   return 'unknown';
 }
 
@@ -994,7 +995,7 @@ export default {
         });
       }
 
-      if (path.startsWith('/api/comcigan/')) {
+      if (path.startsWith('/api/comcigan/') && path !== '/api/comcigan/health') {
         const rl = checkComciRateLimit(resolveClientKey(request));
         if (!rl.allowed) {
           return new Response(
