@@ -465,6 +465,23 @@
       return provider;
     }
 
+    const ALLOWED_FIREBASE_SITE_IDS = new Set([
+      'bodock',
+      'bdo',
+      'clouddock',
+      'bodock-teacher',
+      'boteach',
+      'bdm',
+      'bodock-login',
+      'bodock-admin',
+      'codock',
+      'codock-edit',
+      'bdmsys',
+      'bdmmod',
+      'bodock-by-jiwho',
+      'jiwhosboardest',
+    ]);
+
     function isAllowedRedirectOrigin(rawUrl) {
       try {
         const parsed = new URL(rawUrl);
@@ -474,9 +491,16 @@
           return isLocal ? parsed.origin : null;
         }
         if (parsed.protocol !== 'https:') return null;
-        const isOwnedFirebase = /^(bodock|codock|boardest)(-[a-z0-9-]+)*\.(web\.app|firebaseapp\.com)$/.test(h);
-        if (isLocal || h === '753210.xyz' || h.endsWith('.753210.xyz') || isOwnedFirebase) {
+        if (isLocal || h === '753210.xyz' || h.endsWith('.753210.xyz')) {
           return parsed.origin;
+        }
+        for (const suffix of ['.web.app', '.firebaseapp.com']) {
+          if (h.endsWith(suffix)) {
+            const siteId = h.slice(0, -suffix.length);
+            if (ALLOWED_FIREBASE_SITE_IDS.has(siteId)) {
+              return parsed.origin;
+            }
+          }
         }
         return null;
       } catch {
