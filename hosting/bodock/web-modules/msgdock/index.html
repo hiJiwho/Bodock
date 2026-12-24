@@ -200,14 +200,42 @@
       const STORAGE_KEY = 'bodock_web_msg_prefs_v1';
 
       const AUTH_STORAGE_KEY = 'bodock_web_rtdb_id_token_v1';
+      const SENSITIVE_URL_KEYS = ['firebaseIdToken', 'idToken', 'auth', 'token', 'accessToken', 'access_token', 'refreshToken', 'refresh_token'];
+      const INVALID_RTDB_KEY_RE = /[.#$\[\]\/]/;
       const $ = (id) => document.getElementById(id);
       const params = new URLSearchParams(location.search);
+      const hashParams = new URLSearchParams((location.hash || '').replace(/^#/, ''));
+
+      function getParam(key) {
+        return (hashParams.get(key) || params.get(key) || '').trim();
+      }
+
+      function scrubSensitiveUrlParams() {
+        try {
+          const cleanQuery = new URLSearchParams(location.search);
+          const cleanHash = new URLSearchParams((location.hash || '').replace(/^#/, ''));
+          let mutated = false;
+          for (const key of SENSITIVE_URL_KEYS) {
+            if (cleanQuery.has(key)) { cleanQuery.delete(key); mutated = true; }
+            if (cleanHash.has(key)) { cleanHash.delete(key); mutated = true; }
+          }
+          if (mutated && typeof history !== 'undefined' && typeof history.replaceState === 'function') {
+            const qStr = cleanQuery.toString();
+            const hStr = cleanHash.toString();
+            const cleanUrl = location.pathname + (qStr ? '?' + qStr : '') + (hStr ? '#' + hStr : '');
+            history.replaceState(null, '', cleanUrl);
+          }
+        } catch (_) {}
+      }
 
       function resolveAuthToken() {
+        const fromHash = (hashParams.get('firebaseIdToken') || hashParams.get('idToken') || hashParams.get('auth') || '').trim();
         const fromQuery = (params.get('firebaseIdToken') || params.get('idToken') || params.get('auth') || '').trim();
-        if (fromQuery) {
-          try { sessionStorage.setItem(AUTH_STORAGE_KEY, fromQuery); } catch (_) {}
-          return fromQuery;
+        const incoming = fromHash || fromQuery;
+        if (incoming) {
+          try { sessionStorage.setItem(AUTH_STORAGE_KEY, incoming); } catch (_) {}
+          scrubSensitiveUrlParams();
+          return incoming;
         }
         try { return (sessionStorage.getItem(AUTH_STORAGE_KEY) || '').trim(); } catch (_) { return ''; }
       }
@@ -219,13 +247,17 @@
       }
 
       function loadPrefs() {
+        resolveAuthToken();
+        scrubSensitiveUrlParams();
         try {
-          const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
-          $('schoolId').value = params.get('school') || params.get('schoolId') || saved.schoolId || '';
-          $('targetClass').value = params.get('target') || params.get('class') || saved.targetClass || 'ALL';
-          $('senderName').value = params.get('teacherName') || params.get('sender') || saved.senderName || '교사';
-          if (params.get('teacherName') || params.get('email')) {
-            $('loginBtn').textContent = params.get('teacherName') || params.get('email');
+          const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+          const saved = parsed && typeof parsed === 'object' ? parsed : {};
+          $('schoolId').value = getParam('school') || getParam('schoolId') || saved.schoolId || '';
+          $('targetClass').value = getParam('target') || getParam('class') || saved.targetClass || 'ALL';
+          $('senderName').value = getParam('teacherName') || getParam('sender') || saved.senderName || '교사';
+          const teacherLabel = getParam('teacherName') || getParam('email');
+          if (teacherLabel) {
+            $('loginBtn').textContent = teacherLabel;
           }
         } catch (_) {}
       }
@@ -275,8 +307,12 @@
         const school = $('schoolId').value.trim().toLowerCase();
         const targetClass = $('targetClass').value.trim() || 'ALL';
         const text = $('msgBody').value.trim();
-        if (!school) {
-          showStatus('err', '학교 코드(schoolCode)를 입력해 주세요.');
+        if (!school || INVALID_RTDB_KEY_RE.test(school)) {
+          showStatus('err', '유효한 학교 코드(schoolCode)를 입력해 주세요.');
+          return;
+        }
+        if (INVALID_RTDB_KEY_RE.test(targetClass)) {
+          showStatus('err', '유효한 대상 학급 코드를 입력해 주세요.');
           return;
         }
         if (!text) {
