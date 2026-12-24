@@ -1298,6 +1298,34 @@ class BodockRootBridge {
             ),
           );
           return jsonEncode({'ok': true});
+        case 'module.open':
+          final targetId =
+              params['moduleId']?.toString() ?? callerModuleId;
+          final appParams = params['params'] is Map
+              ? Map<String, dynamic>.from(params['params'] as Map)
+              : const <String, dynamic>{};
+          BodockPermissionGuard.enforce(
+            callerTier: callerTier,
+            callerModuleId: callerModuleId,
+            capability: 'openModuleApp',
+          );
+          if (callerTier.isExternal &&
+              BodockModuleIds.canonicalize(targetId) !=
+                  BodockModuleIds.canonicalize(callerModuleId)) {
+            return jsonEncode({
+              'ok': false,
+              'error': 'External modules may only open their own app.',
+            });
+          }
+          unawaited(
+            openModuleApp(
+              targetId,
+              params: appParams,
+              callerTier: callerTier,
+              callerModuleId: callerModuleId,
+            ),
+          );
+          return jsonEncode({'ok': true, 'moduleId': targetId});
         case 'crypto.sha256':
           BodockPermissionGuard.enforce(
             callerTier: callerTier,
@@ -1584,6 +1612,7 @@ class BodockRootBridge {
           return jsonEncode({'ok': true});
 
         case 'app.open':
+        case 'module.open':
         case 'openModuleApp':
           final targetId =
               params['moduleId']?.toString() ?? callerModuleId;
@@ -1623,6 +1652,18 @@ class BodockRootBridge {
           final ipcPayload = rawPayload is String
               ? rawPayload
               : jsonEncode(rawPayload ?? const {});
+          // Codock's generated Flutter code routes kv.* through _bodockIpcCall
+          // (ipc.call); forward directly to the built-in KV handlers.
+          if (channel == 'kv.get' ||
+              channel == 'kv.set' ||
+              channel == 'kv.remove') {
+            return await invokeBridge(
+              channel,
+              ipcPayload,
+              callerTier: callerTier,
+              callerModuleId: callerModuleId,
+            );
+          }
           return await callIpc(
             channel.isEmpty ? rawChannel : channel,
             ipcPayload,
