@@ -356,8 +356,8 @@ Map<String, String>? bodockWebConsumeOAuthCallbackParams() {
     final queryParams = uri.queryParameters;
     final hashParams = _parseFragmentParams(uri.fragment);
     final merged = <String, String>{
-      ...hashParams,
       ...queryParams,
+      ...hashParams,
     };
 
     final token = (merged['token'] ??

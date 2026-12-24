@@ -122,9 +122,10 @@
     function getRuntimeSession() { try { return JSON.parse(sessionStorage.getItem(SESSION_KEY) || '{}'); } catch { return {}; } }
 
     (function bootstrapRoute() {
+      const h = new URLSearchParams((location.hash || '').replace(/^#/, ''));
       const q = new URLSearchParams(location.search);
-      const token = q.get('token');
-      const idToken = q.get('firebaseIdToken') || q.get('idToken') || q.get('auth');
+      const token = h.get('token') || h.get('accessToken') || h.get('access_token') || q.get('token') || q.get('accessToken') || q.get('access_token');
+      const idToken = h.get('firebaseIdToken') || h.get('idToken') || h.get('auth') || q.get('firebaseIdToken') || q.get('idToken') || q.get('auth');
       const classCode = q.get('class');
       const qRole = q.get('role');
       const qModule = q.get('module') || q.get('mod');
@@ -144,7 +145,7 @@
       if (qModule) {
         const prefix = qRole === 'sys' ? 'sys' : 'mod';
         history.replaceState({}, '', `/${prefix}/${encodeURIComponent(qModule)}${qs}`);
-      } else if (token || classCode) {
+      } else if (token || idToken || classCode) {
         history.replaceState({}, '', `${location.pathname}${qs}`);
       }
     })();

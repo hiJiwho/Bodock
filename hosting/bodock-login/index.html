@@ -465,27 +465,31 @@
       return provider;
     }
 
+    function isAllowedRedirectOrigin(rawUrl) {
+      try {
+        const parsed = new URL(rawUrl);
+        const h = parsed.hostname.toLowerCase();
+        const isLocal = h === 'localhost' || h === '127.0.0.1';
+        if (parsed.protocol === 'http:') {
+          return isLocal ? parsed.origin : null;
+        }
+        if (parsed.protocol !== 'https:') return null;
+        const isOwnedFirebase = /^(bodock|codock|boardest)(-[a-z0-9-]+)*\.(web\.app|firebaseapp\.com)$/.test(h);
+        if (isLocal || h === '753210.xyz' || h.endsWith('.753210.xyz') || isOwnedFirebase) {
+          return parsed.origin;
+        }
+        return null;
+      } catch {
+        return null;
+      }
+    }
+
     async function completeRedirect(payload, destOverride) {
       statusEl.style.color = '#00F5D4';
       statusEl.textContent = `${payload.name}님 인증 완료! 이동 중...`;
       const activeTarget = payload.target || target;
       const activePort = payload.port || port;
       const activeRedirect = destOverride || payload.redirect || redirect;
-
-      const isAllowedRedirectOrigin = (rawUrl) => {
-        try {
-          const parsed = new URL(rawUrl);
-          if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
-          const h = parsed.hostname.toLowerCase();
-          const isOwnedFirebase = /^(bodock|codock|boardest)(-[a-z0-9-]+)*\.(web\.app|firebaseapp\.com)$/.test(h);
-          if (h === 'localhost' || h === '127.0.0.1' || h === '753210.xyz' || h.endsWith('.753210.xyz') || isOwnedFirebase) {
-            return parsed.origin;
-          }
-          return null;
-        } catch {
-          return null;
-        }
-      };
 
       if (activeTarget === 'win' || activeTarget === 'desktop' || activeTarget === 'app') {
         const parsedPort = Number.parseInt(String(activePort || ''), 10);
@@ -550,21 +554,25 @@
       }
 
       // Same-window redirect back to teach.753210.xyz / fast.bodock.753210.xyz / redirect URL.
+      // Use URL hash fragment (#...) so accessToken/idToken are never sent in HTTP requests,
+      // Referer headers, or server access logs.
       const safeRedirect = isAllowedRedirectOrigin(activeRedirect) ? activeRedirect : 'https://fast.bodock.753210.xyz';
       const dest = new URL(safeRedirect);
-      dest.searchParams.set('auth', 'success');
-      dest.searchParams.set('token', payload.token);
-      dest.searchParams.set('accessToken', payload.token);
-      dest.searchParams.set('role', 'teacher');
-      dest.searchParams.set('name', payload.name);
-      dest.searchParams.set('email', payload.email);
-      if (payload.idToken) dest.searchParams.set('idToken', payload.idToken);
-      if (payload.teacherId) dest.searchParams.set('teacherId', payload.teacherId);
-      if (payload.schoolId) dest.searchParams.set('schoolId', payload.schoolId);
-      if (payload.schoolName) dest.searchParams.set('schoolName', payload.schoolName);
-      if (payload.isHomeroom) dest.searchParams.set('isHomeroom', '1');
-      if (payload.grade) dest.searchParams.set('grade', String(payload.grade));
-      if (payload.classNo) dest.searchParams.set('classNo', String(payload.classNo));
+      const hashParams = new URLSearchParams();
+      hashParams.set('auth', 'success');
+      hashParams.set('token', payload.token);
+      hashParams.set('accessToken', payload.token);
+      hashParams.set('role', 'teacher');
+      hashParams.set('name', payload.name);
+      hashParams.set('email', payload.email);
+      if (payload.idToken) hashParams.set('idToken', payload.idToken);
+      if (payload.teacherId) hashParams.set('teacherId', payload.teacherId);
+      if (payload.schoolId) hashParams.set('schoolId', payload.schoolId);
+      if (payload.schoolName) hashParams.set('schoolName', payload.schoolName);
+      if (payload.isHomeroom) hashParams.set('isHomeroom', '1');
+      if (payload.grade) hashParams.set('grade', String(payload.grade));
+      if (payload.classNo) hashParams.set('classNo', String(payload.classNo));
+      dest.hash = hashParams.toString();
       location.replace(dest.toString());
     }
 
@@ -807,16 +815,10 @@
       if (meta) void runGoogleOAuthPopup(meta);
     };
     document.getElementById('btnBack').onclick = () => {
-      try {
-        const u = new URL(redirect);
-        const h = u.hostname.toLowerCase();
-        const isOwnedFirebase = /^(bodock|codock|boardest)(-[a-z0-9-]+)*\.(web\.app|firebaseapp\.com)$/.test(h);
-        if ((u.protocol === 'https:' || u.protocol === 'http:') &&
-            (h === 'localhost' || h === '127.0.0.1' || h === '753210.xyz' || h.endsWith('.753210.xyz') || isOwnedFirebase)) {
-          location.href = u.toString();
-          return;
-        }
-      } catch {}
+      if (isAllowedRedirectOrigin(redirect)) {
+        location.href = redirect;
+        return;
+      }
       location.href = 'https://bodock.753210.xyz/';
     };
 

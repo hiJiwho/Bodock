@@ -222,10 +222,16 @@
     function saveSession(s) { localStorage.setItem(STORAGE_KEY, JSON.stringify(s)); }
 
     (function consumeOAuth() {
+      const h = new URLSearchParams((location.hash || '').replace(/^#/, ''));
       const p = new URLSearchParams(location.search);
-      const token = p.get('token');
+      const token = h.get('token') || h.get('accessToken') || h.get('access_token') || p.get('token') || p.get('accessToken') || p.get('access_token');
       if (token) {
-        saveSession({ role: 'teacher', token, name: p.get('name') || '교사', email: p.get('email') || '' });
+        saveSession({
+          role: 'teacher',
+          token,
+          name: h.get('name') || p.get('name') || '교사',
+          email: h.get('email') || p.get('email') || ''
+        });
         history.replaceState({}, '', location.pathname);
       }
     })();
@@ -234,7 +240,11 @@
       const url = new URL(BDM_HOST);
       url.searchParams.set('role', session.role);
       url.searchParams.set('mod', modId);
-      if (session.role === 'teacher' && session.token) url.searchParams.set('token', session.token);
+      if (session.role === 'teacher' && session.token) {
+        const frag = new URLSearchParams();
+        frag.set('token', session.token);
+        url.hash = frag.toString();
+      }
       if ((session.role === 'class' || session.role === 'student') && session.classCode) url.searchParams.set('class', session.classCode);
       location.href = url.toString();
     }
