@@ -226,7 +226,8 @@ bool _isSafeAdjacentBdmName(String name) {
         }
       }
     } catch (_) {
-      // Ignore malformed standalone_bundle.json and fall back to scan.
+      // Fail closed: do not fall back to directory scan when an explicit
+      // standalone_bundle.json exists but is malformed/unreadable.
     }
     return null;
   }
