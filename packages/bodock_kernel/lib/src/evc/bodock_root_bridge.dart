@@ -255,6 +255,16 @@ class BodockPermissionGuard {
         lowerPrefix == 'mod-board-tools') {
       return 'pen-tools';
     }
+    if (lowerPrefix == 'pdf' ||
+        lowerPrefix == 'sys-pdf' ||
+        lowerPrefix == 'pdf-viewer') {
+      return 'pdf-viewer';
+    }
+    if (lowerPrefix == 'tbp' ||
+        lowerPrefix == 'sys-tbp' ||
+        lowerPrefix == 'tbp-viewer') {
+      return 'tbp-viewer';
+    }
     // Map bare first-party IPC method names to their owning system capability
     // (preserving strict blocking for second/third tiers via externalAllowedCapabilities).
     switch (lowerPrefix) {

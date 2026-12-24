@@ -202,10 +202,7 @@ class BodockBdmPackageReader {
     );
 
     if (modKind == BodockModKind.web) {
-      String? html;
-      if (indexHtmlFile != null) {
-        html = utf8.decode(_fileBytes(indexHtmlFile), allowMalformed: true);
-      }
+      final html = _extractAndInlineWebHtml(files);
       final url = manifest.url?.trim();
       if ((html == null || html.trim().isEmpty) &&
           (url == null || url.isEmpty)) {
@@ -248,6 +245,152 @@ class BodockBdmPackageReader {
       evcBytes: evcBytes,
       mainDartSource: mainDartSource,
     );
+  }
+
+  static String? _extractAndInlineWebHtml(List<ArchiveFile> files) {
+    ArchiveFile? rootIndex;
+    ArchiveFile? nestedIndex;
+    var nestedIndexNorm = '';
+    final textAssets = <String, String>{};
+    final lowerTextAssets = <String, String>{};
+
+    for (final file in files) {
+      final normName = file.name
+          .replaceAll('\\', '/')
+          .replaceFirst(RegExp(r'^(\./|/)+'), '');
+      final lower = normName.toLowerCase();
+      if (lower == 'index.html') {
+        rootIndex = file;
+      } else if (nestedIndex == null && lower.endsWith('/index.html')) {
+        nestedIndex = file;
+        nestedIndexNorm = normName;
+      } else if (lower.endsWith('.css') ||
+          lower.endsWith('.js') ||
+          lower.endsWith('.mjs')) {
+        final decoded = utf8.decode(_fileBytes(file), allowMalformed: true);
+        textAssets[normName] = decoded;
+        lowerTextAssets[lower] = decoded;
+      }
+    }
+
+    final chosenIndex = rootIndex ?? nestedIndex;
+    if (chosenIndex == null) return null;
+
+    var html = utf8.decode(_fileBytes(chosenIndex), allowMalformed: true);
+    var htmlDir = '';
+    if (rootIndex == null && nestedIndexNorm.contains('/')) {
+      htmlDir = nestedIndexNorm.substring(
+        0,
+        nestedIndexNorm.lastIndexOf('/') + 1,
+      );
+    }
+
+    if (textAssets.isEmpty) return html;
+
+    html = html.replaceAllMapped(
+      RegExp(r'<link\b[^>]*>', caseSensitive: false),
+      (m) {
+        final tag = m.group(0)!;
+        final isStylesheet = RegExp(
+          r'''\brel\s*=\s*["']stylesheet["']''',
+          caseSensitive: false,
+        ).hasMatch(tag);
+        if (!isStylesheet) return tag;
+        final hrefMatch = RegExp(
+          r'''\bhref\s*=\s*["']([^"']+)["']''',
+          caseSensitive: false,
+        ).firstMatch(tag);
+        if (hrefMatch == null) return tag;
+        final css = _resolveZipTextAsset(
+          hrefMatch.group(1) ?? '',
+          htmlDir,
+          textAssets,
+          lowerTextAssets,
+        );
+        if (css == null) return tag;
+        final safeCss = css.replaceAll(
+          RegExp(r'</style', caseSensitive: false),
+          '<\\/style',
+        );
+        return '<style>\n$safeCss\n</style>';
+      },
+    );
+
+    html = html.replaceAllMapped(
+      RegExp(
+        r'<script\b([^>]*)src=["\x27]([^"\x27]+)["\x27]([^>]*)>\s*</script>',
+        caseSensitive: false,
+      ),
+      (m) {
+        final attrs = '${m.group(1) ?? ''} ${m.group(3) ?? ''}';
+        final js = _resolveZipTextAsset(
+          m.group(2) ?? '',
+          htmlDir,
+          textAssets,
+          lowerTextAssets,
+        );
+        if (js == null) return m.group(0)!;
+        final isModule = RegExp(
+          r'type=["\x27]module["\x27]',
+          caseSensitive: false,
+        ).hasMatch(attrs);
+        final safeJs = js.replaceAll(
+          RegExp(r'</script', caseSensitive: false),
+          '<\\/script',
+        );
+        return isModule
+            ? '<script type="module">\n$safeJs\n</script>'
+            : '<script>\n$safeJs\n</script>';
+      },
+    );
+
+    return html;
+  }
+
+  static String? _resolveZipTextAsset(
+    String rawRef,
+    String htmlDir,
+    Map<String, String> textAssets,
+    Map<String, String> lowerTextAssets,
+  ) {
+    final trimmed = rawRef.trim();
+    if (trimmed.isEmpty) return null;
+    final lower = trimmed.toLowerCase();
+    if (lower.startsWith('http://') ||
+        lower.startsWith('https://') ||
+        lower.startsWith('//') ||
+        lower.startsWith('data:') ||
+        lower.startsWith('blob:') ||
+        lower.startsWith('javascript:')) {
+      return null;
+    }
+    final withoutFragment = trimmed.split('#').first;
+    final withoutQuery = withoutFragment.split('?').first.replaceAll('\\', '/');
+    final isRootRelative = withoutQuery.startsWith('/');
+    final stripped = withoutQuery.replaceFirst(RegExp(r'^(\./|/)+'), '');
+    if (stripped.isEmpty) return null;
+
+    final candidates = <String>[];
+    if (!isRootRelative && htmlDir.isNotEmpty) {
+      final joined = Uri(path: '$htmlDir$stripped')
+          .normalizePath()
+          .path
+          .replaceFirst(RegExp(r'^/+'), '');
+      if (joined.isNotEmpty) candidates.add(joined);
+      candidates.add('$htmlDir$stripped');
+    }
+    final normalizedRoot = Uri(path: stripped)
+        .normalizePath()
+        .path
+        .replaceFirst(RegExp(r'^/+'), '');
+    if (normalizedRoot.isNotEmpty) candidates.add(normalizedRoot);
+    candidates.add(stripped);
+
+    for (final key in candidates) {
+      final hit = textAssets[key] ?? lowerTextAssets[key.toLowerCase()];
+      if (hit != null) return hit;
+    }
+    return null;
   }
 
   static ArchiveFile? _findEntry(List<ArchiveFile> files, String targetPath) {

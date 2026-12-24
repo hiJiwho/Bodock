@@ -62,17 +62,30 @@ class BodockStandaloneHost {
     BodockHostApi? hostApi,
     BodockStandaloneHostConfig hostConfig = const BodockStandaloneHostConfig(),
     BodockAbSlotStore? abStore,
+    this.supportDirPathProvider,
     this.masterKey,
     this.operatingMode = BodockOperatingMode.classroom,
   })  : _ownsHostApi = hostApi == null,
+        _useInMemoryStorage = hostConfig.useInMemoryStorage,
         hostApi = hostApi ?? BodockStandaloneHostApi(config: hostConfig),
-        abStore = abStore ?? BodockAbSlotStore.web();
+        _abStore = abStore;
 
   final bool _ownsHostApi;
+  final bool _useInMemoryStorage;
   final BodockHostApi hostApi;
-  final BodockAbSlotStore abStore;
+  final Future<String> Function()? supportDirPathProvider;
   final String? masterKey;
   final BodockOperatingMode operatingMode;
+
+  BodockAbSlotStore? _abStore;
+
+  BodockAbSlotStore get abStore {
+    final store = _abStore;
+    if (store == null) {
+      throw StateError('BodockStandaloneHost.init() must be called first.');
+    }
+    return store;
+  }
 
   late final BodockHostApiDispatcher dispatcher =
       BodockHostApiDispatcher(hostApi);
@@ -112,7 +125,12 @@ class BodockStandaloneHost {
   /// shared [BodockHostApiDispatcher] IPC services.
   Future<void> init() async {
     if (_initialized) return;
-    await abStore.init();
+    final store = _abStore ??= (kIsWeb || _useInMemoryStorage)
+        ? BodockAbSlotStore.web()
+        : await bodockCreateDefaultStandaloneAbSlotStore(
+            supportDirPathProvider: supportDirPathProvider,
+          );
+    await store.init();
 
     final syscalls = BodockSyscalls(
       onOpenModule: (moduleId, params) => hostApi.openModule(moduleId, params),
@@ -406,6 +424,7 @@ class BodockStandaloneHost {
 
   String? _injectStandalonePrelude(String? html, {required String moduleId}) {
     if (html == null || html.trim().isEmpty) return html;
+    if (html.contains('data-bodock-bridge-prelude=')) return html;
     return bodockInjectWebWidgetHtmlPrelude(
       html: html,
       moduleId: moduleId,
@@ -422,16 +441,20 @@ class BodockStandaloneHost {
     Widget Function(String? html, String? url, String moduleId)? onOpenWebView,
   }) async {
     if (mount.isWebModule) {
+      final effectiveHtml = _injectStandalonePrelude(
+        mount.webHtml,
+        moduleId: mount.moduleId,
+      );
       if (onOpenWebView != null) {
-        return onOpenWebView(mount.webHtml, mount.webUrl, mount.moduleId);
+        return onOpenWebView(effectiveHtml, mount.webUrl, mount.moduleId);
       }
       if (!kIsWeb &&
-          ((mount.webHtml != null && mount.webHtml!.isNotEmpty) ||
+          ((effectiveHtml != null && effectiveHtml.isNotEmpty) ||
               (mount.webUrl != null && mount.webUrl!.isNotEmpty))) {
         return BodockNativeWebView(
           key: ValueKey('bodock_standalone_webview_${mount.moduleId}'),
-          initialHtml: mount.webHtml,
-          initialUrl: (mount.webHtml == null || mount.webHtml!.isEmpty)
+          initialHtml: effectiveHtml,
+          initialUrl: (effectiveHtml == null || effectiveHtml.isEmpty)
               ? mount.webUrl
               : null,
           baseUrl: mount.webUrl,

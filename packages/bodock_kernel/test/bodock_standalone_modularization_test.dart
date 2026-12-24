@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:bodock_kernel/bodock_kernel.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -454,6 +455,180 @@ void main() {
       expect(standaloneShim, contains('"neis":false'));
       expect(standaloneShim, contains('sdk.can = function'));
       expect(standaloneShim, contains('E_HOST_API_UNAVAILABLE'));
+    });
+  });
+
+  group('5) Standalone spec hardening (Web BDM inline, persistent A/B store, pdf/tbp normalization)', () {
+    test('Web BDM ZIP inlines styles.css, app.js, relative refs, and injects BodockSDK prelude once', () async {
+      final zipBytes = _buildZipBytes({
+        'manifest.json': utf8.encode(jsonEncode({
+          'id': 'community-web-quiz',
+          'name': '퀴즈 웹 모듈',
+          'version': '1.0.0',
+          'tier': 'third',
+          'format': 'web',
+        })),
+        'web/index.html': utf8.encode('''
+<!doctype html>
+<html>
+  <head>
+    <link rel="stylesheet" href="./styles.css?v=1">
+    <link rel="stylesheet" href="../shared/theme.css#main">
+    <link rel="stylesheet" href="https://cdn.example.com/external.css">
+  </head>
+  <body>
+    <div id="root">Quiz</div>
+    <script src="./app.js"></script>
+    <script type="module" src="./scripts/helper.mjs"></script>
+    <script src="https://cdn.example.com/external.js"></script>
+  </body>
+</html>
+'''),
+        'web/styles.css': utf8.encode('body { color: #123456; /* </style> */ }'),
+        'shared/theme.css': utf8.encode('.quiz { background: #fafafa; }'),
+        'web/app.js': utf8.encode('window.__QUIZ_BOOT__ = "</script>";'),
+        'web/scripts/helper.mjs': utf8.encode('export const quizHelper = 42;'),
+      });
+
+      final host = BodockStandaloneHost(
+        hostConfig: const BodockStandaloneHostConfig(useInMemoryStorage: true),
+      );
+      addTearDown(host.dispose);
+
+      final mount = await host.stageLocalBdmBytes(
+        zipBytes,
+        fileName: 'community-web-quiz.web.BDM',
+      );
+      expect(mount.isWebModule, isTrue);
+      final html = mount.webHtml!;
+      expect(html, contains(r'body { color: #123456; /* <\/style> */ }'));
+      expect(html, contains('.quiz { background: #fafafa; }'));
+      expect(html, contains(r'window.__QUIZ_BOOT__ = "<\/script>";'));
+      expect(html, contains('<script type="module">\nexport const quizHelper = 42;\n</script>'));
+      // External assets remain untouched.
+      expect(html, contains('https://cdn.example.com/external.css'));
+      expect(html, contains('https://cdn.example.com/external.js'));
+      // Local <link>/<script src> tags were inlined.
+      expect(html, isNot(contains('href="./styles.css?v=1"')));
+      expect(html, isNot(contains('src="./app.js"')));
+      // BodockSDK prelude is injected once with standalone capabilities.
+      expect(html, contains('data-bodock-bridge-prelude="1"'));
+      expect(html, contains('window.__BODOCK_HOST_MODE__ = "standalone"'));
+      expect(html, contains('window.BodockSDK = sdk;'));
+
+      String? capturedHtml;
+      await host.buildModuleWidget(
+        mount,
+        onOpenWebView: (renderedHtml, url, moduleId) {
+          capturedHtml = renderedHtml;
+          return const SizedBox.shrink();
+        },
+      );
+      expect(capturedHtml, isNotNull);
+      expect(
+        'data-bodock-bridge-prelude="1"'.allMatches(capturedHtml!).length,
+        1,
+      );
+    });
+
+    test('BodockStandaloneHost default AbSlotStore persists under ApplicationSupport across restarts', () async {
+      final tempSupportDir = await Directory.systemTemp.createTemp('bodock_standalone_support_');
+      addTearDown(() async {
+        if (await tempSupportDir.exists()) {
+          await tempSupportDir.delete(recursive: true);
+        }
+      });
+
+      final evcBytes = Uint8List.fromList([0x45, 0x56, 0x43, 0x00, 9, 8, 7, 6]);
+      final zipBytes = _buildZipBytes({
+        'manifest.json': utf8.encode(jsonEncode({
+          'id': 'pdf-viewer',
+          'name': 'PDF 뷰어',
+          'version': '2.1.0',
+          'tier': 'first',
+          'format': 'flutter',
+        })),
+        'module.evc': evcBytes,
+      });
+
+      final firstHost = BodockStandaloneHost(
+        supportDirPathProvider: () async => tempSupportDir.path,
+      );
+      addTearDown(firstHost.dispose);
+
+      await firstHost.stageLocalBdmBytes(
+        zipBytes,
+        fileName: 'pdf-viewer.flutter.BDM',
+      );
+      expect(firstHost.abStore.isWebStore, isFalse);
+      expect(
+        firstHost.abStore.rootDir!.path,
+        contains('bodock_standalone'),
+      );
+      final indexFile = File(
+        '${tempSupportDir.path}${Platform.pathSeparator}bodock_standalone${Platform.pathSeparator}ab_slots${Platform.pathSeparator}ab_index.json',
+      );
+      expect(await indexFile.exists(), isTrue);
+
+      // Simulate desktop restart with a fresh host pointing to the same ApplicationSupport dir.
+      final restartedHost = BodockStandaloneHost(
+        supportDirPathProvider: () async => tempSupportDir.path,
+      );
+      addTearDown(restartedHost.dispose);
+      await restartedHost.init();
+
+      expect(restartedHost.abStore.isWebStore, isFalse);
+      final rec = restartedHost.abStore.getRecord('pdf-viewer');
+      expect(rec, isNotNull);
+      expect(rec!.activeVersion, '2.1.0');
+      expect(await restartedHost.abStore.readActiveBytecode('pdf-viewer'), evcBytes);
+    });
+
+    test('PermissionGuard normalizes pdf and tbp shortcut channels to allowed capabilities', () async {
+      expect(BodockPermissionGuard.capabilityForChannel('pdf'), 'pdf-viewer');
+      expect(BodockPermissionGuard.capabilityForChannel('pdf.openPdf'), 'pdf-viewer');
+      expect(BodockPermissionGuard.capabilityForChannel('pdf/loadAnnotations'), 'pdf-viewer');
+      expect(BodockPermissionGuard.capabilityForChannel('tbp'), 'tbp-viewer');
+      expect(BodockPermissionGuard.capabilityForChannel('tbp.listTextbooks'), 'tbp-viewer');
+      expect(BodockPermissionGuard.capabilityForChannel('tbp/openTextbook'), 'tbp-viewer');
+
+      expect(BodockPermissionGuard.isAllowed(BodockTier.first, 'pdf.openPdf'), isTrue);
+      expect(BodockPermissionGuard.isAllowed(BodockTier.third, 'pdf.openPdf'), isTrue);
+      expect(BodockPermissionGuard.isAllowed(BodockTier.first, 'tbp.listTextbooks'), isTrue);
+
+      final host = BodockStandaloneHost(
+        hostConfig: const BodockStandaloneHostConfig(
+          useInMemoryStorage: true,
+          textbooks: [
+            {'id': 'tb-math-1', 'title': '수학 1'},
+          ],
+        ),
+      );
+      addTearDown(host.dispose);
+      await host.init();
+
+      final pdfRaw = await host.bridge.callIpc(
+        'pdf.openPdf',
+        jsonEncode({'title': '단축채널.pdf'}),
+        BodockTier.first,
+        'pdf-viewer',
+      );
+      final pdfRes = jsonDecode(pdfRaw) as Map<String, dynamic>;
+      expect(pdfRes['ok'], isTrue);
+      expect(pdfRes['hostMode'], 'standalone');
+
+      final tbpRaw = await host.bridge.callIpc(
+        'tbp.listTextbooks',
+        '{}',
+        BodockTier.first,
+        'tbp-viewer',
+      );
+      final tbpRes = jsonDecode(tbpRaw);
+      final books = tbpRes is List
+          ? tbpRes
+          : ((tbpRes as Map)['data'] ?? tbpRes['items'] ?? tbpRes['textbooks']) as List<dynamic>;
+      expect(books, hasLength(1));
+      expect((books.first as Map)['id'], 'tb-math-1');
     });
   });
 }
