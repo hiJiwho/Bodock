@@ -8,12 +8,24 @@ import 'package:path_provider/path_provider.dart';
 
 import '../evc/bodock_ab_slot_store.dart';
 import '../runtime/bodock_picked_file.dart';
+import 'bodock_bdm_package_reader.dart';
 
-/// Reads raw bytes from a local filesystem `.BDM` file.
-Future<Uint8List> bodockReadLocalBdmFileBytes(String filePath) async {
+/// Reads raw bytes from a local filesystem `.BDM` file after checking size cap.
+Future<Uint8List> bodockReadLocalBdmFileBytes(
+  String filePath, {
+  int maxBytes = BodockBdmPackageReader.maxCompressedArchiveBytes,
+}) async {
   final file = File(filePath);
   if (!await file.exists()) {
     throw FileSystemException('BDM file not found', filePath);
+  }
+  final fileSize = await file.length();
+  if (fileSize > maxBytes) {
+    throw BodockBdmPackageException(
+      code: BodockBdmPackageErrorCodes.tooLarge,
+      message:
+          '로컬 BDM 파일 크기 상한($maxBytes바이트)을 초과했습니다 ($fileSize바이트).',
+    );
   }
   return file.readAsBytes();
 }
@@ -144,7 +156,7 @@ Future<BodockPickedFile?> bodockPickStandaloneBdmFile({
   if (pickedPath == null || pickedPath.isEmpty) return null;
   final file = File(pickedPath);
   if (!await file.exists()) return null;
-  final bytes = await file.readAsBytes();
+  final bytes = await bodockReadLocalBdmFileBytes(pickedPath);
   final normalized = pickedPath.replaceAll('\\', '/');
   final slash = normalized.lastIndexOf('/');
   final name = slash >= 0 ? normalized.substring(slash + 1) : normalized;

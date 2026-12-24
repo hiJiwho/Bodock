@@ -1,11 +1,15 @@
 import 'dart:typed_data';
 
 import '../evc/bodock_ab_slot_store.dart';
+import 'bodock_bdm_package_reader.dart';
 import '../runtime/bodock_web_platform_stub.dart'
     if (dart.library.html) '../runtime/bodock_web_platform_web.dart';
 
 /// Reads raw bytes from a local filesystem path (web stub).
-Future<Uint8List> bodockReadLocalBdmFileBytes(String filePath) {
+Future<Uint8List> bodockReadLocalBdmFileBytes(
+  String filePath, {
+  int maxBytes = BodockBdmPackageReader.maxCompressedArchiveBytes,
+}) {
   throw UnsupportedError(
     'Local filesystem BDM loading is unavailable on Web: $filePath',
   );
