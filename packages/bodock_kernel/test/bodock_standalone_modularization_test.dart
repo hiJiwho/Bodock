@@ -1173,7 +1173,7 @@ void main() {
         r'\server\share\x.txt',
         r'C:\Windows\system32\evil.dll',
         'C:/evil.txt',
-        'manifest.json .txt',
+        'manifest.json\u0000.txt',
       ]) {
         expect(
           () => BodockBdmPackageReader.validateEntryPath(unsafe),
@@ -1212,6 +1212,133 @@ void main() {
           ),
         ),
       );
+    });
+
+    test('BDK-R5-01: rejects ZIP with trailing bytes after EOCD', () {
+      final validZip = _buildZipBytes({
+        'manifest.json': utf8.encode(jsonEncode({
+          'id': 'trailing-mod',
+          'name': 'Trailing Bytes',
+          'version': '1.0.0',
+          'tier': 'third',
+          'format': 'web.BDM',
+        })),
+        'index.html': utf8.encode('<html><body>ok</body></html>'),
+      });
+      final withTrailing = Uint8List.fromList([...validZip, 0x00]);
+      expect(
+        () => BodockBdmPackageReader.readZipBytes(
+          withTrailing,
+          fileName: 'trailing-mod.web.BDM',
+        ),
+        throwsA(
+          isA<BodockBdmPackageException>().having(
+            (e) => e.code,
+            'code',
+            BodockBdmPackageErrorCodes.invalidZip,
+          ),
+        ),
+      );
+    });
+
+    test('BDK-R5-01: rejects ZIP whose Central Directory overflows EOCD offset', () {
+      final validZip = _buildZipBytes({
+        'manifest.json': utf8.encode(jsonEncode({
+          'id': 'bad-cd-mod',
+          'name': 'Bad CD',
+          'version': '1.0.0',
+          'tier': 'third',
+          'format': 'web.BDM',
+        })),
+        'index.html': utf8.encode('<html><body>ok</body></html>'),
+      });
+      final tampered = Uint8List.fromList(validZip);
+      final view = ByteData.sublistView(tampered);
+      // EOCD is the last 22 bytes (commentLen = 0). Corrupt cdSize (offset +12) so cdOffset + cdSize > eocdOffset.
+      final eocdOffset = tampered.length - 22;
+      view.setUint32(eocdOffset + 12, tampered.length, Endian.little);
+      expect(
+        () => BodockBdmPackageReader.readZipBytes(
+          tampered,
+          fileName: 'bad-cd-mod.web.BDM',
+        ),
+        throwsA(
+          isA<BodockBdmPackageException>().having(
+            (e) => e.code,
+            'code',
+            BodockBdmPackageErrorCodes.invalidZip,
+          ),
+        ),
+      );
+    });
+
+    test('BDK-R5-01: streaming bounded decompression rejects oversized deflate bomb even with small declared size', () {
+      final oversizedManifest = utf8.encode(
+        jsonEncode({
+          'id': 'bomb-mod',
+          'name': 'Bomb',
+          'pad': 'A' * (BodockBdmPackageReader.maxManifestBytes + 1024),
+        }),
+      );
+      final zipBytes = _buildZipBytes({
+        'manifest.json': oversizedManifest,
+        'index.html': utf8.encode('<html><body>ok</body></html>'),
+      });
+      expect(
+        () => BodockBdmPackageReader.readZipBytes(
+          zipBytes,
+          fileName: 'bomb-mod.web.BDM',
+        ),
+        throwsA(
+          isA<BodockBdmPackageException>().having(
+            (e) => e.code,
+            'code',
+            BodockBdmPackageErrorCodes.tooLarge,
+          ),
+        ),
+      );
+    });
+
+    test('BDK-R5-02: scopes entries to manifest.json directory prefix and blocks cross-folder mixing', () {
+      final mixedZip = _buildZipBytes({
+        'a/manifest.json': utf8.encode(jsonEncode({
+          'id': 'mixed-mod',
+          'name': 'Mixed Mod',
+          'version': '1.0.0',
+          'tier': 'third',
+          'format': 'web.BDM',
+        })),
+        'b/index.html': utf8.encode('<html><body>wrong dir</body></html>'),
+      });
+      expect(
+        () => BodockBdmPackageReader.readZipBytes(
+          mixedZip,
+          fileName: 'mixed-mod.web.BDM',
+        ),
+        throwsA(
+          isA<BodockBdmPackageException>().having(
+            (e) => e.code,
+            'code',
+            BodockBdmPackageErrorCodes.missingWebEntry,
+          ),
+        ),
+      );
+
+      final scopedZip = _buildZipBytes({
+        'a/manifest.json': utf8.encode(jsonEncode({
+          'id': 'scoped-mod',
+          'name': 'Scoped Mod',
+          'version': '1.0.0',
+          'tier': 'third',
+          'format': 'web.BDM',
+        })),
+        'a/index.html': utf8.encode('<html><body>scoped ok</body></html>'),
+      });
+      final parsed = BodockBdmPackageReader.readZipBytes(
+        scopedZip,
+        fileName: 'scoped-mod.web.BDM',
+      );
+      expect(parsed.webHtml, contains('scoped ok'));
     });
   });
 }

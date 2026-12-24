@@ -629,7 +629,10 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
     final suffix = relative.isNotEmpty ? ' · $relative' : '';
     if (entry.url != null && entry.url!.isNotEmpty) {
       final uri = Uri.tryParse(entry.url!);
-      final label = uri != null ? '${uri.host}${uri.path}' : entry.url!;
+      final authority = uri != null && uri.authority.isNotEmpty
+          ? uri.authority
+          : (uri?.host ?? '');
+      final label = uri != null ? '$authority${uri.path}' : entry.url!;
       return '$label$suffix';
     }
     if (entry.filePath != null && entry.filePath!.isNotEmpty) {
