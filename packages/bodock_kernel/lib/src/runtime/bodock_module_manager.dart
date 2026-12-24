@@ -4097,18 +4097,19 @@ class BodockModuleManager extends ChangeNotifier {
             'minuteBucket': m,
           };
         case 'createQrPairSession':
-          final sid =
-              'qr_${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}';
+          final sid = 'qr_${_randomHex(12)}';
+          final nowMs = DateTime.now().millisecondsSinceEpoch;
           final pairData = {
             'sessionId': sid,
             'pairUrl': '$_teacherOAuthBaseUrl/pair?sid=$sid',
             'status': 'pending',
-            'createdAt': DateTime.now().millisecondsSinceEpoch,
+            'createdAt': nowMs,
+            'expiresAt': nowMs + _otpSessionTtlMs,
           };
           try {
             await http
                 .put(
-                  Uri.parse('$_rtdbBaseUrl/passkey/sessions/$sid.json'),
+                  _cloudRtdbSessionUri(sid),
                   headers: const {'Content-Type': 'application/json'},
                   body: jsonEncode({...pairData, 'status': 'waiting'}),
                 )
@@ -4119,7 +4120,7 @@ class BodockModuleManager extends ChangeNotifier {
           final sid = params['sessionId']?.toString() ?? '';
           try {
             final r = await http
-                .get(Uri.parse('$_rtdbBaseUrl/passkey/sessions/$sid.json'))
+                .get(_cloudRtdbSessionUri(sid))
                 .timeout(const Duration(seconds: 6));
             final d = jsonDecode(r.body);
             if (d is Map) return {...d, 'sessionId': sid};
@@ -8655,10 +8656,153 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     _cloudQrPollTimer = null;
   }
 
+  static final RegExp _otpSixDigitRegex = RegExp(r'^\d{6}$');
+  static const int _otpSessionTtlMs = 120000;
+  static const int _otpMaxFailedAttempts = 5;
+  static const Duration _otpLockoutDuration = Duration(seconds: 60);
+  static const int _otpMaxClockSkewMs = 30000;
+
+  int _otpFailedAttempts = 0;
+  DateTime? _otpLockoutUntil;
+  final Set<String> _consumedOtpKeys = <String>{};
+
+  static String buildCloudOtpSessionKey(String code) {
+    final digest = sha256.convert(utf8.encode('bodock_otp_v2:$code')).toString();
+    return 'otp_h_${digest.substring(0, 24)}';
+  }
+
+  static String computePasskeyProof({
+    required String sessionId,
+    required String challenge,
+    required String accessToken,
+  }) {
+    return sha256
+        .convert(
+          utf8.encode('$sessionId:$challenge:$accessToken:$_passkeyProofSalt'),
+        )
+        .toString();
+  }
+
+  static bool constantTimeEquals(String a, String b) {
+    final ab = utf8.encode(a);
+    final bb = utf8.encode(b);
+    if (ab.length != bb.length) return false;
+    var diff = 0;
+    for (var i = 0; i < ab.length; i++) {
+      diff |= ab[i] ^ bb[i];
+    }
+    return diff == 0;
+  }
+
+  static ({bool ok, String? error, String? accessToken, bool burnSession})
+      validateCloudOtpSessionPayload({
+    required String code,
+    required String sessionKey,
+    required Map<String, dynamic> data,
+    String expectedSchoolId = '',
+    int? nowMs,
+  }) {
+    final status = (data['status'] ?? '').toString().trim().toLowerCase();
+    final accessToken =
+        (data['accessToken'] ?? data['token'])?.toString().trim() ?? '';
+    if (status != 'approved' ||
+        accessToken.isEmpty ||
+        accessToken == 'web_qr_approved_token') {
+      return (
+        ok: false,
+        error: '교사 기기에서 승인되지 않은 OTP 코드입니다.',
+        accessToken: null,
+        burnSession: false,
+      );
+    }
+
+    final now = nowMs ?? DateTime.now().millisecondsSinceEpoch;
+    final rawExpiresAt = data['expiresAt'];
+    final rawTimestamp = data['timestamp'];
+    final expiresAt = rawExpiresAt is num
+        ? rawExpiresAt.toInt()
+        : int.tryParse(rawExpiresAt?.toString() ?? '');
+    final timestamp = rawTimestamp is num
+        ? rawTimestamp.toInt()
+        : int.tryParse(rawTimestamp?.toString() ?? '');
+
+    if (expiresAt != null) {
+      if (now > expiresAt) {
+        return (
+          ok: false,
+          error: '만료된 OTP 세션입니다. 새 OTP 코드를 발급받아 주세요.',
+          accessToken: null,
+          burnSession: true,
+        );
+      }
+    } else if (timestamp != null) {
+      if (now - timestamp > _otpSessionTtlMs ||
+          timestamp > now + _otpMaxClockSkewMs) {
+        return (
+          ok: false,
+          error: '만료되었거나 시간이 유효하지 않은 OTP 세션입니다.',
+          accessToken: null,
+          burnSession: true,
+        );
+      }
+    } else {
+      return (
+        ok: false,
+        error: '만료 정보가 없는 OTP 세션은 허용되지 않습니다.',
+        accessToken: null,
+        burnSession: true,
+      );
+    }
+
+    final receivedProof = data['proof']?.toString().trim() ?? '';
+    final expectedProof = computePasskeyProof(
+      sessionId: sessionKey,
+      challenge: code,
+      accessToken: accessToken,
+    );
+    if (receivedProof.isEmpty ||
+        !constantTimeEquals(receivedProof, expectedProof)) {
+      return (
+        ok: false,
+        error: '보안 서명(proof) 검증에 실패하여 OTP 승인이 차단되었습니다.',
+        accessToken: null,
+        burnSession: true,
+      );
+    }
+
+    final teacherSchoolId =
+        (data['schoolId'] ?? '').toString().trim().toLowerCase();
+    if (expectedSchoolId.isNotEmpty &&
+        teacherSchoolId.isNotEmpty &&
+        expectedSchoolId.toLowerCase() != teacherSchoolId) {
+      return (
+        ok: false,
+        error: '다른 학교 계정은 연결할 수 없습니다.',
+        accessToken: null,
+        burnSession: true,
+      );
+    }
+
+    return (
+      ok: true,
+      error: null,
+      accessToken: accessToken,
+      burnSession: true,
+    );
+  }
+
+  Uri _cloudRtdbSessionUri(String sessionId) {
+    return buildBodockRtdbUri(
+      _rtdbBaseUrl,
+      'passkey/sessions/$sessionId',
+      idToken: _classroomAuthIdToken,
+    );
+  }
+
   Future<void> _deleteCloudRtdbSession(String sessionId) async {
     try {
       await http
-          .delete(Uri.parse('$_rtdbBaseUrl/passkey/sessions/$sessionId.json'))
+          .delete(_cloudRtdbSessionUri(sessionId))
           .timeout(const Duration(seconds: 4));
     } catch (_) {}
   }
@@ -9002,7 +9146,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     try {
       final resp = await http
           .put(
-            Uri.parse('$_rtdbBaseUrl/passkey/sessions/$sessionId.json'),
+            _cloudRtdbSessionUri(sessionId),
             headers: const {'Content-Type': 'application/json'},
             body: jsonEncode(payload),
           )
@@ -9065,7 +9209,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
       _isCloudPolling = true;
       try {
         final resp = await http
-            .get(Uri.parse('$_rtdbBaseUrl/passkey/sessions/$sessionId.json'))
+            .get(_cloudRtdbSessionUri(sessionId))
             .timeout(const Duration(seconds: 4));
         if (resp.statusCode != 200 || resp.body.isEmpty || resp.body == 'null') {
           return;
@@ -9110,12 +9254,13 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
 
     // Mandatory HMAC/SHA-256 proof verification whenever a challenge was issued
     if (challenge.isNotEmpty) {
-      final expectedProof = sha256
-          .convert(
-            utf8.encode('$sessionId:$challenge:$accessToken:$_passkeyProofSalt'),
-          )
-          .toString();
-      if (receivedProof.isEmpty || receivedProof != expectedProof) {
+      final expectedProof = computePasskeyProof(
+        sessionId: sessionId,
+        challenge: challenge,
+        accessToken: accessToken,
+      );
+      if (receivedProof.isEmpty ||
+          !constantTimeEquals(receivedProof, expectedProof)) {
         unawaited(_deleteCloudRtdbSession(sessionId));
         _cloudQrStatusText = '보안 서명(proof) 검증에 실패하여 승인이 차단되었습니다.';
         _safeNotifyListeners();
@@ -9189,22 +9334,45 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     _safeNotifyListeners();
   }
 
+  void _recordOtpFailure() {
+    _otpFailedAttempts += 1;
+    if (_otpFailedAttempts >= _otpMaxFailedAttempts) {
+      _otpLockoutUntil = DateTime.now().add(_otpLockoutDuration);
+    }
+  }
+
   Future<bool> authenticateCloudOtp(
     String code, {
     bool persistSession = false,
   }) async {
+    final nowDt = DateTime.now();
+    if (_otpLockoutUntil != null && nowDt.isBefore(_otpLockoutUntil!)) {
+      _cloudQrStatusText = 'OTP 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.';
+      _safeNotifyListeners();
+      return false;
+    }
+
     final clean = code.trim();
-    if (clean.length != 6 || int.tryParse(clean) == null) {
+    if (!_otpSixDigitRegex.hasMatch(clean)) {
       _cloudQrStatusText = '6자리 숫자 OTP 코드를 입력해 주세요.';
+      _safeNotifyListeners();
+      return false;
+    }
+
+    final otpSessionKey = buildCloudOtpSessionKey(clean);
+    if (_consumedOtpKeys.contains(otpSessionKey)) {
+      _recordOtpFailure();
+      _cloudQrStatusText = '이미 사용된 OTP 코드입니다. 새 코드를 발급받아 주세요.';
       _safeNotifyListeners();
       return false;
     }
 
     try {
       final resp = await http
-          .get(Uri.parse('$_rtdbBaseUrl/passkey/sessions/otp_$clean.json'))
+          .get(_cloudRtdbSessionUri(otpSessionKey))
           .timeout(const Duration(seconds: 6));
       if (resp.statusCode != 200 || resp.body.isEmpty || resp.body == 'null') {
+        _recordOtpFailure();
         _cloudQrStatusText = '승인되지 않았거나 만료된 OTP 코드입니다.';
         _safeNotifyListeners();
         return false;
@@ -9212,36 +9380,35 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
 
       final data = jsonDecode(resp.body);
       if (data is! Map<String, dynamic>) {
+        _recordOtpFailure();
         _cloudQrStatusText = '잘못된 OTP 세션 응답입니다.';
         _safeNotifyListeners();
         return false;
       }
 
-      final status = (data['status'] ?? '').toString().trim().toLowerCase();
-      final accessToken =
-          (data['accessToken'] ?? data['token'])?.toString().trim() ?? '';
-      if (status != 'approved' ||
-          accessToken.isEmpty ||
-          accessToken == 'web_qr_approved_token') {
-        _cloudQrStatusText = '교사 기기에서 승인되지 않은 OTP 코드입니다.';
+      final verdict = validateCloudOtpSessionPayload(
+        code: clean,
+        sessionKey: otpSessionKey,
+        data: data,
+        expectedSchoolId: _schoolId,
+      );
+      if (!verdict.ok || verdict.accessToken == null) {
+        if (verdict.burnSession) {
+          unawaited(_deleteCloudRtdbSession(otpSessionKey));
+        }
+        _recordOtpFailure();
+        _cloudQrStatusText = verdict.error ?? 'OTP 검증에 실패했습니다.';
         _safeNotifyListeners();
         return false;
       }
 
-      // School ID isolation check
-      final teacherSchoolId =
-          (data['schoolId'] ?? '').toString().trim().toLowerCase();
-      if (_schoolId.isNotEmpty &&
-          teacherSchoolId.isNotEmpty &&
-          _schoolId.toLowerCase() != teacherSchoolId) {
-        unawaited(_deleteCloudRtdbSession('otp_$clean'));
-        _cloudQrStatusText = '다른 학교 계정은 연결할 수 없습니다.';
-        _safeNotifyListeners();
-        return false;
-      }
+      final accessToken = verdict.accessToken!;
+      _otpFailedAttempts = 0;
+      _otpLockoutUntil = null;
+      _consumedOtpKeys.add(otpSessionKey);
 
       // One-time burn RTDB OTP node on pickup
-      unawaited(_deleteCloudRtdbSession('otp_$clean'));
+      unawaited(_deleteCloudRtdbSession(otpSessionKey));
 
       String cid = data['cloudId']?.toString().trim() ?? '';
       if (cid.isEmpty) {

@@ -179,20 +179,33 @@ void main() {
       expect(mealVotes['.read'], isTrue);
       expect((mealVotes[r'$vote_key'] as Map)['.write'], 'auth != null');
 
-      // cloud_pair_sessions legacy path
+      // cloud_pair_sessions hardened with auth != null
       final pairSession =
           (rules['cloud_pair_sessions'] as Map)[r'$session_id'] as Map;
-      expect(pairSession['.read'], isTrue);
+      expect(pairSession['.read'], 'auth != null');
+      expect(pairSession['.write'].toString(), contains('auth != null'));
       expect(pairSession['.write'].toString(), contains("status"));
 
-      // passkey legacy subtrees (sessions, vaults, auto_otp) & passkey_pairs
+      // passkey subtrees (sessions, vaults, auto_otp) & passkey_pairs hardened
       final passkey = rules['passkey'] as Map<String, dynamic>;
       expect(passkey['.read'], isFalse);
       expect(passkey['.write'], isFalse);
-      expect((passkey['sessions'] as Map).containsKey(r'$session_id'), isTrue);
+      final passkeySession =
+          (passkey['sessions'] as Map)[r'$session_id'] as Map;
+      expect(passkeySession['.read'], 'auth != null');
+      expect(passkeySession['.write'].toString(), startsWith('auth != null &&'));
+      expect((passkeySession[r'$other'] as Map)['.validate'], isFalse);
+      expect(passkeySession.containsKey('otp'), isFalse);
       expect((passkey['vaults'] as Map).containsKey(r'$teacher_key'), isTrue);
       expect((passkey['auto_otp'] as Map).containsKey(r'$token'), isTrue);
-      expect((rules['passkey_pairs'] as Map).containsKey(r'$pair_id'), isTrue);
+      final passkeyPair =
+          (rules['passkey_pairs'] as Map)[r'$pair_id'] as Map;
+      expect(passkeyPair['.read'], 'auth != null');
+      expect(passkeyPair['.write'].toString(), startsWith('auth != null &&'));
+      final qrSession =
+          (rules['qr_sessions'] as Map)[r'$session_id'] as Map;
+      expect(qrSession['.read'], 'auth != null');
+      expect(qrSession['.write'].toString(), startsWith('auth != null &&'));
 
       // assessments & school_notices legacy paths
       final assessments = rules['assessments'] as Map<String, dynamic>;
