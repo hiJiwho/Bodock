@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: bodock-release-${{ github.ref }}
@@ -224,6 +224,8 @@ jobs:
 
   publish-latest-release:
     needs: [build-android, build-windows, build-standalone-web, build-macos]
+    permissions:
+      contents: write
     if: always() && !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.build-android.result == 'success' && needs.build-windows.result == 'success' && needs.build-standalone-web.result == 'success'
     runs-on: ubuntu-latest
     steps:
