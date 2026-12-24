@@ -237,4 +237,26 @@ for (const payload of ['[]', 'null', '"str"', '{"code":"   ","redirect_uri":"htt
   }
 }
 
+// Disallowed or malformed redirect_uri must be rejected with 400 before calling upstream.
+{
+  let called = false;
+  const h = createCloudAuthHandler(async () => {
+    called = true;
+    return new Response(JSON.stringify({ access_token: 'nope' }), { status: 200 });
+  });
+  for (const badUri of ['not-a-url', 'https://evil.example/cb', 'http://teach.753210.xyz/']) {
+    const res = await h.fetch(
+      new Request('https://bodock.753210.xyz/api/auth/token/exchange', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: 'https://login.bodock.753210.xyz' },
+        body: JSON.stringify({ code: 'abc', redirect_uri: badUri }),
+      }),
+      { GOOGLE_CLIENT_ID: 'cid' }
+    );
+    assert.equal(res.status, 400, `Expected 400 for redirect_uri=${badUri}`);
+    assert.equal(res.headers.get('Cache-Control'), 'no-store');
+    assert.equal(called, false, `Upstream fetch must not run for redirect_uri=${badUri}`);
+  }
+}
+
 console.log('ALL CLOUD AUTH FUNCTION TESTS PASSED');

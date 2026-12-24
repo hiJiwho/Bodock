@@ -271,7 +271,11 @@
         const lsKey = `bdm_tt_${roomKey}`;
         const days = ['월', '화', '수', '목', '금'];
         const [defOffice = 'B10', defSchool = '7081508', defGrade = '2', defClass = '1'] = (session.classCode || 'B10_7081508_2_1').split('_');
-        let saved = JSON.parse(localStorage.getItem(lsKey) || '{}');
+        let saved = {};
+        try {
+          const parsedSaved = JSON.parse(localStorage.getItem(lsKey) || '{}');
+          if (parsedSaved && typeof parsedSaved === 'object' && !Array.isArray(parsedSaved)) saved = parsedSaved;
+        } catch {}
         function renderTTTable() {
           const rowsHtml = [1,2,3,4,5,6,7].map((p) => {
             const cells = days.map((d, di) => {
