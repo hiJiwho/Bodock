@@ -409,4 +409,53 @@ void main() {
       expect(mountedCalls, 0);
     },
   );
+
+  testWidgets(
+    'Sp10 regression: E_BDM_UNSAFE_ENTRY_PATH error view "시작 화면으로" button invokes onReturnHome',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1120, 740));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      var returnHomeCalls = 0;
+      final unsafeZip = _zipBytes({
+        'manifest.json': utf8.encode(jsonEncode({
+          'id': 'unsafe-zip-test',
+          'name': 'Unsafe ZIP Test',
+          'version': '1.0.0',
+          'tier': 'third',
+          'format': 'web.BDM',
+        })),
+        'index.html': utf8.encode('<html><body>Test</body></html>'),
+        '../evil.txt': utf8.encode('traversal'),
+      });
+
+      await tester.pumpWidget(
+        BodockStandaloneApp(
+          source: BodockStandaloneBdmSource.bytes(
+            unsafeZip,
+            fileName: 'unsafe-zip-test.web.BDM',
+          ),
+          hostConfig: const BodockStandaloneHostConfig(useInMemoryStorage: true),
+          onSelectAnotherBdm: () {},
+          onReturnHome: () => returnHomeCalls++,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('bodock_standalone_error_view')), findsOneWidget);
+      expect(find.text('E_BDM_UNSAFE_ENTRY_PATH'), findsOneWidget);
+      expect(find.text('안전하지 않은 경로가 포함된 BDM 패키지입니다'), findsOneWidget);
+
+      final backHomeBtn = find.byKey(const Key('bodock_standalone_back_home_button'));
+      expect(backHomeBtn, findsOneWidget);
+      await tester.tap(find.text('시작 화면으로'));
+      await tester.pumpAndSettle();
+      expect(returnHomeCalls, 1);
+
+      // Top-left home icon continues to invoke onReturnHome as well.
+      await tester.tap(find.byKey(const Key('bodock_standalone_home_button')));
+      await tester.pumpAndSettle();
+      expect(returnHomeCalls, 2);
+    },
+  );
 }

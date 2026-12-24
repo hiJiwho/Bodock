@@ -484,6 +484,14 @@ class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
           code: e.code,
           technicalDetail: e.message,
         );
+      case BodockBdmPackageErrorCodes.unsafeEntryPath:
+        return _StandaloneErrorDetail(
+          title: '안전하지 않은 경로가 포함된 BDM 패키지입니다',
+          message:
+              '보안 정책상 상위 디렉터리 이동(..), 절대 경로 또는 NUL 문자가 포함된 패키지는 열 수 없습니다.',
+          code: e.code,
+          technicalDetail: e.message,
+        );
       case BodockBdmPackageErrorCodes.fetchFailed:
         return _StandaloneErrorDetail(
           title: '원격 BDM 파일을 내려받지 못했습니다',
@@ -941,7 +949,10 @@ class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
                     if (widget.onReturnHome != null)
                       TextButton.icon(
                         key: const Key('bodock_standalone_back_home_button'),
-                        onPressed: widget.onReturnHome,
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(44, 40),
+                        ),
+                        onPressed: () => widget.onReturnHome?.call(),
                         icon: const Icon(Icons.home_outlined, size: 18),
                         label: const Text('시작 화면으로'),
                       ),
