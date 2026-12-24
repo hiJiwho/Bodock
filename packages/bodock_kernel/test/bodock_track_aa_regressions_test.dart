@@ -82,12 +82,12 @@ void main() {
 
       expect(
         (((rules['messages'] as Map)[r'$school'] as Map)[r'$class_id']
-            as Map)['latest']['.write'],
-        equals('auth != null'),
+            as Map)['latest']['.write'].toString(),
+        startsWith('auth != null &&'),
       );
       expect(
-        ((rules['meal_calls'] as Map)[r'$school'] as Map)['latest']['.write'],
-        equals('auth != null'),
+        ((rules['meal_calls'] as Map)[r'$school'] as Map)['latest']['.write'].toString(),
+        startsWith('auth != null &&'),
       );
       expect(
         ((rules['message_responses'] as Map)[r'$resp_key'] as Map)['.write'],
@@ -100,13 +100,13 @@ void main() {
       );
       expect(
         (((rules['timetable_adjustments'] as Map)[r'$school'] as Map)[r'$class_key']
-            as Map)['.write'],
-        equals('auth != null'),
+            as Map)['.write'].toString(),
+        startsWith('auth != null &&'),
       );
       expect(
         (((rules['class_tasks'] as Map)[r'$school'] as Map)[r'$class_id']
-            as Map)['.write'],
-        equals('auth != null'),
+            as Map)['.write'].toString(),
+        startsWith('auth != null &&'),
       );
 
       // Student no-signup submission paths remain intentionally open

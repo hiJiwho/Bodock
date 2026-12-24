@@ -11,7 +11,7 @@
         "lastActive"
       ],
       "$doc_id": {
-        ".write": "auth != null && (!newData.exists() || newData.hasChildren(['schoolCode', 'grade', 'classNum']) || (data.exists() && newData.child('schoolCode').val() == data.child('schoolCode').val()))",
+        ".write": "auth != null && (!newData.exists() || newData.hasChildren(['schoolCode', 'grade', 'classNum']) || (data.exists() && newData.child('schoolCode').val() == data.child('schoolCode').val())) && (auth.token.email == null || !auth.token.email.toLowerCase().endsWith('.bodock.local') || (newData.exists() && newData.child('schoolCode').isString() && $doc_id.beginsWith(newData.child('schoolCode').val() + '_') && auth.token.email.toLowerCase().endsWith('@' + newData.child('schoolCode').val().toLowerCase() + '.bodock.local')) || (!newData.exists() && data.exists() && data.child('schoolCode').isString() && auth.token.email.toLowerCase().endsWith('@' + data.child('schoolCode').val().toLowerCase() + '.bodock.local')))",
         ".validate": "!newData.exists() || (newData.hasChildren(['schoolCode']) && newData.child('schoolCode').isString())",
         "schoolCode": {
           ".validate": "newData.isString() && newData.val().length <= 48"
@@ -41,7 +41,7 @@
         "$class_id": {
           "latest": {
             ".read": true,
-            ".write": "auth != null",
+            ".write": "auth != null && (auth.token.email == null || !auth.token.email.toLowerCase().endsWith('.bodock.local') || auth.token.email.toLowerCase().endsWith('@' + $school.toLowerCase() + '.bodock.local'))",
             ".validate": "!newData.exists() || (newData.hasChildren(['schoolCode', 'classId', 'text', 'sentAt']) && newData.child('schoolCode').isString() && newData.child('schoolCode').val().length <= 48 && newData.child('schoolCode').val() == $school && newData.child('classId').isString() && newData.child('classId').val().length <= 48 && newData.child('text').isString() && newData.child('text').val().length <= 1000 && newData.child('sentAt').isNumber())",
             "title": {
               ".validate": "newData.isString() && newData.val().length <= 200"
@@ -74,7 +74,7 @@
     "classrooms": {
       "$school": {
         ".read": true,
-        ".write": "auth != null"
+        ".write": "auth != null && (auth.token.email == null || !auth.token.email.toLowerCase().endsWith('.bodock.local') || auth.token.email.toLowerCase().endsWith('@' + $school.toLowerCase() + '.bodock.local'))"
       }
     },
     "demo_active_devices": {
@@ -210,11 +210,11 @@
     },
     "assessments": {
       ".read": "auth != null",
-      ".write": "auth != null"
+      ".write": "auth != null && (auth.token.email == null || !auth.token.email.toLowerCase().endsWith('.bodock.local'))"
     },
     "school_notices": {
       ".read": true,
-      ".write": "auth != null"
+      ".write": "auth != null && (auth.token.email == null || !auth.token.email.toLowerCase().endsWith('.bodock.local'))"
     },
     "bodock_schools": {
       ".read": true,
@@ -235,8 +235,8 @@
     "fcm_tokens": {
       "$school": {
         "$class_key": {
-          ".read": "auth != null",
-          ".write": "auth != null",
+          ".read": "auth != null && (auth.token.email == null || !auth.token.email.toLowerCase().endsWith('.bodock.local') || auth.token.email.toLowerCase().endsWith('@' + $school.toLowerCase() + '.bodock.local'))",
+          ".write": "auth != null && (auth.token.email == null || !auth.token.email.toLowerCase().endsWith('.bodock.local') || auth.token.email.toLowerCase().endsWith('@' + $school.toLowerCase() + '.bodock.local'))",
           ".validate": "!newData.exists() || (newData.hasChildren(['token', 'platform', 'updatedAt']) && newData.child('token').isString() && newData.child('platform').isString() && newData.child('updatedAt').isNumber())"
         }
       }
@@ -245,7 +245,7 @@
       "$school": {
         "latest": {
           ".read": true,
-          ".write": "auth != null",
+          ".write": "auth != null && (auth.token.email == null || !auth.token.email.toLowerCase().endsWith('.bodock.local') || auth.token.email.toLowerCase().endsWith('@' + $school.toLowerCase() + '.bodock.local'))",
           ".validate": "!newData.exists() || (newData.hasChildren(['schoolCode', 'called']) && newData.child('schoolCode').isString())"
         }
       }
@@ -310,7 +310,7 @@
       "$school": {
         "$target_key": {
           ".read": true,
-          ".write": "auth != null",
+          ".write": "auth != null && (auth.token.email == null || !auth.token.email.toLowerCase().endsWith('.bodock.local') || auth.token.email.toLowerCase().endsWith('@' + $school.toLowerCase() + '.bodock.local'))",
           "$msg_key": {
             ".validate": "!newData.exists() || (newData.hasChildren(['schoolId', 'sentAt']) && newData.child('schoolId').isString() && newData.child('sentAt').isNumber())"
           }
@@ -321,7 +321,7 @@
       "$school": {
         "$class_key": {
           ".read": true,
-          ".write": "auth != null",
+          ".write": "auth != null && (auth.token.email == null || !auth.token.email.toLowerCase().endsWith('.bodock.local') || auth.token.email.toLowerCase().endsWith('@' + $school.toLowerCase() + '.bodock.local'))",
           "$slot_key": {
             ".validate": "!newData.exists() || (newData.hasChildren(['grade', 'classNo', 'weekdayIndex', 'period']) && newData.child('grade').isNumber() && newData.child('classNo').isNumber() && newData.child('weekdayIndex').isNumber() && newData.child('period').isNumber())"
           }
@@ -333,7 +333,7 @@
         "$room_id": {
           "reservations": {
             ".read": true,
-            ".write": "auth != null",
+            ".write": "auth != null && (auth.token.email == null || !auth.token.email.toLowerCase().endsWith('.bodock.local') || auth.token.email.toLowerCase().endsWith('@' + $school.toLowerCase() + '.bodock.local'))",
             "$reservation_id": {
               ".validate": "!newData.exists() || newData.hasChildren(['id'])"
             }
@@ -358,7 +358,7 @@
       "$school": {
         "$class_id": {
           ".read": true,
-          ".write": "auth != null",
+          ".write": "auth != null && (auth.token.email == null || !auth.token.email.toLowerCase().endsWith('.bodock.local') || auth.token.email.toLowerCase().endsWith('@' + $school.toLowerCase() + '.bodock.local'))",
           ".validate": "!newData.exists() || (newData.hasChildren(['schoolCode', 'classId', 'updatedAt']) && newData.child('schoolCode').isString() && newData.child('schoolCode').val().length <= 48 && newData.child('classId').isString() && newData.child('classId').val().length <= 48 && newData.child('updatedAt').isNumber())",
           "schoolCode": {
             ".validate": "newData.isString() && newData.val().length <= 48"
