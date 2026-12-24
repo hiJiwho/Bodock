@@ -598,6 +598,16 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
     unawaited(_handlePickBdmFile());
   }
 
+  Future<void> _handleTogglePinRecentEntry(
+    StandaloneRecentBdmEntry entry,
+  ) async {
+    final updated = await widget.recentStore.togglePin(entry.dedupeKey);
+    if (!mounted) return;
+    setState(() {
+      _recentEntries = updated;
+    });
+  }
+
   Future<void> _handleRemoveRecentEntry(StandaloneRecentBdmEntry entry) async {
     final updated = await widget.recentStore.remove(entry.dedupeKey);
     if (!mounted) return;
@@ -962,12 +972,30 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 11, color: Colors.grey),
                   ),
-                  trailing: IconButton(
-                    key: Key('bodock_standalone_recent_remove_$i'),
-                    tooltip: '목록에서 제거',
-                    icon: const Icon(Icons.close_rounded, size: 16),
-                    onPressed: () =>
-                        _handleRemoveRecentEntry(_recentEntries[i]),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        key: Key('bodock_standalone_recent_pin_$i'),
+                        tooltip: _recentEntries[i].pinned ? '고정 해제' : '상단에 고정',
+                        icon: Icon(
+                          _recentEntries[i].pinned
+                              ? Icons.push_pin_rounded
+                              : Icons.push_pin_outlined,
+                          size: 16,
+                          color: _recentEntries[i].pinned ? Colors.teal : null,
+                        ),
+                        onPressed: () =>
+                            _handleTogglePinRecentEntry(_recentEntries[i]),
+                      ),
+                      IconButton(
+                        key: Key('bodock_standalone_recent_remove_$i'),
+                        tooltip: '목록에서 제거',
+                        icon: const Icon(Icons.close_rounded, size: 16),
+                        onPressed: () =>
+                            _handleRemoveRecentEntry(_recentEntries[i]),
+                      ),
+                    ],
                   ),
                   onTap: () => _handleOpenRecentEntry(_recentEntries[i]),
                 ),

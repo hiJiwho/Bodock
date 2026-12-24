@@ -505,4 +505,130 @@ void main() {
       );
     },
   );
+
+  test(
+    'StandaloneRecentStore.togglePin keeps pinned BDMs at top, preserves pin on reopen, and protects from eviction',
+    () async {
+      const store = StandaloneRecentStore(maxEntries: 3);
+      for (var i = 1; i <= 3; i++) {
+        await store.record(
+          StandaloneRecentBdmEntry(
+            fileName: 'mod-$i.web.BDM',
+            moduleId: 'mod-$i',
+            moduleName: 'Mod $i',
+            modKind: 'web',
+            openedAtMs: 1000 + i,
+            url: 'https://example.com/mod-$i.web.BDM',
+          ),
+        );
+      }
+
+      // Pin mod-1 (oldest, currently at index 2) -> moves to top (index 0).
+      final pinnedList =
+          await store.togglePin('url:https://example.com/mod-1.web.BDM');
+      expect(pinnedList.first.moduleId, 'mod-1');
+      expect(pinnedList.first.pinned, isTrue);
+
+      // Adding 2 more unpinned entries must NOT evict pinned mod-1.
+      for (var i = 4; i <= 5; i++) {
+        await store.record(
+          StandaloneRecentBdmEntry(
+            fileName: 'mod-$i.web.BDM',
+            moduleId: 'mod-$i',
+            moduleName: 'Mod $i',
+            modKind: 'web',
+            openedAtMs: 1000 + i,
+            url: 'https://example.com/mod-$i.web.BDM',
+          ),
+        );
+      }
+      final afterEviction = await store.load();
+      expect(afterEviction.length, 3);
+      expect(afterEviction.first.moduleId, 'mod-1');
+      expect(afterEviction.first.pinned, isTrue);
+
+      // Re-opening mod-1 preserves pinned: true.
+      final reopened = await store.record(
+        const StandaloneRecentBdmEntry(
+          fileName: 'mod-1.web.BDM',
+          moduleId: 'mod-1',
+          moduleName: 'Mod 1',
+          modKind: 'web',
+          openedAtMs: 9999,
+          url: 'https://example.com/mod-1.web.BDM',
+        ),
+      );
+      expect(reopened.first.moduleId, 'mod-1');
+      expect(reopened.first.pinned, isTrue);
+
+      // Unpinning toggles back to false.
+      final unpinned =
+          await store.togglePin('url:https://example.com/mod-1.web.BDM');
+      expect(unpinned.first.pinned, isFalse);
+    },
+  );
+
+  testWidgets(
+    'Start screen pin button promotes recent BDM to top and persists state',
+    (tester) async {
+      const store = StandaloneRecentStore();
+      await store.record(
+        const StandaloneRecentBdmEntry(
+          fileName: 'first.web.BDM',
+          moduleId: 'first-mod',
+          moduleName: 'First Mod',
+          modKind: 'web',
+          openedAtMs: 1000,
+          url: 'https://example.com/first.web.BDM',
+        ),
+      );
+      await store.record(
+        const StandaloneRecentBdmEntry(
+          fileName: 'second.web.BDM',
+          moduleId: 'second-mod',
+          moduleName: 'Second Mod',
+          modKind: 'web',
+          openedAtMs: 2000,
+          url: 'https://example.com/second.web.BDM',
+        ),
+      );
+
+      await tester.pumpWidget(
+        const BodockStandaloneRunnerApp(
+          launchConfig: BodockStandaloneLaunchConfig(),
+          hostConfig: BodockStandaloneHostConfig(useInMemoryStorage: true),
+          recentStore: store,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Initially index 0 is Second Mod, index 1 is First Mod.
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('bodock_standalone_recent_item_0')),
+          matching: find.text('Second Mod'),
+        ),
+        findsOneWidget,
+      );
+
+      // Tap pin button on index 1 (First Mod).
+      final pinBtn = find.byKey(const Key('bodock_standalone_recent_pin_1'));
+      await tester.ensureVisible(pinBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(pinBtn);
+      await tester.pumpAndSettle();
+
+      // First Mod is now pinned at index 0.
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('bodock_standalone_recent_item_0')),
+          matching: find.text('First Mod'),
+        ),
+        findsOneWidget,
+      );
+      final persisted = await store.load();
+      expect(persisted.first.moduleId, 'first-mod');
+      expect(persisted.first.pinned, isTrue);
+    },
+  );
 }
