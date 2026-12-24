@@ -250,6 +250,7 @@ const routes = [
 ];
 
 await runTest('Zero-crash fallback when upstream throws network error (ECONNREFUSED)', async () => {
+  clearComciSessionCache();
   globalThis.fetch = async () => {
     throw new Error('connect ECONNREFUSED comci.net:4082');
   };
@@ -265,6 +266,7 @@ await runTest('Zero-crash fallback when upstream throws network error (ECONNREFU
 });
 
 await runTest('Zero-crash fallback when upstream returns HTTP 500 HTML error page', async () => {
+  clearComciSessionCache();
   globalThis.fetch = async () => new Response('<html><body>500 Internal Server Error</body></html>', { status: 500 });
   try {
     for (const path of routes) {
@@ -278,6 +280,7 @@ await runTest('Zero-crash fallback when upstream returns HTTP 500 HTML error pag
 });
 
 await runTest('Zero-crash fallback when upstream returns corrupt non-JSON / garbage payload', async () => {
+  clearComciSessionCache();
   globalThis.fetch = async (url) => {
     if (String(url).endsWith('/st')) {
       return new Response("<html><script>window.__HourRequestToken='tok';</script></html>", { status: 200 });
@@ -427,7 +430,7 @@ await runTest('searchComciganSchools reuses cached bootstrap session on warm cal
     assert.equal(b1.fallback, false);
     assert.equal(b1.count, 1);
 
-    const r2 = await worker.fetch(new Request('https://comcigan.753210.xyz/api/comcigan/search?school=양동중학교'));
+    const r2 = await worker.fetch(new Request('https://comcigan.753210.xyz/api/comcigan/search?school=서울중학교'));
     const b2 = await r2.json();
     assert.equal(b2.ok, true);
     assert.equal(b2.fallback, false);
@@ -473,7 +476,7 @@ await runTest('stale cached session auto-invalidates and retries once on corrupt
     const r1 = await worker.fetch(new Request('https://comcigan.753210.xyz/api/comcigan/search?school=양동중학교'));
     assert.equal((await r1.json()).fallback, false);
 
-    const r2 = await worker.fetch(new Request('https://comcigan.753210.xyz/api/comcigan/search?school=양동중학교'));
+    const r2 = await worker.fetch(new Request('https://comcigan.753210.xyz/api/comcigan/search?school=서울중학교'));
     const b2 = await r2.json();
     assert.equal(b2.ok, true);
     assert.equal(b2.fallback, false);
