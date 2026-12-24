@@ -11,6 +11,7 @@ import 'package:flutter/widgets.dart';
 import '../models/bodock_module.dart';
 import '../models/bodock_native_modules.dart';
 import 'bodock_domains.dart';
+import '../standalone/bodock_bdm_package_reader.dart';
 import 'bodock_picked_file.dart';
 import 'bodock_web_widget_bridge_helpers.dart';
 import '../services/bodock_url_policy.dart';
@@ -1097,6 +1098,7 @@ bool get bodockWebSupportsFilePicker => true;
 /// or `null` if cancelled.
 Future<BodockPickedFile?> bodockWebPickFile({
   String accept = '.web.BDM,.web.bdm,.BDM,.bdm',
+  int maxBytes = 64 * 1024 * 1024,
 }) {
   final completer = Completer<BodockPickedFile?>();
   final input = html.FileUploadInputElement()
@@ -1120,6 +1122,17 @@ Future<BodockPickedFile?> bodockWebPickFile({
     }
   }
 
+  void fail(Object error) {
+    focusCancelTimer?.cancel();
+    changeSub?.cancel();
+    cancelSub?.cancel();
+    focusSub?.cancel();
+    input.remove();
+    if (!completer.isCompleted) {
+      completer.completeError(error);
+    }
+  }
+
   changeSub = input.onChange.listen((_) {
     focusCancelTimer?.cancel();
     final files = input.files;
@@ -1128,6 +1141,16 @@ Future<BodockPickedFile?> bodockWebPickFile({
       return;
     }
     final file = files.first;
+    if (file.size > maxBytes) {
+      fail(
+        BodockBdmPackageException(
+          code: BodockBdmPackageErrorCodes.tooLarge,
+          message:
+              '웹에서 선택한 BDM 파일 크기 상한($maxBytes바이트)을 초과했습니다 (${file.size}바이트).',
+        ),
+      );
+      return;
+    }
     final reader = html.FileReader();
     reader.onLoadEnd.first.then((_) {
       final result = reader.result;

@@ -85,6 +85,7 @@ bool get bodockWebSupportsFilePicker => false;
 /// Always returns `null` on non-web platforms.
 Future<BodockPickedFile?> bodockWebPickFile({
   String accept = '.web.BDM,.web.bdm,.BDM,.bdm',
+  int maxBytes = 64 * 1024 * 1024,
 }) async =>
     null;
 
