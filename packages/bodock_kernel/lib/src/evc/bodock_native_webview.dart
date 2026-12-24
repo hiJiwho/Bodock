@@ -124,7 +124,9 @@ class BodockNativeWebViewController extends ChangeNotifier {
       await _windowOverlayChannel.invokeMethod<bool>('markNativeWebViewUsed');
     } on MissingPluginException {
       // Non-Windows or headless tests without window_overlay channel.
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockNativeWebView] window_overlay error: $e');
+    }
   }
 
   @visibleForTesting
@@ -360,7 +362,9 @@ class BodockNativeWebViewController extends ChangeNotifier {
       try {
         await _flutterController!.reload();
         return;
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[BodockNativeWebView] reload error: $e');
+      }
     }
     if (_windowsReady && _windowsController != null) {
       // If we know the target URL/HTML, prefer explicit re-navigation on error
@@ -416,7 +420,9 @@ class BodockNativeWebViewController extends ChangeNotifier {
     if (_windowsReady && _windowsController != null) {
       try {
         await _windowsController!.setZoomFactor(zoomFactor);
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[BodockNativeWebView] setZoomFactor error: $e');
+      }
     }
   }
 
@@ -603,7 +609,9 @@ class BodockNativeWebViewController extends ChangeNotifier {
           wc,
           () => wc.stop().timeout(const Duration(milliseconds: 250)),
         );
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[BodockNativeWebView] park stop error: $e');
+      }
       // 2. Navigate to about:blank to release textbook DOM/audio/video/JS.
       try {
         await _runWindowsParkOp(
@@ -613,7 +621,9 @@ class BodockNativeWebViewController extends ChangeNotifier {
               .loadUrl('about:blank')
               .timeout(const Duration(milliseconds: 250)),
         );
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[BodockNativeWebView] park loadBlank error: $e');
+      }
       // 3. Suspend: stops TextureBridge GPU capture & suspends renderer.
       try {
         await _runWindowsParkOp(
@@ -621,7 +631,9 @@ class BodockNativeWebViewController extends ChangeNotifier {
           wc,
           () => wc.suspend().timeout(const Duration(milliseconds: 250)),
         );
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[BodockNativeWebView] park suspend error: $e');
+      }
       // 4. Park in signature-partitioned pool (never invoke native `wc.dispose()`).
       if (slot != null && !slot.isSubDisposed) {
         final bucket = _parkedWindowsSlotsBySignature.putIfAbsent(
@@ -664,7 +676,9 @@ class BodockNativeWebViewController extends ChangeNotifier {
   static Future<void> _awaitPendingWindowsDispose() async {
     try {
       await _pendingWindowsDispose.timeout(const Duration(milliseconds: 2200));
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockNativeWebView] pendingWindowsDispose wait error: $e');
+    }
   }
 
   /// Waits for any serialized background Windows WebView2 teardown to settle.
@@ -755,7 +769,9 @@ class BodockNativeWebViewController extends ChangeNotifier {
           // Headless/test environments without the native runner channel.
           focused = true;
           break;
-        } catch (_) {}
+        } catch (e) {
+          debugPrint('[BodockNativeWebView] focus attempt $attempt failed: $e');
+        }
         if (attempt == 0 && !_disposed) {
           await Future<void>.delayed(const Duration(milliseconds: 24));
         }
@@ -1019,7 +1035,9 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
               await parked.controller
                   .setZoomFactor(1.0)
                   .timeout(const Duration(seconds: 2));
-            } catch (_) {}
+            } catch (e) {
+              debugPrint('[BodockNativeWebView] parked setZoomFactor error: $e');
+            }
             slot = parked;
             wc = parked.controller;
             BodockTbpCloseDiag.log('NativeWebView.reuseParked', 'resumed=true');
@@ -1109,7 +1127,9 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
                 .timeout(const Duration(seconds: 2));
             activeSlot.registeredScripts.add(script);
             _controller._registeredDocumentScripts.add(script);
-          } catch (_) {}
+          } catch (e) {
+            debugPrint('[BodockNativeWebView] script register error: $e');
+          }
         }
         _controller._attachWindows(wc);
         // Bind webMessage only right before issuing the new navigation so any
@@ -1132,7 +1152,9 @@ class _BodockNativeWebViewState extends State<BodockNativeWebView> {
         if (wc != null && _controller._windowsController != wc) {
           try {
             await BodockNativeWebViewController._enqueueWindowsDispose(wc);
-          } catch (_) {}
+          } catch (e) {
+            debugPrint('[BodockNativeWebView] enqueueWindowsDispose error: $e');
+          }
         }
         if (!mounted || _controller.isDisposed || gen != _initGeneration || disposeGen != _controller._disposeGeneration) return;
         await _mountHeadless(error: e.toString());

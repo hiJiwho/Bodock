@@ -671,7 +671,9 @@ class BodockRootBridge {
           'size': isDir ? 0 : stat.size,
           'modifiedMs': stat.modified.millisecondsSinceEpoch,
         });
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[BodockRootBridge] Skipping unreadable dir entry ${entity.path}: $e');
+      }
     }
     return items;
   }
@@ -977,7 +979,9 @@ class BodockRootBridge {
       } on TimeoutException {
         try {
           proc.kill(ProcessSignal.sigkill);
-        } catch (_) {}
+        } catch (e) {
+          debugPrint('[BodockRootBridge] Failed to sigkill timed-out process: $e');
+        }
         unawaited(stdoutFuture.catchError((_) => ''));
         unawaited(stderrFuture.catchError((_) => ''));
         return {
@@ -1029,7 +1033,9 @@ class BodockRootBridge {
         await Process.start('xdg-open', [sanitized], mode: ProcessStartMode.detached);
         return true;
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockRootBridge] osOpenUrl failed: $e');
+    }
     return false;
   }
 
