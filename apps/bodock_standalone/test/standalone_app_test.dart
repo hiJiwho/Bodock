@@ -378,5 +378,9 @@ void main() {
     expect(src, contains('bodock_standalone.exe'));
     expect(src, contains('standalone_bundle.json'));
     expect(src, contains('Unsafe BDM file name'));
+    // BDK-R7-03: overlap guards prevent self-deletion and self-archiving
+    expect(src, contains('Test-PathInsideDirectory'));
+    expect(src, contains('BdmPath must not be located inside OutputDir'));
+    expect(src, contains('OutputZip must not be located inside OutputDir'));
   });
 }

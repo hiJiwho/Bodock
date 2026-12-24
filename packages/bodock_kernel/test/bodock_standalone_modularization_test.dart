@@ -1497,6 +1497,18 @@ void main() {
         await tmp.delete(recursive: true);
       }
     });
+
+    test('BDK-R7-01/02: executeFunction clears lastError on rollback success and respects allowRollback', () async {
+      final evcSrc = File('lib/src/evc/bodock_evc_runtime.dart').readAsStringSync();
+      expect(evcSrc, contains('bool allowRollback = true'));
+      expect(evcSrc, contains('final rolled = allowRollback ? await abStore.rollback(resolvedId) : false;'));
+      expect(evcSrc, contains('allowRollback: false'));
+      expect(
+        RegExp(r'_lastErrors\.remove\(resolvedId\);\s*return BodockEvcExecResult\(\s*ok: true,\s*value: unwrapped,\s*rolledBack: true,').hasMatch(evcSrc),
+        isTrue,
+        reason: 'Rollback success path must clear _lastErrors[resolvedId]',
+      );
+    });
   });
 }
 
