@@ -169,15 +169,22 @@ import vm from 'node:vm';
   vm.runInNewContext(scriptMatch[1], sandbox);
   assert.ok(messageHandler && bcInstance);
 
+  // Non-parent source must be ignored (BDK-R4-05)
+  messageHandler({
+    origin: 'https://teach.753210.xyz',
+    data: { type: 'BODOCK_SSO_REQUEST', requestId: 'r0' },
+    source: { postMessage() { throw new Error('must not respond to non-parent source'); } },
+  });
   messageHandler({
     origin: 'https://teach.753210.xyz',
     data: { type: 'BODOCK_SSO_REQUEST', requestId: 'r1' },
-    source: { postMessage() {} },
+    source: sandbox.parent,
   });
   bcInstance.onmessage({ data: { type: 'BODOCK_SSO_LOGOUT' } });
-  assert.equal(posted.length, 1);
-  assert.equal(posted[0].msg.type, 'BODOCK_SSO_LOGOUT');
-  assert.equal(posted[0].origin, 'https://teach.753210.xyz');
+  const logoutMsgs = posted.filter((p) => p.msg.type === 'BODOCK_SSO_LOGOUT');
+  assert.equal(logoutMsgs.length, 1);
+  assert.equal(logoutMsgs[0].msg.type, 'BODOCK_SSO_LOGOUT');
+  assert.equal(logoutMsgs[0].origin, 'https://teach.753210.xyz');
 }
 
 console.log('ALL SSO BRIDGE TESTS PASSED');
