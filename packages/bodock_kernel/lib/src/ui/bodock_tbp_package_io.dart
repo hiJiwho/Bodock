@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:http/http.dart' as http;
@@ -10,6 +11,13 @@ import 'bodock_tbp_package_stub.dart'
 
 export 'bodock_tbp_package_stub.dart'
     show BodockTbpDownloadResult, BodockTbpDownloadStatus, BodockTbpPackageInfo;
+
+/// Upper bounds for `.bsttbp` / `.tbp` ZIP archives to prevent OOM and disk
+/// exhaustion from crafted ZIP bombs.
+const int kBodockTbpMaxArchiveBytes = 128 * 1024 * 1024; // 128 MB
+const int kBodockTbpMaxEntryCount = 4096;
+const int kBodockTbpMaxSingleEntryBytes = 64 * 1024 * 1024; // 64 MB
+const int kBodockTbpMaxTotalUncompressedBytes = 256 * 1024 * 1024; // 256 MB
 
 const List<String> _kPackageMetaNames = <String>[
   'meta.bstsave',
@@ -81,7 +89,13 @@ String _stableDigest(String input) {
 String _extractWebUrl(Map<String, dynamic> json) {
   for (final key in const <String>['webUrl', 'targetUrl', 'url', 'embedUrl']) {
     final value = json[key]?.toString().trim() ?? '';
-    if (value.isNotEmpty) return value;
+    if (value.isEmpty) continue;
+    final uri = Uri.tryParse(value);
+    if (uri != null &&
+        (uri.scheme == 'http' || uri.scheme == 'https') &&
+        uri.host.isNotEmpty) {
+      return value;
+    }
   }
   return '';
 }
@@ -115,6 +129,74 @@ bool _isPathInside(String rootPath, String candidatePath) {
   return cand.startsWith(prefix);
 }
 
+/// Inspects ZIP End-of-Central-Directory (EOCD) and Central Directory headers
+/// before calling [ZipDecoder.decodeBytes] so crafted ZIP bombs declaring huge
+/// uncompressed sizes or excessive entry counts are rejected without inflating.
+bool preflightTbpZipCentralDirectory(
+  Uint8List bytes, {
+  int maxEntryCount = kBodockTbpMaxEntryCount,
+  int maxSingleEntryBytes = kBodockTbpMaxSingleEntryBytes,
+  int maxTotalUncompressedBytes = kBodockTbpMaxTotalUncompressedBytes,
+}) {
+  if (bytes.length < 22) return false;
+  final data = ByteData.sublistView(bytes);
+  final minSearch = bytes.length > (65535 + 22) ? bytes.length - (65535 + 22) : 0;
+  var eocdOffset = -1;
+  for (var i = bytes.length - 22; i >= minSearch; i--) {
+    if (bytes[i] == 0x50 &&
+        bytes[i + 1] == 0x4B &&
+        bytes[i + 2] == 0x05 &&
+        bytes[i + 3] == 0x06) {
+      final commentLen = data.getUint16(i + 20, Endian.little);
+      if (i + 22 + commentLen == bytes.length) {
+        eocdOffset = i;
+        break;
+      }
+    }
+  }
+  if (eocdOffset < 0) return false;
+
+  final totalEntries = data.getUint16(eocdOffset + 10, Endian.little);
+  final cdSize = data.getUint32(eocdOffset + 12, Endian.little);
+  final cdOffset = data.getUint32(eocdOffset + 16, Endian.little);
+  if (totalEntries == 0xFFFF || cdSize == 0xFFFFFFFF || cdOffset == 0xFFFFFFFF) {
+    // Reject ZIP64 archives exceeding 32-bit bounds for TBP packages.
+    return false;
+  }
+  if (totalEntries > maxEntryCount) return false;
+  if (cdOffset + cdSize > eocdOffset) return false;
+
+  var pos = cdOffset;
+  final cdEnd = cdOffset + cdSize;
+  var totalUncompressed = 0;
+  var parsedEntries = 0;
+  while (pos + 46 <= cdEnd) {
+    if (bytes[pos] != 0x50 ||
+        bytes[pos + 1] != 0x4B ||
+        bytes[pos + 2] != 0x01 ||
+        bytes[pos + 3] != 0x02) {
+      return false;
+    }
+    final uncompressedSize = data.getUint32(pos + 24, Endian.little);
+    final nameLen = data.getUint16(pos + 28, Endian.little);
+    final extraLen = data.getUint16(pos + 30, Endian.little);
+    final commentLen = data.getUint16(pos + 32, Endian.little);
+    if (uncompressedSize == 0xFFFFFFFF || uncompressedSize > maxSingleEntryBytes) {
+      return false;
+    }
+    totalUncompressed += uncompressedSize;
+    if (totalUncompressed > maxTotalUncompressedBytes) {
+      return false;
+    }
+    parsedEntries++;
+    if (parsedEntries > maxEntryCount) {
+      return false;
+    }
+    pos += 46 + nameLen + extraLen + commentLen;
+  }
+  return parsedEntries == totalEntries;
+}
+
 /// Resolves a local `.tbp` folder, `.bsttbp`/`.tbp` ZIP archive, or legacy JSON
 /// descriptor into a [BodockTbpPackageInfo] using `meta.bstsave` /
 /// `manifest.json` / `info.json` (`webUrl`).
@@ -122,8 +204,12 @@ final Map<String, Future<BodockTbpPackageInfo?>> _inFlightTbpResolutions =
     <String, Future<BodockTbpPackageInfo?>>{};
 
 Future<BodockTbpPackageInfo?> resolveTbpPackageInfoImpl(
-  String pathOrDescriptor,
-) async {
+  String pathOrDescriptor, {
+  int maxArchiveBytes = kBodockTbpMaxArchiveBytes,
+  int maxEntryCount = kBodockTbpMaxEntryCount,
+  int maxSingleEntryBytes = kBodockTbpMaxSingleEntryBytes,
+  int maxTotalUncompressedBytes = kBodockTbpMaxTotalUncompressedBytes,
+}) async {
   final raw = pathOrDescriptor.trim();
   if (raw.isEmpty) return null;
 
@@ -155,6 +241,9 @@ Future<BodockTbpPackageInfo?> resolveTbpPackageInfoImpl(
     }
     final work = () async {
       final stat = file.statSync();
+      if (stat.size <= 0 || stat.size > maxArchiveBytes) {
+        return null;
+      }
       final stampValue = '${stat.modified.millisecondsSinceEpoch}:${stat.size}';
       final extractDir = Directory(
         _joinPath(
@@ -198,7 +287,18 @@ Future<BodockTbpPackageInfo?> resolveTbpPackageInfoImpl(
       if (isZip) {
         final hit = await tryReadCached();
         if (hit != null) return hit;
+        if (!preflightTbpZipCentralDirectory(
+          bytes,
+          maxEntryCount: maxEntryCount,
+          maxSingleEntryBytes: maxSingleEntryBytes,
+          maxTotalUncompressedBytes: maxTotalUncompressedBytes,
+        )) {
+          return null;
+        }
         final archive = ZipDecoder().decodeBytes(bytes);
+        if (archive.length > maxEntryCount) {
+          return null;
+        }
         if (!extractDir.existsSync()) {
           extractDir.createSync(recursive: true);
         }
@@ -208,6 +308,7 @@ Future<BodockTbpPackageInfo?> resolveTbpPackageInfoImpl(
           } catch (_) {}
         }
 
+        var extractedTotal = 0;
         for (final entry in archive) {
           if (!entry.isFile) continue;
           final safeRelative = entry.name.replaceAll('\\', '/');
@@ -216,9 +317,17 @@ Future<BodockTbpPackageInfo?> resolveTbpPackageInfoImpl(
           }
           final outPath = _joinPath(extractDir.path, safeRelative);
           if (!_isPathInside(extractDir.path, outPath)) continue;
+          final content = entry.content as List<int>;
+          if (content.length > maxSingleEntryBytes) {
+            return null;
+          }
+          extractedTotal += content.length;
+          if (extractedTotal > maxTotalUncompressedBytes) {
+            return null;
+          }
           final outFile = File(outPath);
           outFile.parent.createSync(recursive: true);
-          outFile.writeAsBytesSync(entry.content as List<int>, flush: true);
+          outFile.writeAsBytesSync(content, flush: true);
         }
         try {
           stampFile.writeAsStringSync(stampValue, flush: true);
