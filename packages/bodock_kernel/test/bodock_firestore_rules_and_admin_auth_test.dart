@@ -48,11 +48,46 @@ void main() {
       rules = File('${root.path}/firestore.rules').readAsStringSync();
     });
 
-    test('defines crash-safe isResourceOwner helper using data.get()', () {
+    test('defines crash-safe isResourceOwner and classroom email helpers', () {
       expect(rules, contains('function isResourceOwner(data)'));
       expect(rules, contains("data.get('uid', '') == request.auth.uid"));
       expect(rules, contains("data.get('ownerUid', '') == request.auth.uid"));
       expect(rules, contains("data.get('email', '') == request.auth.token.email"));
+      expect(rules, contains('function isClassroomEmail()'));
+      expect(rules, contains('function classroomMatchesSchool(schoolId)'));
+      expect(rules, contains(r"\\.bodock\\.local$"));
+    });
+
+    test('teacher_profiles restricts read and write to owner or admin (BDK-R4-01)', () {
+      final block = _extractMatchBlock(rules, 'match /teacher_profiles/{uid}');
+      expect(block, contains('allow read: if isOwner(uid) || isAdmin();'));
+      expect(block, contains('allow write: if isOwner(uid) || isAdmin();'));
+      expect(block, isNot(contains('allow read: if signedIn();')));
+    });
+
+    test('schools subcollections restrict write to admin (BDK-R4-01)', () {
+      final rootBlock = _extractMatchBlock(rules, 'match /schools/{schoolId}');
+      expect(rootBlock, contains('allow write: if isAdmin();'));
+      final subBlock = _extractMatchBlock(rules, 'match /schools/{schoolId}/{document=**}');
+      expect(subBlock, contains('allow write: if isAdmin();'));
+      expect(subBlock, isNot(contains('allow write: if signedIn();')));
+    });
+
+    test('homeroom_notices, devices, classrooms, and eat_calls remove bare signedIn() access (BDK-R4-01)', () {
+      final notices = _extractMatchBlock(rules, 'match /homeroom_notices/{id}');
+      expect(notices, isNot(contains('allow write: if signedIn();')));
+      expect(notices, contains('isResourceOwner(request.resource.data)'));
+
+      final devices = _extractMatchBlock(rules, 'match /devices/{document=**}');
+      expect(devices, isNot(contains('allow read, write: if signedIn();')));
+      expect(devices, contains('isResourceOwner(resource.data)'));
+
+      for (final header in const ['match /classrooms/{id}', 'match /eat_calls/{id}']) {
+        final block = _extractMatchBlock(rules, header);
+        expect(block, isNot(contains('allow read, write: if signedIn();')));
+        expect(block, contains("classroomMatchesSchool(resource.data.get('schoolCode', ''))"));
+        expect(block, contains("classroomMatchesSchool(request.resource.data.get('schoolCode', ''))"));
+      }
     });
 
     test('admins collection blocks non-admin list enumeration', () {
