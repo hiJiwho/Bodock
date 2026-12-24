@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/classroom_routine_preset.dart';
@@ -42,7 +43,9 @@ class WorkspacePersistenceService {
         _keyForOrientation(isLandscape: isLandscape),
         encoded,
       );
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[WorkspacePersistence] saveState failed: $e');
+    }
   }
 
   /// Saves [state] specifically for the requested orientation (`15×9` landscape or
@@ -59,7 +62,9 @@ class WorkspacePersistenceService {
         encoded,
       );
       await prefs.setString(_layoutKey, encoded);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[WorkspacePersistence] saveStateForOrientation failed: $e');
+    }
   }
 
   /// Loads the saved raw layout map for the requested orientation (`isLandscape`),
@@ -73,7 +78,9 @@ class WorkspacePersistenceService {
       if (raw == null || raw.isEmpty) return null;
       final decoded = jsonDecode(raw);
       if (decoded is Map<String, dynamic>) return decoded;
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[WorkspacePersistence] loadStateForOrientation failed: $e');
+    }
     return null;
   }
 
@@ -87,7 +94,9 @@ class WorkspacePersistenceService {
       if (raw == null || raw.isEmpty) return null;
       final decoded = jsonDecode(raw);
       if (decoded is Map<String, dynamic>) return decoded;
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[WorkspacePersistence] loadRawLayout failed: $e');
+    }
     return null;
   }
 
@@ -97,7 +106,9 @@ class WorkspacePersistenceService {
       await prefs.remove(_layoutKey);
       await prefs.remove(_landscapeLayoutKey);
       await prefs.remove(_portraitLayoutKey);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[WorkspacePersistence] clearLayout failed: $e');
+    }
   }
 
   static Map<String, dynamic> _encodeItem(LauncherItem item) => {
@@ -141,7 +152,9 @@ class WorkspacePersistenceService {
         _undoKeyForOrientation(isLandscape: isLandscape),
         jsonEncode(_encodeState(state)),
       );
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[WorkspacePersistence] saveUndoBackup failed: $e');
+    }
   }
 
   /// Loads the latest pre-preset-apply backup snapshot for [isLandscape].
@@ -154,7 +167,9 @@ class WorkspacePersistenceService {
       if (raw == null || raw.isEmpty) return null;
       final decoded = jsonDecode(raw);
       if (decoded is Map<String, dynamic>) return decoded;
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[WorkspacePersistence] loadUndoBackup failed: $e');
+    }
     return null;
   }
 
@@ -163,7 +178,9 @@ class WorkspacePersistenceService {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_undoKeyForOrientation(isLandscape: isLandscape));
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[WorkspacePersistence] clearUndoBackup failed: $e');
+    }
   }
 
   /// Loads user-saved classroom routine presets from SharedPreferences.
@@ -183,11 +200,15 @@ class WorkspacePersistenceService {
             if (!preset.isBuiltIn && preset.id.isNotEmpty) {
               presets.add(preset);
             }
-          } catch (_) {}
+          } catch (e) {
+            debugPrint('[WorkspacePersistence] Skipping corrupt custom preset: $e');
+          }
         }
         return presets;
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[WorkspacePersistence] loadCustomPresets failed: $e');
+    }
     return const <ClassroomRoutinePreset>[];
   }
 
@@ -200,7 +221,9 @@ class WorkspacePersistenceService {
         _customPresetsKey,
         jsonEncode(presets.map((p) => p.toJson()).toList(growable: false)),
       );
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[WorkspacePersistence] _writeCustomPresets failed: $e');
+    }
   }
 
   static Future<void> saveCustomPreset(ClassroomRoutinePreset preset) async {

@@ -201,6 +201,7 @@
     const LOGIN_PORTAL = 'https://login.bodock.753210.xyz';
     const BDM_HOST = 'https://bdm.753210.xyz';
     const STORAGE_KEY = 'bodock_bdo_session_v2';
+    const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
     const VALID_ROLES = new Set(['teacher', 'class', 'student']);
     const SAFE_SCHOOL_ID_RE = /^[A-Za-z0-9가-힣_-]{1,64}$/;
     const SAFE_CLASS_NUM_RE = /^\d{1,2}$/;
@@ -227,13 +228,21 @@
         if (!parsed || typeof parsed !== 'object' || !VALID_ROLES.has(parsed.role)) {
           return null;
         }
+        const expiresAt = Number(parsed.expiresAt);
+        if (!Number.isFinite(expiresAt) || Date.now() >= expiresAt) {
+          clearSession();
+          return null;
+        }
         return parsed;
       } catch {
+        clearSession();
         return null;
       }
     }
     function saveSession(s) {
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(s)); } catch {}
+      const now = Date.now();
+      const payload = { ...s, savedAt: now, expiresAt: now + SESSION_TTL_MS };
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(payload)); } catch {}
     }
     function clearSession() {
       try { localStorage.removeItem(STORAGE_KEY); } catch {}
@@ -264,15 +273,22 @@
     })();
 
     function launchModule(modId, session) {
+      const activeSession = loadSession() || null;
+      if (!activeSession) {
+        alert('세션이 만료되었습니다. 다시 로그인하거나 학급을 선택해 주세요.');
+        render();
+        return;
+      }
+      const targetSession = session && activeSession.role === session.role ? activeSession : session;
       const url = new URL(BDM_HOST);
-      url.searchParams.set('role', session.role);
+      url.searchParams.set('role', targetSession.role);
       url.searchParams.set('mod', modId);
-      if (session.role === 'teacher' && session.token) {
+      if (targetSession.role === 'teacher' && targetSession.token) {
         const frag = new URLSearchParams();
-        frag.set('token', session.token);
+        frag.set('token', targetSession.token);
         url.hash = frag.toString();
       }
-      if ((session.role === 'class' || session.role === 'student') && session.classCode) url.searchParams.set('class', session.classCode);
+      if ((targetSession.role === 'class' || targetSession.role === 'student') && targetSession.classCode) url.searchParams.set('class', targetSession.classCode);
       location.href = url.toString();
     }
 
