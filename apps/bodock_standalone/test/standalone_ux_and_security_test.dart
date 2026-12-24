@@ -459,4 +459,50 @@ void main() {
       expect(find.text('manual-mounted:manual-url-web'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'Failed BDM (broken ZIP or invalid .flutter.BDM EVC) is NOT added to recent BDM history',
+    (tester) async {
+      const store = StandaloneRecentStore();
+      final badEvcZip = _zipBytes({
+        'manifest.json': utf8.encode(jsonEncode({
+          'id': 'broken-flutter-mod',
+          'name': 'Broken Flutter Mod',
+          'version': '1.0.0',
+          'tier': 'third',
+          'format': 'flutter.BDM',
+        })),
+        'module.evc': <int>[0x00, 0x01, 0x02, 0x03],
+      });
+
+      await tester.pumpWidget(
+        BodockStandaloneRunnerApp(
+          launchConfig: const BodockStandaloneLaunchConfig(),
+          hostConfig: const BodockStandaloneHostConfig(useInMemoryStorage: true),
+          recentStore: store,
+          onPickBdmFile: () async => BodockPickedFile(
+            name: 'bad.flutter.BDM',
+            bytes: badEvcZip,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('bodock_standalone_pick_bdm_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('bodock_standalone_error_view')), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const Key('bodock_standalone_back_home_button')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(await store.load(), isEmpty);
+      expect(
+        find.byKey(const Key('bodock_standalone_recent_section')),
+        findsNothing,
+      );
+    },
+  );
 }

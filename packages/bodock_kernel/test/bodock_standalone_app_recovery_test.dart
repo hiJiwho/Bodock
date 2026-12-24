@@ -350,4 +350,63 @@ void main() {
       expect(find.text('info-mounted:info-demo:2'), findsOneWidget);
     },
   );
+
+  test('bodockBuildStandaloneFilePickerCommand brings Windows/macOS/Linux dialogs to foreground', () {
+    final win = bodockBuildStandaloneFilePickerCommand(
+      operatingSystem: 'windows',
+      dialogTitle: 'BDM 파일 선택',
+    );
+    expect(win, isNotNull);
+    final ps = win!.$2.last;
+    expect(ps, contains(r'$owner.TopMost = $true'));
+    expect(ps, contains(r'$owner.Activate()'));
+    expect(ps, contains(r'$d.ShowDialog($owner)'));
+    expect(ps, contains(r'$owner.Dispose()'));
+
+    final mac = bodockBuildStandaloneFilePickerCommand(
+      operatingSystem: 'macos',
+      dialogTitle: 'BDM 파일 선택',
+    );
+    expect(mac, isNotNull);
+    expect(mac!.$2.join(' '), contains('activate'));
+
+    final linux = bodockBuildStandaloneFilePickerCommand(
+      operatingSystem: 'linux',
+      dialogTitle: 'BDM 파일 선택',
+    );
+    expect(linux, isNotNull);
+    expect(linux!.$2, contains('--modal'));
+  });
+
+  testWidgets(
+    'BodockStandaloneApp does NOT invoke onMounted when .flutter.BDM fails EVC build',
+    (tester) async {
+      var mountedCalls = 0;
+      final badEvcZip = _zipBytes({
+        'manifest.json': utf8.encode(jsonEncode({
+          'id': 'bad-evc-no-recent',
+          'name': 'Bad EVC No Recent',
+          'version': '1.0.0',
+          'tier': 'third',
+          'format': 'flutter.BDM',
+        })),
+        'module.evc': <int>[0xDE, 0xAD, 0xBE, 0xEF, 0x00, 0x01],
+      });
+
+      await tester.pumpWidget(
+        BodockStandaloneApp(
+          source: BodockStandaloneBdmSource.bytes(
+            badEvcZip,
+            fileName: 'bad-evc-no-recent.flutter.BDM',
+          ),
+          hostConfig: const BodockStandaloneHostConfig(useInMemoryStorage: true),
+          onMounted: (_) => mountedCalls++,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('bodock_standalone_error_view')), findsOneWidget);
+      expect(mountedCalls, 0);
+    },
+  );
 }
