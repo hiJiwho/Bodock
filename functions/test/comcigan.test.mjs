@@ -668,4 +668,51 @@ await runTest('/api/comcigan/by-neis and /api/comcigan/by-teacher use dynamic ke
   console.log('  [PASS] /api/comcigan/health and invalid timetable code query validation');
 }
 
+await runTest('BDK-R3-05: fallback warning hides raw internal error details and coalesces concurrent session bootstraps', async () => {
+  clearComciSessionCache();
+  globalThis.fetch = async () => {
+    throw new Error('ECONNREFUSED http://comci.net:4082/internal-secret-token');
+  };
+  try {
+    const resp = await worker.fetch(new Request('https://comcigan.753210.xyz/api/comcigan/search?school=양동중'));
+    assert.equal(resp.status, 200);
+    const body = await resp.json();
+    assert.equal(body.fallback, true);
+    assert.ok(!body.warning.includes('ECONNREFUSED'));
+    assert.ok(!body.warning.includes('internal-secret-token'));
+    assert.ok(!body.warning.includes('comci.net:4082'));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  clearComciSessionCache();
+  let bootstrapCalls = 0;
+  const bootstrapHtml = [
+    "<html><script>window.__HourRequestToken='tok_coalesce';",
+    "url:'./121855';var s7='19767l'+encodeURIComponent(sc);btoa(s7+'_2514');",
+    "String.fromCharCode(62,105,43,71,112,96,101,108,93,105,57,118);",
+    "var k=7908;var r=Math.floor(data[i][0]/k)+2;var data3=Number(Db82(data[i][r]));",
+    '</script></html>',
+  ].join('');
+  globalThis.fetch = async (url) => {
+    if (String(url).endsWith('/st')) {
+      bootstrapCalls++;
+      await new Promise((r) => setTimeout(r, 25));
+      return new Response(bootstrapHtml, { status: 200 });
+    }
+    return new Response(JSON.stringify({ 학교검색: [] }), { status: 200 });
+  };
+  try {
+    await Promise.all([
+      worker.fetch(new Request('https://comcigan.753210.xyz/api/comcigan/search?school=테스트1')),
+      worker.fetch(new Request('https://comcigan.753210.xyz/api/comcigan/search?school=테스트2')),
+      worker.fetch(new Request('https://comcigan.753210.xyz/api/comcigan/search?school=테스트3')),
+    ]);
+    assert.equal(bootstrapCalls, 1, 'concurrent cold-start requests should coalesce bootstrap');
+  } finally {
+    globalThis.fetch = originalFetch;
+    clearComciSessionCache();
+  }
+});
+
 console.log(`\nAll ${passed} Comcigan Worker tests passed!`);

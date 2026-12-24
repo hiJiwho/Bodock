@@ -877,4 +877,53 @@ await runTest('Security headers: nosniff on JSON/OPTIONS and active MIME neutral
   assert.strictEqual(mediaRes.headers.get('Cache-Control'), 'no-store');
 });
 
+await runTest('BDK-R3-04: tbp-links caps descriptor size, streams safely, and sanitizes warning reasons', async () => {
+  let mediaFetches = 0;
+  const oversizedHandler = createBdmCloudHandler({
+    fetchImpl: async (url) => {
+      const u = String(url);
+      if (u.includes('/files?')) {
+        return new Response(
+          JSON.stringify({
+            files: [
+              { id: 'big_zip', name: 'heavy.tbp', size: String(2 * 1024 * 1024), modifiedTime: '2026-12-24T00:00:00Z' },
+              { id: 'stream_big', name: 'stream_big.tbp', modifiedTime: '2026-12-24T00:00:00Z' },
+              { id: 'boom_tbp', name: 'boom.tbp', modifiedTime: '2026-12-24T00:00:00Z' },
+              { id: 'ok_tbp', name: 'ok.tbp', modifiedTime: '2026-12-24T00:00:00Z' },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      mediaFetches++;
+      if (u.includes('/files/stream_big?alt=media')) {
+        return new Response('x'.repeat(70 * 1024), { status: 200 });
+      }
+      if (u.includes('/files/boom_tbp?alt=media')) {
+        throw new Error('SECRET_INTERNAL_STACK_TRACE_12345');
+      }
+      if (u.includes('/files/ok_tbp?alt=media')) {
+        return new Response(JSON.stringify({ url: 'https://textbook.example.kr/view/1', title: '수학1' }), { status: 200 });
+      }
+      return new Response('', { status: 404 });
+    },
+  });
+
+  const res = await oversizedHandler.fetch(
+    new Request('https://bodock.753210.xyz/api/bdm-cloud/tbp-links', {
+      headers: { Authorization: 'Bearer tok' },
+    })
+  );
+  assert.strictEqual(res.status, 200);
+  const body = await res.json();
+  assert.strictEqual(body.count, 4);
+  assert.strictEqual(mediaFetches, 3, 'declared oversized file should skip alt=media fetch');
+  assert.strictEqual(body.links[3].url, 'https://textbook.example.kr/view/1');
+  const byId = Object.fromEntries(body.warnings.map((w) => [w.fileId, w.reason]));
+  assert.strictEqual(byId.big_zip, 'descriptor_too_large');
+  assert.strictEqual(byId.stream_big, 'descriptor_too_large');
+  assert.strictEqual(byId.boom_tbp, 'fetch_failed');
+  assert.ok(!JSON.stringify(body).includes('SECRET_INTERNAL_STACK_TRACE_12345'));
+});
+
 console.log(`\nAll ${passed} BDM Cloud Worker tests passed!`);
