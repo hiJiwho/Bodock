@@ -1,0 +1,258 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart';
+import 'package:bodock_kernel/bodock_kernel.dart';
+import 'package:bodock_standalone/main.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+Uint8List _zipBytes(Map<String, List<int>> entries) {
+  final archive = Archive();
+  for (final e in entries.entries) {
+    archive.addFile(ArchiveFile(e.key, e.value.length, e.value));
+  }
+  return Uint8List.fromList(ZipEncoder().encode(archive));
+}
+
+Uint8List _demoWebBdm({
+  String id = 'dropped-demo-web',
+  String name = 'Dropped Demo Web',
+}) {
+  return _zipBytes({
+    'manifest.json': utf8.encode(jsonEncode({
+      'id': id,
+      'name': name,
+      'version': '1.0.0',
+      'tier': 'third',
+      'format': 'web.BDM',
+    })),
+    'index.html': utf8.encode(
+      '<!doctype html><html><head></head><body><p>Drop OK</p></body></html>',
+    ),
+  });
+}
+
+void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+  });
+
+  group('bodockValidateDroppedBdmFile', () {
+    test('accepts valid .flutter.BDM and .web.BDM files within 64 MiB', () {
+      expect(
+        bodockValidateDroppedBdmFile(
+          fileName: 'tbp-viewer.flutter.BDM',
+          sizeBytes: 1024 * 1024,
+        ),
+        isNull,
+      );
+      expect(
+        bodockValidateDroppedBdmFile(
+          fileName: 'timer.web.bdm',
+          sizeBytes: kBodockMaxDroppedBdmBytes,
+        ),
+        isNull,
+      );
+    });
+
+    test('rejects non-BDM extensions, empty files, and oversized files', () {
+      expect(
+        bodockValidateDroppedBdmFile(fileName: 'notes.txt', sizeBytes: 100),
+        isNotNull,
+      );
+      expect(
+        bodockValidateDroppedBdmFile(fileName: 'archive.zip', sizeBytes: 100),
+        isNotNull,
+      );
+      expect(
+        bodockValidateDroppedBdmFile(fileName: 'empty.web.BDM', sizeBytes: 0),
+        isNotNull,
+      );
+      expect(
+        bodockValidateDroppedBdmFile(
+          fileName: 'huge.flutter.BDM',
+          sizeBytes: kBodockMaxDroppedBdmBytes + 1,
+        ),
+        contains('64MB'),
+      );
+    });
+  });
+
+  group('StandaloneRecentStore', () {
+    test('records, deduplicates, caps at maxEntries, removes, and clears', () async {
+      const store = StandaloneRecentStore(maxEntries: 2);
+      expect(await store.load(), isEmpty);
+
+      await store.record(const StandaloneRecentBdmEntry(
+        fileName: 'first.web.BDM',
+        moduleId: 'first',
+        moduleName: 'First',
+        modKind: 'web',
+        openedAtMs: 1,
+        url: 'https://cdn.example.com/first.web.BDM',
+      ));
+      await store.record(const StandaloneRecentBdmEntry(
+        fileName: 'second.flutter.BDM',
+        moduleId: 'second',
+        moduleName: 'Second',
+        modKind: 'flutter',
+        openedAtMs: 2,
+        filePath: r'C:\mods\second.flutter.BDM',
+      ));
+      await store.record(const StandaloneRecentBdmEntry(
+        fileName: 'third.web.BDM',
+        moduleId: 'third',
+        moduleName: 'Third',
+        modKind: 'web',
+        openedAtMs: 3,
+      ));
+
+      final afterCap = await store.load();
+      expect(afterCap.length, 2);
+      expect(afterCap.first.moduleId, 'third');
+      expect(afterCap.last.moduleId, 'second');
+
+      final afterRemove = await store.remove(afterCap.first.dedupeKey);
+      expect(afterRemove.length, 1);
+      expect(afterRemove.single.moduleId, 'second');
+
+      await store.clear();
+      expect(await store.load(), isEmpty);
+    });
+
+    test('strips unsafe URL schemes on record and load', () async {
+      const store = StandaloneRecentStore();
+      await store.record(const StandaloneRecentBdmEntry(
+        fileName: 'evil.web.BDM',
+        moduleId: 'evil',
+        moduleName: 'Evil',
+        modKind: 'web',
+        openedAtMs: 10,
+        url: 'javascript:alert(1)',
+      ));
+      final loaded = await store.load();
+      expect(loaded.length, 1);
+      expect(loaded.single.url, isNull);
+    });
+  });
+
+  testWidgets(
+    'Web drag-and-drop highlights drop zone, rejects invalid drop, mounts valid .web.BDM, and records recent history',
+    (tester) async {
+      void Function(bool)? emitDrag;
+      void Function(BodockPickedFile)? emitDrop;
+      void Function(String)? emitError;
+
+      await tester.pumpWidget(
+        BodockStandaloneRunnerApp(
+          launchConfig: const BodockStandaloneLaunchConfig(),
+          hostConfig: const BodockStandaloneHostConfig(useInMemoryStorage: true),
+          onOpenWebView: (html, url, moduleId) => Text('drop-mounted:$moduleId'),
+          webDropRegistrar: ({
+            required onDragStateChanged,
+            required onFileDropped,
+            required onDropError,
+          }) {
+            emitDrag = onDragStateChanged;
+            emitDrop = onFileDropped;
+            emitError = onDropError;
+            return () {};
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Drag enter highlights drop zone.
+      emitDrag!(true);
+      await tester.pumpAndSettle();
+      expect(find.text('여기에 .BDM 파일을 놓으세요'), findsOneWidget);
+
+      // Dropping an invalid file shows error banner.
+      emitError!('.flutter.BDM 또는 .web.BDM 파일만 드롭할 수 있습니다.');
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('bodock_standalone_picker_error_box')),
+        findsOneWidget,
+      );
+
+      // Dropping a valid .web.BDM mounts it immediately.
+      emitDrop!(BodockPickedFile(
+        name: 'dropped-demo-web.web.BDM',
+        bytes: _demoWebBdm(),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('drop-mounted:dropped-demo-web'), findsOneWidget);
+
+      // Return home shows the newly mounted module in Recent BDM list.
+      await tester.tap(find.byKey(const Key('bodock_standalone_home_button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('bodock_standalone_recent_section')),
+        findsOneWidget,
+      );
+      expect(find.text('Dropped Demo Web'), findsOneWidget);
+
+      // Clear recent list hides the recent section.
+      await tester.tap(
+        find.byKey(const Key('bodock_standalone_clear_recent_button')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('bodock_standalone_recent_section')),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets(
+    'Reopening a cross-origin URL from recent BDM list still requires explicit confirmation',
+    (tester) async {
+      const store = StandaloneRecentStore();
+      await store.record(const StandaloneRecentBdmEntry(
+        fileName: 'remote.web.BDM',
+        moduleId: 'remote-web',
+        moduleName: 'Remote Web',
+        modKind: 'web',
+        openedAtMs: 100,
+        url: 'https://cdn.example.com/remote.web.BDM',
+      ));
+
+      var fetchCount = 0;
+      await tester.pumpWidget(
+        BodockStandaloneRunnerApp(
+          launchConfig: BodockStandaloneLaunchConfig(
+            browserUri: Uri.parse('https://standalone.example.com/'),
+          ),
+          hostConfig: const BodockStandaloneHostConfig(useInMemoryStorage: true),
+          urlLoader: (uri) async {
+            fetchCount++;
+            return _demoWebBdm(id: 'remote-web', name: 'Remote Web');
+          },
+          onOpenWebView: (html, url, moduleId) => Text('recent-url:$moduleId'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Remote Web'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('bodock_standalone_recent_item_0')));
+      await tester.pumpAndSettle();
+
+      expect(fetchCount, 0);
+      expect(
+        find.byKey(const Key('bodock_standalone_cross_origin_confirm_view')),
+        findsOneWidget,
+      );
+
+      await tester.tap(
+        find.byKey(const Key('bodock_standalone_confirm_remote_bdm_button')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(fetchCount, 1);
+      expect(find.text('recent-url:remote-web'), findsOneWidget);
+    },
+  );
+}
