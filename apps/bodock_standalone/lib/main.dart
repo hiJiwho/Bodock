@@ -6,10 +6,12 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import 'src/standalone_recent_store.dart';
+import 'src/standalone_settings_store.dart';
 import 'src/standalone_web_drop_stub.dart'
     if (dart.library.html) 'src/standalone_web_drop_web.dart';
 
 export 'src/standalone_recent_store.dart';
+export 'src/standalone_settings_store.dart';
 export 'src/standalone_web_drop_validation.dart';
 
 const String _kDefinedBdmFile = String.fromEnvironment('BDM_FILE');
@@ -17,6 +19,20 @@ const String _kDefinedBdmAsset = String.fromEnvironment('BDM_ASSET');
 const String _kDefinedBdmUrl = String.fromEnvironment('BDM_URL');
 const String _kDefinedModuleId = String.fromEnvironment('MODULE_ID');
 const String _kDefinedTitle = String.fromEnvironment('APP_TITLE');
+
+/// Strips matching surrounding single or double quotes from a CLI path/URL
+/// argument (common on Windows drag-onto-exe or shortcut invocations).
+String _stripSurroundingQuotes(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.length >= 2) {
+    final first = trimmed[0];
+    final last = trimmed[trimmed.length - 1];
+    if ((first == '"' && last == '"') || (first == "'" && last == "'")) {
+      return trimmed.substring(1, trimmed.length - 1).trim();
+    }
+  }
+  return trimmed;
+}
 
 /// Returns `true` when [rawUrl] is a valid remote `.BDM` URL pointing to a
 /// different origin than [currentOriginUri] and is not present in
@@ -151,25 +167,33 @@ class BodockStandaloneLaunchConfig {
     }
 
     for (final arg in args) {
-      final trimmed = arg.trim();
+      final trimmed = _stripSurroundingQuotes(arg);
       if (trimmed.isEmpty) continue;
       if (trimmed.startsWith('--bdm=')) {
-        final value = trimmed.substring('--bdm='.length).trim();
+        final value = _stripSurroundingQuotes(
+          trimmed.substring('--bdm='.length),
+        );
         if (_looksLikeRemoteUrl(value)) {
           bdmUrl = value;
           bdmFromQuery = false;
-        } else {
+        } else if (value.isNotEmpty) {
           bdmFile = value;
         }
       } else if (trimmed.startsWith('--bdm-url=')) {
-        bdmUrl = trimmed.substring('--bdm-url='.length).trim();
+        bdmUrl = _stripSurroundingQuotes(
+          trimmed.substring('--bdm-url='.length),
+        );
         bdmFromQuery = false;
       } else if (trimmed.startsWith('--bdm-asset=')) {
-        bdmAsset = trimmed.substring('--bdm-asset='.length).trim();
+        bdmAsset = _stripSurroundingQuotes(
+          trimmed.substring('--bdm-asset='.length),
+        );
       } else if (trimmed.startsWith('--module=')) {
-        moduleId = trimmed.substring('--module='.length).trim();
+        moduleId = _stripSurroundingQuotes(
+          trimmed.substring('--module='.length),
+        );
       } else if (trimmed.startsWith('--title=')) {
-        title = trimmed.substring('--title='.length).trim();
+        title = _stripSurroundingQuotes(trimmed.substring('--title='.length));
       } else if (!trimmed.startsWith('--') &&
           trimmed.toLowerCase().endsWith('.bdm') &&
           bdmFile == null &&
@@ -226,6 +250,7 @@ class BodockStandaloneRunnerApp extends StatefulWidget {
     this.urlLoader,
     this.allowedRemoteOrigins = const <String>{},
     this.recentStore = const StandaloneRecentStore(),
+    this.settingsStore = const StandaloneSettingsStore(),
     this.webDropRegistrar,
   });
 
@@ -238,6 +263,7 @@ class BodockStandaloneRunnerApp extends StatefulWidget {
   final Future<Uint8List> Function(Uri uri)? urlLoader;
   final Set<String> allowedRemoteOrigins;
   final StandaloneRecentStore recentStore;
+  final StandaloneSettingsStore settingsStore;
   final StandaloneWebDropRegistrar? webDropRegistrar;
 
   @override
@@ -248,14 +274,18 @@ class BodockStandaloneRunnerApp extends StatefulWidget {
 class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
   BodockStandaloneBdmSource? _initialConfigSource;
   BodockStandaloneBdmSource? _selectedSource;
+  String? _selectedFilePath;
   String? _pendingRemoteUrl;
   String? _confirmedRemoteUrl;
   bool _dismissedInitialSource = false;
   bool _picking = false;
   bool _isDraggingFile = false;
+  bool _showSettings = false;
+  bool _autoReopenAttempted = false;
   String? _pickerError;
   List<StandaloneRecentBdmEntry> _recentEntries =
       const <StandaloneRecentBdmEntry>[];
+  StandaloneSettings _settings = const StandaloneSettings();
   VoidCallback? _disposeWebDrop;
 
   @override
@@ -263,7 +293,7 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
     super.initState();
     _initialConfigSource =
         widget.launchConfig.toSource(urlLoader: widget.urlLoader);
-    unawaited(_loadRecentEntries());
+    unawaited(_loadInitialState());
     final registrar = widget.webDropRegistrar ?? bodockStandaloneAttachWebDrop;
     _disposeWebDrop = registrar(
       onDragStateChanged: (dragging) {
@@ -299,12 +329,58 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
     super.dispose();
   }
 
+  Future<void> _loadInitialState() async {
+    final results = await Future.wait<Object>(<Future<Object>>[
+      widget.recentStore.load(),
+      widget.settingsStore.load(),
+    ]);
+    if (!mounted) return;
+    final loadedRecent = results[0] as List<StandaloneRecentBdmEntry>;
+    final loadedSettings = results[1] as StandaloneSettings;
+
+    setState(() {
+      _recentEntries = loadedRecent;
+      _settings = loadedSettings;
+    });
+
+    if (!_autoReopenAttempted &&
+        loadedSettings.autoReopenLastBdm &&
+        _selectedSource == null &&
+        widget.sourceOverride == null &&
+        _initialConfigSource == null &&
+        loadedRecent.isNotEmpty) {
+      _autoReopenAttempted = true;
+      final candidate = loadedRecent.firstWhere(
+        (e) =>
+            (e.url != null && e.url!.trim().isNotEmpty) ||
+            (!kIsWeb && e.filePath != null && e.filePath!.trim().isNotEmpty),
+        orElse: () => const StandaloneRecentBdmEntry(
+          fileName: '',
+          moduleId: '',
+          moduleName: '',
+          modKind: 'flutter',
+          openedAtMs: 0,
+        ),
+      );
+      if (candidate.fileName.isNotEmpty) {
+        _handleOpenRecentEntry(candidate);
+      }
+    }
+  }
+
   Future<void> _loadRecentEntries() async {
     final loaded = await widget.recentStore.load();
     if (!mounted) return;
     setState(() {
       _recentEntries = loaded;
     });
+  }
+
+  Future<void> _updateSettings(StandaloneSettings next) async {
+    setState(() {
+      _settings = next;
+    });
+    await widget.settingsStore.save(next);
   }
 
   void _handleDroppedBdmFile(BodockPickedFile dropped) {
@@ -322,8 +398,10 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
     }
     setState(() {
       _isDraggingFile = false;
+      _showSettings = false;
       _pickerError = null;
       _pendingRemoteUrl = null;
+      _selectedFilePath = dropped.path;
       _selectedSource = BodockStandaloneBdmSource.bytes(
         dropped.bytes,
         fileName: dropped.name,
@@ -358,8 +436,10 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
       }
       setState(() {
         _picking = false;
+        _showSettings = false;
         _pickerError = null;
         _pendingRemoteUrl = null;
+        _selectedFilePath = picked.path;
         _selectedSource = BodockStandaloneBdmSource.bytes(
           picked.bytes,
           fileName: picked.name,
@@ -379,9 +459,11 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
     bodockWebScrubQueryParams(const <String>['bdm']);
     setState(() {
       _selectedSource = null;
+      _selectedFilePath = null;
       _pendingRemoteUrl = null;
       _confirmedRemoteUrl = null;
       _dismissedInitialSource = true;
+      _showSettings = false;
       _pickerError = null;
     });
     unawaited(_loadRecentEntries());
@@ -395,13 +477,15 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
         source.fileName?.trim().isNotEmpty == true
             ? source.fileName!.trim()
             : '${mount.moduleId}.${mount.isWebModule ? 'web' : 'flutter'}.BDM';
+    final effectivePath = source.filePath ??
+        (identical(source, _selectedSource) ? _selectedFilePath : null);
     final entry = StandaloneRecentBdmEntry(
       fileName: displayFileName,
       moduleId: mount.moduleId,
       moduleName: mount.manifest.name,
       modKind: mount.isWebModule ? 'web' : 'flutter',
       openedAtMs: DateTime.now().millisecondsSinceEpoch,
-      filePath: source.filePath,
+      filePath: effectivePath,
       url: source.url,
     );
     unawaited(
@@ -424,14 +508,17 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
             allowedOrigins: widget.allowedRemoteOrigins,
           )) {
         setState(() {
+          _showSettings = false;
           _pickerError = null;
           _pendingRemoteUrl = url;
         });
         return;
       }
       setState(() {
+        _showSettings = false;
         _pickerError = null;
         _pendingRemoteUrl = null;
+        _selectedFilePath = null;
         _selectedSource = BodockStandaloneBdmSource.url(
           url,
           moduleId: entry.moduleId.isNotEmpty ? entry.moduleId : null,
@@ -445,8 +532,10 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
     final filePath = entry.filePath?.trim();
     if (!kIsWeb && filePath != null && filePath.isNotEmpty) {
       setState(() {
+        _showSettings = false;
         _pickerError = null;
         _pendingRemoteUrl = null;
+        _selectedFilePath = filePath;
         _selectedSource = BodockStandaloneBdmSource.file(
           filePath,
           moduleId: entry.moduleId.isNotEmpty ? entry.moduleId : null,
@@ -486,6 +575,131 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
     return '${entry.fileName} (다시 선택)';
   }
 
+  ThemeData _lightTheme() {
+    return ThemeData(
+      useMaterial3: true,
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: BodockColors.primary,
+        brightness: Brightness.light,
+      ),
+      fontFamily: bodockKoreanFontFamily,
+      fontFamilyFallback: bodockKoreanFontFallback,
+    );
+  }
+
+  ThemeData _darkTheme() {
+    return bodockThemeData().copyWith(
+      scaffoldBackgroundColor: BodockSurfaceTokens.bg,
+    );
+  }
+
+  Widget _buildSettingsScreen() {
+    return MaterialApp(
+      title: widget.launchConfig.title ?? 'Bo-dock Standalone',
+      debugShowCheckedModeBanner: false,
+      theme: _lightTheme(),
+      darkTheme: _darkTheme(),
+      themeMode: _settings.themeMode,
+      home: Scaffold(
+        appBar: AppBar(
+          leading: IconButton(
+            key: const Key('bodock_standalone_settings_close_button'),
+            tooltip: '닫기',
+            icon: const Icon(Icons.arrow_back_rounded),
+            onPressed: () {
+              setState(() {
+                _showSettings = false;
+              });
+            },
+          ),
+          title: const Text('Standalone 설정'),
+        ),
+        body: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 500),
+              child: Card(
+                key: const Key('bodock_standalone_settings_view'),
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text(
+                        '화면 테마',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      SegmentedButton<ThemeMode>(
+                        key: const Key('bodock_standalone_theme_selector'),
+                        segments: const <ButtonSegment<ThemeMode>>[
+                          ButtonSegment<ThemeMode>(
+                            value: ThemeMode.dark,
+                            label: Text('다크'),
+                            icon: Icon(Icons.dark_mode_outlined, size: 16),
+                          ),
+                          ButtonSegment<ThemeMode>(
+                            value: ThemeMode.light,
+                            label: Text('라이트'),
+                            icon: Icon(Icons.light_mode_outlined, size: 16),
+                          ),
+                          ButtonSegment<ThemeMode>(
+                            value: ThemeMode.system,
+                            label: Text('시스템'),
+                            icon: Icon(Icons.settings_brightness_outlined, size: 16),
+                          ),
+                        ],
+                        selected: <ThemeMode>{_settings.themeMode},
+                        onSelectionChanged: (selection) {
+                          if (selection.isEmpty) return;
+                          unawaited(
+                            _updateSettings(
+                              _settings.copyWith(themeMode: selection.first),
+                            ),
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 20),
+                      const Divider(height: 1),
+                      SwitchListTile(
+                        key: const Key('bodock_standalone_auto_reopen_switch'),
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text(
+                          '최근 BDM 자동 다시 열기',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        subtitle: const Text(
+                          '앱 시작 시 별도 파일 지정이 없으면 마지막으로 실행한 로컬/HTTPS BDM을 자동으로 엽니다. (외부 출처 URL은 실행 전 확인 유지)',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        value: _settings.autoReopenLastBdm,
+                        onChanged: (value) {
+                          unawaited(
+                            _updateSettings(
+                              _settings.copyWith(autoReopenLastBdm: value),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildCrossOriginConfirmScreen(
     String remoteUrl, {
     required bool fromRecent,
@@ -502,9 +716,10 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
     return MaterialApp(
       title: widget.launchConfig.title ?? 'Bo-dock Standalone',
       debugShowCheckedModeBanner: false,
-      theme: bodockThemeData(),
+      theme: _lightTheme(),
+      darkTheme: _darkTheme(),
+      themeMode: _settings.themeMode,
       home: Scaffold(
-        backgroundColor: BodockSurfaceTokens.bg,
         appBar: AppBar(
           title: const Row(
             mainAxisSize: MainAxisSize.min,
@@ -710,6 +925,10 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
 
   @override
   Widget build(BuildContext context) {
+    if (_showSettings) {
+      return _buildSettingsScreen();
+    }
+
     if (_pendingRemoteUrl != null && _pendingRemoteUrl!.isNotEmpty) {
       return _buildCrossOriginConfirmScreen(
         _pendingRemoteUrl!,
@@ -746,11 +965,17 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
       return BodockStandaloneApp(
         source: source,
         title: widget.launchConfig.title,
+        themeMode: _settings.themeMode,
         hostConfig: widget.hostConfig,
         onOpenWebView: widget.onOpenWebView,
         onMounted: (mount) => _handleModuleMounted(source, mount),
         onSelectAnotherBdm: _handlePickBdmFile,
         onReturnHome: _handleReturnHome,
+        onOpenSettings: () {
+          setState(() {
+            _showSettings = true;
+          });
+        },
       );
     }
 
@@ -760,9 +985,10 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
     return MaterialApp(
       title: widget.launchConfig.title ?? 'Bo-dock Standalone',
       debugShowCheckedModeBanner: false,
-      theme: bodockThemeData(),
+      theme: _lightTheme(),
+      darkTheme: _darkTheme(),
+      themeMode: _settings.themeMode,
       home: Scaffold(
-        backgroundColor: BodockSurfaceTokens.bg,
         appBar: AppBar(
           title: const Row(
             mainAxisSize: MainAxisSize.min,
@@ -772,6 +998,18 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
               Text('Bo-dock Standalone'),
             ],
           ),
+          actions: [
+            IconButton(
+              key: const Key('bodock_standalone_settings_button'),
+              tooltip: '설정',
+              icon: const Icon(Icons.settings_outlined),
+              onPressed: () {
+                setState(() {
+                  _showSettings = true;
+                });
+              },
+            ),
+          ],
         ),
         body: Center(
           child: SingleChildScrollView(

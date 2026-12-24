@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -38,11 +39,36 @@ void main() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
   });
 
+  test('bodockSanitizeDiagnosticSource strips query strings, fragments, and userinfo', () {
+    expect(
+      bodockSanitizeDiagnosticSource(
+        'https://user:secret@cdn.example.com:8443/mods/demo.web.BDM?token=abc#sec',
+      ),
+      'https://cdn.example.com:8443/mods/demo.web.BDM',
+    );
+    expect(
+      bodockSanitizeDiagnosticSource(r'C:\Users\teacher\demo.flutter.BDM'),
+      r'C:\Users\teacher\demo.flutter.BDM',
+    );
+  });
+
+  test('bodockBuildStandaloneFilePickerCommand strips shell metacharacters from dialog title', () {
+    final win = bodockBuildStandaloneFilePickerCommand(
+      operatingSystem: 'windows',
+      dialogTitle: 'Open \$(calc); `whoami` | "BDM"',
+    );
+    expect(win, isNotNull);
+    final psScript = win!.$2.last;
+    expect(psScript, isNot(contains('whoami`')));
+    expect(psScript, isNot(contains('\$(calc)')));
+  });
+
   testWidgets(
-    'BodockStandaloneApp shows structured error + recovery buttons for ZIP missing manifest.json',
+    'BodockStandaloneApp shows structured error + recovery + copy diagnostics for ZIP missing manifest.json',
     (tester) async {
       var pickCalled = false;
       var homeCalled = false;
+      String? copiedReport;
 
       final noManifestZip = _zipBytes({
         'readme.txt': utf8.encode('not a valid BDM'),
@@ -57,6 +83,7 @@ void main() {
           hostConfig: const BodockStandaloneHostConfig(useInMemoryStorage: true),
           onSelectAnotherBdm: () => pickCalled = true,
           onReturnHome: () => homeCalled = true,
+          onCopyDiagnostics: (report) async => copiedReport = report,
         ),
       );
       await tester.pumpAndSettle();
@@ -76,9 +103,21 @@ void main() {
         findsOneWidget,
       );
       expect(
+        find.byKey(const Key('bodock_standalone_copy_diagnostics_button')),
+        findsOneWidget,
+      );
+      expect(
         find.byKey(const Key('bodock_standalone_back_home_button')),
         findsOneWidget,
       );
+
+      await tester.tap(
+        find.byKey(const Key('bodock_standalone_copy_diagnostics_button')),
+      );
+      await tester.pumpAndSettle();
+      expect(copiedReport, contains('=== Bo-dock Standalone Diagnostics ==='));
+      expect(copiedReport, contains(BodockBdmPackageErrorCodes.missingManifest));
+      expect(copiedReport, contains('Source: broken.web.BDM'));
 
       await tester.tap(
         find.byKey(const Key('bodock_standalone_error_pick_bdm_button')),
@@ -152,6 +191,64 @@ void main() {
       expect(find.byKey(const Key('bodock_standalone_error_view')), findsOneWidget);
       expect(find.text('Flutter 모듈(bad-flutter-mod)을 실행할 수 없습니다'), findsOneWidget);
       expect(find.text('E_FLUTTER_EVC_RENDER_FAILED'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'BodockStandaloneApp maps missing local BDM file to E_BDM_FILE_NOT_FOUND in Korean',
+    (tester) async {
+      await tester.pumpWidget(
+        const BodockStandaloneApp(
+          source: BodockStandaloneBdmSource.file('/nonexistent/path/missing.web.BDM'),
+          hostConfig: BodockStandaloneHostConfig(useInMemoryStorage: true),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('BDM 파일을 찾을 수 없습니다'), findsOneWidget);
+      expect(find.text('E_BDM_FILE_NOT_FOUND'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'BodockStandaloneApp loading cancel button aborts in-flight load cleanly',
+    (tester) async {
+      final completer = Completer<Uint8List>();
+
+      await tester.pumpWidget(
+        BodockStandaloneApp(
+          source: BodockStandaloneBdmSource.url(
+            'https://cdn.example.com/slow.web.BDM',
+            urlLoader: (uri) => completer.future,
+          ),
+          hostConfig: const BodockStandaloneHostConfig(useInMemoryStorage: true),
+          onOpenWebView: (html, url, moduleId) => Text('mounted:$moduleId'),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byKey(const Key('bodock_standalone_loading_view')), findsOneWidget);
+      expect(
+        find.byKey(const Key('bodock_standalone_cancel_loading_button')),
+        findsOneWidget,
+      );
+
+      await tester.tap(
+        find.byKey(const Key('bodock_standalone_cancel_loading_button')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('모듈 로딩이 취소되었습니다'), findsOneWidget);
+      expect(find.text('E_BDM_LOAD_CANCELLED'), findsOneWidget);
+
+      // Late completion after cancel must not mount the stale module.
+      completer.complete(_validWebBdm());
+      await tester.pumpAndSettle();
+      expect(find.text('mounted:recovery-demo-web'), findsNothing);
+      expect(find.text('E_BDM_LOAD_CANCELLED'), findsOneWidget);
     },
   );
 

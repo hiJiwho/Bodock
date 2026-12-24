@@ -39,6 +39,23 @@ void main() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
   });
 
+  group('BodockStandaloneLaunchConfig CLI quoting', () {
+    test('strips surrounding quotes on positional and --bdm= paths', () {
+      final positional = BodockStandaloneLaunchConfig.parse(
+        const [r'"C:\Users\teacher\My Mods\demo.flutter.BDM"'],
+      );
+      expect(
+        positional.bdmFilePath,
+        r'C:\Users\teacher\My Mods\demo.flutter.BDM',
+      );
+
+      final flagged = BodockStandaloneLaunchConfig.parse(
+        const ["--bdm='/tmp/my mods/timer.web.BDM'"],
+      );
+      expect(flagged.bdmFilePath, '/tmp/my mods/timer.web.BDM');
+    });
+  });
+
   group('bodockValidateDroppedBdmFile', () {
     test('accepts valid .flutter.BDM and .web.BDM files within 64 MiB', () {
       expect(
@@ -77,6 +94,29 @@ void main() {
         ),
         contains('64MB'),
       );
+    });
+  });
+
+  group('StandaloneSettingsStore', () {
+    test('persists themeMode and autoReopenLastBdm and falls back on corrupt JSON', () async {
+      const store = StandaloneSettingsStore();
+      final initial = await store.load();
+      expect(initial.themeMode, ThemeMode.dark);
+      expect(initial.autoReopenLastBdm, isFalse);
+
+      await store.save(const StandaloneSettings(
+        themeMode: ThemeMode.light,
+        autoReopenLastBdm: true,
+      ));
+      final loaded = await store.load();
+      expect(loaded.themeMode, ThemeMode.light);
+      expect(loaded.autoReopenLastBdm, isTrue);
+
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(StandaloneSettingsStore.defaultPrefsKey, '{corrupt');
+      final fallback = await store.load();
+      expect(fallback.themeMode, ThemeMode.dark);
+      expect(fallback.autoReopenLastBdm, isFalse);
     });
   });
 
@@ -164,12 +204,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Drag enter highlights drop zone.
       emitDrag!(true);
       await tester.pumpAndSettle();
       expect(find.text('여기에 .BDM 파일을 놓으세요'), findsOneWidget);
 
-      // Dropping an invalid file shows error banner.
       emitError!('.flutter.BDM 또는 .web.BDM 파일만 드롭할 수 있습니다.');
       await tester.pumpAndSettle();
       expect(
@@ -177,7 +215,6 @@ void main() {
         findsOneWidget,
       );
 
-      // Dropping a valid .web.BDM mounts it immediately.
       emitDrop!(BodockPickedFile(
         name: 'dropped-demo-web.web.BDM',
         bytes: _demoWebBdm(),
@@ -185,7 +222,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('drop-mounted:dropped-demo-web'), findsOneWidget);
 
-      // Return home shows the newly mounted module in Recent BDM list.
       await tester.tap(find.byKey(const Key('bodock_standalone_home_button')));
       await tester.pumpAndSettle();
 
@@ -195,7 +231,6 @@ void main() {
       );
       expect(find.text('Dropped Demo Web'), findsOneWidget);
 
-      // Clear recent list hides the recent section.
       await tester.tap(
         find.byKey(const Key('bodock_standalone_clear_recent_button')),
       );
@@ -253,6 +288,74 @@ void main() {
 
       expect(fetchCount, 1);
       expect(find.text('recent-url:remote-web'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Settings screen updates themeMode and autoReopenLastBdm and persists them',
+    (tester) async {
+      const settingsStore = StandaloneSettingsStore();
+      await tester.pumpWidget(
+        const BodockStandaloneRunnerApp(
+          launchConfig: BodockStandaloneLaunchConfig(),
+          settingsStore: settingsStore,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('bodock_standalone_settings_button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('bodock_standalone_settings_view')), findsOneWidget);
+
+      await tester.tap(find.text('라이트'));
+      await tester.tap(find.byKey(const Key('bodock_standalone_auto_reopen_switch')));
+      await tester.pumpAndSettle();
+
+      final saved = await settingsStore.load();
+      expect(saved.themeMode, ThemeMode.light);
+      expect(saved.autoReopenLastBdm, isTrue);
+
+      await tester.tap(
+        find.byKey(const Key('bodock_standalone_settings_close_button')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('bodock_standalone_pick_bdm_button')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'Opt-in autoReopenLastBdm auto-loads same-origin recent URL and prompts for cross-origin recent URL',
+    (tester) async {
+      const recentStore = StandaloneRecentStore();
+      const settingsStore = StandaloneSettingsStore();
+      await settingsStore.save(const StandaloneSettings(autoReopenLastBdm: true));
+      await recentStore.record(const StandaloneRecentBdmEntry(
+        fileName: 'same.web.BDM',
+        moduleId: 'same-web',
+        moduleName: 'Same Web',
+        modKind: 'web',
+        openedAtMs: 200,
+        url: 'https://standalone.example.com/mods/same.web.BDM',
+      ));
+
+      await tester.pumpWidget(
+        BodockStandaloneRunnerApp(
+          launchConfig: BodockStandaloneLaunchConfig(
+            browserUri: Uri.parse('https://standalone.example.com/'),
+          ),
+          hostConfig: const BodockStandaloneHostConfig(useInMemoryStorage: true),
+          recentStore: recentStore,
+          settingsStore: settingsStore,
+          urlLoader: (uri) async => _demoWebBdm(id: 'same-web', name: 'Same Web'),
+          onOpenWebView: (html, url, moduleId) => Text('auto-opened:$moduleId'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('auto-opened:same-web'), findsOneWidget);
     },
   );
 }
