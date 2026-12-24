@@ -60,7 +60,35 @@ if ($hasZip -eq $hasDir) {
   throw "Specify exactly one of -StandaloneZip or -StandaloneDir."
 }
 
-# 3. Prepare output directory
+# 3. Guard against overlapping input/output paths before creating/removing OutputDir
+function Test-PathInsideDirectory {
+  param(
+    [Parameter(Mandatory = $true)][string]$CandidatePath,
+    [Parameter(Mandatory = $true)][string]$DirectoryPath
+  )
+  $fullCandidate = [System.IO.Path]::GetFullPath($CandidatePath).TrimEnd('\', '/')
+  $fullDir = [System.IO.Path]::GetFullPath($DirectoryPath).TrimEnd('\', '/')
+  if ($fullCandidate.Equals($fullDir, [System.StringComparison]::OrdinalIgnoreCase)) {
+    return $true
+  }
+  $prefix = $fullDir + [System.IO.Path]::DirectorySeparatorChar
+  return $fullCandidate.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)
+}
+
+if (Test-PathInsideDirectory -CandidatePath $bdmItem.FullName -DirectoryPath $OutputDir) {
+  throw "BdmPath must not be located inside OutputDir: $BdmPath"
+}
+if ($hasZip -and (Test-PathInsideDirectory -CandidatePath $StandaloneZip -DirectoryPath $OutputDir)) {
+  throw "StandaloneZip must not be located inside OutputDir: $StandaloneZip"
+}
+if ($hasDir -and (Test-PathInsideDirectory -CandidatePath $StandaloneDir -DirectoryPath $OutputDir)) {
+  throw "StandaloneDir must not be located inside OutputDir: $StandaloneDir"
+}
+if (-not [string]::IsNullOrWhiteSpace($OutputZip) -and (Test-PathInsideDirectory -CandidatePath $OutputZip -DirectoryPath $OutputDir)) {
+  throw "OutputZip must not be located inside OutputDir: $OutputZip"
+}
+
+# 4. Prepare output directory
 if (Test-Path -LiteralPath $OutputDir) {
   if (-not $Force) {
     throw "OutputDir already exists: $OutputDir (pass -Force to overwrite)"

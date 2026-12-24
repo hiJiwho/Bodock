@@ -715,6 +715,7 @@ class BodockEvcRuntime {
     required String libraryUri,
     required String functionName,
     Map<String, Object?> arguments = const {},
+    bool allowRollback = true,
   }) async {
     final resolvedId = resolveInstalledModuleId(moduleId) ?? moduleId;
     try {
@@ -740,7 +741,7 @@ class BodockEvcRuntime {
         '[BodockEvcRuntime] executeFunction($resolvedId::$functionName) failed: $errMsg\n$st',
       );
       unload(resolvedId);
-      final rolled = await abStore.rollback(resolvedId);
+      final rolled = allowRollback ? await abStore.rollback(resolvedId) : false;
       if (rolled) {
         try {
           final rt = await loadModule(resolvedId);
@@ -751,6 +752,7 @@ class BodockEvcRuntime {
               arguments: arguments,
             );
             final unwrapped = result is $Value ? result.$value : result;
+            _lastErrors.remove(resolvedId);
             return BodockEvcExecResult(
               ok: true,
               value: unwrapped,
@@ -786,10 +788,12 @@ class BodockEvcRuntime {
     String? err = res.error;
     if (!res.ok && arguments.isNotEmpty) {
       // Fallback to zero-arg buildRoot() when module doesn't accept params.
+      // Disable rollback on retry so we never ping-pong back to a broken slot.
       final retry = await executeFunction(
         moduleId: moduleId,
         libraryUri: libraryUri,
         functionName: entryFunction,
+        allowRollback: false,
       );
       if (retry.ok && retry.value is Widget) {
         return retry.value as Widget;
