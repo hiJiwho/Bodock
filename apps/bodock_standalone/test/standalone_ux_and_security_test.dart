@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -668,6 +669,21 @@ void main() {
 
       expect(find.textContaining('localhost:8010/webtest.web.bdm'), findsOneWidget);
       expect(find.textContaining('localhost:8011/webtest.web.bdm'), findsOneWidget);
+    },
+  );
+
+  test(
+    'BDK-R6-05: standalone_web_drop_web handles onAbort and guards duplicate callbacks via settle()',
+    () {
+      final src = File('lib/src/standalone_web_drop_web.dart').readAsStringSync();
+      expect(src, contains('reader.onAbort.listen'));
+      expect(src, contains('reader.onError.listen'));
+      expect(src, contains('reader.onLoadEnd.listen'));
+      expect(src, contains('var settled = false;'));
+      expect(src, contains('if (settled) return;'));
+      expect(src, contains('abortSub?.cancel()'));
+      expect(src, contains('errorSub?.cancel()'));
+      expect(src, contains('loadEndSub?.cancel()'));
     },
   );
 }

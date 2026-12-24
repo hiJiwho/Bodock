@@ -185,7 +185,7 @@ void main() {
       final byClass = respKey['byClass'] as Map<String, dynamic>;
       final classKey = byClass[r'$class_key'] as Map<String, dynamic>;
 
-      expect(classKey['.read'], isTrue);
+      expect(classKey['.read'], equals('auth != null'));
       expect(classKey['.write'], equals('auth != null'));
       expect(classKey['.validate'].toString(), contains('respondedAt'));
       expect(classKey['.validate'].toString(), contains('classLabel'));

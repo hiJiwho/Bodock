@@ -31,6 +31,29 @@ String bodockSanitizeDiagnosticSource(String? raw) {
     );
     return cleaned.toString();
   }
+  // Fallback for non-standard/malformed URLs (e.g. unescaped spaces or other
+  // URI schemes): strip fragment, query string, and userinfo.
+  final schemeMatch = RegExp(r'^([a-zA-Z][a-zA-Z0-9+.\-]*://)(.*)$').firstMatch(
+    trimmed,
+  );
+  if (schemeMatch != null) {
+    final scheme = schemeMatch.group(1)!;
+    var rest = schemeMatch.group(2)!;
+    final fragIdx = rest.indexOf('#');
+    if (fragIdx >= 0) {
+      rest = rest.substring(0, fragIdx);
+    }
+    final queryIdx = rest.indexOf('?');
+    if (queryIdx >= 0) {
+      rest = rest.substring(0, queryIdx);
+    }
+    final slashIdx = rest.indexOf('/');
+    final authority = slashIdx >= 0 ? rest.substring(0, slashIdx) : rest;
+    final path = slashIdx >= 0 ? rest.substring(slashIdx) : '';
+    final atIdx = authority.lastIndexOf('@');
+    final hostPart = atIdx >= 0 ? authority.substring(atIdx + 1) : authority;
+    return '$scheme$hostPart$path';
+  }
   return trimmed;
 }
 

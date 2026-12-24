@@ -3,7 +3,7 @@
     ".read": false,
     ".write": false,
     "eat_calls": {
-      ".read": true,
+      ".read": "auth != null",
       ".indexOn": [
         "schoolCode",
         "cafeteriaNum",
@@ -11,6 +11,7 @@
         "lastActive"
       ],
       "$doc_id": {
+        ".read": true,
         ".write": "auth != null && (!newData.exists() || newData.hasChildren(['schoolCode', 'grade', 'classNum']) || (data.exists() && newData.child('schoolCode').val() == data.child('schoolCode').val())) && (auth.token.email == null || !auth.token.email.toLowerCase().endsWith('.bodock.local') || (newData.exists() && newData.child('schoolCode').isString() && $doc_id.beginsWith(newData.child('schoolCode').val() + '_') && auth.token.email.toLowerCase().endsWith('@' + newData.child('schoolCode').val().toLowerCase() + '.bodock.local')) || (!newData.exists() && data.exists() && data.child('schoolCode').isString() && auth.token.email.toLowerCase().endsWith('@' + data.child('schoolCode').val().toLowerCase() + '.bodock.local')))",
         ".validate": "!newData.exists() || (newData.hasChildren(['schoolCode']) && newData.child('schoolCode').isString())",
         "schoolCode": {
@@ -73,18 +74,18 @@
     },
     "classrooms": {
       "$school": {
-        ".read": true,
+        ".read": "auth != null && (auth.token.email == null || !auth.token.email.toLowerCase().endsWith('.bodock.local') || auth.token.email.toLowerCase().endsWith('@' + $school.toLowerCase() + '.bodock.local'))",
         ".write": "auth != null && (auth.token.email == null || !auth.token.email.toLowerCase().endsWith('.bodock.local') || auth.token.email.toLowerCase().endsWith('@' + $school.toLowerCase() + '.bodock.local'))"
       }
     },
     "demo_active_devices": {
-      ".read": true,
+      ".read": "auth != null",
       "$device_id": {
         ".write": "auth != null"
       }
     },
     "meal_votes": {
-      ".read": true,
+      ".read": "auth != null",
       "$vote_key": {
         ".write": "auth != null"
       }
@@ -252,7 +253,7 @@
     },
     "message_responses": {
       "$resp_key": {
-        ".read": true,
+        ".read": "auth != null",
         ".write": "auth != null",
         ".validate": "!newData.exists() || (newData.hasChildren(['respondedAt']) && newData.child('respondedAt').isNumber())",
         "response": {
@@ -275,7 +276,7 @@
         },
         "byClass": {
           "$class_key": {
-            ".read": true,
+            ".read": "auth != null",
             ".write": "auth != null",
             ".validate": "!newData.exists() || (newData.hasChildren(['respondedAt', 'classLabel']) && newData.child('respondedAt').isNumber() && newData.child('classLabel').isString())",
             "response": {
@@ -309,7 +310,7 @@
     "teacher_inbox": {
       "$school": {
         "$target_key": {
-          ".read": true,
+          ".read": "auth != null && (auth.token.email == null || !auth.token.email.toLowerCase().endsWith('.bodock.local') || auth.token.email.toLowerCase().endsWith('@' + $school.toLowerCase() + '.bodock.local'))",
           ".write": "auth != null && (auth.token.email == null || !auth.token.email.toLowerCase().endsWith('.bodock.local') || auth.token.email.toLowerCase().endsWith('@' + $school.toLowerCase() + '.bodock.local'))",
           "$msg_key": {
             ".validate": "!newData.exists() || (newData.hasChildren(['schoolId', 'sentAt']) && newData.child('schoolId').isString() && newData.child('sentAt').isNumber())"
@@ -350,7 +351,7 @@
     },
     "cloud_notes": {
       "$room_key": {
-        ".read": true,
+        ".read": "auth != null",
         ".write": "auth != null"
       }
     },
