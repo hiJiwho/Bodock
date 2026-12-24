@@ -27,6 +27,17 @@ void main() {
       expect(ssoHtml, isNot(contains('127.0.0.1')));
     });
 
+    test('includes owned .web.app origins used by sso-client.js consumers', () {
+      for (final origin in const [
+        'https://bdm.web.app',
+        'https://bodock-admin.web.app',
+        'https://bdo.web.app',
+        'https://bodock-by-jiwho.web.app',
+      ]) {
+        expect(ssoHtml, contains("'$origin'"));
+      }
+    });
+
     test('validates event.source matches window.parent before handling postMessage', () {
       expect(
         ssoHtml,
