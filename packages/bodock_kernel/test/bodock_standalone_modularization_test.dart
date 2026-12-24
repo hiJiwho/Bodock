@@ -1450,6 +1450,48 @@ void main() {
       );
       expect(bodockSanitizeDiagnosticSource('   '), '(unknown)');
     });
+
+    test('bodockDiscoverBundledBdm discovers single adjacent BDM, honors standalone_bundle.json, and rejects traversal', () async {
+      final tmp = await Directory.systemTemp.createTemp('bodock_bundle_test_');
+      try {
+        // 0 .BDM files -> null
+        expect(bodockDiscoverBundledBdm(executableDir: tmp.path), isNull);
+
+        // Exactly 1 .BDM file -> auto-discovered
+        final one = File('${tmp.path}/alpha.web.BDM')..writeAsBytesSync([1, 2, 3]);
+        final foundSingle = bodockDiscoverBundledBdm(executableDir: tmp.path);
+        expect(foundSingle, isNotNull);
+        expect(foundSingle!.path, one.path);
+        expect(foundSingle.moduleId, isNull);
+        expect(foundSingle.title, isNull);
+
+        // 2 .BDM files without manifest -> ambiguous -> null
+        final two = File('${tmp.path}/beta.flutter.BDM')..writeAsBytesSync([4, 5, 6]);
+        expect(bodockDiscoverBundledBdm(executableDir: tmp.path), isNull);
+
+        // With standalone_bundle.json -> picks specified file + metadata
+        File('${tmp.path}/standalone_bundle.json').writeAsStringSync(
+          jsonEncode({
+            'bdmFile': 'beta.flutter.BDM',
+            'moduleId': 'beta-mod',
+            'title': 'Beta Viewer',
+          }),
+        );
+        final foundManifest = bodockDiscoverBundledBdm(executableDir: tmp.path);
+        expect(foundManifest, isNotNull);
+        expect(foundManifest!.path, two.path);
+        expect(foundManifest.moduleId, 'beta-mod');
+        expect(foundManifest.title, 'Beta Viewer');
+
+        // Path traversal in standalone_bundle.json -> rejected (returns null)
+        File('${tmp.path}/standalone_bundle.json').writeAsStringSync(
+          jsonEncode({'bdmFile': '../evil.BDM'}),
+        );
+        expect(bodockDiscoverBundledBdm(executableDir: tmp.path), isNull);
+      } finally {
+        await tmp.delete(recursive: true);
+      }
+    });
   });
 }
 

@@ -255,7 +255,20 @@ class BodockStandaloneLaunchConfig {
 
 void main(List<String> args) {
   WidgetsFlutterBinding.ensureInitialized();
-  final config = BodockStandaloneLaunchConfig.parse(args);
+  var config = BodockStandaloneLaunchConfig.parse(args);
+  if (config.bdmFilePath == null &&
+      config.bdmUrl == null &&
+      config.bdmAssetPath == null) {
+    final bundled = bodockDiscoverBundledBdm();
+    if (bundled != null) {
+      config = BodockStandaloneLaunchConfig(
+        bdmFilePath: bundled.path,
+        moduleId: config.moduleId ?? bundled.moduleId,
+        title: config.title ?? bundled.title,
+        browserUri: config.browserUri,
+      );
+    }
+  }
   runApp(BodockStandaloneRunnerApp(launchConfig: config));
 }
 

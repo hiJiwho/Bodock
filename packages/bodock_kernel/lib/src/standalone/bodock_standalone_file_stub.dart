@@ -38,3 +38,9 @@ Future<BodockPickedFile?> bodockPickStandaloneBdmFile({
     accept: '.flutter.BDM,.flutter.bdm,.web.BDM,.web.bdm,.BDM,.bdm',
   );
 }
+
+/// Discovers a bundled `.BDM` module next to the executable (unavailable on Web).
+({String path, String? moduleId, String? title})? bodockDiscoverBundledBdm({
+  String? executableDir,
+}) =>
+    null;

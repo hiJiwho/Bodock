@@ -55,3 +55,15 @@ node tools/bodock_cli/bin/bodock.js init my-module --type=secondmod
 # 로컬 개발 서버 실행
 node tools/bodock_cli/bin/bodock.js dev ./my-module --port=8787
 ```
+
+## 4. 모듈(`.BDM`)을 독립 Windows 앱으로 패키징하기
+CI에서 내려받은 `bodock-standalone-windows.zip`과 `.BDM` 파일을 결합해 더블 클릭만으로 실행되는 독립 Windows 앱 폴더/ZIP을 생성할 수 있습니다.
+```powershell
+pwsh tools/pack_standalone_app.ps1 `
+  -BdmPath .\my-module.web.BDM `
+  -StandaloneZip .\bodock-standalone-windows.zip `
+  -OutputDir .\dist\my-module-standalone `
+  -Title "내 모듈" `
+  -OutputZip .\dist\my-module-standalone-windows.zip
+```
+자세한 CLI 플래그 및 `standalone_bundle.json` 자동 탐색 규칙은 `apps/bodock_standalone/README.md`를 참고하세요.
