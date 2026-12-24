@@ -60,7 +60,7 @@ void main() {
       expect(html, contains(r'${escapeHtml(m.name)}'));
       expect(html, contains(r'${escapeHtml(m.description || '));
       expect(html, contains(r'${escapeHtml(m.icon || '));
-      expect(html, contains(r'${escapeHtml(m.color || '));
+      expect(html, contains(r'${escapeHtml(sanitizeHexColor(m.color'));
       expect(html, contains(r'${escapeHtml(m.tier || '));
       expect(html, contains(r'${escapeHtml(m.format || '));
       expect(html, contains(r'${escapeHtml(m.version || '));

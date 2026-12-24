@@ -482,6 +482,7 @@ class BodockAbSlotStore {
         masterKey: masterKey,
       );
       if (verified != null) {
+        if (!identical(_records[moduleId], rec)) return null;
         _decryptedCache[moduleId] = verified;
         return verified;
       }
@@ -506,6 +507,7 @@ class BodockAbSlotStore {
               masterKey: masterKey,
             );
             if (fallbackVerified != null) {
+              if (!identical(_records[moduleId], fallbackRec)) return null;
               _decryptedCache[moduleId] = fallbackVerified;
               return fallbackVerified;
             }

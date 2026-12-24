@@ -204,11 +204,18 @@ class BodockBdmPackageReader {
           message: '암호화된 BDEC 패키지를 복호화하려면 moduleIdHint 또는 파일명이 필요합니다.',
         );
       }
-      payload = BodockModuleCrypto.decrypt(
-        envelope: payload,
-        moduleId: decryptId,
-        masterKey: masterKey,
-      );
+      try {
+        payload = BodockModuleCrypto.decrypt(
+          envelope: payload,
+          moduleId: decryptId,
+          masterKey: masterKey,
+        );
+      } on FormatException catch (e) {
+        throw BodockBdmPackageException(
+          code: BodockBdmPackageErrorCodes.invalidZip,
+          message: 'BDEC 패키지 복호화 또는 무결성 검증에 실패했습니다: ${e.message}',
+        );
+      }
     }
 
     if (!looksLikeZip(payload)) {

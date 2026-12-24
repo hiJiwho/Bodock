@@ -366,10 +366,18 @@
       { id: '3-1', grade: 3, label: '3학년 1반', status: '자율학습', lastSeen: '2분 전' }
     ];
 
+    function sanitizeHexColor(raw, fallback = '#6366F1') {
+      const s = String(raw ?? '').trim();
+      return /^#[0-9a-fA-F]{3,8}$/.test(s) ? s : fallback;
+    }
+
     function loadPinned() {
       try {
         const raw = JSON.parse(localStorage.getItem(PINNED_KEY) || 'null');
-        if (Array.isArray(raw) && raw.length) return raw;
+        if (Array.isArray(raw)) {
+          const valid = raw.filter(id => typeof id === 'string' && id.trim().length > 0);
+          if (valid.length) return valid;
+        }
       } catch (_) {}
       return [...DEFAULT_PINNED];
     }
@@ -379,7 +387,10 @@
     function loadAssessments() {
       try {
         const raw = JSON.parse(localStorage.getItem(ASSESS_KEY) || 'null');
-        if (Array.isArray(raw) && raw.length) return raw;
+        if (Array.isArray(raw)) {
+          const valid = raw.filter(a => a && typeof a === 'object' && !Array.isArray(a) && a.id && a.title);
+          if (valid.length) return valid;
+        }
       } catch (_) {}
       return [
         { id: 'a1', subject: '수학', title: '함수 그래프 탐구 보고서', target: '1-1', due: '2026-12-15' },
@@ -405,15 +416,23 @@
     async function loadRegistry(force = false) {
       const statusEl = document.getElementById('registryStatus');
       statusEl.innerHTML = '<span class="material-icons-round" style="font-size:14px">cloud_sync</span>레지스트리 조회 중...';
+      const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
       try {
-        const res = await fetch(REGISTRY_URL + (force ? '?t=' + Date.now() : ''), { cache: 'no-store' });
+        const res = await fetch(
+          REGISTRY_URL + (force ? '?t=' + Date.now() : ''),
+          ctrl ? { cache: 'no-store', signal: ctrl.signal } : { cache: 'no-store' }
+        );
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
+        if (!data || typeof data !== 'object' || Array.isArray(data)) {
+          throw new Error('Invalid registry payload');
+        }
         const remoteMods = Array.isArray(data.modules) ? data.modules : [];
         const merged = new Map();
         FALLBACK_CATALOG.forEach(m => merged.set(m.id, { ...m }));
         remoteMods.forEach(rm => {
-          if (!rm || !rm.id) return;
+          if (!rm || typeof rm !== 'object' || !rm.id || typeof rm.id !== 'string') return;
           if ((rm.tier || '').toLowerCase() === 'system' || (rm.layer || '').toLowerCase() === 'sysmod') return;
           const roles = Array.isArray(rm.roles) ? rm.roles : ['teacher', 'class'];
           const modes = Array.isArray(rm.modes) ? rm.modes : ['classroom', 'teacher'];
@@ -422,7 +441,7 @@
           merged.set(rm.id, {
             ...base,
             ...rm,
-            color: rm.accentColor || base.color || '#6366F1',
+            color: sanitizeHexColor(rm.accentColor || base.color, '#6366F1'),
             icon: rm.icon || base.icon || 'widgets',
             format: rm.format || base.format || 'flutter.BDM',
             tier: rm.tier || base.tier || 'first'
@@ -434,6 +453,8 @@
       } catch (_) {
         catalog = [...FALLBACK_CATALOG];
         statusEl.innerHTML = `<span class="material-icons-round" style="font-size:14px;color:var(--amber)">offline_bolt</span>내장 카탈로그 · ${catalog.length}개 모듈`;
+      } finally {
+        if (timer !== null) clearTimeout(timer);
       }
       renderAll();
     }
@@ -471,7 +492,13 @@
     }
 
     function issueOtp() {
-      currentOtp = String(Math.floor(100000 + Math.random() * 900000));
+      if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+        const buf = new Uint32Array(1);
+        window.crypto.getRandomValues(buf);
+        currentOtp = String(100000 + (buf[0] % 900000));
+      } else {
+        currentOtp = String(Math.floor(100000 + Math.random() * 900000));
+      }
       otpRemain = 60;
       updateOtpDom();
       addLog('6자리 Stegano OTP 발급: ' + currentOtp);
@@ -496,8 +523,13 @@
     }
     function copyOtp() {
       if (!currentOtp) return;
-      navigator.clipboard?.writeText(currentOtp);
-      addLog('OTP 클립보드 복사: ' + currentOtp);
+      if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+        addLog('클립보드 복사를 지원하지 않는 환경입니다.');
+        return;
+      }
+      navigator.clipboard.writeText(currentOtp)
+        .then(() => addLog('OTP 클립보드 복사: ' + currentOtp))
+        .catch(() => addLog('클립보드 복사 실패 (브라우저 권한 확인 필요)'));
     }
 
     function sendQuickAction(kind, customMsg, customTarget) {
@@ -529,8 +561,9 @@
         const m = findModule(id);
         const active = activeView === id ? 'active' : '';
         const safeId = escapeHtml(id);
+        const safeColor = escapeHtml(sanitizeHexColor(m.color, '#22D3EE'));
         return `<button class="pin-chip ${active}" data-action="select-module" data-module-id="${safeId}">
-          <span class="material-icons-round" style="font-size:15px;color:${escapeHtml(m.color || '#22D3EE')}">${escapeHtml(m.icon || 'widgets')}</span>
+          <span class="material-icons-round" style="font-size:15px;color:${safeColor}">${escapeHtml(m.icon || 'widgets')}</span>
           <span>${escapeHtml(m.name)}</span>
           <span class="unpin" title="고정 해제" data-action="toggle-pin" data-module-id="${safeId}">×</span>
         </button>`;
@@ -542,8 +575,9 @@
       const tabs = pinnedIds.map(id => {
         const m = findModule(id);
         const safeId = escapeHtml(id);
+        const safeColor = escapeHtml(sanitizeHexColor(m.color, '#22D3EE'));
         return `<button class="tab-btn ${activeView === id ? 'active' : ''}" data-action="select-module" data-module-id="${safeId}">
-          <span class="material-icons-round" style="font-size:15px;color:${escapeHtml(m.color || '#22D3EE')}">${escapeHtml(m.icon || 'widgets')}</span>
+          <span class="material-icons-round" style="font-size:15px;color:${safeColor}">${escapeHtml(m.icon || 'widgets')}</span>
           ${escapeHtml(m.name)}
         </button>`;
       });
@@ -582,30 +616,23 @@
         });
 
         body.innerHTML = `
-          <input id="catalogSearchInput" name="catalogSearch" class="field" placeholder="모듈 이름 또는 ID 검색 (예: 급식, OTP, 수행평가, 시간표)..." value="${escapeHtml(catalogQuery)}" oninput="catalogQuery=this.value;renderStage()">
-          <div class="catalog-grid">
-            ${filtered.map(m => {
-              const pinned = pinnedIds.includes(m.id);
-              const tOnly = isTeacherOnly(m);
-              const safeId = escapeHtml(m.id);
-              const safeHrefId = escapeHtml(encodeURIComponent(m.id));
-              return `<div class="mod-card ${pinned ? 'pinned' : ''}" data-action="select-module" data-module-id="${safeId}">
-                <div class="row" style="justify-content:space-between">
-                  <span class="material-icons-round" style="color:${escapeHtml(m.color || '#22D3EE')};font-size:22px">${escapeHtml(m.icon || 'widgets')}</span>
-                  <div class="row" style="gap:4px">
-                    <span class="badge ${tOnly ? 'badge-teacher' : 'badge-shared'}">${tOnly ? '교사 전용' : '공통'}</span>
-                    <button class="btn btn-ghost btn-sm" style="padding:3px 7px" data-action="toggle-pin" data-module-id="${safeId}">${pinned ? '고정됨 ★' : '고정 +'}</button>
-                  </div>
-                </div>
-                <h4>${escapeHtml(m.name)}</h4>
-                <p>${escapeHtml(m.description || '')}</p>
-                <div class="row" style="justify-content:space-between;font-size:0.72rem;color:var(--muted)">
-                  <code>${safeId} · ${escapeHtml(m.format || 'flutter.BDM')}</code>
-                  <a href="boteach://module/${safeHrefId}" data-stop-prop="1" style="color:var(--cyan);text-decoration:none;font-weight:700">앱으로 열기 ↗</a>
-                </div>
-              </div>`;
-            }).join('')}
-          </div>`;
+          <input id="catalogSearchInput" name="catalogSearch" class="field" placeholder="모듈 이름 또는 ID 검색 (예: 급식, OTP, 수행평가, 시간표)..." value="${escapeHtml(catalogQuery)}">
+          <div id="catalogGrid" class="catalog-grid">${renderCatalogGridHtml(filtered)}</div>`;
+        const searchEl = document.getElementById('catalogSearchInput');
+        if (searchEl) {
+          searchEl.addEventListener('input', () => {
+            catalogQuery = searchEl.value;
+            const nq = catalogQuery.trim().toLowerCase();
+            const nextFiltered = catalog.filter(m => {
+              if (catalogFilter === 'teacher' && !isTeacherOnly(m)) return false;
+              if (catalogFilter === 'shared' && isTeacherOnly(m)) return false;
+              if (!nq) return true;
+              return (m.name + ' ' + m.id + ' ' + (m.description || '')).toLowerCase().includes(nq);
+            });
+            const gridEl = document.getElementById('catalogGrid');
+            if (gridEl) gridEl.innerHTML = renderCatalogGridHtml(nextFiltered);
+          });
+        }
         return;
       }
 
@@ -616,7 +643,7 @@
       const tOnly = isTeacherOnly(m);
       toolbar.innerHTML = `
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-          <span class="material-icons-round" style="color:${escapeHtml(m.color || '#22D3EE')}">${escapeHtml(m.icon || 'widgets')}</span>
+          <span class="material-icons-round" style="color:${escapeHtml(sanitizeHexColor(m.color, '#22D3EE'))}">${escapeHtml(m.icon || 'widgets')}</span>
           <strong>${escapeHtml(m.name)}</strong>
           <span class="badge ${tOnly ? 'badge-teacher' : 'badge-shared'}">${tOnly ? '교사 전용' : '공통 모듈'}</span>
           <span class="badge badge-bdm">${escapeHtml(m.tier || 'first')} · ${escapeHtml(m.format || 'flutter.BDM')}</span>
@@ -627,6 +654,31 @@
         </div>`;
 
       body.innerHTML = renderModulePane(m);
+    }
+
+    function renderCatalogGridHtml(filtered) {
+      return filtered.map(m => {
+        const pinned = pinnedIds.includes(m.id);
+        const tOnly = isTeacherOnly(m);
+        const safeId = escapeHtml(m.id);
+        const safeHrefId = escapeHtml(encodeURIComponent(m.id));
+        const safeColor = escapeHtml(sanitizeHexColor(m.color, '#22D3EE'));
+        return `<div class="mod-card ${pinned ? 'pinned' : ''}" data-action="select-module" data-module-id="${safeId}">
+          <div class="row" style="justify-content:space-between">
+            <span class="material-icons-round" style="color:${safeColor};font-size:22px">${escapeHtml(m.icon || 'widgets')}</span>
+            <div class="row" style="gap:4px">
+              <span class="badge ${tOnly ? 'badge-teacher' : 'badge-shared'}">${tOnly ? '교사 전용' : '공통'}</span>
+              <button class="btn btn-ghost btn-sm" style="padding:3px 7px" data-action="toggle-pin" data-module-id="${safeId}">${pinned ? '고정됨 ★' : '고정 +'}</button>
+            </div>
+          </div>
+          <h4>${escapeHtml(m.name)}</h4>
+          <p>${escapeHtml(m.description || '')}</p>
+          <div class="row" style="justify-content:space-between;font-size:0.72rem;color:var(--muted)">
+            <code>${safeId} · ${escapeHtml(m.format || 'flutter.BDM')}</code>
+            <a href="boteach://module/${safeHrefId}" data-stop-prop="1" style="color:var(--cyan);text-decoration:none;font-weight:700">앱으로 열기 ↗</a>
+          </div>
+        </div>`;
+      }).join('');
     }
 
     function setCatalogFilter(f) { catalogFilter = f; renderStage(); }
@@ -742,10 +794,10 @@
               <div class="sub-card">
                 <div class="row" style="justify-content:space-between;margin-bottom:6px">
                   <span class="material-icons-round" style="color:var(--cyan)">description</span>
-                  <span class="badge badge-bdm">${f.ext}</span>
+                  <span class="badge badge-bdm">${escapeHtml(f.ext)}</span>
                 </div>
-                <strong style="font-size:0.86rem;display:block;margin-bottom:4px">${f.name}</strong>
-                <span style="font-size:0.75rem;color:var(--muted)">${driveFolder} · ${f.size}</span>
+                <strong style="font-size:0.86rem;display:block;margin-bottom:4px">${escapeHtml(f.name)}</strong>
+                <span style="font-size:0.75rem;color:var(--muted)">${escapeHtml(driveFolder)} · ${escapeHtml(f.size)}</span>
               </div>`).join('') || '<p style="color:var(--muted);font-size:0.84rem">선택한 확장자 조건에 맞는 교안이 없습니다.</p>'}
           </div>
           <div class="sub-card">
@@ -755,8 +807,8 @@
             </div>
             ${syncFolders.map(s => `
               <div class="list-item" style="margin-bottom:6px">
-                <div><strong>${s.local}</strong> <span style="color:var(--cyan)">→ ${s.remote}</span></div>
-                <span style="font-size:0.75rem;color:var(--emerald)">${s.status}</span>
+                <div><strong>${escapeHtml(s.local)}</strong> <span style="color:var(--cyan)">→ ${escapeHtml(s.remote)}</span></div>
+                <span style="font-size:0.75rem;color:var(--emerald)">${escapeHtml(s.status)}</span>
               </div>`).join('')}
           </div>`;
       }
@@ -773,14 +825,14 @@
           <div class="pane-grid">
             <div class="sub-card">
               <h4 style="margin-bottom:10px">오늘의 교사 시간표</h4>
-              ${periods.map(p => `<div class="list-item"><strong>${p.p}교시 · ${p.subj}</strong><span class="badge badge-teacher">${p.room}</span></div>`).join('')}
+              ${periods.map(p => `<div class="list-item"><strong>${escapeHtml(p.p)}교시 · ${escapeHtml(p.subj)}</strong><span class="badge badge-teacher">${escapeHtml(p.room)}</span></div>`).join('')}
             </div>
             <div class="sub-card">
               <h4 style="margin-bottom:10px">오늘의 NEIS 급식 (알레르기 강조)</h4>
               <div class="row" style="margin-bottom:10px">
                 ${dishes.map(d => {
                   const has = Array.from(allergySet).some(c => d.includes(`(${c}.`) || d.includes(`.${c}.`));
-                  return `<span class="chip ${has ? 'allergy' : ''}">${d}</span>`;
+                  return `<span class="chip ${has ? 'allergy' : ''}">${escapeHtml(d)}</span>`;
                 }).join('')}
               </div>
               <p style="font-size:0.76rem;color:var(--muted)">알레르기 코드 1(난류)·2(우유)·5(대두)·6(밀) 포함 메뉴가 자동 강조됩니다.</p>

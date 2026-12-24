@@ -180,6 +180,16 @@
       return user.getIdToken(forceRefresh);
     }
 
+    async function fetchWithTimeout(url, opts = {}, timeoutMs = 10000) {
+      const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+      try {
+        return await fetch(url, ctrl ? { ...opts, signal: ctrl.signal } : opts);
+      } finally {
+        if (timer !== null) clearTimeout(timer);
+      }
+    }
+
     async function rtdbFetch(relativePath, opts = {}, { requireAuth = true } = {}) {
       const cleanPath = String(relativePath || '').replace(/^\/+/, '');
       const buildUrl = (token) => {
@@ -194,10 +204,10 @@
       };
 
       const token = requireAuth ? await getAdminIdToken(false) : '';
-      let res = await fetch(buildUrl(token), opts);
+      let res = await fetchWithTimeout(buildUrl(token), opts);
       if (requireAuth && res.status === 401) {
         const refreshed = await getAdminIdToken(true);
-        res = await fetch(buildUrl(refreshed), opts);
+        res = await fetchWithTimeout(buildUrl(refreshed), opts);
       }
       return res;
     }
@@ -235,7 +245,7 @@
           throw new Error('허용되지 않은 RTDB 경로입니다.');
         }
         checkUrl.searchParams.set('auth', token);
-        const r = await fetch(checkUrl.toString());
+        const r = await fetchWithTimeout(checkUrl.toString());
         if (!r.ok) {
           throw new Error(`권한 확인 실패 (HTTP ${r.status})`);
         }
@@ -262,11 +272,21 @@
       if (q.length < 2) { statusEl.textContent = '학교 이름을 2글자 이상 입력해 주세요.'; return; }
       statusEl.textContent = 'NEIS 검색 중...';
       try {
-        const res = await fetch(`https://open.neis.go.kr/hub/schoolInfo?Type=json&SCHUL_NM=${encodeURIComponent(q)}`);
+        const res = await fetchWithTimeout(`https://open.neis.go.kr/hub/schoolInfo?Type=json&SCHUL_NM=${encodeURIComponent(q)}`);
         if (!res.ok) { statusEl.textContent = `NEIS 검색 실패 (HTTP ${res.status})`; return; }
         const data = await res.json();
+        if (!data || typeof data !== 'object' || Array.isArray(data)) {
+          box.classList.add('hidden');
+          statusEl.textContent = 'NEIS 응답 형식이 올바르지 않습니다.';
+          return;
+        }
         const rows = data?.schoolInfo?.[1]?.row || [];
-        if (!rows.length) { box.classList.add('hidden'); statusEl.textContent = '검색 결과가 없습니다.'; return; }
+        if (!rows.length) {
+          box.classList.add('hidden');
+          const neisMsg = data?.RESULT?.MESSAGE;
+          statusEl.textContent = neisMsg ? `검색 결과 없음: ${neisMsg}` : '검색 결과가 없습니다.';
+          return;
+        }
         box.textContent = '';
         rows.slice(0, 15).forEach((r) => {
           const btn = document.createElement('button');
