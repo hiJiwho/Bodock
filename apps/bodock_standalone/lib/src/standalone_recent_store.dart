@@ -3,6 +3,31 @@ import 'dart:convert';
 import 'package:bodock_kernel/bodock_kernel.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// Formats an epoch millisecond timestamp into a compact Korean relative time
+/// label (e.g. `방금 전`, `5분 전`, `2시간 전`, `3일 전`, `2026-12-24`).
+String bodockFormatRelativeTime(int openedAtMs, {DateTime? now}) {
+  if (openedAtMs <= 0) return '';
+  final reference = now ?? DateTime.now();
+  final opened = DateTime.fromMillisecondsSinceEpoch(openedAtMs);
+  final diff = reference.difference(opened);
+  if (diff.isNegative || diff.inMinutes < 1) {
+    return '방금 전';
+  }
+  if (diff.inHours < 1) {
+    return '${diff.inMinutes}분 전';
+  }
+  if (diff.inDays < 1) {
+    return '${diff.inHours}시간 전';
+  }
+  if (diff.inDays < 7) {
+    return '${diff.inDays}일 전';
+  }
+  final y = opened.year.toString().padLeft(4, '0');
+  final m = opened.month.toString().padLeft(2, '0');
+  final d = opened.day.toString().padLeft(2, '0');
+  return '$y-$m-$d';
+}
+
 /// Metadata for a recently opened `.BDM` module in Standalone mode.
 ///
 /// Raw `.BDM` bytes are never persisted here; only safe metadata plus an
@@ -62,11 +87,13 @@ class StandaloneRecentBdmEntry {
         : int.tryParse('${raw['openedAtMs'] ?? ''}') ?? 0;
     final rawPath = raw['filePath']?.toString().trim();
     final filePath =
-        (rawPath != null && rawPath.isNotEmpty) ? rawPath : null;
+        (rawPath != null && rawPath.isNotEmpty && !rawPath.contains('\u0000'))
+            ? rawPath
+            : null;
 
     String? validatedUrl;
     final rawUrl = raw['url']?.toString().trim();
-    if (rawUrl != null && rawUrl.isNotEmpty) {
+    if (rawUrl != null && rawUrl.isNotEmpty && !rawUrl.contains('\u0000')) {
       try {
         validatedUrl =
             BodockStandaloneBdmSource.resolveBdmUri(rawUrl).toString();
@@ -126,22 +153,25 @@ class StandaloneRecentStore {
   ) async {
     String? safeUrl;
     final rawUrl = entry.url?.trim();
-    if (rawUrl != null && rawUrl.isNotEmpty) {
+    if (rawUrl != null && rawUrl.isNotEmpty && !rawUrl.contains('\u0000')) {
       try {
         safeUrl = BodockStandaloneBdmSource.resolveBdmUri(rawUrl).toString();
       } catch (_) {
         safeUrl = null;
       }
     }
+    final rawPath = entry.filePath?.trim();
+    final safePath =
+        (rawPath != null && rawPath.isNotEmpty && !rawPath.contains('\u0000'))
+            ? rawPath
+            : null;
     final sanitized = StandaloneRecentBdmEntry(
       fileName: entry.fileName.trim(),
       moduleId: entry.moduleId.trim(),
       moduleName: entry.moduleName.trim(),
       modKind: entry.modKind == 'web' ? 'web' : 'flutter',
       openedAtMs: entry.openedAtMs,
-      filePath: entry.filePath?.trim().isNotEmpty == true
-          ? entry.filePath!.trim()
-          : null,
+      filePath: safePath,
       url: safeUrl,
     );
 

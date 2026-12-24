@@ -358,4 +358,105 @@ void main() {
       expect(find.text('auto-opened:same-web'), findsOneWidget);
     },
   );
+
+  test('bodockFormatRelativeTime formats recent and older timestamps cleanly', () {
+    final now = DateTime(2026, 12, 24, 15, 0);
+    expect(
+      bodockFormatRelativeTime(
+        now.subtract(const Duration(seconds: 20)).millisecondsSinceEpoch,
+        now: now,
+      ),
+      '방금 전',
+    );
+    expect(
+      bodockFormatRelativeTime(
+        now.subtract(const Duration(minutes: 12)).millisecondsSinceEpoch,
+        now: now,
+      ),
+      '12분 전',
+    );
+    expect(
+      bodockFormatRelativeTime(
+        now.subtract(const Duration(hours: 3)).millisecondsSinceEpoch,
+        now: now,
+      ),
+      '3시간 전',
+    );
+    expect(
+      bodockFormatRelativeTime(
+        now.subtract(const Duration(days: 2)).millisecondsSinceEpoch,
+        now: now,
+      ),
+      '2일 전',
+    );
+    expect(
+      bodockFormatRelativeTime(
+        DateTime(2026, 12, 10).millisecondsSinceEpoch,
+        now: now,
+      ),
+      '2026-12-10',
+    );
+  });
+
+  test('BodockStandaloneLaunchConfig strips NUL bytes from CLI arguments', () {
+    final cfg = BodockStandaloneLaunchConfig.parse(
+      const ['--bdm=/tmp/safe\u0000.web.BDM'],
+    );
+    expect(cfg.bdmFilePath, '/tmp/safe.web.BDM');
+    expect(cfg.bdmFilePath!.contains('\u0000'), isFalse);
+  });
+
+  testWidgets(
+    'Direct URL launcher rejects unsafe schemes and enforces cross-origin confirmation',
+    (tester) async {
+      var fetchCount = 0;
+      await tester.pumpWidget(
+        BodockStandaloneRunnerApp(
+          launchConfig: BodockStandaloneLaunchConfig(
+            browserUri: Uri.parse('https://standalone.example.com/'),
+          ),
+          hostConfig: const BodockStandaloneHostConfig(useInMemoryStorage: true),
+          urlLoader: (uri) async {
+            fetchCount++;
+            return _demoWebBdm(id: 'manual-url-web', name: 'Manual URL Web');
+          },
+          onOpenWebView: (html, url, moduleId) => Text('manual-mounted:$moduleId'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Unsafe javascript: scheme is blocked with error message.
+      await tester.enterText(
+        find.byKey(const Key('bodock_standalone_url_input')),
+        'javascript:alert(1)',
+      );
+      await tester.tap(find.byKey(const Key('bodock_standalone_open_url_button')));
+      await tester.pumpAndSettle();
+      expect(fetchCount, 0);
+      expect(
+        find.byKey(const Key('bodock_standalone_picker_error_box')),
+        findsOneWidget,
+      );
+
+      // Cross-origin https:// requires explicit confirmation before fetching.
+      await tester.enterText(
+        find.byKey(const Key('bodock_standalone_url_input')),
+        'https://cdn.example.com/manual-url-web.web.BDM',
+      );
+      await tester.tap(find.byKey(const Key('bodock_standalone_open_url_button')));
+      await tester.pumpAndSettle();
+      expect(fetchCount, 0);
+      expect(
+        find.byKey(const Key('bodock_standalone_cross_origin_confirm_view')),
+        findsOneWidget,
+      );
+
+      await tester.tap(
+        find.byKey(const Key('bodock_standalone_confirm_remote_bdm_button')),
+      );
+      await tester.pumpAndSettle();
+      expect(fetchCount, 1);
+      expect(find.text('manual-mounted:manual-url-web'), findsOneWidget);
+    },
+  );
 }
