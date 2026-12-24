@@ -286,8 +286,12 @@ class BodockEvalPlugin implements EvalPlugin {
       'bodockNativePenCanvas',
       (rt, r, s, c) {
         final controllerId = _readString(r, s, c, 0, fallback: 'default');
+        final scopedId = BodockEvcRuntime.namespaceControllerId(
+          callerModuleId,
+          controllerId,
+        );
         final bgValue = _readInt(r, s, c, 1, fallback: 0x00000000);
-        final ctrl = evc.penController(controllerId);
+        final ctrl = evc.penController(scopedId);
         return $Widget.wrap(
           BodockNativePenEngine(
             controller: ctrl,
@@ -309,6 +313,10 @@ class BodockEvalPlugin implements EvalPlugin {
           capability: 'webview',
         );
         final controllerId = _readString(r, s, c, 0, fallback: 'default');
+        final scopedId = BodockEvcRuntime.namespaceControllerId(
+          callerModuleId,
+          controllerId,
+        );
         final initialUrl = _readString(r, s, c, 1);
         final initialHtml = _readString(r, s, c, 2);
         final jsChannel = _readString(
@@ -318,7 +326,7 @@ class BodockEvalPlugin implements EvalPlugin {
           3,
           fallback: 'BodockNativeChannel',
         );
-        final ctrl = evc.webViewController(controllerId);
+        final ctrl = evc.webViewController(scopedId);
         return $Widget.wrap(
           BodockNativeWebView(
             controller: ctrl,
@@ -327,7 +335,7 @@ class BodockEvalPlugin implements EvalPlugin {
             jsChannelName:
                 jsChannel.isEmpty ? 'BodockNativeChannel' : jsChannel,
             onJsMessage: (msg) {
-              b.emitEvent('root.webviewMessage.$controllerId', msg);
+              b.emitEvent('root.webviewMessage.$scopedId', msg);
             },
           ),
         );
@@ -642,6 +650,21 @@ class BodockEvcRuntime {
     return null;
   }
 
+  /// Namespaces a module-supplied controller ID by [callerModuleId] so two
+  /// modules sharing the same ID (e.g. `'default'`) cannot collide on managed
+  /// controllers or `root.webviewMessage.*` events.
+  static String namespaceControllerId(
+    String callerModuleId,
+    String controllerId,
+  ) {
+    final safeModule =
+        callerModuleId.trim().isEmpty ? 'unknown' : callerModuleId.trim();
+    final safeId =
+        controllerId.trim().isEmpty ? 'default' : controllerId.trim();
+    final prefix = '$safeModule::';
+    return safeId.startsWith(prefix) ? safeId : '$prefix$safeId';
+  }
+
   /// Gets or creates a managed [BodockPenController] shared with EVC modules.
   BodockPenController penController(String controllerId) =>
       _penControllers.putIfAbsent(controllerId, BodockPenController.new);
@@ -924,7 +947,11 @@ class BodockEvcRuntime {
     required String callerModuleId,
   }) {
     if (action.startsWith('pen.')) {
-      return _handlePenAction(action, payloadJson);
+      return _handlePenAction(
+        action,
+        payloadJson,
+        callerModuleId: callerModuleId,
+      );
     }
     return bridge.invokeBridgeSync(
       action,
@@ -941,7 +968,11 @@ class BodockEvcRuntime {
     required String callerModuleId,
   }) async {
     if (action.startsWith('pen.')) {
-      return _handlePenAction(action, payloadJson);
+      return _handlePenAction(
+        action,
+        payloadJson,
+        callerModuleId: callerModuleId,
+      );
     }
     if (action.startsWith('webview.')) {
       BodockPermissionGuard.enforce(
@@ -949,7 +980,11 @@ class BodockEvcRuntime {
         callerModuleId: callerModuleId,
         capability: 'webview',
       );
-      return _handleWebViewAction(action, payloadJson);
+      return _handleWebViewAction(
+        action,
+        payloadJson,
+        callerModuleId: callerModuleId,
+      );
     }
     return bridge.invokeBridge(
       action,
@@ -959,13 +994,17 @@ class BodockEvcRuntime {
     );
   }
 
-  String _handlePenAction(String action, String payloadJson) {
+  String _handlePenAction(
+    String action,
+    String payloadJson, {
+    required String callerModuleId,
+  }) {
     try {
       final params = payloadJson.trim().isEmpty
           ? const <String, dynamic>{}
           : Map<String, dynamic>.from(jsonDecode(payloadJson) as Map);
       final id = params['controllerId']?.toString() ?? 'default';
-      final ctrl = penController(id);
+      final ctrl = penController(namespaceControllerId(callerModuleId, id));
       switch (action) {
         case 'pen.setColor':
           ctrl.colorValue = (params['colorValue'] as num?)?.toInt() ?? ctrl.colorValue;
@@ -1002,13 +1041,17 @@ class BodockEvcRuntime {
     }
   }
 
-  Future<String> _handleWebViewAction(String action, String payloadJson) async {
+  Future<String> _handleWebViewAction(
+    String action,
+    String payloadJson, {
+    required String callerModuleId,
+  }) async {
     try {
       final params = payloadJson.trim().isEmpty
           ? const <String, dynamic>{}
           : Map<String, dynamic>.from(jsonDecode(payloadJson) as Map);
       final id = params['controllerId']?.toString() ?? 'default';
-      final ctrl = webViewController(id);
+      final ctrl = webViewController(namespaceControllerId(callerModuleId, id));
       switch (action) {
         case 'webview.loadUrl':
           await ctrl.loadUrl(params['url']?.toString() ?? '');
