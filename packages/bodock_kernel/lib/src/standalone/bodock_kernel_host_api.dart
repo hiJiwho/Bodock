@@ -58,6 +58,9 @@ class BodockKernelHostApi implements BodockHostApi {
   }
 
   @override
+  void notifyHostUnavailable(BodockHostUnavailableEvent event) {}
+
+  @override
   void dispose() {}
 }
 

@@ -1,0 +1,318 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart';
+
+import '../evc/bodock_bdm_spec.dart';
+import '../evc/bodock_module_crypto.dart';
+import '../models/bodock_module.dart';
+import 'bodock_standalone_file_stub.dart'
+    if (dart.library.io) 'bodock_standalone_file_io.dart';
+import 'bodock_standalone_policy.dart';
+
+/// Standard exception codes thrown by [BodockBdmPackageReader] when a local
+/// `.BDM` ZIP package is malformed or missing required entries.
+class BodockBdmPackageErrorCodes {
+  static const String emptyPayload = 'E_BDM_EMPTY_PAYLOAD';
+  static const String invalidZip = 'E_BDM_INVALID_ZIP';
+  static const String missingManifest = 'E_BDM_MISSING_MANIFEST';
+  static const String invalidManifest = 'E_BDM_INVALID_MANIFEST';
+  static const String missingEvc = 'E_BDM_MISSING_EVC';
+  static const String missingWebEntry = 'E_BDM_MISSING_WEB_ENTRY';
+}
+
+/// Exception thrown when parsing a `.flutter.BDM` or `.web.BDM` package fails.
+class BodockBdmPackageException implements Exception {
+  const BodockBdmPackageException({
+    required this.code,
+    required this.message,
+  });
+
+  final String code;
+  final String message;
+
+  @override
+  String toString() => 'BodockBdmPackageException($code): $message';
+}
+
+/// Result of reading and validating a local `.BDM` ZIP archive.
+class BodockParsedBdmPackage {
+  const BodockParsedBdmPackage({
+    required this.manifest,
+    required this.modKind,
+    required this.entryNames,
+    this.evcBytes,
+    this.mainDartSource,
+    this.webHtml,
+    this.webUrl,
+    this.fromZip = true,
+  });
+
+  final BodockModuleManifest manifest;
+  final BodockModKind modKind;
+  final List<String> entryNames;
+  final Uint8List? evcBytes;
+  final String? mainDartSource;
+  final String? webHtml;
+  final String? webUrl;
+  final bool fromZip;
+
+  bool get isWebModule => modKind == BodockModKind.web;
+}
+
+/// Reads and validates local `.flutter.BDM` (manifest.json + module.evc +
+/// optional lib/main.dart) and `.web.BDM` (manifest.json + index.html) ZIP
+/// packages.
+class BodockBdmPackageReader {
+  const BodockBdmPackageReader._();
+
+  /// Returns `true` if [bytes] start with the ZIP local file header (`PK\x03\x04`).
+  static bool looksLikeZip(Uint8List bytes) {
+    return bytes.length >= 4 &&
+        bytes[0] == 0x50 &&
+        bytes[1] == 0x4B &&
+        bytes[2] == 0x03 &&
+        bytes[3] == 0x04;
+  }
+
+  /// Returns `true` if [bytes] start with the `BDEC` encrypted envelope header.
+  static bool looksLikeBdec(Uint8List bytes) {
+    return bytes.length >= 4 &&
+        bytes[0] == 0x42 &&
+        bytes[1] == 0x44 &&
+        bytes[2] == 0x45 &&
+        bytes[3] == 0x43;
+  }
+
+  /// Reads a local `.BDM` ZIP file from [filePath] and parses its manifest and
+  /// runtime payload (`module.evc` or `index.html`).
+  static Future<BodockParsedBdmPackage> readZipFile(
+    String filePath, {
+    String? moduleIdHint,
+    String? masterKey,
+  }) async {
+    final trimmed = filePath.trim();
+    final bytes = await bodockReadLocalBdmFileBytes(trimmed);
+    return readZipBytes(
+      bytes,
+      fileName: trimmed,
+      moduleIdHint: moduleIdHint,
+      masterKey: masterKey,
+    );
+  }
+
+  /// Parses a `.BDM` ZIP archive from [bytes].
+  ///
+  /// Throws [BodockBdmPackageException] with explicit error codes when:
+  /// - [bytes] is empty (`E_BDM_EMPTY_PAYLOAD`)
+  /// - [bytes] is not a valid ZIP archive (`E_BDM_INVALID_ZIP`)
+  /// - `manifest.json` is missing (`E_BDM_MISSING_MANIFEST`) or invalid (`E_BDM_INVALID_MANIFEST`)
+  /// - `module.evc` is missing in a Flutter `.BDM` (`E_BDM_MISSING_EVC`)
+  /// - `index.html` (and `manifest.url`) is missing in a Web `.BDM` (`E_BDM_MISSING_WEB_ENTRY`)
+  static BodockParsedBdmPackage readZipBytes(
+    Uint8List bytes, {
+    String? fileName,
+    String? moduleIdHint,
+    String? masterKey,
+  }) {
+    if (bytes.isEmpty) {
+      throw const BodockBdmPackageException(
+        code: BodockBdmPackageErrorCodes.emptyPayload,
+        message: 'BDM 패키지 데이터가 비어 있습니다.',
+      );
+    }
+
+    var payload = bytes;
+    if (looksLikeBdec(payload)) {
+      final decryptId = _inferHintModuleId(fileName, moduleIdHint);
+      if (decryptId.isEmpty) {
+        throw const BodockBdmPackageException(
+          code: BodockBdmPackageErrorCodes.invalidZip,
+          message: '암호화된 BDEC 패키지를 복호화하려면 moduleIdHint 또는 파일명이 필요합니다.',
+        );
+      }
+      payload = BodockModuleCrypto.decrypt(
+        envelope: payload,
+        moduleId: decryptId,
+        masterKey: masterKey,
+      );
+    }
+
+    if (!looksLikeZip(payload)) {
+      throw const BodockBdmPackageException(
+        code: BodockBdmPackageErrorCodes.invalidZip,
+        message: '유효한 ZIP 기반 .BDM 패키지가 아닙니다.',
+      );
+    }
+
+    final Archive archive;
+    try {
+      archive = ZipDecoder().decodeBytes(payload);
+    } catch (e) {
+      throw BodockBdmPackageException(
+        code: BodockBdmPackageErrorCodes.invalidZip,
+        message: 'ZIP 압축 해제 실패: $e',
+      );
+    }
+
+    final files = archive.files.where((f) => f.isFile).toList(growable: false);
+    final entryNames = files.map((f) => f.name).toList(growable: false);
+
+    final manifestFile = _findEntry(files, 'manifest.json');
+    if (manifestFile == null) {
+      throw const BodockBdmPackageException(
+        code: BodockBdmPackageErrorCodes.missingManifest,
+        message: 'BDM ZIP 패키지 안에 manifest.json이 없습니다.',
+      );
+    }
+
+    final BodockModuleManifest manifest;
+    try {
+      final rawManifest = utf8.decode(
+        _fileBytes(manifestFile),
+        allowMalformed: false,
+      );
+      final decoded = jsonDecode(rawManifest);
+      if (decoded is! Map) {
+        throw const FormatException('manifest.json root must be a JSON object');
+      }
+      final map = Map<String, dynamic>.from(decoded);
+      final id = (map['id'] ?? '').toString().trim();
+      if (id.isEmpty) {
+        throw const FormatException('manifest.json is missing required "id"');
+      }
+      manifest = BodockModuleManifest.fromJson(map);
+    } catch (e) {
+      throw BodockBdmPackageException(
+        code: BodockBdmPackageErrorCodes.invalidManifest,
+        message: 'manifest.json 파싱 실패: $e',
+      );
+    }
+
+    final evcFile = _findEntry(files, 'module.evc');
+    final mainDartFile = _findEntry(files, 'lib/main.dart') ??
+        _findEntry(files, 'main.dart');
+    final indexHtmlFile = _findEntry(files, 'index.html');
+
+    final modKind = _resolveModKind(
+      manifest: manifest,
+      fileName: fileName,
+      hasEvc: evcFile != null,
+      hasIndexHtml: indexHtmlFile != null,
+    );
+
+    if (modKind == BodockModKind.web) {
+      String? html;
+      if (indexHtmlFile != null) {
+        html = utf8.decode(_fileBytes(indexHtmlFile), allowMalformed: true);
+      }
+      final url = manifest.url?.trim();
+      if ((html == null || html.trim().isEmpty) &&
+          (url == null || url.isEmpty)) {
+        throw const BodockBdmPackageException(
+          code: BodockBdmPackageErrorCodes.missingWebEntry,
+          message: 'Web BDM ZIP 패키지에 index.html 또는 manifest.url이 없습니다.',
+        );
+      }
+      return BodockParsedBdmPackage(
+        manifest: manifest,
+        modKind: modKind,
+        entryNames: entryNames,
+        webHtml: html,
+        webUrl: (url != null && url.isNotEmpty) ? url : null,
+      );
+    }
+
+    if (evcFile == null) {
+      throw const BodockBdmPackageException(
+        code: BodockBdmPackageErrorCodes.missingEvc,
+        message: 'Flutter BDM ZIP 패키지 안에 module.evc가 없습니다.',
+      );
+    }
+    final evcBytes = _fileBytes(evcFile);
+    if (evcBytes.isEmpty) {
+      throw const BodockBdmPackageException(
+        code: BodockBdmPackageErrorCodes.missingEvc,
+        message: 'Flutter BDM ZIP 패키지의 module.evc가 비어 있습니다.',
+      );
+    }
+
+    final mainDartSource = mainDartFile != null
+        ? utf8.decode(_fileBytes(mainDartFile), allowMalformed: true)
+        : null;
+
+    return BodockParsedBdmPackage(
+      manifest: manifest,
+      modKind: modKind,
+      entryNames: entryNames,
+      evcBytes: evcBytes,
+      mainDartSource: mainDartSource,
+    );
+  }
+
+  static ArchiveFile? _findEntry(List<ArchiveFile> files, String targetPath) {
+    final normalizedTarget = targetPath.toLowerCase();
+    for (final file in files) {
+      final normalized = file.name.replaceAll('\\', '/').toLowerCase();
+      if (normalized == normalizedTarget ||
+          normalized.endsWith('/$normalizedTarget')) {
+        return file;
+      }
+    }
+    return null;
+  }
+
+  static Uint8List _fileBytes(ArchiveFile file) {
+    final bytes = file.readBytes();
+    if (bytes == null) return Uint8List(0);
+    return bytes;
+  }
+
+  static BodockModKind _resolveModKind({
+    required BodockModuleManifest manifest,
+    String? fileName,
+    required bool hasEvc,
+    required bool hasIndexHtml,
+  }) {
+    if (fileName != null && fileName.trim().isNotEmpty) {
+      final fromName = BodockModKind.parseFileName(fileName);
+      if (fromName != null) return fromName;
+    }
+    final fmt = manifest.format?.trim().toLowerCase() ?? '';
+    if (fmt.contains('web')) return BodockModKind.web;
+    if (fmt.contains('sys')) return BodockModKind.sys;
+    if (fmt.contains('flutter') || fmt.contains('evc')) {
+      return BodockModKind.flutter;
+    }
+    if (manifest.resolvedTier == BodockTier.third) return BodockModKind.web;
+    if (!hasEvc && hasIndexHtml) return BodockModKind.web;
+    return BodockModKind.flutter;
+  }
+
+  static String _inferHintModuleId(String? fileName, String? moduleIdHint) {
+    if (moduleIdHint != null && moduleIdHint.trim().isNotEmpty) {
+      return BodockStandalonePolicy.normalizeId(moduleIdHint);
+    }
+    if (fileName == null || fileName.trim().isEmpty) return '';
+    final normalized = fileName.trim().replaceAll('\\', '/');
+    final base = normalized.contains('/')
+        ? normalized.substring(normalized.lastIndexOf('/') + 1)
+        : normalized;
+    final lower = base.toLowerCase();
+    for (final suffix in const [
+      '.sys.bdm',
+      '.flutter.bdm',
+      '.web.bdm',
+      '.bdec',
+      '.bdm',
+      '.zip',
+    ]) {
+      if (lower.endsWith(suffix)) {
+        return BodockStandalonePolicy.normalizeId(
+          base.substring(0, base.length - suffix.length),
+        );
+      }
+    }
+    return BodockStandalonePolicy.normalizeId(base);
+  }
+}

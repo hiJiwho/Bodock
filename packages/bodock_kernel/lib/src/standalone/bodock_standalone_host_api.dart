@@ -1,24 +1,13 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
-import '../services/bell_schedule_calculator.dart';
-import '../services/bodock_tbp_link_service.dart';
 import '../services/document_tools_service.dart';
 import 'bodock_host_api.dart';
 
-/// Configuration and optional overrides for [BodockStandaloneHostApi].
+/// Configuration and optional local viewer callbacks for [BodockStandaloneHostApi].
 class BodockStandaloneHostConfig {
   const BodockStandaloneHostConfig({
-    this.schoolProfile = const <String, dynamic>{},
-    this.bellSchedule = const <String, dynamic>{},
-    this.timetable = const <String, dynamic>{},
-    this.meals = const <Map<String, dynamic>>[],
-    this.scheduleEvents = const <Map<String, dynamic>>[],
-    this.cloudFiles = const <Map<String, dynamic>>[],
-    this.tbpLinks = const <BodockTbpLink>[],
     this.textbooks = const <Map<String, dynamic>>[],
     this.useInMemoryStorage = false,
     this.kvNamespace = 'bodock_standalone',
@@ -26,15 +15,9 @@ class BodockStandaloneHostConfig {
     this.onOpenPdf,
     this.onOpenModule,
     this.onOpenExternalUrl,
+    this.onHostUnavailable,
   });
 
-  final Map<String, dynamic> schoolProfile;
-  final Map<String, dynamic> bellSchedule;
-  final Map<String, dynamic> timetable;
-  final List<Map<String, dynamic>> meals;
-  final List<Map<String, dynamic>> scheduleEvents;
-  final List<Map<String, dynamic>> cloudFiles;
-  final List<BodockTbpLink> tbpLinks;
   final List<Map<String, dynamic>> textbooks;
   final bool useInMemoryStorage;
   final String kvNamespace;
@@ -45,52 +28,33 @@ class BodockStandaloneHostConfig {
   final FutureOr<void> Function(String moduleId, Map<String, dynamic> params)?
       onOpenModule;
   final FutureOr<bool> Function(String url)? onOpenExternalUrl;
+
+  /// Popup / notification hook invoked whenever a detached module calls a
+  /// Bo-dock host-only API (school, NEIS, timetable, cloud/Drive, RTDB) while
+  /// running in Standalone mode.
+  final BodockHostUnavailableCallback? onHostUnavailable;
 }
 
 /// Standalone implementation of [BodockHostApi] that runs without Bo-dock
 /// Launcher, OOBE, Store, Firebase RTDB, or Google Drive OAuth.
 ///
-/// Provides structured local/offline fallback responses (`origin: 'standalone'`)
-/// for school info, timetable, cloud files/links, TBP textbooks, and PDF
-/// viewing/annotations so detached `.BDM` modules work out of the box.
+/// Host-dependent APIs (`school`, `neis`, `timetable`, `cloud`, `drive`, `rtdb`)
+/// return the canonical `E_HOST_API_UNAVAILABLE` error envelope and trigger
+/// [BodockStandaloneHostConfig.onHostUnavailable] instead of fabricating dummy
+/// data. Local viewer APIs (`tbp`, `pdf`, sidecar annotations) remain functional.
 class BodockStandaloneHostApi implements BodockHostApi {
   BodockStandaloneHostApi({
     BodockStandaloneHostConfig config = const BodockStandaloneHostConfig(),
   }) : _config = config {
-    _profile.addAll({
-      'role': 'class',
-      'schoolId': 'standalone',
-      'schoolName': 'Standalone 모드',
-      'grade': 1,
-      'classNo': 1,
-      'origin': 'standalone',
-      'standalone': true,
-      ...config.schoolProfile,
-    });
-    _bellSchedule.addAll(config.bellSchedule);
-    _timetable.addAll(config.timetable);
-    _cloudFiles.addAll(
-      config.cloudFiles.map((e) => Map<String, dynamic>.from(e)),
-    );
-    _tbpLinks.addAll(config.tbpLinks);
     _textbooks.addAll(
       config.textbooks.map((e) => Map<String, dynamic>.from(e)),
     );
   }
 
   final BodockStandaloneHostConfig _config;
-  final Map<String, dynamic> _profile = <String, dynamic>{};
-  final Map<String, dynamic> _bellSchedule = <String, dynamic>{};
-  final Map<String, dynamic> _timetable = <String, dynamic>{};
-  final List<Map<String, dynamic>> _cloudFiles = <Map<String, dynamic>>[];
-  final List<BodockTbpLink> _tbpLinks = <BodockTbpLink>[];
   final List<Map<String, dynamic>> _textbooks = <Map<String, dynamic>>[];
-  final Map<String, dynamic> _rtdbStore = <String, dynamic>{};
   final Map<String, Map<String, dynamic>> _pdfAnnotationsMemory =
       <String, Map<String, dynamic>>{};
-  final Map<String, String> _memoryKv = <String, String>{};
-  bool _profileHydrated = false;
-  bool _tbpLinksHydrated = false;
 
   late final _StandaloneSchoolHostApi _school = _StandaloneSchoolHostApi(this);
   late final _StandaloneTimetableHostApi _timetableApi =
@@ -141,77 +105,44 @@ class BodockStandaloneHostApi implements BodockHostApi {
   bool supportsCapability(String capability) {
     final cap = capability.trim().toLowerCase();
     return const <String>{
-      'school',
-      'neis',
-      'timetable',
-      'cloud-core',
+      'tbp',
       'tbp-viewer',
+      'sys-tbp',
+      'pdf',
       'pdf-viewer',
+      'sys-pdf',
+      'ppt-overlay',
+      'sys-ppt-overlay',
+      'hwp',
+      'sys-hwp',
       'kv',
       'storage',
       'theme',
       'toast',
+      'host',
+      'bridge.hostmode',
     }.contains(cap);
   }
 
   @override
+  void notifyHostUnavailable(BodockHostUnavailableEvent event) {
+    _config.onHostUnavailable?.call(event);
+  }
+
+  /// Emits [onHostUnavailable] and returns the standard `E_HOST_API_UNAVAILABLE`
+  /// envelope for [feature].
+  Map<String, dynamic> unavailable(String feature, {String method = ''}) {
+    final event = BodockHostUnavailableEvent(
+      feature: feature,
+      method: method,
+      hostMode: BodockHostMode.standalone,
+    );
+    notifyHostUnavailable(event);
+    return event.toEnvelope();
+  }
+
+  @override
   void dispose() {}
-
-  String _prefKey(String suffix) => '${_config.kvNamespace}_$suffix';
-
-  Future<String?> _kvRead(String suffix) async {
-    final key = _prefKey(suffix);
-    if (_config.useInMemoryStorage) {
-      return _memoryKv[key];
-    }
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      return prefs.getString(key);
-    } catch (_) {
-      return _memoryKv[key];
-    }
-  }
-
-  Future<void> _kvWrite(String suffix, String value) async {
-    final key = _prefKey(suffix);
-    _memoryKv[key] = value;
-    if (_config.useInMemoryStorage) return;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(key, value);
-    } catch (_) {}
-  }
-
-  Future<void> _ensureProfileHydrated() async {
-    if (_profileHydrated) return;
-    _profileHydrated = true;
-    final raw = await _kvRead('school_profile_v1');
-    if (raw == null || raw.isEmpty) return;
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is Map) {
-        _profile.addAll(Map<String, dynamic>.from(decoded));
-      }
-    } catch (_) {}
-  }
-
-  Future<void> _ensureTbpLinksHydrated() async {
-    if (_tbpLinksHydrated) return;
-    _tbpLinksHydrated = true;
-    final raw = await _kvRead('tbp_links_v1');
-    if (raw == null || raw.isEmpty) return;
-    final restored = BodockTbpLink.decodeList(raw);
-    final existingIds = _tbpLinks.map((e) => e.id).toSet();
-    for (final item in restored) {
-      if (existingIds.add(item.id)) {
-        _tbpLinks.add(item);
-      }
-    }
-  }
-
-  Future<void> _persistTbpLinks() async {
-    await _kvWrite('tbp_links_v1', BodockTbpLink.encodeList(_tbpLinks));
-  }
 }
 
 class _StandaloneSchoolHostApi implements BodockSchoolHostApi {
@@ -222,129 +153,40 @@ class _StandaloneSchoolHostApi implements BodockSchoolHostApi {
   @override
   Future<Map<String, dynamic>> getProfile([
     Map<String, dynamic> params = const {},
-  ]) async {
-    await _host._ensureProfileHydrated();
-    return {
-      ..._host._profile,
-      'origin': 'standalone',
-      'standalone': true,
-    };
-  }
+  ]) async =>
+      _host.unavailable('school.getProfile', method: 'getProfile');
 
   @override
-  Future<Map<String, dynamic>> setProfile(Map<String, dynamic> params) async {
-    await _host._ensureProfileHydrated();
-    _host._profile.addAll(params);
-    if (params['timeSettings'] is Map) {
-      _host._bellSchedule
-        ..clear()
-        ..addAll(Map<String, dynamic>.from(params['timeSettings'] as Map));
-    } else if (params['bellSchedule'] is Map) {
-      _host._bellSchedule
-        ..clear()
-        ..addAll(Map<String, dynamic>.from(params['bellSchedule'] as Map));
-    }
-    _host._profile['origin'] = 'standalone';
-    _host._profile['standalone'] = true;
-    await _host._kvWrite('school_profile_v1', jsonEncode(_host._profile));
-    return {
-      'ok': true,
-      'origin': 'standalone',
-      'profile': Map<String, dynamic>.from(_host._profile),
-    };
-  }
+  Future<Map<String, dynamic>> setProfile(Map<String, dynamic> params) async =>
+      _host.unavailable('school.setProfile', method: 'setProfile');
 
   @override
-  Future<Map<String, dynamic>> lookupSchool(String schoolId) async {
-    await _host._ensureProfileHydrated();
-    final target = schoolId.trim().toLowerCase();
-    final currentId =
-        (_host._profile['schoolId'] ?? '').toString().trim().toLowerCase();
-    final matched = target.isEmpty || target == currentId;
-    return {
-      'ok': true,
-      'found': matched,
-      'origin': 'standalone',
-      'standalone': true,
-      'schoolId': matched ? currentId : target,
-      'schoolName':
-          matched ? (_host._profile['schoolName'] ?? 'Standalone 모드') : '',
-      'timeSettings': Map<String, dynamic>.from(_host._bellSchedule),
-    };
-  }
+  Future<Map<String, dynamic>> lookupSchool(String schoolId) async =>
+      _host.unavailable('school.lookupSchool', method: 'lookupSchool');
 
   @override
   Future<Map<String, dynamic>> getBellSchedule([
     Map<String, dynamic> params = const {},
-  ]) async {
-    await _host._ensureProfileHydrated();
-    return {
-      'ok': true,
-      'origin': 'standalone',
-      'standalone': true,
-      'schoolId': _host._profile['schoolId'] ?? 'standalone',
-      'schoolName': _host._profile['schoolName'] ?? 'Standalone 모드',
-      'timeSettings': Map<String, dynamic>.from(_host._bellSchedule),
-      'bellSchedule': Map<String, dynamic>.from(_host._bellSchedule),
-    };
-  }
+  ]) async =>
+      _host.unavailable('school.getBellSchedule', method: 'getBellSchedule');
 
   @override
   Future<Map<String, dynamic>> getMeal([
     Map<String, dynamic> params = const {},
-  ]) async {
-    final targetDate = params['date']?.toString().trim() ?? '';
-    for (final meal in _host._config.meals) {
-      if (targetDate.isEmpty || meal['date']?.toString() == targetDate) {
-        return {
-          'ok': true,
-          'origin': 'standalone',
-          'standalone': true,
-          ...meal,
-        };
-      }
-    }
-    return {
-      'ok': true,
-      'origin': 'standalone',
-      'standalone': true,
-      'date': targetDate,
-      'dishes': const <String>[],
-      'message': 'Standalone 모드에서는 급식 정보를 로컬 폴백으로 제공합니다.',
-    };
-  }
+  ]) async =>
+      _host.unavailable('neis.getMeal', method: 'getMeal');
 
   @override
   Future<Map<String, dynamic>> getMonthMeals([
     Map<String, dynamic> params = const {},
-  ]) async {
-    final mealsByDate = <String, dynamic>{};
-    for (final meal in _host._config.meals) {
-      final date = meal['date']?.toString() ?? '';
-      if (date.isNotEmpty) {
-        mealsByDate[date] = meal;
-      }
-    }
-    return {
-      'ok': true,
-      'origin': 'standalone',
-      'standalone': true,
-      'meals': mealsByDate,
-      'days': _host._config.meals,
-    };
-  }
+  ]) async =>
+      _host.unavailable('neis.getMonthMeals', method: 'getMonthMeals');
 
   @override
   Future<Map<String, dynamic>> getSchedule([
     Map<String, dynamic> params = const {},
-  ]) async {
-    return {
-      'ok': true,
-      'origin': 'standalone',
-      'standalone': true,
-      'events': _host._config.scheduleEvents,
-    };
-  }
+  ]) async =>
+      _host.unavailable('neis.getSchedule', method: 'getSchedule');
 }
 
 class _StandaloneTimetableHostApi implements BodockTimetableHostApi {
@@ -355,49 +197,14 @@ class _StandaloneTimetableHostApi implements BodockTimetableHostApi {
   @override
   Future<Map<String, dynamic>> getTimetable([
     Map<String, dynamic> params = const {},
-  ]) async {
-    await _host._ensureProfileHydrated();
-    final grade =
-        (params['grade'] as num?)?.toInt() ??
-        (_host._profile['grade'] as num?)?.toInt() ??
-        1;
-    final classNo =
-        (params['classNo'] as num?)?.toInt() ??
-        (_host._profile['classNo'] as num?)?.toInt() ??
-        1;
-    return {
-      'ok': true,
-      'origin': 'standalone',
-      'standalone': true,
-      'grade': grade,
-      'classNo': classNo,
-      'days': _host._timetable['days'] ?? const <dynamic>[],
-      'periods': _host._timetable['periods'] ?? const <dynamic>[],
-      ..._host._timetable,
-    };
-  }
+  ]) async =>
+      _host.unavailable('timetable.getTimetable', method: 'getTimetable');
 
   @override
   Future<Map<String, dynamic>> getCurrentSlot([
     Map<String, dynamic> params = const {},
-  ]) async {
-    final now = DateTime.now();
-    final state = BodockBellScheduleCalculator.evaluateNow(
-      now,
-      BodockTimeSettings.fromJson(_host._bellSchedule),
-    );
-    return {
-      'ok': true,
-      'origin': 'standalone',
-      'standalone': true,
-      'status': state.status,
-      'label': state.label,
-      'period': state.period,
-      'nextPeriod': state.nextSlot?.period,
-      'remainingSeconds': state.remainingSeconds,
-      'now': now.toIso8601String(),
-    };
-  }
+  ]) async =>
+      _host.unavailable('timetable.getCurrentSlot', method: 'getCurrentSlot');
 }
 
 class _StandaloneCloudHostApi implements BodockCloudHostApi {
@@ -409,151 +216,39 @@ class _StandaloneCloudHostApi implements BodockCloudHostApi {
   Future<List<Map<String, dynamic>>> listFiles([
     Map<String, dynamic> params = const {},
   ]) async {
-    await _host._ensureTbpLinksHydrated();
-    final folder = params['folder']?.toString().trim().toLowerCase() ?? '';
-    if (folder == 'bst-textbookpro') {
-      return [
-        ..._host._tbpLinks.map((e) => e.toFileEntry()),
-        ..._host._cloudFiles.where(
-          (f) => (f['folder'] ?? '').toString().toLowerCase() == folder,
-        ),
-      ];
-    }
-    if (folder.isNotEmpty) {
-      return _host._cloudFiles
-          .where((f) => (f['folder'] ?? '').toString().toLowerCase() == folder)
-          .map((e) => Map<String, dynamic>.from(e))
-          .toList(growable: false);
-    }
-    return _host._cloudFiles
-        .map((e) => Map<String, dynamic>.from(e))
-        .toList(growable: false);
+    _host.unavailable('cloud.listFiles', method: 'listFiles');
+    return const <Map<String, dynamic>>[];
   }
 
   @override
   Future<List<Map<String, dynamic>>> listTbpLinks() async {
-    await _host._ensureTbpLinksHydrated();
-    return _host._tbpLinks
-        .map((e) => e.toFileEntry())
-        .toList(growable: false);
+    _host.unavailable('cloud.listTbpLinks', method: 'listTbpLinks');
+    return const <Map<String, dynamic>>[];
   }
 
   @override
-  Future<Map<String, dynamic>> saveTbpLink(Map<String, dynamic> params) async {
-    await _host._ensureTbpLinksHydrated();
-    final title = (params['title'] ?? params['name'] ?? '').toString().trim();
-    final url = (params['url'] ?? '').toString().trim();
-    if (title.isEmpty || url.isEmpty) {
-      return {
-        'ok': false,
-        'origin': 'standalone',
-        'error': 'title and url are required',
-      };
-    }
-    final id = (params['id']?.toString().trim().isNotEmpty == true)
-        ? params['id'].toString().trim()
-        : 'standalone_tbp_${DateTime.now().microsecondsSinceEpoch}';
-    final link = BodockTbpLink(
-      id: id,
-      title: title,
-      url: url,
-      createdAtMs: DateTime.now().millisecondsSinceEpoch,
-      localPath: params['localPath']?.toString().trim(),
-      pageTurnMode: params['pageTurnMode']?.toString().trim(),
-    );
-    _host._tbpLinks.removeWhere((e) => e.id == id);
-    _host._tbpLinks.add(link);
-    await _host._persistTbpLinks();
-    return {
-      'ok': true,
-      'origin': 'standalone',
-      'file': link.toFileEntry(),
-    };
-  }
+  Future<Map<String, dynamic>> saveTbpLink(Map<String, dynamic> params) async =>
+      _host.unavailable('cloud.saveTbpLink', method: 'saveTbpLink');
 
   @override
   Future<Map<String, dynamic>> updateTbpLink(
     Map<String, dynamic> params,
-  ) async {
-    await _host._ensureTbpLinksHydrated();
-    final id = params['id']?.toString().trim() ?? '';
-    final idx = _host._tbpLinks.indexWhere((e) => e.id == id);
-    if (idx < 0) {
-      return {
-        'ok': false,
-        'origin': 'standalone',
-        'error': 'TBP link not found: $id',
-      };
-    }
-    final prev = _host._tbpLinks[idx];
-    final updated = BodockTbpLink(
-      id: prev.id,
-      title: params['title']?.toString().trim().isNotEmpty == true
-          ? params['title'].toString().trim()
-          : prev.title,
-      url: params['url']?.toString().trim().isNotEmpty == true
-          ? params['url'].toString().trim()
-          : prev.url,
-      createdAtMs: prev.createdAtMs,
-      localPath: params['localPath']?.toString().trim() ?? prev.localPath,
-      pageTurnMode:
-          params['pageTurnMode']?.toString().trim() ?? prev.pageTurnMode,
-    );
-    _host._tbpLinks[idx] = updated;
-    await _host._persistTbpLinks();
-    return {
-      'ok': true,
-      'origin': 'standalone',
-      'file': updated.toFileEntry(),
-    };
-  }
+  ) async =>
+      _host.unavailable('cloud.updateTbpLink', method: 'updateTbpLink');
 
   @override
   Future<Map<String, dynamic>> deleteTbpLink(
     Map<String, dynamic> params,
-  ) async {
-    await _host._ensureTbpLinksHydrated();
-    final id = params['id']?.toString().trim() ?? '';
-    final before = _host._tbpLinks.length;
-    _host._tbpLinks.removeWhere((e) => e.id == id);
-    final removed = _host._tbpLinks.length != before;
-    if (removed) {
-      await _host._persistTbpLinks();
-    }
-    return {
-      'ok': removed,
-      'origin': 'standalone',
-      'deletedId': removed ? id : null,
-      'removed': removed,
-    };
-  }
+  ) async =>
+      _host.unavailable('cloud.deleteTbpLink', method: 'deleteTbpLink');
 
   @override
-  Future<dynamic> rtdbGet(String path) async {
-    final clean = path.trim();
-    if (_host._rtdbStore.containsKey(clean)) {
-      return _host._rtdbStore[clean];
-    }
-    final raw = await _host._kvRead('rtdb_$clean');
-    if (raw == null) return null;
-    try {
-      return jsonDecode(raw);
-    } catch (_) {
-      return raw;
-    }
-  }
+  Future<dynamic> rtdbGet(String path) async =>
+      _host.unavailable('rtdb.get', method: 'get');
 
   @override
-  Future<Map<String, dynamic>> rtdbSet(String path, dynamic value) async {
-    final clean = path.trim();
-    _host._rtdbStore[clean] = value;
-    await _host._kvWrite('rtdb_$clean', jsonEncode(value));
-    return {
-      'ok': true,
-      'origin': 'standalone',
-      'path': clean,
-    };
-  }
+  Future<Map<String, dynamic>> rtdbSet(String path, dynamic value) async =>
+      _host.unavailable('rtdb.set', method: 'set');
 }
 
 class _StandaloneTbpHostApi implements BodockTbpHostApi {
@@ -565,11 +260,9 @@ class _StandaloneTbpHostApi implements BodockTbpHostApi {
   Future<List<Map<String, dynamic>>> listTextbooks([
     Map<String, dynamic> params = const {},
   ]) async {
-    await _host._ensureTbpLinksHydrated();
-    return <Map<String, dynamic>>[
-      ..._host._textbooks.map((e) => Map<String, dynamic>.from(e)),
-      ..._host._tbpLinks.map((e) => e.toFileEntry()),
-    ];
+    return _host._textbooks
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList(growable: false);
   }
 
   @override
@@ -580,14 +273,14 @@ class _StandaloneTbpHostApi implements BodockTbpHostApi {
     if (cb != null) {
       final res = await cb(params);
       return {
-        'origin': 'standalone',
+        'hostMode': BodockHostMode.standalone.id,
         'engine': 'standalone-tbp',
         ...res,
       };
     }
     return {
       'ok': true,
-      'origin': 'standalone',
+      'hostMode': BodockHostMode.standalone.id,
       'engine': 'standalone-tbp',
       'textbookId': params['id']?.toString() ?? '',
       'title': params['title']?.toString() ?? 'TextBook Pro',
@@ -608,14 +301,14 @@ class _StandalonePdfHostApi implements BodockPdfHostApi {
     if (cb != null) {
       final res = await cb(params);
       return {
-        'origin': 'standalone',
+        'hostMode': BodockHostMode.standalone.id,
         'engine': 'standalone-pdf',
         ...res,
       };
     }
     return {
       'ok': true,
-      'origin': 'standalone',
+      'hostMode': BodockHostMode.standalone.id,
       'engine': 'standalone-pdf',
       'title': params['title']?.toString() ?? 'PDF 뷰어',
       if (params['path'] != null) 'path': params['path'],
@@ -629,7 +322,7 @@ class _StandalonePdfHostApi implements BodockPdfHostApi {
     if (clean.isEmpty) {
       return {
         'ok': true,
-        'origin': 'standalone',
+        'hostMode': BodockHostMode.standalone.id,
         'pages': const <String, dynamic>{},
       };
     }
@@ -637,7 +330,7 @@ class _StandalonePdfHostApi implements BodockPdfHostApi {
     if (mem != null) {
       return {
         'ok': true,
-        'origin': 'standalone',
+        'hostMode': BodockHostMode.standalone.id,
         'pdfPath': clean,
         'pages': mem,
       };
@@ -651,7 +344,7 @@ class _StandalonePdfHostApi implements BodockPdfHostApi {
         };
         return {
           'ok': true,
-          'origin': 'standalone',
+          'hostMode': BodockHostMode.standalone.id,
           'pdfPath': clean,
           'pages': pages,
         };
@@ -659,7 +352,7 @@ class _StandalonePdfHostApi implements BodockPdfHostApi {
     }
     return {
       'ok': true,
-      'origin': 'standalone',
+      'hostMode': BodockHostMode.standalone.id,
       'pdfPath': clean,
       'pages': const <String, dynamic>{},
     };
@@ -675,7 +368,7 @@ class _StandalonePdfHostApi implements BodockPdfHostApi {
     if (clean.isEmpty) {
       return {
         'ok': false,
-        'origin': 'standalone',
+        'hostMode': BodockHostMode.standalone.id,
         'error': 'pdfPath is required',
       };
     }
@@ -703,7 +396,7 @@ class _StandalonePdfHostApi implements BodockPdfHostApi {
     }
     return {
       'ok': true,
-      'origin': 'standalone',
+      'hostMode': BodockHostMode.standalone.id,
       'pdfPath': clean,
       'currentPage': currentPage,
     };

@@ -117,5 +117,6 @@ export 'src/standalone/bodock_host_api.dart';
 export 'src/standalone/bodock_kernel_host_api.dart';
 export 'src/standalone/bodock_standalone_host_api.dart';
 export 'src/standalone/bodock_standalone_package.dart';
+export 'src/standalone/bodock_bdm_package_reader.dart';
 export 'src/standalone/bodock_standalone_runtime.dart';
 export 'src/standalone/bodock_standalone_app.dart';

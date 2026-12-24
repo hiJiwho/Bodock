@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'bodock_bdm_spec.dart';
 import '../services/bodock_url_policy.dart';
 import 'bodock_module_crypto.dart';
+import '../standalone/bodock_host_api.dart';
 
 /// Operating mode of Bo-dock Root, cleanly separating Teacher vs Classroom environments.
 enum BodockOperatingMode {
@@ -108,6 +109,7 @@ class BodockPermissionGuard {
     'os.windowOverlay',
     'os.platform',
     'bridge.mode',
+    'bridge.hostMode',
     'host',
     'pen',
     // Verified first-party IPC method capabilities (assessment, class-msg,
@@ -149,6 +151,7 @@ class BodockPermissionGuard {
     'os.openDeepLink',
     'os.platform',
     'bridge.mode',
+    'bridge.hostMode',
     'host',
     'pen',
   };
@@ -362,8 +365,15 @@ class BodockRootBridge {
     ProcessStartMode mode,
   })? processStarterOverride;
 
+  final BodockHostMode hostMode;
+  final String kernelVersion;
+  final Map<String, bool> capabilities;
+
   BodockRootBridge({
     http.Client? httpClient,
+    this.hostMode = BodockHostMode.bodockHost,
+    this.kernelVersion = '0.9.7',
+    Map<String, bool>? capabilities,
     this.onOpenModuleApp,
     this.onFallbackIpc,
     this.onWindowOverlay,
@@ -371,7 +381,10 @@ class BodockRootBridge {
     this.onOpenUrl,
     this.onOpenDeepLink,
     this.onToast,
-  }) : _httpClient = httpClient ?? http.Client();
+  })  : _httpClient = httpClient ?? http.Client(),
+        capabilities = Map<String, bool>.unmodifiable(
+          capabilities ?? hostMode.defaultCapabilities,
+        );
 
   BodockOperatingMode get mode => _mode;
 
@@ -1235,6 +1248,13 @@ class BodockRootBridge {
       switch (action) {
         case 'bridge.mode':
           return jsonEncode({'ok': true, 'mode': modeName});
+        case 'bridge.hostMode':
+          return jsonEncode({
+            'ok': true,
+            'hostMode': hostMode.id,
+            'kernelVersion': kernelVersion,
+            'capabilities': capabilities,
+          });
         case 'os.platform':
           return jsonEncode({'ok': true, 'platform': platformName()});
         case 'theme.get':

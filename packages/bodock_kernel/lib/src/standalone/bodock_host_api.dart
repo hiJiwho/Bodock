@@ -3,13 +3,115 @@ import 'dart:convert';
 import '../evc/bodock_bdm_spec.dart';
 import '../syscalls/bodock_syscalls.dart';
 
-/// Host runtime mode distinguishing full Bo-dock shell hosting from a detached
-/// Standalone app host.
+/// Standard error code returned when a module invokes a Bo-dock host-only API
+/// while running inside a Standalone app.
+const String kBodockHostApiUnavailableCode = 'E_HOST_API_UNAVAILABLE';
+
+/// Standard user-facing Korean message returned when a host-only API is invoked
+/// in Standalone mode.
+const String kBodockHostApiUnavailableMessage =
+    '이 기능은 Standalone 앱에서 사용할 수 없습니다.';
+
+/// Host runtime mode distinguishing full Bo-dock shell hosting (`full`) from
+/// a detached Standalone app host (`standalone`).
 enum BodockHostMode {
   bodockHost,
   standalone;
 
-  String get id => this == BodockHostMode.standalone ? 'standalone' : 'bodock';
+  /// Wire identifier (`'full'` or `'standalone'`) used in bridge / SDK payloads.
+  String get id => this == BodockHostMode.standalone ? 'standalone' : 'full';
+
+  /// Default capability map exposed by `bridge.hostMode` and `window.BodockSDK`.
+  Map<String, bool> get defaultCapabilities {
+    if (this == BodockHostMode.standalone) {
+      return const <String, bool>{
+        'school': false,
+        'neis': false,
+        'timetable': false,
+        'cloud': false,
+        'drive': false,
+        'rtdb': false,
+        'auth': false,
+        'store': false,
+        'tbp': true,
+        'pdf': true,
+        'pptOverlay': true,
+        'hwp': true,
+        'kv': true,
+        'storage': true,
+        'theme': true,
+        'toast': true,
+      };
+    }
+    return const <String, bool>{
+      'school': true,
+      'neis': true,
+      'timetable': true,
+      'cloud': true,
+      'drive': true,
+      'rtdb': true,
+      'auth': true,
+      'store': true,
+      'tbp': true,
+      'pdf': true,
+      'pptOverlay': true,
+      'hwp': true,
+      'kv': true,
+      'storage': true,
+      'theme': true,
+      'toast': true,
+    };
+  }
+}
+
+/// Event emitted to host UI popup hooks when a module calls an unavailable
+/// host-only API in Standalone mode.
+class BodockHostUnavailableEvent {
+  const BodockHostUnavailableEvent({
+    required this.feature,
+    this.method = '',
+    this.hostMode = BodockHostMode.standalone,
+    this.code = kBodockHostApiUnavailableCode,
+    this.message = kBodockHostApiUnavailableMessage,
+  });
+
+  final String feature;
+  final String method;
+  final BodockHostMode hostMode;
+  final String code;
+  final String message;
+
+  Map<String, dynamic> toEnvelope() => bodockHostApiUnavailableEnvelope(
+        feature: feature,
+        method: method,
+        hostMode: hostMode,
+        message: message,
+      );
+}
+
+/// Popup / toast notification callback invoked when an unavailable host API is
+/// requested in Standalone mode.
+typedef BodockHostUnavailableCallback = void Function(
+  BodockHostUnavailableEvent event,
+);
+
+/// Builds the canonical `E_HOST_API_UNAVAILABLE` error envelope returned for
+/// host-only APIs in Standalone mode.
+Map<String, dynamic> bodockHostApiUnavailableEnvelope({
+  required String feature,
+  String method = '',
+  BodockHostMode hostMode = BodockHostMode.standalone,
+  String message = kBodockHostApiUnavailableMessage,
+}) {
+  return <String, dynamic>{
+    'ok': false,
+    'code': kBodockHostApiUnavailableCode,
+    'error': kBodockHostApiUnavailableCode,
+    'feature': feature,
+    if (method.isNotEmpty) 'method': method,
+    'hostMode': hostMode.id,
+    'message': message,
+  };
 }
 
 /// Common School & NEIS host API shared by Bo-dock Host and Standalone Host.
@@ -93,7 +195,8 @@ abstract class BodockPdfHostApi {
 
 /// Unified host capability contract implemented by both:
 /// - [BodockKernelHostApi] (full Bo-dock OS host backed by `BodockModuleManager`)
-/// - [BodockStandaloneHostApi] (detached Standalone host with local/offline fallbacks)
+/// - [BodockStandaloneHostApi] (detached Standalone host returning
+///   `E_HOST_API_UNAVAILABLE` for host-only APIs while keeping local viewer APIs)
 abstract class BodockHostApi {
   BodockHostMode get hostMode;
 
@@ -116,6 +219,9 @@ abstract class BodockHostApi {
 
   bool supportsCapability(String capability);
 
+  /// Optional notification hook invoked when a host-only API is unavailable.
+  void notifyHostUnavailable(BodockHostUnavailableEvent event) {}
+
   void dispose() {}
 }
 
@@ -126,24 +232,29 @@ class BodockHostApiDispatcher {
 
   final BodockHostApi hostApi;
 
-  /// Registers canonical and legacy L0 syscall service handlers on [syscalls]
-  /// backed by [hostApi].
+  /// Registers L0 syscall service handlers on [syscalls] backed by [hostApi].
+  ///
+  /// In [BodockHostMode.standalone], host-dependent services (`sys-school`,
+  /// `sys-neis`, `sys-timetable`, `sys-drive`, `sys-rtdb`) are NOT registered;
+  /// only local viewer services (`sys-tbp`, `sys-pdf`) are registered.
   void registerOnSyscalls(BodockSyscalls syscalls) {
-    syscalls.registerService('sys-school', (method, params) {
-      return dispatch('school', method, params);
-    });
-    syscalls.registerService('sys-neis', (method, params) {
-      return dispatch('neis', method, params);
-    });
-    syscalls.registerService('sys-timetable', (method, params) {
-      return dispatch('timetable', method, params);
-    });
-    syscalls.registerService('sys-drive', (method, params) {
-      return dispatch('cloud-core', method, params);
-    });
-    syscalls.registerService('sys-rtdb', (method, params) {
-      return dispatch('rtdb', method, params);
-    });
+    if (hostApi.hostMode != BodockHostMode.standalone) {
+      syscalls.registerService('sys-school', (method, params) {
+        return dispatch('school', method, params);
+      });
+      syscalls.registerService('sys-neis', (method, params) {
+        return dispatch('neis', method, params);
+      });
+      syscalls.registerService('sys-timetable', (method, params) {
+        return dispatch('timetable', method, params);
+      });
+      syscalls.registerService('sys-drive', (method, params) {
+        return dispatch('cloud-core', method, params);
+      });
+      syscalls.registerService('sys-rtdb', (method, params) {
+        return dispatch('rtdb', method, params);
+      });
+    }
     syscalls.registerService('sys-tbp', (method, params) {
       return dispatch('tbp-viewer', method, params);
     });
@@ -172,6 +283,13 @@ class BodockHostApiDispatcher {
 
     final result = await dispatch(service, method, params);
     if (result == null) return null;
+
+    if (result is Map<String, dynamic> && result['ok'] == false) {
+      return jsonEncode({
+        'hostMode': hostApi.hostMode.id,
+        ...result,
+      });
+    }
 
     if (service.toLowerCase() == 'cloud-core' && method == 'listFiles') {
       final list = result is List ? result : const <dynamic>[];
@@ -227,6 +345,16 @@ class BodockHostApiDispatcher {
     }
   }
 
+  Map<String, dynamic> _unavailable(String feature, String method) {
+    final event = BodockHostUnavailableEvent(
+      feature: feature,
+      method: method,
+      hostMode: hostApi.hostMode,
+    );
+    hostApi.notifyHostUnavailable(event);
+    return event.toEnvelope();
+  }
+
   String _normalizeService(String raw) {
     final lower = raw.trim().toLowerCase();
     if (lower == 'host' || lower == 'bodock-host') return 'host';
@@ -266,6 +394,7 @@ class BodockHostApiDispatcher {
           'standalone': hostApi.hostMode == BodockHostMode.standalone,
           'capabilities': {
             'school': hostApi.supportsCapability('school'),
+            'neis': hostApi.supportsCapability('neis'),
             'timetable': hostApi.supportsCapability('timetable'),
             'cloud': hostApi.supportsCapability('cloud-core'),
             'tbp': hostApi.supportsCapability('tbp-viewer'),
@@ -292,6 +421,12 @@ class BodockHostApiDispatcher {
     String method,
     Map<String, dynamic> params,
   ) async {
+    if (!hostApi.supportsCapability('school')) {
+      return _unavailable(
+        method.isEmpty ? 'school' : 'school.$method',
+        method,
+      );
+    }
     switch (method) {
       case 'getProfile':
         return hostApi.school.getProfile(params);
@@ -317,6 +452,12 @@ class BodockHostApiDispatcher {
     String method,
     Map<String, dynamic> params,
   ) async {
+    if (!hostApi.supportsCapability('neis')) {
+      return _unavailable(
+        method.isEmpty ? 'neis' : 'neis.$method',
+        method,
+      );
+    }
     switch (method) {
       case 'getMeal':
         return hostApi.school.getMeal(params);
@@ -340,6 +481,12 @@ class BodockHostApiDispatcher {
     String method,
     Map<String, dynamic> params,
   ) async {
+    if (!hostApi.supportsCapability('timetable')) {
+      return _unavailable(
+        method.isEmpty ? 'timetable' : 'timetable.$method',
+        method,
+      );
+    }
     switch (method) {
       case 'getTimetable':
         return hostApi.timetable.getTimetable(params);
@@ -359,6 +506,12 @@ class BodockHostApiDispatcher {
     String method,
     Map<String, dynamic> params,
   ) async {
+    if (!hostApi.supportsCapability('cloud-core')) {
+      return _unavailable(
+        method.isEmpty ? 'cloud' : 'cloud.$method',
+        method,
+      );
+    }
     switch (method) {
       case 'listFiles':
         return hostApi.cloud.listFiles(params);
@@ -391,6 +544,12 @@ class BodockHostApiDispatcher {
     String method,
     Map<String, dynamic> params,
   ) async {
+    if (!hostApi.supportsCapability('rtdb')) {
+      return _unavailable(
+        method.isEmpty ? 'rtdb' : 'rtdb.$method',
+        method,
+      );
+    }
     switch (method) {
       case 'get':
         return hostApi.cloud.rtdbGet(params['path']?.toString() ?? '');

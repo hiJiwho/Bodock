@@ -57,6 +57,8 @@ class BodockStandaloneApp extends StatefulWidget {
 }
 
 class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
+  final GlobalKey<ScaffoldMessengerState> _messengerKey =
+      GlobalKey<ScaffoldMessengerState>();
   late final BodockStandaloneHost _host;
   late final bool _ownsHost;
   BodockStandaloneMountResult? _mount;
@@ -68,12 +70,39 @@ class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
   void initState() {
     super.initState();
     _ownsHost = widget.host == null;
+    final effectiveConfig = BodockStandaloneHostConfig(
+      textbooks: widget.hostConfig.textbooks,
+      useInMemoryStorage: widget.hostConfig.useInMemoryStorage,
+      kvNamespace: widget.hostConfig.kvNamespace,
+      onOpenTextbook: widget.hostConfig.onOpenTextbook,
+      onOpenPdf: widget.hostConfig.onOpenPdf,
+      onOpenModule: widget.hostConfig.onOpenModule,
+      onOpenExternalUrl: widget.hostConfig.onOpenExternalUrl,
+      onHostUnavailable: (event) {
+        widget.hostConfig.onHostUnavailable?.call(event);
+        _showHostUnavailableNotice(event);
+      },
+    );
     _host = widget.host ??
         BodockStandaloneHost(
           hostApi: widget.hostApi,
-          hostConfig: widget.hostConfig,
+          hostConfig: effectiveConfig,
         );
     unawaited(_mountAndBuild());
+  }
+
+  void _showHostUnavailableNotice(BodockHostUnavailableEvent event) {
+    final messenger = _messengerKey.currentState;
+    if (messenger == null) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('${event.message} (${event.feature})'),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 3),
+        ),
+      );
   }
 
   @override
@@ -139,6 +168,7 @@ class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
         );
 
     return MaterialApp(
+      scaffoldMessengerKey: _messengerKey,
       title: resolvedTitle,
       debugShowCheckedModeBanner: false,
       theme: effectiveTheme,

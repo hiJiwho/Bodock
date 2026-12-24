@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:archive/archive.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
@@ -13,8 +12,13 @@ import '../evc/bodock_module_crypto.dart';
 import '../evc/bodock_native_webview.dart';
 import '../evc/bodock_root_bridge.dart';
 import '../models/bodock_module.dart';
+import '../runtime/bodock_module_manager.dart';
+import '../runtime/bodock_web_widget_bridge_helpers.dart';
 import '../syscalls/bodock_syscalls.dart';
+import 'bodock_bdm_package_reader.dart';
 import 'bodock_host_api.dart';
+import 'bodock_standalone_file_stub.dart'
+    if (dart.library.io) 'bodock_standalone_file_io.dart';
 import 'bodock_standalone_host_api.dart';
 import 'bodock_standalone_package.dart';
 import 'bodock_standalone_policy.dart';
@@ -31,6 +35,8 @@ class BodockStandaloneMountResult {
     required this.evcRuntime,
     this.webHtml,
     this.webUrl,
+    this.mainDartSource,
+    this.fromZip = false,
   });
 
   final String moduleId;
@@ -42,6 +48,8 @@ class BodockStandaloneMountResult {
   final BodockEvcRuntime evcRuntime;
   final String? webHtml;
   final String? webUrl;
+  final String? mainDartSource;
+  final bool fromZip;
 
   bool get isWebModule => modKind == BodockModKind.web;
 }
@@ -113,6 +121,8 @@ class BodockStandaloneHost {
     dispatcher.registerOnSyscalls(syscalls);
 
     final bridge = BodockRootBridge(
+      hostMode: hostApi.hostMode,
+      kernelVersion: BodockModuleManager.kernelVersion,
       onOpenModuleApp: (moduleId, params) =>
           hostApi.openModule(moduleId, params),
       onFallbackIpc: dispatcher.handleBridgeIpc,
@@ -133,8 +143,53 @@ class BodockStandaloneHost {
     _initialized = true;
   }
 
+  /// Parses a local `.flutter.BDM` or `.web.BDM` ZIP package from [bytes],
+  /// validates standalone eligibility, wraps `module.evc` with
+  /// [BodockModuleCrypto], and stages it into the A/B slot store.
+  Future<BodockStandaloneMountResult> stageLocalBdmBytes(
+    Uint8List bytes, {
+    String? fileName,
+    String? moduleIdHint,
+    String? masterKey,
+  }) async {
+    await init();
+    final effectiveMasterKey = masterKey ?? this.masterKey;
+    final parsed = BodockBdmPackageReader.readZipBytes(
+      bytes,
+      fileName: fileName,
+      moduleIdHint: moduleIdHint,
+      masterKey: effectiveMasterKey,
+    );
+    return _mountParsedPackage(
+      parsed,
+      effectiveMasterKey: effectiveMasterKey,
+    );
+  }
+
+  /// Reads a local `.flutter.BDM` or `.web.BDM` ZIP file at [filePath],
+  /// wraps `module.evc` with [BodockModuleCrypto], and stages it into the
+  /// A/B slot store.
+  Future<BodockStandaloneMountResult> stageLocalBdmFile(
+    String filePath, {
+    String? moduleIdHint,
+    String? masterKey,
+  }) async {
+    final trimmed = filePath.trim();
+    final bytes = await bodockReadLocalBdmFileBytes(trimmed);
+    return stageLocalBdmBytes(
+      bytes,
+      fileName: trimmed,
+      moduleIdHint: moduleIdHint,
+      masterKey: masterKey,
+    );
+  }
+
   /// Validates standalone eligibility and mounts a `.BDM` package from
   /// [source] into this standalone host runtime.
+  ///
+  /// Automatically parses ZIP-packaged `.flutter.BDM` / `.web.BDM` archives
+  /// via [BodockBdmPackageReader] when [source] contains ZIP bytes, and also
+  /// supports raw EVC / BDEC payloads.
   ///
   /// Throws [BodockStandaloneUnsupportedModuleException] when [source] targets
   /// a host-dependent system module (e.g. `auth`, `store`, `school`, `neis`).
@@ -143,6 +198,29 @@ class BodockStandaloneHost {
     AssetBundle? assetBundle,
   }) async {
     await init();
+
+    final rawBytes = await source.loadBytes(bundle: assetBundle);
+    if (rawBytes.isEmpty) {
+      throw const BodockBdmPackageException(
+        code: BodockBdmPackageErrorCodes.emptyPayload,
+        message: 'BDM 패키지 데이터가 비어 있습니다.',
+      );
+    }
+
+    final effectiveMasterKey = source.masterKey ?? masterKey;
+
+    if (BodockBdmPackageReader.looksLikeZip(rawBytes)) {
+      final parsed = BodockBdmPackageReader.readZipBytes(
+        rawBytes,
+        fileName: source.fileName ?? source.filePath ?? source.assetPath,
+        moduleIdHint: source.moduleId ?? source.manifest?.id,
+        masterKey: effectiveMasterKey,
+      );
+      return _mountParsedPackage(
+        parsed,
+        effectiveMasterKey: effectiveMasterKey,
+      );
+    }
 
     final manifest = source.resolveManifest();
     final eligibility = BodockStandalonePolicy.evaluate(manifest);
@@ -153,13 +231,7 @@ class BodockStandaloneHost {
       );
     }
 
-    final rawBytes = await source.loadBytes(bundle: assetBundle);
-    if (rawBytes.isEmpty) {
-      throw StateError('BDM payload is empty for module "${manifest.id}".');
-    }
-
     final canonicalId = eligibility.canonicalId;
-    final effectiveMasterKey = source.masterKey ?? masterKey;
     final modKind = _resolveModKind(manifest, source);
 
     if (modKind == BodockModKind.web) {
@@ -170,6 +242,10 @@ class BodockStandaloneHost {
         masterKey: effectiveMasterKey,
         fallbackUrl: manifest.url,
       );
+      final injectedHtml = _injectStandalonePrelude(
+        webPayload.html,
+        moduleId: canonicalId,
+      );
       return BodockStandaloneMountResult(
         moduleId: canonicalId,
         manifest: manifest,
@@ -178,21 +254,41 @@ class BodockStandaloneHost {
         hostApi: hostApi,
         syscalls: syscalls,
         evcRuntime: evcRuntime,
-        webHtml: webPayload.html,
+        webHtml: injectedHtml,
         webUrl: webPayload.url,
       );
     }
 
+    // If an encrypted BDEC envelope wraps a ZIP archive, unwrap and stage as ZIP.
+    if (source.encrypted && BodockBdmPackageReader.looksLikeBdec(rawBytes)) {
+      final decrypted = BodockModuleCrypto.decrypt(
+        envelope: rawBytes,
+        moduleId: canonicalId,
+        masterKey: effectiveMasterKey,
+      );
+      if (BodockBdmPackageReader.looksLikeZip(decrypted)) {
+        final parsed = BodockBdmPackageReader.readZipBytes(
+          decrypted,
+          fileName: source.fileName ?? source.filePath ?? source.assetPath,
+          moduleIdHint: canonicalId,
+          masterKey: effectiveMasterKey,
+        );
+        return _mountParsedPackage(
+          parsed,
+          effectiveMasterKey: effectiveMasterKey,
+        );
+      }
+    }
+
     // Detachable viewer modules (e.g. tbp-viewer, pdf-viewer) run under `first`
     // tier in standalone mode so BodockPermissionGuard grants them full
-    // first-party host API access (school/timetable/cloud/tbp/pdf) without
-    // requiring privileged OS-only syscalls.
+    // first-party local capabilities without requiring privileged OS syscalls.
     final effectiveTier = manifest.resolvedTier == BodockTier.system
         ? BodockTier.first
         : manifest.resolvedTier;
 
     final Uint8List encryptedBytes;
-    if (source.encrypted && _looksLikeBdecEnvelope(rawBytes)) {
+    if (source.encrypted && BodockBdmPackageReader.looksLikeBdec(rawBytes)) {
       encryptedBytes = rawBytes;
     } else {
       encryptedBytes = BodockModuleCrypto.encrypt(
@@ -211,7 +307,9 @@ class BodockStandaloneHost {
       skipIfInUse: false,
     );
     if (!updated) {
-      throw StateError('Failed to stage .BDM module "$canonicalId" in slot store.');
+      throw StateError(
+        'Failed to stage .BDM module "$canonicalId" in slot store.',
+      );
     }
 
     return BodockStandaloneMountResult(
@@ -222,6 +320,97 @@ class BodockStandaloneHost {
       hostApi: hostApi,
       syscalls: syscalls,
       evcRuntime: evcRuntime,
+    );
+  }
+
+  Future<BodockStandaloneMountResult> _mountParsedPackage(
+    BodockParsedBdmPackage parsed, {
+    required String? effectiveMasterKey,
+  }) async {
+    final manifest = parsed.manifest;
+    final eligibility = BodockStandalonePolicy.evaluate(manifest);
+    if (!eligibility.eligible) {
+      throw BodockStandaloneUnsupportedModuleException(
+        moduleId: manifest.id,
+        eligibility: eligibility,
+      );
+    }
+
+    final canonicalId = eligibility.canonicalId;
+
+    if (parsed.isWebModule) {
+      final injectedHtml = _injectStandalonePrelude(
+        parsed.webHtml,
+        moduleId: canonicalId,
+      );
+      return BodockStandaloneMountResult(
+        moduleId: canonicalId,
+        manifest: manifest,
+        modKind: parsed.modKind,
+        eligibility: eligibility,
+        hostApi: hostApi,
+        syscalls: syscalls,
+        evcRuntime: evcRuntime,
+        webHtml: injectedHtml,
+        webUrl: parsed.webUrl,
+        fromZip: parsed.fromZip,
+      );
+    }
+
+    final evcBytes = parsed.evcBytes;
+    if (evcBytes == null || evcBytes.isEmpty) {
+      throw const BodockBdmPackageException(
+        code: BodockBdmPackageErrorCodes.missingEvc,
+        message: 'Flutter BDM ZIP 패키지 안에 module.evc가 없습니다.',
+      );
+    }
+
+    final effectiveTier = manifest.resolvedTier == BodockTier.system
+        ? BodockTier.first
+        : manifest.resolvedTier;
+
+    final encryptedBytes = BodockBdmPackageReader.looksLikeBdec(evcBytes)
+        ? evcBytes
+        : BodockModuleCrypto.encrypt(
+            plaintext: evcBytes,
+            moduleId: canonicalId,
+            masterKey: effectiveMasterKey,
+          );
+
+    final updated = await abStore.silentAbUpdate(
+      moduleId: canonicalId,
+      tier: effectiveTier.name,
+      version: manifest.version,
+      encryptedBytes: encryptedBytes,
+      masterKey: effectiveMasterKey,
+      skipIfInUse: false,
+    );
+    if (!updated) {
+      throw StateError(
+        'Failed to stage .BDM module "$canonicalId" in slot store.',
+      );
+    }
+
+    return BodockStandaloneMountResult(
+      moduleId: canonicalId,
+      manifest: manifest,
+      modKind: parsed.modKind,
+      eligibility: eligibility,
+      hostApi: hostApi,
+      syscalls: syscalls,
+      evcRuntime: evcRuntime,
+      mainDartSource: parsed.mainDartSource,
+      fromZip: parsed.fromZip,
+    );
+  }
+
+  String? _injectStandalonePrelude(String? html, {required String moduleId}) {
+    if (html == null || html.trim().isEmpty) return html;
+    return bodockInjectWebWidgetHtmlPrelude(
+      html: html,
+      moduleId: moduleId,
+      isWidgetMode: false,
+      hostMode: hostApi.hostMode,
     );
   }
 
@@ -295,22 +484,6 @@ class BodockStandaloneHost {
     return BodockModKind.flutter;
   }
 
-  static bool _looksLikeBdecEnvelope(Uint8List bytes) {
-    return bytes.length >= 4 &&
-        bytes[0] == 0x42 && // B
-        bytes[1] == 0x44 && // D
-        bytes[2] == 0x45 && // E
-        bytes[3] == 0x43; // C
-  }
-
-  static bool _looksLikeZip(Uint8List bytes) {
-    return bytes.length >= 4 &&
-        bytes[0] == 0x50 && // P
-        bytes[1] == 0x4B && // K
-        bytes[2] == 0x03 &&
-        bytes[3] == 0x04;
-  }
-
   static ({String? html, String? url}) _extractWebBdmPayload(
     Uint8List rawBytes, {
     required String moduleId,
@@ -319,27 +492,12 @@ class BodockStandaloneHost {
     String? fallbackUrl,
   }) {
     Uint8List payload = rawBytes;
-    if (encrypted && _looksLikeBdecEnvelope(rawBytes)) {
+    if (encrypted && BodockBdmPackageReader.looksLikeBdec(rawBytes)) {
       payload = BodockModuleCrypto.decrypt(
         envelope: rawBytes,
         moduleId: moduleId,
         masterKey: masterKey,
       );
-    }
-
-    if (_looksLikeZip(payload)) {
-      final archive = ZipDecoder().decodeBytes(payload);
-      for (final file in archive.files) {
-        if (!file.isFile) continue;
-        final lower = file.name.toLowerCase();
-        if (lower == 'index.html' || lower.endsWith('/index.html')) {
-          final html = utf8.decode(
-            file.content as List<int>,
-            allowMalformed: true,
-          );
-          return (html: html, url: fallbackUrl);
-        }
-      }
     }
 
     final text = utf8.decode(payload, allowMalformed: true).trim();
