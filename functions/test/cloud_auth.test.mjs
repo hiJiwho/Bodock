@@ -259,4 +259,143 @@ for (const payload of ['[]', 'null', '"str"', '{"code":"   ","redirect_uri":"htt
   }
 }
 
+// Upstream !resp.ok must not spread raw upstream JSON or leak internal fields
+{
+  const upstreamErrorHandler = createCloudAuthHandler(async () =>
+    new Response(
+      JSON.stringify({
+        ok: true,
+        error: 'invalid_grant',
+        error_description: 'Sensitive upstream internal detail',
+        debug_secret: 'should-not-leak',
+      }),
+      { status: 400, headers: { 'Content-Type': 'application/json' } }
+    )
+  );
+  const res = await upstreamErrorHandler.fetch(
+    new Request('https://bodock.753210.xyz/api/auth/token/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://login.bodock.753210.xyz' },
+      body: JSON.stringify({ refresh_token: '1//bad' }),
+    }),
+    env
+  );
+  assert.equal(res.status, 400);
+  assert.equal(res.headers.get('Cache-Control'), 'no-store');
+  assert.equal(res.headers.get('X-Content-Type-Options'), 'nosniff');
+  const body = await res.json();
+  assert.equal(body.ok, false);
+  assert.equal(body.error, 'invalid_grant');
+  assert.equal(body.message, 'OAuth token request failed');
+  assert.equal('error_description' in body, false);
+  assert.equal('debug_secret' in body, false);
+
+  // Non-standard or malformed upstream error strings fall back to UPSTREAM_OAUTH_ERROR
+  const weirdErrorHandler = createCloudAuthHandler(async () =>
+    new Response(JSON.stringify({ error: 'SQL syntax error at /srv/app' }), {
+      status: 500,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  );
+  const res2 = await weirdErrorHandler.fetch(
+    new Request('https://bodock.753210.xyz/api/auth/token/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://login.bodock.753210.xyz' },
+      body: JSON.stringify({ refresh_token: '1//bad2' }),
+    }),
+    env
+  );
+  assert.equal(res2.status, 500);
+  const body2 = await res2.json();
+  assert.equal(body2.ok, false);
+  assert.equal(body2.error, 'UPSTREAM_OAUTH_ERROR');
+}
+
+// Missing GOOGLE_CLIENT_ID must not expose internal environment variable name
+{
+  const res = await handler.fetch(
+    new Request('https://bodock.753210.xyz/api/auth/token/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://login.bodock.753210.xyz' },
+      body: JSON.stringify({ refresh_token: '1//r' }),
+    }),
+    {}
+  );
+  assert.equal(res.status, 500);
+  assert.equal(res.headers.get('Cache-Control'), 'no-store');
+  assert.equal(res.headers.get('X-Content-Type-Options'), 'nosniff');
+  const rawText = await res.text();
+  assert.equal(rawText.includes('GOOGLE_CLIENT_ID'), false);
+  const body = JSON.parse(rawText);
+  assert.equal(body.ok, false);
+  assert.equal(body.error, 'SERVER_MISCONFIGURED');
+}
+
+// 404 and 405 responses must include Cache-Control: no-store and X-Content-Type-Options: nosniff
+{
+  const res405 = await handler.fetch(
+    new Request('https://bodock.753210.xyz/api/auth/token/refresh', {
+      method: 'GET',
+      headers: { Origin: 'https://login.bodock.753210.xyz' },
+    }),
+    env
+  );
+  assert.equal(res405.status, 405);
+  assert.equal(res405.headers.get('Cache-Control'), 'no-store');
+  assert.equal(res405.headers.get('Pragma'), 'no-cache');
+  assert.equal(res405.headers.get('X-Content-Type-Options'), 'nosniff');
+
+  const res404 = await handler.fetch(
+    new Request('https://bodock.753210.xyz/api/auth/unknown', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://login.bodock.753210.xyz' },
+      body: JSON.stringify({}),
+    }),
+    env
+  );
+  assert.equal(res404.status, 404);
+  assert.equal(res404.headers.get('Cache-Control'), 'no-store');
+  assert.equal(res404.headers.get('Pragma'), 'no-cache');
+  assert.equal(res404.headers.get('X-Content-Type-Options'), 'nosniff');
+}
+
+// Disallowed Origin must be rejected upfront with 403 before route handling or upstream calls
+{
+  let called = false;
+  const guardedHandler = createCloudAuthHandler(async () => {
+    called = true;
+    return new Response(JSON.stringify({ access_token: 'nope' }), { status: 200 });
+  });
+  for (const req of [
+    new Request('https://bodock.753210.xyz/api/auth/token/exchange', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example.com' },
+      body: JSON.stringify({ code: 'abc', redirect_uri: 'https://login.bodock.753210.xyz/' }),
+    }),
+    new Request('https://bodock.753210.xyz/api/auth/token/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example.com' },
+      body: JSON.stringify({ refresh_token: '1//r' }),
+    }),
+    new Request('https://bodock.753210.xyz/api/auth/token/refresh', {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://evil.example.com' },
+    }),
+    new Request('https://bodock.753210.xyz/api/auth/health', {
+      method: 'GET',
+      headers: { Origin: 'https://evil.example.com' },
+    }),
+  ]) {
+    const res = await guardedHandler.fetch(req, env);
+    assert.equal(res.status, 403, `Expected 403 for disallowed Origin on ${req.method} ${req.url}`);
+    assert.equal(res.headers.get('Access-Control-Allow-Origin'), null);
+    assert.equal(res.headers.get('Cache-Control'), 'no-store');
+    assert.equal(res.headers.get('X-Content-Type-Options'), 'nosniff');
+    const body = await res.json();
+    assert.equal(body.ok, false);
+    assert.equal(body.error, 'ORIGIN_NOT_ALLOWED');
+  }
+  assert.equal(called, false);
+}
+
 console.log('ALL CLOUD AUTH FUNCTION TESTS PASSED');
