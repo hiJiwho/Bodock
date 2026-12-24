@@ -429,13 +429,22 @@
           });
         });
         catalog = Array.from(merged.values());
-        statusEl.innerHTML = `<span class="material-icons-round" style="font-size:14px;color:var(--emerald)">verified</span>레지스트리 v${data.schemaVersion || 3} · ${catalog.length}개 모듈`;
+        statusEl.innerHTML = `<span class="material-icons-round" style="font-size:14px;color:var(--emerald)">verified</span>레지스트리 v${escapeHtml(data.schemaVersion || 3)} · ${catalog.length}개 모듈`;
         addLog(`레지스트리 동기화 완료 (${catalog.length}개 교사·공통 모듈)`);
       } catch (_) {
         catalog = [...FALLBACK_CATALOG];
         statusEl.innerHTML = `<span class="material-icons-round" style="font-size:14px;color:var(--amber)">offline_bolt</span>내장 카탈로그 · ${catalog.length}개 모듈`;
       }
       renderAll();
+    }
+
+    function escapeHtml(value) {
+      return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
     }
 
     function togglePin(id, ev) {
@@ -519,10 +528,11 @@
       el.innerHTML = pinnedIds.map(id => {
         const m = findModule(id);
         const active = activeView === id ? 'active' : '';
-        return `<button class="pin-chip ${active}" onclick="selectModule('${id}')">
-          <span class="material-icons-round" style="font-size:15px;color:${m.color || '#22D3EE'}">${m.icon || 'widgets'}</span>
-          <span>${m.name}</span>
-          <span class="unpin" title="고정 해제" onclick="togglePin('${id}', event)">×</span>
+        const safeId = escapeHtml(id);
+        return `<button class="pin-chip ${active}" onclick="selectModule('${safeId}')">
+          <span class="material-icons-round" style="font-size:15px;color:${escapeHtml(m.color || '#22D3EE')}">${escapeHtml(m.icon || 'widgets')}</span>
+          <span>${escapeHtml(m.name)}</span>
+          <span class="unpin" title="고정 해제" onclick="togglePin('${safeId}', event)">×</span>
         </button>`;
       }).join('');
     }
@@ -531,14 +541,15 @@
       const el = document.getElementById('stageTabs');
       const tabs = pinnedIds.map(id => {
         const m = findModule(id);
-        return `<button class="tab-btn ${activeView === id ? 'active' : ''}" onclick="selectModule('${id}')">
-          <span class="material-icons-round" style="font-size:15px;color:${m.color || '#22D3EE'}">${m.icon || 'widgets'}</span>
-          ${m.name}
+        const safeId = escapeHtml(id);
+        return `<button class="tab-btn ${activeView === id ? 'active' : ''}" onclick="selectModule('${safeId}')">
+          <span class="material-icons-round" style="font-size:15px;color:${escapeHtml(m.color || '#22D3EE')}">${escapeHtml(m.icon || 'widgets')}</span>
+          ${escapeHtml(m.name)}
         </button>`;
       });
       if (activeView !== '__catalog__' && !pinnedIds.includes(activeView)) {
         const m = findModule(activeView);
-        tabs.push(`<button class="tab-btn active" onclick="selectModule('${m.id}')">${m.name} (임시)</button>`);
+        tabs.push(`<button class="tab-btn active" onclick="selectModule('${escapeHtml(m.id)}')">${escapeHtml(m.name)} (임시)</button>`);
       }
       tabs.push(`<button class="tab-btn ${activeView === '__catalog__' ? 'active' : ''}" onclick="openCatalogView()">
         <span class="material-icons-round" style="font-size:15px;color:var(--emerald)">apps</span>전체 모듈 (${catalog.length})

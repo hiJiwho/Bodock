@@ -119,6 +119,14 @@
       sessionStorage.setItem(SESSION_KEY, JSON.stringify(next));
       return next;
     }
+    function escapeHtml(value) {
+      return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
     function getRuntimeSession() { try { return JSON.parse(sessionStorage.getItem(SESSION_KEY) || '{}'); } catch { return {}; } }
 
     (function bootstrapRoute() {
@@ -269,9 +277,10 @@
             const cells = days.map((d, di) => {
               const k = `${di}_${p}`;
               const val = saved[k] || '';
+              const safeVal = escapeHtml(val);
               return role === 'teacher'
-                ? `<td><input data-k="${k}" value="${val}" placeholder="-" /></td>`
-                : `<td>${val || '-'}</td>`;
+                ? `<td><input data-k="${k}" value="${safeVal}" placeholder="-" /></td>`
+                : `<td>${safeVal || '-'}</td>`;
             }).join('');
             return `<tr><th>${p}교시</th>${cells}</tr>`;
           }).join('');
@@ -280,10 +289,10 @@
         body.innerHTML = `
           <div class="box">
             <div class="row">
-              <input id="ttOffice" value="${defOffice}" style="width:76px;" placeholder="교육청" />
-              <input id="ttSchool" value="${defSchool}" style="width:110px;" placeholder="NEIS코드" />
-              <input id="ttGrade" value="${defGrade}" style="width:62px;" placeholder="학년" />
-              <input id="ttClass" value="${defClass}" style="width:62px;" placeholder="반" />
+              <input id="ttOffice" value="${escapeHtml(defOffice)}" style="width:76px;" placeholder="교육청" />
+              <input id="ttSchool" value="${escapeHtml(defSchool)}" style="width:110px;" placeholder="NEIS코드" />
+              <input id="ttGrade" value="${escapeHtml(defGrade)}" style="width:62px;" placeholder="학년" />
+              <input id="ttClass" value="${escapeHtml(defClass)}" style="width:62px;" placeholder="반" />
               <button class="btn btn-teal" id="btnFetchComci">⚡ 컴시간 불러오기</button>
               ${role === 'teacher' ? '<button class="btn btn-purple" id="btnSaveTT">저장</button>' : ''}
             </div>
