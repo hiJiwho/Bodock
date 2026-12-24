@@ -170,8 +170,12 @@ class BodockBackupExportService {
     String two(int v) => v.toString().padLeft(2, '0');
     final stamp =
         '${dt.year}${two(dt.month)}${two(dt.day)}_${two(dt.hour)}${two(dt.minute)}${two(dt.second)}';
-    final cleanExt = extension.replaceAll('.', '').toLowerCase();
-    return 'bodock_backup_$stamp.$cleanExt';
+    final cleanExt = extension
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]'), '');
+    final safeExt = cleanExt.isEmpty ? 'json' : cleanExt;
+    return 'bodock_backup_$stamp.$safeExt';
   }
 
   /// Converts grouped backup [sections] to a deterministic UTF-8 BOM RFC-4180 CSV.
@@ -343,14 +347,26 @@ class BodockBackupExportService {
     buffer.writeln(fields.map(_escapeCsv).join(','));
   }
 
+  static final RegExp _formulaTrigger = RegExp(r'^[=+\-@\t\r]');
+
+  static String _neutralizeCsvFormula(String value) {
+    if (value.isEmpty || !_formulaTrigger.hasMatch(value)) return value;
+    final first = value[0];
+    if ((first == '-' || first == '+') && num.tryParse(value.trim()) != null) {
+      return value;
+    }
+    return "'$value";
+  }
+
   static String _escapeCsv(String value) {
+    final safe = _neutralizeCsvFormula(value);
     final needsQuote =
-        value.contains(',') ||
-        value.contains('"') ||
-        value.contains('\n') ||
-        value.contains('\r');
-    if (!needsQuote) return value;
-    final escaped = value.replaceAll('"', '""');
+        safe.contains(',') ||
+        safe.contains('"') ||
+        safe.contains('\n') ||
+        safe.contains('\r');
+    if (!needsQuote) return safe;
+    final escaped = safe.replaceAll('"', '""');
     return '"$escaped"';
   }
 }
