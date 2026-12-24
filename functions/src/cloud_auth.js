@@ -9,7 +9,20 @@
 
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const DEFAULT_UPSTREAM_TIMEOUT_MS = 10000;
-const XYZ_ORIGIN_RE = /^https:\/\/([a-z0-9-]+\.)*753210\.xyz$/i;
+const ALLOWED_STATIC_ORIGINS = new Set([
+  'https://bodock.753210.xyz',
+  'https://fast.bodock.753210.xyz',
+  'https://login.bodock.753210.xyz',
+  'https://teach.753210.xyz',
+  'https://bdo.753210.xyz',
+  'https://bdm.753210.xyz',
+  'https://clouddock.753210.xyz',
+  'https://codock.753210.xyz',
+  'https://edit.codock.753210.xyz',
+  'https://bodock-login.web.app',
+  'https://bodock-teacher.web.app',
+  'https://bodock.web.app',
+]);
 const LOCAL_ORIGIN_RE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i;
 
 const SECURITY_HEADERS = {
@@ -25,13 +38,14 @@ const NO_STORE_HEADERS = {
 const SAFE_OAUTH_ERROR_RE = /^[a-z0-9_.-]{1,64}$/i;
 
 export function isAllowedOrigin(origin, env = {}) {
-  if (!origin) return false;
-  if (XYZ_ORIGIN_RE.test(origin) || LOCAL_ORIGIN_RE.test(origin)) return true;
-  const extra = (env.ALLOWED_ORIGINS || 'https://bodock-login.web.app,https://bodock-teacher.web.app,https://bodock.web.app')
+  if (!origin || typeof origin !== 'string') return false;
+  const normalized = origin.trim().toLowerCase();
+  if (ALLOWED_STATIC_ORIGINS.has(normalized) || LOCAL_ORIGIN_RE.test(normalized)) return true;
+  const extra = (env.ALLOWED_ORIGINS || '')
     .split(',')
-    .map((s) => s.trim())
+    .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
-  return extra.includes(origin);
+  return extra.includes(normalized);
 }
 
 function corsHeaders(origin, env) {
@@ -155,6 +169,19 @@ export function createCloudAuthHandler(fetchImpl = fetch, options = {}) {
 
       if (request.method !== 'POST') {
         return json({ ok: false, error: 'Method not allowed' }, 405, tokenHeaders);
+      }
+
+      const isTokenEndpoint =
+        path === '/token/exchange' ||
+        path === '/api/auth/token/exchange' ||
+        path === '/token/refresh' ||
+        path === '/api/auth/token/refresh';
+      if (isTokenEndpoint && !origin) {
+        return json(
+          { ok: false, error: 'ORIGIN_REQUIRED', message: 'Origin header is required' },
+          403,
+          tokenHeaders
+        );
       }
 
       if (!env.GOOGLE_CLIENT_ID) {
