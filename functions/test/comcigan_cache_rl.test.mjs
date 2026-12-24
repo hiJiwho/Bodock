@@ -4,6 +4,7 @@ import worker, {
   clearComciDataCache,
   clearComciRateLimit,
   checkComciRateLimit,
+  resolveClientKey,
 } from '../src/comcigan.js';
 
 const originalFetch = globalThis.fetch;
@@ -79,6 +80,34 @@ await runTest('per-client fixed-window rate limiter enforces 60 req/min and retu
   assert.ok(Number(resp429.headers.get('Retry-After')) >= 1);
   const body429 = await resp429.json();
   assert.equal(body429.error, 'RATE_LIMITED');
+  clearComciRateLimit();
+});
+
+await runTest('resolveClientKey ignores cf-connecting-ip, uses last x-forwarded-for entry, and health skips rate limit', async () => {
+  const reqSpoofed = new Request('https://comcigan.753210.xyz/api/comcigan/search?school=a', {
+    headers: {
+      'cf-connecting-ip': 'spoofed-header',
+      'x-forwarded-for': 'spoofed-first, proxy-middle, real-edge-client',
+    },
+  });
+  assert.equal(resolveClientKey(reqSpoofed), 'real-edge-client');
+
+  const reqOnlyCf = new Request('https://comcigan.753210.xyz/api/comcigan/search?school=a', {
+    headers: { 'cf-connecting-ip': 'spoofed-only' },
+  });
+  assert.equal(resolveClientKey(reqOnlyCf), 'unknown');
+
+  // Exhaust rate limit for client-health-check, /api/comcigan/health must still return 200
+  clearComciRateLimit();
+  for (let i = 0; i < 65; i += 1) {
+    checkComciRateLimit('client-health-check');
+  }
+  const healthResp = await worker.fetch(
+    new Request('https://comcigan.753210.xyz/api/comcigan/health', {
+      headers: { 'x-forwarded-for': 'client-health-check' },
+    })
+  );
+  assert.equal(healthResp.status, 200);
   clearComciRateLimit();
 });
 
