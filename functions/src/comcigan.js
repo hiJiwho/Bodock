@@ -16,15 +16,92 @@ const CORS = {
 
 const UPSTREAM_TIMEOUT_MS = 5500;
 const SESSION_CACHE_TTL_MS = 10 * 60 * 1000;
+const SEARCH_CACHE_TTL_MS = 10 * 60 * 1000;
+const TIMETABLE_CACHE_TTL_MS = 3 * 60 * 1000;
+const MAX_DATA_CACHE_ENTRIES = 200;
+const RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const RATE_LIMIT_MAX_REQUESTS = 60;
+const MAX_RATE_LIMIT_CLIENTS = 1000;
 
 let cachedSession = null;
 let cachedSessionAt = 0;
 let cachedSessionInFlight = null;
+const searchCache = new Map();
+const timetableCache = new Map();
+const rateLimitBuckets = new Map();
 
 export function clearComciSessionCache() {
   cachedSession = null;
   cachedSessionAt = 0;
   cachedSessionInFlight = null;
+  searchCache.clear();
+  timetableCache.clear();
+}
+
+export function clearComciDataCache() {
+  searchCache.clear();
+  timetableCache.clear();
+}
+
+export function clearComciRateLimit() {
+  rateLimitBuckets.clear();
+}
+
+function readTtlCache(cache, key, ttlMs) {
+  const entry = cache.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.at >= ttlMs) {
+    cache.delete(key);
+    return null;
+  }
+  // Refresh insertion order for simple LRU eviction.
+  cache.delete(key);
+  cache.set(key, entry);
+  return entry.value;
+}
+
+function writeTtlCache(cache, key, value, maxEntries = MAX_DATA_CACHE_ENTRIES) {
+  if (cache.has(key)) cache.delete(key);
+  while (cache.size >= maxEntries) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey === undefined) break;
+    cache.delete(oldestKey);
+  }
+  cache.set(key, { value, at: Date.now() });
+}
+
+function resolveClientKey(request) {
+  const cfIp = request.headers.get('cf-connecting-ip') || '';
+  if (cfIp.trim()) return cfIp.trim();
+  const fwd = request.headers.get('x-forwarded-for') || '';
+  if (fwd.trim()) return fwd.split(',')[0].trim();
+  return 'unknown';
+}
+
+export function checkComciRateLimit(clientKey, nowMs = Date.now()) {
+  const key = String(clientKey || 'unknown').slice(0, 128);
+  if (rateLimitBuckets.size >= MAX_RATE_LIMIT_CLIENTS) {
+    for (const [k, b] of rateLimitBuckets.entries()) {
+      if (nowMs - b.windowStart >= RATE_LIMIT_WINDOW_MS) {
+        rateLimitBuckets.delete(k);
+      }
+    }
+    if (rateLimitBuckets.size >= MAX_RATE_LIMIT_CLIENTS) {
+      const oldest = rateLimitBuckets.keys().next().value;
+      if (oldest !== undefined) rateLimitBuckets.delete(oldest);
+    }
+  }
+  let bucket = rateLimitBuckets.get(key);
+  if (!bucket || nowMs - bucket.windowStart >= RATE_LIMIT_WINDOW_MS) {
+    bucket = { windowStart: nowMs, count: 0 };
+    rateLimitBuckets.set(key, bucket);
+  }
+  bucket.count += 1;
+  if (bucket.count > RATE_LIMIT_MAX_REQUESTS) {
+    const retryAfter = Math.max(1, Math.ceil((RATE_LIMIT_WINDOW_MS - (nowMs - bucket.windowStart)) / 1000));
+    return { allowed: false, retryAfter };
+  }
+  return { allowed: true, retryAfter: 0 };
 }
 
 export function sanitizeFallbackWarning(err) {
@@ -430,21 +507,33 @@ async function postComciJson(buildBody, invalidJsonMessage) {
 }
 
 async function searchComciganSchools(query) {
+  const cacheKey = String(query || '').trim().toLowerCase();
+  const cached = cacheKey ? readTtlCache(searchCache, cacheKey, SEARCH_CACHE_TTL_MS) : null;
+  if (cached) return cached;
   const { json, ctx } = await postComciJson(
     (c) => encodeURIComponent(btoa(`${c.searchPrefix}${encodeURIComponent(query)}_${c.tag}`)),
     'Invalid JSON from Comcigan school search'
   );
   const rows = Array.isArray(json['학교검색']) ? json['학교검색'] : [];
-  return parseSchoolSearchRows(rows, ctx);
+  const parsed = parseSchoolSearchRows(rows, ctx);
+  if (cacheKey && parsed.length > 0) {
+    writeTtlCache(searchCache, cacheKey, parsed);
+  }
+  return parsed;
 }
 
 async function fetchComciganRawTimetable(schoolCode, weekOffset = 0) {
   const weekNum = Math.max(1, Number(weekOffset || 0) + 1);
+  const cacheKey = `${Number(schoolCode)}:${weekNum}`;
+  const cached = readTtlCache(timetableCache, cacheKey, TIMETABLE_CACHE_TTL_MS);
+  if (cached) return cached;
   const { json, ctx } = await postComciJson(
     (c) => btoa(`${c.ttPrefix}${schoolCode}_0_${weekNum}_${c.tag}`),
     'Invalid JSON from Comcigan timetable endpoint'
   );
-  return { tt: json, ctx };
+  const result = { tt: json, ctx };
+  writeTtlCache(timetableCache, cacheKey, result);
+  return result;
 }
 
 export function decodeCellIndices(n, sep = 1000) {
@@ -903,6 +992,25 @@ export default {
             '/api/comcigan/by-neis?office=B10&neisCode=7081508&grade=2&class=1',
           ],
         });
+      }
+
+      if (path.startsWith('/api/comcigan/')) {
+        const rl = checkComciRateLimit(resolveClientKey(request));
+        if (!rl.allowed) {
+          return new Response(
+            JSON.stringify({
+              ok: false,
+              fallback: true,
+              degraded: true,
+              error: 'RATE_LIMITED',
+              warning: '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.',
+            }),
+            {
+              status: 429,
+              headers: { ...CORS, 'Retry-After': String(rl.retryAfter), 'Cache-Control': 'no-store' },
+            }
+          );
+        }
       }
 
       if (path === '/api/comcigan/search') {
