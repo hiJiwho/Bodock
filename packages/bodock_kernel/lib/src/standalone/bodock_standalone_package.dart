@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
@@ -18,6 +19,12 @@ const int kBodockMaxRemoteBdmBytes = 32 * 1024 * 1024;
 /// Maximum number of HTTP redirects followed when fetching a remote `.BDM`.
 const int kBodockMaxRemoteBdmRedirects = 5;
 
+/// Default timeout for a single remote `.BDM` HTTP request and body read.
+const Duration kBodockRemoteBdmFetchTimeout = Duration(seconds: 30);
+
+/// Maximum bytes drained from an HTTP redirect response body before aborting.
+const int kBodockMaxRedirectDrainBytes = 64 * 1024;
+
 /// Describes a `.BDM` module package to mount into [BodockStandaloneHost] or
 /// [BodockStandaloneApp] from memory bytes, a local file, a Flutter asset, or
 /// a remote HTTPS (or localhost dev HTTP) URL.
@@ -36,6 +43,7 @@ class BodockStandaloneBdmSource {
     this.urlLoader,
     this.maxRemoteBytes = kBodockMaxRemoteBdmBytes,
     this.scrubQueryAfterFetch = true,
+    this.requestTimeout = kBodockRemoteBdmFetchTimeout,
   });
 
   /// Loads a `.BDM` package directly from raw bytes in memory.
@@ -100,6 +108,7 @@ class BodockStandaloneBdmSource {
     Future<Uint8List> Function(Uri uri)? urlLoader,
     int maxRemoteBytes = kBodockMaxRemoteBdmBytes,
     bool scrubQueryAfterFetch = true,
+    Duration requestTimeout = kBodockRemoteBdmFetchTimeout,
   }) : this._(
           url: url,
           manifest: manifest,
@@ -111,6 +120,7 @@ class BodockStandaloneBdmSource {
           urlLoader: urlLoader,
           maxRemoteBytes: maxRemoteBytes,
           scrubQueryAfterFetch: scrubQueryAfterFetch,
+          requestTimeout: requestTimeout,
         );
 
   final Uint8List? bytes;
@@ -126,6 +136,7 @@ class BodockStandaloneBdmSource {
   final Future<Uint8List> Function(Uri uri)? urlLoader;
   final int maxRemoteBytes;
   final bool scrubQueryAfterFetch;
+  final Duration requestTimeout;
 
   static bool _isLocalhostDevHost(String host) {
     final normalized = host.trim().toLowerCase();
@@ -140,10 +151,10 @@ class BodockStandaloneBdmSource {
   /// Relative URLs are resolved against [baseUri] (defaults to [Uri.base]).
   static Uri resolveBdmUri(String rawUrl, {Uri? baseUri}) {
     final trimmed = rawUrl.trim();
-    if (trimmed.isEmpty) {
+    if (trimmed.isEmpty || trimmed.contains('\u0000')) {
       throw const BodockBdmPackageException(
         code: BodockBdmPackageErrorCodes.invalidUrl,
-        message: 'BDM URL이 비어 있습니다.',
+        message: 'BDM URL이 비어 있거나 허용되지 않은 문자를 포함하고 있습니다.',
       );
     }
     final parsed = Uri.tryParse(trimmed);
@@ -168,6 +179,13 @@ class BodockStandaloneBdmSource {
         );
       }
       resolved = effectiveBase.resolveUri(parsed);
+    }
+
+    if (resolved.userInfo.isNotEmpty) {
+      throw const BodockBdmPackageException(
+        code: BodockBdmPackageErrorCodes.invalidUrl,
+        message: '보안을 위해 사용자 정보(user:pass@)가 포함된 BDM URL은 허용되지 않습니다.',
+      );
     }
 
     final scheme = resolved.scheme.toLowerCase();
@@ -260,7 +278,7 @@ class BodockStandaloneBdmSource {
             final request = http.Request('GET', currentUri)
               ..followRedirects = false
               ..maxRedirects = 0;
-            streamed = await client.send(request);
+            streamed = await client.send(request).timeout(requestTimeout);
 
             // Re-validate final request URI in case an underlying platform
             // client (such as browser Fetch) followed a redirect internally.
@@ -277,7 +295,10 @@ class BodockStandaloneBdmSource {
                 status == 308;
             if (isRedirect) {
               final location = streamed.headers['location']?.trim() ?? '';
-              await streamed.stream.drain<void>();
+              await _drainRedirectBodyBounded(
+                streamed.stream,
+                timeout: requestTimeout,
+              );
               if (location.isEmpty) {
                 throw BodockBdmPackageException(
                   code: BodockBdmPackageErrorCodes.fetchFailed,
@@ -320,7 +341,7 @@ class BodockStandaloneBdmSource {
 
           final builder = BytesBuilder(copy: false);
           var totalRead = 0;
-          await for (final chunk in streamed.stream) {
+          await for (final chunk in streamed.stream.timeout(requestTimeout)) {
             totalRead += chunk.length;
             if (totalRead > maxRemoteBytes) {
               throw BodockBdmPackageException(
@@ -337,6 +358,12 @@ class BodockStandaloneBdmSource {
           return loaded;
         } on BodockBdmPackageException {
           rethrow;
+        } on TimeoutException {
+          throw BodockBdmPackageException(
+            code: BodockBdmPackageErrorCodes.fetchFailed,
+            message:
+                'BDM URL 응답 대기 시간이 초과되었습니다(${requestTimeout.inSeconds}초): $resolved',
+          );
         } catch (e) {
           throw BodockBdmPackageException(
             code: BodockBdmPackageErrorCodes.fetchFailed,
@@ -461,6 +488,32 @@ class BodockStandaloneBdmSource {
         return 'PDF 뷰어';
       default:
         return canonicalId.isEmpty ? 'Bo-dock Standalone' : canonicalId;
+    }
+  }
+
+  static Future<void> _drainRedirectBodyBounded(
+    Stream<List<int>> stream, {
+    required Duration timeout,
+  }) async {
+    var drained = 0;
+    final sub = stream.listen(null);
+    try {
+      final done = Completer<void>();
+      sub.onData((chunk) {
+        drained += chunk.length;
+        if (drained >= kBodockMaxRedirectDrainBytes && !done.isCompleted) {
+          done.complete();
+        }
+      });
+      sub.onError((Object _, StackTrace __) {
+        if (!done.isCompleted) done.complete();
+      });
+      sub.onDone(() {
+        if (!done.isCompleted) done.complete();
+      });
+      await done.future.timeout(timeout, onTimeout: () {});
+    } finally {
+      await sub.cancel();
     }
   }
 }

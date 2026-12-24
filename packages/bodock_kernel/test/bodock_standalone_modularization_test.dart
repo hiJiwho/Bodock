@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -1340,6 +1341,79 @@ void main() {
       );
       expect(parsed.webHtml, contains('scoped ok'));
     });
+
+    test('BDK-R6-02: resolveBdmUri rejects URL userinfo and NUL bytes', () {
+      for (final bad in const [
+        'https://trusted.example.com@evil.example.com/mod.web.BDM',
+        'https://user:pass@cdn.example.com/mod.web.BDM',
+        'https://cdn.example.com/mod.web.BDM\u0000.txt',
+      ]) {
+        expect(
+          () => BodockStandaloneBdmSource.resolveBdmUri(bad),
+          throwsA(
+            isA<BodockBdmPackageException>().having(
+              (e) => e.code,
+              'code',
+              BodockBdmPackageErrorCodes.invalidUrl,
+            ),
+          ),
+          reason: 'Should reject unsafe URL: $bad',
+        );
+      }
+    });
+
+    test('BDK-R6-01: remote fetch times out with E_BDM_FETCH_FAILED', () async {
+      final hangingClient = _HangingHttpClient();
+      final source = BodockStandaloneBdmSource.url(
+        'https://slow.example.com/hang.web.BDM',
+        httpClient: hangingClient,
+        requestTimeout: const Duration(milliseconds: 50),
+        scrubQueryAfterFetch: false,
+      );
+      await expectLater(
+        () => source.loadBytes(),
+        throwsA(
+          isA<BodockBdmPackageException>().having(
+            (e) => e.code,
+            'code',
+            BodockBdmPackageErrorCodes.fetchFailed,
+          ),
+        ),
+      );
+    });
+
+    test('BDK-R6-03: redirect body drain stops after bounded size without hanging or OOM', () async {
+      final validWebZip = _buildZipBytes({
+        'manifest.json': utf8.encode(jsonEncode({
+          'id': 'bounded-redirect-mod',
+          'name': 'Bounded Redirect',
+          'version': '1.0.0',
+          'tier': 'third',
+          'format': 'web.BDM',
+        })),
+        'index.html': utf8.encode('<html><body>redirect bounded ok</body></html>'),
+      });
+      final hugeRedirectBody = Uint8List(kBodockMaxRedirectDrainBytes * 4);
+      final client = _FakeRedirectHttpClient({
+        'https://cdn.example.com/start.web.BDM': _FakeHttpReply(
+          statusCode: 302,
+          headers: {'location': 'https://cdn.example.com/final.web.BDM'},
+          bodyBytes: hugeRedirectBody,
+        ),
+        'https://cdn.example.com/final.web.BDM': _FakeHttpReply(
+          statusCode: 200,
+          headers: {'content-type': 'application/zip'},
+          bodyBytes: validWebZip,
+        ),
+      });
+      final source = BodockStandaloneBdmSource.url(
+        'https://cdn.example.com/start.web.BDM',
+        httpClient: client,
+        scrubQueryAfterFetch: false,
+      );
+      final bytes = await source.loadBytes();
+      expect(bytes, validWebZip);
+    });
   });
 }
 
@@ -1436,5 +1510,12 @@ class _BlobUrlTestStandaloneHost extends BodockStandaloneHost {
       webUrl: blobUrl,
       fromZip: base.fromZip,
     );
+  }
+}
+
+class _HangingHttpClient extends http.BaseClient {
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    return Completer<http.StreamedResponse>().future;
   }
 }
