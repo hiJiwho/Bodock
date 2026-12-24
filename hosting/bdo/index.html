@@ -201,6 +201,9 @@
     const LOGIN_PORTAL = 'https://login.bodock.753210.xyz';
     const BDM_HOST = 'https://bdm.753210.xyz';
     const STORAGE_KEY = 'bodock_bdo_session_v2';
+    const VALID_ROLES = new Set(['teacher', 'class', 'student']);
+    const SAFE_SCHOOL_ID_RE = /^[A-Za-z0-9가-힣_-]{1,64}$/;
+    const SAFE_CLASS_NUM_RE = /^\d{1,2}$/;
 
     const FIRST_PARTY_MODULES = [
       { id: 'cloud', name: 'CloudDock', icon: '☁️', roles: ['teacher', 'class'], desc: '클라우드 자료 · 판서' },
@@ -218,8 +221,23 @@
     }, 1000);
     document.getElementById('liveClock').textContent = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
 
-    function loadSession() { try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null'); } catch { return null; } }
-    function saveSession(s) { localStorage.setItem(STORAGE_KEY, JSON.stringify(s)); }
+    function loadSession() {
+      try {
+        const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+        if (!parsed || typeof parsed !== 'object' || !VALID_ROLES.has(parsed.role)) {
+          return null;
+        }
+        return parsed;
+      } catch {
+        return null;
+      }
+    }
+    function saveSession(s) {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(s)); } catch {}
+    }
+    function clearSession() {
+      try { localStorage.removeItem(STORAGE_KEY); } catch {}
+    }
 
     (function consumeOAuth() {
       const h = new URLSearchParams((location.hash || '').replace(/^#/, ''));
@@ -262,14 +280,14 @@
         return;
       }
       entry.classList.add('hidden'); launcher.classList.remove('hidden'); btnSwitch.classList.remove('hidden');
-      badge.textContent = session.role === 'teacher' ? `교사용 · ${session.name}` : session.role === 'student' ? `학생용 · ${session.classCode}` : `교실용 · ${session.classCode}`;
+      badge.textContent = session.role === 'teacher' ? `교사용 · ${session.name || '교사'}` : session.role === 'student' ? `학생용 · ${session.classCode || ''}` : `교실용 · ${session.classCode || ''}`;
 
       const grid = document.getElementById('appsGrid');
       const widgetGrid = document.getElementById('widgetGrid');
       const dock = document.getElementById('hotseatDock');
-      grid.innerHTML = '';
-      widgetGrid.innerHTML = '';
-      dock.innerHTML = '';
+      grid.textContent = '';
+      widgetGrid.textContent = '';
+      dock.textContent = '';
 
       const roleMods = FIRST_PARTY_MODULES.filter((m) => m.roles.includes(session.role));
 
@@ -290,13 +308,26 @@
 
         const card = document.createElement('div');
         card.className = 'widget-card';
-        card.innerHTML = `
-          <div class="widget-head">
-            <span>${mod.icon} ${mod.name} 위젯</span>
-            <button type="button" class="btn btn-ghost" style="padding:4px 8px; font-size:11px;">전체화면</button>
-          </div>
-          <iframe class="widget-frame" src="${wUrl.toString()}" loading="lazy"></iframe>`;
-        card.querySelector('button').onclick = () => launchModule(mod.id, session);
+        const head = document.createElement('div');
+        head.className = 'widget-head';
+        const titleSpan = document.createElement('span');
+        titleSpan.textContent = `${mod.icon} ${mod.name} 위젯`;
+        const fullBtn = document.createElement('button');
+        fullBtn.type = 'button';
+        fullBtn.className = 'btn btn-ghost';
+        fullBtn.style.padding = '4px 8px';
+        fullBtn.style.fontSize = '11px';
+        fullBtn.textContent = '전체화면';
+        fullBtn.addEventListener('click', () => launchModule(mod.id, session));
+        head.append(titleSpan, fullBtn);
+
+        const iframe = document.createElement('iframe');
+        iframe.className = 'widget-frame';
+        iframe.loading = 'lazy';
+        iframe.referrerPolicy = 'no-referrer';
+        iframe.src = wUrl.toString();
+
+        card.append(head, iframe);
         widgetGrid.appendChild(card);
       });
 
@@ -305,8 +336,17 @@
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'app-tile';
-        btn.innerHTML = `<div class="app-icon">${mod.icon}</div><div class="app-name">${mod.name}</div><div class="app-desc">${mod.desc}</div>`;
-        btn.onclick = () => launchModule(mod.id, session);
+        const iconEl = document.createElement('div');
+        iconEl.className = 'app-icon';
+        iconEl.textContent = mod.icon;
+        const nameEl = document.createElement('div');
+        nameEl.className = 'app-name';
+        nameEl.textContent = mod.name;
+        const descEl = document.createElement('div');
+        descEl.className = 'app-desc';
+        descEl.textContent = mod.desc;
+        btn.append(iconEl, nameEl, descEl);
+        btn.addEventListener('click', () => launchModule(mod.id, session));
         grid.appendChild(btn);
       });
 
@@ -315,34 +355,54 @@
         const db = document.createElement('button');
         db.type = 'button';
         db.className = 'dock-btn';
-        db.innerHTML = `<span>${mod.icon}</span><span>${mod.name}</span>`;
-        db.onclick = () => launchModule(mod.id, session);
+        const iconSpan = document.createElement('span');
+        iconSpan.textContent = mod.icon;
+        const nameSpan = document.createElement('span');
+        nameSpan.textContent = mod.name;
+        db.append(iconSpan, nameSpan);
+        db.addEventListener('click', () => launchModule(mod.id, session));
         dock.appendChild(db);
       });
     }
 
-    document.getElementById('btnTeacherLogin').onclick = () => {
+    function validateClassInputs(s, g, c) {
+      if (!s || !g || !c) {
+        alert('학교 ID, 학년, 반을 모두 입력해 주세요.');
+        return false;
+      }
+      if (!SAFE_SCHOOL_ID_RE.test(s)) {
+        alert('학교 ID 형식이 올바르지 않습니다. (특수문자 ./#$[] 제외, 최대 64자)');
+        return false;
+      }
+      if (!SAFE_CLASS_NUM_RE.test(g) || !SAFE_CLASS_NUM_RE.test(c)) {
+        alert('학년과 반은 1~2자리 숫자로 입력해 주세요.');
+        return false;
+      }
+      return true;
+    }
+
+    document.getElementById('btnTeacherLogin').addEventListener('click', () => {
       const u = new URL(LOGIN_PORTAL);
       u.searchParams.set('redirect', location.origin + location.pathname);
       location.href = u.toString();
-    };
-    document.getElementById('btnClassStart').onclick = () => {
+    });
+    document.getElementById('btnClassStart').addEventListener('click', () => {
       const s = document.getElementById('inputSchoolId').value.trim();
       const g = document.getElementById('inputGrade').value.trim();
       const c = document.getElementById('inputClassNo').value.trim();
-      if (!s || !g || !c) return alert('학교 ID, 학년, 반을 모두 입력해 주세요.');
+      if (!validateClassInputs(s, g, c)) return;
       saveSession({ role: 'class', schoolId: s, grade: g, classNo: c, classCode: `${s}_${g}_${c}` });
       render();
-    };
-    document.getElementById('btnStudentStart').onclick = () => {
+    });
+    document.getElementById('btnStudentStart').addEventListener('click', () => {
       const s = document.getElementById('inputStuSchoolId').value.trim();
       const g = document.getElementById('inputStuGrade').value.trim();
       const c = document.getElementById('inputStuClassNo').value.trim();
-      if (!s || !g || !c) return alert('학교 ID, 학년, 반을 모두 입력해 주세요.');
+      if (!validateClassInputs(s, g, c)) return;
       saveSession({ role: 'student', schoolId: s, grade: g, classNo: c, classCode: `${s}_${g}_${c}` });
       render();
-    };
-    document.getElementById('btnSwitchMode').onclick = () => { localStorage.removeItem(STORAGE_KEY); render(); };
+    });
+    document.getElementById('btnSwitchMode').addEventListener('click', () => { clearSession(); render(); });
     render();
   </script>
 </body>
