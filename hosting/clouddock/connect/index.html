@@ -1576,6 +1576,14 @@
       const btn = document.getElementById("qrRejectBtn");
       btn.disabled = true;
       try {
+        if (!auth || !auth.currentUser) {
+          setStatus("info", "거절 처리를 위해 Google 계정 로그인 확인 중...");
+          const signed = await ensureGoogleSignIn(false);
+          if (!signed) {
+            btn.disabled = false;
+            return;
+          }
+        }
         await writeRtdbSession(sessionKey, {
           status: "rejected",
           source: "clouddock",
