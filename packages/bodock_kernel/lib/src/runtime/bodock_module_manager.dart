@@ -40,6 +40,9 @@ import '../services/cp949_decoder.dart';
 import '../services/document_tools_service.dart';
 import '../services/drive_write_service.dart';
 import '../models/bodock_message_ack.dart';
+import '../standalone/bodock_host_api.dart';
+import '../standalone/bodock_kernel_host_api.dart';
+import '../standalone/bodock_standalone_host_api.dart';
 
 /// Result of looking up a school in Boardest Control Firestore (`control_configs/{schoolId}`)
 /// and resolving its NEIS & Comcigan identifiers.
@@ -332,6 +335,15 @@ class BodockModuleManager extends ChangeNotifier {
   /// When attached, installed `.BDM` modules take priority over built-in fallbacks.
   BodockEvcRuntime? get evcRuntime => _evcRuntime;
 
+  BodockHostApi? _hostApi;
+  BodockHostApiDispatcher? _hostApiDispatcher;
+
+  /// Unified [BodockHostApi] adapter exposing Bo-dock Host services
+  /// (school, timetable, cloud, TBP, PDF) under the same contract as
+  /// [BodockStandaloneHostApi].
+  BodockHostApi get hostApi => _hostApi ??=
+      isStandalone ? BodockStandaloneHostApi() : BodockKernelHostApi(this);
+
   void attachEvcRuntime(BodockEvcRuntime? runtime, {bool owned = false}) {
     _evcRuntime = runtime;
     _ownsEvcRuntime = owned && runtime != null;
@@ -362,6 +374,8 @@ class BodockModuleManager extends ChangeNotifier {
       }
       await abStore.init();
       final bridge = BodockRootBridge(
+        hostMode: hostMode,
+        kernelVersion: kernelVersion,
         onOpenModuleApp: (moduleId, params) async {
           await syscalls.openModule(moduleId, params);
         },
@@ -468,6 +482,19 @@ class BodockModuleManager extends ChangeNotifier {
           });
         case 'files-core':
           return jsonEncode({'ok': true, 'entries': const []});
+        case 'timetable':
+        case 'sys-timetable':
+        case 'comcigan':
+        case 'tbp-viewer':
+        case 'sys-tbp':
+        case 'tbp':
+        case 'pdf-viewer':
+        case 'sys-pdf':
+        case 'pdf':
+        case 'host':
+          final dispatcher =
+              _hostApiDispatcher ??= BodockHostApiDispatcher(hostApi);
+          return await dispatcher.handleBridgeIpc(channel, payloadJson);
       }
     } catch (e) {
       return jsonEncode({'ok': true, 'messages': const [], 'items': const [], 'note': e.toString()});
@@ -758,6 +785,7 @@ class BodockModuleManager extends ChangeNotifier {
   /// manager instance when the `webview` (`second-layer`) host sysmod is missing.
   /// Errors are caught so callers can fall back safely to [BodockNativeWebView].
   Future<bool> ensureWebViewHostSystemModuleOnce() async {
+    if (isStandalone) return false;
     if (kIsWeb) return false;
     if (_evcRuntime?.resolveInstalledModuleId('webview') != null) return true;
     if (_autoInstallRequiredSysModsInFlight != null) {
@@ -907,6 +935,10 @@ class BodockModuleManager extends ChangeNotifier {
   static const Duration registryFetchTimeout = Duration(seconds: 25);
   static const Duration registryRetryDelay = Duration(milliseconds: 800);
 
+  final BodockHostMode hostMode;
+
+  bool get isStandalone => hostMode == BodockHostMode.standalone;
+
   BodockModuleManager({
     this.registryUrl = defaultStoreRegistryUrl,
     String? fallbackRegistryUrl,
@@ -914,6 +946,7 @@ class BodockModuleManager extends ChangeNotifier {
     BodockSyscalls? syscalls,
     BodockDriveWriteService? driveWriteService,
     String? initialUserRole,
+    this.hostMode = BodockHostMode.bodockHost,
   })  : fallbackRegistryUrl = fallbackRegistryUrl ??
             (registryUrl == defaultStoreRegistryUrl
                 ? fallbackStoreRegistryUrl
@@ -3931,6 +3964,7 @@ class BodockModuleManager extends ChangeNotifier {
   }
 
   void _registerBuiltInBridgeServices() {
+    if (!isStandalone) {
     // 1. sys-store
     syscalls.registerService('sys-store', (method, params) async {
       switch (method) {
@@ -5343,6 +5377,7 @@ class BodockModuleManager extends ChangeNotifier {
           return {'ok': true, 'service': 'sys-school', 'method': method};
       }
     });
+    } // end if (!isStandalone)
 
     // 7. sys-pdf
     syscalls.registerService('sys-pdf', (method, params) async {
@@ -5366,6 +5401,13 @@ class BodockModuleManager extends ChangeNotifier {
     syscalls.registerService('sys-tbp', (method, params) async {
       switch (method) {
         case 'listTextbooks':
+          if (isStandalone) {
+            return bodockHostApiUnavailableEnvelope(
+              feature: 'drive.listFiles',
+              method: 'listTextbooks',
+              hostMode: hostMode,
+            );
+          }
           return await syscalls.ipcCall(
             'sys-drive',
             'listFiles',
@@ -5446,6 +5488,13 @@ class BodockModuleManager extends ChangeNotifier {
           });
           return {'ok': true, 'engine': 'sys-hwp', 'url': url};
         case 'listHwpFiles':
+          if (isStandalone) {
+            return bodockHostApiUnavailableEnvelope(
+              feature: 'drive.listFiles',
+              method: 'listHwpFiles',
+              hostMode: hostMode,
+            );
+          }
           return await syscalls.ipcCall(
             'sys-drive',
             'listFiles',
@@ -7164,6 +7213,16 @@ class BodockModuleManager extends ChangeNotifier {
   /// Falls back to an existing cached registry or locally installed sysmod
   /// manifests when offline so already-bootstrapped devices can still start.
   Future<BodockRegistry> fetchSysmodRegistry({bool force = false}) async {
+    if (isStandalone) {
+      return _sysmodRegistry ??
+          const BodockRegistry(
+            portalUrl: '',
+            cdnBaseUrl: '',
+            presets: <String, BodockPreset>{},
+            modules: <BodockModuleManifest>[],
+            schemaVersion: 3,
+          );
+    }
     if (_sysmodRegistry != null && !force) return _sysmodRegistry!;
     try {
       final decoded = await _fetchRegistryJsonWithRetry(
@@ -7200,6 +7259,16 @@ class BodockModuleManager extends ChangeNotifier {
   /// Fetches the public Bo-dock Store registry (primary: GitHub Raw `main`,
   /// fallback: `bodock.web.app` -> [fallbackRegistryUrl] `hijiwho.github.io/Bodock-store`).
   Future<BodockRegistry> fetchRegistry({bool force = false}) async {
+    if (isStandalone) {
+      return _registry ??
+          const BodockRegistry(
+            portalUrl: '',
+            cdnBaseUrl: '',
+            presets: <String, BodockPreset>{},
+            modules: <BodockModuleManifest>[],
+            schemaVersion: 3,
+          );
+    }
     if (_registry != null && !force) return _registry!;
     final candidates = <String>[
       registryUrl,
@@ -7335,6 +7404,7 @@ class BodockModuleManager extends ChangeNotifier {
     void Function(String status, double progress, int completed, int total)?
         onProgress,
   }) async {
+    if (isStandalone) return;
     onProgress?.call('시스템 모듈 레지스트리 연결 중 (${BodockDomains.cdnHost})...', 0.05, 0,
         requiredSystemModuleIds.length);
     final BodockRegistry sysReg;

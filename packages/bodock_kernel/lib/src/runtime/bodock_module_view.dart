@@ -19,6 +19,7 @@ import 'bodock_web_platform_stub.dart'
 import 'bodock_domains.dart';
 import 'bodock_module_manager.dart';
 import 'bodock_web_widget_bridge_helpers.dart';
+import '../standalone/bodock_host_api.dart';
 import '../services/bodock_url_policy.dart';
 import '../ui/bodock_custom_title_bar.dart';
 import '../ui/bodock_integrated_module_view.dart';
@@ -1110,11 +1111,15 @@ class BodockDesktopWebWidgetHost extends StatefulWidget {
     String widgetId = 'default',
     int spanX = 2,
     int spanY = 2,
+    BodockHostMode hostMode = BodockHostMode.bodockHost,
+    Map<String, bool>? capabilities,
   }) {
     final safeModId = jsonEncode(moduleId);
     final safeWidgetId = jsonEncode(widgetId.trim().isEmpty ? 'default' : widgetId.trim());
     final safeSpanX = spanX < 1 ? 1 : spanX;
     final safeSpanY = spanY < 1 ? 1 : spanY;
+    final safeHostMode = jsonEncode(hostMode.id);
+    final safeCapabilitiesJson = jsonEncode(capabilities ?? hostMode.defaultCapabilities);
     return '''
 (function() {
   window.__BODOCK_WIDGET_MODE__ = true;
@@ -1122,6 +1127,8 @@ class BodockDesktopWebWidgetHost extends StatefulWidget {
   window.__BODOCK_WIDGET_ID__ = $safeWidgetId;
   window.__BODOCK_WIDGET_SPAN_X__ = $safeSpanX;
   window.__BODOCK_WIDGET_SPAN_Y__ = $safeSpanY;
+  window.__BODOCK_HOST_MODE__ = $safeHostMode;
+  window.__BODOCK_CAPABILITIES__ = $safeCapabilitiesJson;
 
   if (window.__bodockDesktopWidgetBridgeReady) return;
   window.__bodockDesktopWidgetBridgeReady = true;
@@ -1222,6 +1229,32 @@ class BodockDesktopWebWidgetHost extends StatefulWidget {
   sdk.__injected = true;
   sdk.version = sdk.version || '2.0.0';
   sdk.moduleId = $safeModId;
+  sdk.hostMode = $safeHostMode;
+  sdk.capabilities = Object.assign({}, $safeCapabilitiesJson, sdk.capabilities || {});
+  sdk.can = function(feature) {
+    var f = String(feature || '').trim();
+    if (!f) return false;
+    var caps = sdk.capabilities || {};
+    if (Object.prototype.hasOwnProperty.call(caps, f)) return !!caps[f];
+    var lower = f.toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(caps, lower)) return !!caps[lower];
+    var dot = lower.indexOf('.');
+    if (dot > 0) {
+      var ns = lower.substring(0, dot);
+      if (Object.prototype.hasOwnProperty.call(caps, ns)) return !!caps[ns];
+    }
+    return sdk.hostMode === 'full';
+  };
+  function _hostUnavailable(feature) {
+    return Promise.resolve({
+      ok: false,
+      code: 'E_HOST_API_UNAVAILABLE',
+      error: 'E_HOST_API_UNAVAILABLE',
+      feature: feature,
+      hostMode: sdk.hostMode,
+      message: '이 기능은 Standalone 앱에서 사용할 수 없습니다.'
+    });
+  }
 
   var toastFn = function(message, level) {
     return _send('toast', 'show', { message: String(message == null ? '' : message), level: level || 'info' });
@@ -1230,18 +1263,18 @@ class BodockDesktopWebWidgetHost extends StatefulWidget {
   sdk.toast = toastFn;
 
   sdk.school = Object.assign({
-    getProfile: function() { return _send('school', 'getProfile', {}); }
+    getProfile: function() { if (!sdk.can('school')) return _hostUnavailable('school.getProfile'); return _send('school', 'getProfile', {}); }
   }, sdk.school || {});
 
   sdk.neis = Object.assign({
-    getMeal: function(o) { return _send('neis', 'getMeal', o || {}); },
-    getMonthMeals: function(o) { return _send('neis', 'getMonthMeals', o || {}); },
-    getSchedule: function(o) { return _send('neis', 'getSchedule', o || {}); }
+    getMeal: function(o) { if (!sdk.can('neis')) return _hostUnavailable('neis.getMeal'); return _send('neis', 'getMeal', o || {}); },
+    getMonthMeals: function(o) { if (!sdk.can('neis')) return _hostUnavailable('neis.getMonthMeals'); return _send('neis', 'getMonthMeals', o || {}); },
+    getSchedule: function(o) { if (!sdk.can('neis')) return _hostUnavailable('neis.getSchedule'); return _send('neis', 'getSchedule', o || {}); }
   }, sdk.neis || {});
 
   sdk.timetable = Object.assign({
-    getToday: function(o) { return _send('timetable', 'getToday', o || {}); },
-    getWeek: function(o) { return _send('timetable', 'getWeek', o || {}); }
+    getToday: function(o) { if (!sdk.can('timetable')) return _hostUnavailable('timetable.getToday'); return _send('timetable', 'getToday', o || {}); },
+    getWeek: function(o) { if (!sdk.can('timetable')) return _hostUnavailable('timetable.getWeek'); return _send('timetable', 'getWeek', o || {}); }
   }, sdk.timetable || {});
 
   sdk.kv = Object.assign({
@@ -1357,6 +1390,7 @@ class _BodockDesktopWebWidgetHostState
       widgetId: widget.widgetId,
       spanX: widget.spanX,
       spanY: widget.spanY,
+      hostMode: widget.manager.hostMode,
     );
   }
 

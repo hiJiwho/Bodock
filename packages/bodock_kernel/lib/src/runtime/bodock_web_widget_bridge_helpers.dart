@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../services/bodock_url_policy.dart';
+import '../standalone/bodock_host_api.dart';
 
 /// Allowed `postMessage` payload types accepted by web widget hosts.
 const Set<String> kBodockAllowedHostBridgeMessageTypes = <String>{
@@ -24,11 +25,16 @@ String bodockInjectWebWidgetHtmlPrelude({
   int spanX = 2,
   int spanY = 2,
   bool isWidgetMode = true,
+  BodockHostMode hostMode = BodockHostMode.bodockHost,
+  Map<String, bool>? capabilities,
 }) {
   final safeModuleId = jsonEncode(moduleId.trim().isEmpty ? 'web-widget' : moduleId.trim());
   final safeWidgetId = jsonEncode(widgetId.trim().isEmpty ? 'default' : widgetId.trim());
   final safeSpanX = spanX < 1 ? 1 : spanX;
   final safeSpanY = spanY < 1 ? 1 : spanY;
+  final safeHostMode = jsonEncode(hostMode.id);
+  final effectiveCaps = capabilities ?? hostMode.defaultCapabilities;
+  final safeCapabilitiesJson = jsonEncode(effectiveCaps);
 
   final prelude = '''<script data-bodock-bridge-prelude="1">
 (function(){
@@ -37,6 +43,8 @@ String bodockInjectWebWidgetHtmlPrelude({
   window.__BODOCK_WIDGET_ID__ = $safeWidgetId;
   window.__BODOCK_WIDGET_SPAN_X__ = $safeSpanX;
   window.__BODOCK_WIDGET_SPAN_Y__ = $safeSpanY;
+  window.__BODOCK_HOST_MODE__ = $safeHostMode;
+  window.__BODOCK_CAPABILITIES__ = $safeCapabilitiesJson;
 
   var memStore = {};
   var safeStorage = (function(){
@@ -103,6 +111,32 @@ String bodockInjectWebWidgetHtmlPrelude({
 
   var prefix = 'bodock_kv_' + String(window.__BODOCK_MODULE_ID__) + '_';
   var sdk = (window.BodockSDK && typeof window.BodockSDK === 'object') ? window.BodockSDK : {};
+  sdk.hostMode = $safeHostMode;
+  sdk.capabilities = Object.assign({}, $safeCapabilitiesJson, sdk.capabilities || {});
+  sdk.can = function(feature){
+    var f = String(feature || '').trim();
+    if (!f) return false;
+    var caps = sdk.capabilities || {};
+    if (Object.prototype.hasOwnProperty.call(caps, f)) return !!caps[f];
+    var lower = f.toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(caps, lower)) return !!caps[lower];
+    var dot = lower.indexOf('.');
+    if (dot > 0) {
+      var ns = lower.substring(0, dot);
+      if (Object.prototype.hasOwnProperty.call(caps, ns)) return !!caps[ns];
+    }
+    return sdk.hostMode === 'full';
+  };
+  function hostUnavailable(feature){
+    return Promise.resolve({
+      ok: false,
+      code: 'E_HOST_API_UNAVAILABLE',
+      error: 'E_HOST_API_UNAVAILABLE',
+      feature: feature,
+      hostMode: sdk.hostMode,
+      message: '이 기능은 Standalone 앱에서 사용할 수 없습니다.'
+    });
+  }
   if (typeof sdk.toast !== 'function') {
     var toastFn = function(msg, opts){ postToHost('toast', { message: String(msg || ''), options: opts || {} }); return Promise.resolve(true); };
     toastFn.show = toastFn;
@@ -128,16 +162,16 @@ String bodockInjectWebWidgetHtmlPrelude({
     close: function(){ postToHost('ui.close', {}); return Promise.resolve(true); }
   }, sdk.ui || {});
   sdk.school = Object.assign({
-    getProfile: function(){ postToHost('school.getProfile', {}); return Promise.resolve({}); }
+    getProfile: function(){ if (!sdk.can('school')) return hostUnavailable('school.getProfile'); postToHost('school.getProfile', {}); return Promise.resolve({}); }
   }, sdk.school || {});
   sdk.neis = Object.assign({
-    getMeal: function(p){ postToHost('neis.getMeal', p || {}); return Promise.resolve({}); },
-    getMonthMeals: function(p){ postToHost('neis.getMonthMeals', p || {}); return Promise.resolve({}); },
-    getSchedule: function(p){ postToHost('neis.getSchedule', p || {}); return Promise.resolve({}); }
+    getMeal: function(p){ if (!sdk.can('neis')) return hostUnavailable('neis.getMeal'); postToHost('neis.getMeal', p || {}); return Promise.resolve({}); },
+    getMonthMeals: function(p){ if (!sdk.can('neis')) return hostUnavailable('neis.getMonthMeals'); postToHost('neis.getMonthMeals', p || {}); return Promise.resolve({}); },
+    getSchedule: function(p){ if (!sdk.can('neis')) return hostUnavailable('neis.getSchedule'); postToHost('neis.getSchedule', p || {}); return Promise.resolve({}); }
   }, sdk.neis || {});
   sdk.timetable = Object.assign({
-    getToday: function(p){ postToHost('timetable.getToday', p || {}); return Promise.resolve({}); },
-    getWeek: function(p){ postToHost('timetable.getWeek', p || {}); return Promise.resolve({}); }
+    getToday: function(p){ if (!sdk.can('timetable')) return hostUnavailable('timetable.getToday'); postToHost('timetable.getToday', p || {}); return Promise.resolve({}); },
+    getWeek: function(p){ if (!sdk.can('timetable')) return hostUnavailable('timetable.getWeek'); postToHost('timetable.getWeek', p || {}); return Promise.resolve({}); }
   }, sdk.timetable || {});
   sdk.widget = Object.assign({
     id: window.__BODOCK_WIDGET_ID__,

@@ -34,6 +34,9 @@ jobs:
       - name: Analyze boteach
         working-directory: apps/boteach
         run: flutter pub get && dart analyze
+      - name: Analyze bodock_standalone
+        working-directory: apps/bodock_standalone
+        run: flutter pub get && dart analyze
       - name: Test bodock_kernel (full suite)
         working-directory: packages/bodock_kernel
         run: flutter test --timeout 90s
@@ -45,6 +48,9 @@ jobs:
         run: flutter test --timeout 90s
       - name: Test boteach (full suite)
         working-directory: apps/boteach
+        run: flutter test --timeout 90s
+      - name: Test bodock_standalone (full suite)
+        working-directory: apps/bodock_standalone
         run: flutter test --timeout 90s
       - name: Test unified installer (Web UI, bridge, shell & PowerShell syntax)
         run: |
@@ -101,6 +107,9 @@ jobs:
         env:
           BODOCK_FIREBASE_API_KEY: ${{ secrets.BODOCK_FIREBASE_API_KEY }}
         run: flutter pub get && flutter build windows --release --no-tree-shake-icons --dart-define="BODOCK_FIREBASE_API_KEY=$env:BODOCK_FIREBASE_API_KEY"
+      - name: Build Bo-dock Standalone Windows
+        working-directory: apps/bodock_standalone
+        run: flutter pub get && flutter build windows --release --no-tree-shake-icons
       - name: Package Windows ZIP
         shell: pwsh
         run: |
