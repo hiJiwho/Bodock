@@ -9,9 +9,24 @@
 (function () {
   'use strict';
 
-  var ORIGIN_RE = /^https:\/\/([a-z0-9-]+\.)*753210\.xyz$/i;
-  var FALLBACK_ORIGIN_RE = /^https:\/\/bodock-teacher\.web\.app$/i;
-  var LOCAL_ORIGIN_RE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i;
+  var ALLOWED_ORIGINS = new Set([
+    'https://bodock.753210.xyz',
+    'https://fast.bodock.753210.xyz',
+    'https://login.bodock.753210.xyz',
+    'https://teach.753210.xyz',
+    'https://bdo.753210.xyz',
+    'https://bdm.753210.xyz',
+    'https://clouddock.753210.xyz',
+    'https://codock.753210.xyz',
+    'https://edit.codock.753210.xyz',
+    'https://bodock-teacher.web.app',
+    'https://bodock.web.app',
+    'https://bodock-login.web.app',
+    'https://bdm.web.app',
+    'https://bodock-admin.web.app',
+    'https://bdo.web.app',
+    'https://bodock-by-jiwho.web.app',
+  ]);
   var STORAGE_KEY = 'bodock_sso_session_v1';
   var LOGOUT_KEY = 'bodock_sso_logout_ts';
   var COOKIE_NAME = 'bodock_sso';
@@ -19,7 +34,7 @@
 
   function isAllowedOrigin(origin) {
     if (typeof origin !== 'string' || !origin) return false;
-    return ORIGIN_RE.test(origin) || FALLBACK_ORIGIN_RE.test(origin) || LOCAL_ORIGIN_RE.test(origin);
+    return ALLOWED_ORIGINS.has(origin.toLowerCase());
   }
 
   var lastAllowedOrigin = '';
@@ -86,6 +101,7 @@
 
   window.addEventListener('message', function (event) {
     if (!isAllowedOrigin(event.origin)) return;
+    if (!event.source || event.source === window || event.source !== window.parent) return;
     lastAllowedOrigin = event.origin;
     var data = event.data;
     if (!data || typeof data !== 'object') return;
