@@ -38,6 +38,11 @@ void main() {
         "'bdm'",
         "'bdo'",
         "'codock'",
+        "'codock-by-jiwho'",
+        "'bodock-class-753210'",
+        "'bodock-login-753210'",
+        "'bodock-login-os'",
+        "'boardest-teacher-oauth'",
       ]) {
         expect(loginHtml, contains(siteId));
       }
