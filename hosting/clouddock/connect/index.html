@@ -1299,7 +1299,7 @@
     async function hydrateRtdbSession(isManualRetry = false) {
       if (!sessionKey) return;
       try {
-        const res = await fetch(`${RTDB_BASE}/${encodeURIComponent(sessionKey)}.json`, {
+        const res = await fetch(await buildRtdbSessionUrl(sessionKey), {
           cache: "no-store"
         });
         if (!res.ok) {
@@ -1451,8 +1451,24 @@
       }
     }
 
+    async function buildRtdbSessionUrl(targetKey) {
+      let authQuery = "";
+      try {
+        if (auth && auth.currentUser && typeof auth.currentUser.getIdToken === "function") {
+          const idToken = await auth.currentUser.getIdToken();
+          if (idToken) authQuery = `?auth=${encodeURIComponent(idToken)}`;
+        }
+      } catch (_) {}
+      return `${RTDB_BASE}/${encodeURIComponent(targetKey)}.json${authQuery}`;
+    }
+
+    async function buildOtpSessionKey(code) {
+      const digest = await sha256Hex(`bodock_otp_v2:${code}`);
+      return `otp_h_${digest.slice(0, 24)}`;
+    }
+
     async function writeRtdbSession(targetKey, payload) {
-      const res = await fetch(`${RTDB_BASE}/${encodeURIComponent(targetKey)}.json`, {
+      const res = await fetch(await buildRtdbSessionUrl(targetKey), {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
@@ -1500,6 +1516,7 @@
         setStatus("info", "SHA-256 보안 서명 생성 및 교실 CloudDock 위젯으로 전송 중...");
         const proof = await sha256Hex(`${sessionKey}:${qrChallenge}:${signed.accessToken}:${PROOF_SALT}`);
 
+        const nowMs = Date.now();
         const payload = {
           status: "approved",
           teacher: signed.teacherName,
@@ -1507,13 +1524,14 @@
           teacherEmail: signed.teacherEmail,
           email: signed.teacherEmail,
           accessToken: signed.accessToken,
-          token: signed.accessToken,
           schoolId: schoolId || "",
           schoolName: schoolName || "",
           device: deviceLabel || "",
           proof: proof,
           source: "clouddock",
-          timestamp: Date.now()
+          createdAt: nowMs,
+          expiresAt: nowMs + 120000,
+          timestamp: nowMs
         };
 
         await writeRtdbSession(sessionKey, payload);
@@ -1651,12 +1669,12 @@
 
         updateProgressStepper();
         const decoded = decodeSteganoOtp(code);
-        const otpSessionKey = sessionKey || `otp_${code}`;
+        const otpSessionKey = sessionKey || (await buildOtpSessionKey(code));
         const proof = await sha256Hex(`${otpSessionKey}:${qrChallenge || code}:${signed.accessToken}:${PROOF_SALT}`);
+        const nowMs = Date.now();
 
         const payload = {
           status: "approved",
-          otp: code,
           cloudId: decoded.cloudId,
           totp: decoded.totp,
           minuteBucket: decoded.minuteBucket,
@@ -1665,13 +1683,14 @@
           teacherEmail: signed.teacherEmail,
           email: signed.teacherEmail,
           accessToken: signed.accessToken,
-          token: signed.accessToken,
           schoolId: schoolId || "",
           schoolName: schoolName || "",
           device: deviceLabel || `Cloud #${decoded.cloudId}`,
           proof: proof,
           source: "clouddock-otp",
-          timestamp: Date.now()
+          createdAt: nowMs,
+          expiresAt: nowMs + 120000,
+          timestamp: nowMs
         };
 
         await writeRtdbSession(otpSessionKey, payload);
