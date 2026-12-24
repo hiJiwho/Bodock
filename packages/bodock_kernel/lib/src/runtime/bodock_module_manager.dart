@@ -8888,6 +8888,11 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     } catch (_) {}
   }
 
+  static String _clampRtdbString(String value, int maxLen) {
+    final trimmed = value.trim();
+    return trimmed.length <= maxLen ? trimmed : trimmed.substring(0, maxLen);
+  }
+
   void _clearCloudOtpWaitingSession({bool deleteRemote = true}) {
     final prevKey = _cloudOtpSessionKey;
     _cloudOtpSessionKey = null;
@@ -8921,15 +8926,19 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     }
 
     final now = DateTime.now().millisecondsSinceEpoch;
-    final resolvedSchoolName =
-        _schoolName.isNotEmpty ? _schoolName : 'Boardest 스마트 스쿨';
+    final resolvedSchoolName = _clampRtdbString(
+      _schoolName.isNotEmpty ? _schoolName : 'Boardest 스마트 스쿨',
+      80,
+    );
+    final resolvedSchoolId = _clampRtdbString(_schoolId, 48);
+    final resolvedRoom = _clampRtdbString('$_grade-$_classNo', 32);
     final payload = <String, dynamic>{
       'status': 'waiting',
       'createdAt': now,
       'expiresAt': now + _otpSessionTtlMs,
       'school': resolvedSchoolName,
-      'schoolId': _schoolId,
-      'room': '$_grade-$_classNo',
+      'schoolId': resolvedSchoolId,
+      'room': resolvedRoom,
       if (ownerUid.isNotEmpty) 'ownerUid': ownerUid,
     };
 
@@ -9284,10 +9293,12 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
         sha256.convert(utf8.encode('$sessionId:$challenge')).toString();
 
     final now = DateTime.now().millisecondsSinceEpoch;
-    final resolvedSchoolName =
-        _schoolName.isNotEmpty ? _schoolName : 'Boardest 스마트 스쿨';
-    final resolvedSchoolId = _schoolId;
-    final deviceLabel = '$_grade-$_classNo';
+    final resolvedSchoolName = _clampRtdbString(
+      _schoolName.isNotEmpty ? _schoolName : 'Boardest 스마트 스쿨',
+      80,
+    );
+    final resolvedSchoolId = _clampRtdbString(_schoolId, 48);
+    final deviceLabel = _clampRtdbString('$_grade-$_classNo', 32);
 
     final ownerUid = (_classroomAuthSession?.uid ?? '').trim();
     final payload = <String, dynamic>{
@@ -9339,6 +9350,16 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
       return;
     }
 
+    if (!_disposed && !_cloudConnected) {
+      await _syncCloudOtpWaitingSession(computedOtp);
+    }
+    if (_disposed || requestGen != _cloudQrRequestGen) {
+      if (rtdbReady) {
+        unawaited(_deleteCloudRtdbSession(sessionId));
+      }
+      return;
+    }
+
     _cloudSessionId = sessionId;
     _cloudQrUrl = pairUrl;
     _cloudOtp = computedOtp;
@@ -9349,9 +9370,6 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
         : '오프라인 세션 생성됨 (네트워크 연결 후 새로고침)';
     _safeNotifyListeners();
 
-    if (!_disposed && !_cloudConnected) {
-      await _syncCloudOtpWaitingSession(computedOtp);
-    }
     if (rtdbReady && !_disposed && !_cloudConnected) {
       _startCloudQrPolling(sessionId, challenge);
     }

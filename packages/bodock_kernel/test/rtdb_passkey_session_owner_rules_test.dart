@@ -379,6 +379,11 @@ void main() {
         expect(sim.sessions[secondKey]?['ownerUid'], classroomUid);
         expect(manager.cloudOtpSessionKeyForTest, secondKey);
 
+        // Verify waiting node string fields obey RTDB .validate max lengths.
+        expect((sim.sessions[secondKey]?['school'] as String).length, lessThanOrEqualTo(80));
+        expect((sim.sessions[secondKey]?['schoolId'] as String).length, lessThanOrEqualTo(48));
+        expect((sim.sessions[secondKey]?['room'] as String).length, lessThanOrEqualTo(32));
+
         // Dispose cleans up the active OTP waiting node as well.
         manager.dispose();
         await Future<void>.delayed(Duration.zero);
