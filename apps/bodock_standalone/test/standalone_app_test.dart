@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -364,5 +365,18 @@ void main() {
     );
     expect(emptyValCfg.title, isNull);
     expect(emptyValCfg.bdmFilePath, 'C:/mods/a.BDM');
+  });
+
+  test('tools/pack_standalone_app.ps1 validates inputs and emits standalone_bundle.json', () {
+    final script = File('../../tools/pack_standalone_app.ps1');
+    expect(script.existsSync(), isTrue, reason: 'pack_standalone_app.ps1 must exist');
+    final src = script.readAsStringSync();
+    expect(src, contains(r'$BdmPath'));
+    expect(src, contains(r'$StandaloneZip'));
+    expect(src, contains(r'$StandaloneDir'));
+    expect(src, contains(r'$OutputDir'));
+    expect(src, contains('bodock_standalone.exe'));
+    expect(src, contains('standalone_bundle.json'));
+    expect(src, contains('Unsafe BDM file name'));
   });
 }

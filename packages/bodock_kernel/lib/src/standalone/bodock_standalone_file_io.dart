@@ -174,3 +174,74 @@ Future<BodockPickedFile?> bodockPickStandaloneBdmFile({
   final name = slash >= 0 ? normalized.substring(slash + 1) : normalized;
   return BodockPickedFile(name: name, bytes: bytes, path: pickedPath);
 }
+
+bool _isSafeAdjacentBdmName(String name) {
+  if (name.isEmpty ||
+      name.contains('\u0000') ||
+      name.contains('/') ||
+      name.contains('\\') ||
+      name.contains('..')) {
+    return false;
+  }
+  return name.toLowerCase().endsWith('.bdm');
+}
+
+/// Discovers a bundled `.BDM` module placed directly next to the executable.
+///
+/// Checks `standalone_bundle.json` (`bdmFile`, optional `title`, `moduleId`)
+/// first. If absent, returns the `.BDM` file when **exactly one** `.BDM` file
+/// sits beside the executable. Returns `null` when none or multiple exist.
+({String path, String? moduleId, String? title})? bodockDiscoverBundledBdm({
+  String? executableDir,
+}) {
+  if (kIsWeb) return null;
+  final dirPath = (executableDir?.trim().isNotEmpty ?? false)
+      ? executableDir!.trim()
+      : File(Platform.resolvedExecutable).parent.path;
+  final dir = Directory(dirPath);
+  if (!dir.existsSync()) return null;
+
+  final manifestFile = File(
+    '$dirPath${Platform.pathSeparator}standalone_bundle.json',
+  );
+  if (manifestFile.existsSync()) {
+    try {
+      final decoded = jsonDecode(manifestFile.readAsStringSync());
+      if (decoded is Map<String, dynamic>) {
+        final bdmFile = (decoded['bdmFile'] ?? '').toString().trim();
+        if (_isSafeAdjacentBdmName(bdmFile)) {
+          final target = File('$dirPath${Platform.pathSeparator}$bdmFile');
+          if (target.existsSync()) {
+            final rawModuleId = decoded['moduleId']?.toString().trim();
+            final rawTitle = decoded['title']?.toString().trim();
+            return (
+              path: target.path,
+              moduleId: (rawModuleId != null && rawModuleId.isNotEmpty)
+                  ? rawModuleId
+                  : null,
+              title:
+                  (rawTitle != null && rawTitle.isNotEmpty) ? rawTitle : null,
+            );
+          }
+        }
+      }
+    } catch (_) {
+      // Ignore malformed standalone_bundle.json and fall back to scan.
+    }
+    return null;
+  }
+
+  try {
+    final matches = dir
+        .listSync(followLinks: false)
+        .whereType<File>()
+        .where((f) => f.path.toLowerCase().endsWith('.bdm'))
+        .toList();
+    if (matches.length == 1) {
+      return (path: matches.single.path, moduleId: null, title: null);
+    }
+  } catch (_) {
+    return null;
+  }
+  return null;
+}

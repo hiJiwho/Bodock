@@ -129,5 +129,6 @@ export 'src/standalone/bodock_standalone_file_stub.dart'
     if (dart.library.io) 'src/standalone/bodock_standalone_file_io.dart'
     show
         bodockPickStandaloneBdmFile,
-        bodockBuildStandaloneFilePickerCommand;
+        bodockBuildStandaloneFilePickerCommand,
+        bodockDiscoverBundledBdm;
 export 'src/standalone/bodock_standalone_app.dart';

@@ -76,3 +76,19 @@ flutter build web --release --no-tree-shake-icons --no-wasm-dry-run
 ### CI 자동 산출물 (`.github/workflows/build.yml`)
 - `bodock-standalone-windows`: `bodock-standalone-windows.zip` (`bodock_standalone.exe` 존재·비공백 검증 포함)
 - `bodock-standalone-web`: `bodock-standalone-web.zip` (`index.html`, `main.dart.js` 존재·비공백 검증 포함)
+
+## 원클릭 독립 Windows 앱으로 모듈(`.BDM`) 패키징
+`tools/pack_standalone_app.ps1` 스크립트로 `.BDM` 파일과 `bodock-standalone-windows.zip` (또는 빌드된 `Release` 폴더)을 하나의 독립 실행 폴더(및 선택적 ZIP)로 묶을 수 있습니다.
+
+```powershell
+pwsh tools/pack_standalone_app.ps1 `
+  -BdmPath .\my-tool.web.BDM `
+  -StandaloneZip .\bodock-standalone-windows.zip `
+  -OutputDir .\dist\my-tool-standalone `
+  -Title "My Tool" `
+  -OutputZip .\dist\my-tool-standalone-windows.zip
+```
+- 생성된 폴더에는 `bodock_standalone.exe`, `<모듈>.BDM`, `standalone_bundle.json`이 함께 배치됩니다.
+- CLI 인자나 `--dart-define` 없이 `bodock_standalone.exe`를 더블 클릭하면:
+  1. 같은 폴더의 `standalone_bundle.json`(`bdmFile`, 선택 `title`/`moduleId`)을 우선 읽어 자동 실행합니다.
+  2. `standalone_bundle.json`이 없으면 실행 파일 옆에 **`.BDM` 파일이 정확히 1개** 있을 때 자동으로 실행합니다(0개 또는 2개 이상이면 시작 화면 표시).
