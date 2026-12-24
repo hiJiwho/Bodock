@@ -19,10 +19,19 @@ const SESSION_CACHE_TTL_MS = 10 * 60 * 1000;
 
 let cachedSession = null;
 let cachedSessionAt = 0;
+let cachedSessionInFlight = null;
 
 export function clearComciSessionCache() {
   cachedSession = null;
   cachedSessionAt = 0;
+  cachedSessionInFlight = null;
+}
+
+export function sanitizeFallbackWarning(err) {
+  if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+    return '컴시간 서버 응답 시간이 초과되었습니다.';
+  }
+  return '컴시간 서버 연결에 일시적인 오류가 발생했습니다.';
 }
 const DAY_NAMES = ['월', '화', '수', '목', '금'];
 
@@ -366,10 +375,24 @@ async function getComciSession({ forceRefresh = false } = {}) {
   if (!forceRefresh && cachedSession && now - cachedSessionAt < SESSION_CACHE_TTL_MS) {
     return { ctx: cachedSession, fromCache: true };
   }
-  const ctx = await bootstrapComciSession();
-  cachedSession = ctx;
-  cachedSessionAt = Date.now();
-  return { ctx, fromCache: false };
+  if (!forceRefresh && cachedSessionInFlight) {
+    const ctx = await cachedSessionInFlight;
+    return { ctx, fromCache: true };
+  }
+  const pending = bootstrapComciSession().then((ctx) => {
+    cachedSession = ctx;
+    cachedSessionAt = Date.now();
+    return ctx;
+  });
+  cachedSessionInFlight = pending;
+  try {
+    const ctx = await pending;
+    return { ctx, fromCache: false };
+  } finally {
+    if (cachedSessionInFlight === pending) {
+      cachedSessionInFlight = null;
+    }
+  }
 }
 
 async function postComciJson(buildBody, invalidJsonMessage) {
@@ -891,7 +914,7 @@ export default {
           const schools = await searchComciganSchools(school);
           return jsonResp({ ok: true, fallback: false, degraded: false, source: 'comcigan-v2', count: schools.length, schools });
         } catch (err) {
-          return buildFallbackResponse(err?.message || String(err), { count: 0, schools: [] });
+          return buildFallbackResponse(sanitizeFallbackWarning(err), { count: 0, schools: [] });
         }
       }
 
@@ -908,7 +931,7 @@ export default {
           const result = await fetchComciganTimetable(code, grade, classNo, offset);
           return jsonResp(result, 200);
         } catch (err) {
-          return buildFallbackResponse(err?.message || String(err), { schoolCode: code, grade, classNo });
+          return buildFallbackResponse(sanitizeFallbackWarning(err), { schoolCode: code, grade, classNo });
         }
       }
 
@@ -953,7 +976,7 @@ export default {
             200
           );
         } catch (err) {
-          return buildFallbackResponse(err?.message || String(err), {
+          return buildFallbackResponse(sanitizeFallbackWarning(err), {
             teacherQuery: teacher,
             anonymousMatchKey,
           });
@@ -994,7 +1017,7 @@ export default {
             }
           );
         } catch (err) {
-          return buildFallbackResponse(err?.message || String(err), { school, region, grade, classNo });
+          return buildFallbackResponse(sanitizeFallbackWarning(err), { school, region, grade, classNo });
         }
       }
 
@@ -1032,7 +1055,7 @@ export default {
             candidates: matched.length ? matched : candidates,
           });
         } catch (err) {
-          return buildFallbackResponse(err?.message || String(err), {
+          return buildFallbackResponse(sanitizeFallbackWarning(err), {
             neis: { office, neisCode },
           });
         }
@@ -1040,7 +1063,7 @@ export default {
 
       return jsonResp({ ok: false, error: 'Not Found' }, 404);
     } catch (err) {
-      return buildFallbackResponse(err?.message || String(err));
+      return buildFallbackResponse(sanitizeFallbackWarning(err));
     }
   },
 };

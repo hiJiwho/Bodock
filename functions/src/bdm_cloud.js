@@ -1077,6 +1077,45 @@ async function handleUploadFile(request, authHeaders, corsHeaders, doFetch) {
   return jsonResponse({ ok: true, file, replaced: isUpdate }, isUpdate ? 200 : 201, corsHeaders);
 }
 
+const TBP_MEDIA_CONCURRENCY = 4;
+const TBP_MEDIA_BUDGET_MS = 12_000;
+const MAX_TBP_DESCRIPTOR_BYTES = 64 * 1024;
+
+async function readResponseTextCapped(resp, maxBytes = MAX_TBP_DESCRIPTOR_BYTES) {
+  if (resp?.body && typeof resp.body.getReader === 'function') {
+    const reader = resp.body.getReader();
+    const chunks = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value) continue;
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {});
+          return { text: null, tooLarge: true };
+        }
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    const merged = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return { text: new TextDecoder('utf-8').decode(merged), tooLarge: false };
+  }
+  const text = await resp.text();
+  if (new TextEncoder().encode(text).byteLength > maxBytes) {
+    return { text: null, tooLarge: true };
+  }
+  return { text, tooLarge: false };
+}
+
 async function handleListTbpLinks(url, authHeaders, corsHeaders, doFetch) {
   const resolveMedia = url.searchParams.get('resolveMedia') !== 'false';
   const pageToken = (url.searchParams.get('pageToken') || '').trim();
@@ -1101,43 +1140,65 @@ async function handleListTbpLinks(url, authHeaders, corsHeaders, doFetch) {
 
   const data = await resp.json();
   const rawFiles = Array.isArray(data?.files) ? data.files : [];
-  const links = [];
+  const links = new Array(rawFiles.length);
   const warnings = [];
+  const deadlineMs = Date.now() + TBP_MEDIA_BUDGET_MS;
 
-  for (const raw of rawFiles) {
-    const enriched = classifyAndEnrichFile(raw, 'appDataFolder');
-    let tbp = enriched.tbp;
+  let cursor = 0;
+  const workerCount = Math.min(TBP_MEDIA_CONCURRENCY, Math.max(1, rawFiles.length));
 
-    if (!tbp && resolveMedia && enriched.id) {
-      try {
-        const mediaResp = await doFetch(
-          `${DRIVE_API_BASE}/files/${encodeURIComponent(enriched.id)}?alt=media`,
-          { method: 'GET', headers: { Authorization: authHeaders.Authorization } }
-        );
-        if (mediaResp.ok) {
-          const text = await mediaResp.text();
-          tbp = parseTbpDescriptor(text, enriched.name);
+  async function worker() {
+    while (cursor < rawFiles.length) {
+      const idx = cursor++;
+      const raw = rawFiles[idx];
+      const enriched = classifyAndEnrichFile(raw, 'appDataFolder');
+      let tbp = enriched.tbp;
+
+      if (!tbp && resolveMedia && enriched.id) {
+        const declaredSize = Number(raw?.size);
+        if (Number.isFinite(declaredSize) && declaredSize > MAX_TBP_DESCRIPTOR_BYTES) {
+          warnings.push({ fileId: enriched.id, reason: 'descriptor_too_large' });
+        } else if (Date.now() >= deadlineMs) {
+          warnings.push({ fileId: enriched.id, reason: 'resolution_budget_exceeded' });
         } else {
-          warnings.push({ fileId: enriched.id, reason: `HTTP ${mediaResp.status}` });
+          try {
+            const mediaResp = await doFetch(
+              `${DRIVE_API_BASE}/files/${encodeURIComponent(enriched.id)}?alt=media`,
+              { method: 'GET', headers: { Authorization: authHeaders.Authorization } }
+            );
+            if (mediaResp.ok) {
+              const { text, tooLarge } = await readResponseTextCapped(mediaResp, MAX_TBP_DESCRIPTOR_BYTES);
+              if (tooLarge) {
+                warnings.push({ fileId: enriched.id, reason: 'descriptor_too_large' });
+              } else if (text !== null) {
+                tbp = parseTbpDescriptor(text, enriched.name);
+              }
+            } else {
+              warnings.push({ fileId: enriched.id, reason: `HTTP ${mediaResp.status}` });
+            }
+          } catch (err) {
+            const isTimeout = err?.name === 'TimeoutError' || err?.name === 'AbortError';
+            warnings.push({
+              fileId: enriched.id,
+              reason: isTimeout ? 'timeout' : 'fetch_failed',
+            });
+          }
         }
-      } catch (err) {
-        warnings.push({
-          fileId: enriched.id,
-          reason: err instanceof Error ? err.message : String(err),
-        });
       }
-    }
 
-    links.push({
-      id: enriched.id,
-      fileName: enriched.name,
-      title: tbp ? tbp.title : enriched.name.replace(/\.tbp$/i, ''),
-      url: tbp ? tbp.url : null,
-      pageTurnMode: tbp ? tbp.pageTurnMode : null,
-      modifiedTime: enriched.modifiedTime,
-      space: 'appDataFolder',
-    });
+      links[idx] = {
+        id: enriched.id,
+        fileName: enriched.name,
+        title: tbp ? tbp.title : enriched.name.replace(/\.tbp$/i, ''),
+        url: tbp ? tbp.url : null,
+        pageTurnMode: tbp ? tbp.pageTurnMode : null,
+        modifiedTime: enriched.modifiedTime,
+        space: 'appDataFolder',
+      };
+    }
   }
+
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
 
   return jsonResponse(
     {
