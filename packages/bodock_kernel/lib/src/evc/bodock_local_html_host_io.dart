@@ -47,6 +47,14 @@ class _IoHostedHtmlHandle implements BodockHostedHtmlHandle {
 class _IoBodockLocalHtmlHost implements BodockLocalHtmlHost {
   const _IoBodockLocalHtmlHost();
 
+  static void _applySecurityHeaders(HttpHeaders headers) {
+    headers.set(HttpHeaders.cacheControlHeader, 'no-store');
+    headers.set('x-content-type-options', 'nosniff');
+    headers.set('x-frame-options', 'SAMEORIGIN');
+    headers.set('cross-origin-resource-policy', 'same-origin');
+    headers.set('referrer-policy', 'no-referrer');
+  }
+
   @override
   Future<BodockHostedHtmlHandle> hostViaLoopbackHttp(String html) async {
     final bytes = utf8.encode(html);
@@ -55,14 +63,20 @@ class _IoBodockLocalHtmlHost implements BodockLocalHtmlHost {
       server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       server.listen((HttpRequest request) async {
         try {
+          _applySecurityHeaders(request.response.headers);
+          final method = request.method.toUpperCase();
+          if (method != 'GET' && method != 'HEAD') {
+            request.response.statusCode = HttpStatus.methodNotAllowed;
+            request.response.headers.set(HttpHeaders.allowHeader, 'GET, HEAD');
+            await request.response.close();
+            return;
+          }
           final path = request.uri.path;
           if (path == '/' || path == '/index.html') {
             request.response.statusCode = HttpStatus.ok;
             request.response.headers.contentType = ContentType.html;
-            request.response.headers
-                .set(HttpHeaders.cacheControlHeader, 'no-store');
             request.response.headers.contentLength = bytes.length;
-            if (request.method.toUpperCase() == 'HEAD') {
+            if (method == 'HEAD') {
               await request.response.close();
               return;
             }
