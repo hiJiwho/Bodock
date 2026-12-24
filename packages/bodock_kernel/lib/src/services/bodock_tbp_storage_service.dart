@@ -163,7 +163,7 @@ class BodockTbpStorageService {
   }
 
   /// Compresses long binary dHash bitstrings (>32 bits of 0/1) to hex and
-  /// sanitizes filesystem path separators.
+  /// sanitizes filesystem path separators and traversal segments.
   static String sanitizeKey(String key) {
     final trimmed = key.trim();
     if (trimmed.isEmpty) return 'default';
@@ -176,21 +176,43 @@ class BodockTbpStorageService {
       }
       return sb.toString();
     }
-    return trimmed.replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1F]'), '_');
+    final normalized = trimmed.replaceAll('\\', '/');
+    final slashIdx = normalized.lastIndexOf('/');
+    final base = slashIdx < 0 ? trimmed : normalized.substring(slashIdx + 1);
+    final cleaned = base
+        .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1F]'), '_')
+        .trim();
+    if (cleaned.isEmpty || cleaned == '.' || cleaned == '..') {
+      return 'default';
+    }
+    return cleaned;
+  }
+
+  static String _sanitizeClassId(String? classId) {
+    var raw = (classId ?? '').trim();
+    if (raw.startsWith('[') && raw.endsWith(']') && raw.length >= 2) {
+      raw = raw.substring(1, raw.length - 1).trim();
+    }
+    if (raw.isEmpty || raw == '전체' || raw == '기본') {
+      return '기본';
+    }
+    final cleaned = raw
+        .replaceAll('..', '_')
+        .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1F]'), '_')
+        .trim();
+    if (cleaned.isEmpty || cleaned == '.' || cleaned == '..') {
+      return '기본';
+    }
+    return cleaned;
   }
 
   /// Formats the Boardest per-class pen filename (`기본_<hash>.pen` or
-  /// `[1반]<hash>.pen`).
+  /// `[1반]<hash>.pen`), sanitizing path separators and traversal tokens.
   static String getPenFileName(String? classId, String dHash) {
-    final rawClass = (classId ?? '').trim();
-    final safeClass =
-        (rawClass.isEmpty || rawClass == '전체') ? '기본' : rawClass;
+    final safeClass = _sanitizeClassId(classId);
     final safeHash = sanitizeKey(dHash);
     if (safeClass == '기본') {
       return '기본_$safeHash.pen';
-    }
-    if (safeClass.startsWith('[') && safeClass.endsWith(']')) {
-      return '$safeClass$safeHash.pen';
     }
     return '[$safeClass]$safeHash.pen';
   }
