@@ -7,6 +7,17 @@ service cloud.firestore {
       return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
     function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
+    function isClassroomEmail() {
+      return signedIn() &&
+        request.auth.token.email != null &&
+        request.auth.token.email.matches('^[0-9]+@[a-z0-9._-]+\\.bodock\\.local$');
+    }
+    function classroomMatchesSchool(schoolId) {
+      return isClassroomEmail() &&
+        schoolId is string &&
+        schoolId.size() > 0 &&
+        request.auth.token.email.endsWith('@' + schoolId.lower() + '.bodock.local');
+    }
     function isResourceOwner(data) {
       return signedIn() && data != null && (
         data.get('uid', '') == request.auth.uid ||
@@ -26,7 +37,7 @@ service cloud.firestore {
       allow read, write: if isOwner(userId);
     }
     match /teacher_profiles/{uid} {
-      allow read: if signedIn();
+      allow read: if isOwner(uid) || isAdmin();
       allow write: if isOwner(uid) || isAdmin();
     }
     match /teacher_cloud_tokens/{uid} {
@@ -75,7 +86,9 @@ service cloud.firestore {
     }
     match /homeroom_notices/{id} {
       allow read: if true;
-      allow write: if signedIn();
+      allow create: if isAdmin() || isResourceOwner(request.resource.data);
+      allow update: if isAdmin() || (isResourceOwner(resource.data) && isResourceOwner(request.resource.data));
+      allow delete: if isAdmin() || isResourceOwner(resource.data);
     }
     match /schools/{schoolId} {
       allow read: if true;
@@ -83,10 +96,20 @@ service cloud.firestore {
     }
     match /schools/{schoolId}/{document=**} {
       allow read: if true;
-      allow write: if signedIn();
+      allow write: if isAdmin();
     }
-    match /devices/{document=**} { allow read, write: if signedIn(); }
-    match /classrooms/{id} { allow read, write: if signedIn(); }
+    match /devices/{document=**} {
+      allow read: if isAdmin() || (resource != null && isResourceOwner(resource.data));
+      allow create: if isAdmin() || isResourceOwner(request.resource.data);
+      allow update: if isAdmin() || (isResourceOwner(resource.data) && isResourceOwner(request.resource.data));
+      allow delete: if isAdmin() || isResourceOwner(resource.data);
+    }
+    match /classrooms/{id} {
+      allow read: if isAdmin() || (resource != null && (isResourceOwner(resource.data) || classroomMatchesSchool(resource.data.get('schoolCode', ''))));
+      allow create: if isAdmin() || isResourceOwner(request.resource.data) || classroomMatchesSchool(request.resource.data.get('schoolCode', ''));
+      allow update: if isAdmin() || (isResourceOwner(resource.data) && isResourceOwner(request.resource.data)) || (classroomMatchesSchool(resource.data.get('schoolCode', '')) && classroomMatchesSchool(request.resource.data.get('schoolCode', '')));
+      allow delete: if isAdmin() || isResourceOwner(resource.data);
+    }
     match /teacher_lesson_states/{id} {
       allow read: if isOwner(id) || isAdmin() || (resource != null && isResourceOwner(resource.data));
       allow create: if isOwner(id) || isAdmin() || isResourceOwner(request.resource.data);
@@ -114,7 +137,12 @@ service cloud.firestore {
       allow update: if isAdmin() || (isResourceOwner(resource.data) && isResourceOwner(request.resource.data));
       allow delete: if isAdmin() || isResourceOwner(resource.data);
     }
-    match /eat_calls/{id} { allow read, write: if signedIn(); }
+    match /eat_calls/{id} {
+      allow read: if isAdmin() || (resource != null && (isResourceOwner(resource.data) || classroomMatchesSchool(resource.data.get('schoolCode', ''))));
+      allow create: if isAdmin() || isResourceOwner(request.resource.data) || classroomMatchesSchool(request.resource.data.get('schoolCode', ''));
+      allow update: if isAdmin() || (isResourceOwner(resource.data) && isResourceOwner(request.resource.data)) || (classroomMatchesSchool(resource.data.get('schoolCode', '')) && classroomMatchesSchool(request.resource.data.get('schoolCode', '')));
+      allow delete: if isAdmin() || isResourceOwner(resource.data);
+    }
     match /audit_logs/{id} {
       allow create: if signedIn();
       allow read: if isAdmin();
