@@ -17,7 +17,7 @@ Future<Uint8List> bodockReadLocalBdmFileBytes(
 }) async {
   final file = File(filePath);
   if (!await file.exists()) {
-    throw FileSystemException('BDM file not found', filePath);
+    throw FileSystemException('BDM 파일을 찾을 수 없습니다', filePath);
   }
   final fileSize = await file.length();
   if (fileSize > maxBytes) {
@@ -57,13 +57,12 @@ Future<BodockAbSlotStore> bodockCreateDefaultStandaloneAbSlotStore({
   }
 }
 
-/// Sanitizes a native dialog title before passing it to an OS command line.
+/// Sanitizes a native dialog title before passing it to an OS command line
+/// (strips quotes, PowerShell/AppleScript/shell metacharacters, and control chars).
 String _sanitizePickerTitle(String title) {
   final cleaned = title
-      .replaceAll('"', '')
-      .replaceAll("'", '')
-      .replaceAll('\r', ' ')
-      .replaceAll('\n', ' ')
+      .replaceAll(RegExp('["\'`\$\\\\;|<>\\r\\n\\t]'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
   return cleaned.isEmpty ? 'BDM 파일 선택' : cleaned;
 }
@@ -117,8 +116,8 @@ String _sanitizePickerTitle(String title) {
 }
 
 /// Opens a native desktop file picker for `.flutter.BDM` / `.web.BDM` packages
-/// and returns the selected file's basename and raw bytes, or `null` if
-/// cancelled or unsupported.
+/// and returns the selected file's basename, filesystem path, and raw bytes,
+/// or `null` if cancelled or unsupported.
 Future<BodockPickedFile?> bodockPickStandaloneBdmFile({
   String dialogTitle = 'BDM 파일 선택',
 }) async {
@@ -160,5 +159,5 @@ Future<BodockPickedFile?> bodockPickStandaloneBdmFile({
   final normalized = pickedPath.replaceAll('\\', '/');
   final slash = normalized.lastIndexOf('/');
   final name = slash >= 0 ? normalized.substring(slash + 1) : normalized;
-  return BodockPickedFile(name: name, bytes: bytes);
+  return BodockPickedFile(name: name, bytes: bytes, path: pickedPath);
 }

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../evc/bodock_bdm_spec.dart';
 import '../runtime/bodock_web_platform_stub.dart'
@@ -12,6 +13,63 @@ import 'bodock_standalone_host_api.dart';
 import 'bodock_standalone_package.dart';
 import 'bodock_standalone_policy.dart';
 import 'bodock_standalone_runtime.dart';
+
+/// Sanitizes a URL or path string before embedding it in a shareable
+/// diagnostics report by removing query strings, fragments, and userinfo.
+String bodockSanitizeDiagnosticSource(String? raw) {
+  final trimmed = raw?.trim() ?? '';
+  if (trimmed.isEmpty) return '(unknown)';
+  final parsed = Uri.tryParse(trimmed);
+  if (parsed != null &&
+      (parsed.scheme == 'http' || parsed.scheme == 'https') &&
+      parsed.host.isNotEmpty) {
+    final cleaned = Uri(
+      scheme: parsed.scheme,
+      host: parsed.host,
+      port: parsed.hasPort ? parsed.port : null,
+      path: parsed.path,
+    );
+    return cleaned.toString();
+  }
+  return trimmed;
+}
+
+/// Formats a structured, copy-ready diagnostics report for a Standalone BDM
+/// error (scrubbing query parameters/tokens from any URLs).
+String bodockFormatStandaloneDiagnostics({
+  required String title,
+  required String message,
+  String? code,
+  String? moduleId,
+  String? moduleName,
+  String? modKind,
+  String? sourceLabel,
+  String? entryFunction,
+  String? technicalDetail,
+  DateTime? timestamp,
+}) {
+  final ts = (timestamp ?? DateTime.now()).toUtc().toIso8601String();
+  final lines = <String>[
+    '=== Bo-dock Standalone Diagnostics ===',
+    'Timestamp: $ts',
+    if (code != null && code.trim().isNotEmpty) 'ErrorCode: ${code.trim()}',
+    'Title: $title',
+    'Message: $message',
+    if (moduleId != null && moduleId.trim().isNotEmpty)
+      'ModuleId: ${moduleId.trim()}',
+    if (moduleName != null && moduleName.trim().isNotEmpty)
+      'ModuleName: ${moduleName.trim()}',
+    if (modKind != null && modKind.trim().isNotEmpty)
+      'ModKind: ${modKind.trim()}',
+    if (sourceLabel != null && sourceLabel.trim().isNotEmpty)
+      'Source: ${bodockSanitizeDiagnosticSource(sourceLabel)}',
+    if (entryFunction != null && entryFunction.trim().isNotEmpty)
+      'EntryFunction: ${entryFunction.trim()}',
+    if (technicalDetail != null && technicalDetail.trim().isNotEmpty)
+      'Detail: ${technicalDetail.trim()}',
+  ];
+  return lines.join('\n');
+}
 
 /// Structured error presentation for Standalone BDM mounting/execution errors.
 class _StandaloneErrorDetail {
@@ -31,17 +89,6 @@ class _StandaloneErrorDetail {
 /// Drop-in standalone Flutter application shell that runs any eligible `.BDM`
 /// module (`tbp-viewer`, `pdf-viewer`, first/second/third-party modules) using
 /// ONLY `bodock_kernel` + the `.BDM` package.
-///
-/// Example:
-/// ```dart
-/// void main() {
-///   runApp(
-///     const BodockStandaloneApp(
-///       source: BodockStandaloneBdmSource.asset('assets/tbp-viewer.flutter.BDM'),
-///     ),
-///   );
-/// }
-/// ```
 class BodockStandaloneApp extends StatefulWidget {
   const BodockStandaloneApp({
     super.key,
@@ -54,10 +101,14 @@ class BodockStandaloneApp extends StatefulWidget {
     this.showTopBar = true,
     this.title,
     this.theme,
+    this.darkTheme,
+    this.themeMode = ThemeMode.dark,
     this.onOpenWebView,
     this.onMounted,
     this.onSelectAnotherBdm,
     this.onReturnHome,
+    this.onOpenSettings,
+    this.onCopyDiagnostics,
   });
 
   final BodockStandaloneBdmSource source;
@@ -69,11 +120,15 @@ class BodockStandaloneApp extends StatefulWidget {
   final bool showTopBar;
   final String? title;
   final ThemeData? theme;
+  final ThemeData? darkTheme;
+  final ThemeMode themeMode;
   final Widget Function(String? html, String? url, String moduleId)?
       onOpenWebView;
   final void Function(BodockStandaloneMountResult mount)? onMounted;
   final VoidCallback? onSelectAnotherBdm;
   final VoidCallback? onReturnHome;
+  final VoidCallback? onOpenSettings;
+  final Future<void> Function(String report)? onCopyDiagnostics;
 
   @override
   State<BodockStandaloneApp> createState() => _BodockStandaloneAppState();
@@ -146,8 +201,23 @@ class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
       );
   }
 
+  void _showSnackMessage(String text) {
+    final messenger = _messengerKey.currentState;
+    if (messenger == null) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(text),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+  }
+
   @override
   void dispose() {
+    _mountGeneration++;
     bodockWebRevokeObjectUrl(_mount?.webUrl);
     if (_ownsHost) {
       _host.dispose();
@@ -165,6 +235,51 @@ class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
       _mount = null;
     });
     unawaited(_mountAndBuild());
+  }
+
+  void _handleCancelLoading() {
+    _mountGeneration++;
+    bodockWebRevokeObjectUrl(_mount?.webUrl);
+    if (widget.onReturnHome != null) {
+      widget.onReturnHome!();
+      return;
+    }
+    setState(() {
+      _loading = false;
+      _moduleWidget = null;
+      _mount = null;
+      _errorDetail = const _StandaloneErrorDetail(
+        title: '모듈 로딩이 취소되었습니다',
+        message: '다시 시도하거나 다른 BDM 파일을 선택해 실행할 수 있습니다.',
+        code: 'E_BDM_LOAD_CANCELLED',
+      );
+    });
+  }
+
+  Future<void> _handleCopyDiagnostics(_StandaloneErrorDetail detail) async {
+    final report = bodockFormatStandaloneDiagnostics(
+      title: detail.title,
+      message: detail.message,
+      code: detail.code,
+      moduleId: _mount?.moduleId ?? widget.source.moduleId,
+      moduleName: _mount?.manifest.name,
+      modKind: _mount == null
+          ? null
+          : (_mount!.isWebModule ? 'web' : 'flutter'),
+      sourceLabel: widget.source.url ??
+          widget.source.filePath ??
+          widget.source.fileName ??
+          widget.source.assetPath,
+      entryFunction: widget.entryFunction,
+      technicalDetail: detail.technicalDetail,
+    );
+    if (widget.onCopyDiagnostics != null) {
+      await widget.onCopyDiagnostics!(report);
+    } else {
+      await Clipboard.setData(ClipboardData(text: report));
+    }
+    if (!mounted) return;
+    _showSnackMessage('진단 정보를 클립보드에 복사했습니다.');
   }
 
   String? _sourceDisplayLabel() {
@@ -332,13 +447,24 @@ class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
       });
     } catch (e) {
       if (!mounted || gen != _mountGeneration) return;
+      final raw = '$e';
+      final isMissingFile = raw.contains('FileSystemException') ||
+          raw.contains('BDM 파일을 찾을 수 없습니다') ||
+          raw.contains('BDM file not found');
       setState(() {
         _loading = false;
-        _errorDetail = _StandaloneErrorDetail(
-          title: 'Standalone 모듈 실행에 실패했습니다',
-          message: '모듈을 불러오거나 초기화하는 중 예기치 않은 오류가 발생했습니다.',
-          technicalDetail: '$e',
-        );
+        _errorDetail = isMissingFile
+            ? _StandaloneErrorDetail(
+                title: 'BDM 파일을 찾을 수 없습니다',
+                message: '파일이 이동되었거나 삭제되었을 수 있습니다. 다른 BDM 파일을 선택해 주세요.',
+                code: 'E_BDM_FILE_NOT_FOUND',
+                technicalDetail: raw,
+              )
+            : _StandaloneErrorDetail(
+                title: 'Standalone 모듈 실행에 실패했습니다',
+                message: '모듈을 불러오거나 초기화하는 중 예기치 않은 오류가 발생했습니다.',
+                technicalDetail: raw,
+              );
       });
     }
   }
@@ -354,22 +480,37 @@ class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
     }
   }
 
+  ThemeData _defaultLightTheme() {
+    return ThemeData(
+      useMaterial3: true,
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: BodockColors.primary,
+        brightness: Brightness.light,
+      ),
+      fontFamily: bodockKoreanFontFamily,
+      fontFamilyFallback: bodockKoreanFontFallback,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final resolvedTitle =
         widget.title ?? _mount?.manifest.name ?? 'Bo-dock Standalone';
-    final effectiveTheme = widget.theme ??
+    final effectiveDarkTheme = widget.darkTheme ??
+        widget.theme ??
         bodockThemeData().copyWith(
           scaffoldBackgroundColor: BodockSurfaceTokens.bg,
         );
+    final effectiveLightTheme = widget.theme ?? _defaultLightTheme();
 
     return MaterialApp(
       scaffoldMessengerKey: _messengerKey,
       title: resolvedTitle,
       debugShowCheckedModeBanner: false,
-      theme: effectiveTheme,
+      theme: effectiveLightTheme,
+      darkTheme: effectiveDarkTheme,
+      themeMode: widget.themeMode,
       home: Scaffold(
-        backgroundColor: BodockSurfaceTokens.bg,
         appBar: widget.showTopBar
             ? AppBar(
                 leading: widget.onReturnHome != null
@@ -403,6 +544,13 @@ class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
                       onPressed: widget.onSelectAnotherBdm,
                       icon: const Icon(Icons.folder_open_rounded, size: 18),
                       label: const Text('BDM 파일 선택'),
+                    ),
+                  if (widget.onOpenSettings != null)
+                    IconButton(
+                      key: const Key('bodock_standalone_appbar_settings_button'),
+                      tooltip: '설정',
+                      icon: const Icon(Icons.settings_outlined, size: 20),
+                      onPressed: widget.onOpenSettings,
                     ),
                   if (_mount != null)
                     Padding(
@@ -496,6 +644,13 @@ class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
                   style: const TextStyle(fontSize: 12, color: Colors.grey),
                 ),
               ],
+              const SizedBox(height: 18),
+              OutlinedButton.icon(
+                key: const Key('bodock_standalone_cancel_loading_button'),
+                onPressed: _handleCancelLoading,
+                icon: const Icon(Icons.close_rounded, size: 18),
+                label: const Text('로딩 취소'),
+              ),
             ],
           ),
         ),
@@ -591,6 +746,14 @@ class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
                         icon: const Icon(Icons.folder_open_rounded, size: 18),
                         label: const Text('다른 BDM 파일 선택'),
                       ),
+                    OutlinedButton.icon(
+                      key: const Key(
+                        'bodock_standalone_copy_diagnostics_button',
+                      ),
+                      onPressed: () => _handleCopyDiagnostics(detail),
+                      icon: const Icon(Icons.copy_rounded, size: 18),
+                      label: const Text('진단 정보 복사'),
+                    ),
                     if (widget.onReturnHome != null)
                       TextButton.icon(
                         key: const Key('bodock_standalone_back_home_button'),
@@ -606,9 +769,16 @@ class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
         ),
       );
     }
-    return KeyedSubtree(
-      key: const Key('bodock_standalone_module_content'),
-      child: _moduleWidget ?? const SizedBox.shrink(),
+    return SizedBox.expand(
+      child: KeyedSubtree(
+        key: const Key('bodock_standalone_module_content'),
+        child: KeyedSubtree(
+          key: ValueKey<String>(
+            'bodock_standalone_mount_${_mount?.moduleId ?? ''}_$_mountGeneration',
+          ),
+          child: _moduleWidget ?? const SizedBox.shrink(),
+        ),
+      ),
     );
   }
 }
