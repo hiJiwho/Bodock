@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:bodock_kernel/bodock_kernel.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Directory _findRepoRoot() {
@@ -79,6 +80,42 @@ void main() {
       expect(boteachMain, contains('[Bo-teach] Failed to persist pinned modules:'));
       expect(boteachMain, contains('[Bo-teach] Failed to refresh teacher session:'));
       expect(boteachMain, contains('[Bo-teach] Failed to refresh online classrooms:'));
+    });
+  });
+
+  group('BDK-R11-03: second-tier clipboard.write permission parity', () {
+    test('BodockPermissionGuard allows os.clipboard for second and denies for third', () {
+      expect(
+        BodockPermissionGuard.isAllowed(BodockTier.second, 'os.clipboard'),
+        isTrue,
+      );
+      expect(
+        BodockPermissionGuard.isAllowed(BodockTier.third, 'os.clipboard'),
+        isFalse,
+      );
+    });
+
+    test('invokeBridgeSync clipboard.write succeeds for tier=second and denies tier=third', () {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final bridge = BodockRootBridge();
+
+      final secondRes = bridge.invokeBridgeSync(
+        'clipboard.write',
+        '{"text":"hello-second"}',
+        callerTier: BodockTier.second,
+        callerModuleId: 'codock-gen-mod',
+      );
+      expect(secondRes, contains('"ok":true'));
+
+      final thirdRes = bridge.invokeBridgeSync(
+        'clipboard.write',
+        '{"text":"blocked-third"}',
+        callerTier: BodockTier.third,
+        callerModuleId: 'third-web-mod',
+      );
+      expect(thirdRes, contains('"ok":false'));
+      expect(thirdRes, contains('BodockPermissionException'));
+      expect(thirdRes, contains('capability=os.clipboard'));
     });
   });
 }

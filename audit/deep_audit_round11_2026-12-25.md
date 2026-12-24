@@ -18,6 +18,7 @@
 | **BDK-R10-08** | **P2/P3** | `apps/bodock_teacher_web`, `apps/boteach` | 주요 인증·저장소 경로의 빈 `catch (_) {}`가 오류를 삼킴 | **이번 PR 수정 + 회귀 테스트** (`teacher_web/lib/main.dart`, `assessment_notice_screen.dart`, `boteach/lib/main.dart` 총 9개 블록에 `debugPrint` 로깅 추가) |
 | **BDK-R11-01** | P3 | `bodock_local_html_host_io.dart`, `bodock_native_webview.dart`, `bodock_root_bridge.dart`, `workspace_persistence_service.dart` | 잔여 best-effort 빈 `catch (_) {}` 블록(정리/폴백 경로) | 후속 정리 |
 | **BDK-R11-02** | P3 | `hosting/bdo/index.html` | `bodock_bdo_session_v2` 세션 저장소에 명시적 만료 TTL 없음 | 후속 정리 |
+| **BDK-R11-03** | **P2** | `packages/bodock_kernel/lib/src/evc/bodock_root_bridge.dart` | Sp10 실기에서 Codock 생성 `.flutter.BDM`(`tier: second`)을 `bodock_standalone.exe`로 실행 시 `clipboard.write`가 `BodockPermissionException(tier=second, capability=os.clipboard)`로 거부됨 (`second`/`third`가 동일한 `externalAllowedCapabilities` 공유) | **이번 PR 수정 + 회귀 테스트** (`secondExtraAllowedCapabilities`에 `os.clipboard` 추가, `third` 티어는 계속 거부 유지) |
 
 ---
 
