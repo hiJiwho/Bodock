@@ -731,10 +731,10 @@
         return `
           <div class="row" style="justify-content:space-between;margin-bottom:10px">
             <div class="row">
-              ${['bst-save','bst-pen','bst-textbookpro'].map(f => `<button class="chip ${driveFolder === f ? 'active' : ''}" onclick="driveFolder='${f}';renderStage()">${f}</button>`).join('')}
+              ${['bst-save','bst-pen','bst-textbookpro'].map(f => `<button class="chip ${driveFolder === f ? 'active' : ''}" data-action="set-drive-folder" data-value="${escapeHtml(f)}">${escapeHtml(f)}</button>`).join('')}
             </div>
             <div class="row">
-              ${['ALL','PDF','PPTX','HWP','BSTTBP'].map(e => `<button class="chip ${driveExt === e ? 'active' : ''}" onclick="driveExt='${e}';renderStage()">${e}</button>`).join('')}
+              ${['ALL','PDF','PPTX','HWP','BSTTBP'].map(e => `<button class="chip ${driveExt === e ? 'active' : ''}" data-action="set-drive-ext" data-value="${escapeHtml(e)}">${escapeHtml(e)}</button>`).join('')}
             </div>
           </div>
           <div class="pane-grid" style="margin-bottom:14px">
@@ -850,6 +850,12 @@
           removeAssessment(actionEl.dataset.assessmentId);
         } else if (action === 'set-monitor-grade') {
           monitorGrade = actionEl.dataset.grade;
+          renderStage();
+        } else if (action === 'set-drive-folder') {
+          driveFolder = actionEl.dataset.value;
+          renderStage();
+        } else if (action === 'set-drive-ext') {
+          driveExt = actionEl.dataset.value;
           renderStage();
         } else if (action === 'quick-action') {
           sendQuickAction(actionEl.dataset.kind, actionEl.dataset.msg, actionEl.dataset.target);

@@ -94,6 +94,8 @@ void main() {
       expect(html, contains('data-action="remove-assessment"'));
       expect(html, contains('data-action="set-monitor-grade"'));
       expect(html, contains('data-action="quick-action"'));
+      expect(html, contains('data-action="set-drive-folder"'));
+      expect(html, contains('data-action="set-drive-ext"'));
       expect(html, contains('data-module-id="'));
       expect(html, contains("workspaceEl.addEventListener('click'"));
       expect(
