@@ -115,7 +115,9 @@ class _AssessmentNoticeScreenState extends State<AssessmentNoticeScreen> {
       if (prunedOnLoad > 0) {
         await _saveData();
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[AssessmentNotice] Failed to load cached data: $e');
+    }
   }
 
   Future<void> _saveData() async {
@@ -129,7 +131,9 @@ class _AssessmentNoticeScreenState extends State<AssessmentNoticeScreen> {
         _noticesPrefKey,
         jsonEncode(_notices.map((e) => e.toJson()).toList()),
       );
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[AssessmentNotice] Failed to save cached data: $e');
+    }
     await _syncAssessmentsToRtdb();
   }
 

@@ -611,7 +611,9 @@ class _BoteachWorkspaceScreenState extends State<BoteachWorkspaceScreen> {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setStringList(_pinnedPrefKey, _pinnedIds);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[Bo-teach] Failed to persist pinned modules: $e');
+    }
   }
 
   Future<void> _refreshRegistry({bool force = false}) async {
@@ -619,8 +621,9 @@ class _BoteachWorkspaceScreenState extends State<BoteachWorkspaceScreen> {
     if (mounted) setState(() => _loadingRegistry = true);
     try {
       await _manager.fetchRegistry(force: force);
-    } catch (_) {
+    } catch (e) {
       // Offline fallback uses built-in v3 catalog cleanly.
+      debugPrint('[Bo-teach] Registry refresh failed (using fallback): $e');
     } finally {
       if (mounted) setState(() => _loadingRegistry = false);
     }
@@ -636,7 +639,9 @@ class _BoteachWorkspaceScreenState extends State<BoteachWorkspaceScreen> {
           _teacherEmail = email;
         });
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[Bo-teach] Failed to refresh teacher session: $e');
+    }
   }
 
   Future<void> _refreshOnlineClassrooms() async {
@@ -656,7 +661,9 @@ class _BoteachWorkspaceScreenState extends State<BoteachWorkspaceScreen> {
               .toList();
         });
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[Bo-teach] Failed to refresh online classrooms: $e');
+    }
   }
 
   /// Merged deduplicated catalog of teacher-specific and shared modules from

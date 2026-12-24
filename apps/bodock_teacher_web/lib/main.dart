@@ -29,7 +29,9 @@ Future<TeacherSession> bootstrapTeacherWebSession({
   SharedPreferences? prefs;
   try {
     prefs = await SharedPreferences.getInstance();
-  } catch (_) {}
+  } catch (e) {
+    debugPrint('[TeacherWeb] Failed to load SharedPreferences: $e');
+  }
 
   Map<String, dynamic> stored = <String, dynamic>{};
   final rawStored = prefs?.getString(_kTeacherWebProfilePrefKey);
@@ -39,7 +41,9 @@ Future<TeacherSession> bootstrapTeacherWebSession({
       if (decoded is Map) {
         stored = Map<String, dynamic>.from(decoded);
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[TeacherWeb] Failed to parse stored profile: $e');
+    }
   }
 
   String pick(String oauthKey, String storedKey, {String fallback = ''}) {
@@ -61,15 +65,16 @@ Future<TeacherSession> bootstrapTeacherWebSession({
   final comciganCode = pick('comciganCode', 'comciganCode');
   final grade = int.tryParse(pick('grade', 'homeroomGrade')) ?? 2;
   final classNo = int.tryParse(pick('classNum', 'homeroomClass')) ?? 3;
-  final initialIdToken = pick(
+  var activeIdToken = pick(
     'firebaseIdToken',
     'rtdbAuthToken',
     fallback: pick('idToken', 'rtdbAuthToken'),
   );
-  final refreshToken = pick('refreshToken', 'refreshToken');
+  var activeRefreshToken = pick('refreshToken', 'refreshToken');
   final email = pick('email', 'email');
 
-  if (oauth != null && oauth.isNotEmpty && prefs != null) {
+  Future<void> persistProfile() async {
+    if (prefs == null) return;
     try {
       await prefs.setString(
         _kTeacherWebProfilePrefKey,
@@ -82,27 +87,53 @@ Future<TeacherSession> bootstrapTeacherWebSession({
           'homeroomGrade': grade,
           'homeroomClass': classNo,
           if (email.isNotEmpty) 'email': email,
-          if (initialIdToken.isNotEmpty) 'rtdbAuthToken': initialIdToken,
-          if (refreshToken.isNotEmpty) 'refreshToken': refreshToken,
+          if (activeIdToken.isNotEmpty) 'rtdbAuthToken': activeIdToken,
+          if (activeRefreshToken.isNotEmpty) 'refreshToken': activeRefreshToken,
         }),
       );
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[TeacherWeb] Failed to persist profile: $e');
+    }
+  }
+
+  if (oauth != null && oauth.isNotEmpty) {
+    await persistProfile();
   }
 
   final coordinator = TeacherAuthRefreshCoordinator(
-    initialToken: initialIdToken.isNotEmpty ? initialIdToken : null,
+    initialToken: activeIdToken.isNotEmpty ? activeIdToken : null,
   );
   final apiKey = firebaseApiKeyOverride ?? kBodockFirebaseApiKey;
   final service = identityService ?? BodockClassroomIdentityService();
 
   Future<String?> refreshAuthToken() async {
-    if (refreshToken.isEmpty || apiKey.trim().isEmpty) return null;
-    final refreshed = await service.refreshAuthToken(
-      refreshToken: refreshToken,
-      firebaseApiKey: apiKey,
-      fallbackEmail: email,
-    );
-    return refreshed?.idToken;
+    if (activeRefreshToken.isEmpty || apiKey.trim().isEmpty) return null;
+    try {
+      final refreshed = await service.refreshAuthToken(
+        refreshToken: activeRefreshToken,
+        firebaseApiKey: apiKey,
+        fallbackEmail: email,
+      );
+      if (refreshed == null) return null;
+      final newIdToken = refreshed.idToken.trim();
+      final newRefreshToken = refreshed.refreshToken.trim();
+      var changed = false;
+      if (newIdToken.isNotEmpty && newIdToken != activeIdToken) {
+        activeIdToken = newIdToken;
+        changed = true;
+      }
+      if (newRefreshToken.isNotEmpty && newRefreshToken != activeRefreshToken) {
+        activeRefreshToken = newRefreshToken;
+        changed = true;
+      }
+      if (changed) {
+        await persistProfile();
+      }
+      return newIdToken.isNotEmpty ? newIdToken : null;
+    } catch (e) {
+      debugPrint('[TeacherWeb] Token refresh failed: $e');
+      return null;
+    }
   }
 
   return TeacherSession(
@@ -114,10 +145,10 @@ Future<TeacherSession> bootstrapTeacherWebSession({
     homeroomGrade: grade,
     homeroomClass: classNo,
     enableRemoteSync: true,
-    rtdbAuthToken: initialIdToken.isNotEmpty ? initialIdToken : null,
+    rtdbAuthToken: activeIdToken.isNotEmpty ? activeIdToken : null,
     authCoordinator: coordinator,
     onRefreshAuthToken:
-        (refreshToken.isNotEmpty && apiKey.trim().isNotEmpty)
+        (activeRefreshToken.isNotEmpty && apiKey.trim().isNotEmpty)
             ? refreshAuthToken
             : null,
     onAuthExpired: () => coordinator.markReauthRequired(),
