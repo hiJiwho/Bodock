@@ -1150,6 +1150,69 @@ void main() {
       expect(linux, isNotNull);
       expect(linux!.$1, 'zenity');
     });
+
+    test('BodockBdmPackageReader rejects ZIP path traversal, absolute paths, drive prefixes, and NUL bytes', () {
+      for (final safe in const [
+        'manifest.json',
+        'index.html',
+        'assets/js/app.js',
+        'nested/sub/style.css',
+      ]) {
+        expect(
+          () => BodockBdmPackageReader.validateEntryPath(safe),
+          returnsNormally,
+          reason: 'Should allow safe relative entry: $safe',
+        );
+      }
+
+      for (final unsafe in const [
+        '../escape.txt',
+        'a/../../escape.txt',
+        r'a\..\..\escape.txt',
+        '/etc/passwd',
+        r'\server\share\x.txt',
+        r'C:\Windows\system32\evil.dll',
+        'C:/evil.txt',
+        'manifest.json .txt',
+      ]) {
+        expect(
+          () => BodockBdmPackageReader.validateEntryPath(unsafe),
+          throwsA(
+            isA<BodockBdmPackageException>().having(
+              (e) => e.code,
+              'code',
+              BodockBdmPackageErrorCodes.unsafeEntryPath,
+            ),
+          ),
+          reason: 'Should reject unsafe ZIP entry path: $unsafe',
+        );
+      }
+
+      final traversalZip = _buildZipBytes({
+        'manifest.json': utf8.encode(jsonEncode({
+          'id': 'zip-slip-mod',
+          'name': 'Zip Slip',
+          'version': '1.0.0',
+          'tier': 'third',
+          'format': 'web.BDM',
+        })),
+        'index.html': utf8.encode('<html><body>hi</body></html>'),
+        '../evil.txt': utf8.encode('pwn'),
+      });
+      expect(
+        () => BodockBdmPackageReader.readZipBytes(
+          traversalZip,
+          fileName: 'zip-slip-mod.web.BDM',
+        ),
+        throwsA(
+          isA<BodockBdmPackageException>().having(
+            (e) => e.code,
+            'code',
+            BodockBdmPackageErrorCodes.unsafeEntryPath,
+          ),
+        ),
+      );
+    });
   });
 }
 

@@ -24,6 +24,7 @@ class BodockBdmPackageErrorCodes {
   static const String fetchFailed = 'E_BDM_FETCH_FAILED';
   static const String payloadTooLarge = 'E_BDM_PAYLOAD_TOO_LARGE';
   static const String invalidMime = 'E_BDM_INVALID_MIME';
+  static const String unsafeEntryPath = 'E_BDM_UNSAFE_ENTRY_PATH';
 }
 
 /// Exception thrown when parsing a `.flutter.BDM` or `.web.BDM` package fails.
@@ -106,6 +107,38 @@ class BodockBdmPackageReader {
       );
     }
     return trimmed;
+  }
+
+  /// Validates that a ZIP archive entry name is a safe relative path without
+  /// NUL bytes, drive letters, leading slashes, or `..` traversal segments.
+  ///
+  /// Throws [BodockBdmPackageException] (`E_BDM_UNSAFE_ENTRY_PATH`) on unsafe
+  /// paths so Zip Slip payloads are rejected before extraction or lookup.
+  static void validateEntryPath(String rawName) {
+    if (rawName.contains('\u0000')) {
+      throw const BodockBdmPackageException(
+        code: BodockBdmPackageErrorCodes.unsafeEntryPath,
+        message: 'BDM ZIP 항목 경로에 허용되지 않은 NUL 문자가 포함되어 있습니다.',
+      );
+    }
+    final trimmed = rawName.trim();
+    if (trimmed.isEmpty) return;
+    final normalized = trimmed.replaceAll('\\', '/');
+    if (normalized.startsWith('/') ||
+        RegExp(r'^[A-Za-z]:').hasMatch(normalized)) {
+      throw BodockBdmPackageException(
+        code: BodockBdmPackageErrorCodes.unsafeEntryPath,
+        message: 'BDM ZIP 항목에 절대 경로는 허용되지 않습니다: $rawName',
+      );
+    }
+    for (final segment in normalized.split('/')) {
+      if (segment == '..') {
+        throw BodockBdmPackageException(
+          code: BodockBdmPackageErrorCodes.unsafeEntryPath,
+          message: 'BDM ZIP 항목에 상위 디렉터리 이동(..) 경로는 허용되지 않습니다: $rawName',
+        );
+      }
+    }
   }
 
   /// Returns `true` if [bytes] start with the `BDEC` encrypted envelope header.
@@ -205,6 +238,9 @@ class BodockBdmPackageReader {
       );
     }
 
+    for (final entry in archive.files) {
+      validateEntryPath(entry.name);
+    }
     final files = archive.files.where((f) => f.isFile).toList(growable: false);
     var totalDeclaredBytes = 0;
     for (final file in files) {
@@ -502,6 +538,13 @@ class BodockBdmPackageReader {
               'BDM ZIP 총 비압축 크기 상한($maxTotalUncompressedBytes바이트)을 초과했습니다.',
         );
       }
+      if (nameLen > 0 && pos + 46 + nameLen <= payload.length) {
+        final rawEntryName = utf8.decode(
+          Uint8List.sublistView(payload, pos + 46, pos + 46 + nameLen),
+          allowMalformed: true,
+        );
+        validateEntryPath(rawEntryName);
+      }
       pos += 46 + nameLen + extraLen + commentLen;
     }
   }
@@ -523,7 +566,7 @@ class BodockBdmPackageReader {
     Map<String, String> lowerTextAssets,
   ) {
     final trimmed = rawRef.trim();
-    if (trimmed.isEmpty) return null;
+    if (trimmed.isEmpty || trimmed.contains('\u0000')) return null;
     final lower = trimmed.toLowerCase();
     if (lower.startsWith('http://') ||
         lower.startsWith('https://') ||
