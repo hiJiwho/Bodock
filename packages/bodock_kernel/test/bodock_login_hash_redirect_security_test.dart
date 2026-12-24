@@ -54,7 +54,7 @@ void main() {
 
       expect(html, contains("new URLSearchParams((location.hash || '').replace(/^#/, ''))"));
       expect(html, contains('} else if (token || idToken || classCode) {'));
-      expect(html, contains('history.replaceState({}, \'\', `${location.pathname}${qs}`);'));
+      expect(html, contains(r"history.replaceState({}, '', `${location.pathname}${qs}`);"));
     });
 
     test('bodock_web_platform_web.dart prioritizes hash fragment params over query params', () {
