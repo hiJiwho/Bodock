@@ -1,3 +1,6 @@
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+
 /**
  * Adapts a Web Fetch API handler `(Request, env) => Promise<Response>` to
  * Firebase Functions v2 `onRequest(req, res)` (Express-compatible req/res).
@@ -49,10 +52,25 @@ export function adaptFetchHandler(handler, envProvider = () => process.env) {
         return;
       }
 
+      if (!fetchResponse.body) {
+        res.end();
+        return;
+      }
+
+      if (typeof res.write === 'function' && typeof res.on === 'function' && typeof Readable.fromWeb === 'function') {
+        const nodeStream = Readable.fromWeb(fetchResponse.body);
+        await pipeline(nodeStream, res);
+        return;
+      }
+
       const arrayBuffer = await fetchResponse.arrayBuffer();
       res.send(Buffer.from(arrayBuffer));
     } catch (err) {
       console.error('[http_adapter] Unhandled error:', err);
+      if (res.headersSent) {
+        if (typeof res.end === 'function') res.end();
+        return;
+      }
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.status(500).json({
