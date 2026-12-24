@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show debugPrint;
+
 import 'bodock_local_html_host.dart';
 
 class _IoHostedHtmlHandle implements BodockHostedHtmlHandle {
@@ -31,7 +33,9 @@ class _IoHostedHtmlHandle implements BodockHostedHtmlHandle {
     if (server != null) {
       try {
         await server.close(force: true);
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[BodockLocalHtmlHost] Failed to close loopback server: $e');
+      }
     }
     final tempDir = _tempDir;
     if (tempDir != null) {
@@ -39,7 +43,9 @@ class _IoHostedHtmlHandle implements BodockHostedHtmlHandle {
         if (await tempDir.exists()) {
           await tempDir.delete(recursive: true);
         }
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[BodockLocalHtmlHost] Failed to delete tempDir: $e');
+      }
     }
   }
 }
@@ -86,10 +92,15 @@ class _IoBodockLocalHtmlHost implements BodockLocalHtmlHost {
             request.response.statusCode = HttpStatus.notFound;
             await request.response.close();
           }
-        } catch (_) {
+        } catch (e) {
+          debugPrint('[BodockLocalHtmlHost] Request handler error: $e');
           try {
             await request.response.close();
-          } catch (_) {}
+          } catch (closeErr) {
+            debugPrint(
+              '[BodockLocalHtmlHost] Failed to close error response: $closeErr',
+            );
+          }
         }
       });
       final url = 'http://127.0.0.1:${server.port}/index.html';
@@ -102,7 +113,11 @@ class _IoBodockLocalHtmlHost implements BodockLocalHtmlHost {
       if (server != null) {
         try {
           await server.close(force: true);
-        } catch (_) {}
+        } catch (closeErr) {
+          debugPrint(
+            '[BodockLocalHtmlHost] Failed to close server after bind error: $closeErr',
+          );
+        }
       }
       rethrow;
     }
@@ -126,7 +141,11 @@ class _IoBodockLocalHtmlHost implements BodockLocalHtmlHost {
         if (await tempDir.exists()) {
           await tempDir.delete(recursive: true);
         }
-      } catch (_) {}
+      } catch (cleanupErr) {
+        debugPrint(
+          '[BodockLocalHtmlHost] Failed to clean up tempDir on error: $cleanupErr',
+        );
+      }
       rethrow;
     }
   }

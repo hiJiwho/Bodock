@@ -425,7 +425,9 @@ class BodockRootBridge {
       } else {
         _mode = BodockOperatingMode.classroom;
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockRootBridge] Failed to load operating mode: $e');
+    }
   }
 
   Future<void> setMode(BodockOperatingMode next) async {
@@ -433,7 +435,9 @@ class BodockRootBridge {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_modePrefKey, modeName);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockRootBridge] Failed to persist operating mode: $e');
+    }
     emitEvent('root.modeChanged', jsonEncode({'mode': modeName}));
   }
 
@@ -1103,7 +1107,9 @@ class BodockRootBridge {
     _clipboardFallback = text;
     try {
       await Clipboard.setData(ClipboardData(text: text));
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockRootBridge] osClipboardSet failed: $e');
+    }
   }
 
   /// Configures transparent always-on-top window overlay (e.g. for office-overlay).
@@ -1704,7 +1710,9 @@ class BodockRootBridge {
       if (decoded is Map) {
         return Map<String, dynamic>.from(decoded);
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockRootBridge] Failed to decode bridge params JSON: $e');
+    }
     return const {};
   }
 

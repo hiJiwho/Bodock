@@ -62,7 +62,8 @@ class StandaloneSettingsStore {
         return const StandaloneSettings();
       }
       return StandaloneSettings.fromJson(jsonDecode(raw));
-    } catch (_) {
+    } catch (e) {
+      debugPrint('[StandaloneSettingsStore] Failed to load settings: $e');
       return const StandaloneSettings();
     }
   }
@@ -71,6 +72,8 @@ class StandaloneSettingsStore {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(prefsKey, jsonEncode(settings.toJson()));
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[StandaloneSettingsStore] Failed to save settings: $e');
+    }
   }
 }
