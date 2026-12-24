@@ -115,6 +115,13 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path release-assets | Out-Null
           Compress-Archive -Path apps/bodock_class/build/windows/x64/runner/Release/* -DestinationPath release-assets/bodock-launcher-windows.zip -Force
+      - name: Package Standalone Windows ZIP
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path standalone-windows-assets | Out-Null
+          Compress-Archive -Path apps/bodock_standalone/build/windows/x64/runner/Release/* -DestinationPath standalone-windows-assets/bodock-standalone-windows.zip -Force
+          $item = Get-Item "standalone-windows-assets/bodock-standalone-windows.zip"
+          Write-Host ("bodock-standalone-windows.zip size: {0} bytes ({1:N2} MB)" -f $item.Length, ($item.Length / 1MB))
       - name: Build Windows Online Installer (.exe)
         shell: pwsh
         run: |
@@ -147,6 +154,39 @@ jobs:
         with:
           name: bodock-windows
           path: release-assets/*
+      - name: Upload Standalone Windows ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bodock-standalone-windows
+          path: standalone-windows-assets/bodock-standalone-windows.zip
+          if-no-files-found: error
+
+  build-standalone-web:
+    needs: analyze
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Build Bo-dock Standalone Web
+        working-directory: apps/bodock_standalone
+        run: |
+          flutter pub get
+          flutter build web --release --no-tree-shake-icons --no-wasm-dry-run
+          test -s build/web/index.html
+          test -s build/web/main.dart.js
+      - name: Package Standalone Web ZIP
+        run: |
+          mkdir -p standalone-web-assets
+          (cd apps/bodock_standalone/build/web && zip -rq "$GITHUB_WORKSPACE/standalone-web-assets/bodock-standalone-web.zip" .)
+          ls -lh standalone-web-assets/bodock-standalone-web.zip
+      - name: Upload Standalone Web ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bodock-standalone-web
+          path: standalone-web-assets/bodock-standalone-web.zip
+          if-no-files-found: error
 
   build-macos:
     needs: analyze
@@ -183,8 +223,8 @@ jobs:
           path: release-assets/*
 
   publish-latest-release:
-    needs: [build-android, build-windows, build-macos]
-    if: always() && !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.build-android.result == 'success' && needs.build-windows.result == 'success'
+    needs: [build-android, build-windows, build-standalone-web, build-macos]
+    if: always() && !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.build-android.result == 'success' && needs.build-windows.result == 'success' && needs.build-standalone-web.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5

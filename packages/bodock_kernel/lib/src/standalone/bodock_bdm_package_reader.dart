@@ -19,6 +19,7 @@ class BodockBdmPackageErrorCodes {
   static const String invalidManifest = 'E_BDM_INVALID_MANIFEST';
   static const String missingEvc = 'E_BDM_MISSING_EVC';
   static const String missingWebEntry = 'E_BDM_MISSING_WEB_ENTRY';
+  static const String tooLarge = 'E_BDM_TOO_LARGE';
   static const String invalidUrl = 'E_BDM_INVALID_URL';
   static const String fetchFailed = 'E_BDM_FETCH_FAILED';
   static const String payloadTooLarge = 'E_BDM_PAYLOAD_TOO_LARGE';
@@ -69,6 +70,13 @@ class BodockParsedBdmPackage {
 /// packages.
 class BodockBdmPackageReader {
   const BodockBdmPackageReader._();
+
+  static const int maxEntryCount = 2048;
+  static const int maxSingleEntryBytes = 16 * 1024 * 1024;
+  static const int maxManifestBytes = 256 * 1024;
+  static const int maxWebAssetBytes = 4 * 1024 * 1024;
+  static const int maxTotalUncompressedBytes = 64 * 1024 * 1024;
+  static const int maxInlinedHtmlBytes = 8 * 1024 * 1024;
 
   /// Returns `true` if [bytes] start with the ZIP local file header (`PK\x03\x04`).
   static bool looksLikeZip(Uint8List bytes) {
@@ -159,7 +167,33 @@ class BodockBdmPackageReader {
       );
     }
 
+    if (archive.files.length > maxEntryCount) {
+      throw BodockBdmPackageException(
+        code: BodockBdmPackageErrorCodes.tooLarge,
+        message:
+            'BDM ZIP 항목 수가 상한($maxEntryCount개)을 초과했습니다 (${archive.files.length}개).',
+      );
+    }
+
     final files = archive.files.where((f) => f.isFile).toList(growable: false);
+    var totalDeclaredBytes = 0;
+    for (final file in files) {
+      if (file.size < 0 || file.size > maxSingleEntryBytes) {
+        throw BodockBdmPackageException(
+          code: BodockBdmPackageErrorCodes.tooLarge,
+          message:
+              'BDM ZIP 단일 항목 크기 상한($maxSingleEntryBytes바이트)을 초과했습니다: ${file.name}',
+        );
+      }
+      totalDeclaredBytes += file.size;
+      if (totalDeclaredBytes > maxTotalUncompressedBytes) {
+        throw BodockBdmPackageException(
+          code: BodockBdmPackageErrorCodes.tooLarge,
+          message:
+              'BDM ZIP 총 비압축 크기 상한($maxTotalUncompressedBytes바이트)을 초과했습니다.',
+        );
+      }
+    }
     final entryNames = files.map((f) => f.name).toList(growable: false);
 
     final manifestFile = _findEntry(files, 'manifest.json');
@@ -170,10 +204,16 @@ class BodockBdmPackageReader {
       );
     }
 
+    final manifestBytes = _fileBytes(
+      manifestFile,
+      maxBytes: maxManifestBytes,
+      label: 'manifest.json',
+    );
+
     final BodockModuleManifest manifest;
     try {
       final rawManifest = utf8.decode(
-        _fileBytes(manifestFile),
+        manifestBytes,
         allowMalformed: false,
       );
       final decoded = jsonDecode(rawManifest);
@@ -271,7 +311,12 @@ class BodockBdmPackageReader {
       } else if (lower.endsWith('.css') ||
           lower.endsWith('.js') ||
           lower.endsWith('.mjs')) {
-        final decoded = utf8.decode(_fileBytes(file), allowMalformed: true);
+        final assetBytes = _fileBytes(
+          file,
+          maxBytes: maxWebAssetBytes,
+          label: normName,
+        );
+        final decoded = utf8.decode(assetBytes, allowMalformed: true);
         textAssets[normName] = decoded;
         lowerTextAssets[lower] = decoded;
       }
@@ -289,7 +334,10 @@ class BodockBdmPackageReader {
       );
     }
 
-    if (textAssets.isEmpty) return html;
+    if (textAssets.isEmpty) {
+      _assertInlinedHtmlLimit(html);
+      return html;
+    }
 
     html = html.replaceAllMapped(
       RegExp(r'<link\b[^>]*>', caseSensitive: false),
@@ -348,7 +396,18 @@ class BodockBdmPackageReader {
       },
     );
 
+    _assertInlinedHtmlLimit(html);
     return html;
+  }
+
+  static void _assertInlinedHtmlLimit(String html) {
+    if (html.length > maxInlinedHtmlBytes ||
+        utf8.encode(html).length > maxInlinedHtmlBytes) {
+      throw const BodockBdmPackageException(
+        code: BodockBdmPackageErrorCodes.tooLarge,
+        message: '인라인된 Web BDM HTML 크기가 상한($maxInlinedHtmlBytes바이트)을 초과했습니다.',
+      );
+    }
   }
 
   static String? _resolveZipTextAsset(
@@ -409,9 +468,27 @@ class BodockBdmPackageReader {
     return null;
   }
 
-  static Uint8List _fileBytes(ArchiveFile file) {
+  static Uint8List _fileBytes(
+    ArchiveFile file, {
+    int maxBytes = maxSingleEntryBytes,
+    String? label,
+  }) {
+    if (file.size > maxBytes) {
+      throw BodockBdmPackageException(
+        code: BodockBdmPackageErrorCodes.tooLarge,
+        message:
+            'BDM ZIP 항목 크기 상한($maxBytes바이트)을 초과했습니다: ${label ?? file.name}',
+      );
+    }
     final bytes = file.readBytes();
     if (bytes == null) return Uint8List(0);
+    if (bytes.length > maxBytes) {
+      throw BodockBdmPackageException(
+        code: BodockBdmPackageErrorCodes.tooLarge,
+        message:
+            'BDM ZIP 항목 압축 해제 크기 상한($maxBytes바이트)을 초과했습니다: ${label ?? file.name}',
+      );
+    }
     return bytes;
   }
 
