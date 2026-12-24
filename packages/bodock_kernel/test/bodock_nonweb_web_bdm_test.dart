@@ -182,12 +182,15 @@ void main() {
             ),
           ),
         );
-        for (var i = 0; i < 10; i++) {
+        for (var i = 0; i < 50; i++) {
           await tester.pump();
           await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 40)),
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
           );
-          if (find.byType(BodockNativeWebView).evaluate().isNotEmpty) break;
+          if (manager.autoInstallCalls >= 1 &&
+              find.byType(BodockNativeWebView).evaluate().isNotEmpty) {
+            break;
+          }
         }
         await tester.pump();
 
@@ -251,12 +254,13 @@ void main() {
             ),
           ),
         );
-        for (var i = 0; i < 10; i++) {
+        for (var i = 0; i < 50; i++) {
           await tester.pump();
           await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 40)),
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
           );
-          if (evcRuntime.resolveInstalledModuleId('sample-web-app') != null &&
+          if (manager.autoInstallCalls >= 1 &&
+              evcRuntime.resolveInstalledModuleId('sample-web-app') != null &&
               find.byType(BodockNativeWebView).evaluate().isNotEmpty) {
             break;
           }
