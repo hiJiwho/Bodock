@@ -1647,6 +1647,9 @@ class BodockModuleManager extends ChangeNotifier {
   String? _cloudSessionId;
   String _cloudQrStatusText = 'QR 1초 페어링 세션 준비 중...';
   String? _cloudOtp;
+  String? _cloudOtpSessionKey;
+  String? _cloudOtpWaitingOwnerUid;
+  String? _cloudOtpSyncInFlightKey;
   String _cloudSelectedFolder = 'bst-save';
   final Map<String, List<Map<String, dynamic>>> _cloudDriveFiles = {};
   Timer? _cloudQrPollTimer;
@@ -2294,6 +2297,8 @@ class BodockModuleManager extends ChangeNotifier {
   String? get cloudSessionId => _cloudSessionId;
   String get cloudQrStatusText => _cloudQrStatusText;
   String? get cloudOtp => _cloudOtp;
+  @visibleForTesting
+  String? get cloudOtpSessionKeyForTest => _cloudOtpSessionKey;
   int get cloudOtpRemainingSeconds => 60 - DateTime.now().second;
   String get cloudSelectedFolder => _cloudSelectedFolder;
   Map<String, List<Map<String, dynamic>>> get cloudDriveFiles =>
@@ -2334,6 +2339,7 @@ class BodockModuleManager extends ChangeNotifier {
     if (activeSid != null && activeSid.isNotEmpty) {
       unawaited(_deleteCloudRtdbSession(activeSid));
     }
+    _clearCloudOtpWaitingSession();
     stopClassroomAlertPolling();
     stopClassTasksSync();
     connectivity.removeListener(_onConnectivityChanged);
@@ -8882,6 +8888,85 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     } catch (_) {}
   }
 
+  void _clearCloudOtpWaitingSession({bool deleteRemote = true}) {
+    final prevKey = _cloudOtpSessionKey;
+    _cloudOtpSessionKey = null;
+    _cloudOtpWaitingOwnerUid = null;
+    _cloudOtpSyncInFlightKey = null;
+    if (deleteRemote && prevKey != null && prevKey.isNotEmpty) {
+      unawaited(_deleteCloudRtdbSession(prevKey));
+    }
+  }
+
+  Future<bool> _syncCloudOtpWaitingSession(String otp) async {
+    final clean = otp.trim();
+    if (_disposed || _cloudConnected || !_otpSixDigitRegex.hasMatch(clean)) {
+      return false;
+    }
+    final otpKey = buildCloudOtpSessionKey(clean);
+    final ownerUid = (_classroomAuthSession?.uid ?? '').trim();
+    if (_cloudOtpSessionKey == otpKey &&
+        _cloudOtpWaitingOwnerUid == ownerUid) {
+      return true;
+    }
+    if (_cloudOtpSyncInFlightKey == otpKey) {
+      return false;
+    }
+
+    final prevKey = _cloudOtpSessionKey;
+    if (prevKey != null && prevKey.isNotEmpty && prevKey != otpKey) {
+      _cloudOtpSessionKey = null;
+      _cloudOtpWaitingOwnerUid = null;
+      unawaited(_deleteCloudRtdbSession(prevKey));
+    }
+
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final resolvedSchoolName =
+        _schoolName.isNotEmpty ? _schoolName : 'Boardest 스마트 스쿨';
+    final payload = <String, dynamic>{
+      'status': 'waiting',
+      'createdAt': now,
+      'expiresAt': now + _otpSessionTtlMs,
+      'school': resolvedSchoolName,
+      'schoolId': _schoolId,
+      'room': '$_grade-$_classNo',
+      if (ownerUid.isNotEmpty) 'ownerUid': ownerUid,
+    };
+
+    _cloudOtpSyncInFlightKey = otpKey;
+    try {
+      final resp = await http
+          .put(
+            _cloudRtdbSessionUri(otpKey),
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode(payload),
+          )
+          .timeout(const Duration(seconds: 6));
+      if (_disposed || _cloudConnected) {
+        if (resp.statusCode >= 200 && resp.statusCode < 300) {
+          unawaited(_deleteCloudRtdbSession(otpKey));
+        }
+        return false;
+      }
+      if (resp.statusCode >= 200 && resp.statusCode < 300) {
+        _cloudOtpSessionKey = otpKey;
+        _cloudOtpWaitingOwnerUid = ownerUid;
+        return true;
+      }
+      return false;
+    } catch (_) {
+      return false;
+    } finally {
+      if (_cloudOtpSyncInFlightKey == otpKey) {
+        _cloudOtpSyncInFlightKey = null;
+      }
+    }
+  }
+
+  @visibleForTesting
+  Future<bool> syncCloudOtpWaitingSessionForTest(String otp) =>
+      _syncCloudOtpWaitingSession(otp);
+
   void Function()? _cloudWebStorageSyncDispose;
   void Function()? _cloudBroadcastSyncDispose;
   Timer? _cloudSignalPollTimer;
@@ -8963,6 +9048,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
       if (prevSid != null && prevSid.isNotEmpty) {
         unawaited(_deleteCloudRtdbSession(prevSid));
       }
+      _clearCloudOtpWaitingSession();
       final cloudId = signal['cloudId']?.toString().trim();
       final teacherEmail = signal['teacherEmail']?.toString().trim();
       final teacherName = signal['teacherName']?.toString().trim();
@@ -9072,6 +9158,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     if (prevSid != null && prevSid.isNotEmpty) {
       unawaited(_deleteCloudRtdbSession(prevSid));
     }
+    _clearCloudOtpWaitingSession();
 
     final refreshToken = payload['refreshToken']?.toString().trim();
     final folderId = payload['folderId']?.toString().trim();
@@ -9162,6 +9249,10 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
         _cloudSessionId != null &&
         _cloudQrPollTimer != null &&
         _cloudQrPollTimer!.isActive) {
+      final activeOtp = _cloudOtp;
+      if (activeOtp != null && activeOtp.isNotEmpty) {
+        unawaited(_syncCloudOtpWaitingSession(activeOtp));
+      }
       _safeNotifyListeners();
       return;
     }
@@ -9258,7 +9349,10 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
         : '오프라인 세션 생성됨 (네트워크 연결 후 새로고침)';
     _safeNotifyListeners();
 
-    if (rtdbReady && !_disposed) {
+    if (!_disposed && !_cloudConnected) {
+      await _syncCloudOtpWaitingSession(computedOtp);
+    }
+    if (rtdbReady && !_disposed && !_cloudConnected) {
       _startCloudQrPolling(sessionId, challenge);
     }
   }
@@ -9277,12 +9371,24 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
           DateTime.now().difference(startedAt).inSeconds >= 120) {
         _stopCloudQrPolling();
         unawaited(_deleteCloudRtdbSession(sessionId));
+        _clearCloudOtpWaitingSession();
         _cloudQrStatusText = 'QR 세션이 만료되었습니다. 새로고침 버튼을 눌러 재발급하세요.';
         _safeNotifyListeners();
         return;
       }
 
       if (_isCloudPolling) return;
+      if (!_cloudConnected) {
+        final nextOtp = await _computeCurrentSteganoOtp();
+        if (_disposed || _cloudConnected) return;
+        if (nextOtp != _cloudOtp) {
+          _cloudOtp = nextOtp;
+          _safeNotifyListeners();
+          unawaited(_syncCloudOtpWaitingSession(nextOtp));
+        } else if (_cloudOtpSessionKey == null && nextOtp.isNotEmpty) {
+          unawaited(_syncCloudOtpWaitingSession(nextOtp));
+        }
+      }
       _isCloudPolling = true;
       try {
         final resp = await http
@@ -9389,6 +9495,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     _cloudTeacherEmail =
         (teacherEmail != null && teacherEmail.isNotEmpty) ? teacherEmail : null;
     _stopCloudQrPolling();
+    _clearCloudOtpWaitingSession();
     _cloudConnected = true;
     _cloudId = 'QR';
     _cloudTeacherName = teacherName;
@@ -9471,6 +9578,10 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
       );
       if (!verdict.ok || verdict.accessToken == null) {
         if (verdict.burnSession) {
+          if (_cloudOtpSessionKey == otpSessionKey) {
+            _cloudOtpSessionKey = null;
+            _cloudOtpWaitingOwnerUid = null;
+          }
           unawaited(_deleteCloudRtdbSession(otpSessionKey));
         }
         _recordOtpFailure();
@@ -9484,6 +9595,12 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
       _otpLockoutUntil = null;
       _consumedOtpKeys.add(otpSessionKey);
 
+      if (_cloudOtpSessionKey == otpSessionKey) {
+        _cloudOtpSessionKey = null;
+        _cloudOtpWaitingOwnerUid = null;
+      } else {
+        _clearCloudOtpWaitingSession();
+      }
       // One-time burn RTDB OTP node on pickup
       unawaited(_deleteCloudRtdbSession(otpSessionKey));
 
