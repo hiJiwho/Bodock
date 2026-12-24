@@ -14,6 +14,8 @@ on:
       - 'hosting/bdm/**'
       - 'hosting/bodock-shell/**'
       - 'hosting/bdo/**'
+      - 'hosting/boteach/**'
+      - 'hosting/bodock-admin/**'
       - 'hosting/clouddock/**'
       - 'hosting/install/**'
       - 'functions/**'
@@ -136,8 +138,12 @@ jobs:
             Bodock/apps/bodock_class/build/web
             Bodock/apps/bodock_teacher_web/build/web
             Bodock/hosting/bodock
+            Bodock/hosting/bdo
+            Bodock/hosting/boteach
             Bodock/hosting/codock
             Bodock/hosting/bodock-login
+            Bodock/hosting/bodock-admin
+            Bodock/hosting/bodock-shell
             Bodock/hosting/bdm
             Bodock/hosting/clouddock
             Bodock/hosting/install
@@ -156,7 +162,7 @@ jobs:
             MSG="FIREBASE_SERVICE_ACCOUNT_BODOCK secret is not set. Web build artifacts were uploaded, but live Firebase Hosting sites were NOT updated."
             if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
               {
-                echo "### Firebase Hosting Live Deploy Skipped"
+                echo "### Firebase Hosting Live Deploy Skipped (bodock)"
                 echo ""
                 echo "- \`FIREBASE_SERVICE_ACCOUNT_BODOCK\` 시크릿이 등록되지 않아 **빌드 아티팩트 업로드까지만 수행**되었으며 라이브 Firebase Hosting 배포는 건너뛰었습니다."
                 echo "- 라이브 사이트 자동 반영을 위해 Repository Settings → Secrets and variables → Actions에 \`FIREBASE_SERVICE_ACCOUNT_BODOCK\` 서비스 계정 JSON을 등록하거나 로컬에서 \`firebase deploy\`를 실행해 주세요."
@@ -175,3 +181,33 @@ jobs:
           node -e "JSON.parse(require('fs').readFileSync('/tmp/firebase-sa.json','utf8'))"
           npx --yes firebase-tools deploy --project bodock \
             --only hosting:bdmsys,hosting:bdmmod,hosting:bodock-by-jiwho
+
+      # NOTE (BDK-R9-04): jiwhosboardest project hosts bodock, bdo, clouddock,
+      # bodock-teacher, boteach, bdm, bodock-login, and bodock-admin.
+      # When secrets.FIREBASE_SERVICE_ACCOUNT_JIWHOSBOARDEST is not configured,
+      # emit a visible warning and summary without breaking push CI.
+      - name: Deploy Firebase Hosting (jiwhosboardest project)
+        working-directory: Bodock
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: /tmp/firebase-sa-legacy.json
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JIWHOSBOARDEST }}
+        run: |
+          if [[ -z "${FIREBASE_SERVICE_ACCOUNT:-}" ]]; then
+            MSG="FIREBASE_SERVICE_ACCOUNT_JIWHOSBOARDEST secret is not set. Live jiwhosboardest hosting sites (bodock, bdo, clouddock, bodock-teacher, boteach, bdm, bodock-login, bodock-admin) were NOT updated."
+            if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+              {
+                echo "### Firebase Hosting Live Deploy Skipped (jiwhosboardest)"
+                echo ""
+                echo "- \`FIREBASE_SERVICE_ACCOUNT_JIWHOSBOARDEST\` 시크릿이 등록되지 않아 \`jiwhosboardest\` 호스팅 타깃 배포를 건너뛰었습니다."
+                echo "- 대상 타깃: \`bodock\`, \`bdo\`, \`clouddock\`, \`bodock-teacher\`, \`boteach\`, \`bdm\`, \`bodock-login\`, \`bodock-admin\`"
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+            echo "::warning title=jiwhosboardest Hosting Deploy Skipped::${MSG}"
+            exit 0
+          fi
+          printf '%s' "${FIREBASE_SERVICE_ACCOUNT}" > /tmp/firebase-sa-legacy.json
+          chmod 600 /tmp/firebase-sa-legacy.json
+          trap 'rm -f /tmp/firebase-sa-legacy.json' EXIT
+          node -e "JSON.parse(require('fs').readFileSync('/tmp/firebase-sa-legacy.json','utf8'))"
+          npx --yes firebase-tools deploy --project jiwhosboardest \
+            --only hosting:bodock,hosting:bdo,hosting:clouddock,hosting:bodock-teacher,hosting:boteach,hosting:bdm,hosting:bodock-login,hosting:bodock-admin

@@ -37,11 +37,29 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
+# 0. Resolve paths relative to PowerShell's $PWD (not [Environment]::CurrentDirectory).
+#    In Windows PowerShell 5.1, [System.IO.Path]::GetFullPath() ignores Set-Location/$PWD,
+#    which allowed relative -OutputDir values like ".\od1" to bypass overlap guards and
+#    delete original .BDM inputs when -Force was specified (BDK-R7-03).
+function Resolve-NormalizedPath {
+  param(
+    [Parameter(Mandatory = $true)][string]$PathValue
+  )
+  $providerPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($PathValue)
+  return [System.IO.Path]::GetFullPath($providerPath)
+}
+
+$resolvedBdmPath = Resolve-NormalizedPath -PathValue $BdmPath
+$resolvedOutputDir = Resolve-NormalizedPath -PathValue $OutputDir
+$resolvedStandaloneZip = if ([string]::IsNullOrWhiteSpace($StandaloneZip)) { "" } else { Resolve-NormalizedPath -PathValue $StandaloneZip }
+$resolvedStandaloneDir = if ([string]::IsNullOrWhiteSpace($StandaloneDir)) { "" } else { Resolve-NormalizedPath -PathValue $StandaloneDir }
+$resolvedOutputZip = if ([string]::IsNullOrWhiteSpace($OutputZip)) { "" } else { Resolve-NormalizedPath -PathValue $OutputZip }
+
 # 1. Validate .BDM input
-if (-not (Test-Path -LiteralPath $BdmPath -PathType Leaf)) {
+if (-not (Test-Path -LiteralPath $resolvedBdmPath -PathType Leaf)) {
   throw "BDM file not found: $BdmPath"
 }
-$bdmItem = Get-Item -LiteralPath $BdmPath
+$bdmItem = Get-Item -LiteralPath $resolvedBdmPath
 if ($bdmItem.Length -le 0) {
   throw "BDM file is empty: $BdmPath"
 }
@@ -54,8 +72,8 @@ if ($bdmFileName.Contains("/") -or $bdmFileName.Contains("\") -or $bdmFileName.C
 }
 
 # 2. Validate standalone runner source
-$hasZip = -not [string]::IsNullOrWhiteSpace($StandaloneZip)
-$hasDir = -not [string]::IsNullOrWhiteSpace($StandaloneDir)
+$hasZip = -not [string]::IsNullOrWhiteSpace($resolvedStandaloneZip)
+$hasDir = -not [string]::IsNullOrWhiteSpace($resolvedStandaloneDir)
 if ($hasZip -eq $hasDir) {
   throw "Specify exactly one of -StandaloneZip or -StandaloneDir."
 }
@@ -66,8 +84,8 @@ function Test-PathInsideDirectory {
     [Parameter(Mandatory = $true)][string]$CandidatePath,
     [Parameter(Mandatory = $true)][string]$DirectoryPath
   )
-  $fullCandidate = [System.IO.Path]::GetFullPath($CandidatePath).TrimEnd('\', '/')
-  $fullDir = [System.IO.Path]::GetFullPath($DirectoryPath).TrimEnd('\', '/')
+  $fullCandidate = (Resolve-NormalizedPath -PathValue $CandidatePath).TrimEnd('\', '/')
+  $fullDir = (Resolve-NormalizedPath -PathValue $DirectoryPath).TrimEnd('\', '/')
   if ($fullCandidate.Equals($fullDir, [System.StringComparison]::OrdinalIgnoreCase)) {
     return $true
   }
@@ -75,48 +93,51 @@ function Test-PathInsideDirectory {
   return $fullCandidate.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)
 }
 
-if (Test-PathInsideDirectory -CandidatePath $bdmItem.FullName -DirectoryPath $OutputDir) {
+if (Test-PathInsideDirectory -CandidatePath $bdmItem.FullName -DirectoryPath $resolvedOutputDir) {
   throw "BdmPath must not be located inside OutputDir: $BdmPath"
 }
-if ($hasZip -and (Test-PathInsideDirectory -CandidatePath $StandaloneZip -DirectoryPath $OutputDir)) {
+if ($hasZip -and (Test-PathInsideDirectory -CandidatePath $resolvedStandaloneZip -DirectoryPath $resolvedOutputDir)) {
   throw "StandaloneZip must not be located inside OutputDir: $StandaloneZip"
 }
-if ($hasDir -and (Test-PathInsideDirectory -CandidatePath $StandaloneDir -DirectoryPath $OutputDir)) {
+if ($hasDir -and (Test-PathInsideDirectory -CandidatePath $resolvedStandaloneDir -DirectoryPath $resolvedOutputDir)) {
   throw "StandaloneDir must not be located inside OutputDir: $StandaloneDir"
 }
-if (-not [string]::IsNullOrWhiteSpace($OutputZip) -and (Test-PathInsideDirectory -CandidatePath $OutputZip -DirectoryPath $OutputDir)) {
+if ($hasDir -and (Test-PathInsideDirectory -CandidatePath $resolvedOutputDir -DirectoryPath $resolvedStandaloneDir)) {
+  throw "OutputDir must not be located inside StandaloneDir: $OutputDir"
+}
+if (-not [string]::IsNullOrWhiteSpace($resolvedOutputZip) -and (Test-PathInsideDirectory -CandidatePath $resolvedOutputZip -DirectoryPath $resolvedOutputDir)) {
   throw "OutputZip must not be located inside OutputDir: $OutputZip"
 }
 
 # 4. Prepare output directory
-if (Test-Path -LiteralPath $OutputDir) {
+if (Test-Path -LiteralPath $resolvedOutputDir) {
   if (-not $Force) {
     throw "OutputDir already exists: $OutputDir (pass -Force to overwrite)"
   }
-  Remove-Item -LiteralPath $OutputDir -Recurse -Force
+  Remove-Item -LiteralPath $resolvedOutputDir -Recurse -Force
 }
-New-Item -ItemType Directory -Path $OutputDir -Force | Out-Null
+New-Item -ItemType Directory -Path $resolvedOutputDir -Force | Out-Null
 
-# 4. Copy or extract runner files
+# 5. Copy or extract runner files
 if ($hasZip) {
-  if (-not (Test-Path -LiteralPath $StandaloneZip -PathType Leaf)) {
+  if (-not (Test-Path -LiteralPath $resolvedStandaloneZip -PathType Leaf)) {
     throw "StandaloneZip not found: $StandaloneZip"
   }
-  Expand-Archive -LiteralPath $StandaloneZip -DestinationPath $OutputDir -Force
+  Expand-Archive -LiteralPath $resolvedStandaloneZip -DestinationPath $resolvedOutputDir -Force
 } else {
-  if (-not (Test-Path -LiteralPath $StandaloneDir -PathType Container)) {
+  if (-not (Test-Path -LiteralPath $resolvedStandaloneDir -PathType Container)) {
     throw "StandaloneDir not found: $StandaloneDir"
   }
-  Copy-Item -Path (Join-Path $StandaloneDir "*") -Destination $OutputDir -Recurse -Force
+  Copy-Item -Path (Join-Path $resolvedStandaloneDir "*") -Destination $resolvedOutputDir -Recurse -Force
 }
 
-$exePath = Join-Path $OutputDir "bodock_standalone.exe"
+$exePath = Join-Path $resolvedOutputDir "bodock_standalone.exe"
 if (-not (Test-Path -LiteralPath $exePath -PathType Leaf) -or (Get-Item -LiteralPath $exePath).Length -le 0) {
   throw "Missing or empty bodock_standalone.exe in runner payload: $exePath"
 }
 
-# 5. Copy .BDM next to bodock_standalone.exe and write standalone_bundle.json
-$destBdmPath = Join-Path $OutputDir $bdmFileName
+# 6. Copy .BDM next to bodock_standalone.exe and write standalone_bundle.json
+$destBdmPath = Join-Path $resolvedOutputDir $bdmFileName
 Copy-Item -LiteralPath $bdmItem.FullName -Destination $destBdmPath -Force
 
 $bundleMeta = [ordered]@{
@@ -128,25 +149,25 @@ if (-not [string]::IsNullOrWhiteSpace($Title)) {
 if (-not [string]::IsNullOrWhiteSpace($ModuleId)) {
   $bundleMeta["moduleId"] = $ModuleId.Trim()
 }
-$manifestPath = Join-Path $OutputDir "standalone_bundle.json"
+$manifestPath = Join-Path $resolvedOutputDir "standalone_bundle.json"
 $bundleJson = $bundleMeta | ConvertTo-Json -Depth 4
 [System.IO.File]::WriteAllText($manifestPath, $bundleJson, [System.Text.UTF8Encoding]::new($false))
 
-Write-Host "Packed standalone Windows app: $OutputDir"
+Write-Host "Packed standalone Windows app: $resolvedOutputDir"
 Write-Host "  - Executable : $exePath"
 Write-Host "  - BDM module : $destBdmPath ($($bdmItem.Length) bytes)"
 Write-Host "  - Manifest   : $manifestPath"
 
-# 6. Optional ZIP archive
-if (-not [string]::IsNullOrWhiteSpace($OutputZip)) {
-  $zipParent = Split-Path -Parent $OutputZip
+# 7. Optional ZIP archive
+if (-not [string]::IsNullOrWhiteSpace($resolvedOutputZip)) {
+  $zipParent = Split-Path -Parent $resolvedOutputZip
   if (-not [string]::IsNullOrWhiteSpace($zipParent) -and -not (Test-Path -LiteralPath $zipParent)) {
     New-Item -ItemType Directory -Path $zipParent -Force | Out-Null
   }
-  if (Test-Path -LiteralPath $OutputZip) {
-    Remove-Item -LiteralPath $OutputZip -Force
+  if (Test-Path -LiteralPath $resolvedOutputZip) {
+    Remove-Item -LiteralPath $resolvedOutputZip -Force
   }
-  Compress-Archive -Path (Join-Path $OutputDir "*") -DestinationPath $OutputZip -Force
-  $zipItem = Get-Item -LiteralPath $OutputZip
+  Compress-Archive -Path (Join-Path $resolvedOutputDir "*") -DestinationPath $resolvedOutputZip -Force
+  $zipItem = Get-Item -LiteralPath $resolvedOutputZip
   Write-Host ("  - Output ZIP : {0} ({1:N2} MB)" -f $zipItem.FullName, ($zipItem.Length / 1MB))
 }

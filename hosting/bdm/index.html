@@ -205,11 +205,23 @@
           statusEl.style.cssText = 'margin-top:10px; font-size:13px; color:var(--teal);';
           btn.onclick = async () => {
             const qrAuth = session.idToken ? `?auth=${encodeURIComponent(session.idToken)}` : '';
-            await fetch(`${RTDB_BASE}/qr_sessions/${encodeURIComponent(sid)}.json${qrAuth}`, {
-              method: 'PUT',
-              body: JSON.stringify({ school: roomKey, approvedAt: Date.now(), expiresAt: Date.now() + 60000 }),
-            }).catch(() => {});
-            statusEl.textContent = '✓ 전자칠판에 일회용 세션이 전송되었습니다 (60초 후 자동 파기).';
+            statusEl.textContent = '전송 중...';
+            try {
+              const res = await fetch(`${RTDB_BASE}/qr_sessions/${encodeURIComponent(sid)}.json${qrAuth}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ school: roomKey, approvedAt: Date.now(), expiresAt: Date.now() + 60000 }),
+              });
+              if (!res.ok) {
+                statusEl.textContent = (res.status === 401 || res.status === 403)
+                  ? `세션 전송 실패 (HTTP ${res.status}): 교사 로그인이 필요합니다.`
+                  : `세션 전송 실패 (HTTP ${res.status}). 잠시 후 다시 시도해 주세요.`;
+                return;
+              }
+              statusEl.textContent = '✓ 전자칠판에 일회용 세션이 전송되었습니다 (60초 후 자동 파기).';
+            } catch {
+              statusEl.textContent = '네트워크 오류로 세션을 전송하지 못했습니다.';
+            }
           };
           box.append(h3, p, btn, statusEl);
         } else {
@@ -248,11 +260,19 @@
               <button class="btn" id="t10">10분</button>
             </div>
           </div>`;
+        let clockInterval = null;
         const upd = () => {
-          document.getElementById('liveClock').textContent = new Date().toLocaleTimeString('ko-KR');
-          document.getElementById('timerDisp').textContent = `${String(Math.floor(sec/60)).padStart(2,'0')}:${String(sec%60).padStart(2,'0')}`;
+          const liveClockEl = document.getElementById('liveClock');
+          const timerDispEl = document.getElementById('timerDisp');
+          if (!liveClockEl || !timerDispEl) {
+            if (clockInterval) { clearInterval(clockInterval); clockInterval = null; }
+            if (timer) { clearInterval(timer); timer = null; }
+            return;
+          }
+          liveClockEl.textContent = new Date().toLocaleTimeString('ko-KR');
+          timerDispEl.textContent = `${String(Math.floor(sec/60)).padStart(2,'0')}:${String(sec%60).padStart(2,'0')}`;
         };
-        upd(); setInterval(upd, 1000);
+        upd(); clockInterval = setInterval(upd, 1000);
         document.getElementById('tToggle').onclick = (e) => {
           if (timer) { clearInterval(timer); timer = null; e.target.textContent = '시작'; }
           else {
@@ -335,7 +355,7 @@
                 });
               });
               saved = next;
-              localStorage.setItem(lsKey, JSON.stringify(saved));
+              try { localStorage.setItem(lsKey, JSON.stringify(saved)); } catch {}
               renderTTTable();
               msgEl.textContent = `✓ 컴시간 실시간 시간표 로드 완료 (${j.matchedSchool?.name || ''})`;
             } else {
@@ -355,8 +375,12 @@
             const next = {};
             document.querySelectorAll('td input[data-k]').forEach((inp) => { next[inp.dataset.k] = inp.value.trim(); });
             saved = next;
-            localStorage.setItem(lsKey, JSON.stringify(saved));
-            document.getElementById('ttMsg').textContent = '시간표가 저장되었습니다!';
+            try {
+              localStorage.setItem(lsKey, JSON.stringify(saved));
+              document.getElementById('ttMsg').textContent = '시간표가 저장되었습니다!';
+            } catch {
+              document.getElementById('ttMsg').textContent = '브라우저 저장소에 시간표를 저장하지 못했습니다.';
+            }
           };
         }
         return;
@@ -382,9 +406,10 @@
           const resEl = document.getElementById('mealResult');
           try {
             const r = await fetch(`https://open.neis.go.kr/hub/mealServiceDietInfo?Type=json&ATPT_OFCDC_SC_CODE=${encodeURIComponent(of)}&SD_SCHUL_CODE=${encodeURIComponent(sc)}&MLSV_YMD=${today}`);
+            if (!r.ok) { resEl.textContent = `NEIS 급식 조회 실패 (HTTP ${r.status})`; return; }
             const j = await r.json();
             const row = j?.mealServiceDietInfo?.[1]?.row?.[0];
-            if (!row) { resEl.textContent = '오늘 등록된 NEIS 급식 식단이 없습니다. (주말/방학 또는 학교코드 확인)'; return; }
+            if (!row || typeof row.DDISH_NM !== 'string') { resEl.textContent = '오늘 등록된 NEIS 급식 식단이 없습니다. (주말/방학 또는 학교코드 확인)'; return; }
             const dishes = row.DDISH_NM.split('<br/>').map(s => s.trim()).filter(Boolean);
             const found = new Set();
             dishes.forEach(d => (d.match(/\d+/g) || []).forEach(n => { if (ALLERGY_19[Number(n)]) found.add(`${n}.${ALLERGY_19[Number(n)]}`); }));
@@ -408,11 +433,22 @@
         if (role === 'teacher') {
           document.getElementById('btnSendMealCall').onclick = async () => {
             const mealAuth = session.idToken ? `?auth=${encodeURIComponent(session.idToken)}` : '';
-            await fetch(`${RTDB_BASE}/eat_calls/${roomKey}.json${mealAuth}`, {
-              method: 'PATCH',
-              body: JSON.stringify({ schoolCode, grade: gradeNum, classNum, called: true, mealMessage: '🍱 급식 시간입니다! 손을 씻고 급식실로 이동해 주세요.', lastCalledAt: Date.now(), calledBy: '교사' }),
-            }).catch(() => {});
-            alert('RTDB 급식 호출 발송 완료!');
+            try {
+              const res = await fetch(`${RTDB_BASE}/eat_calls/${roomKey}.json${mealAuth}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ schoolCode, grade: gradeNum, classNum, called: true, mealMessage: '🍱 급식 시간입니다! 손을 씻고 급식실로 이동해 주세요.', lastCalledAt: Date.now(), calledBy: '교사' }),
+              });
+              if (!res.ok) {
+                alert((res.status === 401 || res.status === 403)
+                  ? `급식 호출 발송 실패 (HTTP ${res.status}): 교사 로그인이 필요합니다.`
+                  : `급식 호출 발송 실패 (HTTP ${res.status})`);
+                return;
+              }
+              alert('RTDB 급식 호출 발송 완료!');
+            } catch {
+              alert('네트워크 오류로 급식 호출을 발송하지 못했습니다.');
+            }
           };
         }
         void fetchMeal();
@@ -426,15 +462,21 @@
           <div class="box"><strong style="color:var(--teal);">📢 최신 학급 쪽지 / 호출</strong><div id="msgLatest" style="margin-top:10px; font-size:16px;">불러오는 중...</div></div>
           <button class="btn" id="btnRefreshMsg">새로고침</button>`;
         async function loadLatest() {
+          const msgLatestEl = document.getElementById('msgLatest');
           try {
-            const [mRes, eRes] = await Promise.all([
-              fetch(`${RTDB_BASE}/messages/${msgPath}/latest.json`).then(r => r.json()),
-              fetch(`${RTDB_BASE}/eat_calls/${roomKey}.json`).then(r => r.json()),
+            const [mResp, eResp] = await Promise.all([
+              fetch(`${RTDB_BASE}/messages/${msgPath}/latest.json`),
+              fetch(`${RTDB_BASE}/eat_calls/${roomKey}.json`),
             ]);
+            if (!mResp.ok && !eResp.ok) {
+              msgLatestEl.textContent = `RTDB 조회 실패 (HTTP ${mResp.status}/${eResp.status})`;
+              return;
+            }
+            const mRes = mResp.ok ? await mResp.json() : null;
+            const eRes = eResp.ok ? await eResp.json() : null;
             const lines = [];
             if (eRes && eRes.called && (eRes.mealMessage || eRes.message)) lines.push(`🍱 [급식 호출] ${eRes.mealMessage || eRes.message}`);
             if (mRes && (mRes.text || mRes.message)) lines.push(`💬 [학급 쪽지] ${mRes.text || mRes.message}`);
-            const msgLatestEl = document.getElementById('msgLatest');
             msgLatestEl.replaceChildren();
             if (!lines.length) {
               msgLatestEl.textContent = '도착한 알림이 없습니다.';
@@ -447,20 +489,33 @@
                 msgLatestEl.appendChild(document.createTextNode(String(line)));
               });
             }
-          } catch { document.getElementById('msgLatest').textContent = 'RTDB 조회 실패'; }
+          } catch { msgLatestEl.textContent = 'RTDB 조회 실패'; }
         }
         document.getElementById('btnRefreshMsg').onclick = () => void loadLatest();
         if (role === 'teacher') {
           document.getElementById('btnSendMsg').onclick = async () => {
-            const v = document.getElementById('msgInput').value.trim();
+            const inputEl = document.getElementById('msgInput');
+            const msgLatestEl = document.getElementById('msgLatest');
+            const v = inputEl.value.trim();
             if (!v) return;
             const msgAuth = session.idToken ? `?auth=${encodeURIComponent(session.idToken)}` : '';
-            await fetch(`${RTDB_BASE}/messages/${msgPath}/latest.json${msgAuth}`, {
-              method: 'PUT',
-              body: JSON.stringify({ schoolCode, classId: _m ? `${gradeNum}-${classNum}` : 'ALL', text: v, message: v, sender: '교사', grade: gradeNum, classNum, sentAt: Date.now() }),
-            });
-            document.getElementById('msgInput').value = '';
-            void loadLatest();
+            try {
+              const res = await fetch(`${RTDB_BASE}/messages/${msgPath}/latest.json${msgAuth}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ schoolCode, classId: _m ? `${gradeNum}-${classNum}` : 'ALL', text: v, message: v, sender: '교사', grade: gradeNum, classNum, sentAt: Date.now() }),
+              });
+              if (!res.ok) {
+                msgLatestEl.textContent = (res.status === 401 || res.status === 403)
+                  ? `쪽지 전송 실패 (HTTP ${res.status}): 교사 로그인이 필요합니다.`
+                  : `쪽지 전송 실패 (HTTP ${res.status})`;
+                return;
+              }
+              inputEl.value = '';
+              void loadLatest();
+            } catch {
+              msgLatestEl.textContent = '네트워크 오류로 쪽지를 전송하지 못했습니다.';
+            }
           };
         }
         void loadLatest();
@@ -604,17 +659,29 @@
               ...(Object.keys(cleanTombstones).length > 0 ? { tombstones: cleanTombstones } : {}),
             }
           : nextList;
-        await fetch(`${RTDB_BASE}/${node}.json${rtdbAuth}`, {
+        const res = await fetch(`${RTDB_BASE}/${node}.json${rtdbAuth}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
         });
+        if (!res.ok) {
+          throw new Error((res.status === 401 || res.status === 403)
+            ? `저장 실패 (HTTP ${res.status}): 교사 로그인이 필요합니다.`
+            : `저장 실패 (HTTP ${res.status})`);
+        }
       }
 
       async function loadItems() {
         const listEl = document.getElementById('itemList');
         try {
-          const data = await fetch(`${RTDB_BASE}/${node}.json${rtdbAuth}`).then(r => r.json());
+          const resp = await fetch(`${RTDB_BASE}/${node}.json${rtdbAuth}`);
+          if (!resp.ok) {
+            listEl.textContent = (resp.status === 401 || resp.status === 403)
+              ? `불러오기 실패 (HTTP ${resp.status}): 인증이 필요합니다.`
+              : `불러오기 실패 (HTTP ${resp.status})`;
+            return;
+          }
+          const data = await resp.json();
           const list = extractList(data);
           const curTombstones = extractTombstones(data);
           listEl.replaceChildren();
@@ -641,13 +708,17 @@
               delBtn.textContent = '삭제';
               delBtn.onclick = async () => {
                 const removed = list[i];
-                list.splice(i, 1);
+                const nextList = list.filter((_, idx) => idx !== i);
                 const nextTombstones = { ...curTombstones };
                 if (isAssessment && removed && typeof removed === 'object' && removed.id) {
                   nextTombstones[sanitizeTaskKey(removed.id)] = Date.now();
                 }
-                await saveList(list, nextTombstones);
-                void loadItems();
+                try {
+                  await saveList(nextList, nextTombstones);
+                  void loadItems();
+                } catch (e) {
+                  alert(String(e && e.message ? e.message : '삭제 실패'));
+                }
               };
               row.appendChild(delBtn);
             }
@@ -662,16 +733,28 @@
           const inputEl = document.getElementById('newItem');
           const v = inputEl.value.trim();
           if (!v) return;
-          const curData = await fetch(`${RTDB_BASE}/${node}.json${rtdbAuth}`).then(r => r.json()).catch(() => null);
-          const curList = extractList(curData);
-          const curTombstones = extractTombstones(curData);
-          const nextEntry = isAssessment
-            ? { id: `task_${Date.now()}`, subject: '과제', title: v, targetClass: classId, done: false, updatedAt: Date.now() }
-            : v;
-          const next = [nextEntry, ...curList];
-          await saveList(next, curTombstones);
-          inputEl.value = '';
-          void loadItems();
+          try {
+            // Fail closed: never overwrite existing RTDB list if current state cannot be read.
+            const curResp = await fetch(`${RTDB_BASE}/${node}.json${rtdbAuth}`);
+            if (!curResp.ok) {
+              alert((curResp.status === 401 || curResp.status === 403)
+                ? `기존 목록 확인 실패 (HTTP ${curResp.status}): 교사 로그인이 필요합니다.`
+                : `기존 목록 확인 실패 (HTTP ${curResp.status})`);
+              return;
+            }
+            const curData = await curResp.json();
+            const curList = extractList(curData);
+            const curTombstones = extractTombstones(curData);
+            const nextEntry = isAssessment
+              ? { id: `task_${Date.now()}`, subject: '과제', title: v, targetClass: classId, done: false, updatedAt: Date.now() }
+              : v;
+            const next = [nextEntry, ...curList];
+            await saveList(next, curTombstones);
+            inputEl.value = '';
+            void loadItems();
+          } catch (e) {
+            alert(String(e && e.message ? e.message : '등록 실패'));
+          }
         };
       }
       void loadItems();
