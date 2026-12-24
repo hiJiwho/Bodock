@@ -841,4 +841,40 @@ await runTest('Pagination, Drive q escaping, dedupe=latest, onConflict=replace, 
   assert.strictEqual(deduped[0].id, 'a');
 });
 
+await runTest('Security headers: nosniff on JSON/OPTIONS and active MIME neutralization + sandbox CSP on alt=media', async () => {
+  const healthRes = await worker.fetch(
+    new Request('https://bodock.753210.xyz/api/bdm-cloud/health', {
+      headers: { Origin: 'https://bodock.753210.xyz' },
+    })
+  );
+  assert.strictEqual(healthRes.headers.get('X-Content-Type-Options'), 'nosniff');
+
+  const optRes = await worker.fetch(
+    new Request('https://bodock.753210.xyz/api/bdm-cloud/files', {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://bodock.753210.xyz' },
+    })
+  );
+  assert.strictEqual(optRes.status, 204);
+  assert.strictEqual(optRes.headers.get('X-Content-Type-Options'), 'nosniff');
+
+  const mediaWorker = createBdmCloudHandler({
+    fetchImpl: async () =>
+      new Response('<script>alert(1)</script>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      }),
+  });
+  const mediaRes = await mediaWorker.fetch(
+    new Request('https://bodock.753210.xyz/api/bdm-cloud/files/file_html_1?alt=media', {
+      headers: { Authorization: 'Bearer ya29.test_token_12345', Origin: 'https://bodock.753210.xyz' },
+    })
+  );
+  assert.strictEqual(mediaRes.status, 200);
+  assert.strictEqual(mediaRes.headers.get('Content-Type'), 'application/octet-stream');
+  assert.strictEqual(mediaRes.headers.get('X-Content-Type-Options'), 'nosniff');
+  assert.strictEqual(mediaRes.headers.get('Content-Security-Policy'), "default-src 'none'; sandbox");
+  assert.strictEqual(mediaRes.headers.get('Cache-Control'), 'no-store');
+});
+
 console.log(`\nAll ${passed} BDM Cloud Worker tests passed!`);

@@ -652,6 +652,7 @@ await runTest('/api/comcigan/by-neis and /api/comcigan/by-teacher use dynamic ke
 {
   const healthRes = await worker.fetch(new Request('https://comcigan.753210.xyz/api/comcigan/health'));
   assert.equal(healthRes.status, 200);
+  assert.equal(healthRes.headers.get('X-Content-Type-Options'), 'nosniff');
   const healthBody = await healthRes.json();
   assert.equal(healthBody.ok, true);
   assert.equal(healthBody.service, 'comcigan');
