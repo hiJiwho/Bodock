@@ -6,17 +6,27 @@ class BodockErrorSanitizer {
   BodockErrorSanitizer._();
 
   static final RegExp _querySecretPattern = RegExp(
-    r'''(\b(?:auth|key|api[_-]?key|id_token|refresh_token|access_token|token|password|secret)=)([^&\s"'\)\}]+)''',
+    r'''(\b(?:auth|key|api[_-]?key|client[_-]?secret|session[_-]?token|id_token|refresh_token|access_token|token|password|secret)=)([^&\s"'\)\}]+)''',
     caseSensitive: false,
   );
 
   static final RegExp _bearerPattern = RegExp(
-    r'(\bBearer\s+)([A-Za-z0-9\-._~+/]+=*)',
+    r'(\b(?:Bearer|Basic)\s+)([A-Za-z0-9\-._~+/]+=*)',
+    caseSensitive: false,
+  );
+
+  static final RegExp _headerSecretPattern = RegExp(
+    r'(\b(?:x-api-key|x-goog-api-key|authorization)\s*:\s*)(?!Bearer\b|Basic\b)([^\s,;\r\n"\x27\)\}]+)',
+    caseSensitive: false,
+  );
+
+  static final RegExp _urlCredentialsPattern = RegExp(
+    r'(\bhttps?://)([^/\s@]+:[^/\s@]+)@',
     caseSensitive: false,
   );
 
   static final RegExp _jsonSecretPattern = RegExp(
-    r'("(?:idToken|id_token|refreshToken|refresh_token|accessToken|access_token|password|apiKey|secret)"\s*:\s*")([^"]+)(")',
+    r'("(?:idToken|id_token|refreshToken|refresh_token|accessToken|access_token|sessionToken|session_token|clientSecret|client_secret|authorization|password|apiKey|api_key|secret)"\s*:\s*")([^"]+)(")',
     caseSensitive: false,
   );
 
@@ -24,13 +34,15 @@ class BodockErrorSanitizer {
     r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b',
   );
 
-  /// Returns a sanitized string with tokens, keys, passwords, and emails
-  /// replaced with redaction placeholders.
+  /// Returns a sanitized string with tokens, keys, passwords, URL credentials,
+  /// and emails replaced with redaction placeholders.
   static String sanitize(Object? value) {
     if (value == null) return '';
     var text = value.toString();
+    text = text.replaceAllMapped(_urlCredentialsPattern, (m) => '${m[1]}***@');
     text = text.replaceAllMapped(_querySecretPattern, (m) => '${m[1]}***');
     text = text.replaceAllMapped(_bearerPattern, (m) => '${m[1]}***');
+    text = text.replaceAllMapped(_headerSecretPattern, (m) => '${m[1]}***');
     text = text.replaceAllMapped(
       _jsonSecretPattern,
       (m) => '${m[1]}***${m[3]}',
