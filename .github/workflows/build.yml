@@ -118,6 +118,10 @@ jobs:
       - name: Package Standalone Windows ZIP
         shell: pwsh
         run: |
+          $exePath = "apps/bodock_standalone/build/windows/x64/runner/Release/bodock_standalone.exe"
+          if (-not (Test-Path $exePath) -or (Get-Item $exePath).Length -le 0) {
+            throw "Missing or empty standalone executable: $exePath"
+          }
           New-Item -ItemType Directory -Force -Path standalone-windows-assets | Out-Null
           Compress-Archive -Path apps/bodock_standalone/build/windows/x64/runner/Release/* -DestinationPath standalone-windows-assets/bodock-standalone-windows.zip -Force
           $item = Get-Item "standalone-windows-assets/bodock-standalone-windows.zip"

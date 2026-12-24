@@ -326,4 +326,43 @@ void main() {
     expect(receivedHtml, contains('sdk.hostMode = "standalone"'));
     expect(receivedHtml, contains('sdk.can = function'));
   });
+
+  test('BodockStandaloneLaunchConfig.parse supports space-separated CLI flags matching Windows runner', () {
+    final cfg = BodockStandaloneLaunchConfig.parse(
+      const [
+        '--title',
+        'My Standalone Viewer',
+        '--bdm',
+        r'C:\modules\demo.flutter.BDM',
+        '--module',
+        'demo-mod',
+      ],
+    );
+    expect(cfg.title, 'My Standalone Viewer');
+    expect(cfg.bdmFilePath, r'C:\modules\demo.flutter.BDM');
+    expect(cfg.moduleId, 'demo-mod');
+
+    final urlCfg = BodockStandaloneLaunchConfig.parse(
+      const [
+        '--bdm-url',
+        'https://cdn.example.com/demo.web.BDM',
+      ],
+    );
+    expect(urlCfg.bdmUrl, 'https://cdn.example.com/demo.web.BDM');
+
+    final assetCfg = BodockStandaloneLaunchConfig.parse(
+      const [
+        '--bdm-asset',
+        'assets/pdf-viewer.flutter.BDM',
+      ],
+    );
+    expect(assetCfg.bdmAssetPath, 'assets/pdf-viewer.flutter.BDM');
+
+    // Flag followed immediately by another flag must not swallow the next flag.
+    final emptyValCfg = BodockStandaloneLaunchConfig.parse(
+      const ['--title', '--bdm', 'C:/mods/a.BDM'],
+    );
+    expect(emptyValCfg.title, isNull);
+    expect(emptyValCfg.bdmFilePath, 'C:/mods/a.BDM');
+  });
 }
