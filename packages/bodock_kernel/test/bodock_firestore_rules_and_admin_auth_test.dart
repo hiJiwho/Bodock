@@ -1,0 +1,138 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+Directory _findRepoRoot() {
+  var dir = Directory.current.absolute;
+  for (var i = 0; i < 6; i++) {
+    if (File('${dir.path}/firestore.rules').existsSync() &&
+        File('${dir.path}/hosting/bodock-admin/index.html').existsSync()) {
+      return dir;
+    }
+    dir = dir.parent;
+  }
+  throw StateError('Could not locate Bodock repo root from ${Directory.current.path}');
+}
+
+String _extractMatchBlock(String rules, String header) {
+  final start = rules.indexOf(header);
+  expect(start, isNonNegative, reason: 'Missing Firestore rule block: $header');
+  final openBrace = rules.indexOf('{', start + header.length);
+  expect(openBrace, isNonNegative);
+  var depth = 0;
+  for (var i = openBrace; i < rules.length; i++) {
+    final ch = rules[i];
+    if (ch == '{') {
+      depth++;
+    } else if (ch == '}') {
+      depth--;
+      if (depth == 0) {
+        return rules.substring(start, i + 1);
+      }
+    }
+  }
+  fail('Unclosed Firestore rule block for $header');
+}
+
+void main() {
+  late Directory root;
+
+  setUpAll(() {
+    root = _findRepoRoot();
+  });
+
+  group('firestore.rules owner/admin hardening', () {
+    late String rules;
+
+    setUpAll(() {
+      rules = File('${root.path}/firestore.rules').readAsStringSync();
+    });
+
+    test('defines crash-safe isResourceOwner helper using data.get()', () {
+      expect(rules, contains('function isResourceOwner(data)'));
+      expect(rules, contains("data.get('uid', '') == request.auth.uid"));
+      expect(rules, contains("data.get('ownerUid', '') == request.auth.uid"));
+      expect(rules, contains("data.get('email', '') == request.auth.token.email"));
+    });
+
+    test('admins collection blocks non-admin list enumeration', () {
+      final block = _extractMatchBlock(rules, 'match /admins/{uid}');
+      expect(block, contains('allow get: if isOwner(uid) || isAdmin();'));
+      expect(block, contains('allow list: if isAdmin();'));
+      expect(block, contains('allow write: if false;'));
+      expect(rules, isNot(contains('match /admins/{document=**}')));
+    });
+
+    test('personalAuthKeys restricts create/update/delete to owner or admin', () {
+      final block = _extractMatchBlock(rules, 'match /personalAuthKeys/{tokenId}');
+      expect(block, isNot(contains('allow create, update, delete: if signedIn();')));
+      expect(block, contains('allow create: if isAdmin() || isResourceOwner(request.resource.data);'));
+      expect(block, contains('allow update: if isAdmin() || (isResourceOwner(resource.data) && isResourceOwner(request.resource.data));'));
+      expect(block, contains('allow delete: if isAdmin() || isResourceOwner(resource.data);'));
+    });
+
+    test('teachers_cloud and cloud_connections scope access to owner or admin', () {
+      final teachersBlock = _extractMatchBlock(rules, 'match /teachers_cloud/{uid}');
+      expect(teachersBlock, contains('isOwner(uid) || isAdmin()'));
+      expect(teachersBlock, isNot(contains('allow read, write: if signedIn();')));
+
+      final teachersSub = _extractMatchBlock(rules, 'match /teachers_cloud/{uid}/{document=**}');
+      expect(teachersSub, contains('allow read, write: if isOwner(uid) || isAdmin();'));
+
+      final connBlock = _extractMatchBlock(rules, 'match /cloud_connections/{uid}');
+      expect(connBlock, contains('isOwner(uid) || isAdmin()'));
+      expect(connBlock, isNot(contains('allow read, write: if signedIn();')));
+    });
+
+    test('token_requests, cloud_pair_sessions, and teacher_lesson_states require owner or admin', () {
+      for (final header in const [
+        'match /token_requests/{id}',
+        'match /cloud_pair_sessions/{id}',
+        'match /teacher_lesson_states/{id}',
+      ]) {
+        final block = _extractMatchBlock(rules, header);
+        expect(block, isNot(contains('allow read, write: if signedIn();')));
+        expect(block, contains('isResourceOwner(request.resource.data)'));
+        expect(block, contains('isResourceOwner(resource.data)'));
+      }
+    });
+
+    test('retains default deny-all fallback', () {
+      final fallback = _extractMatchBlock(rules, 'match /{document=**}');
+      expect(fallback, contains('allow read, write: if false;'));
+    });
+  });
+
+  group('hosting/bodock-admin auth token & RTDB key hardening', () {
+    late String html;
+
+    setUpAll(() {
+      html = File('${root.path}/hosting/bodock-admin/index.html').readAsStringSync();
+    });
+
+    test('does not monkey-patch global window.fetch or rely on loose prefix match', () {
+      expect(html, isNot(contains('window.fetch =')));
+      expect(html, isNot(contains("url.startsWith('https://bodock-default-rtdb')")));
+      expect(html, isNot(contains('let ADMIN_TOKEN')));
+    });
+
+    test('uses strict-origin rtdbFetch with fresh Firebase ID token and 401 refresh retry', () {
+      expect(html, contains('const RTDB_ORIGIN = new URL(RTDB_BASE).origin;'));
+      expect(html, contains('parsed.origin !== RTDB_ORIGIN'));
+      expect(html, contains('user.getIdToken(forceRefresh)'));
+      expect(html, contains('res.status === 401'));
+      expect(html, contains('getAdminIdToken(true)'));
+    });
+
+    test('validates schoolId format before PUT and RTDB key safety before DELETE', () {
+      expect(html, contains('SCHOOL_ID_PATTERN'));
+      expect(html, contains('if (!isValidSchoolId(schoolId))'));
+      expect(html, contains('if (!isSafeRtdbKey(id))'));
+    });
+
+    test('awaits signOut for non-admin users and avoids innerHTML', () {
+      expect(html, contains('await firebase.auth().signOut()'));
+      expect(html, isNot(contains('.innerHTML')));
+    });
+  });
+}

@@ -7,6 +7,17 @@ service cloud.firestore {
       return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
     function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
+    function isResourceOwner(data) {
+      return signedIn() && data != null && (
+        data.get('uid', '') == request.auth.uid ||
+        data.get('ownerUid', '') == request.auth.uid ||
+        data.get('userId', '') == request.auth.uid ||
+        (request.auth.token.email != null && (
+          data.get('email', '') == request.auth.token.email ||
+          data.get('teacherEmail', '') == request.auth.token.email
+        ))
+      );
+    }
 
     match /users/{userId} {
       allow read, write: if isOwner(userId) || isAdmin();
@@ -21,11 +32,18 @@ service cloud.firestore {
     match /teacher_cloud_tokens/{uid} {
       allow read, write: if isOwner(uid);
     }
-    match /teachers_cloud/{document=**} {
-      allow read, write: if signedIn();
+    match /teachers_cloud/{uid} {
+      allow read: if isOwner(uid) || isAdmin() || (resource != null && isResourceOwner(resource.data));
+      allow create: if isOwner(uid) || isAdmin() || isResourceOwner(request.resource.data);
+      allow update: if isOwner(uid) || isAdmin() || (isResourceOwner(resource.data) && isResourceOwner(request.resource.data));
+      allow delete: if isOwner(uid) || isAdmin() || isResourceOwner(resource.data);
     }
-    match /admins/{document=**} {
-      allow read: if signedIn();
+    match /teachers_cloud/{uid}/{document=**} {
+      allow read, write: if isOwner(uid) || isAdmin();
+    }
+    match /admins/{uid} {
+      allow get: if isOwner(uid) || isAdmin();
+      allow list: if isAdmin();
       allow write: if false;
     }
     match /registrationKeys/{key} {
@@ -36,7 +54,9 @@ service cloud.firestore {
     match /personalAuthKeys/{tokenId} {
       allow get: if true;
       allow list: if isAdmin();
-      allow create, update, delete: if signedIn();
+      allow create: if isAdmin() || isResourceOwner(request.resource.data);
+      allow update: if isAdmin() || (isResourceOwner(resource.data) && isResourceOwner(request.resource.data));
+      allow delete: if isAdmin() || isResourceOwner(resource.data);
     }
     match /control_configs/{schoolId} {
       allow read: if true;
@@ -68,10 +88,33 @@ service cloud.firestore {
     }
     match /devices/{document=**} { allow read, write: if signedIn(); }
     match /classrooms/{id} { allow read, write: if signedIn(); }
-    match /teacher_lesson_states/{id} { allow read, write: if signedIn(); }
-    match /cloud_connections/{document=**} { allow read, write: if signedIn(); }
-    match /token_requests/{id} { allow read, write: if signedIn(); }
-    match /cloud_pair_sessions/{id} { allow read, write: if signedIn(); }
+    match /teacher_lesson_states/{id} {
+      allow read: if isOwner(id) || isAdmin() || (resource != null && isResourceOwner(resource.data));
+      allow create: if isOwner(id) || isAdmin() || isResourceOwner(request.resource.data);
+      allow update: if isOwner(id) || isAdmin() || (isResourceOwner(resource.data) && isResourceOwner(request.resource.data));
+      allow delete: if isOwner(id) || isAdmin() || isResourceOwner(resource.data);
+    }
+    match /cloud_connections/{uid} {
+      allow read: if isOwner(uid) || isAdmin() || (resource != null && isResourceOwner(resource.data));
+      allow create: if isOwner(uid) || isAdmin() || isResourceOwner(request.resource.data);
+      allow update: if isOwner(uid) || isAdmin() || (isResourceOwner(resource.data) && isResourceOwner(request.resource.data));
+      allow delete: if isOwner(uid) || isAdmin() || isResourceOwner(resource.data);
+    }
+    match /cloud_connections/{uid}/{document=**} {
+      allow read, write: if isOwner(uid) || isAdmin();
+    }
+    match /token_requests/{id} {
+      allow read: if isAdmin() || (resource != null && isResourceOwner(resource.data));
+      allow create: if isAdmin() || isResourceOwner(request.resource.data);
+      allow update: if isAdmin() || (isResourceOwner(resource.data) && isResourceOwner(request.resource.data));
+      allow delete: if isAdmin() || isResourceOwner(resource.data);
+    }
+    match /cloud_pair_sessions/{id} {
+      allow read: if isAdmin() || (resource != null && isResourceOwner(resource.data));
+      allow create: if isAdmin() || isResourceOwner(request.resource.data);
+      allow update: if isAdmin() || (isResourceOwner(resource.data) && isResourceOwner(request.resource.data));
+      allow delete: if isAdmin() || isResourceOwner(resource.data);
+    }
     match /eat_calls/{id} { allow read, write: if signedIn(); }
     match /audit_logs/{id} {
       allow create: if signedIn();
