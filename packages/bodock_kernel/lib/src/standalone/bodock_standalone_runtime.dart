@@ -295,6 +295,9 @@ class BodockStandaloneHost {
         masterKey: effectiveMasterKey,
         fallbackUrl: manifest.url,
       );
+      final validatedUrl = BodockBdmPackageReader.validateManifestUrl(
+        webPayload.url,
+      );
       final injectedHtml = _injectStandalonePrelude(
         webPayload.html,
         moduleId: canonicalId,
@@ -308,7 +311,7 @@ class BodockStandaloneHost {
         syscalls: syscalls,
         evcRuntime: evcRuntime,
         webHtml: injectedHtml,
-        webUrl: webPayload.url,
+        webUrl: validatedUrl,
       );
     }
 

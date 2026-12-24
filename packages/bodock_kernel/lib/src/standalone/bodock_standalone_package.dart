@@ -15,6 +15,9 @@ import 'bodock_standalone_policy.dart';
 /// Maximum allowed size (32 MiB) for a remote `?bdm=` `.BDM` package fetch.
 const int kBodockMaxRemoteBdmBytes = 32 * 1024 * 1024;
 
+/// Maximum number of HTTP redirects followed when fetching a remote `.BDM`.
+const int kBodockMaxRemoteBdmRedirects = 5;
+
 /// Describes a `.BDM` module package to mount into [BodockStandaloneHost] or
 /// [BodockStandaloneApp] from memory bytes, a local file, a Flutter asset, or
 /// a remote HTTPS (or localhost dev HTTP) URL.
@@ -250,13 +253,56 @@ class BodockStandaloneBdmSource {
         final ownsClient = httpClient == null;
         final client = httpClient ?? http.Client();
         try {
-          final request = http.Request('GET', resolved);
-          final streamed = await client.send(request);
+          var currentUri = resolved;
+          late http.StreamedResponse streamed;
+          var redirects = 0;
+          while (true) {
+            final request = http.Request('GET', currentUri)
+              ..followRedirects = false
+              ..maxRedirects = 0;
+            streamed = await client.send(request);
+
+            // Re-validate final request URI in case an underlying platform
+            // client (such as browser Fetch) followed a redirect internally.
+            final finalReqUri = streamed.request?.url;
+            if (finalReqUri != null) {
+              resolveBdmUri(finalReqUri.toString(), baseUri: currentUri);
+            }
+
+            final status = streamed.statusCode;
+            final isRedirect = status == 301 ||
+                status == 302 ||
+                status == 303 ||
+                status == 307 ||
+                status == 308;
+            if (isRedirect) {
+              final location = streamed.headers['location']?.trim() ?? '';
+              await streamed.stream.drain<void>();
+              if (location.isEmpty) {
+                throw BodockBdmPackageException(
+                  code: BodockBdmPackageErrorCodes.fetchFailed,
+                  message: 'BDM 리다이렉트 응답에 Location 헤더가 없습니다: $currentUri',
+                );
+              }
+              redirects++;
+              if (redirects > kBodockMaxRemoteBdmRedirects) {
+                throw BodockBdmPackageException(
+                  code: BodockBdmPackageErrorCodes.fetchFailed,
+                  message: 'BDM URL 리다이렉트 횟수가 허용 상한을 초과했습니다: $currentUri',
+                );
+              }
+              final nextRaw = currentUri.resolve(location).toString();
+              currentUri = resolveBdmUri(nextRaw, baseUri: currentUri);
+              continue;
+            }
+            break;
+          }
+
           if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
             throw BodockBdmPackageException(
               code: BodockBdmPackageErrorCodes.fetchFailed,
               message:
-                  'BDM URL 로드 실패 (HTTP ${streamed.statusCode}): $resolved',
+                  'BDM URL 로드 실패 (HTTP ${streamed.statusCode}): $currentUri',
             );
           }
 

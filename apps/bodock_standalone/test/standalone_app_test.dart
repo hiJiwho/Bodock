@@ -49,6 +49,7 @@ void main() {
       ),
     );
     expect(webQuery.bdmUrl, 'https://cdn.example.com/timer.web.BDM');
+    expect(webQuery.bdmFromQuery, isTrue);
     expect(webQuery.moduleId, 'timer');
     expect(webQuery.title, 'Web Timer');
     final webSource = webQuery.toSource();
@@ -59,6 +60,39 @@ void main() {
       const [r'C:\Users\teacher\Downloads\demo.flutter.BDM'],
     );
     expect(positional.bdmFilePath, r'C:\Users\teacher\Downloads\demo.flutter.BDM');
+  });
+
+  test('bodockRequiresCrossOriginBdmConfirmation distinguishes same-origin, allowlisted, and cross-origin URLs', () {
+    final appOrigin = Uri.parse('https://standalone.example.com/app/');
+    expect(
+      bodockRequiresCrossOriginBdmConfirmation(
+        'https://standalone.example.com/mods/demo.web.BDM',
+        currentOriginUri: appOrigin,
+      ),
+      isFalse,
+    );
+    expect(
+      bodockRequiresCrossOriginBdmConfirmation(
+        './mods/demo.web.BDM',
+        currentOriginUri: appOrigin,
+      ),
+      isFalse,
+    );
+    expect(
+      bodockRequiresCrossOriginBdmConfirmation(
+        'https://cdn.example.com/mods/demo.web.BDM',
+        currentOriginUri: appOrigin,
+      ),
+      isTrue,
+    );
+    expect(
+      bodockRequiresCrossOriginBdmConfirmation(
+        'https://cdn.example.com/mods/demo.web.BDM',
+        currentOriginUri: appOrigin,
+        allowedOrigins: const {'https://cdn.example.com'},
+      ),
+      isFalse,
+    );
   });
 
   testWidgets('BodockStandaloneRunnerApp shows guidance screen with BDM file picker button when no BDM is configured', (tester) async {
@@ -124,11 +158,12 @@ void main() {
     );
   });
 
-  testWidgets('BodockStandaloneRunnerApp loads ?bdm=<https-url> and scrubs query parameter', (tester) async {
+  testWidgets('Cross-origin ?bdm=<https-url> requires explicit confirmation before fetch and scrubs param on launch', (tester) async {
     final scrubbed = <List<String>>[];
     bodockWebDebugOnScrubQueryParams = scrubbed.add;
     addTearDown(() => bodockWebDebugOnScrubQueryParams = null);
 
+    var fetchCount = 0;
     final webZip = _zipBytes({
       'manifest.json': utf8.encode(jsonEncode({
         'id': 'query-demo-web',
@@ -154,6 +189,7 @@ void main() {
         launchConfig: cfg,
         hostConfig: const BodockStandaloneHostConfig(useInMemoryStorage: true),
         urlLoader: (uri) async {
+          fetchCount++;
           expect(uri.toString(), 'https://cdn.example.com/query-demo-web.web.BDM');
           return webZip;
         },
@@ -162,9 +198,98 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    // Cross-origin URL MUST NOT fetch until user confirms.
+    expect(fetchCount, 0);
+    expect(
+      find.byKey(const Key('bodock_standalone_cross_origin_confirm_view')),
+      findsOneWidget,
+    );
+    expect(find.text('외부 출처 BDM 모듈을 실행하시겠습니까?'), findsOneWidget);
+
+    // Confirm -> fetches, scrubs bdm=, and mounts.
+    await tester.tap(
+      find.byKey(const Key('bodock_standalone_confirm_remote_bdm_button')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(fetchCount, 1);
     expect(find.text('url-mounted:query-demo-web'), findsOneWidget);
     expect(scrubbed, isNotEmpty);
     expect(scrubbed.last, contains('bdm'));
+  });
+
+  testWidgets('Cancelling cross-origin ?bdm= confirmation scrubs param and returns to file picker screen', (tester) async {
+    final scrubbed = <List<String>>[];
+    bodockWebDebugOnScrubQueryParams = scrubbed.add;
+    addTearDown(() => bodockWebDebugOnScrubQueryParams = null);
+
+    var fetchCount = 0;
+    final cfg = BodockStandaloneLaunchConfig.parse(
+      const [],
+      browserUri: Uri.parse(
+        'https://standalone.example.com/?bdm=https%3A%2F%2Fcdn.example.com%2Funtrusted.web.BDM',
+      ),
+    );
+
+    await tester.pumpWidget(
+      BodockStandaloneRunnerApp(
+        launchConfig: cfg,
+        urlLoader: (uri) async {
+          fetchCount++;
+          return Uint8List(0);
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const Key('bodock_standalone_cancel_remote_bdm_button')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(fetchCount, 0);
+    expect(scrubbed, isNotEmpty);
+    expect(scrubbed.last, contains('bdm'));
+    expect(
+      find.byKey(const Key('bodock_standalone_pick_bdm_button')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('Same-origin ?bdm= loads immediately without cross-origin confirmation prompt', (tester) async {
+    final webZip = _zipBytes({
+      'manifest.json': utf8.encode(jsonEncode({
+        'id': 'same-origin-web',
+        'name': 'Same Origin Web',
+        'version': '1.0.0',
+        'tier': 'third',
+        'format': 'web.BDM',
+      })),
+      'index.html': utf8.encode('<html><body>Same Origin</body></html>'),
+    });
+
+    final cfg = BodockStandaloneLaunchConfig.parse(
+      const [],
+      browserUri: Uri.parse(
+        'https://standalone.example.com/?bdm=https%3A%2F%2Fstandalone.example.com%2Fmods%2Fsame-origin-web.web.BDM',
+      ),
+    );
+
+    await tester.pumpWidget(
+      BodockStandaloneRunnerApp(
+        launchConfig: cfg,
+        hostConfig: const BodockStandaloneHostConfig(useInMemoryStorage: true),
+        urlLoader: (uri) async => webZip,
+        onOpenWebView: (html, url, moduleId) => Text('same-mounted:$moduleId'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const Key('bodock_standalone_cross_origin_confirm_view')),
+      findsNothing,
+    );
+    expect(find.text('same-mounted:same-origin-web'), findsOneWidget);
   });
 
   testWidgets('BodockStandaloneApp mounts a real .web.BDM ZIP with standalone BodockSDK prelude', (tester) async {

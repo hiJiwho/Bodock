@@ -925,41 +925,179 @@ void main() {
       expect(onlyBdm.toString(), 'https://standalone.example.com/app');
     });
 
+    test('HTTP redirect re-validates hop/final URL as https (rejects downgrade to http://, allows https->https)', () async {
+      final validWebZip = _buildZipBytes({
+        'manifest.json': utf8.encode(jsonEncode({
+          'id': 'redirect-web-mod',
+          'name': 'Redirect Web',
+          'version': '1.0.0',
+          'tier': 'third',
+          'format': 'web.BDM',
+        })),
+        'index.html': utf8.encode('<html><body>Redirect OK</body></html>'),
+      });
+
+      final host = BodockStandaloneHost(
+        hostConfig: const BodockStandaloneHostConfig(useInMemoryStorage: true),
+      );
+      addTearDown(host.dispose);
+
+      // 1. HTTPS -> HTTP (non-localhost) redirect MUST be rejected
+      final downgradeClient = _FakeRedirectHttpClient({
+        'https://cdn.example.com/start.web.BDM': _FakeHttpReply(
+          statusCode: 302,
+          headers: {'location': 'http://evil.example.com/payload.web.BDM'},
+          bodyBytes: Uint8List(0),
+        ),
+      });
+      await expectLater(
+        () => host.stageRemoteBdmUrl(
+          'https://cdn.example.com/start.web.BDM',
+          httpClient: downgradeClient,
+        ),
+        throwsA(
+          isA<BodockBdmPackageException>().having(
+            (e) => e.code,
+            'code',
+            BodockBdmPackageErrorCodes.invalidUrl,
+          ),
+        ),
+      );
+
+      // 2. HTTPS -> HTTPS redirect succeeds
+      final httpsRedirectClient = _FakeRedirectHttpClient({
+        'https://cdn.example.com/start.web.BDM': _FakeHttpReply(
+          statusCode: 302,
+          headers: {'location': 'https://cdn2.example.com/final.web.BDM'},
+          bodyBytes: Uint8List(0),
+        ),
+        'https://cdn2.example.com/final.web.BDM': _FakeHttpReply(
+          statusCode: 200,
+          headers: {'content-type': 'application/zip'},
+          bodyBytes: validWebZip,
+        ),
+      });
+      final mount = await host.stageRemoteBdmUrl(
+        'https://cdn.example.com/start.web.BDM',
+        httpClient: httpsRedirectClient,
+      );
+      expect(mount.moduleId, 'redirect-web-mod');
+
+      // 3. Underlying client returning an internally-redirected non-https final request URL MUST be rejected
+      final internalDowngradeClient = _FakeStreamingHttpClient(
+        statusCode: 200,
+        headers: {'content-type': 'application/zip'},
+        bodyBytes: validWebZip,
+        finalRequestUri: Uri.parse('http://evil.example.com/hijacked.web.BDM'),
+      );
+      await expectLater(
+        () => host.stageRemoteBdmUrl(
+          'https://cdn.example.com/start.web.BDM',
+          httpClient: internalDowngradeClient,
+        ),
+        throwsA(
+          isA<BodockBdmPackageException>().having(
+            (e) => e.code,
+            'code',
+            BodockBdmPackageErrorCodes.invalidUrl,
+          ),
+        ),
+      );
+    });
+
+    test('manifest.url validates http(s) scheme only and rejects javascript:/data:/file:/blob:', () async {
+      for (final badUrl in const [
+        'javascript:alert(1)',
+        'data:text/html,<script>alert(1)</script>',
+        'file:///etc/passwd',
+        'blob:https://example.com/uuid-1',
+      ]) {
+        final badZip = _buildZipBytes({
+          'manifest.json': utf8.encode(jsonEncode({
+            'id': 'bad-url-web',
+            'name': 'Bad URL Web',
+            'version': '1.0.0',
+            'tier': 'third',
+            'format': 'web.BDM',
+            'url': badUrl,
+          })),
+          'index.html': utf8.encode('<html><body>Hi</body></html>'),
+        });
+        expect(
+          () => BodockBdmPackageReader.readZipBytes(
+            badZip,
+            fileName: 'bad-url-web.web.BDM',
+          ),
+          throwsA(
+            isA<BodockBdmPackageException>().having(
+              (e) => e.code,
+              'code',
+              BodockBdmPackageErrorCodes.invalidUrl,
+            ),
+          ),
+          reason: 'Should reject manifest.url: $badUrl',
+        );
+      }
+
+      // Valid https manifest.url passes
+      final goodZip = _buildZipBytes({
+        'manifest.json': utf8.encode(jsonEncode({
+          'id': 'good-url-web',
+          'name': 'Good URL Web',
+          'version': '1.0.0',
+          'tier': 'third',
+          'format': 'web.BDM',
+          'url': 'https://example.com/app/index.html',
+        })),
+      });
+      final parsed = BodockBdmPackageReader.readZipBytes(
+        goodZip,
+        fileName: 'good-url-web.web.BDM',
+      );
+      expect(parsed.webUrl, 'https://example.com/app/index.html');
+    });
+
     testWidgets('BodockStandaloneApp revokes blob: URL on module switch and dispose', (tester) async {
       final revoked = <String>[];
       bodockWebDebugOnRevokeObjectUrl = revoked.add;
       addTearDown(() => bodockWebDebugOnRevokeObjectUrl = null);
 
-      final blobZip1 = _buildZipBytes({
+      final blobHost = _BlobUrlTestStandaloneHost(
+        blobUrlByFileName: const {
+          'blob-mod-1.web.BDM': 'blob:https://standalone.example.com/uuid-1',
+          'blob-mod-2.web.BDM': 'blob:https://standalone.example.com/uuid-2',
+        },
+      );
+      addTearDown(blobHost.dispose);
+
+      final zip1 = _buildZipBytes({
         'manifest.json': utf8.encode(jsonEncode({
           'id': 'blob-mod-1',
           'name': 'Blob 1',
           'version': '1.0.0',
           'tier': 'third',
           'format': 'web.BDM',
-          'url': 'blob:https://standalone.example.com/uuid-1',
         })),
         'index.html': utf8.encode('<html><body>1</body></html>'),
       });
-      final blobZip2 = _buildZipBytes({
+      final zip2 = _buildZipBytes({
         'manifest.json': utf8.encode(jsonEncode({
           'id': 'blob-mod-2',
           'name': 'Blob 2',
           'version': '1.0.0',
           'tier': 'third',
           'format': 'web.BDM',
-          'url': 'blob:https://standalone.example.com/uuid-2',
         })),
         'index.html': utf8.encode('<html><body>2</body></html>'),
       });
 
       await tester.pumpWidget(
         BodockStandaloneApp(
+          host: blobHost,
           source: BodockStandaloneBdmSource.bytes(
-            blobZip1,
+            zip1,
             fileName: 'blob-mod-1.web.BDM',
           ),
-          hostConfig: const BodockStandaloneHostConfig(useInMemoryStorage: true),
           onOpenWebView: (html, url, moduleId) => Text('view:$moduleId'),
         ),
       );
@@ -969,11 +1107,11 @@ void main() {
       // Switch to second module -> first blob URL must be revoked
       await tester.pumpWidget(
         BodockStandaloneApp(
+          host: blobHost,
           source: BodockStandaloneBdmSource.bytes(
-            blobZip2,
+            zip2,
             fileName: 'blob-mod-2.web.BDM',
           ),
-          hostConfig: const BodockStandaloneHostConfig(useInMemoryStorage: true),
           onOpenWebView: (html, url, moduleId) => Text('view:$moduleId'),
         ),
       );
@@ -1020,20 +1158,93 @@ class _FakeStreamingHttpClient extends http.BaseClient {
     required this.statusCode,
     required this.headers,
     required this.bodyBytes,
+    this.finalRequestUri,
   });
 
   final int statusCode;
   final Map<String, String> headers;
   final Uint8List bodyBytes;
+  final Uri? finalRequestUri;
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final effectiveRequest = finalRequestUri != null
+        ? http.Request(request.method, finalRequestUri!)
+        : request;
     return http.StreamedResponse(
       Stream<List<int>>.value(bodyBytes),
       statusCode,
       contentLength: int.tryParse(headers['content-length'] ?? ''),
       headers: headers,
+      request: effectiveRequest,
+    );
+  }
+}
+
+class _FakeHttpReply {
+  const _FakeHttpReply({
+    required this.statusCode,
+    required this.headers,
+    required this.bodyBytes,
+  });
+
+  final int statusCode;
+  final Map<String, String> headers;
+  final Uint8List bodyBytes;
+}
+
+class _FakeRedirectHttpClient extends http.BaseClient {
+  _FakeRedirectHttpClient(this.routes);
+
+  final Map<String, _FakeHttpReply> routes;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final reply = routes[request.url.toString()];
+    if (reply == null) {
+      return http.StreamedResponse(
+        const Stream<List<int>>.empty(),
+        404,
+        request: request,
+      );
+    }
+    return http.StreamedResponse(
+      Stream<List<int>>.value(reply.bodyBytes),
+      reply.statusCode,
+      contentLength: int.tryParse(reply.headers['content-length'] ?? ''),
+      headers: reply.headers,
       request: request,
+    );
+  }
+}
+
+class _BlobUrlTestStandaloneHost extends BodockStandaloneHost {
+  _BlobUrlTestStandaloneHost({required this.blobUrlByFileName})
+      : super(
+          hostConfig: const BodockStandaloneHostConfig(useInMemoryStorage: true),
+        );
+
+  final Map<String, String> blobUrlByFileName;
+
+  @override
+  Future<BodockStandaloneMountResult> mountBdm(
+    BodockStandaloneBdmSource source, {
+    AssetBundle? assetBundle,
+  }) async {
+    final base = await super.mountBdm(source, assetBundle: assetBundle);
+    final blobUrl = blobUrlByFileName[source.fileName ?? ''];
+    if (blobUrl == null) return base;
+    return BodockStandaloneMountResult(
+      moduleId: base.moduleId,
+      manifest: base.manifest,
+      modKind: base.modKind,
+      eligibility: base.eligibility,
+      hostApi: base.hostApi,
+      syscalls: base.syscalls,
+      evcRuntime: base.evcRuntime,
+      webHtml: base.webHtml,
+      webUrl: blobUrl,
+      fromZip: base.fromZip,
     );
   }
 }

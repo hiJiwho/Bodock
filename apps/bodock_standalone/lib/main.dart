@@ -10,6 +10,41 @@ const String _kDefinedBdmUrl = String.fromEnvironment('BDM_URL');
 const String _kDefinedModuleId = String.fromEnvironment('MODULE_ID');
 const String _kDefinedTitle = String.fromEnvironment('APP_TITLE');
 
+/// Returns `true` when [rawUrl] is a valid remote `.BDM` URL pointing to a
+/// different origin than [currentOriginUri] and is not present in
+/// [allowedOrigins].
+bool bodockRequiresCrossOriginBdmConfirmation(
+  String rawUrl, {
+  Uri? currentOriginUri,
+  Set<String> allowedOrigins = const <String>{},
+}) {
+  final originUri = currentOriginUri ?? (kIsWeb ? Uri.base : null);
+  if (originUri == null || !originUri.hasScheme) return false;
+  final originScheme = originUri.scheme.toLowerCase();
+  if (originScheme != 'http' && originScheme != 'https') return false;
+
+  final Uri resolved;
+  try {
+    resolved = BodockStandaloneBdmSource.resolveBdmUri(
+      rawUrl,
+      baseUri: originUri,
+    );
+  } catch (_) {
+    // Let the normal loader error path report invalid URLs.
+    return false;
+  }
+
+  final currentOrigin = originUri.origin.toLowerCase();
+  final targetOrigin = resolved.origin.toLowerCase();
+  if (targetOrigin == currentOrigin) return false;
+
+  final normalizedAllowed =
+      allowedOrigins.map((e) => e.trim().toLowerCase()).toSet();
+  if (normalizedAllowed.contains(targetOrigin)) return false;
+
+  return true;
+}
+
 /// Parsed standalone launch configuration from CLI flags, `--dart-define`,
 /// or Web `?bdm=<url>` query parameters.
 class BodockStandaloneLaunchConfig {
@@ -19,6 +54,8 @@ class BodockStandaloneLaunchConfig {
     this.bdmUrl,
     this.moduleId,
     this.title,
+    this.browserUri,
+    this.bdmFromQuery = false,
   });
 
   final String? bdmFilePath;
@@ -26,6 +63,8 @@ class BodockStandaloneLaunchConfig {
   final String? bdmUrl;
   final String? moduleId;
   final String? title;
+  final Uri? browserUri;
+  final bool bdmFromQuery;
 
   static bool _looksLikeRemoteUrl(String value) {
     final lower = value.trim().toLowerCase();
@@ -84,12 +123,14 @@ class BodockStandaloneLaunchConfig {
         definedModuleId.trim().isNotEmpty ? definedModuleId.trim() : null;
     String? title =
         definedTitle.trim().isNotEmpty ? definedTitle.trim() : null;
+    var bdmFromQuery = false;
 
     final effectiveBrowserUri = browserUri ?? (kIsWeb ? Uri.base : null);
     if (effectiveBrowserUri != null) {
       final qBdm = effectiveBrowserUri.queryParameters['bdm']?.trim();
       if (qBdm != null && qBdm.isNotEmpty) {
         bdmUrl = qBdm;
+        bdmFromQuery = true;
       }
       final qModule = effectiveBrowserUri.queryParameters['module']?.trim();
       if (qModule != null && qModule.isNotEmpty) {
@@ -108,11 +149,13 @@ class BodockStandaloneLaunchConfig {
         final value = trimmed.substring('--bdm='.length).trim();
         if (_looksLikeRemoteUrl(value)) {
           bdmUrl = value;
+          bdmFromQuery = false;
         } else {
           bdmFile = value;
         }
       } else if (trimmed.startsWith('--bdm-url=')) {
         bdmUrl = trimmed.substring('--bdm-url='.length).trim();
+        bdmFromQuery = false;
       } else if (trimmed.startsWith('--bdm-asset=')) {
         bdmAsset = trimmed.substring('--bdm-asset='.length).trim();
       } else if (trimmed.startsWith('--module=')) {
@@ -125,6 +168,7 @@ class BodockStandaloneLaunchConfig {
           bdmUrl == null) {
         if (_looksLikeRemoteUrl(trimmed)) {
           bdmUrl = trimmed;
+          bdmFromQuery = false;
         } else {
           bdmFile = trimmed;
         }
@@ -134,6 +178,7 @@ class BodockStandaloneLaunchConfig {
     if (bdmFile != null && _looksLikeRemoteUrl(bdmFile) && bdmUrl == null) {
       bdmUrl = bdmFile;
       bdmFile = null;
+      bdmFromQuery = false;
     }
 
     return BodockStandaloneLaunchConfig(
@@ -142,6 +187,8 @@ class BodockStandaloneLaunchConfig {
       bdmUrl: bdmUrl,
       moduleId: moduleId,
       title: title,
+      browserUri: effectiveBrowserUri,
+      bdmFromQuery: bdmFromQuery,
     );
   }
 }
@@ -162,6 +209,7 @@ class BodockStandaloneRunnerApp extends StatefulWidget {
     this.onPickBdmFile,
     this.onOpenWebView,
     this.urlLoader,
+    this.allowedRemoteOrigins = const <String>{},
   });
 
   final BodockStandaloneLaunchConfig launchConfig;
@@ -171,6 +219,7 @@ class BodockStandaloneRunnerApp extends StatefulWidget {
   final Widget Function(String? html, String? url, String moduleId)?
       onOpenWebView;
   final Future<Uint8List> Function(Uri uri)? urlLoader;
+  final Set<String> allowedRemoteOrigins;
 
   @override
   State<BodockStandaloneRunnerApp> createState() =>
@@ -179,6 +228,8 @@ class BodockStandaloneRunnerApp extends StatefulWidget {
 
 class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
   BodockStandaloneBdmSource? _selectedSource;
+  String? _confirmedRemoteUrl;
+  bool _dismissedRemoteQuery = false;
   bool _picking = false;
   String? _pickerError;
 
@@ -224,11 +275,134 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
     }
   }
 
+  Widget _buildCrossOriginConfirmScreen(String remoteUrl) {
+    Uri? parsed;
+    try {
+      parsed = BodockStandaloneBdmSource.resolveBdmUri(
+        remoteUrl,
+        baseUri: widget.launchConfig.browserUri,
+      );
+    } catch (_) {}
+    final originLabel = parsed?.origin ?? remoteUrl;
+
+    return MaterialApp(
+      title: widget.launchConfig.title ?? 'Bo-dock Standalone',
+      debugShowCheckedModeBanner: false,
+      theme: bodockThemeData(),
+      home: Scaffold(
+        backgroundColor: BodockSurfaceTokens.bg,
+        appBar: AppBar(
+          title: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.security_rounded, size: 20),
+              SizedBox(width: 8),
+              Text('Bo-dock Standalone'),
+            ],
+          ),
+        ),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 500),
+              child: Card(
+                key: const Key('bodock_standalone_cross_origin_confirm_view'),
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.warning_amber_rounded,
+                        size: 44,
+                        color: Colors.orangeAccent,
+                      ),
+                      const SizedBox(height: 12),
+                      const Text(
+                        '외부 출처 BDM 모듈을 실행하시겠습니까?',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        '신뢰할 수 있는 출처인지 확인한 뒤 실행하세요.\n출처: $originLabel',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 13, color: Colors.grey),
+                      ),
+                      const SizedBox(height: 8),
+                      SelectableText(
+                        remoteUrl,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      const SizedBox(height: 20),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          OutlinedButton(
+                            key: const Key(
+                              'bodock_standalone_cancel_remote_bdm_button',
+                            ),
+                            onPressed: () {
+                              bodockWebScrubQueryParams(const <String>['bdm']);
+                              setState(() {
+                                _dismissedRemoteQuery = true;
+                              });
+                            },
+                            child: const Text('취소'),
+                          ),
+                          const SizedBox(width: 12),
+                          FilledButton(
+                            key: const Key(
+                              'bodock_standalone_confirm_remote_bdm_button',
+                            ),
+                            onPressed: () {
+                              setState(() {
+                                _confirmedRemoteUrl = remoteUrl;
+                              });
+                            },
+                            child: const Text('실행'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final source = _selectedSource ??
-        widget.sourceOverride ??
-        widget.launchConfig.toSource(urlLoader: widget.urlLoader);
+    final remoteQueryUrl =
+        (!_dismissedRemoteQuery && widget.launchConfig.bdmFromQuery)
+            ? widget.launchConfig.bdmUrl?.trim()
+            : null;
+    if (_selectedSource == null &&
+        widget.sourceOverride == null &&
+        remoteQueryUrl != null &&
+        remoteQueryUrl.isNotEmpty &&
+        _confirmedRemoteUrl != remoteQueryUrl &&
+        bodockRequiresCrossOriginBdmConfirmation(
+          remoteQueryUrl,
+          currentOriginUri: widget.launchConfig.browserUri,
+          allowedOrigins: widget.allowedRemoteOrigins,
+        )) {
+      return _buildCrossOriginConfirmScreen(remoteQueryUrl);
+    }
+
+    final configSource = _dismissedRemoteQuery
+        ? null
+        : widget.launchConfig.toSource(urlLoader: widget.urlLoader);
+    final source = _selectedSource ?? widget.sourceOverride ?? configSource;
     if (source != null) {
       return BodockStandaloneApp(
         source: source,
