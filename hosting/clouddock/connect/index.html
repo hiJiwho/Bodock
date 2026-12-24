@@ -1070,6 +1070,15 @@
         .join("");
     }
 
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
     function setStatus(type, html) {
       const box = document.getElementById("statusBox");
       if (!html) {
@@ -1447,7 +1456,7 @@
         await ensureGoogleSignIn(true);
         setStatus("info", "계정이 전환되었습니다. 승인 버튼을 눌러 교실과 연결하세요.");
       } catch (err) {
-        setStatus("error", err.message || "계정 전환 중 오류가 발생했습니다.");
+        setStatus("error", escapeHtml(err && err.message ? err.message : "계정 전환 중 오류가 발생했습니다."));
       }
     }
 
@@ -1548,13 +1557,13 @@
         setStatus(
           "success",
           `<strong>교실 CloudDock 연결이 완료되었습니다!</strong><br>` +
-          `${signed.teacherName} 선생님의 Google Drive 수업 자료가 1초 내에 칠판 홈 위젯에 자동 표시됩니다.`
+          `${escapeHtml(signed.teacherName)} 선생님의 Google Drive 수업 자료가 1초 내에 칠판 홈 위젯에 자동 표시됩니다.`
         );
       } catch (err) {
         isSubmitting = false;
         setButtonBusy("qrApproveBtn", "qrApproveSpinner", "qrApproveIcon", false);
         updateProgressStepper();
-        setStatus("error", "연결 오류: " + (err && err.message ? err.message : String(err)));
+        setStatus("error", "연결 오류: " + escapeHtml(err && err.message ? err.message : String(err)));
       }
     }
 
@@ -1577,7 +1586,7 @@
         setStatus("error", "교실 연결 요청을 거절했습니다. 칠판 세션이 안전하게 종료됩니다.");
       } catch (err) {
         btn.disabled = false;
-        setStatus("error", "거절 전송 실패: " + (err && err.message ? err.message : String(err)));
+        setStatus("error", "거절 전송 실패: " + escapeHtml(err && err.message ? err.message : String(err)));
       }
     }
 
@@ -1706,13 +1715,13 @@
         setStatus(
           "success",
           `<strong>Stegano OTP 연결 승인 완료!</strong><br>` +
-          `Cloud #${decoded.cloudId} (버킷 #${decoded.minuteBucket}) · ${signed.teacherName} 선생님의 Drive 수업 자료가 칠판 위젯에 자동 표시됩니다.`
+          `Cloud #${escapeHtml(decoded.cloudId)} (버킷 #${escapeHtml(decoded.minuteBucket)}) · ${escapeHtml(signed.teacherName)} 선생님의 Drive 수업 자료가 칠판 위젯에 자동 표시됩니다.`
         );
       } catch (err) {
         isSubmitting = false;
         setButtonBusy("otpConnectBtn", "otpConnectSpinner", null, false);
         updateProgressStepper();
-        setStatus("error", "OTP 연결 실패: " + (err && err.message ? err.message : String(err)));
+        setStatus("error", "OTP 연결 실패: " + escapeHtml(err && err.message ? err.message : String(err)));
       }
     }
 
@@ -1748,7 +1757,7 @@
           setStatus("info", "Google 로그인이 완료되었습니다. 버튼을 눌러 교실 칠판 위젯 연결을 마무리하세요.");
         }
       } catch (err) {
-        setStatus("error", "로그인 처리 중 오류: " + (err && err.message ? err.message : String(err)));
+        setStatus("error", "로그인 처리 중 오류: " + escapeHtml(err && err.message ? err.message : String(err)));
       }
 
       // Keep OTP minute bucket indicator fresh
