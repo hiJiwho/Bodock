@@ -210,14 +210,42 @@
       const STORAGE_KEY = 'bodock_web_meal_prefs_v1';
 
       const AUTH_STORAGE_KEY = 'bodock_web_rtdb_id_token_v1';
+      const SENSITIVE_URL_KEYS = ['firebaseIdToken', 'idToken', 'auth', 'token', 'accessToken', 'access_token', 'refreshToken', 'refresh_token'];
+      const INVALID_RTDB_KEY_RE = /[.#$\[\]\/]/;
       const $ = (id) => document.getElementById(id);
       const params = new URLSearchParams(location.search);
+      const hashParams = new URLSearchParams((location.hash || '').replace(/^#/, ''));
+
+      function getParam(key) {
+        return (hashParams.get(key) || params.get(key) || '').trim();
+      }
+
+      function scrubSensitiveUrlParams() {
+        try {
+          const cleanQuery = new URLSearchParams(location.search);
+          const cleanHash = new URLSearchParams((location.hash || '').replace(/^#/, ''));
+          let mutated = false;
+          for (const key of SENSITIVE_URL_KEYS) {
+            if (cleanQuery.has(key)) { cleanQuery.delete(key); mutated = true; }
+            if (cleanHash.has(key)) { cleanHash.delete(key); mutated = true; }
+          }
+          if (mutated && typeof history !== 'undefined' && typeof history.replaceState === 'function') {
+            const qStr = cleanQuery.toString();
+            const hStr = cleanHash.toString();
+            const cleanUrl = location.pathname + (qStr ? '?' + qStr : '') + (hStr ? '#' + hStr : '');
+            history.replaceState(null, '', cleanUrl);
+          }
+        } catch (_) {}
+      }
 
       function resolveAuthToken() {
+        const fromHash = (hashParams.get('firebaseIdToken') || hashParams.get('idToken') || hashParams.get('auth') || '').trim();
         const fromQuery = (params.get('firebaseIdToken') || params.get('idToken') || params.get('auth') || '').trim();
-        if (fromQuery) {
-          try { sessionStorage.setItem(AUTH_STORAGE_KEY, fromQuery); } catch (_) {}
-          return fromQuery;
+        const incoming = fromHash || fromQuery;
+        if (incoming) {
+          try { sessionStorage.setItem(AUTH_STORAGE_KEY, incoming); } catch (_) {}
+          scrubSensitiveUrlParams();
+          return incoming;
         }
         try { return (sessionStorage.getItem(AUTH_STORAGE_KEY) || '').trim(); } catch (_) { return ''; }
       }
@@ -229,19 +257,22 @@
       }
 
       function loadPrefs() {
+        resolveAuthToken();
+        scrubSensitiveUrlParams();
         try {
-          const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
-          $('schoolId').value = params.get('school') || params.get('schoolId') || saved.schoolId || '';
-          $('atptCode').value = params.get('atpt') || saved.atptCode || '';
-          $('schulCode').value = params.get('schul') || saved.schulCode || '';
-          $('senderName').value = params.get('sender') || saved.senderName || '교사';
-          if (params.get('grade')) $('callGrade').value = params.get('grade');
-          if (params.get('class')) $('callClass').value = params.get('class');
-          if (params.get('teacherName') || params.get('email')) {
-            const name = params.get('teacherName') || params.get('email');
-            $('senderName').value = name;
-            $('authHint').textContent = '로그인된 교사 계정: ' + name;
-            $('loginBtn').textContent = name;
+          const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+          const saved = parsed && typeof parsed === 'object' ? parsed : {};
+          $('schoolId').value = getParam('school') || getParam('schoolId') || saved.schoolId || '';
+          $('atptCode').value = getParam('atpt') || saved.atptCode || '';
+          $('schulCode').value = getParam('schul') || saved.schulCode || '';
+          $('senderName').value = getParam('sender') || saved.senderName || '교사';
+          if (getParam('grade')) $('callGrade').value = getParam('grade');
+          if (getParam('class')) $('callClass').value = getParam('class');
+          const teacherLabel = getParam('teacherName') || getParam('email');
+          if (teacherLabel) {
+            $('senderName').value = teacherLabel;
+            $('authHint').textContent = '로그인된 교사 계정: ' + teacherLabel;
+            $('loginBtn').textContent = teacherLabel;
           }
         } catch (_) {}
       }
@@ -272,8 +303,8 @@
       $('sendCallBtn').addEventListener('click', async () => {
         savePrefs();
         const school = $('schoolId').value.trim().toLowerCase();
-        if (!school) {
-          showStatus('err', '학교 코드(schoolCode)를 입력해 주세요.');
+        if (!school || INVALID_RTDB_KEY_RE.test(school)) {
+          showStatus('err', '유효한 학교 코드(schoolCode)를 입력해 주세요.');
           return;
         }
         const grade = parseInt($('callGrade').value, 10);
@@ -331,6 +362,10 @@
           const url = 'https://open.neis.go.kr/hub/mealServiceDietInfo?Type=json&ATPT_OFCDC_SC_CODE=' +
             encodeURIComponent(atpt) + '&SD_SCHUL_CODE=' + encodeURIComponent(schul) + '&MLSV_YMD=' + ymd;
           const resp = await fetch(url);
+          if (!resp.ok) {
+            $('mealMeta').textContent = 'NEIS 급식 조회에 실패했습니다 (HTTP ' + resp.status + ').';
+            return;
+          }
           const data = await resp.json();
           const rows = data && data.mealServiceDietInfo && data.mealServiceDietInfo[1] && data.mealServiceDietInfo[1].row;
           if (!Array.isArray(rows) || rows.length === 0) {
