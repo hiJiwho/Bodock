@@ -71,6 +71,7 @@ class BodockParsedBdmPackage {
 class BodockBdmPackageReader {
   const BodockBdmPackageReader._();
 
+  static const int maxCompressedArchiveBytes = 64 * 1024 * 1024;
   static const int maxEntryCount = 2048;
   static const int maxSingleEntryBytes = 16 * 1024 * 1024;
   static const int maxManifestBytes = 256 * 1024;
@@ -153,6 +154,13 @@ class BodockBdmPackageReader {
         message: 'BDM 패키지 데이터가 비어 있습니다.',
       );
     }
+    if (bytes.length > maxCompressedArchiveBytes) {
+      throw BodockBdmPackageException(
+        code: BodockBdmPackageErrorCodes.tooLarge,
+        message:
+            'BDM 압축 패키지 크기 상한($maxCompressedArchiveBytes바이트)을 초과했습니다 (${bytes.length}바이트).',
+      );
+    }
 
     var payload = bytes;
     if (looksLikeBdec(payload)) {
@@ -176,6 +184,8 @@ class BodockBdmPackageReader {
         message: '유효한 ZIP 기반 .BDM 패키지가 아닙니다.',
       );
     }
+
+    _preflightZipCentralDirectory(payload);
 
     final Archive archive;
     try {
@@ -418,6 +428,82 @@ class BodockBdmPackageReader {
 
     _assertInlinedHtmlLimit(html);
     return html;
+  }
+
+  /// Inspects ZIP End-of-Central-Directory and Central Directory headers
+  /// *before* invoking [ZipDecoder.decodeBytes] so ZIP bombs declaring huge
+  /// entry counts or uncompressed sizes are rejected without allocating
+  /// decompression buffers.
+  static void _preflightZipCentralDirectory(Uint8List payload) {
+    if (payload.length > maxCompressedArchiveBytes) {
+      throw BodockBdmPackageException(
+        code: BodockBdmPackageErrorCodes.tooLarge,
+        message:
+            'BDM 압축 패키지 크기 상한($maxCompressedArchiveBytes바이트)을 초과했습니다 (${payload.length}바이트).',
+      );
+    }
+    if (payload.length < 22) return;
+    final view = ByteData.sublistView(payload);
+    final minEocdOffset =
+        payload.length > 65557 ? payload.length - 65557 : 0;
+    var eocdOffset = -1;
+    for (var i = payload.length - 22; i >= minEocdOffset; i--) {
+      if (view.getUint32(i, Endian.little) == 0x06054b50) {
+        final commentLen = view.getUint16(i + 20, Endian.little);
+        if (i + 22 + commentLen == payload.length) {
+          eocdOffset = i;
+          break;
+        }
+      }
+    }
+    if (eocdOffset < 0) return;
+
+    final totalEntries = view.getUint16(eocdOffset + 10, Endian.little);
+    final cdSize = view.getUint32(eocdOffset + 12, Endian.little);
+    final cdOffset = view.getUint32(eocdOffset + 16, Endian.little);
+    if (totalEntries == 0xFFFF ||
+        cdSize == 0xFFFFFFFF ||
+        cdOffset == 0xFFFFFFFF) {
+      throw const BodockBdmPackageException(
+        code: BodockBdmPackageErrorCodes.tooLarge,
+        message: 'ZIP64 초대용량 아카이브는 지원하지 않습니다.',
+      );
+    }
+    if (totalEntries > maxEntryCount) {
+      throw BodockBdmPackageException(
+        code: BodockBdmPackageErrorCodes.tooLarge,
+        message:
+            'BDM ZIP 항목 수가 상한($maxEntryCount개)을 초과했습니다 ($totalEntries개).',
+      );
+    }
+    if (cdOffset + cdSize > eocdOffset) return;
+
+    var pos = cdOffset;
+    var totalUncompressed = 0;
+    for (var i = 0; i < totalEntries && pos + 46 <= cdOffset + cdSize; i++) {
+      if (view.getUint32(pos, Endian.little) != 0x02014b50) break;
+      final uncompressedSize = view.getUint32(pos + 24, Endian.little);
+      final nameLen = view.getUint16(pos + 28, Endian.little);
+      final extraLen = view.getUint16(pos + 30, Endian.little);
+      final commentLen = view.getUint16(pos + 32, Endian.little);
+      if (uncompressedSize == 0xFFFFFFFF ||
+          uncompressedSize > maxSingleEntryBytes) {
+        throw BodockBdmPackageException(
+          code: BodockBdmPackageErrorCodes.tooLarge,
+          message:
+              'BDM ZIP 단일 항목 비압축 크기 상한($maxSingleEntryBytes바이트)을 초과했습니다.',
+        );
+      }
+      totalUncompressed += uncompressedSize;
+      if (totalUncompressed > maxTotalUncompressedBytes) {
+        throw BodockBdmPackageException(
+          code: BodockBdmPackageErrorCodes.tooLarge,
+          message:
+              'BDM ZIP 총 비압축 크기 상한($maxTotalUncompressedBytes바이트)을 초과했습니다.',
+        );
+      }
+      pos += 46 + nameLen + extraLen + commentLen;
+    }
   }
 
   static void _assertInlinedHtmlLimit(String html) {
