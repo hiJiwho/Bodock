@@ -35,7 +35,7 @@ String bodockSanitizeDiagnosticSource(String? raw) {
 }
 
 /// Formats a structured, copy-ready diagnostics report for a Standalone BDM
-/// error (scrubbing query parameters/tokens from any URLs).
+/// module or error (scrubbing query parameters/tokens from any URLs).
 String bodockFormatStandaloneDiagnostics({
   required String title,
   required String message,
@@ -137,6 +137,7 @@ class BodockStandaloneApp extends StatefulWidget {
 class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
   final GlobalKey<ScaffoldMessengerState> _messengerKey =
       GlobalKey<ScaffoldMessengerState>();
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   late final BodockStandaloneHost _host;
   late final bool _ownsHost;
   BodockStandaloneMountResult? _mount;
@@ -256,11 +257,16 @@ class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
     });
   }
 
-  Future<void> _handleCopyDiagnostics(_StandaloneErrorDetail detail) async {
+  Future<void> _handleCopyDiagnostics({
+    required String title,
+    required String message,
+    String? code,
+    String? technicalDetail,
+  }) async {
     final report = bodockFormatStandaloneDiagnostics(
-      title: detail.title,
-      message: detail.message,
-      code: detail.code,
+      title: title,
+      message: message,
+      code: code,
       moduleId: _mount?.moduleId ?? widget.source.moduleId,
       moduleName: _mount?.manifest.name,
       modKind: _mount == null
@@ -271,7 +277,7 @@ class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
           widget.source.fileName ??
           widget.source.assetPath,
       entryFunction: widget.entryFunction,
-      technicalDetail: detail.technicalDetail,
+      technicalDetail: technicalDetail,
     );
     if (widget.onCopyDiagnostics != null) {
       await widget.onCopyDiagnostics!(report);
@@ -280,6 +286,105 @@ class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
     }
     if (!mounted) return;
     _showSnackMessage('진단 정보를 클립보드에 복사했습니다.');
+  }
+
+  void _showModuleInfoDialog() {
+    final mount = _mount;
+    final dialogContext = _navigatorKey.currentContext;
+    if (mount == null || dialogContext == null) return;
+    final sanitizedSource = bodockSanitizeDiagnosticSource(
+      widget.source.url ??
+          widget.source.filePath ??
+          widget.source.fileName ??
+          widget.source.assetPath,
+    );
+
+    unawaited(
+      showDialog<void>(
+        context: dialogContext,
+        builder: (ctx) {
+          return AlertDialog(
+            key: const Key('bodock_standalone_module_info_dialog'),
+            title: Row(
+              children: [
+                Icon(_iconForModule(mount.moduleId), size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    mount.manifest.name,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _infoRow('모듈 ID', mount.moduleId),
+                  _infoRow('버전', mount.manifest.version),
+                  _infoRow('유형', mount.isWebModule ? 'Web (.web.BDM)' : 'Flutter (.flutter.BDM)'),
+                  _infoRow('티어', mount.manifest.resolvedTier.name),
+                  _infoRow('호스트 모드', mount.hostApi.hostMode.name),
+                  _infoRow('원본', sanitizedSource),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton.icon(
+                key: const Key('bodock_standalone_info_copy_diagnostics_button'),
+                onPressed: () {
+                  Navigator.of(ctx).pop();
+                  unawaited(
+                    _handleCopyDiagnostics(
+                      title: 'Module Runtime Info',
+                      message: 'Running ${mount.manifest.name} (${mount.manifest.version})',
+                      code: 'INFO_RUNNING',
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.copy_rounded, size: 16),
+                label: const Text('진단 정보 복사'),
+              ),
+              FilledButton(
+                key: const Key('bodock_standalone_info_close_button'),
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('닫기'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _infoRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 82,
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: Colors.grey,
+              ),
+            ),
+          ),
+          Expanded(
+            child: SelectableText(
+              value,
+              style: const TextStyle(fontSize: 13),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   String? _sourceDisplayLabel() {
@@ -503,110 +608,150 @@ class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
         );
     final effectiveLightTheme = widget.theme ?? _defaultLightTheme();
 
+    final shortcuts = <ShortcutActivator, VoidCallback>{
+      if (widget.onSelectAnotherBdm != null) ...<ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.keyO, control: true):
+            widget.onSelectAnotherBdm!,
+        const SingleActivator(LogicalKeyboardKey.keyO, meta: true):
+            widget.onSelectAnotherBdm!,
+      },
+      const SingleActivator(LogicalKeyboardKey.keyR, control: true):
+          _handleRetry,
+      const SingleActivator(LogicalKeyboardKey.keyR, meta: true): _handleRetry,
+      const SingleActivator(LogicalKeyboardKey.f5): _handleRetry,
+      if (_loading)
+        const SingleActivator(LogicalKeyboardKey.escape): _handleCancelLoading,
+    };
+
     return MaterialApp(
+      navigatorKey: _navigatorKey,
       scaffoldMessengerKey: _messengerKey,
       title: resolvedTitle,
       debugShowCheckedModeBanner: false,
       theme: effectiveLightTheme,
       darkTheme: effectiveDarkTheme,
       themeMode: widget.themeMode,
-      home: Scaffold(
-        appBar: widget.showTopBar
-            ? AppBar(
-                leading: widget.onReturnHome != null
-                    ? IconButton(
-                        key: const Key('bodock_standalone_home_button'),
-                        tooltip: '시작 화면으로',
-                        icon: const Icon(Icons.home_outlined),
-                        onPressed: widget.onReturnHome,
-                      )
-                    : null,
-                title: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      _iconForModule(_mount?.moduleId ?? ''),
-                      size: 20,
-                    ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        resolvedTitle,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-                actions: [
-                  if (widget.onSelectAnotherBdm != null)
-                    TextButton.icon(
-                      key: const Key('bodock_standalone_switch_bdm_button'),
-                      onPressed: widget.onSelectAnotherBdm,
-                      icon: const Icon(Icons.folder_open_rounded, size: 18),
-                      label: const Text('BDM 파일 선택'),
-                    ),
-                  if (widget.onOpenSettings != null)
-                    IconButton(
-                      key: const Key('bodock_standalone_appbar_settings_button'),
-                      tooltip: '설정',
-                      icon: const Icon(Icons.settings_outlined, size: 20),
-                      onPressed: widget.onOpenSettings,
-                    ),
-                  if (_mount != null)
-                    Padding(
-                      padding: const EdgeInsets.only(left: 4),
-                      child: Center(
-                        child: Container(
-                          key: const Key('bodock_standalone_mod_kind_badge'),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(12),
-                            color: _mount!.modKind == BodockModKind.web
-                                ? Colors.blue.withValues(alpha: 0.14)
-                                : Colors.indigo.withValues(alpha: 0.14),
-                          ),
+      home: CallbackShortcuts(
+        bindings: shortcuts,
+        child: Focus(
+          autofocus: true,
+          child: Scaffold(
+            appBar: widget.showTopBar
+                ? AppBar(
+                    leading: widget.onReturnHome != null
+                        ? IconButton(
+                            key: const Key('bodock_standalone_home_button'),
+                            tooltip: '시작 화면으로',
+                            icon: const Icon(Icons.home_outlined),
+                            onPressed: widget.onReturnHome,
+                          )
+                        : null,
+                    title: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          _iconForModule(_mount?.moduleId ?? ''),
+                          size: 20,
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
                           child: Text(
-                            _mount!.modKind == BodockModKind.web
-                                ? 'Web'
-                                : 'Flutter',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
+                            resolvedTitle,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                    actions: [
+                      if (_mount != null) ...[
+                        IconButton(
+                          key: const Key('bodock_standalone_reload_button'),
+                          tooltip: '모듈 새로고침 (Ctrl+R)',
+                          icon: const Icon(Icons.refresh_rounded, size: 20),
+                          onPressed: _handleRetry,
+                        ),
+                        IconButton(
+                          key: const Key('bodock_standalone_module_info_button'),
+                          tooltip: '모듈 정보',
+                          icon: const Icon(Icons.info_outline_rounded, size: 20),
+                          onPressed: _showModuleInfoDialog,
+                        ),
+                      ],
+                      if (widget.onSelectAnotherBdm != null)
+                        TextButton.icon(
+                          key: const Key('bodock_standalone_switch_bdm_button'),
+                          onPressed: widget.onSelectAnotherBdm,
+                          icon: const Icon(Icons.folder_open_rounded, size: 18),
+                          label: const Text('BDM 파일 선택'),
+                        ),
+                      if (widget.onOpenSettings != null)
+                        IconButton(
+                          key: const Key(
+                            'bodock_standalone_appbar_settings_button',
+                          ),
+                          tooltip: '설정',
+                          icon: const Icon(Icons.settings_outlined, size: 20),
+                          onPressed: widget.onOpenSettings,
+                        ),
+                      if (_mount != null)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 4),
+                          child: Center(
+                            child: Container(
+                              key: const Key(
+                                'bodock_standalone_mod_kind_badge',
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(12),
+                                color: _mount!.modKind == BodockModKind.web
+                                    ? Colors.blue.withValues(alpha: 0.14)
+                                    : Colors.indigo.withValues(alpha: 0.14),
+                              ),
+                              child: Text(
+                                _mount!.modKind == BodockModKind.web
+                                    ? 'Web'
+                                    : 'Flutter',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: Center(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(12),
+                              color: Colors.teal.withValues(alpha: 0.14),
+                            ),
+                            child: const Text(
+                              'Standalone',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Center(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(12),
-                          color: Colors.teal.withValues(alpha: 0.14),
-                        ),
-                        child: const Text(
-                          'Standalone',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              )
-            : null,
-        body: SafeArea(
-          child: _buildBody(),
+                    ],
+                  )
+                : null,
+            body: SafeArea(
+              child: _buildBody(),
+            ),
+          ),
         ),
       ),
     );
@@ -750,7 +895,12 @@ class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
                       key: const Key(
                         'bodock_standalone_copy_diagnostics_button',
                       ),
-                      onPressed: () => _handleCopyDiagnostics(detail),
+                      onPressed: () => _handleCopyDiagnostics(
+                        title: detail.title,
+                        message: detail.message,
+                        code: detail.code,
+                        technicalDetail: detail.technicalDetail,
+                      ),
                       icon: const Icon(Icons.copy_rounded, size: 18),
                       label: const Text('진단 정보 복사'),
                     ),

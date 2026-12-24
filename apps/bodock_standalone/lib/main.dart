@@ -20,18 +20,18 @@ const String _kDefinedBdmUrl = String.fromEnvironment('BDM_URL');
 const String _kDefinedModuleId = String.fromEnvironment('MODULE_ID');
 const String _kDefinedTitle = String.fromEnvironment('APP_TITLE');
 
-/// Strips matching surrounding single or double quotes from a CLI path/URL
-/// argument (common on Windows drag-onto-exe or shortcut invocations).
-String _stripSurroundingQuotes(String raw) {
-  final trimmed = raw.trim();
-  if (trimmed.length >= 2) {
-    final first = trimmed[0];
-    final last = trimmed[trimmed.length - 1];
+/// Strips matching surrounding single or double quotes and rejects NUL bytes
+/// from a CLI path/URL argument.
+String _sanitizeCliArg(String raw) {
+  final noNul = raw.replaceAll('\u0000', '').trim();
+  if (noNul.length >= 2) {
+    final first = noNul[0];
+    final last = noNul[noNul.length - 1];
     if ((first == '"' && last == '"') || (first == "'" && last == "'")) {
-      return trimmed.substring(1, trimmed.length - 1).trim();
+      return noNul.substring(1, noNul.length - 1).trim();
     }
   }
-  return trimmed;
+  return noNul;
 }
 
 /// Returns `true` when [rawUrl] is a valid remote `.BDM` URL pointing to a
@@ -138,41 +138,41 @@ class BodockStandaloneLaunchConfig {
     Uri? browserUri,
   }) {
     String? bdmFile =
-        definedBdmFile.trim().isNotEmpty ? definedBdmFile.trim() : null;
-    String? bdmAsset =
-        definedBdmAsset.trim().isNotEmpty ? definedBdmAsset.trim() : null;
+        definedBdmFile.trim().isNotEmpty ? _sanitizeCliArg(definedBdmFile) : null;
+    String? bdmAsset = definedBdmAsset.trim().isNotEmpty
+        ? _sanitizeCliArg(definedBdmAsset)
+        : null;
     String? bdmUrl =
-        definedBdmUrl.trim().isNotEmpty ? definedBdmUrl.trim() : null;
-    String? moduleId =
-        definedModuleId.trim().isNotEmpty ? definedModuleId.trim() : null;
+        definedBdmUrl.trim().isNotEmpty ? _sanitizeCliArg(definedBdmUrl) : null;
+    String? moduleId = definedModuleId.trim().isNotEmpty
+        ? _sanitizeCliArg(definedModuleId)
+        : null;
     String? title =
-        definedTitle.trim().isNotEmpty ? definedTitle.trim() : null;
+        definedTitle.trim().isNotEmpty ? _sanitizeCliArg(definedTitle) : null;
     var bdmFromQuery = false;
 
     final effectiveBrowserUri = browserUri ?? (kIsWeb ? Uri.base : null);
     if (effectiveBrowserUri != null) {
       final qBdm = effectiveBrowserUri.queryParameters['bdm']?.trim();
       if (qBdm != null && qBdm.isNotEmpty) {
-        bdmUrl = qBdm;
+        bdmUrl = _sanitizeCliArg(qBdm);
         bdmFromQuery = true;
       }
       final qModule = effectiveBrowserUri.queryParameters['module']?.trim();
       if (qModule != null && qModule.isNotEmpty) {
-        moduleId = qModule;
+        moduleId = _sanitizeCliArg(qModule);
       }
       final qTitle = effectiveBrowserUri.queryParameters['title']?.trim();
       if (qTitle != null && qTitle.isNotEmpty) {
-        title = qTitle;
+        title = _sanitizeCliArg(qTitle);
       }
     }
 
     for (final arg in args) {
-      final trimmed = _stripSurroundingQuotes(arg);
+      final trimmed = _sanitizeCliArg(arg);
       if (trimmed.isEmpty) continue;
       if (trimmed.startsWith('--bdm=')) {
-        final value = _stripSurroundingQuotes(
-          trimmed.substring('--bdm='.length),
-        );
+        final value = _sanitizeCliArg(trimmed.substring('--bdm='.length));
         if (_looksLikeRemoteUrl(value)) {
           bdmUrl = value;
           bdmFromQuery = false;
@@ -180,20 +180,14 @@ class BodockStandaloneLaunchConfig {
           bdmFile = value;
         }
       } else if (trimmed.startsWith('--bdm-url=')) {
-        bdmUrl = _stripSurroundingQuotes(
-          trimmed.substring('--bdm-url='.length),
-        );
+        bdmUrl = _sanitizeCliArg(trimmed.substring('--bdm-url='.length));
         bdmFromQuery = false;
       } else if (trimmed.startsWith('--bdm-asset=')) {
-        bdmAsset = _stripSurroundingQuotes(
-          trimmed.substring('--bdm-asset='.length),
-        );
+        bdmAsset = _sanitizeCliArg(trimmed.substring('--bdm-asset='.length));
       } else if (trimmed.startsWith('--module=')) {
-        moduleId = _stripSurroundingQuotes(
-          trimmed.substring('--module='.length),
-        );
+        moduleId = _sanitizeCliArg(trimmed.substring('--module='.length));
       } else if (trimmed.startsWith('--title=')) {
-        title = _stripSurroundingQuotes(trimmed.substring('--title='.length));
+        title = _sanitizeCliArg(trimmed.substring('--title='.length));
       } else if (!trimmed.startsWith('--') &&
           trimmed.toLowerCase().endsWith('.bdm') &&
           bdmFile == null &&
@@ -272,6 +266,7 @@ class BodockStandaloneRunnerApp extends StatefulWidget {
 }
 
 class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
+  final TextEditingController _urlController = TextEditingController();
   BodockStandaloneBdmSource? _initialConfigSource;
   BodockStandaloneBdmSource? _selectedSource;
   String? _selectedFilePath;
@@ -326,6 +321,7 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
   @override
   void dispose() {
     _disposeWebDrop?.call();
+    _urlController.dispose();
     super.dispose();
   }
 
@@ -381,6 +377,60 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
       _settings = next;
     });
     await widget.settingsStore.save(next);
+  }
+
+  void _handleOpenManualUrl() {
+    final raw = _urlController.text.replaceAll('\u0000', '').trim();
+    if (raw.isEmpty) {
+      setState(() {
+        _pickerError = '불러올 HTTPS BDM 주소를 입력해 주세요.';
+      });
+      return;
+    }
+    final Uri resolved;
+    try {
+      resolved = BodockStandaloneBdmSource.resolveBdmUri(
+        raw,
+        baseUri: widget.launchConfig.browserUri,
+      );
+    } on BodockBdmPackageException catch (e) {
+      setState(() {
+        _pickerError = e.message;
+      });
+      return;
+    } catch (_) {
+      setState(() {
+        _pickerError = '허용되지 않은 BDM 주소입니다. HTTPS(또는 개발용 localhost) 주소만 지원합니다.';
+      });
+      return;
+    }
+
+    final normalizedUrl = resolved.toString();
+    if (_confirmedRemoteUrl != normalizedUrl &&
+        bodockRequiresCrossOriginBdmConfirmation(
+          normalizedUrl,
+          currentOriginUri: widget.launchConfig.browserUri,
+          allowedOrigins: widget.allowedRemoteOrigins,
+        )) {
+      setState(() {
+        _showSettings = false;
+        _pickerError = null;
+        _pendingRemoteUrl = normalizedUrl;
+      });
+      return;
+    }
+
+    setState(() {
+      _showSettings = false;
+      _pickerError = null;
+      _pendingRemoteUrl = null;
+      _selectedFilePath = null;
+      _selectedSource = BodockStandaloneBdmSource.url(
+        normalizedUrl,
+        moduleId: widget.launchConfig.moduleId,
+        urlLoader: widget.urlLoader,
+      );
+    });
   }
 
   void _handleDroppedBdmFile(BodockPickedFile dropped) {
@@ -565,14 +615,17 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
   }
 
   String _subtitleForRecentEntry(StandaloneRecentBdmEntry entry) {
+    final relative = bodockFormatRelativeTime(entry.openedAtMs);
+    final suffix = relative.isNotEmpty ? ' · $relative' : '';
     if (entry.url != null && entry.url!.isNotEmpty) {
       final uri = Uri.tryParse(entry.url!);
-      return uri != null ? '${uri.host}${uri.path}' : entry.url!;
+      final label = uri != null ? '${uri.host}${uri.path}' : entry.url!;
+      return '$label$suffix';
     }
     if (entry.filePath != null && entry.filePath!.isNotEmpty) {
-      return entry.filePath!;
+      return '${entry.filePath!}$suffix';
     }
-    return '${entry.fileName} (다시 선택)';
+    return '${entry.fileName} (다시 선택)$suffix';
   }
 
   ThemeData _lightTheme() {
@@ -651,7 +704,10 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
                           ButtonSegment<ThemeMode>(
                             value: ThemeMode.system,
                             label: Text('시스템'),
-                            icon: Icon(Icons.settings_brightness_outlined, size: 16),
+                            icon: Icon(
+                              Icons.settings_brightness_outlined,
+                              size: 16,
+                            ),
                           ),
                         ],
                         selected: <ThemeMode>{_settings.themeMode},
@@ -832,7 +888,7 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
       key: const Key('bodock_standalone_recent_section'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: 28),
+        const SizedBox(height: 24),
         Row(
           children: [
             const Icon(Icons.history_rounded, size: 16, color: Colors.grey),
@@ -1073,6 +1129,33 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
                             )
                           : const Icon(Icons.folder_open_rounded, size: 20),
                       label: Text(_picking ? '파일 여는 중...' : 'BDM 파일 선택'),
+                    ),
+                    const SizedBox(height: 18),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            key: const Key('bodock_standalone_url_input'),
+                            controller: _urlController,
+                            keyboardType: TextInputType.url,
+                            textInputAction: TextInputAction.go,
+                            onSubmitted: (_) => _handleOpenManualUrl(),
+                            decoration: const InputDecoration(
+                              isDense: true,
+                              hintText: 'https://.../*.BDM 주소로 바로 열기',
+                              prefixIcon: Icon(Icons.link_rounded, size: 18),
+                              border: OutlineInputBorder(),
+                            ),
+                            style: const TextStyle(fontSize: 13),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        OutlinedButton(
+                          key: const Key('bodock_standalone_open_url_button'),
+                          onPressed: _handleOpenManualUrl,
+                          child: const Text('열기'),
+                        ),
+                      ],
                     ),
                     if (_pickerError != null) ...[
                       const SizedBox(height: 14),

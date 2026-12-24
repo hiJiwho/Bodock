@@ -299,4 +299,55 @@ void main() {
       expect(homeTapped, isTrue);
     },
   );
+
+  testWidgets(
+    'BodockStandaloneApp module info dialog shows sanitized metadata and reload button re-mounts',
+    (tester) async {
+      var loadCount = 0;
+      String? copiedReport;
+
+      await tester.pumpWidget(
+        BodockStandaloneApp(
+          source: BodockStandaloneBdmSource.url(
+            'https://cdn.example.com/mods/info-demo.web.BDM?token=secret123',
+            urlLoader: (uri) async {
+              loadCount++;
+              return _validWebBdm(id: 'info-demo', name: 'Info Demo');
+            },
+          ),
+          hostConfig: const BodockStandaloneHostConfig(useInMemoryStorage: true),
+          onOpenWebView: (html, url, moduleId) => Text('info-mounted:$moduleId:$loadCount'),
+          onCopyDiagnostics: (report) async => copiedReport = report,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(loadCount, 1);
+      expect(find.text('info-mounted:info-demo:1'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const Key('bodock_standalone_module_info_button')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('bodock_standalone_module_info_dialog')),
+        findsOneWidget,
+      );
+      expect(find.text('info-demo'), findsOneWidget);
+      expect(find.text('https://cdn.example.com/mods/info-demo.web.BDM'), findsOneWidget);
+      expect(find.textContaining('secret123'), findsNothing);
+
+      await tester.tap(
+        find.byKey(const Key('bodock_standalone_info_copy_diagnostics_button')),
+      );
+      await tester.pumpAndSettle();
+      expect(copiedReport, contains('ErrorCode: INFO_RUNNING'));
+      expect(copiedReport, isNot(contains('secret123')));
+
+      await tester.tap(find.byKey(const Key('bodock_standalone_reload_button')));
+      await tester.pumpAndSettle();
+      expect(loadCount, 2);
+      expect(find.text('info-mounted:info-demo:2'), findsOneWidget);
+    },
+  );
 }
