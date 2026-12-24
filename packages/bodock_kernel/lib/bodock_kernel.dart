@@ -44,7 +44,13 @@ export 'src/runtime/bodock_web_platform_stub.dart'
         bodockWebTriggerSsoLogout,
         bodockWebListenCloudSession,
         bodockWebBroadcastCloudSession,
-        bodockWebResetCloudSessionBusForTest;
+        bodockWebResetCloudSessionBusForTest,
+        kBodockWebBdmSandboxPolicy,
+        bodockScrubQueryParamsFromUri,
+        bodockWebScrubQueryParams,
+        bodockWebRevokeObjectUrl,
+        bodockWebDebugOnScrubQueryParams,
+        bodockWebDebugOnRevokeObjectUrl;
 export 'src/services/bell_schedule_calculator.dart';
 export 'src/services/meal_dish_parser.dart';
 export 'src/services/task_quick_parser.dart';
@@ -119,4 +125,9 @@ export 'src/standalone/bodock_standalone_host_api.dart';
 export 'src/standalone/bodock_standalone_package.dart';
 export 'src/standalone/bodock_bdm_package_reader.dart';
 export 'src/standalone/bodock_standalone_runtime.dart';
+export 'src/standalone/bodock_standalone_file_stub.dart'
+    if (dart.library.io) 'src/standalone/bodock_standalone_file_io.dart'
+    show
+        bodockPickStandaloneBdmFile,
+        bodockBuildStandaloneFilePickerCommand;
 export 'src/standalone/bodock_standalone_app.dart';

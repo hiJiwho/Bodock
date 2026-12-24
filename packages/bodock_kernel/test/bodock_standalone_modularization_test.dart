@@ -6,6 +6,7 @@ import 'package:archive/archive.dart';
 import 'package:bodock_kernel/bodock_kernel.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 Uint8List _buildZipBytes(Map<String, List<int>> entries) {
@@ -631,4 +632,408 @@ void main() {
       expect((books.first as Map)['id'], 'tb-math-1');
     });
   });
+
+  group('6) BDK-R2-01: Web .web.BDM rendering, iframe sandbox, ?bdm= security & Blob revoke', () {
+    test('static check: web srcdoc and sandboxed iframes enforce sandbox policy without allow-same-origin', () {
+      final webPlatformSrc = File(
+        'lib/src/runtime/bodock_web_platform_web.dart',
+      ).readAsStringSync();
+      expect(
+        kBodockWebBdmSandboxPolicy,
+        'allow-scripts allow-forms allow-modals allow-popups allow-downloads',
+      );
+      expect(kBodockWebBdmSandboxPolicy, isNot(contains('allow-same-origin')));
+      expect(
+        webPlatformSrc,
+        contains("..setAttribute('sandbox', kBodockWebBdmSandboxPolicy)"),
+      );
+      expect(
+        webPlatformSrc,
+        contains("iframe.setAttribute('sandbox', kBodockWebBdmSandboxPolicy)"),
+      );
+      // Ensure allow-same-origin never appears in any iframe attribute assignment.
+      expect(
+        RegExp(r"setAttribute\(\s*'sandbox'[^)]*allow-same-origin").hasMatch(webPlatformSrc),
+        isFalse,
+      );
+      expect(
+        webPlatformSrc,
+        contains('html.window.history.replaceState'),
+      );
+      expect(
+        webPlatformSrc,
+        contains('html.Url.revokeObjectUrl'),
+      );
+
+      final runtimeSrc = File(
+        'lib/src/standalone/bodock_standalone_runtime.dart',
+      ).readAsStringSync();
+      expect(runtimeSrc, contains('bodockWebEmbedHtml('));
+      expect(runtimeSrc, contains('sandboxed: true'));
+    });
+
+    test('buildModuleWidget renders .web.BDM on Web (no longer returns null under kIsWeb)', () async {
+      final webZip = _buildZipBytes({
+        'manifest.json': utf8.encode(jsonEncode({
+          'id': 'web-board-demo',
+          'name': '웹 보드 데모',
+          'version': '1.0.0',
+          'tier': 'third',
+          'format': 'web.BDM',
+        })),
+        'index.html': utf8.encode('<!doctype html><html><body>OK</body></html>'),
+      });
+
+      final host = BodockStandaloneHost(
+        hostConfig: const BodockStandaloneHostConfig(useInMemoryStorage: true),
+      );
+      addTearDown(host.dispose);
+
+      final htmlMount = await host.stageLocalBdmBytes(
+        webZip,
+        fileName: 'web-board-demo.web.BDM',
+      );
+      final webWidget = await host.buildModuleWidget(
+        htmlMount,
+        isWebOverride: true,
+      );
+      expect(webWidget, isNotNull);
+      expect(
+        webWidget!.key,
+        const ValueKey('bodock_standalone_web_iframe_web-board-demo'),
+      );
+
+      final urlOnlyZip = _buildZipBytes({
+        'manifest.json': utf8.encode(jsonEncode({
+          'id': 'web-url-demo',
+          'name': 'URL 웹 데모',
+          'version': '1.0.0',
+          'tier': 'third',
+          'format': 'web.BDM',
+          'url': 'https://example.com/embed/index.html',
+        })),
+      });
+      final urlMount = await host.stageLocalBdmBytes(
+        urlOnlyZip,
+        fileName: 'web-url-demo.web.BDM',
+      );
+      final urlWidget = await host.buildModuleWidget(
+        urlMount,
+        isWebOverride: true,
+      );
+      expect(urlWidget, isNotNull);
+      expect(
+        urlWidget!.key,
+        const ValueKey('bodock_standalone_web_iframe_web-url-demo'),
+      );
+    });
+
+    test('?bdm= URL validator allows https and localhost dev http only, rejects other schemes/hosts', () {
+      expect(
+        BodockStandaloneBdmSource.resolveBdmUri(
+          'https://cdn.example.com/mods/demo.web.BDM',
+        ).scheme,
+        'https',
+      );
+      expect(
+        BodockStandaloneBdmSource.resolveBdmUri(
+          'http://localhost:8080/demo.web.BDM',
+        ).host,
+        'localhost',
+      );
+      expect(
+        BodockStandaloneBdmSource.resolveBdmUri(
+          'http://127.0.0.1:5000/demo.web.BDM',
+        ).host,
+        '127.0.0.1',
+      );
+      expect(
+        BodockStandaloneBdmSource.resolveBdmUri(
+          './mods/demo.web.BDM',
+          baseUri: Uri.parse('https://standalone.example.com/app/'),
+        ).toString(),
+        'https://standalone.example.com/app/mods/demo.web.BDM',
+      );
+
+      for (final bad in const [
+        'http://example.com/demo.web.BDM',
+        'javascript:alert(1)',
+        'file:///etc/passwd',
+        'data:application/zip;base64,UEsDBAo=',
+        'blob:https://example.com/1234',
+        '',
+      ]) {
+        expect(
+          () => BodockStandaloneBdmSource.resolveBdmUri(bad),
+          throwsA(
+            isA<BodockBdmPackageException>().having(
+              (e) => e.code,
+              'code',
+              BodockBdmPackageErrorCodes.invalidUrl,
+            ),
+          ),
+          reason: 'Should reject unsafe URL: $bad',
+        );
+      }
+    });
+
+    test('?bdm= remote fetch enforces Content-Length cap, streamed byte cap, MIME, ZIP magic, and scrubs bdm= param', () async {
+      final scrubbedBatches = <List<String>>[];
+      bodockWebDebugOnScrubQueryParams = scrubbedBatches.add;
+      addTearDown(() => bodockWebDebugOnScrubQueryParams = null);
+
+      final validWebZip = _buildZipBytes({
+        'manifest.json': utf8.encode(jsonEncode({
+          'id': 'remote-web-mod',
+          'name': 'Remote Web',
+          'version': '1.0.0',
+          'tier': 'third',
+          'format': 'web.BDM',
+        })),
+        'index.html': utf8.encode('<html><body>Remote OK</body></html>'),
+      });
+
+      // 1. Valid HTTPS fetch succeeds and scrubs `bdm` query param
+      final okClient = _FakeStreamingHttpClient(
+        statusCode: 200,
+        headers: {
+          'content-type': 'application/zip',
+          'content-length': '${validWebZip.length}',
+        },
+        bodyBytes: validWebZip,
+      );
+      final host = BodockStandaloneHost(
+        hostConfig: const BodockStandaloneHostConfig(useInMemoryStorage: true),
+      );
+      addTearDown(host.dispose);
+
+      final mount = await host.stageRemoteBdmUrl(
+        'https://cdn.example.com/remote-web-mod.web.BDM',
+        httpClient: okClient,
+      );
+      expect(mount.moduleId, 'remote-web-mod');
+      expect(mount.isWebModule, isTrue);
+      expect(mount.webHtml, contains('sdk.hostMode = "standalone"'));
+      expect(scrubbedBatches, isNotEmpty);
+      expect(scrubbedBatches.last, contains('bdm'));
+
+      // 2. Content-Length > 32MB rejected immediately
+      final hugeHeaderClient = _FakeStreamingHttpClient(
+        statusCode: 200,
+        headers: {
+          'content-type': 'application/zip',
+          'content-length': '${kBodockMaxRemoteBdmBytes + 1}',
+        },
+        bodyBytes: validWebZip,
+      );
+      await expectLater(
+        () => host.stageRemoteBdmUrl(
+          'https://cdn.example.com/huge.web.BDM',
+          httpClient: hugeHeaderClient,
+        ),
+        throwsA(
+          isA<BodockBdmPackageException>().having(
+            (e) => e.code,
+            'code',
+            BodockBdmPackageErrorCodes.payloadTooLarge,
+          ),
+        ),
+      );
+
+      // 3. Streamed actual bytes exceeding cap rejected even without Content-Length
+      final streamedOversizeClient = _FakeStreamingHttpClient(
+        statusCode: 200,
+        headers: {'content-type': 'application/octet-stream'},
+        bodyBytes: Uint8List.fromList([...validWebZip, ...List.filled(1024, 0)]),
+      );
+      await expectLater(
+        () => host.stageRemoteBdmUrl(
+          'https://cdn.example.com/stream-over.web.BDM',
+          httpClient: streamedOversizeClient,
+          maxRemoteBytes: 512,
+        ),
+        throwsA(
+          isA<BodockBdmPackageException>().having(
+            (e) => e.code,
+            'code',
+            BodockBdmPackageErrorCodes.payloadTooLarge,
+          ),
+        ),
+      );
+
+      // 4. Disallowed active MIME rejected
+      for (final badMime in const [
+        'text/html; charset=utf-8',
+        'image/svg+xml',
+        'application/javascript',
+      ]) {
+        final badMimeClient = _FakeStreamingHttpClient(
+          statusCode: 200,
+          headers: {'content-type': badMime},
+          bodyBytes: validWebZip,
+        );
+        await expectLater(
+          () => host.stageRemoteBdmUrl(
+            'https://cdn.example.com/bad-mime.web.BDM',
+            httpClient: badMimeClient,
+          ),
+          throwsA(
+            isA<BodockBdmPackageException>().having(
+              (e) => e.code,
+              'code',
+              BodockBdmPackageErrorCodes.invalidMime,
+            ),
+          ),
+          reason: 'Should reject MIME: $badMime',
+        );
+      }
+
+      // 5. Non-ZIP/non-BDEC magic bytes rejected even with application/octet-stream
+      final badMagicClient = _FakeStreamingHttpClient(
+        statusCode: 200,
+        headers: {'content-type': 'application/octet-stream'},
+        bodyBytes: Uint8List.fromList(utf8.encode('<html>not a zip</html>')),
+      );
+      await expectLater(
+        () => host.stageRemoteBdmUrl(
+          'https://cdn.example.com/not-zip.web.BDM',
+          httpClient: badMagicClient,
+        ),
+        throwsA(
+          isA<BodockBdmPackageException>().having(
+            (e) => e.code,
+            'code',
+            BodockBdmPackageErrorCodes.invalidZip,
+          ),
+        ),
+      );
+    });
+
+    test('bodockScrubQueryParamsFromUri strips bdm= while keeping other params and hash', () {
+      final scrubbed = bodockScrubQueryParamsFromUri(
+        Uri.parse('https://standalone.example.com/?bdm=https%3A%2F%2Fa.test%2Fx.web.BDM&title=Demo#sec'),
+        const ['bdm'],
+      );
+      expect(scrubbed.queryParameters.containsKey('bdm'), isFalse);
+      expect(scrubbed.queryParameters['title'], 'Demo');
+      expect(scrubbed.fragment, 'sec');
+
+      final onlyBdm = bodockScrubQueryParamsFromUri(
+        Uri.parse('https://standalone.example.com/app?bdm=https%3A%2F%2Fa.test%2Fx.web.BDM'),
+        const ['bdm'],
+      );
+      expect(onlyBdm.toString(), 'https://standalone.example.com/app');
+    });
+
+    testWidgets('BodockStandaloneApp revokes blob: URL on module switch and dispose', (tester) async {
+      final revoked = <String>[];
+      bodockWebDebugOnRevokeObjectUrl = revoked.add;
+      addTearDown(() => bodockWebDebugOnRevokeObjectUrl = null);
+
+      final blobZip1 = _buildZipBytes({
+        'manifest.json': utf8.encode(jsonEncode({
+          'id': 'blob-mod-1',
+          'name': 'Blob 1',
+          'version': '1.0.0',
+          'tier': 'third',
+          'format': 'web.BDM',
+          'url': 'blob:https://standalone.example.com/uuid-1',
+        })),
+        'index.html': utf8.encode('<html><body>1</body></html>'),
+      });
+      final blobZip2 = _buildZipBytes({
+        'manifest.json': utf8.encode(jsonEncode({
+          'id': 'blob-mod-2',
+          'name': 'Blob 2',
+          'version': '1.0.0',
+          'tier': 'third',
+          'format': 'web.BDM',
+          'url': 'blob:https://standalone.example.com/uuid-2',
+        })),
+        'index.html': utf8.encode('<html><body>2</body></html>'),
+      });
+
+      await tester.pumpWidget(
+        BodockStandaloneApp(
+          source: BodockStandaloneBdmSource.bytes(
+            blobZip1,
+            fileName: 'blob-mod-1.web.BDM',
+          ),
+          hostConfig: const BodockStandaloneHostConfig(useInMemoryStorage: true),
+          onOpenWebView: (html, url, moduleId) => Text('view:$moduleId'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('view:blob-mod-1'), findsOneWidget);
+
+      // Switch to second module -> first blob URL must be revoked
+      await tester.pumpWidget(
+        BodockStandaloneApp(
+          source: BodockStandaloneBdmSource.bytes(
+            blobZip2,
+            fileName: 'blob-mod-2.web.BDM',
+          ),
+          hostConfig: const BodockStandaloneHostConfig(useInMemoryStorage: true),
+          onOpenWebView: (html, url, moduleId) => Text('view:$moduleId'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('view:blob-mod-2'), findsOneWidget);
+      expect(revoked, contains('blob:https://standalone.example.com/uuid-1'));
+
+      // Unmount widget -> second blob URL must be revoked
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      expect(revoked, contains('blob:https://standalone.example.com/uuid-2'));
+    });
+
+    test('bodockBuildStandaloneFilePickerCommand builds OS-specific BDM picker commands', () {
+      final win = bodockBuildStandaloneFilePickerCommand(
+        operatingSystem: 'windows',
+        dialogTitle: 'BDM 파일 선택',
+      );
+      expect(win, isNotNull);
+      expect(win!.$1, 'powershell');
+      expect(win.$2.join(' '), contains('OpenFileDialog'));
+      expect(win.$2.join(' '), contains('*.BDM'));
+      expect(win.$2.join(' '), contains('UTF8'));
+
+      final mac = bodockBuildStandaloneFilePickerCommand(
+        operatingSystem: 'macos',
+        dialogTitle: 'BDM 파일 선택',
+      );
+      expect(mac, isNotNull);
+      expect(mac!.$1, 'osascript');
+
+      final linux = bodockBuildStandaloneFilePickerCommand(
+        operatingSystem: 'linux',
+        dialogTitle: 'BDM 파일 선택',
+      );
+      expect(linux, isNotNull);
+      expect(linux!.$1, 'zenity');
+    });
+  });
+}
+
+class _FakeStreamingHttpClient extends http.BaseClient {
+  _FakeStreamingHttpClient({
+    required this.statusCode,
+    required this.headers,
+    required this.bodyBytes,
+  });
+
+  final int statusCode;
+  final Map<String, String> headers;
+  final Uint8List bodyBytes;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    return http.StreamedResponse(
+      Stream<List<int>>.value(bodyBytes),
+      statusCode,
+      contentLength: int.tryParse(headers['content-length'] ?? ''),
+      headers: headers,
+      request: request,
+    );
+  }
 }

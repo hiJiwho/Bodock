@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../runtime/bodock_web_platform_stub.dart'
+    if (dart.library.html) '../runtime/bodock_web_platform_web.dart';
 import '../theme/bodock_design_system.dart';
 import 'bodock_host_api.dart';
 import 'bodock_standalone_host_api.dart';
@@ -37,6 +39,7 @@ class BodockStandaloneApp extends StatefulWidget {
     this.theme,
     this.onOpenWebView,
     this.onMounted,
+    this.onSelectAnotherBdm,
   });
 
   final BodockStandaloneBdmSource source;
@@ -51,6 +54,7 @@ class BodockStandaloneApp extends StatefulWidget {
   final Widget Function(String? html, String? url, String moduleId)?
       onOpenWebView;
   final void Function(BodockStandaloneMountResult mount)? onMounted;
+  final VoidCallback? onSelectAnotherBdm;
 
   @override
   State<BodockStandaloneApp> createState() => _BodockStandaloneAppState();
@@ -65,6 +69,7 @@ class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
   Widget? _moduleWidget;
   String? _errorMessage;
   bool _loading = true;
+  int _mountGeneration = 0;
 
   @override
   void initState() {
@@ -91,6 +96,21 @@ class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
     unawaited(_mountAndBuild());
   }
 
+  @override
+  void didUpdateWidget(covariant BodockStandaloneApp oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.source, widget.source)) {
+      bodockWebRevokeObjectUrl(_mount?.webUrl);
+      setState(() {
+        _loading = true;
+        _errorMessage = null;
+        _moduleWidget = null;
+        _mount = null;
+      });
+      unawaited(_mountAndBuild());
+    }
+  }
+
   void _showHostUnavailableNotice(BodockHostUnavailableEvent event) {
     final messenger = _messengerKey.currentState;
     if (messenger == null) return;
@@ -107,6 +127,7 @@ class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
 
   @override
   void dispose() {
+    bodockWebRevokeObjectUrl(_mount?.webUrl);
     if (_ownsHost) {
       _host.dispose();
     }
@@ -114,16 +135,24 @@ class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
   }
 
   Future<void> _mountAndBuild() async {
+    final gen = ++_mountGeneration;
     try {
       final mount = await _host.mountBdm(widget.source);
+      if (!mounted || gen != _mountGeneration) {
+        bodockWebRevokeObjectUrl(mount.webUrl);
+        return;
+      }
       final built = await _host.buildModuleWidget(
         mount,
         entryFunction: widget.entryFunction,
         arguments: widget.initialArguments,
         onOpenWebView: widget.onOpenWebView,
       );
+      if (!mounted || gen != _mountGeneration) {
+        bodockWebRevokeObjectUrl(mount.webUrl);
+        return;
+      }
       widget.onMounted?.call(mount);
-      if (!mounted) return;
       setState(() {
         _mount = mount;
         _moduleWidget = built;
@@ -133,13 +162,13 @@ class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
             : null;
       });
     } on BodockStandaloneUnsupportedModuleException catch (e) {
-      if (!mounted) return;
+      if (!mounted || gen != _mountGeneration) return;
       setState(() {
         _loading = false;
         _errorMessage = e.eligibility.reason;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || gen != _mountGeneration) return;
       setState(() {
         _loading = false;
         _errorMessage = 'Standalone 모듈 실행 실패: $e';
@@ -193,6 +222,13 @@ class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
                   ],
                 ),
                 actions: [
+                  if (widget.onSelectAnotherBdm != null)
+                    TextButton.icon(
+                      key: const Key('bodock_standalone_switch_bdm_button'),
+                      onPressed: widget.onSelectAnotherBdm,
+                      icon: const Icon(Icons.folder_open_rounded, size: 18),
+                      label: const Text('BDM 파일 선택'),
+                    ),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     child: Center(
@@ -255,6 +291,14 @@ class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
                   textAlign: TextAlign.center,
                   style: const TextStyle(fontSize: 14, height: 1.5),
                 ),
+                if (widget.onSelectAnotherBdm != null) ...[
+                  const SizedBox(height: 20),
+                  FilledButton.icon(
+                    onPressed: widget.onSelectAnotherBdm,
+                    icon: const Icon(Icons.folder_open_rounded, size: 18),
+                    label: const Text('다른 BDM 파일 선택'),
+                  ),
+                ],
               ],
             ),
           ),

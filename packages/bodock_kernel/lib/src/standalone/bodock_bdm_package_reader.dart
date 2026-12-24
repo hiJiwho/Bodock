@@ -19,6 +19,10 @@ class BodockBdmPackageErrorCodes {
   static const String invalidManifest = 'E_BDM_INVALID_MANIFEST';
   static const String missingEvc = 'E_BDM_MISSING_EVC';
   static const String missingWebEntry = 'E_BDM_MISSING_WEB_ENTRY';
+  static const String invalidUrl = 'E_BDM_INVALID_URL';
+  static const String fetchFailed = 'E_BDM_FETCH_FAILED';
+  static const String payloadTooLarge = 'E_BDM_PAYLOAD_TOO_LARGE';
+  static const String invalidMime = 'E_BDM_INVALID_MIME';
 }
 
 /// Exception thrown when parsing a `.flutter.BDM` or `.web.BDM` package fails.

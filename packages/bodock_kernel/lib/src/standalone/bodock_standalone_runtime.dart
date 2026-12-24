@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 
 import '../evc/bodock_ab_slot_store.dart';
 import '../evc/bodock_bdm_spec.dart';
@@ -13,6 +14,8 @@ import '../evc/bodock_native_webview.dart';
 import '../evc/bodock_root_bridge.dart';
 import '../models/bodock_module.dart';
 import '../runtime/bodock_module_manager.dart';
+import '../runtime/bodock_web_platform_stub.dart'
+    if (dart.library.html) '../runtime/bodock_web_platform_web.dart';
 import '../runtime/bodock_web_widget_bridge_helpers.dart';
 import '../syscalls/bodock_syscalls.dart';
 import 'bodock_bdm_package_reader.dart';
@@ -202,6 +205,38 @@ class BodockStandaloneHost {
     );
   }
 
+  /// Fetches a remote `.flutter.BDM` or `.web.BDM` package from an HTTPS
+  /// (or localhost dev HTTP) [url], validates size/MIME/ZIP magic, and stages
+  /// it into this standalone host runtime.
+  Future<BodockStandaloneMountResult> stageRemoteBdmUrl(
+    String url, {
+    String? moduleIdHint,
+    String? masterKey,
+    http.Client? httpClient,
+    Future<Uint8List> Function(Uri uri)? urlLoader,
+    Uri? baseUri,
+    int maxRemoteBytes = kBodockMaxRemoteBdmBytes,
+    bool scrubQueryAfterFetch = true,
+  }) async {
+    final source = BodockStandaloneBdmSource.url(
+      url,
+      moduleId: moduleIdHint,
+      masterKey: masterKey,
+      httpClient: httpClient,
+      urlLoader: urlLoader,
+      maxRemoteBytes: maxRemoteBytes,
+      scrubQueryAfterFetch: scrubQueryAfterFetch,
+    );
+    await init();
+    final rawBytes = await source.loadBytes(baseUri: baseUri);
+    return stageLocalBdmBytes(
+      rawBytes,
+      fileName: source.fileName ?? source.url,
+      moduleIdHint: moduleIdHint,
+      masterKey: masterKey,
+    );
+  }
+
   /// Validates standalone eligibility and mounts a `.BDM` package from
   /// [source] into this standalone host runtime.
   ///
@@ -230,7 +265,7 @@ class BodockStandaloneHost {
     if (BodockBdmPackageReader.looksLikeZip(rawBytes)) {
       final parsed = BodockBdmPackageReader.readZipBytes(
         rawBytes,
-        fileName: source.fileName ?? source.filePath ?? source.assetPath,
+        fileName: source.fileName ?? source.filePath ?? source.assetPath ?? source.url,
         moduleIdHint: source.moduleId ?? source.manifest?.id,
         masterKey: effectiveMasterKey,
       );
@@ -287,7 +322,7 @@ class BodockStandaloneHost {
       if (BodockBdmPackageReader.looksLikeZip(decrypted)) {
         final parsed = BodockBdmPackageReader.readZipBytes(
           decrypted,
-          fileName: source.fileName ?? source.filePath ?? source.assetPath,
+          fileName: source.fileName ?? source.filePath ?? source.assetPath ?? source.url,
           moduleIdHint: canonicalId,
           masterKey: effectiveMasterKey,
         );
@@ -439,6 +474,7 @@ class BodockStandaloneHost {
     String entryFunction = 'buildRoot',
     Map<String, Object?> arguments = const {},
     Widget Function(String? html, String? url, String moduleId)? onOpenWebView,
+    bool? isWebOverride,
   }) async {
     if (mount.isWebModule) {
       final effectiveHtml = _injectStandalonePrelude(
@@ -448,19 +484,40 @@ class BodockStandaloneHost {
       if (onOpenWebView != null) {
         return onOpenWebView(effectiveHtml, mount.webUrl, mount.moduleId);
       }
-      if (!kIsWeb &&
-          ((effectiveHtml != null && effectiveHtml.isNotEmpty) ||
-              (mount.webUrl != null && mount.webUrl!.isNotEmpty))) {
-        return BodockNativeWebView(
-          key: ValueKey('bodock_standalone_webview_${mount.moduleId}'),
-          initialHtml: effectiveHtml,
-          initialUrl: (effectiveHtml == null || effectiveHtml.isEmpty)
-              ? mount.webUrl
-              : null,
-          baseUrl: mount.webUrl,
+      final hasHtml = effectiveHtml != null && effectiveHtml.isNotEmpty;
+      final hasUrl = mount.webUrl != null && mount.webUrl!.isNotEmpty;
+      if (!hasHtml && !hasUrl) {
+        return null;
+      }
+      final isWeb = isWebOverride ?? kIsWeb;
+      if (isWeb) {
+        if (hasHtml) {
+          return KeyedSubtree(
+            key: ValueKey('bodock_standalone_web_iframe_${mount.moduleId}'),
+            child: bodockWebEmbedHtml(
+              effectiveHtml,
+              mount.moduleId,
+              isWidgetMode: false,
+              hostMode: hostApi.hostMode,
+            ),
+          );
+        }
+        return KeyedSubtree(
+          key: ValueKey('bodock_standalone_web_iframe_${mount.moduleId}'),
+          child: bodockWebEmbedIframe(
+            mount.webUrl!,
+            mount.moduleId,
+            appendEmbed: false,
+            sandboxed: true,
+          ),
         );
       }
-      return null;
+      return BodockNativeWebView(
+        key: ValueKey('bodock_standalone_webview_${mount.moduleId}'),
+        initialHtml: effectiveHtml,
+        initialUrl: hasHtml ? null : mount.webUrl,
+        baseUrl: mount.webUrl,
+      );
     }
 
     final pkgName = mount.moduleId.replaceAll('-', '_');
