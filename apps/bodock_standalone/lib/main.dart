@@ -168,9 +168,18 @@ class BodockStandaloneLaunchConfig {
       }
     }
 
-    for (final arg in args) {
-      final trimmed = _sanitizeCliArg(arg);
+    for (var i = 0; i < args.length; i++) {
+      final trimmed = _sanitizeCliArg(args[i]);
       if (trimmed.isEmpty) continue;
+
+      String? takeNextValue() {
+        if (i + 1 >= args.length) return null;
+        final next = _sanitizeCliArg(args[i + 1]);
+        if (next.isEmpty || next.startsWith('--')) return null;
+        i++;
+        return next;
+      }
+
       if (trimmed.startsWith('--bdm=')) {
         final value = _sanitizeCliArg(trimmed.substring('--bdm='.length));
         if (_looksLikeRemoteUrl(value)) {
@@ -179,15 +188,40 @@ class BodockStandaloneLaunchConfig {
         } else if (value.isNotEmpty) {
           bdmFile = value;
         }
+      } else if (trimmed == '--bdm') {
+        final value = takeNextValue();
+        if (value != null) {
+          if (_looksLikeRemoteUrl(value)) {
+            bdmUrl = value;
+            bdmFromQuery = false;
+          } else {
+            bdmFile = value;
+          }
+        }
       } else if (trimmed.startsWith('--bdm-url=')) {
         bdmUrl = _sanitizeCliArg(trimmed.substring('--bdm-url='.length));
         bdmFromQuery = false;
+      } else if (trimmed == '--bdm-url') {
+        final value = takeNextValue();
+        if (value != null) {
+          bdmUrl = value;
+          bdmFromQuery = false;
+        }
       } else if (trimmed.startsWith('--bdm-asset=')) {
         bdmAsset = _sanitizeCliArg(trimmed.substring('--bdm-asset='.length));
+      } else if (trimmed == '--bdm-asset') {
+        final value = takeNextValue();
+        if (value != null) bdmAsset = value;
       } else if (trimmed.startsWith('--module=')) {
         moduleId = _sanitizeCliArg(trimmed.substring('--module='.length));
+      } else if (trimmed == '--module') {
+        final value = takeNextValue();
+        if (value != null) moduleId = value;
       } else if (trimmed.startsWith('--title=')) {
         title = _sanitizeCliArg(trimmed.substring('--title='.length));
+      } else if (trimmed == '--title') {
+        final value = takeNextValue();
+        if (value != null) title = value;
       } else if (!trimmed.startsWith('--') &&
           trimmed.toLowerCase().endsWith('.bdm') &&
           bdmFile == null &&
