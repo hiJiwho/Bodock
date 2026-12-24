@@ -89,10 +89,11 @@ void main() {
       expect(fcmClassRule['.validate'].toString(), contains("'platform'"));
       expect(fcmClassRule['.validate'].toString(), contains("'updatedAt'"));
 
-      // 9-2: eat_calls, meal_calls, and messages must reject unauthenticated writes
-      // while preserving anonymous classroom reads (.read: true).
+      // BDK-R4-02: eat_calls root requires auth != null while $doc_id stays anonymously readable
+      // for legacy EatDock 7081508_1_1 parity. meal_calls and messages remain readable on leaf.
       final eatCallsRule = rules['eat_calls'] as Map;
-      expect(eatCallsRule['.read'], isTrue);
+      expect(eatCallsRule['.read'], 'auth != null');
+      expect((eatCallsRule['\$doc_id'] as Map)['.read'], isTrue);
       final eatDocWrite = (eatCallsRule['\$doc_id'] as Map)['.write'].toString();
       expect(
         eatDocWrite,
@@ -174,14 +175,14 @@ void main() {
         contains("newData.child('schoolCode').isString()"),
       );
 
-      // demo_active_devices legacy path
+      // demo_active_devices legacy path (BDK-R4-02: read requires auth)
       final demoDevices = rules['demo_active_devices'] as Map<String, dynamic>;
-      expect(demoDevices['.read'], isTrue);
+      expect(demoDevices['.read'], 'auth != null');
       expect((demoDevices[r'$device_id'] as Map)['.write'], 'auth != null');
 
-      // meal_votes legacy path
+      // meal_votes legacy path (BDK-R4-02: read requires auth)
       final mealVotes = rules['meal_votes'] as Map<String, dynamic>;
-      expect(mealVotes['.read'], isTrue);
+      expect(mealVotes['.read'], 'auth != null');
       expect((mealVotes[r'$vote_key'] as Map)['.write'], 'auth != null');
 
       // cloud_pair_sessions hardened with auth != null
@@ -315,7 +316,7 @@ void main() {
       expect((rules['message_responses'] as Map).containsKey('.read'), isFalse);
       expect((rules['message_responses'] as Map).containsKey('.write'), isFalse);
       final msgResp = (rules['message_responses'] as Map)[r'$resp_key'] as Map<String, dynamic>;
-      expect(msgResp['.read'], isTrue);
+      expect(msgResp['.read'], 'auth != null');
       expect(msgResp['.write'], 'auth != null');
       expect(msgResp['.validate'].toString(), contains("newData.hasChildren(['respondedAt'])"));
       expect((msgResp['response'] as Map)['.validate'].toString(), contains('<= 64'));
@@ -326,7 +327,7 @@ void main() {
       expect((msgResp['responderName'] as Map)['.validate'].toString(), contains('<= 64'));
       expect((msgResp[r'$other'] as Map)['.validate'], isFalse);
       final byClass = (msgResp['byClass'] as Map)[r'$class_key'] as Map<String, dynamic>;
-      expect(byClass['.read'], isTrue);
+      expect(byClass['.read'], 'auth != null');
       expect(byClass['.write'], 'auth != null');
       expect(byClass['.validate'].toString(), contains("newData.hasChildren(['respondedAt', 'classLabel'])"));
       expect((byClass['response'] as Map)['.validate'].toString(), contains('<= 64'));
@@ -375,8 +376,9 @@ void main() {
       expect(eatWrite, contains(".endsWith('@' + newData.child('schoolCode').val().toLowerCase() + '.bodock.local')"));
       expect(eatWrite, contains("auth.token.email == null || !auth.token.email.toLowerCase().endsWith('.bodock.local')"));
 
-      // EatDock 7081508_1_1 stays anonymously readable during PR 2
-      expect((rules['eat_calls'] as Map)['.read'], isTrue);
+      // EatDock 7081508_1_1 doc stays anonymously readable while root enumeration requires auth (BDK-R4-02)
+      expect((rules['eat_calls'] as Map)['.read'], 'auth != null');
+      expect(((rules['eat_calls'] as Map)[r'$doc_id'] as Map)['.read'], isTrue);
 
       final schoolScopedWrites = <String>[
         ((rules['messages'] as Map)[r'$school'] as Map)[r'$class_id']['latest']['.write'].toString(),
@@ -397,6 +399,52 @@ void main() {
       // Global nodes reject classroom hidden accounts
       expect((rules['school_notices'] as Map)['.write'].toString(), contains("!auth.token.email.toLowerCase().endsWith('.bodock.local')"));
       expect((rules['assessments'] as Map)['.write'].toString(), contains("!auth.token.email.toLowerCase().endsWith('.bodock.local')"));
+    });
+
+    test('BDK-R4-02: RTDB anonymous .read: true is narrowed without breaking EatDock 7081508_1_1', () {
+      final rulesFile = _loadRepoFile(
+        const ['../../database.rules.json', 'database.rules.json'],
+        'database.rules.json',
+      );
+      final rules = (jsonDecode(rulesFile.readAsStringSync()) as Map<String, dynamic>)['rules']
+          as Map<String, dynamic>;
+
+      // Root enumeration blocked; per-classroom EatDock read preserved
+      expect((rules['eat_calls'] as Map)['.read'], 'auth != null');
+      expect(((rules['eat_calls'] as Map)[r'$doc_id'] as Map)['.read'], isTrue);
+
+      // Sensitive/enumerable nodes require auth != null
+      expect((rules['demo_active_devices'] as Map)['.read'], 'auth != null');
+      expect((rules['meal_votes'] as Map)['.read'], 'auth != null');
+      expect(((rules['message_responses'] as Map)[r'$resp_key'] as Map)['.read'], 'auth != null');
+      expect(
+        ((((rules['message_responses'] as Map)[r'$resp_key'] as Map)['byClass']
+            as Map)[r'$class_key'] as Map)['.read'],
+        'auth != null',
+      );
+      expect(((rules['cloud_notes'] as Map)[r'$room_key'] as Map)['.read'], 'auth != null');
+
+      // School-scoped sensitive nodes require auth AND bind .bodock.local to $school
+      for (final readExpr in <String>[
+        ((rules['teacher_inbox'] as Map)[r'$school'] as Map)[r'$target_key']['.read'].toString(),
+        ((rules['classrooms'] as Map)[r'$school'] as Map)['.read'].toString(),
+      ]) {
+        expect(readExpr, startsWith('auth != null &&'));
+        expect(readExpr, contains(r"$school.toLowerCase() + '.bodock.local'"));
+      }
+
+      // Intentionally preserved public/legacy reads
+      expect(
+        (((rules['messages'] as Map)[r'$school'] as Map)[r'$class_id'] as Map)['latest']['.read'],
+        isTrue,
+      );
+      expect(((rules['meal_calls'] as Map)[r'$school'] as Map)['latest']['.read'], isTrue);
+      expect(
+        ((rules['class_tasks'] as Map)[r'$school'] as Map)[r'$class_id']['.read'],
+        isTrue,
+      );
+      expect((rules['school_notices'] as Map)['.read'], isTrue);
+      expect((rules['bodock_schools'] as Map)['.read'], isTrue);
     });
 
     test('buildBodockRtdbUrl / buildBodockRtdbUri attaches ?auth=<idToken> only when non-empty', () {

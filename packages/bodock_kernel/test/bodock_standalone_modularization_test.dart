@@ -1414,6 +1414,42 @@ void main() {
       final bytes = await source.loadBytes();
       expect(bytes, validWebZip);
     });
+
+    test('BDK-R6-04: bodockSanitizeDiagnosticSource masks userinfo, query, and fragment on malformed/non-http URLs', () {
+      expect(
+        bodockSanitizeDiagnosticSource(
+          'https://user:pass@cdn.example.com/mod.web.BDM?token=secret#frag',
+        ),
+        'https://cdn.example.com/mod.web.BDM',
+      );
+      // URL with spaces/brackets is normalized and stripped of userinfo/query/fragment
+      expect(
+        bodockSanitizeDiagnosticSource(
+          'https://alice:hunter2@cdn.example.com/my module [v1].BDM?sig=abc&k=1#top',
+        ),
+        'https://cdn.example.com/my%20module%20%5Bv1%5D.BDM',
+      );
+      // Truly malformed authority still strips userinfo/query/fragment
+      expect(
+        bodockSanitizeDiagnosticSource(
+          'https://alice:hunter2@bad host:99999/mod.BDM?sig=abc#top',
+        ),
+        'https://bad%20host:99999/mod.BDM',
+      );
+      // Non-http scheme URL fallback
+      expect(
+        bodockSanitizeDiagnosticSource(
+          'ftp://bot:pw@files.example.com/a/b.BDM?x=1#y',
+        ),
+        'ftp://files.example.com/a/b.BDM',
+      );
+      // Local file paths stay intact
+      expect(
+        bodockSanitizeDiagnosticSource(r'C:\Users\teacher\demo.web.BDM'),
+        r'C:\Users\teacher\demo.web.BDM',
+      );
+      expect(bodockSanitizeDiagnosticSource('   '), '(unknown)');
+    });
   });
 }
 

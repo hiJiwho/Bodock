@@ -68,28 +68,47 @@ VoidCallback bodockStandaloneAttachWebDrop({
     }
 
     final reader = html.FileReader();
-    reader.onError.first.then((_) {
-      onDropError('드롭한 BDM 파일을 읽지 못했습니다.');
+    var settled = false;
+    StreamSubscription<html.ProgressEvent>? errorSub;
+    StreamSubscription<html.ProgressEvent>? abortSub;
+    StreamSubscription<html.ProgressEvent>? loadEndSub;
+
+    void settle(void Function() callback) {
+      if (settled) return;
+      settled = true;
+      unawaited(errorSub?.cancel());
+      unawaited(abortSub?.cancel());
+      unawaited(loadEndSub?.cancel());
+      callback();
+    }
+
+    errorSub = reader.onError.listen((_) {
+      settle(() => onDropError('드롭한 BDM 파일을 읽지 못했습니다.'));
     });
-    reader.onLoadEnd.first.then((_) {
-      final result = reader.result;
-      Uint8List? bytes;
-      if (result is ByteBuffer) {
-        bytes = result.asUint8List();
-      } else if (result is Uint8List) {
-        bytes = result;
-      } else if (result is List<int>) {
-        bytes = Uint8List.fromList(result);
-      }
-      if (bytes == null || bytes.isEmpty) {
-        onDropError('드롭한 BDM 파일이 비어 있습니다.');
-        return;
-      }
-      if (bytes.length > kBodockMaxDroppedBdmBytes) {
-        onDropError('BDM 파일 크기가 제한(64MB)을 초과했습니다.');
-        return;
-      }
-      onFileDropped(BodockPickedFile(name: file.name, bytes: bytes));
+    abortSub = reader.onAbort.listen((_) {
+      settle(() => onDropError('드롭한 BDM 파일 읽기가 중단되었습니다.'));
+    });
+    loadEndSub = reader.onLoadEnd.listen((_) {
+      settle(() {
+        final result = reader.result;
+        Uint8List? bytes;
+        if (result is ByteBuffer) {
+          bytes = result.asUint8List();
+        } else if (result is Uint8List) {
+          bytes = result;
+        } else if (result is List<int>) {
+          bytes = Uint8List.fromList(result);
+        }
+        if (bytes == null || bytes.isEmpty) {
+          onDropError('드롭한 BDM 파일이 비어 있습니다.');
+          return;
+        }
+        if (bytes.length > kBodockMaxDroppedBdmBytes) {
+          onDropError('BDM 파일 크기가 제한(64MB)을 초과했습니다.');
+          return;
+        }
+        onFileDropped(BodockPickedFile(name: file.name, bytes: bytes));
+      });
     });
     reader.readAsArrayBuffer(file);
   });
