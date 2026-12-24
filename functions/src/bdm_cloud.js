@@ -99,6 +99,7 @@ export function jsonResponse(payload, status = 200, corsHeaders = {}) {
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
       ...corsHeaders,
     },
   });
@@ -617,7 +618,10 @@ export function createBdmCloudHandler({ fetchImpl, timeoutMs = DEFAULT_UPSTREAM_
 
       // 1. CORS Preflight
       if (request.method === 'OPTIONS') {
-        return new Response(null, { status: 204, headers: corsHeaders });
+        return new Response(null, {
+          status: 204,
+          headers: { 'X-Content-Type-Options': 'nosniff', ...corsHeaders },
+        });
       }
 
       // 2. Public health check
@@ -857,10 +861,24 @@ async function handleGetFile(fileId, url, authHeaders, corsHeaders, doFetch) {
     if (!mediaResp.ok) {
       return await mapDriveError(mediaResp, corsHeaders);
     }
-    const contentType = mediaResp.headers.get('Content-Type') || 'application/octet-stream';
+    const rawContentType = sanitizeMimeType(mediaResp.headers.get('Content-Type'));
+    const lowerMime = rawContentType.split(';')[0].trim().toLowerCase();
+    const activeBrowserMimes = new Set([
+      'text/html',
+      'application/xhtml+xml',
+      'image/svg+xml',
+      'text/javascript',
+      'application/javascript',
+      'application/x-javascript',
+    ]);
+    const contentType = activeBrowserMimes.has(lowerMime)
+      ? 'application/octet-stream'
+      : rawContentType;
     const outHeaders = {
       'Content-Type': contentType,
       'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; sandbox",
       ...corsHeaders,
     };
     if (download) {

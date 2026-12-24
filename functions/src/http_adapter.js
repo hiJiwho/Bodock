@@ -53,6 +53,8 @@ export function adaptFetchHandler(handler, envProvider = () => process.env) {
       res.send(Buffer.from(arrayBuffer));
     } catch (err) {
       console.error('[http_adapter] Unhandled error:', err);
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
       res.status(500).json({
         ok: false,
         error: 'INTERNAL_ERROR',
