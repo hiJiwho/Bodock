@@ -192,7 +192,9 @@ void main() {
       expect(passkey['.write'], isFalse);
       final passkeySession =
           (passkey['sessions'] as Map)[r'$session_id'] as Map;
-      expect(passkeySession['.read'], 'auth != null');
+      expect(passkeySession['.read'].toString(), startsWith('auth != null &&'));
+      expect(passkeySession['.read'].toString(), contains("data.child('ownerUid').val() == auth.uid"));
+      expect(passkeySession['.read'].toString(), contains("data.child('teacherEmail').val() == auth.token.email"));
       expect(passkeySession['.write'].toString(), startsWith('auth != null &&'));
       expect((passkeySession[r'$other'] as Map)['.validate'], isFalse);
       expect(passkeySession.containsKey('otp'), isFalse);

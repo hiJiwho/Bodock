@@ -1482,7 +1482,7 @@
 
     async function writeRtdbSession(targetKey, payload) {
       const res = await fetch(await buildRtdbSessionUrl(targetKey), {
-        method: "PUT",
+        method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
       });

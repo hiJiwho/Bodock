@@ -4140,12 +4140,17 @@ class BodockModuleManager extends ChangeNotifier {
             'createdAt': nowMs,
             'expiresAt': nowMs + _otpSessionTtlMs,
           };
+          final ownerUid = (_classroomAuthSession?.uid ?? '').trim();
           try {
             await http
                 .put(
                   _cloudRtdbSessionUri(sid),
                   headers: const {'Content-Type': 'application/json'},
-                  body: jsonEncode({...pairData, 'status': 'waiting'}),
+                  body: jsonEncode({
+                    ...pairData,
+                    'status': 'waiting',
+                    if (ownerUid.isNotEmpty) 'ownerUid': ownerUid,
+                  }),
                 )
                 .timeout(const Duration(seconds: 6));
           } catch (_) {}
@@ -9193,6 +9198,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     final resolvedSchoolId = _schoolId;
     final deviceLabel = '$_grade-$_classNo';
 
+    final ownerUid = (_classroomAuthSession?.uid ?? '').trim();
     final payload = <String, dynamic>{
       'challengeCommitment': challengeCommitment,
       'createdAt': now,
@@ -9201,6 +9207,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
       'schoolId': resolvedSchoolId,
       'room': deviceLabel,
       'status': 'waiting',
+      if (ownerUid.isNotEmpty) 'ownerUid': ownerUid,
     };
 
     final pairUrl = BodockDomains.cloudConnectPairUrl(
