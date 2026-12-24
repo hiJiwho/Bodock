@@ -262,7 +262,7 @@ class BodockBdmPackageReader {
     }
     final entryNames = files.map((f) => f.name).toList(growable: false);
 
-    final manifestFile = _findEntry(files, 'manifest.json');
+    final manifestFile = _findManifestEntry(files);
     if (manifestFile == null) {
       throw const BodockBdmPackageException(
         code: BodockBdmPackageErrorCodes.missingManifest,
@@ -299,10 +299,11 @@ class BodockBdmPackageReader {
       );
     }
 
-    final evcFile = _findEntry(files, 'module.evc');
-    final mainDartFile = _findEntry(files, 'lib/main.dart') ??
-        _findEntry(files, 'main.dart');
-    final indexHtmlFile = _findEntry(files, 'index.html');
+    final manifestDir = _entryDirPrefix(manifestFile.name);
+    final evcFile = _findEntry(files, 'module.evc', baseDir: manifestDir);
+    final mainDartFile = _findEntry(files, 'lib/main.dart', baseDir: manifestDir) ??
+        _findEntry(files, 'main.dart', baseDir: manifestDir);
+    final indexHtmlFile = _findEntry(files, 'index.html', baseDir: manifestDir);
 
     final modKind = _resolveModKind(
       manifest: manifest,
@@ -312,7 +313,7 @@ class BodockBdmPackageReader {
     );
 
     if (modKind == BodockModKind.web) {
-      final html = _extractAndInlineWebHtml(files);
+      final html = _extractAndInlineWebHtml(files, baseDir: manifestDir);
       final url = validateManifestUrl(manifest.url);
       if ((html == null || html.trim().isEmpty) &&
           (url == null || url.isEmpty)) {
@@ -357,26 +358,36 @@ class BodockBdmPackageReader {
     );
   }
 
-  static String? _extractAndInlineWebHtml(List<ArchiveFile> files) {
+  static String? _extractAndInlineWebHtml(
+    List<ArchiveFile> files, {
+    required String baseDir,
+  }) {
     ArchiveFile? rootIndex;
     ArchiveFile? nestedIndex;
     var nestedIndexNorm = '';
+    final lowerBaseDir = baseDir.toLowerCase();
     final textAssets = <String, String>{};
     final lowerTextAssets = <String, String>{};
 
     for (final file in files) {
-      final normName = file.name
-          .replaceAll('\\', '/')
-          .replaceFirst(RegExp(r'^(\./|/)+'), '');
+      final normName = _normalizeZipPath(file.name);
       final lower = normName.toLowerCase();
-      if (lower == 'index.html') {
+      if (lowerBaseDir.isNotEmpty && !lower.startsWith(lowerBaseDir)) {
+        continue;
+      }
+      final relName =
+          baseDir.isEmpty ? normName : normName.substring(baseDir.length);
+      final relLower = relName.toLowerCase();
+      if (relLower == 'index.html') {
         rootIndex = file;
-      } else if (nestedIndex == null && lower.endsWith('/index.html')) {
+      } else if (baseDir.isEmpty &&
+          nestedIndex == null &&
+          relLower.endsWith('/index.html')) {
         nestedIndex = file;
         nestedIndexNorm = normName;
-      } else if (lower.endsWith('.css') ||
-          lower.endsWith('.js') ||
-          lower.endsWith('.mjs')) {
+      } else if (relLower.endsWith('.css') ||
+          relLower.endsWith('.js') ||
+          relLower.endsWith('.mjs')) {
         final assetBytes = _fileBytes(
           file,
           maxBytes: maxWebAssetBytes,
@@ -392,7 +403,7 @@ class BodockBdmPackageReader {
     if (chosenIndex == null) return null;
 
     var html = utf8.decode(_fileBytes(chosenIndex), allowMalformed: true);
-    var htmlDir = '';
+    var htmlDir = baseDir;
     if (rootIndex == null && nestedIndexNorm.contains('/')) {
       htmlDir = nestedIndexNorm.substring(
         0,
@@ -478,7 +489,12 @@ class BodockBdmPackageReader {
             'BDM 압축 패키지 크기 상한($maxCompressedArchiveBytes바이트)을 초과했습니다 (${payload.length}바이트).',
       );
     }
-    if (payload.length < 22) return;
+    if (payload.length < 22) {
+      throw const BodockBdmPackageException(
+        code: BodockBdmPackageErrorCodes.invalidZip,
+        message: '유효한 ZIP End-of-Central-Directory 헤더가 없습니다.',
+      );
+    }
     final view = ByteData.sublistView(payload);
     final minEocdOffset =
         payload.length > 65557 ? payload.length - 65557 : 0;
@@ -492,7 +508,12 @@ class BodockBdmPackageReader {
         }
       }
     }
-    if (eocdOffset < 0) return;
+    if (eocdOffset < 0) {
+      throw const BodockBdmPackageException(
+        code: BodockBdmPackageErrorCodes.invalidZip,
+        message: 'ZIP End-of-Central-Directory 위치가 유효하지 않거나 EOCD 뒤에 잉여 바이트가 있습니다.',
+      );
+    }
 
     final totalEntries = view.getUint16(eocdOffset + 10, Endian.little);
     final cdSize = view.getUint32(eocdOffset + 12, Endian.little);
@@ -512,7 +533,12 @@ class BodockBdmPackageReader {
             'BDM ZIP 항목 수가 상한($maxEntryCount개)을 초과했습니다 ($totalEntries개).',
       );
     }
-    if (cdOffset + cdSize > eocdOffset) return;
+    if (cdOffset + cdSize > eocdOffset) {
+      throw const BodockBdmPackageException(
+        code: BodockBdmPackageErrorCodes.invalidZip,
+        message: 'ZIP Central Directory 범위가 EOCD를 벗어납니다.',
+      );
+    }
 
     var pos = cdOffset;
     var totalUncompressed = 0;
@@ -605,16 +631,54 @@ class BodockBdmPackageReader {
     return null;
   }
 
-  static ArchiveFile? _findEntry(List<ArchiveFile> files, String targetPath) {
-    final normalizedTarget = targetPath.toLowerCase();
+  static String _normalizeZipPath(String rawName) {
+    return rawName
+        .replaceAll('\\', '/')
+        .replaceFirst(RegExp(r'^(\./|/)+'), '');
+  }
+
+  static String _entryDirPrefix(String rawName) {
+    final norm = _normalizeZipPath(rawName);
+    final idx = norm.lastIndexOf('/');
+    if (idx < 0) return '';
+    return norm.substring(0, idx + 1);
+  }
+
+  static ArchiveFile? _findManifestEntry(List<ArchiveFile> files) {
+    ArchiveFile? nested;
     for (final file in files) {
-      final normalized = file.name.replaceAll('\\', '/').toLowerCase();
-      if (normalized == normalizedTarget ||
-          normalized.endsWith('/$normalizedTarget')) {
+      final norm = _normalizeZipPath(file.name).toLowerCase();
+      if (norm == 'manifest.json') {
         return file;
       }
+      if (nested == null && norm.endsWith('/manifest.json')) {
+        nested = file;
+      }
     }
-    return null;
+    return nested;
+  }
+
+  static ArchiveFile? _findEntry(
+    List<ArchiveFile> files,
+    String targetPath, {
+    required String baseDir,
+  }) {
+    final lowerBase = baseDir.toLowerCase();
+    final lowerTarget = targetPath.toLowerCase();
+    final expected = '$lowerBase$lowerTarget';
+    ArchiveFile? nestedMatch;
+    for (final file in files) {
+      final normalized = _normalizeZipPath(file.name).toLowerCase();
+      if (normalized == expected) {
+        return file;
+      }
+      if (lowerBase.isEmpty &&
+          nestedMatch == null &&
+          normalized.endsWith('/$lowerTarget')) {
+        nestedMatch = file;
+      }
+    }
+    return nestedMatch;
   }
 
   static Uint8List _fileBytes(
@@ -622,23 +686,19 @@ class BodockBdmPackageReader {
     int maxBytes = maxSingleEntryBytes,
     String? label,
   }) {
+    final entryLabel = label ?? file.name;
     if (file.size > maxBytes) {
       throw BodockBdmPackageException(
         code: BodockBdmPackageErrorCodes.tooLarge,
-        message:
-            'BDM ZIP 항목 크기 상한($maxBytes바이트)을 초과했습니다: ${label ?? file.name}',
+        message: 'BDM ZIP 항목 크기 상한($maxBytes바이트)을 초과했습니다: $entryLabel',
       );
     }
-    final bytes = file.readBytes();
-    if (bytes == null) return Uint8List(0);
-    if (bytes.length > maxBytes) {
-      throw BodockBdmPackageException(
-        code: BodockBdmPackageErrorCodes.tooLarge,
-        message:
-            'BDM ZIP 항목 압축 해제 크기 상한($maxBytes바이트)을 초과했습니다: ${label ?? file.name}',
-      );
-    }
-    return bytes;
+    final bounded = _BoundedOutputStream(
+      maxBytes: maxBytes,
+      label: entryLabel,
+    );
+    file.writeContent(bounded, freeMemory: false);
+    return bounded.getBytes();
   }
 
   static BodockModKind _resolveModKind({
@@ -688,4 +748,81 @@ class BodockBdmPackageReader {
     }
     return BodockStandalonePolicy.normalizeId(base);
   }
+}
+
+class _BoundedOutputStream extends OutputStream {
+  _BoundedOutputStream({
+    required this.maxBytes,
+    required this.label,
+  })  : _inner = OutputMemoryStream(),
+        super(byteOrder: ByteOrder.littleEndian);
+
+  final int maxBytes;
+  final String label;
+  final OutputMemoryStream _inner;
+
+  void _checkAdd(int additional) {
+    if (additional < 0 || _inner.length + additional > maxBytes) {
+      throw BodockBdmPackageException(
+        code: BodockBdmPackageErrorCodes.tooLarge,
+        message: 'BDM ZIP 항목 압축 해제 크기 상한($maxBytes바이트)을 초과했습니다: $label',
+      );
+    }
+  }
+
+  @override
+  int get length => _inner.length;
+
+  @override
+  void clear() => _inner.clear();
+
+  @override
+  void flush() => _inner.flush();
+
+  @override
+  void reserve(int total) {
+    if (total > maxBytes) {
+      throw BodockBdmPackageException(
+        code: BodockBdmPackageErrorCodes.tooLarge,
+        message: 'BDM ZIP 항목 압축 해제 크기 상한($maxBytes바이트)을 초과했습니다: $label',
+      );
+    }
+    _inner.reserve(total);
+  }
+
+  @override
+  void writeByte(int value) {
+    _checkAdd(1);
+    _inner.writeByte(value);
+  }
+
+  @override
+  void writeBytes(List<int> bytes, {int? length}) {
+    final len = length ?? bytes.length;
+    _checkAdd(len);
+    _inner.writeBytes(bytes, length: len);
+  }
+
+  @override
+  void writeRange(Uint8List bytes, int start, int end) {
+    _checkAdd(end - start);
+    _inner.writeRange(bytes, start, end);
+  }
+
+  @override
+  void writeStream(InputStream stream) {
+    _checkAdd(stream.length);
+    _inner.writeStream(stream);
+  }
+
+  @override
+  void writeBackReference(int distance, int count) {
+    _checkAdd(count);
+    _inner.writeBackReference(distance, count);
+  }
+
+  @override
+  Uint8List subset(int start, [int? end]) => _inner.subset(start, end);
+
+  Uint8List getBytes() => _inner.getBytes();
 }

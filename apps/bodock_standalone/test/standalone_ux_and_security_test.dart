@@ -631,4 +631,43 @@ void main() {
       expect(persisted.first.pinned, isTrue);
     },
   );
+
+  testWidgets(
+    'Recent BDM subtitles include port/authority so localhost:8010 and localhost:8011 are distinct',
+    (tester) async {
+      const store = StandaloneRecentStore();
+      await store.record(
+        const StandaloneRecentBdmEntry(
+          fileName: 'webtest.web.bdm',
+          moduleId: 'webtest-1',
+          moduleName: 'WebTest Same',
+          modKind: 'web',
+          openedAtMs: 1000,
+          url: 'http://localhost:8010/webtest.web.bdm',
+        ),
+      );
+      await store.record(
+        const StandaloneRecentBdmEntry(
+          fileName: 'webtest.web.bdm',
+          moduleId: 'webtest-2',
+          moduleName: 'WebTest Cross',
+          modKind: 'web',
+          openedAtMs: 2000,
+          url: 'http://localhost:8011/webtest.web.bdm',
+        ),
+      );
+
+      await tester.pumpWidget(
+        const BodockStandaloneRunnerApp(
+          launchConfig: BodockStandaloneLaunchConfig(),
+          hostConfig: BodockStandaloneHostConfig(useInMemoryStorage: true),
+          recentStore: store,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('localhost:8010/webtest.web.bdm'), findsOneWidget);
+      expect(find.textContaining('localhost:8011/webtest.web.bdm'), findsOneWidget);
+    },
+  );
 }
