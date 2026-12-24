@@ -189,14 +189,16 @@
       },
       "vaults": {
         "$teacher_key": {
-          ".read": "auth != null",
-          ".write": "auth != null"
+          ".read": "auth != null && ($teacher_key == auth.uid || data.child('ownerUid').val() == auth.uid || (auth.token.email != null && (data.child('teacherEmail').val() == auth.token.email || data.child('email').val() == auth.token.email)))",
+          ".write": "auth != null && ((!data.exists() && ($teacher_key == auth.uid || newData.child('ownerUid').val() == auth.uid || (auth.token.email != null && (newData.child('teacherEmail').val() == auth.token.email || newData.child('email').val() == auth.token.email)))) || (data.exists() && ($teacher_key == auth.uid || data.child('ownerUid').val() == auth.uid || (auth.token.email != null && (data.child('teacherEmail').val() == auth.token.email || data.child('email').val() == auth.token.email)))))",
+          ".validate": "!newData.exists() || newData.hasChildren()"
         }
       },
       "auto_otp": {
         "$token": {
-          ".read": "auth != null",
-          ".write": "auth != null"
+          ".read": "auth != null && (data.child('ownerUid').val() == auth.uid || (auth.token.email != null && (data.child('teacherEmail').val() == auth.token.email || data.child('email').val() == auth.token.email)))",
+          ".write": "auth != null && ((!data.exists() && (newData.child('ownerUid').val() == auth.uid || (auth.token.email != null && (newData.child('teacherEmail').val() == auth.token.email || newData.child('email').val() == auth.token.email)))) || (data.exists() && (data.child('ownerUid').val() == auth.uid || (auth.token.email != null && (data.child('teacherEmail').val() == auth.token.email || data.child('email').val() == auth.token.email)))))",
+          ".validate": "!newData.exists() || newData.hasChildren()"
         }
       }
     },
