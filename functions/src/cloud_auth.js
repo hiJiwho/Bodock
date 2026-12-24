@@ -12,10 +12,17 @@ const DEFAULT_UPSTREAM_TIMEOUT_MS = 10000;
 const XYZ_ORIGIN_RE = /^https:\/\/([a-z0-9-]+\.)*753210\.xyz$/i;
 const LOCAL_ORIGIN_RE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i;
 
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+};
+
 const NO_STORE_HEADERS = {
   'Cache-Control': 'no-store',
   'Pragma': 'no-cache',
+  ...SECURITY_HEADERS,
 };
+
+const SAFE_OAUTH_ERROR_RE = /^[a-z0-9_.-]{1,64}$/i;
 
 export function isAllowedOrigin(origin, env = {}) {
   if (!origin) return false;
@@ -42,8 +49,20 @@ function corsHeaders(origin, env) {
 function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { 'Content-Type': 'application/json; charset=utf-8', ...headers },
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      ...SECURITY_HEADERS,
+      ...headers,
+    },
   });
+}
+
+function safeUpstreamErrorCode(rawError) {
+  const code = nonEmptyString(rawError);
+  if (code && SAFE_OAUTH_ERROR_RE.test(code)) {
+    return code;
+  }
+  return 'UPSTREAM_OAUTH_ERROR';
 }
 
 function nonEmptyString(value) {
@@ -65,7 +84,19 @@ async function postGoogleToken(fetchImpl, params, timeoutMs, headers) {
       ...(controller ? { signal: controller.signal } : {}),
     });
     const data = await resp.json().catch(() => ({}));
-    return json(resp.ok ? { ok: true, ...data } : { ok: false, ...data }, resp.status, headers);
+    if (resp.ok) {
+      const payload = data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+      return json({ ...payload, ok: true }, resp.status, headers);
+    }
+    return json(
+      {
+        ok: false,
+        error: safeUpstreamErrorCode(data && typeof data === 'object' ? data.error : ''),
+        message: 'OAuth token request failed',
+      },
+      resp.status,
+      headers
+    );
   } catch (err) {
     const isTimeout = err && (err.name === 'AbortError' || err.code === 'ABORT_ERR');
     return json(
@@ -91,12 +122,20 @@ export function createCloudAuthHandler(fetchImpl = fetch, options = {}) {
   return {
     async fetch(request, env = {}) {
       const url = new URL(request.url);
-      const origin = request.headers.get('Origin') || '';
+      const origin = (request.headers.get('Origin') || '').trim();
       const cors = corsHeaders(origin, env);
       const tokenHeaders = { ...cors, ...NO_STORE_HEADERS };
 
+      if (origin && !isAllowedOrigin(origin, env)) {
+        return json(
+          { ok: false, error: 'ORIGIN_NOT_ALLOWED', message: 'Origin is not allowed' },
+          403,
+          tokenHeaders
+        );
+      }
+
       if (request.method === 'OPTIONS') {
-        return new Response(null, { status: 204, headers: cors });
+        return new Response(null, { status: 204, headers: { ...cors, ...SECURITY_HEADERS } });
       }
 
       const path = url.pathname.replace(/\/+$/, '') || '/';
@@ -115,11 +154,15 @@ export function createCloudAuthHandler(fetchImpl = fetch, options = {}) {
       }
 
       if (request.method !== 'POST') {
-        return json({ ok: false, error: 'Method not allowed' }, 405, cors);
+        return json({ ok: false, error: 'Method not allowed' }, 405, tokenHeaders);
       }
 
       if (!env.GOOGLE_CLIENT_ID) {
-        return json({ ok: false, error: 'Function missing GOOGLE_CLIENT_ID secret' }, 500, tokenHeaders);
+        return json(
+          { ok: false, error: 'SERVER_MISCONFIGURED', message: 'OAuth service is not configured' },
+          500,
+          tokenHeaders
+        );
       }
 
       let body;
@@ -176,7 +219,7 @@ export function createCloudAuthHandler(fetchImpl = fetch, options = {}) {
         return postGoogleToken(fetchImpl, params, timeoutMs, tokenHeaders);
       }
 
-      return json({ ok: false, error: 'Not found' }, 404, cors);
+      return json({ ok: false, error: 'Not found' }, 404, tokenHeaders);
     },
   };
 }
