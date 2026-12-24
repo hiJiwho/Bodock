@@ -595,7 +595,9 @@ class BodockStandaloneHost {
             url: (url != null && url.trim().isNotEmpty) ? url : null,
           );
         }
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[BodockStandaloneRuntime] External open error: $e');
+      }
     }
     if (text.startsWith('http://') || text.startsWith('https://')) {
       return (html: null, url: text);

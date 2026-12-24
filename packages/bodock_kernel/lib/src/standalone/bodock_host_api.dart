@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show debugPrint;
+
 import '../evc/bodock_bdm_spec.dart';
 import '../syscalls/bodock_syscalls.dart';
 
@@ -275,7 +277,9 @@ class BodockHostApiDispatcher {
       if (decoded is Map) {
         params = Map<String, dynamic>.from(decoded);
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockHostApi] Failed to decode IPC payload JSON: $e');
+    }
 
     final dotIdx = trimmed.indexOf('.');
     final service = dotIdx > 0 ? trimmed.substring(0, dotIdx) : trimmed;

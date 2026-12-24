@@ -348,7 +348,9 @@ class _StandalonePdfHostApi implements BodockPdfHostApi {
           'pdfPath': clean,
           'pages': pages,
         };
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[BodockStandaloneHostApi] loadSidecar error: $e');
+      }
     }
     return {
       'ok': true,
@@ -392,7 +394,9 @@ class _StandalonePdfHostApi implements BodockPdfHostApi {
           pageStrokes: parsed,
           currentPage: currentPage,
         );
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[BodockStandaloneHostApi] saveSidecar error: $e');
+      }
     }
     return {
       'ok': true,
