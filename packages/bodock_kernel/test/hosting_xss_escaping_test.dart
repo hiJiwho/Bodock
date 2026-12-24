@@ -96,6 +96,12 @@ void main() {
       expect(html, contains('data-action="quick-action"'));
       expect(html, contains('data-module-id="'));
       expect(html, contains("workspaceEl.addEventListener('click'"));
+      expect(
+        RegExp(r'if\s*\(\s*stopEl\s*\)\s*\{\s*ev\.stopPropagation\(\);\s*return;\s*\}')
+            .hasMatch(html),
+        isTrue,
+        reason: 'data-stop-prop clicks must return early before handling ancestor data-action',
+      );
     });
   });
 }

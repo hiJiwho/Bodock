@@ -837,6 +837,7 @@
         const stopEl = ev.target.closest('[data-stop-prop]');
         if (stopEl) {
           ev.stopPropagation();
+          return;
         }
         const actionEl = ev.target.closest('[data-action]');
         if (!actionEl) return;
