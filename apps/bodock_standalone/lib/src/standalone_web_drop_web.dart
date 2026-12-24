@@ -4,7 +4,7 @@ import 'dart:html' as html;
 import 'dart:typed_data';
 
 import 'package:bodock_kernel/bodock_kernel.dart';
-import 'package:flutter/foundation.dart' show VoidCallback;
+import 'package:flutter/foundation.dart' show VoidCallback, debugPrint;
 
 import 'standalone_web_drop_validation.dart';
 
@@ -37,7 +37,9 @@ VoidCallback bodockStandaloneAttachWebDrop({
     event.preventDefault();
     try {
       event.dataTransfer.dropEffect = 'copy';
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockStandalone] Failed to set drag dropEffect: $e');
+    }
   });
 
   final dragLeaveSub = html.window.onDragLeave.listen((html.MouseEvent event) {
