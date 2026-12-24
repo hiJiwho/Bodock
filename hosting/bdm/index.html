@@ -365,8 +365,8 @@
         body.innerHTML = `
           <div class="box">
             <div class="row">
-              <input id="neisOffice" value="${office}" style="width:90px;" placeholder="교육청코드" />
-              <input id="neisSchool" value="${school}" style="width:140px;" placeholder="학교코드" />
+              <input id="neisOffice" value="${escapeHtml(office)}" style="width:90px;" placeholder="교육청코드" />
+              <input id="neisSchool" value="${escapeHtml(school)}" style="width:140px;" placeholder="학교코드" />
               <button class="btn btn-teal" id="btnLoadMeal">🍱 오늘 급식 조회</button>
               ${role === 'teacher' ? '<button class="btn btn-orange" id="btnSendMealCall">📢 급식 호출 발송</button>' : ''}
             </div>

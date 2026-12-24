@@ -529,10 +529,10 @@
         const m = findModule(id);
         const active = activeView === id ? 'active' : '';
         const safeId = escapeHtml(id);
-        return `<button class="pin-chip ${active}" onclick="selectModule('${safeId}')">
+        return `<button class="pin-chip ${active}" data-action="select-module" data-module-id="${safeId}">
           <span class="material-icons-round" style="font-size:15px;color:${escapeHtml(m.color || '#22D3EE')}">${escapeHtml(m.icon || 'widgets')}</span>
           <span>${escapeHtml(m.name)}</span>
-          <span class="unpin" title="고정 해제" onclick="togglePin('${safeId}', event)">×</span>
+          <span class="unpin" title="고정 해제" data-action="toggle-pin" data-module-id="${safeId}">×</span>
         </button>`;
       }).join('');
     }
@@ -542,14 +542,14 @@
       const tabs = pinnedIds.map(id => {
         const m = findModule(id);
         const safeId = escapeHtml(id);
-        return `<button class="tab-btn ${activeView === id ? 'active' : ''}" onclick="selectModule('${safeId}')">
+        return `<button class="tab-btn ${activeView === id ? 'active' : ''}" data-action="select-module" data-module-id="${safeId}">
           <span class="material-icons-round" style="font-size:15px;color:${escapeHtml(m.color || '#22D3EE')}">${escapeHtml(m.icon || 'widgets')}</span>
           ${escapeHtml(m.name)}
         </button>`;
       });
       if (activeView !== '__catalog__' && !pinnedIds.includes(activeView)) {
         const m = findModule(activeView);
-        tabs.push(`<button class="tab-btn active" onclick="selectModule('${escapeHtml(m.id)}')">${escapeHtml(m.name)} (임시)</button>`);
+        tabs.push(`<button class="tab-btn active" data-action="select-module" data-module-id="${escapeHtml(m.id)}">${escapeHtml(m.name)} (임시)</button>`);
       }
       tabs.push(`<button class="tab-btn ${activeView === '__catalog__' ? 'active' : ''}" onclick="openCatalogView()">
         <span class="material-icons-round" style="font-size:15px;color:var(--emerald)">apps</span>전체 모듈 (${catalog.length})
@@ -582,24 +582,26 @@
         });
 
         body.innerHTML = `
-          <input id="catalogSearchInput" name="catalogSearch" class="field" placeholder="모듈 이름 또는 ID 검색 (예: 급식, OTP, 수행평가, 시간표)..." value="${catalogQuery.replace(/"/g, '&quot;')}" oninput="catalogQuery=this.value;renderStage()">
+          <input id="catalogSearchInput" name="catalogSearch" class="field" placeholder="모듈 이름 또는 ID 검색 (예: 급식, OTP, 수행평가, 시간표)..." value="${escapeHtml(catalogQuery)}" oninput="catalogQuery=this.value;renderStage()">
           <div class="catalog-grid">
             ${filtered.map(m => {
               const pinned = pinnedIds.includes(m.id);
               const tOnly = isTeacherOnly(m);
-              return `<div class="mod-card ${pinned ? 'pinned' : ''}" onclick="selectModule('${m.id}')">
+              const safeId = escapeHtml(m.id);
+              const safeHrefId = escapeHtml(encodeURIComponent(m.id));
+              return `<div class="mod-card ${pinned ? 'pinned' : ''}" data-action="select-module" data-module-id="${safeId}">
                 <div class="row" style="justify-content:space-between">
-                  <span class="material-icons-round" style="color:${m.color || '#22D3EE'};font-size:22px">${m.icon || 'widgets'}</span>
+                  <span class="material-icons-round" style="color:${escapeHtml(m.color || '#22D3EE')};font-size:22px">${escapeHtml(m.icon || 'widgets')}</span>
                   <div class="row" style="gap:4px">
                     <span class="badge ${tOnly ? 'badge-teacher' : 'badge-shared'}">${tOnly ? '교사 전용' : '공통'}</span>
-                    <button class="btn btn-ghost btn-sm" style="padding:3px 7px" onclick="togglePin('${m.id}', event)">${pinned ? '고정됨 ★' : '고정 +'}</button>
+                    <button class="btn btn-ghost btn-sm" style="padding:3px 7px" data-action="toggle-pin" data-module-id="${safeId}">${pinned ? '고정됨 ★' : '고정 +'}</button>
                   </div>
                 </div>
-                <h4>${m.name}</h4>
-                <p>${m.description || ''}</p>
+                <h4>${escapeHtml(m.name)}</h4>
+                <p>${escapeHtml(m.description || '')}</p>
                 <div class="row" style="justify-content:space-between;font-size:0.72rem;color:var(--muted)">
-                  <code>${m.id} · ${m.format || 'flutter.BDM'}</code>
-                  <a href="boteach://module/${m.id}" onclick="event.stopPropagation()" style="color:var(--cyan);text-decoration:none;font-weight:700">앱으로 열기 ↗</a>
+                  <code>${safeId} · ${escapeHtml(m.format || 'flutter.BDM')}</code>
+                  <a href="boteach://module/${safeHrefId}" data-stop-prop="1" style="color:var(--cyan);text-decoration:none;font-weight:700">앱으로 열기 ↗</a>
                 </div>
               </div>`;
             }).join('')}
@@ -608,18 +610,20 @@
       }
 
       const m = findModule(activeView);
+      const safeId = escapeHtml(m.id);
+      const safeHrefId = escapeHtml(encodeURIComponent(m.id));
       const pinned = pinnedIds.includes(m.id);
       const tOnly = isTeacherOnly(m);
       toolbar.innerHTML = `
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-          <span class="material-icons-round" style="color:${m.color || '#22D3EE'}">${m.icon || 'widgets'}</span>
-          <strong>${m.name}</strong>
+          <span class="material-icons-round" style="color:${escapeHtml(m.color || '#22D3EE')}">${escapeHtml(m.icon || 'widgets')}</span>
+          <strong>${escapeHtml(m.name)}</strong>
           <span class="badge ${tOnly ? 'badge-teacher' : 'badge-shared'}">${tOnly ? '교사 전용' : '공통 모듈'}</span>
-          <span class="badge badge-bdm">${m.tier || 'first'} · ${m.format || 'flutter.BDM'}</span>
+          <span class="badge badge-bdm">${escapeHtml(m.tier || 'first')} · ${escapeHtml(m.format || 'flutter.BDM')}</span>
         </div>
         <div class="row">
-          <button class="btn btn-ghost btn-sm" onclick="togglePin('${m.id}')">${pinned ? '고정 해제' : '독에 고정'}</button>
-          <a class="btn btn-primary btn-sm" href="boteach://module/${m.id}">네이티브 실행 ↗</a>
+          <button class="btn btn-ghost btn-sm" data-action="toggle-pin" data-module-id="${safeId}">${pinned ? '고정 해제' : '독에 고정'}</button>
+          <a class="btn btn-primary btn-sm" href="boteach://module/${safeHrefId}">네이티브 실행 ↗</a>
         </div>`;
 
       body.innerHTML = renderModulePane(m);
@@ -682,19 +686,19 @@
         const list = sampleClassrooms.filter(c => monitorGrade === 'ALL' || String(c.grade) === monitorGrade);
         return `
           <div class="row" style="margin-bottom:12px">
-            ${['ALL','1','2','3'].map(g => `<button class="chip ${monitorGrade === g ? 'active' : ''}" onclick="monitorGrade='${g}';renderStage()">${g === 'ALL' ? '전체 학년' : g + '학년'}</button>`).join('')}
+            ${['ALL','1','2','3'].map(g => `<button class="chip ${monitorGrade === g ? 'active' : ''}" data-action="set-monitor-grade" data-grade="${escapeHtml(g)}">${g === 'ALL' ? '전체 학년' : escapeHtml(g) + '학년'}</button>`).join('')}
           </div>
           <div class="pane-grid">
             ${list.map(c => `
               <div class="sub-card">
                 <div class="row" style="justify-content:space-between;margin-bottom:8px">
-                  <strong>${c.label}</strong>
-                  <span class="badge badge-shared">● ${c.status}</span>
+                  <strong>${escapeHtml(c.label)}</strong>
+                  <span class="badge badge-shared">● ${escapeHtml(c.status)}</span>
                 </div>
-                <p style="font-size:0.78rem;color:var(--muted);margin-bottom:10px">최근 출석 신호: ${c.lastSeen}</p>
+                <p style="font-size:0.78rem;color:var(--muted);margin-bottom:10px">최근 출석 신호: ${escapeHtml(c.lastSeen)}</p>
                 <div class="row">
-                  <button class="btn btn-amber btn-sm" onclick="sendQuickAction('급식 호출','급식실로 이동해 주세요!','${c.id}')">급식 호출</button>
-                  <button class="btn btn-ghost btn-sm" onclick="sendQuickAction('교실 쪽지','수업 준비해 주세요.','${c.id}')">쪽지</button>
+                  <button class="btn btn-amber btn-sm" data-action="quick-action" data-kind="급식 호출" data-msg="급식실로 이동해 주세요!" data-target="${escapeHtml(c.id)}">급식 호출</button>
+                  <button class="btn btn-ghost btn-sm" data-action="quick-action" data-kind="교실 쪽지" data-msg="수업 준비해 주세요." data-target="${escapeHtml(c.id)}">쪽지</button>
                 </div>
               </div>`).join('')}
           </div>`;
@@ -714,11 +718,11 @@
           ${assessments.map(a => `
             <div class="list-item">
               <div>
-                <span class="badge badge-teacher" style="margin-right:6px">${a.subject}</span>
-                <strong>${a.title}</strong>
-                <div style="font-size:0.76rem;color:var(--muted)">대상: ${a.target} · 마감: ${a.due}</div>
+                <span class="badge badge-teacher" style="margin-right:6px">${escapeHtml(a.subject)}</span>
+                <strong>${escapeHtml(a.title)}</strong>
+                <div style="font-size:0.76rem;color:var(--muted)">대상: ${escapeHtml(a.target)} · 마감: ${escapeHtml(a.due)}</div>
               </div>
-              <button class="btn btn-ghost btn-sm" style="color:var(--rose)" onclick="removeAssessment('${a.id}')">삭제</button>
+              <button class="btn btn-ghost btn-sm" style="color:var(--rose)" data-action="remove-assessment" data-assessment-id="${escapeHtml(a.id)}">삭제</button>
             </div>`).join('')}`;
       }
 
@@ -784,18 +788,20 @@
           </div>`;
       }
 
+      const safeId = escapeHtml(m.id);
+      const safeHrefId = escapeHtml(encodeURIComponent(m.id));
       return `
         <div class="sub-card">
-          <h4 style="margin-bottom:8px">${m.name} (${m.id})</h4>
-          <p style="color:var(--muted);font-size:0.88rem;margin-bottom:14px">${m.description || 'Bo-teach 모듈입니다.'}</p>
+          <h4 style="margin-bottom:8px">${escapeHtml(m.name)} (${safeId})</h4>
+          <p style="color:var(--muted);font-size:0.88rem;margin-bottom:14px">${escapeHtml(m.description || 'Bo-teach 모듈입니다.')}</p>
           <div class="row" style="margin-bottom:14px">
-            <span class="badge badge-bdm">버전 v${m.version || '1.0.0'}</span>
-            <span class="badge badge-bdm">포맷 ${m.format || 'flutter.BDM'}</span>
+            <span class="badge badge-bdm">버전 v${escapeHtml(m.version || '1.0.0')}</span>
+            <span class="badge badge-bdm">포맷 ${escapeHtml(m.format || 'flutter.BDM')}</span>
             <span class="badge ${isTeacherOnly(m) ? 'badge-teacher' : 'badge-shared'}">${isTeacherOnly(m) ? '교사 전용' : '교실 · 교사 공통'}</span>
           </div>
           <div class="row">
-            <a class="btn btn-primary" href="boteach://module/${m.id}">Bo-teach 네이티브 앱에서 실행 ↗</a>
-            <button class="btn btn-ghost" onclick="togglePin('${m.id}')">${pinnedIds.includes(m.id) ? '고정 해제' : '독에 고정'}</button>
+            <a class="btn btn-primary" href="boteach://module/${safeHrefId}">Bo-teach 네이티브 앱에서 실행 ↗</a>
+            <button class="btn btn-ghost" data-action="toggle-pin" data-module-id="${safeId}">${pinnedIds.includes(m.id) ? '고정 해제' : '독에 고정'}</button>
           </div>
         </div>`;
     }
@@ -823,6 +829,31 @@
       renderStageTabs();
       renderStage();
       updateOtpDom();
+    }
+
+    const workspaceEl = document.getElementById('workspace');
+    if (workspaceEl) {
+      workspaceEl.addEventListener('click', (ev) => {
+        const stopEl = ev.target.closest('[data-stop-prop]');
+        if (stopEl) {
+          ev.stopPropagation();
+        }
+        const actionEl = ev.target.closest('[data-action]');
+        if (!actionEl) return;
+        const action = actionEl.dataset.action;
+        if (action === 'toggle-pin') {
+          togglePin(actionEl.dataset.moduleId, ev);
+        } else if (action === 'select-module') {
+          selectModule(actionEl.dataset.moduleId);
+        } else if (action === 'remove-assessment') {
+          removeAssessment(actionEl.dataset.assessmentId);
+        } else if (action === 'set-monitor-grade') {
+          monitorGrade = actionEl.dataset.grade;
+          renderStage();
+        } else if (action === 'quick-action') {
+          sendQuickAction(actionEl.dataset.kind, actionEl.dataset.msg, actionEl.dataset.target);
+        }
+      });
     }
 
     renderAll();
