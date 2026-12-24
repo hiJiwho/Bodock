@@ -14,6 +14,7 @@ import 'bodock_domains.dart';
 import 'bodock_picked_file.dart';
 import 'bodock_web_widget_bridge_helpers.dart';
 import '../services/bodock_url_policy.dart';
+import '../standalone/bodock_host_api.dart';
 
 export 'bodock_picked_file.dart';
 
@@ -719,30 +720,150 @@ Future<List<String>> bodockWebListStoredModuleIds() async {
   return ids.toList()..sort();
 }
 
+/// Strict iframe sandbox policy for `.web.BDM` content (intentionally omits
+/// `allow-same-origin` so untrusted module scripts cannot access host storage).
+const String kBodockWebBdmSandboxPolicy =
+    'allow-scripts allow-forms allow-modals allow-popups allow-downloads';
+
+/// Pure URI helper that strips [paramNames] from [uri]'s query parameters.
+Uri bodockScrubQueryParamsFromUri(Uri uri, Iterable<String> paramNames) {
+  final targets = paramNames.map((p) => p.toLowerCase()).toSet();
+  if (targets.isEmpty || uri.queryParametersAll.isEmpty) return uri;
+  final filtered = <String, List<String>>{};
+  var changed = false;
+  uri.queryParametersAll.forEach((key, values) {
+    if (targets.contains(key.toLowerCase())) {
+      changed = true;
+    } else {
+      filtered[key] = values;
+    }
+  });
+  if (!changed) return uri;
+  if (filtered.isEmpty) {
+    return Uri(
+      scheme: uri.scheme,
+      userInfo: uri.userInfo,
+      host: uri.host,
+      port: uri.hasPort ? uri.port : null,
+      path: uri.path,
+      fragment: uri.fragment.isEmpty ? null : uri.fragment,
+    );
+  }
+  return uri.replace(queryParameters: filtered);
+}
+
+/// No-op test hook on Flutter Web.
+void Function(List<String> paramNames)? bodockWebDebugOnScrubQueryParams;
+
+/// Removes [paramNames] from the current browser URL via `history.replaceState`.
+void bodockWebScrubQueryParams(Iterable<String> paramNames) {
+  try {
+    final currentUri = Uri.parse(html.window.location.href);
+    final nextUri = bodockScrubQueryParamsFromUri(currentUri, paramNames);
+    if (nextUri.toString() != currentUri.toString()) {
+      html.window.history.replaceState(null, '', nextUri.toString());
+    }
+  } catch (_) {}
+}
+
+/// No-op test hook on Flutter Web.
+void Function(String blobUrl)? bodockWebDebugOnRevokeObjectUrl;
+
+/// Revokes a `blob:` URL via `URL.revokeObjectURL` on Flutter Web.
+void bodockWebRevokeObjectUrl(String? url) {
+  final trimmed = url?.trim() ?? '';
+  if (!trimmed.startsWith('blob:')) return;
+  try {
+    html.Url.revokeObjectUrl(trimmed);
+  } catch (_) {}
+}
+
 /// Embeds a live module directly inside the Flutter Web Launcher3 window via HtmlElementView.
 Widget bodockWebEmbedIframe(
   String url,
   String viewId, {
   bool appendEmbed = true,
+  bool sandboxed = false,
 }) {
   final embedUrl = appendEmbed ? appendBodockEmbedParam(url) : url;
-  final safeViewId = 'bodock-mod-frame-$viewId-${embedUrl.hashCode}';
-  if (!_registeredViews.contains(safeViewId)) {
-    _registeredViews.add(safeViewId);
-    ui_web.platformViewRegistry.registerViewFactory(safeViewId, (int _) {
-      final iframe = html.IFrameElement()
-        ..src = embedUrl
-        ..style.border = 'none'
-        ..style.width = '100%'
-        ..style.height = '100%'
-        ..style.backgroundColor = '#0A0D14'
-        ..allowFullscreen = true
-        ..allow =
-            'accelerometer; autoplay; clipboard-read; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen; microphone; camera';
-      return iframe;
-    });
+  return _BodockWebIframeHost(
+    viewId: viewId,
+    embedUrl: embedUrl,
+    sandboxed: sandboxed,
+  );
+}
+
+class _BodockWebIframeHost extends StatefulWidget {
+  const _BodockWebIframeHost({
+    required this.viewId,
+    required this.embedUrl,
+    required this.sandboxed,
+  });
+
+  final String viewId;
+  final String embedUrl;
+  final bool sandboxed;
+
+  @override
+  State<_BodockWebIframeHost> createState() => _BodockWebIframeHostState();
+}
+
+class _BodockWebIframeHostState extends State<_BodockWebIframeHost> {
+  late String _safeViewId;
+
+  @override
+  void initState() {
+    super.initState();
+    _safeViewId = _registerView(widget.viewId, widget.embedUrl, widget.sandboxed);
   }
-  return HtmlElementView(viewType: safeViewId);
+
+  @override
+  void didUpdateWidget(covariant _BodockWebIframeHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.embedUrl != widget.embedUrl ||
+        oldWidget.viewId != widget.viewId ||
+        oldWidget.sandboxed != widget.sandboxed) {
+      if (oldWidget.embedUrl != widget.embedUrl) {
+        bodockWebRevokeObjectUrl(oldWidget.embedUrl);
+      }
+      _safeViewId = _registerView(widget.viewId, widget.embedUrl, widget.sandboxed);
+    }
+  }
+
+  @override
+  void dispose() {
+    bodockWebRevokeObjectUrl(widget.embedUrl);
+    super.dispose();
+  }
+
+  String _registerView(String viewId, String embedUrl, bool sandboxed) {
+    final safeViewId =
+        'bodock-mod-frame-$viewId-${sandboxed ? "sb-" : ""}${embedUrl.hashCode}';
+    if (!_registeredViews.contains(safeViewId)) {
+      _registeredViews.add(safeViewId);
+      ui_web.platformViewRegistry.registerViewFactory(safeViewId, (int _) {
+        final iframe = html.IFrameElement()
+          ..src = embedUrl
+          ..style.border = 'none'
+          ..style.width = '100%'
+          ..style.height = '100%'
+          ..style.backgroundColor = '#0A0D14'
+          ..allowFullscreen = true
+          ..allow =
+              'accelerometer; autoplay; clipboard-read; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen; microphone; camera';
+        if (sandboxed) {
+          iframe.setAttribute('sandbox', kBodockWebBdmSandboxPolicy);
+        }
+        return iframe;
+      });
+    }
+    return safeViewId;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return HtmlElementView(viewType: _safeViewId);
+  }
 }
 
 /// Opens an external allowed URL in a new browser tab on Flutter Web.
@@ -873,11 +994,20 @@ void bodockWebResetCloudSessionBusForTest() {}
 /// Embeds raw HTML (e.g. a downloaded web .BDM module stored in browser storage)
 /// inside an iframe via `srcdoc`, injecting the Bo-dock widget prelude and
 /// validating host `postMessage` bridge traffic.
-Widget bodockWebEmbedHtml(String htmlContent, String viewId) {
-  final enrichedHtml = bodockInjectWebWidgetHtmlPrelude(
-    html: htmlContent,
-    moduleId: viewId,
-  );
+Widget bodockWebEmbedHtml(
+  String htmlContent,
+  String viewId, {
+  bool isWidgetMode = true,
+  BodockHostMode hostMode = BodockHostMode.bodockHost,
+}) {
+  final enrichedHtml = htmlContent.contains('data-bodock-bridge-prelude=')
+      ? htmlContent
+      : bodockInjectWebWidgetHtmlPrelude(
+          html: htmlContent,
+          moduleId: viewId,
+          isWidgetMode: isWidgetMode,
+          hostMode: hostMode,
+        );
   return _BodockWebSrcdocHost(
     viewId: viewId,
     enrichedHtml: enrichedHtml,
@@ -912,6 +1042,7 @@ class _BodockWebSrcdocHostState extends State<_BodockWebSrcdocHost> {
       ui_web.platformViewRegistry.registerViewFactory(_safeViewId, (int _) {
         final iframe = html.IFrameElement()
           ..srcdoc = widget.enrichedHtml
+          ..setAttribute('sandbox', kBodockWebBdmSandboxPolicy)
           ..style.border = 'none'
           ..style.width = '100%'
           ..style.height = '100%'

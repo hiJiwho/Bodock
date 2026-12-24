@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../models/bodock_native_modules.dart';
+import '../standalone/bodock_host_api.dart';
 import 'bodock_picked_file.dart';
 
 export 'bodock_picked_file.dart';
@@ -111,10 +112,65 @@ Future<List<String>> bodockWebListStoredModuleIds() async {
   return ids;
 }
 
+/// Strict iframe sandbox policy for `.web.BDM` content (intentionally omits
+/// `allow-same-origin` so untrusted module scripts cannot access host storage).
+const String kBodockWebBdmSandboxPolicy =
+    'allow-scripts allow-forms allow-modals allow-popups allow-downloads';
+
+/// Pure URI helper that strips [paramNames] from [uri]'s query parameters.
+Uri bodockScrubQueryParamsFromUri(Uri uri, Iterable<String> paramNames) {
+  final targets = paramNames.map((p) => p.toLowerCase()).toSet();
+  if (targets.isEmpty || uri.queryParametersAll.isEmpty) return uri;
+  final filtered = <String, List<String>>{};
+  var changed = false;
+  uri.queryParametersAll.forEach((key, values) {
+    if (targets.contains(key.toLowerCase())) {
+      changed = true;
+    } else {
+      filtered[key] = values;
+    }
+  });
+  if (!changed) return uri;
+  if (filtered.isEmpty) {
+    return Uri(
+      scheme: uri.scheme,
+      userInfo: uri.userInfo,
+      host: uri.host,
+      port: uri.hasPort ? uri.port : null,
+      path: uri.path,
+      fragment: uri.fragment.isEmpty ? null : uri.fragment,
+    );
+  }
+  return uri.replace(queryParameters: filtered);
+}
+
+/// Test-only hook invoked when [bodockWebScrubQueryParams] runs off-web.
+void Function(List<String> paramNames)? bodockWebDebugOnScrubQueryParams;
+
+/// Removes [paramNames] from the current browser address bar via
+/// `history.replaceState` on Web (invokes [bodockWebDebugOnScrubQueryParams]
+/// in non-web tests).
+void bodockWebScrubQueryParams(Iterable<String> paramNames) {
+  bodockWebDebugOnScrubQueryParams?.call(paramNames.toList(growable: false));
+}
+
+/// Test-only hook invoked when [bodockWebRevokeObjectUrl] revokes a `blob:` URL
+/// off-web.
+void Function(String blobUrl)? bodockWebDebugOnRevokeObjectUrl;
+
+/// Revokes a `blob:` URL via `URL.revokeObjectURL` on Web (and records it via
+/// [bodockWebDebugOnRevokeObjectUrl] in non-web tests).
+void bodockWebRevokeObjectUrl(String? url) {
+  final trimmed = url?.trim() ?? '';
+  if (!trimmed.startsWith('blob:')) return;
+  bodockWebDebugOnRevokeObjectUrl?.call(trimmed);
+}
+
 Widget bodockWebEmbedIframe(
   String url,
   String viewId, {
   bool appendEmbed = true,
+  bool sandboxed = false,
 }) {
   return const SizedBox.shrink();
 }
@@ -124,7 +180,12 @@ bool bodockWebOpenExternalUrl(String url) => false;
 
 /// Embeds raw HTML (e.g. a downloaded web .BDM module stored in
 /// localStorage/IndexedDB) inside a sandboxed iframe via `srcdoc`.
-Widget bodockWebEmbedHtml(String htmlContent, String viewId) {
+Widget bodockWebEmbedHtml(
+  String htmlContent,
+  String viewId, {
+  bool isWidgetMode = true,
+  BodockHostMode hostMode = BodockHostMode.bodockHost,
+}) {
   return const SizedBox.shrink();
 }
 

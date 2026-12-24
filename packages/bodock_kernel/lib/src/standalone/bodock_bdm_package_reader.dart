@@ -20,6 +20,10 @@ class BodockBdmPackageErrorCodes {
   static const String missingEvc = 'E_BDM_MISSING_EVC';
   static const String missingWebEntry = 'E_BDM_MISSING_WEB_ENTRY';
   static const String tooLarge = 'E_BDM_TOO_LARGE';
+  static const String invalidUrl = 'E_BDM_INVALID_URL';
+  static const String fetchFailed = 'E_BDM_FETCH_FAILED';
+  static const String payloadTooLarge = 'E_BDM_PAYLOAD_TOO_LARGE';
+  static const String invalidMime = 'E_BDM_INVALID_MIME';
 }
 
 /// Exception thrown when parsing a `.flutter.BDM` or `.web.BDM` package fails.
@@ -81,6 +85,26 @@ class BodockBdmPackageReader {
         bytes[1] == 0x4B &&
         bytes[2] == 0x03 &&
         bytes[3] == 0x04;
+  }
+
+  /// Validates that an optional `manifest.url` uses only `http` or `https`
+  /// with a non-empty host. Returns `null` when [rawUrl] is null or blank,
+  /// and throws [BodockBdmPackageException] (`E_BDM_INVALID_URL`) for unsafe
+  /// schemes such as `javascript:`, `data:`, `file:`, or `blob:`.
+  static String? validateManifestUrl(String? rawUrl) {
+    final trimmed = rawUrl?.trim() ?? '';
+    if (trimmed.isEmpty) return null;
+    final parsed = Uri.tryParse(trimmed);
+    final scheme = parsed?.scheme.toLowerCase() ?? '';
+    if (parsed == null ||
+        (scheme != 'http' && scheme != 'https') ||
+        parsed.host.isEmpty) {
+      throw BodockBdmPackageException(
+        code: BodockBdmPackageErrorCodes.invalidUrl,
+        message: 'manifest.url은 http 또는 https 스킴만 허용합니다: $trimmed',
+      );
+    }
+    return trimmed;
   }
 
   /// Returns `true` if [bytes] start with the `BDEC` encrypted envelope header.
@@ -243,7 +267,7 @@ class BodockBdmPackageReader {
 
     if (modKind == BodockModKind.web) {
       final html = _extractAndInlineWebHtml(files);
-      final url = manifest.url?.trim();
+      final url = validateManifestUrl(manifest.url);
       if ((html == null || html.trim().isEmpty) &&
           (url == null || url.isEmpty)) {
         throw const BodockBdmPackageException(
@@ -256,7 +280,7 @@ class BodockBdmPackageReader {
         modKind: modKind,
         entryNames: entryNames,
         webHtml: html,
-        webUrl: (url != null && url.isNotEmpty) ? url : null,
+        webUrl: url,
       );
     }
 
