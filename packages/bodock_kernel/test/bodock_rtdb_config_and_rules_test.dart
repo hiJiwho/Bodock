@@ -81,8 +81,10 @@ void main() {
       // Verify fcm_tokens rule matches BodockClassroomIdentityService.registerFcmToken payload
       final fcmClassRule =
           ((rules['fcm_tokens'] as Map)['\$school'] as Map)['\$class_key'] as Map;
-      expect(fcmClassRule['.read'], 'auth != null');
-      expect(fcmClassRule['.write'], 'auth != null');
+      expect(fcmClassRule['.read'].toString(), startsWith('auth != null &&'));
+      expect(fcmClassRule['.read'].toString(), contains('.bodock.local'));
+      expect(fcmClassRule['.write'].toString(), startsWith('auth != null &&'));
+      expect(fcmClassRule['.write'].toString(), contains('.bodock.local'));
       expect(fcmClassRule['.validate'].toString(), contains("'token'"));
       expect(fcmClassRule['.validate'].toString(), contains("'platform'"));
       expect(fcmClassRule['.validate'].toString(), contains("'updatedAt'"));
@@ -103,20 +105,22 @@ void main() {
           ((rules['meal_calls'] as Map)['\$school'] as Map)['latest'] as Map;
       expect(mealCallsLatest['.read'], isTrue);
       expect(
-        mealCallsLatest['.write'],
-        'auth != null',
-        reason: 'meal_calls/\$school/latest must require auth != null on write',
+        mealCallsLatest['.write'].toString(),
+        startsWith('auth != null &&'),
+        reason: 'meal_calls/\$school/latest must bind auth != null and classroom email on write',
       );
+      expect(mealCallsLatest['.write'].toString(), contains('.bodock.local'));
 
       final messagesLatest =
           (((rules['messages'] as Map)['\$school'] as Map)['\$class_id']
               as Map)['latest'] as Map;
       expect(messagesLatest['.read'], isTrue);
       expect(
-        messagesLatest['.write'],
-        'auth != null',
-        reason: 'messages/\$school/\$class_id/latest must require auth != null on write',
+        messagesLatest['.write'].toString(),
+        startsWith('auth != null &&'),
+        reason: 'messages/\$school/\$class_id/latest must bind auth != null and classroom email on write',
       );
+      expect(messagesLatest['.write'].toString(), contains('.bodock.local'));
 
       // Ensure no invalid RTDB rule helper such as .isMap() leaked into rules
       final rawText = rulesFile.readAsStringSync();
@@ -136,7 +140,8 @@ void main() {
       final byClass = bySchool[r'$class_id'] as Map<String, dynamic>;
 
       expect(byClass['.read'], isTrue);
-      expect(byClass['.write'], 'auth != null');
+      expect(byClass['.write'].toString(), startsWith('auth != null &&'));
+      expect(byClass['.write'].toString(), contains('.bodock.local'));
 
       final validate = byClass['.validate'].toString();
       expect(validate, contains('!newData.exists()'));
@@ -212,11 +217,13 @@ void main() {
       // assessments & school_notices legacy paths
       final assessments = rules['assessments'] as Map<String, dynamic>;
       expect(assessments['.read'], 'auth != null');
-      expect(assessments['.write'], 'auth != null');
+      expect(assessments['.write'].toString(), startsWith('auth != null &&'));
+      expect(assessments['.write'].toString(), contains('.bodock.local'));
 
       final schoolNotices = rules['school_notices'] as Map<String, dynamic>;
       expect(schoolNotices['.read'], isTrue);
-      expect(schoolNotices['.write'], 'auth != null');
+      expect(schoolNotices['.write'].toString(), startsWith('auth != null &&'));
+      expect(schoolNotices['.write'].toString(), contains('.bodock.local'));
 
       // meal_calls & messages validation preserved
       final mealCallsLatest =
@@ -353,6 +360,43 @@ void main() {
       expect(docText, contains('class_sessions'));
       expect(docText, contains('class_session_codes'));
       expect(docText, contains('byClass'));
+    });
+
+    test('BDK-R4-01: school-scoped RTDB nodes bind .bodock.local classroom email and preserve 7081508_1_1 parity', () {
+      final rulesFile = _loadRepoFile(
+        const ['../../database.rules.json', 'database.rules.json'],
+        'database.rules.json',
+      );
+      final rules = (jsonDecode(rulesFile.readAsStringSync()) as Map<String, dynamic>)['rules']
+          as Map<String, dynamic>;
+
+      final eatWrite = ((rules['eat_calls'] as Map)[r'$doc_id'] as Map)['.write'].toString();
+      expect(eatWrite, contains(r"$doc_id.beginsWith(newData.child('schoolCode').val() + '_')"));
+      expect(eatWrite, contains(".endsWith('@' + newData.child('schoolCode').val().toLowerCase() + '.bodock.local')"));
+      expect(eatWrite, contains("auth.token.email == null || !auth.token.email.toLowerCase().endsWith('.bodock.local')"));
+
+      // EatDock 7081508_1_1 stays anonymously readable during PR 2
+      expect((rules['eat_calls'] as Map)['.read'], isTrue);
+
+      final schoolScopedWrites = <String>[
+        ((rules['messages'] as Map)[r'$school'] as Map)[r'$class_id']['latest']['.write'].toString(),
+        ((rules['meal_calls'] as Map)[r'$school'] as Map)['latest']['.write'].toString(),
+        ((rules['classrooms'] as Map)[r'$school'] as Map)['.write'].toString(),
+        ((rules['class_tasks'] as Map)[r'$school'] as Map)[r'$class_id']['.write'].toString(),
+        ((rules['teacher_inbox'] as Map)[r'$school'] as Map)[r'$target_key']['.write'].toString(),
+        ((rules['timetable_adjustments'] as Map)[r'$school'] as Map)[r'$class_key']['.write'].toString(),
+        ((rules['special_rooms'] as Map)[r'$school'] as Map)[r'$room_id']['reservations']['.write'].toString(),
+        ((rules['fcm_tokens'] as Map)[r'$school'] as Map)[r'$class_key']['.read'].toString(),
+        ((rules['fcm_tokens'] as Map)[r'$school'] as Map)[r'$class_key']['.write'].toString(),
+      ];
+      for (final expr in schoolScopedWrites) {
+        expect(expr, startsWith('auth != null &&'));
+        expect(expr, contains(r"$school.toLowerCase() + '.bodock.local'"));
+      }
+
+      // Global nodes reject classroom hidden accounts
+      expect((rules['school_notices'] as Map)['.write'].toString(), contains("!auth.token.email.toLowerCase().endsWith('.bodock.local')"));
+      expect((rules['assessments'] as Map)['.write'].toString(), contains("!auth.token.email.toLowerCase().endsWith('.bodock.local')"));
     });
 
     test('buildBodockRtdbUrl / buildBodockRtdbUri attaches ?auth=<idToken> only when non-empty', () {
