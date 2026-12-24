@@ -527,27 +527,86 @@
         ${role === 'teacher' ? `<div class="row"><input id="newItem" placeholder="${isAssessment ? '수행평가 / 과제 입력...' : '클라우드 수업 메모 / 링크 입력...'}" style="flex:1;" /><button class="btn btn-teal" id="btnAdd">등록</button></div>` : ''}
         <div id="itemList">불러오는 중...</div>`;
 
+      function sanitizeTaskKey(raw) {
+        return String(raw || '').trim().replace(/[.#$\[\]\/]/g, '_').slice(0, 64) || `task_${Date.now()}`;
+      }
+
+      function extractTombstones(data) {
+        if (!isAssessment || !data || typeof data !== 'object' || !data.tombstones || typeof data.tombstones !== 'object' || Array.isArray(data.tombstones)) {
+          return {};
+        }
+        const out = {};
+        for (const [k, v] of Object.entries(data.tombstones)) {
+          const ts = Number(v);
+          if (k && Number.isFinite(ts) && ts > 0) {
+            out[sanitizeTaskKey(k)] = ts;
+          }
+        }
+        return out;
+      }
+
       function extractList(data) {
-        if (isAssessment && data && typeof data === 'object' && Array.isArray(data.items)) {
-          return data.items.map((item) => (typeof item === 'string' ? { id: String(Date.now()), title: item } : item));
+        if (isAssessment && data && typeof data === 'object' && data.items) {
+          const rawItems = Array.isArray(data.items)
+            ? data.items.map((item, idx) => [`item_${idx}`, item])
+            : (typeof data.items === 'object' ? Object.entries(data.items) : []);
+          return rawItems
+            .filter(([, item]) => item !== null && item !== undefined)
+            .map(([key, item]) => {
+              if (typeof item === 'string') {
+                return { id: sanitizeTaskKey(key), title: item, updatedAt: Date.now() };
+              }
+              if (item && typeof item === 'object') {
+                const id = item.id ? String(item.id) : sanitizeTaskKey(key);
+                return { ...item, id };
+              }
+              return null;
+            })
+            .filter(Boolean)
+            .sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0));
         }
         if (Array.isArray(data)) {
-          return isAssessment ? data.map((t, idx) => ({ id: `item_${idx}`, title: String(t) })) : data.map((t) => String(t));
+          return isAssessment
+            ? data.map((t, idx) => (t && typeof t === 'object' ? { ...t, id: String(t.id || `item_${idx}`) } : { id: `item_${idx}`, title: String(t) }))
+            : data.map((t) => String(t));
         }
         return [];
       }
 
-      async function saveList(nextList) {
+      function buildItemsMap(list) {
+        const itemsMap = {};
+        for (let idx = 0; idx < list.length; idx += 1) {
+          const entry = list[idx];
+          if (!entry) continue;
+          const obj = typeof entry === 'object' ? { ...entry } : { id: `item_${idx}`, title: String(entry) };
+          const key = sanitizeTaskKey(obj.id || `item_${idx}`);
+          obj.id = obj.id ? String(obj.id) : key;
+          itemsMap[key] = obj;
+        }
+        return itemsMap;
+      }
+
+      async function saveList(nextList, tombstones = {}) {
+        const cleanTombstones = {};
+        for (const [k, v] of Object.entries(tombstones || {})) {
+          const ts = Number(v);
+          if (k && Number.isFinite(ts) && ts > 0) {
+            cleanTombstones[sanitizeTaskKey(k)] = ts;
+          }
+        }
         const payload = isAssessment
           ? {
               schoolCode: String(schoolCode).slice(0, 48),
               classId: String(classId).slice(0, 48),
               updatedAt: Date.now(),
-              items: nextList,
+              updatedBy: 'bdm-web',
+              items: buildItemsMap(nextList),
+              ...(Object.keys(cleanTombstones).length > 0 ? { tombstones: cleanTombstones } : {}),
             }
           : nextList;
         await fetch(`${RTDB_BASE}/${node}.json${rtdbAuth}`, {
           method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
         });
       }
@@ -557,6 +616,7 @@
         try {
           const data = await fetch(`${RTDB_BASE}/${node}.json${rtdbAuth}`).then(r => r.json());
           const list = extractList(data);
+          const curTombstones = extractTombstones(data);
           listEl.replaceChildren();
           if (!list.length) {
             const emptyBox = document.createElement('div');
@@ -580,8 +640,13 @@
               delBtn.className = 'btn';
               delBtn.textContent = '삭제';
               delBtn.onclick = async () => {
+                const removed = list[i];
                 list.splice(i, 1);
-                await saveList(list);
+                const nextTombstones = { ...curTombstones };
+                if (isAssessment && removed && typeof removed === 'object' && removed.id) {
+                  nextTombstones[sanitizeTaskKey(removed.id)] = Date.now();
+                }
+                await saveList(list, nextTombstones);
                 void loadItems();
               };
               row.appendChild(delBtn);
@@ -599,11 +664,12 @@
           if (!v) return;
           const curData = await fetch(`${RTDB_BASE}/${node}.json${rtdbAuth}`).then(r => r.json()).catch(() => null);
           const curList = extractList(curData);
+          const curTombstones = extractTombstones(curData);
           const nextEntry = isAssessment
             ? { id: `task_${Date.now()}`, subject: '과제', title: v, targetClass: classId, done: false, updatedAt: Date.now() }
             : v;
           const next = [nextEntry, ...curList];
-          await saveList(next);
+          await saveList(next, curTombstones);
           inputEl.value = '';
           void loadItems();
         };
