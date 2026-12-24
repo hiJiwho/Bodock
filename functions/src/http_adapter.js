@@ -8,9 +8,11 @@ import { pipeline } from 'node:stream/promises';
 export function adaptFetchHandler(handler, envProvider = () => process.env) {
   return async (req, res) => {
     try {
-      const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'https').toString().split(',')[0].trim();
-      const host = (req.headers['x-forwarded-host'] || req.headers.host || 'bodock.753210.xyz').toString().split(',')[0].trim();
-      const pathAndQuery = req.originalUrl || req.url || '/';
+      const rawProto = (req.headers['x-forwarded-proto'] || req.protocol || 'https').toString().split(',')[0].trim().toLowerCase();
+      const proto = rawProto === 'http' ? 'http' : 'https';
+      const rawHost = (req.headers['x-forwarded-host'] || req.headers.host || 'bodock.753210.xyz').toString().split(',')[0].trim();
+      const host = /^[A-Za-z0-9.-]+(:\d{1,5})?$/.test(rawHost) ? rawHost : 'bodock.753210.xyz';
+      const pathAndQuery = (req.originalUrl || req.url || '/').toString();
       const url = `${proto}://${host}${pathAndQuery.startsWith('/') ? pathAndQuery : '/' + pathAndQuery}`;
 
       const headers = new Headers();

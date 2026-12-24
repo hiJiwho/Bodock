@@ -99,6 +99,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
+      - name: Test pack_standalone_app.ps1 relative-path guards (Windows PowerShell 5.1)
+        shell: powershell
+        run: .\tools\pack_standalone_app_test.ps1
       - uses: subosito/flutter-action@v2
         with:
           channel: stable

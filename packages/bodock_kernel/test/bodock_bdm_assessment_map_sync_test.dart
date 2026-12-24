@@ -36,7 +36,7 @@ void main() {
       expect(bdmHtml, contains('const curTombstones = extractTombstones(curData);'));
       expect(bdmHtml, contains('await saveList(next, curTombstones);'));
       expect(bdmHtml, contains('nextTombstones[sanitizeTaskKey(removed.id)] = Date.now();'));
-      expect(bdmHtml, contains('await saveList(list, nextTombstones);'));
+      expect(bdmHtml, contains('await saveList(nextList, nextTombstones);'));
     });
   });
 }

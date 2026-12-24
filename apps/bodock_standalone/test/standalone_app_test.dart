@@ -378,9 +378,13 @@ void main() {
     expect(src, contains('bodock_standalone.exe'));
     expect(src, contains('standalone_bundle.json'));
     expect(src, contains('Unsafe BDM file name'));
-    // BDK-R7-03: overlap guards prevent self-deletion and self-archiving
+    // BDK-R7-03: overlap guards prevent self-deletion and self-archiving,
+    // including relative paths under Windows PowerShell 5.1 ($PWD vs process CWD).
+    expect(src, contains('Resolve-NormalizedPath'));
+    expect(src, contains('GetUnresolvedProviderPathFromPSPath'));
     expect(src, contains('Test-PathInsideDirectory'));
     expect(src, contains('BdmPath must not be located inside OutputDir'));
+    expect(src, contains('OutputDir must not be located inside StandaloneDir'));
     expect(src, contains('OutputZip must not be located inside OutputDir'));
   });
 }
