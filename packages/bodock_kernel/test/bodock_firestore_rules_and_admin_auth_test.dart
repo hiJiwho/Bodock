@@ -55,7 +55,7 @@ void main() {
       expect(rules, contains("data.get('email', '') == request.auth.token.email"));
       expect(rules, contains('function isClassroomEmail()'));
       expect(rules, contains('function classroomMatchesSchool(schoolId)'));
-      expect(rules, contains(r".bodock\.local$"));
+      expect(rules, contains(r"\\.bodock\\.local$"));
     });
 
     test('teacher_profiles restricts read and write to owner or admin (BDK-R4-01)', () {
