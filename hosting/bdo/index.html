@@ -242,14 +242,23 @@
     (function consumeOAuth() {
       const h = new URLSearchParams((location.hash || '').replace(/^#/, ''));
       const p = new URLSearchParams(location.search);
-      const token = h.get('token') || h.get('accessToken') || h.get('access_token') || p.get('token') || p.get('accessToken') || p.get('access_token');
+      const hasLegacyQueryToken = Boolean(p.get('token') || p.get('accessToken') || p.get('access_token'));
+      const token = h.get('token') || h.get('accessToken') || h.get('access_token');
+      if (hasLegacyQueryToken && !token) {
+        console.warn('[bdo] Deprecated query-param OAuth token ignored; use URL hash fragment (#token=...).');
+        history.replaceState({}, '', location.pathname);
+        return;
+      }
       if (token) {
         saveSession({
           role: 'teacher',
           token,
-          name: h.get('name') || p.get('name') || '교사',
-          email: h.get('email') || p.get('email') || ''
+          name: h.get('name') || '교사',
+          email: h.get('email') || ''
         });
+        history.replaceState({}, '', location.pathname);
+      } else if (hasLegacyQueryToken) {
+        console.warn('[bdo] Scrubbed deprecated query-param OAuth token from URL.');
         history.replaceState({}, '', location.pathname);
       }
     })();

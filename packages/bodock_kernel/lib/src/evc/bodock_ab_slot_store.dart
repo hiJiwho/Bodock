@@ -579,17 +579,29 @@ class BodockAbSlotStore {
             try {
               final f = _slotFile(moduleId, slot, tier: rec.tier);
               if (await f.exists()) await f.delete();
-            } catch (_) {}
+            } catch (e) {
+              debugPrint(
+                '[BodockAbSlotStore] Failed to delete slot $slot for $moduleId: $e',
+              );
+            }
           }
           try {
             final legacy = _legacySlotFile(moduleId, slot);
             if (await legacy.exists()) await legacy.delete();
-          } catch (_) {}
+          } catch (e) {
+            debugPrint(
+              '[BodockAbSlotStore] Failed to delete legacy slot $slot for $moduleId: $e',
+            );
+          }
         }
       }
       try {
         await _persistIndex();
-      } catch (_) {}
+      } catch (e) {
+        debugPrint(
+          '[BodockAbSlotStore] Failed to persist index after removeModule($moduleId): $e',
+        );
+      }
     });
   }
 

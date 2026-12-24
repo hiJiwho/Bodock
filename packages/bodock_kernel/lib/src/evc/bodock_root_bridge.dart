@@ -156,6 +156,13 @@ class BodockPermissionGuard {
     'pen',
   };
 
+  /// Additional capabilities granted to external second-party Flutter modules
+  /// (`*.flutter.BDM`, `tier: second`) beyond [externalAllowedCapabilities].
+  /// Third-party web modules (`tier: third`) remain strictly excluded.
+  static const Set<String> secondExtraAllowedCapabilities = {
+    'os.clipboard',
+  };
+
   static const Set<String> systemOnlyCapabilities = {
     'os.launchProcess',
     'os.loopbackServer',
@@ -309,7 +316,12 @@ class BodockPermissionGuard {
       return firstAllowedCapabilities.contains(cap);
     }
 
-    // second & third tiers: strictly public allowlist only
+    if (callerTier == BodockTier.second &&
+        secondExtraAllowedCapabilities.contains(cap)) {
+      return true;
+    }
+
+    // third tier (and remaining second tier): strictly public allowlist only
     return externalAllowedCapabilities.contains(cap);
   }
 
