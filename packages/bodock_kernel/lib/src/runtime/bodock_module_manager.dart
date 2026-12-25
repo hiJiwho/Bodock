@@ -7539,7 +7539,11 @@ class BodockModuleManager extends ChangeNotifier {
     if (isStandalone) return false;
     final added = _ensureCoreSystemServicesRegistered();
     if (added) {
-      unawaited(_persistInstalled());
+      unawaited(
+        _persistInstalled().catchError((Object err) {
+          debugPrint('[BodockModuleManager] persist core services skipped: $err');
+        }),
+      );
       _safeNotifyListeners();
     }
     return added;
