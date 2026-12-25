@@ -192,21 +192,8 @@ bool preflightTbpZipCentralDirectory(
     if (totalUncompressed > maxTotalUncompressedBytes) {
       return false;
     }
-    if (pos + 46 + nameLen > cdEnd) {
+    if (pos + 46 + nameLen + extraLen + commentLen > cdEnd) {
       return false;
-    }
-    if (nameLen > 0) {
-      final rawName = utf8.decode(
-        Uint8List.sublistView(bytes, pos + 46, pos + 46 + nameLen),
-        allowMalformed: true,
-      );
-      if (rawName.contains('\u0000') ||
-          rawName.startsWith('/') ||
-          rawName.startsWith(r'\') ||
-          RegExp(r'^[A-Za-z]:').hasMatch(rawName) ||
-          rawName.replaceAll(r'\', '/').split('/').contains('..')) {
-        return false;
-      }
     }
     parsedEntries++;
     if (parsedEntries > maxEntryCount) {
@@ -335,8 +322,16 @@ Future<BodockTbpPackageInfo?> resolveTbpPackageInfoImpl(
         var extractedTotal = 0;
         for (final entry in archive) {
           if (!entry.isFile) continue;
-          final safeRelative = entry.name.replaceAll('\\', '/');
-          if (safeRelative.startsWith('/') || safeRelative.contains('..')) {
+          final rawName = entry.name;
+          if (rawName.contains('\u0000') ||
+              rawName.startsWith('/') ||
+              rawName.startsWith(r'\') ||
+              RegExp(r'^[A-Za-z]:').hasMatch(rawName)) {
+            continue;
+          }
+          final safeRelative = rawName.replaceAll('\\', '/');
+          if (safeRelative.startsWith('/') ||
+              safeRelative.split('/').contains('..')) {
             continue;
           }
           final outPath = _joinPath(extractDir.path, safeRelative);

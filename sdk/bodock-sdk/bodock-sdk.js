@@ -149,18 +149,24 @@
           var explicit = new URL(window.__BODOCK_PARENT_ORIGIN__).origin;
           if (explicit && explicit !== 'null') return explicit;
         }
-      } catch (_) {}
+      } catch (_) {
+        /* ignore invalid explicit parent origin */
+      }
       try {
         if (typeof document !== 'undefined' && document.referrer) {
           var refOrigin = new URL(document.referrer).origin;
           if (refOrigin && refOrigin !== 'null') return refOrigin;
         }
-      } catch (_) {}
+      } catch (_) {
+        /* ignore invalid document.referrer origin */
+      }
       try {
         if (window.location && window.location.origin && window.location.origin !== 'null') {
           return window.location.origin;
         }
-      } catch (_) {}
+      } catch (_) {
+        /* ignore inaccessible window.location origin */
+      }
       return null;
     }
     window.addEventListener('message', function (ev) {
