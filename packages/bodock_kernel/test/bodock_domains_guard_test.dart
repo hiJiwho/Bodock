@@ -198,8 +198,6 @@ void main() {
       final scanDirs = <String>[
         'packages/bodock_kernel/lib',
         'apps/bodock_class/lib',
-        'apps/bodock_teacher_web/lib',
-        'apps/boteach/lib',
       ];
       final xyzPattern = RegExp(r'753210\.xyz', caseSensitive: false);
       final webAppUrlPattern = RegExp(

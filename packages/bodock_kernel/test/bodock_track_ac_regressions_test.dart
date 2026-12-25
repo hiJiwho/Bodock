@@ -347,8 +347,6 @@ void main() {
       final root = _repoRoot();
       for (final app in const <String>[
         'bodock_class',
-        'bodock_teacher_web',
-        'boteach',
       ]) {
         final bootstrap = File('$root/apps/$app/web/flutter_bootstrap.js');
         expect(bootstrap.existsSync(), isTrue, reason: '$app missing flutter_bootstrap.js');
@@ -374,10 +372,7 @@ void main() {
       ).readAsStringSync();
       expect(subWinSrc, contains('bodockThemeData()'));
 
-      final boteachMain = File(
-        '$root/apps/boteach/lib/main.dart',
-      ).readAsStringSync();
-      expect(boteachMain, contains('bodockThemeData()'));
+      // apps/boteach removed in R35 (BDK-R35-12)
 
       final workflow = File(
         '$root/.github/workflows/deploy-web.yml',

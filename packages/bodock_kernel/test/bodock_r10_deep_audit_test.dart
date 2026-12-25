@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 Directory _findRepoRoot() {
   var dir = Directory.current.absolute;
   for (var i = 0; i < 6; i++) {
-    if (File('${dir.path}/hosting/boteach/index.html').existsSync()) {
+    if (File('${dir.path}/hosting/bodock/index.html').existsSync()) {
       return dir;
     }
     dir = dir.parent;
@@ -18,9 +18,10 @@ Directory _findRepoRoot() {
 void main() {
   final repoRoot = _findRepoRoot();
 
-  group('BDK-R10-01: hosting/boteach hardening', () {
-    final html =
-        File('${repoRoot.path}/hosting/boteach/index.html').readAsStringSync();
+  group('BDK-R10-01: hosting/boteach hardening (removed in R35)', () {
+    final boteachFile = File('${repoRoot.path}/hosting/boteach/index.html');
+    if (!boteachFile.existsSync()) return;
+    final html = boteachFile.readAsStringSync();
 
     test('sanitizes hex colors, validates registry payload, and uses timeout', () {
       expect(html, contains('function sanitizeHexColor('));

@@ -3,7 +3,7 @@
 <head>
   <link rel="icon" href="/favicon.ico" />
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://apis.google.com 'sha256-oD7ovtLXd2na3Z90LUgp4DWxEin1gzQKZBf3pxC0zJc=' 'sha256-mPn0KgYfQzr5kNkJQH+V4oyWOdQqEehU3uxHk/GGuaE='; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://jiwhosboardest-default-rtdb.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-oD7ovtLXd2na3Z90LUgp4DWxEin1gzQKZBf3pxC0zJc=' 'sha256-Y0BrGX/ohXP2u/kidooNCUKWs/R+vzG6yii61n5f4YI=' https://www.gstatic.com https://apis.google.com; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://jiwhosboardest-default-rtdb.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <title>CloudDock Connect — Bo-dock v0.7.2.0 (Beta) 교실 1초 페어링</title>
@@ -1470,9 +1470,7 @@
           (err.code === "auth/popup-blocked" ||
             err.code === "auth/operation-not-supported-in-this-environment")
         ) {
-          setStatus("info", "팝업이 차단되어 Google 로그인 페이지로 이동합니다...");
-          await auth.signInWithRedirect(provider);
-          return null;
+          throw new Error("팝업이 차단되었습니다. 브라우저에서 팝업 허용 후 다시 눌러 주세요. 입력하신 정보는 그대로 유지됩니다.");
         }
         if (err && (err.code === "auth/popup-closed-by-user" || err.code === "auth/cancelled-popup-request")) {
           throw new Error("Google 로그인이 취소되었습니다. 버튼을 다시 눌러 인증해 주세요.");
@@ -1800,21 +1798,7 @@
         }
       });
 
-      // Handle Google OAuth redirect return if popup was blocked
-      try {
-        const redirectResult = await auth.getRedirectResult();
-        if (redirectResult && redirectResult.credential && redirectResult.credential.accessToken) {
-          authState = {
-            accessToken: redirectResult.credential.accessToken,
-            teacherName: (redirectResult.user && redirectResult.user.displayName) || "선생님",
-            teacherEmail: (redirectResult.user && redirectResult.user.email) || ""
-          };
-          updateTeacherUI();
-          setStatus("info", "Google 로그인이 완료되었습니다. 버튼을 눌러 교실 칠판 위젯 연결을 마무리하세요.");
-        }
-      } catch (err) {
-        setStatus("error", "로그인 처리 중 오류: " + escapeHtml(err && err.message ? err.message : String(err)));
-      }
+      // R35 (BDK-R35-10): Popup-only Google OAuth — no page redirect return needed.
 
       // Keep OTP minute bucket indicator fresh
       setInterval(() => {

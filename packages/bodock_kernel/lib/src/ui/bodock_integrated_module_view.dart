@@ -4196,6 +4196,27 @@ class _BodockIntegratedModuleViewState
                   await launchExternal(resolvedUrl);
                 },
                 onOpenHotspotUrl: launchExternal,
+                onCloudSave: (storageKeyUrl, stateJson) async {
+                  await widget.manager.syscalls.ipcCall(
+                    'sys-cloud',
+                    'saveTbpState',
+                    {
+                      'storageKeyUrl': storageKeyUrl,
+                      'state': stateJson,
+                    },
+                  );
+                },
+                onCloudLoad: (storageKeyUrl) async {
+                  final res = await widget.manager.syscalls.ipcCall(
+                    'sys-cloud',
+                    'loadTbpState',
+                    {'storageKeyUrl': storageKeyUrl},
+                  );
+                  if (res is Map && res['ok'] == true && res['state'] is Map) {
+                    return Map<String, dynamic>.from(res['state'] as Map);
+                  }
+                  return null;
+                },
               ),
       );
     } finally {

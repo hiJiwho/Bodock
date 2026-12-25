@@ -584,6 +584,60 @@ class BodockTbpViewerStateData {
       ),
     );
   }
+
+  /// Merges [local] and [cloud] TBP viewer states without losing hotspots,
+  /// bookmarks, or per-class/per-page strokes across teacher -> classroom sync.
+  static BodockTbpViewerStateData mergeWithCloud(
+    BodockTbpViewerStateData local,
+    BodockTbpViewerStateData cloud,
+  ) {
+    final hotspotById = <String, BodockTbpHotspot>{
+      for (final h in local.hotspots) h.id: h,
+      for (final h in cloud.hotspots) h.id: h,
+    };
+    final bookmarkById = <String, BodockTbpBookmark>{
+      for (final b in local.bookmarks) '${b.page}::${b.label}': b,
+      for (final b in cloud.bookmarks) '${b.page}::${b.label}': b,
+    };
+    final mergedClasses = <String>{
+      ...defaultClasses,
+      ...local.availableClasses,
+      ...cloud.availableClasses,
+      local.selectedClass,
+      cloud.selectedClass,
+    }.toList(growable: false);
+    return BodockTbpViewerStateData(
+      currentPage: local.currentPage > 1 ? local.currentPage : cloud.currentPage,
+      currentDhash:
+          local.currentDhash.isNotEmpty ? local.currentDhash : cloud.currentDhash,
+      currentPageDhash64: local.currentPageDhash64.isNotEmpty
+          ? local.currentPageDhash64
+          : cloud.currentPageDhash64,
+      selectedClass: local.selectedClass != defaultClassId
+          ? local.selectedClass
+          : cloud.selectedClass,
+      availableClasses: mergedClasses,
+      pageStrokesJson: <int, String>{
+        ...cloud.pageStrokesJson,
+        ...local.pageStrokesJson,
+      },
+      hashStrokesJson: <String, String>{
+        ...cloud.hashStrokesJson,
+        ...local.hashStrokesJson,
+      },
+      classHashStrokesJson: <String, String>{
+        ...cloud.classHashStrokesJson,
+        ...local.classHashStrokesJson,
+      },
+      pageDhashStrokesJson: <String, String>{
+        ...cloud.pageDhashStrokesJson,
+        ...local.pageDhashStrokesJson,
+      },
+      bookmarks: bookmarkById.values.toList(growable: false),
+      hotspots: hotspotById.values.toList(growable: false),
+      pageTurnMode: local.pageTurnMode ?? cloud.pageTurnMode,
+    );
+  }
 }
 
 /// SharedPreferences store for per-URL, per-page/hash TBP annotations,
@@ -727,6 +781,8 @@ class BodockTbpViewerDialog extends StatefulWidget {
     required this.onOpenExternal,
     this.onOpenHotspotUrl,
     this.onOpenDownloadedFile,
+    this.onCloudSave,
+    this.onCloudLoad,
     this.packagePath,
     this.tbpFolderPath,
     this.initialPageTurnMode,
@@ -747,6 +803,12 @@ class BodockTbpViewerDialog extends StatefulWidget {
   final Future<void> Function(String url)? onOpenHotspotUrl;
   final Future<void> Function(String filePath, String filename)?
       onOpenDownloadedFile;
+  final Future<void> Function(
+    String storageKeyUrl,
+    Map<String, dynamic> stateJson,
+  )? onCloudSave;
+  final Future<Map<String, dynamic>?> Function(String storageKeyUrl)?
+      onCloudLoad;
   final String? packagePath;
   final String? tbpFolderPath;
   final String? initialPageTurnMode;
@@ -1150,7 +1212,23 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   }
 
   Future<void> _restoreState() async {
-    final restored = await BodockTbpAnnotationStore.load(_storageKeyUrl);
+    var restored = await BodockTbpAnnotationStore.load(_storageKeyUrl);
+    final cloudLoader = widget.onCloudLoad;
+    if (cloudLoader != null) {
+      try {
+        final cloudJson = await cloudLoader(_storageKeyUrl);
+        if (cloudJson != null && cloudJson.isNotEmpty) {
+          final cloudState = BodockTbpViewerStateData.fromJson(cloudJson);
+          restored = BodockTbpViewerStateData.mergeWithCloud(
+            restored,
+            cloudState,
+          );
+          await BodockTbpAnnotationStore.save(_storageKeyUrl, restored);
+        }
+      } catch (err) {
+        debugPrint('[BodockTbpViewerDialog] cloud load fallback: $err');
+      }
+    }
     if (!mounted) return;
     _isSwitchingPage = true;
     try {
@@ -1284,23 +1362,29 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
 
   Future<void> _saveCurrentState({bool showToast = false}) async {
     _snapshotCurrentStrokesIntoMaps();
-    await BodockTbpAnnotationStore.save(
-      _storageKeyUrl,
-      BodockTbpViewerStateData(
-        currentPage: _currentPage,
-        currentDhash: _currentDhash,
-        currentPageDhash64: _currentPageDhash64,
-        selectedClass: _selectedClass,
-        availableClasses: _availableClasses,
-        pageStrokesJson: _pageStrokesJson,
-        hashStrokesJson: _hashStrokesJson,
-        classHashStrokesJson: _classHashStrokesJson,
-        pageDhashStrokesJson: _pageDhashStrokesJson,
-        bookmarks: _bookmarks,
-        hotspots: _hotspots,
-        pageTurnMode: _pageTurnModeManualOverride ? _pageTurnMode : null,
-      ),
+    final snapshot = BodockTbpViewerStateData(
+      currentPage: _currentPage,
+      currentDhash: _currentDhash,
+      currentPageDhash64: _currentPageDhash64,
+      selectedClass: _selectedClass,
+      availableClasses: _availableClasses,
+      pageStrokesJson: _pageStrokesJson,
+      hashStrokesJson: _hashStrokesJson,
+      classHashStrokesJson: _classHashStrokesJson,
+      pageDhashStrokesJson: _pageDhashStrokesJson,
+      bookmarks: _bookmarks,
+      hotspots: _hotspots,
+      pageTurnMode: _pageTurnModeManualOverride ? _pageTurnMode : null,
     );
+    await BodockTbpAnnotationStore.save(_storageKeyUrl, snapshot);
+    final cloudSaver = widget.onCloudSave;
+    if (cloudSaver != null) {
+      unawaited(
+        cloudSaver(_storageKeyUrl, snapshot.toJson()).catchError((Object err) {
+          debugPrint('[BodockTbpViewerDialog] cloud save skipped: $err');
+        }),
+      );
+    }
     if (_tbpFolderPath.isNotEmpty) {
       unawaited(
         _storage.saveStrokeJson(

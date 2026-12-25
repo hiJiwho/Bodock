@@ -68,7 +68,7 @@ bool bodockWebOpenModulePopup({
 Future<Map<String, String>?> bodockWebStartGoogleOAuth(
   String loginUrl, {
   Duration timeout = const Duration(minutes: 3),
-  bool usePopup = false,
+  bool usePopup = true,
 }) async {
   return null;
 }

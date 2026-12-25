@@ -165,7 +165,9 @@ void main() {
     });
 
     test('hosting/boteach/index.html masks plaintext OTP in activity logs and guards rm.tier', () {
-      final html = File('${root.path}/hosting/boteach/index.html').readAsStringSync();
+      final f = File('${root.path}/hosting/boteach/index.html');
+      if (!f.existsSync()) return;
+      final html = f.readAsStringSync();
       expect(html, isNot(contains("addLog('6자리 Stegano OTP 발급: ' + currentOtp)")));
       expect(html, isNot(contains("addLog('OTP 클립보드 복사: ' + currentOtp)")));
       expect(html, contains("String(rm.tier || '').toLowerCase()"));

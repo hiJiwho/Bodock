@@ -10,6 +10,7 @@ import '../evc/bodock_bdm_spec.dart' show BodockModKind;
 import '../models/bodock_module.dart';
 import '../models/bodock_store_curation.dart';
 import '../services/bodock_connectivity_service.dart';
+import '../evc/bodock_bdm_spec.dart';
 import '../runtime/bodock_module_manager.dart';
 import '../runtime/bodock_web_platform_stub.dart'
     if (dart.library.html) '../runtime/bodock_web_platform_web.dart';
@@ -677,6 +678,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     BodockModuleManifest module, {
     required bool isUpdate,
   }) async {
+    if (_busyIds.contains(module.id)) return;
     if (!isUpdate && module.isThirdParty && module.permissions.isNotEmpty) {
       final allowed = await _confirmThirdPartyPermissions(module);
       if (!allowed || !mounted) return;
@@ -2190,25 +2192,27 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     bool forceSystemStatus = false,
   }) {
     final installed = _findInstalledModule(mod);
-    final isInstalled = installed != null;
+    final isBuiltInSystem = BodockModuleIds.isSystemModule(mod.id);
+    final isInstalled = installed != null || isBuiltInSystem;
     final pendingUpdate = _findPendingUpdate(mod);
     final targetRemote = pendingUpdate ?? mod;
+    final installedVersion = installed?.version ?? mod.version;
     final hasUpdate = isInstalled &&
         ((pendingUpdate != null &&
                 BodockModuleManager.isNewerVersion(
                   pendingUpdate.version,
-                  installed.version,
+                  installedVersion,
                 )) ||
             BodockModuleManager.isNewerVersion(
               targetRemote.version,
-              installed.version,
+              installedVersion,
             ));
     final busy = _busyIds.contains(mod.id) || _updatingAll;
 
     final versionLabel = isInstalled
         ? (hasUpdate
-            ? 'v${installed.version} → v${targetRemote.version}'
-            : 'v${installed.version}')
+            ? 'v$installedVersion → v${targetRemote.version}'
+            : 'v$installedVersion')
         : 'v${mod.version}';
 
     final displayName = bodockDisplayName(mod.id, fallback: mod.name);

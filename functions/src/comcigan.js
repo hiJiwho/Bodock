@@ -294,8 +294,9 @@ export function deobfAll(src) {
       const arrStr = cur.slice(arrStart, arrEnd);
       const k = Number(kMatch[1]);
       try {
-        changed = true;
         const arr = JSON.parse(arrStr);
+        if (!Array.isArray(arr)) throw new Error('Expected array');
+        changed = true;
         let s = '';
         for (let i = 0; i < arr.length; i++) {
           if (arr[i][0]) {

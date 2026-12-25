@@ -45,7 +45,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
       GetCommandLineArguments();
 
   bool is_sub_window = false;
-  std::wstring window_title = L"Bo-dock";
+  std::wstring window_title = L"Bodock";
   for (size_t i = 0; i < command_line_arguments.size(); ++i) {
     const std::string& arg = command_line_arguments[i];
     if (arg.rfind("--module=", 0) == 0 && arg.size() > 9) {

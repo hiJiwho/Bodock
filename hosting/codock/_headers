@@ -1,3 +1,9 @@
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-oD7ovtLXd2na3Z90LUgp4DWxEin1gzQKZBf3pxC0zJc='; style-src 'self' 'sha256-uLoyea3bWf4LrSabGb70uttwZdgaU5BNmtbww3Fodfw=' 'sha256-YbT54BA8YCRqQV/Yvlxos/R63gaZq5fMeXP0dpQbETg=' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' https:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+
 /*.BDM
   Content-Type: application/octet-stream
   X-Content-Type-Options: nosniff

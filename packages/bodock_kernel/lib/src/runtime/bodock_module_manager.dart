@@ -581,7 +581,7 @@ class BodockModuleManager extends ChangeNotifier {
         .toLowerCase();
     final effectiveTarget = targetNorm.isNotEmpty ? targetNorm : 'index.html';
     try {
-      final zip = ZipDecoder().decodeBytes(bytes);
+      final zip = (() { preflightBdmZipCentralDirectory(bytes); return ZipDecoder().decodeBytes(bytes); })();
       final textAssets = <String, String>{};
       ArchiveFile? rootIndex;
       ArchiveFile? nestedIndex;
@@ -3026,9 +3026,11 @@ class BodockModuleManager extends ChangeNotifier {
   Future<int> _searchComciganSchoolCode(String schoolName) async {
     final trimmed = schoolName.trim();
     if (trimmed.isEmpty) return 0;
-    // 1. Direct Comcigan (PRIMARY)
-    final directCode = await _comciganClient.searchSchoolCode(trimmed);
-    if (directCode > 0) return directCode;
+    // 1. Direct Comcigan (PRIMARY on native; skip on Web due to CORS)
+    if (!kIsWeb) {
+      final directCode = await _comciganClient.searchSchoolCode(trimmed);
+      if (directCode > 0) return directCode;
+    }
     // 2. Cloudflare Worker proxy (Secondary)
     try {
       final uri = Uri.parse(
@@ -3147,7 +3149,9 @@ class BodockModuleManager extends ChangeNotifier {
         server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       }
 
-      final authUrl = '$oauthBaseUrl/?target=win&port=${server.port}';
+      final oauthState = _randomHex(16);
+      final authUrl =
+          '$oauthBaseUrl/?target=win&port=${server.port}&state=$oauthState';
       final launched = await _launchExternalBrowser(authUrl);
       if (!launched) {
         return const BodockTeacherAuthResult(
@@ -3208,6 +3212,15 @@ class BodockModuleManager extends ChangeNotifier {
         }
 
         final q = req.uri.queryParameters;
+        final returnedState = (q['state'] ?? '').trim();
+        if (returnedState != oauthState) {
+          req.response
+            ..statusCode = HttpStatus.forbidden
+            ..headers.contentType = ContentType.text
+            ..write('Invalid OAuth state.');
+          await req.response.close();
+          return;
+        }
         final authStatus = (q['auth'] ?? '').trim().toLowerCase();
         final token = (q['token'] ?? q['access_token'] ?? '').trim();
         final email = (q['email'] ?? '').trim();
@@ -4989,6 +5002,125 @@ class BodockModuleManager extends ChangeNotifier {
             'driveFileId': uploadedDriveId,
             'file': link.toFileEntry(),
           };
+        case 'saveTbpState':
+          final rawKeyUrl = (params['storageKeyUrl'] ?? '').toString().trim();
+          final rawState = params['state'];
+          if (rawKeyUrl.isEmpty || rawState is! Map) {
+            return {'ok': false, 'error': 'Invalid TBP state payload'};
+          }
+          final stateMap = Map<String, dynamic>.from(rawState);
+          final stateKeyHash = _tbpStateKeyHash(rawKeyUrl);
+          final stateFileName = 'bodock_tbp_state_v1_$stateKeyHash.json';
+          await syscalls.kvSet('sys-cloud', 'tbp_state_$stateKeyHash', stateMap);
+          final tokenForState = _cloudDriveToken?.trim();
+          String stateOrigin = 'local-kv';
+          String stateDriveId = '';
+          if (tokenForState != null && tokenForState.isNotEmpty) {
+            try {
+              final existingId = await _findDriveAppDataFileByName(
+                accessToken: tokenForState,
+                fileName: stateFileName,
+              );
+              final stateBytes = utf8.encode(jsonEncode(stateMap));
+              if (existingId != null && existingId.isNotEmpty) {
+                final patchUri = Uri.parse(
+                  'https://www.googleapis.com/upload/drive/v3/files/$existingId?uploadType=media',
+                );
+                final patchResp = await http
+                    .patch(
+                      patchUri,
+                      headers: {
+                        'Authorization': 'Bearer $tokenForState',
+                        'Content-Type': 'application/json; charset=utf-8',
+                      },
+                      body: stateBytes,
+                    )
+                    .timeout(const Duration(seconds: 12));
+                if (patchResp.statusCode >= 200 && patchResp.statusCode < 300) {
+                  stateDriveId = existingId;
+                  stateOrigin = 'drive-appdata';
+                }
+              } else {
+                final up = await _driveWriteService.uploadFile(
+                  accessToken: tokenForState,
+                  refreshToken: _cloudRefreshToken,
+                  fileName: stateFileName,
+                  bytes: stateBytes,
+                  mimeType: 'application/json',
+                  parentFolderId: 'appDataFolder',
+                  onTokenRefreshed: (refreshed) async {
+                    _cloudDriveToken = refreshed.accessToken;
+                    if (refreshed.refreshToken != null &&
+                        refreshed.refreshToken!.trim().isNotEmpty) {
+                      _cloudRefreshToken = refreshed.refreshToken!.trim();
+                    }
+                    notifyListeners();
+                  },
+                );
+                stateDriveId = up.fileId ?? '';
+                if (stateDriveId.isNotEmpty) stateOrigin = 'drive-appdata';
+              }
+            } catch (err) {
+              debugPrint('[BodockModuleManager] saveTbpState Drive fallback: $err');
+            }
+          }
+          return {
+            'ok': true,
+            'origin': stateOrigin,
+            'driveFileId': stateDriveId,
+            'fileName': stateFileName,
+          };
+        case 'loadTbpState':
+          final loadKeyUrl = (params['storageKeyUrl'] ?? '').toString().trim();
+          if (loadKeyUrl.isEmpty) {
+            return {'ok': false, 'error': 'storageKeyUrl is required'};
+          }
+          final loadHash = _tbpStateKeyHash(loadKeyUrl);
+          final loadFileName = 'bodock_tbp_state_v1_$loadHash.json';
+          final tokenForLoad = _cloudDriveToken?.trim();
+          if (tokenForLoad != null && tokenForLoad.isNotEmpty) {
+            try {
+              final driveFileId = await _findDriveAppDataFileByName(
+                accessToken: tokenForLoad,
+                fileName: loadFileName,
+              );
+              if (driveFileId != null && driveFileId.isNotEmpty) {
+                final dlUri = Uri.parse(
+                  'https://www.googleapis.com/drive/v3/files/$driveFileId?alt=media',
+                );
+                final dlResp = await http
+                    .get(
+                      dlUri,
+                      headers: {'Authorization': 'Bearer $tokenForLoad'},
+                    )
+                    .timeout(const Duration(seconds: 12));
+                if (dlResp.statusCode >= 200 && dlResp.statusCode < 300) {
+                  final decoded = jsonDecode(utf8.decode(dlResp.bodyBytes));
+                  if (decoded is Map) {
+                    final map = Map<String, dynamic>.from(decoded);
+                    await syscalls.kvSet('sys-cloud', 'tbp_state_$loadHash', map);
+                    return {
+                      'ok': true,
+                      'origin': 'drive-appdata',
+                      'state': map,
+                    };
+                  }
+                }
+              }
+            } catch (err) {
+              debugPrint('[BodockModuleManager] loadTbpState Drive fallback: $err');
+            }
+          }
+          final cachedState =
+              await syscalls.kvGet('sys-cloud', 'tbp_state_$loadHash');
+          if (cachedState is Map) {
+            return {
+              'ok': true,
+              'origin': 'local-kv',
+              'state': Map<String, dynamic>.from(cachedState),
+            };
+          }
+          return {'ok': true, 'origin': 'none', 'state': null};
         case 'updateTbpLink':
           if (!await _ensureTbpLinksLoadedForMutation()) {
             return {
@@ -6824,7 +6956,7 @@ class BodockModuleManager extends ChangeNotifier {
       }
     }
 
-    // 3. FINAL FALLBACK: Official NEIS Timetable API (hisTimetable / misTimetable / elsTimetable)
+    // 2.5. COMCIGAN PROXY BY-NEIS / BY-SCHOOL (before NEIS fallback so elective subjects like 수Ⅱ stay intact)
     var officeCode =
         (params['atptCode'] ?? params['officeCode'])?.toString().trim() ?? '';
     var schoolCode =
@@ -6832,6 +6964,75 @@ class BodockModuleManager extends ChangeNotifier {
             '';
     if (officeCode.isEmpty) officeCode = _atptCode;
     if (schoolCode.isEmpty) schoolCode = _sdSchulCode;
+
+    if (code == 0) {
+      Map<String, dynamic>? proxyRes;
+      if (officeCode.isNotEmpty && schoolCode.isNotEmpty) {
+        proxyRes = await fetchComciganByNeis(
+          officeCode: officeCode,
+          schoolCode: schoolCode,
+          grade: grade,
+          classNo: classNo,
+        );
+      }
+      if ((proxyRes == null || proxyRes['ok'] != true) &&
+          _schoolName.isNotEmpty) {
+        proxyRes = await fetchComciganBySchool(
+          region: _atptCode,
+          schoolName: _schoolName,
+          grade: grade,
+          classNo: classNo,
+        );
+      }
+      if (proxyRes != null && proxyRes['ok'] == true) {
+        final days = List<List<Map<String, dynamic>>>.generate(
+          5,
+          (d) => _parseComciganTimetable(
+            proxyRes,
+            grade: grade,
+            classNo: classNo,
+            weekday: d + 1,
+          ),
+        );
+        final periods = _pickDisplayPeriods(
+          days,
+          weekday: weekday,
+          isWeekend: isWeekend,
+        );
+        if (periods.isNotEmpty) {
+          final resolvedCode = _parseIntValue(
+            proxyRes['comciganCode'] ?? proxyRes['code'],
+          );
+          if (resolvedCode > 0 && _comciganCode == 0) {
+            _comciganCode = resolvedCode;
+            unawaited(_persistProfile());
+          }
+          final result = <String, dynamic>{
+            'grade': grade,
+            'classNo': classNo,
+            'weekday': weekday,
+            'isWeekend': isWeekend,
+            'weekFromYmd': targetWeekFromYmd,
+            'weekToYmd': targetWeekToYmd,
+            'comciganCode': resolvedCode > 0 ? resolvedCode : code,
+            'schoolName': _schoolName,
+            'schoolKind': _schoolKind,
+            'days': days,
+            'periods': periods,
+            'origin': 'comcigan',
+            'source': 'comcigan-worker-by-school',
+            'updatedAt': DateTime.now().millisecondsSinceEpoch,
+          };
+          await syscalls.kvSet('sys-neis', cacheKey, result);
+          if (isOwnCurrentTimetable) {
+            await _storeTimetableCache(result);
+          }
+          return result;
+        }
+      }
+    }
+
+    // 3. FINAL FALLBACK: Official NEIS Timetable API (hisTimetable / misTimetable / elsTimetable)
 
     if ((officeCode.isEmpty || schoolCode.isEmpty) && _schoolName.isNotEmpty) {
       final resolved = await _resolveNeisSchoolCodes(_schoolName);
@@ -6930,6 +7131,161 @@ class BodockModuleManager extends ChangeNotifier {
         'origin': 'fallback',
       },
     );
+  }
+
+
+  /// Deterministic hex hash matching BodockTbpAnnotationStore key normalization.
+  static String _tbpStateKeyHash(String url) {
+    final normalized = url.trim().toLowerCase();
+    var h = 2166136261;
+    for (final unit in normalized.codeUnits) {
+      h ^= unit;
+      h = (h * 16777619) & 0xFFFFFFFF;
+    }
+    return h.toRadixString(16).padLeft(8, '0');
+  }
+
+  Future<String?> _findDriveAppDataFileByName({
+    required String accessToken,
+    required String fileName,
+  }) async {
+    final escaped = fileName.replaceAll("'", r"'");
+    final q = "name = '$escaped' and trashed = false";
+    final uri = Uri.https('www.googleapis.com', '/drive/v3/files', {
+      'spaces': 'appDataFolder',
+      'q': q,
+      'fields': 'files(id,name,modifiedTime)',
+      'orderBy': 'modifiedTime desc',
+      'pageSize': '1',
+    });
+    final resp = await http
+        .get(uri, headers: {'Authorization': 'Bearer $accessToken'})
+        .timeout(const Duration(seconds: 10));
+    if (resp.statusCode < 200 || resp.statusCode >= 300) return null;
+    final decoded = jsonDecode(resp.body);
+    if (decoded is Map && decoded['files'] is List) {
+      final files = decoded['files'] as List;
+      if (files.isNotEmpty && files.first is Map) {
+        return (files.first as Map)['id']?.toString().trim();
+      }
+    }
+    return null;
+  }
+
+  /// ZIP Central Directory preflight guard (R35 BDK-R35-05):
+  /// Validates EOCD, entry count, total uncompressed size, compression ratio,
+  /// path traversal, and Unix symlink mode bits before inflating `.BDM` archives.
+  static void preflightBdmZipCentralDirectory(
+    List<int> bytes, {
+    int maxEntries = 2000,
+    int maxTotalUncompressedBytes = 128 * 1024 * 1024,
+    int maxCompressionRatio = 100,
+  }) {
+    if (bytes.length < 22) {
+      throw const FormatException('Invalid ZIP archive: too short');
+    }
+    int eocdOffset = -1;
+    final searchStart = (bytes.length - 65557).clamp(0, bytes.length - 22);
+    for (var i = bytes.length - 22; i >= searchStart; i--) {
+      if (bytes[i] == 0x50 &&
+          bytes[i + 1] == 0x4b &&
+          bytes[i + 2] == 0x05 &&
+          bytes[i + 3] == 0x06) {
+        eocdOffset = i;
+        break;
+      }
+    }
+    if (eocdOffset < 0) {
+      throw const FormatException('Invalid ZIP archive: EOCD not found');
+    }
+    int u16(int o) => bytes[o] | (bytes[o + 1] << 8);
+    int u32(int o) =>
+        bytes[o] |
+        (bytes[o + 1] << 8) |
+        (bytes[o + 2] << 16) |
+        (bytes[o + 3] << 24);
+
+    final totalEntries = u16(eocdOffset + 10);
+    final cdSize = u32(eocdOffset + 12);
+    final cdOffset = u32(eocdOffset + 16);
+    if (totalEntries > maxEntries) {
+      throw FormatException('ZIP exceeds max entries ($totalEntries > $maxEntries)');
+    }
+    if (cdOffset + cdSize > bytes.length) {
+      throw const FormatException('Invalid ZIP Central Directory bounds');
+    }
+    var pos = cdOffset;
+    var totalUncompressed = 0;
+    for (var idx = 0; idx < totalEntries; idx++) {
+      if (pos + 46 > cdOffset + cdSize) {
+        throw const FormatException('Truncated ZIP Central Directory entry');
+      }
+      if (u32(pos) != 0x02014b50) {
+        throw const FormatException('Invalid ZIP Central Directory signature');
+      }
+      final compSize = u32(pos + 20);
+      final uncompSize = u32(pos + 24);
+      final nameLen = u16(pos + 28);
+      final extraLen = u16(pos + 30);
+      final commentLen = u16(pos + 32);
+      final extAttr = u32(pos + 38);
+      if (pos + 46 + nameLen > cdOffset + cdSize) {
+        throw const FormatException('Truncated ZIP entry filename');
+      }
+      final name = utf8.decode(
+        bytes.sublist(pos + 46, pos + 46 + nameLen),
+        allowMalformed: true,
+      );
+      if (name.startsWith('/') ||
+          name.startsWith('\\') ||
+          name.contains('..') ||
+          name.contains('\x00')) {
+        throw FormatException('Unsafe ZIP entry path: $name');
+      }
+      final unixMode = (extAttr >> 16) & 0xF000;
+      if (unixMode == 0xA000) {
+        throw FormatException('ZIP symlink entry rejected: $name');
+      }
+      if (compSize > 0 && uncompSize > compSize * maxCompressionRatio) {
+        throw FormatException('ZIP compression ratio limit exceeded: $name');
+      }
+      totalUncompressed += uncompSize;
+      if (totalUncompressed > maxTotalUncompressedBytes) {
+        throw const FormatException('ZIP uncompressed size limit exceeded');
+      }
+      pos += 46 + nameLen + extraLen + commentLen;
+    }
+  }
+
+  /// Ensures all canonical Layer 1A system services are registered as installed
+  /// so clean installs never display core system services as "미설치" in Store (R35 L).
+  void _ensureCoreSystemServicesRegistered() {
+    const coreServices = <(String id, String name, String desc)>[
+      ('class-messaging', '교실 메시징 서비스', '실시간 학급 메시지 및 공지 전송 서비스'),
+      ('files-core', '파일 코어', '로컬·클라우드 수업 파일 입출력 코어'),
+      ('scheduler', '스케줄러 서비스', '교시·일정·자동 절전 스케줄러'),
+      ('pen-tools', '판서 도구 코어', '전자칠판 오버레이 판서 엔진'),
+      ('tbp-viewer', 'TBP 교안 뷰어', '스마트 교과서 TBP 뷰어 및 핫스팟 엔진'),
+      ('office-overlay', '오피스 오버레이', 'PPT/HWP 문서 오버레이 연동 서비스'),
+    ];
+    for (final svc in coreServices) {
+      final hasAny = _installed.values.any(
+        (m) => BodockModuleIds.canonicalize(m.id) == svc.$1,
+      );
+      if (!hasAny) {
+        _installed[svc.$1] = BodockModuleManifest(
+          id: svc.$1,
+          name: svc.$2,
+          version: bootstrapSystemModuleVersion,
+          layer: BodockLayer.sysmod,
+          entry: 'native',
+          category: 'system',
+          description: svc.$3,
+          ui: const BodockUiSpec(),
+          roles: const ['class', 'teacher'],
+        );
+      }
+    }
   }
 
   Future<void> _storeTimetableCache(Map<String, dynamic> result) async {
@@ -7582,6 +7938,7 @@ class BodockModuleManager extends ChangeNotifier {
 
     final total = toInstall.length;
     if (total == 0) {
+      _ensureCoreSystemServicesRegistered();
       onProgress?.call(
         '필수 시스템 모듈 확인 완료 (${orderedTargets.length}개 탑재됨)',
         1.0,
@@ -7608,6 +7965,7 @@ class BodockModuleManager extends ChangeNotifier {
       _availableUpdates.remove(mod.id);
     }
 
+    _ensureCoreSystemServicesRegistered();
     onProgress?.call(
       'Layer 1A 시스템 모듈 설치 완료 ($total/$total)',
       1.0,

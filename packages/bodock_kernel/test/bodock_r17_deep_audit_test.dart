@@ -40,7 +40,6 @@ void main() {
       'hosting/bodock-login/sso-client.js',
       'hosting/bodock/sdk/bodock-sdk.js',
       'hosting/bodock/sdk/bodock-cli.mjs',
-      'hosting/boteach/index.html',
       'hosting/clouddock/connect/index.html',
     ];
 

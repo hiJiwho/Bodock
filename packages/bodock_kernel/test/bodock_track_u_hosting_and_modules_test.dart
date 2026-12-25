@@ -30,7 +30,6 @@ void main() {
         'hosting/bodock-login',
         'hosting/bodock-admin',
         'hosting/bodock-shell',
-        'hosting/boteach',
         'hosting/codock',
       ];
       for (final site in sites) {

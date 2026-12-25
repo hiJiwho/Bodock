@@ -219,11 +219,11 @@
       <button id="btnCancelDomainRedirect" class="btn btn-ghost hidden" type="button">자동 이동 취소</button>
     </div>
 
-    <!-- Popup Fallback Panel (shown if Chrome storage partitioning drops redirect result) -->
-    <div id="popupFallbackBox" class="fallback-box hidden">
-      <h3>브라우저 쿠키 차단으로 리다이렉트 인증이 중단되었나요?</h3>
-      <p>Chrome 제3자 쿠키 제한 환경에서는 아래 팝업 방식으로 즉시 로그인을 완료할 수 있습니다.</p>
-      <button id="btnPopupFallback" class="btn btn-teal" type="button">G 팝업 창으로 Google 로그인</button>
+    <!-- Popup Retry Panel (shown if browser popup blocker interrupts Google sign-in popup) -->
+    <div id="popupFallbackBox" class="fallback-box hidden" role="alert" aria-live="polite">
+      <h3>팝업이 차단되어 Google 인증 창이 열리지 않았습니다</h3>
+      <p>브라우저 주소창의 팝업 허용을 켠 뒤 아래 버튼을 다시 눌러 주세요. 입력하신 가입 정보는 그대로 유지됩니다.</p>
+      <button id="btnPopupFallback" class="btn btn-teal" type="button">G 팝업 창으로 다시 Google 로그인</button>
     </div>
 
     <!-- App Fallback Panel -->
@@ -846,15 +846,15 @@
           '쿼리 파라미터(target/port/redirect)를 유지한 채 login.bodock.753210.xyz에서 Google 로그인을 계속할 수 있습니다.',
           location.origin !== CANONICAL_LOGIN_ORIGIN
         );
-      } else if (code === 'auth/popup-blocked') {
-        statusEl.textContent = '브라우저에서 로그인 팝업이 차단되었습니다. 팝업 차단을 해제하거나 아래 팝업 폴백 버튼을 눌러 주세요.';
+      } else if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+        statusEl.textContent = '팝업이 차단되었습니다. 브라우저에서 팝업 허용 후 다시 눌러 주세요. 입력하신 정보는 그대로 유지됩니다.';
         popupFallbackBox.classList.remove('hidden');
       } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-        statusEl.textContent = '로그인이 취소되었습니다. 다시 로그인 버튼을 눌러 주세요.';
+        statusEl.textContent = 'Google 인증 팝업이 닫혔습니다. 입력하신 정보는 그대로 유지되니 버튼을 다시 눌러 주세요.';
       } else if (code === 'auth/network-request-failed') {
         statusEl.textContent = '네트워크 연결이 불안정합니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.';
       } else {
-        statusEl.textContent = '인증 오류: ' + (err && err.message ? err.message : String(err));
+        statusEl.textContent = '인증 처리 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.';
       }
     }
 
@@ -871,68 +871,13 @@
       }
     }
 
-    async function runGoogleOAuth(isSignup, forcePopup = false) {
+    async function runGoogleOAuth(isSignup) {
       const meta = collectOAuthMeta(isSignup);
       if (!meta) return;
       pendingMetaCache = meta;
-
-      const isOpenedAsPopup = isOpenedAsPopupSafe();
-      // Use popup only if explicitly requested or if login page itself was opened as a popup.
-      if (forcePopup || isOpenedAsPopup) {
-        await runGoogleOAuthPopup(meta);
-        return;
-      }
-
-      // Default same-window redirect flow via Firebase signInWithRedirect + getRedirectResult.
-      statusEl.style.color = '#00F5D4';
-      statusEl.textContent = 'Google 계정 인증 페이지로 이동 중...';
-      savePendingState(meta);
-      try {
-        const provider = createGoogleProvider();
-        await firebase.auth().signInWithRedirect(provider);
-      } catch (err) {
-        clearPendingState();
-        // Fallback to popup on same-origin top-level window if redirect cannot start.
-        if (err && err.code !== 'auth/unauthorized-domain') {
-          await runGoogleOAuthPopup(meta);
-        } else {
-          renderAuthError(err);
-        }
-      }
-    }
-
-    // Complete pending Firebase signInWithRedirect on page load (handles Chrome storage partitioning).
-    async function handleRedirectReturn() {
-      const pending = loadPendingState();
-      if (pending) {
-        statusEl.style.color = '#00F5D4';
-        statusEl.textContent = 'Google 인증 결과를 확인하는 중...';
-      }
-      try {
-        const result = await firebase.auth().getRedirectResult();
-        if (result && result.user) {
-          await finalizeAuthResult(result, pending || { isSignup: false, target, port, redirect, ...(oauthState ? { state: oauthState } : {}) });
-          return;
-        }
-        // Chrome third-party cookie / storage partitioning can cause getRedirectResult()
-        // to return null after returning from firebaseapp.com. Surface a 1-click popup fallback
-        // while keeping the saved target/redirect context intact.
-        if (pending) {
-          pendingMetaCache = pending;
-          clearPendingState();
-          statusEl.style.color = '#FF8906';
-          statusEl.textContent = '브라우저 스토리지 분할로 리다이렉트 세션을 읽지 못했습니다. 아래 팝업 로그인을 눌러 완료해 주세요.';
-          popupFallbackBox.classList.remove('hidden');
-        }
-      } catch (err) {
-        clearPendingState();
-        renderAuthError(err);
-        const code = err && err.code ? String(err.code) : '';
-        if (pending && code !== 'auth/unauthorized-domain') {
-          pendingMetaCache = pending;
-          popupFallbackBox.classList.remove('hidden');
-        }
-      }
+      // R35 (BDK-R35-10): Always open Google OAuth in a popup so in-progress
+      // signup form inputs are never lost to a full-page redirect.
+      await runGoogleOAuthPopup(meta);
     }
 
     if (btnDomainFallback) {
@@ -987,7 +932,7 @@
       }
     };
 
-    void handleRedirectReturn();
+    clearPendingState();
   </script>
 </body>
 </html>

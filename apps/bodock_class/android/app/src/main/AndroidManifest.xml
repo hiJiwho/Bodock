@@ -4,7 +4,7 @@
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 
     <application
-        android:label="Bo-dock"
+        android:label="Bodock"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

@@ -145,9 +145,7 @@ assert.ok(!deployWebYml.includes('hosting:bodock-shell'), 'deploy-web.yml must n
 const loginHtml = fs.readFileSync(path.join(root, 'hosting/bodock-login/index.html'), 'utf8');
 assert.ok(!loginHtml.includes('bodock-login-os.web.app'), 'hosting/bodock-login/index.html must not reference dead bodock-login-os.web.app');
 
-const boteachHtml = fs.readFileSync(path.join(root, 'hosting/boteach/index.html'), 'utf8');
-const stageTabsMatch = boteachHtml.match(/\.stage-tabs\s*\{([^}]*)\}/);
-assert.ok(stageTabsMatch && stageTabsMatch[1].includes('flex-wrap: wrap;'), 'hosting/boteach/index.html .stage-tabs must include flex-wrap: wrap;');
+// hosting/boteach removed in R35 (BDK-R35-12)
 
 const clouddockHtml = fs.readFileSync(path.join(root, 'hosting/clouddock/index.html'), 'utf8');
 const ctaBtnMatch = clouddockHtml.match(/\.cta-btn\s*\{([^}]*)\}/);

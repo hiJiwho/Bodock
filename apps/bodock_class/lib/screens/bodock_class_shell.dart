@@ -810,9 +810,15 @@ class _BodockClassShellState extends State<BodockClassShell>
 
   void _openStore() {
     if (!mounted) return;
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (storeCtx) => CallbackShortcuts(
+    showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierColor: Colors.black54,
+      builder: (storeCtx) {
+        final size = MediaQuery.sizeOf(storeCtx);
+        final dialogW = (size.width * 0.92).clamp(320.0, 1140.0);
+        final dialogH = (size.height * 0.88).clamp(420.0, 820.0);
+        return CallbackShortcuts(
           bindings: <ShortcutActivator, VoidCallback>{
             const SingleActivator(LogicalKeyboardKey.escape): () {
               Navigator.of(storeCtx).maybePop();
@@ -820,38 +826,50 @@ class _BodockClassShellState extends State<BodockClassShell>
           },
           child: Focus(
             autofocus: true,
-            child: Scaffold(
-              backgroundColor: BodockSurfaceTokens.bg,
-              body: SafeArea(
-                child: Column(
-                  children: [
-                    if (!kIsWeb)
-                      BodockCustomTitleBar(
-                        title: 'Bo-dock 스토어',
-                        leading: const BodockPluginLogo(
-                          moduleId: 'sys-store',
-                          size: 20,
+            child: Dialog(
+              backgroundColor: Colors.transparent,
+              insetPadding: const EdgeInsets.all(16),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(20),
+                child: SizedBox(
+                  width: dialogW,
+                  height: dialogH,
+                  child: Scaffold(
+                    backgroundColor: BodockSurfaceTokens.bg,
+                    body: Column(
+                      children: [
+                        if (!kIsWeb)
+                          BodockCustomTitleBar(
+                            title: 'Bodock 스토어',
+                            leading: const BodockPluginLogo(
+                              moduleId: 'sys-store',
+                              size: 20,
+                            ),
+                            showMaximize: false,
+                            onClose: () => Navigator.of(storeCtx).maybePop(),
+                          ),
+                        Expanded(
+                          child: BodockStoreView(
+                            manager: _manager,
+                            onClose: () => Navigator.of(storeCtx).maybePop(),
+                            onOpenModule: (mod) {
+                              Navigator.of(storeCtx).maybePop();
+                              _openModule(mod);
+                            },
+                            onModuleInstalled: (_) async {
+                              if (mounted) setState(() {});
+                            },
+                          ),
                         ),
-                        showMaximize: false,
-                        onClose: () => Navigator.of(storeCtx).maybePop(),
-                      ),
-                    Expanded(
-                      child: BodockStoreView(
-                        manager: _manager,
-                        onClose: () => Navigator.of(storeCtx).maybePop(),
-                        onOpenModule: (mod) => _openModule(mod),
-                        onModuleInstalled: (_) async {
-                          if (mounted) setState(() {});
-                        },
-                      ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -913,7 +931,7 @@ class _BodockClassShellState extends State<BodockClassShell>
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('학교 · 학급 설정 저장 중 오류가 발생했습니다: $e')),
+          const SnackBar(content: Text('학교 · 학급 설정 저장 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.')),
         );
       }
     }
@@ -1257,7 +1275,7 @@ class _BodockClassShellState extends State<BodockClassShell>
 
   Future<void> _openBackupExportDialog() async {
     final snap = await BodockBackupExportService.buildSnapshot(
-      appLabel: 'Bo-dock Class',
+      appLabel: 'Bodock',
     );
     if (!mounted) return;
     var format = 'json';
@@ -1553,7 +1571,7 @@ class _BodockClassShellState extends State<BodockClassShell>
                                               }
                                             } catch (e) {
                                               messenger?.showSnackBar(
-                                                SnackBar(content: Text('Google 로그인 오류: $e')),
+                                                const SnackBar(content: Text('Google 로그인 처리 중 오류가 발생했습니다. 팝업 허용 및 네트워크 상태를 확인해 주세요.')),
                                               );
                                             }
                                           },

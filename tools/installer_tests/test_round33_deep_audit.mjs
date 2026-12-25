@@ -70,8 +70,7 @@ test('BDK-R33-08: Hosting loopback OAuth state/port, bdm timer cleanup, SDK temp
   assert.equal(sdkTpl, hostTpl, 'SDK web-module template mirror must be identical');
   assert.doesNotMatch(sdkTpl, /\sonerror\s*=/i, 'SDK web-module template must not use inline onerror= attribute');
 
-  const teacherWebHdr = fs.readFileSync(path.join(ROOT, 'apps/bodock_teacher_web/web/_headers'), 'utf8');
-  assert.ok(teacherWebHdr.includes("worker-src 'self' blob:;"), 'bodock_teacher_web CSP should include worker-src');
+  // apps/bodock_teacher_web removed in R35 (BDK-R35-12)
 });
 
 test('BDK-R33-09: install.sh, bodock CLI, SDK CLI mirror, and pack_standalone_app hardening', () => {
