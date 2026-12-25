@@ -3,6 +3,7 @@
 <head>
   <link rel="icon" href="/favicon.ico" />
   <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://apis.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://jiwhosboardest-default-rtdb.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <title>CloudDock Connect — Bo-dock v0.7.2.0 (Beta) 교실 1초 페어링</title>
@@ -1039,8 +1040,11 @@
     const initialMode = (params.get("mode") || "").toLowerCase();
     const tsParam = params.get("t") || params.get("time");
 
-    let expiresAtMs = tsParam && !isNaN(parseInt(tsParam, 10))
-      ? parseInt(tsParam, 10) + SESSION_TTL_MS
+    const parsedTsParam = tsParam && /^\d{10,16}$/.test(tsParam.trim())
+      ? Number(tsParam.trim())
+      : NaN;
+    let expiresAtMs = Number.isFinite(parsedTsParam) && parsedTsParam > 0
+      ? parsedTsParam + SESSION_TTL_MS
       : null;
     let isExpired = false;
     let isCompleted = false;
@@ -1283,13 +1287,20 @@
     }
 
     // ── Countdown & RTDB Session Hydration ─────────────────────
+    function stopCountdown() {
+      if (countdownTimer !== null) {
+        clearInterval(countdownTimer);
+        countdownTimer = null;
+      }
+    }
+
     function startCountdown() {
-      if (countdownTimer) clearInterval(countdownTimer);
-      if (!expiresAtMs) return;
+      stopCountdown();
+      if (typeof expiresAtMs !== "number" || !Number.isFinite(expiresAtMs)) return;
 
       const tick = () => {
-        if (isCompleted || isRejected) {
-          clearInterval(countdownTimer);
+        if (isCompleted || isRejected || isExpired) {
+          stopCountdown();
           return;
         }
         const remSec = Math.max(0, Math.floor((expiresAtMs - Date.now()) / 1000));
@@ -1300,12 +1311,15 @@
           updateTimerChip(`${m}:${s} 남음`, stateClass);
           updateTtlBar(remSec, stateClass);
         } else {
+          stopCountdown();
           markSessionExpired();
         }
       };
 
       tick();
-      countdownTimer = setInterval(tick, 1000);
+      if (!isCompleted && !isRejected && !isExpired) {
+        countdownTimer = setInterval(tick, 1000);
+      }
     }
 
     async function fetchWithTimeout(url, opts = {}, timeoutMs = 10000) {
@@ -1376,21 +1390,24 @@
           return;
         }
 
-        if (data.expiresAt && !isNaN(Number(data.expiresAt))) {
-          expiresAtMs = Number(data.expiresAt);
-          if (Date.now() >= expiresAtMs) {
-            markSessionExpired();
-            return;
+        if (data.expiresAt !== undefined && data.expiresAt !== null && data.expiresAt !== "") {
+          const parsedExpiresAt = Number(data.expiresAt);
+          if (Number.isFinite(parsedExpiresAt)) {
+            expiresAtMs = parsedExpiresAt;
+            if (Date.now() >= expiresAtMs) {
+              markSessionExpired();
+              return;
+            }
+            isExpired = false;
+            document.getElementById("qrApproveBtn").disabled = false;
+            document.getElementById("qrRejectBtn").disabled = false;
+            setRetryActionsVisible(false);
+            if (isManualRetry) {
+              setStatus("info", "유효한 교실 세션이 확인되었습니다. 아래 버튼을 눌러 Google Drive 인증을 진행해 주세요.");
+            }
+            startCountdown();
+            updateProgressStepper();
           }
-          isExpired = false;
-          document.getElementById("qrApproveBtn").disabled = false;
-          document.getElementById("qrRejectBtn").disabled = false;
-          setRetryActionsVisible(false);
-          if (isManualRetry) {
-            setStatus("info", "유효한 교실 세션이 확인되었습니다. 아래 버튼을 눌러 Google Drive 인증을 진행해 주세요.");
-          }
-          startCountdown();
-          updateProgressStepper();
         }
       } catch (_) {
         if (isManualRetry) {
@@ -1545,10 +1562,11 @@
         const proof = await sha256Hex(`${sessionKey}:${qrChallenge}:${signed.accessToken}:${PROOF_SALT}`);
 
         const nowMs = Date.now();
+        const safeTeacherName = String(signed.teacherName || "").slice(0, 80);
         const payload = {
           status: "approved",
-          teacher: signed.teacherName,
-          teacherName: signed.teacherName,
+          teacher: safeTeacherName,
+          teacherName: safeTeacherName,
           teacherEmail: signed.teacherEmail,
           email: signed.teacherEmail,
           accessToken: signed.accessToken,
@@ -1688,6 +1706,7 @@
     }
 
     async function handleOtpConnect() {
+      if (isSubmitting || isCompleted) return;
       const code = getOtpCode();
       if (!/^\d{6}$/.test(code)) {
         setStatus("error", "6자리 숫자 Stegano OTP를 모두 입력해 주세요.");
@@ -1701,27 +1720,32 @@
 
       try {
         const signed = await ensureGoogleSignIn(false);
-        if (!signed) return; // Redirect flow in progress
+        if (!signed) {
+          isSubmitting = false;
+          setButtonBusy("otpConnectBtn", "otpConnectSpinner", null, false);
+          return; // Redirect flow in progress
+        }
 
         updateProgressStepper();
         const decoded = decodeSteganoOtp(code);
         const otpSessionKey = await buildOtpSessionKey(code);
         const proof = await sha256Hex(`${otpSessionKey}:${qrChallenge || code}:${signed.accessToken}:${PROOF_SALT}`);
         const nowMs = Date.now();
+        const safeTeacherName = String(signed.teacherName || "").slice(0, 80);
 
         const payload = {
           status: "approved",
           cloudId: decoded.cloudId,
           totp: decoded.totp,
           minuteBucket: decoded.minuteBucket,
-          teacher: signed.teacherName,
-          teacherName: signed.teacherName,
+          teacher: safeTeacherName,
+          teacherName: safeTeacherName,
           teacherEmail: signed.teacherEmail,
           email: signed.teacherEmail,
           accessToken: signed.accessToken,
-          schoolId: schoolId || "",
-          schoolName: schoolName || "",
-          device: deviceLabel || `Cloud #${decoded.cloudId}`,
+          schoolId: String(schoolId || "").slice(0, 48),
+          schoolName: String(schoolName || "").slice(0, 80),
+          device: String(deviceLabel || `Cloud #${decoded.cloudId}`).slice(0, 64),
           proof: proof,
           source: "clouddock-otp",
           createdAt: nowMs,

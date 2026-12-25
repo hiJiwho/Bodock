@@ -92,8 +92,8 @@
     },
     "cloud_pair_sessions": {
       "$session_id": {
-        ".read": "auth != null",
-        ".write": "auth != null && (!data.exists() || !newData.exists() || (data.child('status').val() == 'pending' && (newData.child('status').val() == 'authenticated' || newData.child('status').val() == 'consumed')) || (data.child('status').val() == 'authenticated' && newData.child('status').val() == 'consumed'))",
+        ".read": "auth != null && (auth.token.email == null || !auth.token.email.toLowerCase().endsWith('.bodock.local'))",
+        ".write": "auth != null && (auth.token.email == null || !auth.token.email.toLowerCase().endsWith('.bodock.local')) && (!data.exists() || !newData.exists() || (data.child('status').val() == 'pending' && (newData.child('status').val() == 'authenticated' || newData.child('status').val() == 'consumed')) || (data.child('status').val() == 'authenticated' && newData.child('status').val() == 'consumed')) && (!data.exists() || !newData.exists() || !data.hasChild('ownerUid') || newData.child('ownerUid').val() == data.child('ownerUid').val())",
         ".validate": "!newData.exists() || (newData.hasChildren(['status']) && newData.child('status').isString() && (newData.child('status').val() == 'pending' || newData.child('status').val() == 'authenticated' || newData.child('status').val() == 'consumed'))"
       }
     },
@@ -102,8 +102,8 @@
       ".write": false,
       "sessions": {
         "$session_id": {
-          ".read": "auth != null && (data.child('ownerUid').val() == auth.uid || (auth.token.email != null && data.child('teacherEmail').val() == auth.token.email))",
-          ".write": "auth != null && ((!data.exists() && (!newData.hasChild('ownerUid') || newData.child('ownerUid').val() == auth.uid) && ((!newData.hasChild('accessToken') && !newData.hasChild('refreshToken') && !newData.hasChild('token')) || (auth.token.email != null && !auth.token.email.toLowerCase().endsWith('.bodock.local') && newData.child('teacherEmail').val() == auth.token.email))) || (!newData.exists() && (data.child('ownerUid').val() == auth.uid || (auth.token.email != null && data.child('teacherEmail').val() == auth.token.email))) || (data.child('status').val() == 'waiting' && (newData.child('status').val() == 'approved' || newData.child('status').val() == 'rejected') && ((!data.hasChild('ownerUid') && !newData.hasChild('ownerUid')) || (data.hasChild('ownerUid') && newData.child('ownerUid').val() == data.child('ownerUid').val())) && ((!newData.hasChild('accessToken') && !newData.hasChild('refreshToken') && !newData.hasChild('token')) || (auth.token.email != null && !auth.token.email.toLowerCase().endsWith('.bodock.local') && newData.child('teacherEmail').val() == auth.token.email))))",
+          ".read": "auth != null && (data.child('ownerUid').val() == auth.uid || (auth.token.email != null && auth.token.email_verified == true && data.child('teacherEmail').val() == auth.token.email))",
+          ".write": "auth != null && ((!data.exists() && (!newData.hasChild('ownerUid') || newData.child('ownerUid').val() == auth.uid) && ((!newData.hasChild('accessToken') && !newData.hasChild('refreshToken') && !newData.hasChild('token')) || (auth.token.email != null && auth.token.email_verified == true && !auth.token.email.toLowerCase().endsWith('.bodock.local') && newData.child('teacherEmail').val() == auth.token.email))) || (!newData.exists() && (data.child('ownerUid').val() == auth.uid || (auth.token.email != null && auth.token.email_verified == true && data.child('teacherEmail').val() == auth.token.email))) || (data.child('status').val() == 'waiting' && (newData.child('status').val() == 'approved' || newData.child('status').val() == 'rejected') && ((!data.hasChild('ownerUid') && !newData.hasChild('ownerUid')) || (data.hasChild('ownerUid') && newData.child('ownerUid').val() == data.child('ownerUid').val())) && ((!newData.hasChild('accessToken') && !newData.hasChild('refreshToken') && !newData.hasChild('token')) || (auth.token.email != null && auth.token.email_verified == true && !auth.token.email.toLowerCase().endsWith('.bodock.local') && newData.child('teacherEmail').val() == auth.token.email))))",
           ".validate": "!newData.exists() || (newData.hasChildren(['status']) && newData.child('status').isString() && (newData.child('status').val() == 'waiting' || newData.child('status').val() == 'approved' || newData.child('status').val() == 'rejected'))",
           "status": {
             ".validate": "newData.isString() && (newData.val() == 'waiting' || newData.val() == 'approved' || newData.val() == 'rejected')"
@@ -190,23 +190,23 @@
       },
       "vaults": {
         "$teacher_key": {
-          ".read": "auth != null && ($teacher_key == auth.uid || data.child('ownerUid').val() == auth.uid || (auth.token.email != null && (data.child('teacherEmail').val() == auth.token.email || data.child('email').val() == auth.token.email)))",
-          ".write": "auth != null && ((!data.exists() && $teacher_key == auth.uid && (!newData.hasChild('ownerUid') || newData.child('ownerUid').val() == auth.uid)) || (data.exists() && ($teacher_key == auth.uid || data.child('ownerUid').val() == auth.uid || (auth.token.email != null && (data.child('teacherEmail').val() == auth.token.email || data.child('email').val() == auth.token.email))) && (!newData.exists() || !data.hasChild('ownerUid') || newData.child('ownerUid').val() == data.child('ownerUid').val())))",
+          ".read": "auth != null && ($teacher_key == auth.uid || data.child('ownerUid').val() == auth.uid || (auth.token.email != null && auth.token.email_verified == true && !auth.token.email.toLowerCase().endsWith('.bodock.local') && (data.child('teacherEmail').val() == auth.token.email || data.child('email').val() == auth.token.email)))",
+          ".write": "auth != null && ((!data.exists() && $teacher_key == auth.uid && (!newData.hasChild('ownerUid') || newData.child('ownerUid').val() == auth.uid)) || (data.exists() && ($teacher_key == auth.uid || data.child('ownerUid').val() == auth.uid || (auth.token.email != null && auth.token.email_verified == true && !auth.token.email.toLowerCase().endsWith('.bodock.local') && (data.child('teacherEmail').val() == auth.token.email || data.child('email').val() == auth.token.email))) && (!newData.exists() || (!data.hasChild('ownerUid') && (!newData.hasChild('ownerUid') || newData.child('ownerUid').val() == auth.uid)) || (data.hasChild('ownerUid') && newData.child('ownerUid').val() == data.child('ownerUid').val()))))",
           ".validate": "!newData.exists() || newData.hasChildren()"
         }
       },
       "auto_otp": {
         "$token": {
-          ".read": "auth != null && (data.child('ownerUid').val() == auth.uid || (auth.token.email != null && (data.child('teacherEmail').val() == auth.token.email || data.child('email').val() == auth.token.email)))",
-          ".write": "auth != null && ((!data.exists() && (newData.child('ownerUid').val() == auth.uid || (auth.token.email != null && (newData.child('teacherEmail').val() == auth.token.email || newData.child('email').val() == auth.token.email)))) || (data.exists() && (data.child('ownerUid').val() == auth.uid || (auth.token.email != null && (data.child('teacherEmail').val() == auth.token.email || data.child('email').val() == auth.token.email)))))",
+          ".read": "auth != null && (data.child('ownerUid').val() == auth.uid || (auth.token.email != null && auth.token.email_verified == true && !auth.token.email.toLowerCase().endsWith('.bodock.local') && (data.child('teacherEmail').val() == auth.token.email || data.child('email').val() == auth.token.email)))",
+          ".write": "auth != null && ((!data.exists() && (newData.child('ownerUid').val() == auth.uid || (auth.token.email != null && auth.token.email_verified == true && !auth.token.email.toLowerCase().endsWith('.bodock.local') && (newData.child('teacherEmail').val() == auth.token.email || newData.child('email').val() == auth.token.email)))) || (data.exists() && (data.child('ownerUid').val() == auth.uid || (auth.token.email != null && auth.token.email_verified == true && !auth.token.email.toLowerCase().endsWith('.bodock.local') && (data.child('teacherEmail').val() == auth.token.email || data.child('email').val() == auth.token.email))) && (!newData.exists() || !data.hasChild('ownerUid') || newData.child('ownerUid').val() == data.child('ownerUid').val())))",
           ".validate": "!newData.exists() || newData.hasChildren()"
         }
       }
     },
     "passkey_pairs": {
       "$pair_id": {
-        ".read": "auth != null",
-        ".write": "auth != null && (!data.exists() || !newData.exists() || (data.child('status').val() == 'waiting' && (newData.child('status').val() == 'approved' || newData.child('status').val() == 'registered')))"
+        ".read": "auth != null && (auth.token.email == null || !auth.token.email.toLowerCase().endsWith('.bodock.local'))",
+        ".write": "auth != null && (auth.token.email == null || !auth.token.email.toLowerCase().endsWith('.bodock.local')) && (!data.exists() || !newData.exists() || (data.child('status').val() == 'waiting' && (newData.child('status').val() == 'approved' || newData.child('status').val() == 'registered'))) && (!data.exists() || !newData.exists() || !data.hasChild('ownerUid') || newData.child('ownerUid').val() == data.child('ownerUid').val())"
       }
     },
     "assessments": {
@@ -422,7 +422,7 @@
       "$school": {
         "$class_id": {
           ".read": "auth != null",
-          ".write": "auth != null && ((!data.child('meta/teacherUid').exists() && (!newData.child('meta/teacherUid').exists() || newData.child('meta/teacherUid').val() == auth.uid)) || (data.child('meta/teacherUid').val() == auth.uid && (!newData.exists() || !newData.child('meta/teacherUid').exists() || newData.child('meta/teacherUid').val() == data.child('meta/teacherUid').val())))",
+          ".write": "auth != null && ((!data.child('meta/teacherUid').exists() && (!newData.child('meta/teacherUid').exists() || newData.child('meta/teacherUid').val() == auth.uid)) || (data.child('meta/teacherUid').val() == auth.uid && (!newData.exists() || newData.child('meta/teacherUid').val() == data.child('meta/teacherUid').val())))",
           "meta": {
             ".read": true,
             ".write": "auth != null && ((!data.child('teacherUid').exists() && (!newData.hasChild('teacherUid') || newData.child('teacherUid').val() == auth.uid)) || (data.child('teacherUid').val() == auth.uid && (!newData.exists() || newData.child('teacherUid').val() == data.child('teacherUid').val())))",

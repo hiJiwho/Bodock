@@ -803,6 +803,9 @@ class BodockRootBridge {
           if (!resolvedOut.startsWith(rootPrefix)) {
             throw FormatException('ZIP entry escapes destination: ${entry.name}');
           }
+          if (FileSystemEntity.isLinkSync(resolvedOut)) {
+            throw FormatException('Refusing to overwrite symlink: ${entry.name}');
+          }
           final outFile = File(resolvedOut);
           await outFile.parent.create(recursive: true);
           await outFile.writeAsBytes(data, flush: true);

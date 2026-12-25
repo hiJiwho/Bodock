@@ -72,17 +72,17 @@ firebase deploy --only database --project bodock
 | `eat_calls/{school}_{grade}_{classNum}` | 교실 급식 호출 수신(폴링/SSE)·체크인·응답, 교사 급식 호출 발신 | `.read: true`, `.write`: `auth != null` + (`schoolCode`+`grade`+`classNum` 보유 또는 기존 `schoolCode` 일치) |
 | `meal_calls/{school}/latest` | 교사 급식 호출 최신 미러 (`sys-rtdb`) | `.read: true`, `.write: auth != null`, `.validate`: `schoolCode`(string), `called` |
 | `messages/{school}/{classId}/latest` | 교실 알림 메시지 발신·수신 | `.read: true`, `.write: auth != null`, `.validate`: `schoolCode`, `classId`, `text`(<=1000), `sentAt`(number) |
-| `class_tasks/{school}/{classId}` | TaskDock 학급 할 일·수행평가 양방향 실시간 공유 (`sys-rtdb` / SSE·폴링) | `.read: true`, `.write: true`, `.validate`: `schoolCode`(string), `classId`(string), `updatedAt`(number) |
-| `message_responses/{respKey}` 및 `byClass/{classKey}` | 교실 알림 확인 응답 (다중 교실 PATCH) | `.read: true`, `.write: true`, `.validate`: `respondedAt`(number), `classLabel`(<=32), `responseText`(<=500), `$other: false` |
-| `class_session_codes/{joinCode}` | 학생 무가입 6자리 코드 조회 인덱스 | 루트 `.read` 차단(열거 방지), `$join_code` `.read: true`, `.write`: `auth != null` + 교사 소유자(`teacherUid`), 6자리 숫자 정규식(`/^[0-9]{6}$/`)·길이·상태 enum(`active`/`ended`)·`$other: false` |
-| `class_sessions/{school}/{classId}` | 학생 무가입 참여 세션 (`meta`, `active_question`, `participants`, `responses`) | `meta`/`active_question` 공개 읽기, 교사 쓰기 `auth != null` + `teacherUid` 소유 확인, 학생 `participants`/`responses` 쓰기는 `meta/status == 'active'` 동안만 허용(종료 후 차단)·필드 길이·`$other: false` |
-| `passkey/sessions/{sid}` | CloudDock QR / OTP 페어링 | `.read: true`, `.write`: 생성/삭제 또는 `waiting -> approved\|rejected` 전이 |
+| `class_tasks/{school}/{classId}` | TaskDock 학급 할 일·수행평가 양방향 실시간 공유 (`sys-rtdb` / SSE·폴링) | `.read: auth != null` (학교 바인딩), `.write: auth != null` (학교 바인딩), `.validate`: `schoolCode`(string), `classId`(string), `updatedAt`(number) |
+| `message_responses/{respKey}` 및 `byClass/{classKey}` | 교실 알림 확인 응답 (다중 교실 PATCH) | `.read: auth != null`, `.write: auth != null`, `.validate`: `respondedAt`(number), `classLabel`(<=32), `responseText`(<=500), `$other: false` |
+| `class_session_codes/{joinCode}` | 학생 무가입 6~8자리 코드 조회 인덱스 | 루트 `.read` 차단(열거 방지), `$join_code` `.read: true`, `.write`: `auth != null` + 교사 소유자(`teacherUid`), 6~8자리 숫자 정규식(`/^[0-9]{6,8}$/`)·길이·상태 enum(`active`/`ended`)·`$other: false` |
+| `class_sessions/{school}/{classId}` | 학생 무가입 참여 세션 (`meta`, `active_question`, `participants`, `responses`) | `meta`/`active_question` 공개 읽기, 교사 쓰기 `auth != null` + `teacherUid` 소유·불변 확인, 학생 `participants`/`responses` 쓰기는 `meta/status == 'active'` 동안만 허용(종료 후 차단)·필드 길이·`$other: false` |
+| `passkey/sessions/{sid}` | CloudDock QR / OTP 페어링 | `.read: auth != null` (`ownerUid` 또는 검증된 `teacherEmail` 일치), `.write`: 생성/삭제 또는 `waiting -> approved\|rejected` 전이 (`email_verified == true` 필수) |
 | `fcm_tokens/{school}/{grade}-{classNo}` | 숨김 교실 계정 FCM 토큰 등록 | `.read: auth != null`, `.write: auth != null`, `.validate`: `token`, `platform`, `updatedAt` |
-| `teacher_inbox/{school}/{targetKey}` | 교사 웹 알림 발송 내역 (`message_screen.dart`) | `.read: true`, `.write: true`, `.validate`: `schoolId`(string), `sentAt`(number) |
-| `timetable_adjustments/{school}/{grade}_{classNo}/{slotKey}` | 보강/시간표 변경 (`BodockTimetableAdjustmentService`) | `.read: true`, `.write: true`, `.validate`: `grade`, `classNo`, `weekdayIndex`, `period` 숫자 검증 |
-| `special_rooms/{school}/{roomId}/reservations/{id}` | 특별실 예약 (`BodockSpecialRoomService`) | `.read: true`, `.write: true`, `.validate`: `id` 필수 |
-| `qr_sessions/{sid}` | `hosting/bdm/index.html` QR 승인 | `.read: true`, `.write`: 최초 생성/삭제, `.validate`: `school`, `expiresAt`(number) |
-| `cloud_notes/{roomKey}` | `hosting/bdm/index.html` 클라우드 노트 | `.read: true`, `.write: auth != null` |
+| `teacher_inbox/{school}/{targetKey}` | 교사 웹 알림 발송 내역 (`message_screen.dart`) | `.read: auth != null` (학교 바인딩), `.write: auth != null` (학교 바인딩), `.validate`: `schoolId`(string), `sentAt`(number) |
+| `timetable_adjustments/{school}/{grade}_{classNo}/{slotKey}` | 보강/시간표 변경 (`BodockTimetableAdjustmentService`) | `.read: auth != null` (학교 바인딩), `.write: auth != null` (교사 전용), `.validate`: `grade`, `classNo`, `weekdayIndex`, `period` 숫자 검증 |
+| `special_rooms/{school}/{roomId}/reservations/{id}` | 특별실 예약 (`BodockSpecialRoomService`) | `.read: auth != null` (학교 바인딩), `.write: auth != null` (교사 전용), `.validate`: `id` 필수 |
+| `qr_sessions/{sid}` | `hosting/bdm/index.html` QR 승인 | `.read: auth != null`, `.write: auth != null` (최초 생성/삭제), `.validate`: `school`, `expiresAt`(number) |
+| `cloud_notes/{roomKey}` | `hosting/bdm/index.html` 클라우드 노트 | `.read: auth != null`, `.write: auth != null` (교사 전용) |
 | `demo_active_devices/{deviceId}`, `classrooms/{school}`, `meal_votes/{voteKey}`, `cloud_pair_sessions/{sid}`, `passkey_pairs/{pairId}`, `assessments`, `school_notices`, `bodock_schools`, `bodock_teachers/{uid}`, `bodock_admins/{uid}` | 레거시 및 기존 보안 경로 유지 | 레거시 경로 전수 보존 — 인증 기반 경로는 클라이언트 `?auth=<idToken>` 첨부 권장 |
 
 ---

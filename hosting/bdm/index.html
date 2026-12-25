@@ -437,6 +437,7 @@
               ${role === 'teacher' ? '<button class="btn btn-orange" id="btnSendMealCall">📢 급식 호출 발송</button>' : ''}
             </div>
             <div id="mealResult" style="line-height:1.8; font-size:14px;">조회 중...</div>
+            <div id="mealCallStatus" role="status" aria-live="polite" style="margin-top:10px; font-size:13px; color:var(--teal);"></div>
           </div>`;
         async function fetchMeal() {
           const of = document.getElementById('neisOffice').value.trim();
@@ -470,7 +471,14 @@
         document.getElementById('btnLoadMeal').onclick = () => void fetchMeal();
         if (role === 'teacher') {
           document.getElementById('btnSendMealCall').onclick = async () => {
+            const statusEl = document.getElementById('mealCallStatus');
+            const setMealStatus = (msg, isError) => {
+              if (!statusEl) return;
+              statusEl.style.color = isError ? 'var(--orange)' : 'var(--teal)';
+              statusEl.textContent = msg;
+            };
             const mealAuth = session.idToken ? `?auth=${encodeURIComponent(session.idToken)}` : '';
+            setMealStatus('급식 호출을 발송하는 중...', false);
             try {
               const res = await fetchWithTimeout(`${RTDB_BASE}/eat_calls/${roomKey}.json${mealAuth}`, {
                 method: 'PATCH',
@@ -478,14 +486,14 @@
                 body: JSON.stringify({ schoolCode, grade: gradeNum, classNum, called: true, mealMessage: '🍱 급식 시간입니다! 손을 씻고 급식실로 이동해 주세요.', lastCalledAt: Date.now(), calledBy: '교사' }),
               });
               if (!res.ok) {
-                alert((res.status === 401 || res.status === 403)
+                setMealStatus((res.status === 401 || res.status === 403)
                   ? `급식 호출 발송 실패 (HTTP ${res.status}): 교사 로그인이 필요합니다.`
-                  : `급식 호출 발송 실패 (HTTP ${res.status})`);
+                  : `급식 호출 발송 실패 (HTTP ${res.status})`, true);
                 return;
               }
-              alert('RTDB 급식 호출 발송 완료!');
+              setMealStatus('✅ RTDB 급식 호출 발송 완료!', false);
             } catch {
-              alert('네트워크 오류로 급식 호출을 발송하지 못했습니다.');
+              setMealStatus('네트워크 오류로 급식 호출을 발송하지 못했습니다.', true);
             }
           };
         }

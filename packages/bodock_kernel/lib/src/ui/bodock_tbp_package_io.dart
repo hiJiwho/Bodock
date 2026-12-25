@@ -69,12 +69,21 @@ String _extensionLower(String fileName) {
   return base.substring(dot).toLowerCase();
 }
 
+final RegExp _tbpWindowsReservedNameRe = RegExp(
+  r'^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$',
+  caseSensitive: false,
+);
+
 String _sanitizeSegment(String raw, {String fallback = 'default'}) {
   final cleaned = _basename(raw.trim())
       .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1F]'), '_')
+      .replaceAll(RegExp(r'[. ]+$'), '')
       .trim();
   if (cleaned.isEmpty || cleaned == '.' || cleaned == '..') {
     return fallback;
+  }
+  if (_tbpWindowsReservedNameRe.hasMatch(cleaned)) {
+    return '_$cleaned';
   }
   return cleaned;
 }
@@ -345,6 +354,7 @@ Future<BodockTbpPackageInfo?> resolveTbpPackageInfoImpl(
             return null;
           }
           final outFile = File(outPath);
+          if (FileSystemEntity.isLinkSync(outFile.path)) continue;
           outFile.parent.createSync(recursive: true);
           outFile.writeAsBytesSync(content, flush: true);
         }
@@ -381,8 +391,12 @@ Future<BodockTbpPackageInfo?> resolveTbpPackageInfoImpl(
         : '';
     if (folderId.isNotEmpty) {
       final siblingDir = Directory(_joinPath(folderPath, 'TBP-$folderId'));
-      final baseNorm = Directory(folderPath).absolute.path.replaceAll('\\', '/');
-      final sibNorm = siblingDir.absolute.path.replaceAll('\\', '/');
+      final baseNorm = Platform.isWindows
+          ? Directory(folderPath).absolute.path.replaceAll('\\', '/').toLowerCase()
+          : Directory(folderPath).absolute.path.replaceAll('\\', '/');
+      final sibNorm = Platform.isWindows
+          ? siblingDir.absolute.path.replaceAll('\\', '/').toLowerCase()
+          : siblingDir.absolute.path.replaceAll('\\', '/');
       if ((sibNorm == baseNorm || sibNorm.startsWith('$baseNorm/')) &&
           siblingDir.existsSync()) {
         folderPath = siblingDir.path;

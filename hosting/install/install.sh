@@ -37,6 +37,8 @@ exec "$PYTHON_BIN" - "$@" <<'PYEOF'
 from __future__ import annotations
 
 import argparse
+import hashlib
+import hmac
 import http.client
 import http.server
 import json
@@ -284,6 +286,8 @@ def validate_zip_safety(zip_path: Path) -> None:
         raise InstallError("Downloaded file is not a valid zip archive", 400, "invalid_archive")
 
     total_uncompressed = 0
+    symlink_paths: set[str] = set()
+    entry_paths: list[str] = []
     with zipfile.ZipFile(zip_path, "r") as zf:
         infos = zf.infolist()
         if len(infos) > MAX_ZIP_ENTRIES:
@@ -302,6 +306,9 @@ def validate_zip_safety(zip_path: Path) -> None:
             if total_uncompressed > MAX_UNZIPPED_BYTES:
                 raise InstallError("Zip archive exceeds uncompressed size limit", 400, "invalid_archive")
 
+            norm_entry = posixpath.normpath(name.rstrip("/"))
+            entry_paths.append(norm_entry)
+
             if _is_zip_symlink(info):
                 if info.file_size > 4096:
                     raise InstallError(f"Oversized symlink entry rejected: {name!r}", 400, "zip_slip")
@@ -314,12 +321,23 @@ def validate_zip_safety(zip_path: Path) -> None:
                     raise InstallError(
                         f"Escaping symlink rejected: {name!r} -> {link_target!r}", 400, "zip_slip"
                     )
-                link_dir = posixpath.dirname(name)
+                link_dir = posixpath.dirname(norm_entry)
                 resolved = posixpath.normpath(posixpath.join(link_dir, link_target))
                 if resolved == ".." or resolved.startswith("../"):
                     raise InstallError(
                         f"Symlink escapes extraction root: {name!r} -> {link_target!r}", 400, "zip_slip"
                     )
+                symlink_paths.add(norm_entry)
+
+        if symlink_paths:
+            for ep in entry_paths:
+                parts = ep.split("/")
+                for idx in range(1, len(parts)):
+                    prefix = "/".join(parts[:idx])
+                    if prefix in symlink_paths:
+                        raise InstallError(
+                            f"Zip entry traverses symlink parent {prefix!r}: {ep!r}", 400, "zip_slip"
+                        )
 
 
 def extract_zip(zip_path: Path, extract_dir: Path) -> None:
@@ -460,7 +478,30 @@ def launch_app(dest_app: Path, *, launch_after: bool) -> bool:
     return res.returncode == 0
 
 
-def run_install_pipeline(app_id: str, download_url: str, *, launch_after: bool = True) -> dict:
+def verify_file_sha256(file_path: Path, expected_sha256: str) -> None:
+    norm = expected_sha256.strip().lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", norm):
+        raise InstallError("Invalid expected sha256 digest format", 400, "validation_failed")
+    digest = hashlib.sha256()
+    with file_path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            digest.update(chunk)
+    actual = digest.hexdigest().lower()
+    if not hmac.compare_digest(actual, norm):
+        raise InstallError(
+            f"SHA-256 checksum mismatch (expected {norm}, got {actual})",
+            400,
+            "checksum_mismatch",
+        )
+
+
+def run_install_pipeline(
+    app_id: str,
+    download_url: str,
+    *,
+    expected_sha256: str | None = None,
+    launch_after: bool = True,
+) -> dict:
     clean_id = validate_app_id(app_id)
     clean_url = validate_https_url(download_url, allow_file_for_test=True)
 
@@ -472,6 +513,9 @@ def run_install_pipeline(app_id: str, download_url: str, *, launch_after: bool =
 
         print(f"[INFO] Downloading {clean_id}...", flush=True)
         download_zip(clean_url, zip_path)
+        if expected_sha256:
+            print(f"[INFO] Verifying SHA-256 for {clean_id}...", flush=True)
+            verify_file_sha256(zip_path, expected_sha256)
         print(f"[INFO] Validating archive for {clean_id}...", flush=True)
         validate_zip_safety(zip_path)
         print(f"[INFO] Extracting {clean_id}...", flush=True)
@@ -660,7 +704,7 @@ def make_handler(bound_port: int):
                 self._send_json(400, {"status": "error", "error": "validation_failed", "message": "Missing apps array."}, allowed_origin)
                 return
 
-            validated_items: list[tuple[str, str]] = []
+            validated_items: list[tuple[str, str, str | None]] = []
             seen: set[str] = set()
             try:
                 for item in raw_apps:
@@ -670,8 +714,14 @@ def make_handler(bound_port: int):
                     if app_id in seen:
                         raise InstallError(f"Duplicate app id: {app_id}", 400, "validation_failed")
                     dl_url = validate_https_url(item.get("downloadUrl") or item.get("url") or "", allow_file_for_test=True)
+                    raw_sha = item.get("sha256")
+                    clean_sha = None
+                    if raw_sha is not None and str(raw_sha).strip() != "":
+                        clean_sha = str(raw_sha).strip().lower()
+                        if not re.fullmatch(r"[0-9a-f]{64}", clean_sha):
+                            raise InstallError(f"Invalid sha256 digest for {app_id}", 400, "validation_failed")
                     seen.add(app_id)
-                    validated_items.append((app_id, dl_url))
+                    validated_items.append((app_id, dl_url, clean_sha))
             except InstallError as exc:
                 self._send_json(exc.status_code, {"status": "error", "error": exc.code, "message": exc.message}, allowed_origin)
                 return
@@ -685,8 +735,15 @@ def make_handler(bound_port: int):
                 return
             results = []
             try:
-                for app_id, dl_url in validated_items:
-                    results.append(run_install_pipeline(app_id, dl_url, launch_after=launch_after))
+                for app_id, dl_url, expected_sha in validated_items:
+                    results.append(
+                        run_install_pipeline(
+                            app_id,
+                            dl_url,
+                            expected_sha256=expected_sha,
+                            launch_after=launch_after,
+                        )
+                    )
             except InstallError as exc:
                 self._send_json(exc.status_code, {"status": "error", "error": exc.code, "message": exc.message, "results": results}, allowed_origin)
                 return

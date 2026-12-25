@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
@@ -196,6 +197,18 @@ Future<http.Response> bodockHttpGet(
   }
 }
 
+class _SingleDigestSink implements Sink<crypto.Digest> {
+  crypto.Digest? value;
+
+  @override
+  void add(crypto.Digest data) {
+    value = data;
+  }
+
+  @override
+  void close() {}
+}
+
 class BodockKernelUpdateInfo {
   const BodockKernelUpdateInfo({
     required this.latestVersion,
@@ -204,6 +217,7 @@ class BodockKernelUpdateInfo {
     required this.downloadUrl,
     this.publishedAt,
     this.assetName,
+    this.sha256,
     this.source = 'bdo',
   });
 
@@ -213,6 +227,7 @@ class BodockKernelUpdateInfo {
   final String downloadUrl;
   final String? publishedAt;
   final String? assetName;
+  final String? sha256;
   final String source;
 }
 
@@ -259,6 +274,51 @@ class BodockKernelUpdateService {
 
   /// Validates that an update download URI uses HTTPS, has no userinfo, and
   /// targets an explicitly allowed Bo-dock / GitHub Releases host.
+  static final RegExp _sha256HexRe = RegExp(r'^[0-9a-fA-F]{64}$');
+
+  /// Normalizes a SHA-256 digest string (optionally prefixed with `sha256:`),
+  /// returning a lowercase 64-char hex string or `null` if invalid.
+  static String? normalizeSha256Digest(String? raw) {
+    if (raw == null) return null;
+    var trimmed = raw.trim();
+    if (trimmed.toLowerCase().startsWith('sha256:')) {
+      trimmed = trimmed.substring('sha256:'.length).trim();
+    }
+    if (!_sha256HexRe.hasMatch(trimmed)) return null;
+    return trimmed.toLowerCase();
+  }
+
+  static bool isValidSha256(String? raw) => normalizeSha256Digest(raw) != null;
+
+  static bool _constantTimeHexEquals(String a, String b) {
+    if (a.length != b.length) return false;
+    var diff = 0;
+    for (var i = 0; i < a.length; i++) {
+      diff |= a.codeUnitAt(i) ^ b.codeUnitAt(i);
+    }
+    return diff == 0;
+  }
+
+  /// Parses standard `sha256sum` output lines (`<64-hex>  <filename>`) into a
+  /// filename -> lowercase SHA-256 digest map.
+  static Map<String, String> parseSha256Sums(String body) {
+    final result = <String, String>{};
+    for (final rawLine in body.split(RegExp(r'\r?\n'))) {
+      final line = rawLine.trim();
+      if (line.isEmpty || line.startsWith('#')) continue;
+      final match = RegExp(r'^([0-9a-fA-F]{64})\s+\*?(.+)$').firstMatch(line);
+      if (match == null) continue;
+      final digest = match.group(1)!.toLowerCase();
+      final name = match.group(2)!.trim();
+      if (name.isNotEmpty) {
+        result[name] = digest;
+        final base = name.split(RegExp(r'[/\\]')).last;
+        result.putIfAbsent(base, () => digest);
+      }
+    }
+    return result;
+  }
+
   static bool isAllowedUpdateUri(Uri uri, {bool isRedirect = false}) {
     if (uri.scheme.toLowerCase() != 'https' ||
         uri.host.trim().isEmpty ||
@@ -326,6 +386,12 @@ class BodockKernelUpdateService {
           downloads[edition] as Map<String, dynamic>? ?? const {};
       final url =
           (editionMap[osKey] ?? BodockDomains.portalBaseUrl).toString();
+      final sha256Root = data['sha256'] as Map<String, dynamic>? ?? const {};
+      final sha256Edition =
+          sha256Root[edition] as Map<String, dynamic>? ?? const {};
+      final resolvedSha256 = normalizeSha256Digest(
+        sha256Edition[osKey]?.toString(),
+      );
 
       return BodockKernelUpdateInfo(
         latestVersion: latestVersion,
@@ -334,6 +400,7 @@ class BodockKernelUpdateService {
             (data['releaseNotes'] ?? '새 Bo-dock 커널 업데이트가 있습니다.').toString(),
         downloadUrl: url,
         publishedAt: data['publishedAt']?.toString(),
+        sha256: resolvedSha256,
         source: 'bdo',
       );
     } catch (_) {
@@ -427,6 +494,34 @@ class BodockKernelUpdateService {
         return null;
       }
       final assetName = selectedAsset?['name']?.toString();
+      var resolvedSha256 = normalizeSha256Digest(
+        selectedAsset?['digest']?.toString(),
+      );
+      if (resolvedSha256 == null && assetName != null && assetName.isNotEmpty) {
+        for (final a in assets) {
+          final n = (a['name'] ?? '').toString().trim().toLowerCase();
+          if (n == 'sha256sums.txt') {
+            final sumsUrl = a['browser_download_url']?.toString();
+            final sumsUri = sumsUrl != null ? Uri.tryParse(sumsUrl) : null;
+            if (sumsUri != null && isAllowedUpdateUri(sumsUri)) {
+              try {
+                final sumsResp = await bodockHttpGet(
+                  sumsUri,
+                  timeout: const Duration(seconds: 10),
+                  client: client,
+                );
+                if (sumsResp.statusCode >= 200 && sumsResp.statusCode < 300) {
+                  final map = parseSha256Sums(sumsResp.body);
+                  resolvedSha256 = normalizeSha256Digest(map[assetName]);
+                }
+              } catch (_) {
+                // Fail-closed downstream when sha256 remains null.
+              }
+            }
+            break;
+          }
+        }
+      }
 
       return BodockKernelUpdateInfo(
         latestVersion: extractedVersion ??
@@ -438,6 +533,7 @@ class BodockKernelUpdateService {
         downloadUrl: downloadUrl,
         publishedAt: publishedAt.isNotEmpty ? publishedAt : null,
         assetName: assetName,
+        sha256: resolvedSha256,
         source: 'github',
       );
     } catch (_) {
@@ -498,6 +594,13 @@ class BodockKernelUpdateService {
       );
       return false;
     }
+    final expectedSha256 = normalizeSha256Digest(info.sha256);
+    if (expectedSha256 == null) {
+      debugPrint(
+        '[BodockKernelUpdateService] Refusing update without valid SHA-256 digest.',
+      );
+      return false;
+    }
 
     onProgress?.call(0.0);
 
@@ -509,6 +612,7 @@ class BodockKernelUpdateService {
         uri,
         onProgress,
         enforceHostAllowlist: true,
+        enforceSha256: true,
       );
     } on SocketException {
       await Future<void>.delayed(const Duration(milliseconds: 300));
@@ -518,6 +622,7 @@ class BodockKernelUpdateService {
           uri,
           onProgress,
           enforceHostAllowlist: true,
+          enforceSha256: true,
         );
       } catch (_) {
         return false;
@@ -556,6 +661,8 @@ class BodockKernelUpdateService {
     Directory? tempDirOverride,
     Duration connectTimeout = _defaultDownloadConnectTimeout,
     Duration chunkTimeout = _defaultDownloadChunkTimeout,
+    bool enforceHostAllowlist = false,
+    bool enforceSha256 = false,
   }) {
     return _downloadAssetToTemp(
       info,
@@ -565,6 +672,8 @@ class BodockKernelUpdateService {
       tempDirOverride: tempDirOverride,
       connectTimeout: connectTimeout,
       chunkTimeout: chunkTimeout,
+      enforceHostAllowlist: enforceHostAllowlist,
+      enforceSha256: enforceSha256,
     );
   }
 
@@ -577,7 +686,17 @@ class BodockKernelUpdateService {
     Duration connectTimeout = _defaultDownloadConnectTimeout,
     Duration chunkTimeout = _defaultDownloadChunkTimeout,
     bool enforceHostAllowlist = false,
+    bool enforceSha256 = false,
   }) async {
+    final expectedSha256 = normalizeSha256Digest(info.sha256);
+    if (enforceSha256 && expectedSha256 == null) {
+      throw StateError('Update SHA-256 digest is required');
+    }
+    if (info.sha256 != null &&
+        info.sha256!.trim().isNotEmpty &&
+        expectedSha256 == null) {
+      throw const FormatException('Invalid update SHA-256 digest format');
+    }
     Directory tempDir;
     if (tempDirOverride != null) {
       tempDir = tempDirOverride;
@@ -639,16 +758,20 @@ class BodockKernelUpdateService {
 
       final totalBytes = streamed.contentLength ?? 0;
       var receivedBytes = 0;
+      final digestSink = _SingleDigestSink();
+      final hashInput = crypto.sha256.startChunkedConversion(digestSink);
       final sink = tmpFile.openWrite();
       var streamCompleted = false;
       try {
         await for (final chunk in streamed.stream.timeout(chunkTimeout)) {
           sink.add(chunk);
+          hashInput.add(chunk);
           receivedBytes += chunk.length;
           if (totalBytes > 0) {
             onProgress?.call((receivedBytes / totalBytes).clamp(0.0, 0.99));
           }
         }
+        hashInput.close();
         await sink.flush();
         streamCompleted = true;
       } finally {
@@ -670,6 +793,15 @@ class BodockKernelUpdateService {
           'Update download returned empty body',
           uri: uri,
         );
+      }
+
+      if (expectedSha256 != null) {
+        final actualSha256 = (digestSink.value?.toString() ?? '').toLowerCase();
+        if (!_constantTimeHexEquals(actualSha256, expectedSha256)) {
+          throw StateError(
+            'Update SHA-256 mismatch (expected $expectedSha256, actual $actualSha256)',
+          );
+        }
       }
 
       try {
@@ -742,6 +874,8 @@ class BodockKernelUpdateService {
         final lowerPath = downloadedFile.path.toLowerCase();
 
         if (lowerPath.endsWith('.zip')) {
+          final expectedSha = normalizeSha256Digest(info.sha256);
+          if (expectedSha == null) return false;
           final zipB64 = base64Encode(utf8.encode(downloadedFile.path));
           final appDirB64 = base64Encode(utf8.encode(appDir));
           final exeB64 = base64Encode(utf8.encode(exePath));
@@ -757,10 +891,31 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 \$zipPath = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('$zipB64'))
 \$destRoot = [System.IO.Path]::GetFullPath([System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('$appDirB64'))).TrimEnd('\') + '\'
 \$exePath = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('$exeB64'))
+\$expectedSha256 = '$expectedSha'
+\$actualSha256 = (Get-FileHash -LiteralPath \$zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+if (\$actualSha256 -ne \$expectedSha256) {
+  throw "Update archive SHA-256 verification failed before extraction"
+}
+\$maxEntries = 4096
+\$maxTotalBytes = 536870912
+\$entryCount = 0
+\$totalBytes = [int64]0
 \$archive = [System.IO.Compression.ZipFile]::OpenRead(\$zipPath)
 try {
   foreach (\$entry in \$archive.Entries) {
-    \$rel = \$entry.FullName.Replace('/', '\')
+    \$entryCount++
+    if (\$entryCount -gt \$maxEntries) {
+      throw "ZIP entry count exceeds limit"
+    }
+    \$rel = \$entry.FullName.Replace('/', '\').TrimStart('\')
+    if ([string]::IsNullOrWhiteSpace(\$rel) -or \$rel -eq '.') { continue }
+    if (\$rel.Contains(':')) {
+      throw "Unsafe ZIP entry ADS/drive path: " + \$entry.FullName
+    }
+    \$totalBytes += [int64]\$entry.Length
+    if (\$totalBytes -gt \$maxTotalBytes) {
+      throw "ZIP uncompressed size exceeds limit"
+    }
     \$target = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine(\$destRoot, \$rel))
     if (-not \$target.StartsWith(\$destRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
       throw "Unsafe ZIP entry path: " + \$entry.FullName

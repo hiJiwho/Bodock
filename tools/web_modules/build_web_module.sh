@@ -7,6 +7,10 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../../.." && pwd)"
 gen() { # tier id
   local tier="$1" id="$2" src proj name
+  if [[ ! "$id" =~ ^[a-z0-9][a-z0-9_-]{0,63}$ ]]; then
+    echo "invalid module id: $id" >&2
+    return 2
+  fi
   case "$tier" in first) src="$ROOT/Bodock-firstmod/evc_modules/$id";; sys) src="$ROOT/Bodock-sysmod/evc_modules/$id";; *) echo "tier=first|sys"; exit 2;; esac
   [ -f "$src/main.dart" ] || { echo "no main.dart: $src"; return 1; }
   proj="$HERE/generated/$tier-$id"; name="bdm_$(echo "$tier$id" | tr -c 'a-zA-Z0-9\n' '_')"
@@ -56,7 +60,7 @@ H
   echo "$proj"
 }
 if [ "${1:-}" = "--all-scaffold" ]; then
-  for t in first sys; do d="$ROOT/Bodock-$([ $t = first ] && echo firstmod || echo sysmod)/evc_modules"
+  for t in first sys; do d="$ROOT/Bodock-$([ "$t" = first ] && echo firstmod || echo sysmod)/evc_modules"
     for m in "$d"/*/; do gen "$t" "$(basename "$m")" >/dev/null || true; done; done
   echo "scaffolds in $HERE/generated"; exit 0
 fi

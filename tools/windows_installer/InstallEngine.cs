@@ -30,7 +30,8 @@ internal sealed class InstallEngine
         string downloadUrl,
         WebInstallOptions options,
         Action<string, string> reportProgress,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? expectedSha256 = null)
     {
         if (!UrlValidator.IsAllowedDownloadUrl(downloadUrl))
         {
@@ -46,7 +47,7 @@ internal sealed class InstallEngine
         {
             var zipPath = Path.Combine(tempRoot, $"{descriptor.Id}.zip");
             reportProgress(descriptor.Id, $"{descriptor.DisplayName} 다운로드 중...");
-            await DownloadVerifiedAsync(downloadUrl, zipPath, ct).ConfigureAwait(false);
+            await DownloadVerifiedAsync(downloadUrl, zipPath, ct, expectedSha256).ConfigureAwait(false);
 
             reportProgress(descriptor.Id, $"실행 중인 {descriptor.DisplayName} 종료 확인 중...");
             await ProcessCleanupHelper.StopAppProcessesAsync(
@@ -146,7 +147,7 @@ internal sealed class InstallEngine
         }
     }
 
-    private static async Task DownloadVerifiedAsync(string initialUrl, string destinationPath, CancellationToken ct)
+    private static async Task DownloadVerifiedAsync(string initialUrl, string destinationPath, CancellationToken ct, string? expectedSha256 = null)
     {
         var currentUrl = initialUrl;
         for (var hop = 0; hop <= MaxRedirects; hop++)
@@ -178,7 +179,8 @@ internal sealed class InstallEngine
                 0x50,
                 0x4B,
                 "다운로드한 파일이 올바른 ZIP 아카이브가 아닙니다.",
-                ct).ConfigureAwait(false);
+                ct,
+                expectedSha256).ConfigureAwait(false);
 
             return;
         }

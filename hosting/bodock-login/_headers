@@ -3,6 +3,25 @@
   Referrer-Policy: strict-origin-when-cross-origin
   X-Frame-Options: SAMEORIGIN
   Cache-Control: no-store
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://www.gstatic.com https://apis.google.com 'sha256-2FxpuTAXpkrIVZWGQRW5ZOYOTeM7Su1GARt50zDaN/k=' 'sha256-Y67a2BzMkKq6LwnS3tTc/RY2jyE87s6U8/aJ/6LSmJY='; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' https://cdn.jsdelivr.net data:; img-src 'self' data: https:; connect-src 'self' https://bodock-default-rtdb.asia-southeast1.firebasedatabase.app https://open.neis.go.kr https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com http://127.0.0.1:* http://localhost:*; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'
+
+/sso
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Cache-Control: no-store
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-676+msVarC3H6kycKhsBcjy2hqYzNPbdGUqcG1JJYPI='; style-src 'self' 'unsafe-inline'; frame-ancestors 'self' https://*.753210.xyz https://bodock.web.app https://bodock-teacher.web.app https://bodock-by-jiwho.web.app https://bodock-login.web.app https://bdo.web.app https://bdm.web.app https://bodock-admin.web.app http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'self'; form-action 'self'
+
+/sso.html
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Cache-Control: no-store
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-676+msVarC3H6kycKhsBcjy2hqYzNPbdGUqcG1JJYPI='; style-src 'self' 'unsafe-inline'; frame-ancestors 'self' https://*.753210.xyz https://bodock.web.app https://bodock-teacher.web.app https://bodock-by-jiwho.web.app https://bodock-login.web.app https://bdo.web.app https://bdm.web.app https://bodock-admin.web.app http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'self'; form-action 'self'
 
 /*.BDM
   Content-Type: application/octet-stream

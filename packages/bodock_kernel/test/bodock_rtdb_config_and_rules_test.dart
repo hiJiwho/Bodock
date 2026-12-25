@@ -188,7 +188,8 @@ void main() {
       // cloud_pair_sessions hardened with auth != null
       final pairSession =
           (rules['cloud_pair_sessions'] as Map)[r'$session_id'] as Map;
-      expect(pairSession['.read'], 'auth != null');
+      expect(pairSession['.read'].toString(), startsWith('auth != null &&'));
+      expect(pairSession['.read'].toString(), contains('.bodock.local'));
       expect(pairSession['.write'].toString(), contains('auth != null'));
       expect(pairSession['.write'].toString(), contains("status"));
 
@@ -208,7 +209,8 @@ void main() {
       expect((passkey['auto_otp'] as Map).containsKey(r'$token'), isTrue);
       final passkeyPair =
           (rules['passkey_pairs'] as Map)[r'$pair_id'] as Map;
-      expect(passkeyPair['.read'], 'auth != null');
+      expect(passkeyPair['.read'].toString(), startsWith('auth != null &&'));
+      expect(passkeyPair['.read'].toString(), contains('.bodock.local'));
       expect(passkeyPair['.write'].toString(), startsWith('auth != null &&'));
       final qrSession =
           (rules['qr_sessions'] as Map)[r'$session_id'] as Map;

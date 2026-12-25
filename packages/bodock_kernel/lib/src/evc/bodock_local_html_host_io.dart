@@ -61,24 +61,25 @@ class _IoBodockLocalHtmlHost implements BodockLocalHtmlHost {
     headers.set('referrer-policy', 'no-referrer');
   }
 
-  static bool _isAllowedLoopbackHost(String? rawHost) {
+  static bool _isAllowedLoopbackHost(String? rawHost, {required int port}) {
     if (rawHost == null || rawHost.trim().isEmpty) return false;
     final lower = rawHost.trim().toLowerCase();
-    return lower == '127.0.0.1' ||
-        lower.startsWith('127.0.0.1:') ||
-        lower == 'localhost' ||
-        lower.startsWith('localhost:');
+    return lower == '127.0.0.1:$port' ||
+        lower == 'localhost:$port' ||
+        lower == '[::1]:$port';
   }
 
-  static bool _isAllowedLoopbackOrigin(String? rawOrigin) {
+  static bool _isAllowedLoopbackOrigin(String? rawOrigin, {required int port}) {
     if (rawOrigin == null || rawOrigin.trim().isEmpty) return true;
     final trimmed = rawOrigin.trim();
-    if (trimmed == 'null') return true;
+    if (trimmed.toLowerCase() == 'null') return false;
     final uri = Uri.tryParse(trimmed);
-    if (uri == null || !uri.hasScheme) return false;
+    if (uri == null || !uri.hasScheme || uri.userInfo.isNotEmpty) return false;
     final host = uri.host.toLowerCase();
-    return (uri.scheme == 'http' || uri.scheme == 'https') &&
-        (host == '127.0.0.1' || host == 'localhost');
+    final effectivePort = uri.hasPort ? uri.port : -1;
+    return uri.scheme.toLowerCase() == 'http' &&
+        effectivePort == port &&
+        (host == '127.0.0.1' || host == 'localhost' || host == '::1');
   }
 
   @override
@@ -87,13 +88,14 @@ class _IoBodockLocalHtmlHost implements BodockLocalHtmlHost {
     HttpServer? server;
     try {
       server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final boundPort = server.port;
       server.listen((HttpRequest request) async {
         try {
           _applySecurityHeaders(request.response.headers);
           final hostHeader = request.headers.value(HttpHeaders.hostHeader);
           final originHeader = request.headers.value('origin');
-          if (!_isAllowedLoopbackHost(hostHeader) ||
-              !_isAllowedLoopbackOrigin(originHeader)) {
+          if (!_isAllowedLoopbackHost(hostHeader, port: boundPort) ||
+              !_isAllowedLoopbackOrigin(originHeader, port: boundPort)) {
             request.response.statusCode = HttpStatus.forbidden;
             await request.response.close();
             return;

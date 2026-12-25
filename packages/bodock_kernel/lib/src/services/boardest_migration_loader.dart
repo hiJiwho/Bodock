@@ -71,6 +71,9 @@ class BoardestLegacyMigrationLoader {
       if (raw is String && raw.trim().isNotEmpty) {
         await prefs.setString(targetKey, raw);
         migrated.add('$legacyKey->$targetKey');
+        if (legacyKey == 'auth_refresh_token') {
+          await prefs.remove(legacyKey);
+        }
       } else if (raw is int) {
         await prefs.setString(targetKey, '$raw');
         migrated.add('$legacyKey->$targetKey');
@@ -81,15 +84,21 @@ class BoardestLegacyMigrationLoader {
     }
 
     // 2. Preserve any additional `auth_*` and `bst_*` keys under `bodock_migrated_*`
-    //    so modules can inspect legacy flags without losing data.
+    //    so modules can inspect legacy flags without losing data, while purging
+    //    stale legacy plaintext auth secrets.
     final sensitiveKeyPattern = RegExp(
-      r'(?:token|password|passwd|secret|oauth|credential|session|cookie|private_?key|api_?key)',
+      r'(?:token|password|passwd|secret|oauth|credential|session|cookie|private_?key|api_?key|passkey|totp|otp|pin|refresh|jwt|auth_?code|bearer|pair)',
       caseSensitive: false,
     );
     for (final key in allKeys) {
       if (!key.startsWith('auth_') && !key.startsWith('bst_')) continue;
       if (_directStringMappings.containsKey(key)) continue;
-      if (sensitiveKeyPattern.hasMatch(key)) continue;
+      if (sensitiveKeyPattern.hasMatch(key)) {
+        if (key.startsWith('auth_')) {
+          await prefs.remove(key);
+        }
+        continue;
+      }
       final target = 'bodock_migrated_$key';
       if (prefs.containsKey(target)) continue;
 

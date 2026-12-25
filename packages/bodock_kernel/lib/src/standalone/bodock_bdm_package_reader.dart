@@ -577,7 +577,13 @@ class BodockBdmPackageReader {
               'BDM ZIP 총 비압축 크기 상한($maxTotalUncompressedBytes바이트)을 초과했습니다.',
         );
       }
-      if (nameLen > 0 && pos + 46 + nameLen <= payload.length) {
+      if (pos + 46 + nameLen + extraLen + commentLen > cdOffset + cdSize) {
+        throw const BodockBdmPackageException(
+          code: BodockBdmPackageErrorCodes.invalidZip,
+          message: 'ZIP Central Directory 항목이 손상되었거나 잘렸습니다.',
+        );
+      }
+      if (nameLen > 0) {
         final rawEntryName = utf8.decode(
           Uint8List.sublistView(payload, pos + 46, pos + 46 + nameLen),
           allowMalformed: true,

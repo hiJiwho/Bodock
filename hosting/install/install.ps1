@@ -468,7 +468,8 @@ function Install-SingleApp {
         [Parameter(Mandatory)][string]$DownloadUrl,
         [Parameter(Mandatory)][bool]$CreateDesktopShortcut,
         [Parameter(Mandatory)][bool]$CreateStartMenuShortcut,
-        [Parameter(Mandatory)][bool]$LaunchAfterInstall
+        [Parameter(Mandatory)][bool]$LaunchAfterInstall,
+        [string]$ExpectedSha256 = ''
     )
     $meta = $AppCatalog[$AppId]
     $programsRoot = Join-Path $env:LOCALAPPDATA 'Programs'
@@ -483,14 +484,24 @@ function Install-SingleApp {
         $zipPath = Join-Path $tempRoot ($AppId + '.zip')
         Write-AgentLog -Level 'INFO' -Message ("Downloading {0} from {1}" -f $meta.DisplayName, $DownloadUrl)
         Invoke-VerifiedDownload -Url $DownloadUrl -DestinationPath $zipPath
+        if (-not [string]::IsNullOrWhiteSpace($ExpectedSha256)) {
+            $normExpected = $ExpectedSha256.Trim().ToLowerInvariant()
+            if ($normExpected -notmatch '^[0-9a-f]{64}$') {
+                throw 'Invalid expected SHA-256 digest format.'
+            }
+            $actualHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actualHash -ne $normExpected) {
+                throw ("SHA-256 checksum mismatch for {0} (expected {1}, got {2})" -f $meta.DisplayName, $normExpected, $actualHash)
+            }
+        }
 
-        $stageDir = Join-Path $tempRoot 'extracted'
-        Write-AgentLog -Level 'INFO' -Message ("Extracting {0} to staging dir before swapping into {1}" -f $meta.DisplayName, $installDir)
-        Expand-ZipSafe -ZipPath $zipPath -TargetDir $stageDir
         $installParent = Split-Path -Path $installDir -Parent
         if (-not (Test-Path -LiteralPath $installParent)) {
             New-Item -ItemType Directory -Path $installParent -Force | Out-Null
         }
+        $stageDir = Join-Path $installParent ('.staging-' + [Guid]::NewGuid().ToString('N'))
+        Write-AgentLog -Level 'INFO' -Message ("Extracting {0} to staging dir before swapping into {1}" -f $meta.DisplayName, $installDir)
+        Expand-ZipSafe -ZipPath $zipPath -TargetDir $stageDir
         $backupDir = $installDir + '.bak.' + ([Guid]::NewGuid().ToString('N'))
         $hadExisting = Test-Path -LiteralPath $installDir
         try {
@@ -504,6 +515,9 @@ function Install-SingleApp {
         } catch {
             if (-not (Test-Path -LiteralPath $installDir) -and $hadExisting -and (Test-Path -LiteralPath $backupDir)) {
                 Move-Item -LiteralPath $backupDir -Destination $installDir -Force -ErrorAction SilentlyContinue
+            }
+            if (Test-Path -LiteralPath $stageDir) {
+                Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue
             }
             throw
         }
@@ -732,8 +746,16 @@ try {
                     $validationError = ("Disallowed download URL for " + $appId)
                     break
                 }
+                $sha256Val = ''
+                if ($null -ne $item.PSObject.Properties['sha256'] -and -not [string]::IsNullOrWhiteSpace([string]$item.sha256)) {
+                    $sha256Val = ([string]$item.sha256).Trim().ToLowerInvariant()
+                    if ($sha256Val -notmatch '^[0-9a-f]{64}$') {
+                        $validationError = ("Invalid sha256 digest for " + $appId)
+                        break
+                    }
+                }
                 $seenIds[$appId] = $true
-                [void]$validatedApps.Add(@{ id = $appId; downloadUrl = $dlUrl })
+                [void]$validatedApps.Add(@{ id = $appId; downloadUrl = $dlUrl; sha256 = $sha256Val })
             }
 
             if ($null -ne $validationError) {
@@ -770,7 +792,8 @@ try {
                         -DownloadUrl $entry.downloadUrl `
                         -CreateDesktopShortcut $createDesktop `
                         -CreateStartMenuShortcut $createStartMenu `
-                        -LaunchAfterInstall $launchAfter
+                        -LaunchAfterInstall $launchAfter `
+                        -ExpectedSha256 $entry.sha256
                     [void]$results.Add($resItem)
                 } catch {
                     $hasFailure = $true

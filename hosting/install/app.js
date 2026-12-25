@@ -105,6 +105,17 @@
     return isCodockOnly ? 'Codock 통합 인스톨러' : 'Bo-dock 통합 인스톨러';
   }
 
+  function safeHttpsUrl(rawUrl) {
+    if (typeof rawUrl !== 'string') return '#';
+    const trimmed = rawUrl.trim();
+    try {
+      const parsed = new URL(trimmed);
+      return parsed.protocol === 'https:' ? parsed.href : '#';
+    } catch {
+      return '#';
+    }
+  }
+
   function getAppMeta(manifest, appId) {
     if (!manifest || !Array.isArray(manifest.apps)) return null;
     const key = String(appId || '').toLowerCase();
@@ -131,7 +142,7 @@
       if (!plat || !plat.downloadUrl) {
         throw new Error(`${meta.name}의 ${formatOsLabel(os)} 다운로드 URL이 설정되지 않았습니다.`);
       }
-      items.push({
+      const itemObj = {
         id: meta.id,
         name: meta.name,
         downloadUrl: plat.downloadUrl,
@@ -139,7 +150,11 @@
         bundleName: plat.bundleName || '',
         installSubDir: plat.installSubDir || '',
         shortcutName: plat.shortcutName || meta.name,
-      });
+      };
+      if (typeof plat.sha256 === 'string' && /^[0-9a-fA-F]{64}$/.test(plat.sha256.trim())) {
+        itemObj.sha256 = plat.sha256.trim().toLowerCase();
+      }
+      items.push(itemObj);
     }
     if (items.length === 0) {
       throw new Error('설치할 앱을 하나 이상 선택해 주세요.');
@@ -715,11 +730,11 @@
         const bodock = getAppMeta(state.manifest, 'bodock');
         const apk = bodock && bodock.platforms && bodock.platforms.android;
         if (apk && apk.downloadUrl) {
-          el.androidDownloadBtn.href = apk.downloadUrl;
+          el.androidDownloadBtn.href = safeHttpsUrl(apk.downloadUrl);
           el.androidDownloadBtn.textContent = `Bo-dock Android APK 다운로드 (${apk.fileName})`;
         }
         if (bodock && bodock.releasePageUrl) {
-          el.androidReleaseLink.href = bodock.releasePageUrl;
+          el.androidReleaseLink.href = safeHttpsUrl(bodock.releasePageUrl);
         }
       } else if (state.phase === STATES.WAITING_BRIDGE) {
         el.panelCommand.classList.remove('hidden');
@@ -748,7 +763,7 @@
             site.windowsBodockLauncherUrl ||
             site.windowsLauncherUrl ||
             'https://github.com/hiJiwho/Bodock-releases/releases/latest/download/BoDock-Install.exe';
-          el.winExeBtn.href = resolvedWinLauncherUrl;
+          el.winExeBtn.href = safeHttpsUrl(resolvedWinLauncherUrl);
         }
       } else {
         // OPTIONS_READY, INSTALLING, DONE, INSTALL_ERROR
@@ -814,7 +829,7 @@
         right.className = 'actions-row';
         const dl = document.createElement('a');
         dl.className = 'btn btn-ghost';
-        dl.href = item.downloadUrl;
+        dl.href = safeHttpsUrl(item.downloadUrl);
         dl.rel = 'noopener noreferrer';
         dl.textContent = '직접 다운로드';
         right.appendChild(dl);
@@ -822,7 +837,7 @@
         if (item.intelDownloadUrl) {
           const intel = document.createElement('a');
           intel.className = 'btn btn-ghost';
-          intel.href = item.intelDownloadUrl;
+          intel.href = safeHttpsUrl(item.intelDownloadUrl);
           intel.rel = 'noopener noreferrer';
           intel.textContent = 'Intel Mac용';
           right.appendChild(intel);
@@ -831,7 +846,7 @@
         if (item.releasePageUrl) {
           const rel = document.createElement('a');
           rel.className = 'btn btn-ghost';
-          rel.href = item.releasePageUrl;
+          rel.href = safeHttpsUrl(item.releasePageUrl);
           rel.target = '_blank';
           rel.rel = 'noopener noreferrer';
           rel.textContent = '릴리스 페이지';
