@@ -155,7 +155,9 @@ class _BodockVideoPlayerPanelState extends State<BodockVideoPlayerPanel> {
       setState(() {
         _playlist = items;
       });
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockVideoPlayerPanel] suppressed error: $err');
+    }
   }
 
   Future<void> _savePlaylist() async {
@@ -165,7 +167,9 @@ class _BodockVideoPlayerPanelState extends State<BodockVideoPlayerPanel> {
         _prefsKey,
         jsonEncode(_playlist.map((e) => e.toJson()).toList()),
       );
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockVideoPlayerPanel] suppressed error: $err');
+    }
   }
 
   void _playFromInput({bool saveToList = true}) {

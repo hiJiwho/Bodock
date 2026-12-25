@@ -4,6 +4,8 @@ import 'dart:js_interop_unsafe';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show debugPrint;
+
 /// Web Audio API microphone decibel monitor for NoiseDock.
 class BodockNoiseAudioMonitor {
   JSObject? _audioCtx;
@@ -146,7 +148,9 @@ class BodockNoiseAudioMonitor {
           }
         }
       }
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockNoiseAudio] suppressed error: $err');
+    }
   }
 
   Future<void> stop() async {
@@ -159,7 +163,9 @@ class BodockNoiseAudioMonitor {
       if (src != null) {
         src.callMethod<JSAny?>('disconnect'.toJS);
       }
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockNoiseAudio] suppressed error: $err');
+    }
     _source = null;
     final stream = _stream;
     _stream = null;
@@ -175,7 +181,9 @@ class BodockNoiseAudioMonitor {
           await (closeRes as JSPromise<JSAny?>).toDart;
         }
       }
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockNoiseAudio] suppressed error: $err');
+    }
     _analyser = null;
   }
 }

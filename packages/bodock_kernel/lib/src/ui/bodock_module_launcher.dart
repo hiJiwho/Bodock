@@ -538,7 +538,9 @@ class _DesktopModuleWindowOverlayState
           }
         });
       }
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockModuleLauncher] suppressed error: $err');
+    }
   }
 
   Future<void> _saveGeometry() async {
@@ -556,7 +558,9 @@ class _DesktopModuleWindowOverlayState
           if (offset != null) 'top': offset.dy,
         }),
       );
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockModuleLauncher] suppressed error: $err');
+    }
   }
 
   Size _defaultSizeFor(Size viewport) {

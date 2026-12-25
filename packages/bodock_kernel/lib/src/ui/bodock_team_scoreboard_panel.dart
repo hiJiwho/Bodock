@@ -83,7 +83,9 @@ class _BodockTeamScoreboardPanelState extends State<BodockTeamScoreboardPanel> {
           }
         }
       });
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockTeamScoreboardPanel] suppressed error: $err');
+    }
   }
 
   Future<void> _saveState() async {
@@ -98,7 +100,9 @@ class _BodockTeamScoreboardPanelState extends State<BodockTeamScoreboardPanel> {
           'updatedAt': DateTime.now().millisecondsSinceEpoch,
         }),
       );
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockTeamScoreboardPanel] suppressed error: $err');
+    }
   }
 
   void _adjustScore(int index, int delta) {

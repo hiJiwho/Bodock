@@ -39,7 +39,9 @@ class BodockTbpCloseDiag {
         parent.createSync(recursive: true);
       }
       file.writeAsStringSync('$line\n', mode: FileMode.append, flush: true);
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockTbpCloseDiag] suppressed error: $err');
+    }
   }
 
   @visibleForTesting

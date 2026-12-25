@@ -311,7 +311,9 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
           'height': clamped.height,
         }),
       );
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockModuleSubWindowApp] suppressed error: $err');
+    }
   }
 
   Future<void> _handleToggleMaximize() async {

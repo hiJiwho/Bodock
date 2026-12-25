@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show debugPrint;
+
 import 'package:archive/archive.dart';
 import 'package:http/http.dart' as http;
 
@@ -109,7 +111,9 @@ Future<Map<String, dynamic>?> _readMetaJsonFromDir(Directory dir) async {
         if (decoded is Map) {
           return Map<String, dynamic>.from(decoded);
         }
-      } catch (_) {}
+      } catch (err) {
+        debugPrint('[BodockTbpPackage] suppressed error: $err');
+      }
     }
   }
   return null;
@@ -271,7 +275,9 @@ Future<BodockTbpPackageInfo?> resolveTbpPackageInfoImpl(
               metadata: cachedMeta,
             );
           }
-        } catch (_) {}
+        } catch (err) {
+          debugPrint('[BodockTbpPackage] suppressed error: $err');
+        }
         return null;
       }
 
@@ -305,7 +311,9 @@ Future<BodockTbpPackageInfo?> resolveTbpPackageInfoImpl(
         if (stampFile.existsSync()) {
           try {
             stampFile.deleteSync();
-          } catch (_) {}
+          } catch (err) {
+            debugPrint('[BodockTbpPackage] suppressed error: $err');
+          }
         }
 
         var extractedTotal = 0;
@@ -331,7 +339,9 @@ Future<BodockTbpPackageInfo?> resolveTbpPackageInfoImpl(
         }
         try {
           stampFile.writeAsStringSync(stampValue, flush: true);
-        } catch (_) {}
+        } catch (err) {
+          debugPrint('[BodockTbpPackage] suppressed error: $err');
+        }
 
       final meta = await _readMetaJsonFromDir(extractDir);
       if (meta == null) return null;
@@ -509,7 +519,9 @@ Future<BodockTbpDownloadResult> handleTbpDownloadRequestImpl({
       if (tmpFile != null && tmpFile.existsSync()) {
         try {
           tmpFile.deleteSync();
-        } catch (_) {}
+        } catch (err) {
+          debugPrint('[BodockTbpPackage] suppressed error: $err');
+        }
       }
       if (ownsClient) {
         httpClient.close();

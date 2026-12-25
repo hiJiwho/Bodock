@@ -109,7 +109,9 @@ class _BodockNoiseMeterPanelState extends State<BodockNoiseMeterPanel> {
               .toList();
         }
       });
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockNoiseMeterPanel] suppressed error: $err');
+    }
   }
 
   Future<void> _saveState() async {
@@ -124,7 +126,9 @@ class _BodockNoiseMeterPanelState extends State<BodockNoiseMeterPanel> {
           'peakLog': _peakLog.take(8).toList(),
         }),
       );
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockNoiseMeterPanel] suppressed error: $err');
+    }
   }
 
   Future<void> _toggleListening() async {

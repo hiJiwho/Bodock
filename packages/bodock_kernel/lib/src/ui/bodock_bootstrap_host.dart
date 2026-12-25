@@ -72,7 +72,9 @@ class _BodockBootstrapHostState extends State<BodockBootstrapHost> {
           manager: widget.manager,
           brandIdentity: brand,
         ).registerOn(rootBridge);
-      } catch (_) {}
+      } catch (err) {
+        debugPrint('[BodockBootstrapHost] suppressed error: $err');
+      }
     }
 
     if (!mounted) return;
