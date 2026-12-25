@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show debugPrint;
+
 import '../evc/bodock_bdm_spec.dart';
 import '../runtime/bodock_domains.dart';
 import 'bodock_native_modules.dart';
@@ -639,7 +641,9 @@ class BodockModuleManifest {
         if (item is! Map) continue;
         try {
           out.add(BodockModuleManifest.fromJson(Map<String, dynamic>.from(item)));
-        } catch (_) {}
+        } catch (e) {
+          debugPrint('[BodockModuleManifest] Skipping invalid manifest entry: $e');
+        }
       }
       return out;
     } catch (_) {

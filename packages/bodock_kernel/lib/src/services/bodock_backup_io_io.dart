@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:path_provider/path_provider.dart';
 
 bool get supportsDirectFileSave => true;
@@ -50,7 +50,9 @@ Future<String> saveBackupFileToDir({
       if (await tmp.exists()) {
         await tmp.delete();
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockBackupIo] Failed to remove temp backup ${tmp.path}: $e');
+    }
   }
   return file.path;
 }

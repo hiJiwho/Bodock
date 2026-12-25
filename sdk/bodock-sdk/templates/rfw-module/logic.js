@@ -19,7 +19,9 @@ async function onEvent(name, args, state, sys) {
     if (sys && sys.fs && typeof sys.fs.kvSet === 'function') {
       try {
         await sys.fs.kvSet('ext-starter-rfw', 'counter', nextCount);
-      } catch (_) {}
+      } catch (err) {
+        console.debug('[rfw-starter] failed to persist counter:', err);
+      }
     }
     return {
       ...prev,
@@ -33,7 +35,9 @@ async function onEvent(name, args, state, sys) {
     if (sys && sys.fs && typeof sys.fs.kvSet === 'function') {
       try {
         await sys.fs.kvSet('ext-starter-rfw', 'counter', 0);
-      } catch (_) {}
+      } catch (err) {
+        console.debug('[rfw-starter] failed to reset counter:', err);
+      }
     }
     return {
       ...prev,
@@ -55,14 +59,18 @@ async function onEvent(name, args, state, sys) {
           schoolName = profile.schoolName || 'Bo-dock 스마트 스쿨';
           classLabel = `${profile.grade || 1}학년 ${profile.classNo || 1}반 · ${profile.role || 'class'}`;
         }
-      } catch (_) {}
+      } catch (err) {
+        console.debug('[rfw-starter] sys-school getProfile failed:', err);
+      }
 
       try {
         const meal = await sys.ipc.call('sys-neis', 'getMeal', { offsetDays: 0 });
         if (meal && Array.isArray(meal.dishes) && meal.dishes.length > 0) {
           mealSummary = meal.dishes.slice(0, 3).join(' · ');
         }
-      } catch (_) {}
+      } catch (err) {
+        console.debug('[rfw-starter] sys-neis getMeal failed:', err);
+      }
     }
 
     return {

@@ -447,7 +447,14 @@ class BodockKernelUpdateService {
   }) async {
     if (kIsWeb) return false;
     final uri = Uri.tryParse(info.downloadUrl);
-    if (uri == null || !uri.hasScheme) return false;
+    if (uri == null ||
+        uri.scheme.toLowerCase() != 'https' ||
+        uri.host.trim().isEmpty) {
+      debugPrint(
+        '[BodockKernelUpdateService] Refusing non-HTTPS update URL: ${info.downloadUrl}',
+      );
+      return false;
+    }
 
     onProgress?.call(0.0);
 
@@ -468,14 +475,19 @@ class BodockKernelUpdateService {
 
     onProgress?.call(1.0);
 
-    if (info.publishedAt != null && info.publishedAt!.isNotEmpty) {
+    final launched = await _launchPlatformInstaller(downloadedFile, info);
+    if (launched && info.publishedAt != null && info.publishedAt!.isNotEmpty) {
       try {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString(_lastPublishedAtPrefKey, info.publishedAt!);
-      } catch (_) {}
+      } catch (e) {
+        debugPrint(
+          '[BodockKernelUpdateService] Failed to persist installed publishedAt: $e',
+        );
+      }
     }
 
-    return _launchPlatformInstaller(downloadedFile, info);
+    return launched;
   }
 
   static int _tmpDownloadSeq = 0;
@@ -563,7 +575,11 @@ class BodockKernelUpdateService {
         } else {
           try {
             await sink.close();
-          } catch (_) {}
+          } catch (e) {
+            debugPrint(
+              '[BodockKernelUpdateService] Failed to close partial download sink: $e',
+            );
+          }
         }
       }
 
@@ -585,7 +601,11 @@ class BodockKernelUpdateService {
         if (await tmpFile.exists()) {
           await tmpFile.delete();
         }
-      } catch (_) {}
+      } catch (e) {
+        debugPrint(
+          '[BodockKernelUpdateService] Failed to remove temp download ${tmpFile.path}: $e',
+        );
+      }
       if (ownsClient) {
         effectiveClient.close();
       }
@@ -642,7 +662,9 @@ class BodockKernelUpdateService {
 Start-Sleep -Seconds 2
 try {
   Stop-Process -Id $pid -Force -ErrorAction SilentlyContinue
-} catch {}
+} catch {
+  Write-Verbose ("Stop-Process skipped: " + \$_.Exception.Message)
+}
 Start-Sleep -Milliseconds 600
 Expand-Archive -LiteralPath '$safeZip' -DestinationPath '$safeAppDir' -Force
 Start-Process -FilePath '$safeExe'
@@ -689,8 +711,11 @@ Start-Process -FilePath '$safeExe'
             ['start', '-a', 'android.intent.action.VIEW', '-d', info.downloadUrl],
             mode: ProcessStartMode.detached,
           );
-        } catch (_) {
+        } catch (e) {
           // File is already downloaded in temp dir as fallback.
+          debugPrint(
+            '[BodockKernelUpdateService] Android am start fallback triggered: $e',
+          );
         }
         return true;
       }
@@ -701,7 +726,10 @@ Start-Process -FilePath '$safeExe'
         mode: ProcessStartMode.detached,
       );
       return true;
-    } catch (_) {
+    } catch (e) {
+      debugPrint(
+        '[BodockKernelUpdateService] Failed to launch platform installer: $e',
+      );
       return false;
     }
   }

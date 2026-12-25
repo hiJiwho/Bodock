@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart'
-    show ChangeNotifier, VoidCallback, kIsWeb, visibleForTesting;
+    show ChangeNotifier, VoidCallback, debugPrint, kIsWeb, visibleForTesting;
 import 'package:http/http.dart' as http;
 
 /// Lightweight connectivity state tracked from real HTTP/RTDB/store outcomes
@@ -109,7 +109,9 @@ class BodockConnectivityService extends ChangeNotifier {
       for (final cb in listeners) {
         try {
           cb();
-        } catch (_) {}
+        } catch (e, st) {
+          debugPrint('[BodockConnectivity] onRecovered listener failed: $e\n$st');
+        }
       }
     }
   }

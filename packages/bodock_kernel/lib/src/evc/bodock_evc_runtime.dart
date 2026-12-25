@@ -587,7 +587,11 @@ class _BodockEmbeddedModuleHostState extends State<_BodockEmbeddedModuleHost> {
       if (decoded is Map) {
         args = decoded.map((k, v) => MapEntry(k.toString(), v));
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint(
+        '[BodockEvcRuntime] Invalid paramsJson for $resolvedId: $e',
+      );
+    }
 
     final built = widget.widgetMode
         ? await widget.runtime.buildModuleHomeWidget(
@@ -782,7 +786,11 @@ class BodockEvcRuntime {
               rolledBack: true,
             );
           }
-        } catch (_) {}
+        } catch (rollbackErr, rollbackSt) {
+          debugPrint(
+            '[BodockEvcRuntime] Rollback executeFunction($resolvedId::$functionName) failed: $rollbackErr\n$rollbackSt',
+          );
+        }
       }
       return BodockEvcExecResult(
         ok: false,

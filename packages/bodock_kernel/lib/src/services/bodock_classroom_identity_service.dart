@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:http/http.dart' as http;
 
 /// Boardest-style hidden classroom identity & FCM/SSE alarm endpoint helpers.
@@ -153,7 +154,9 @@ class BodockClassroomIdentityService {
           return err.trim();
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockClassroomIdentity] Failed to parse Firebase error JSON: $e');
+    }
     return null;
   }
 
@@ -369,7 +372,9 @@ class BodockClassroomIdentityService {
             data: decoded['data'],
           );
         }
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[BodockClassroomIdentity] Failed to parse RTDB SSE event JSON: $e');
+      }
       return null;
     }
 

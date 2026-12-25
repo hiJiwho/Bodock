@@ -784,7 +784,7 @@ class BodockNativeWebViewController extends ChangeNotifier {
         (_windowsReady || _isReady || headlessJsEvaluator != null)) {
       unawaited(
         evaluateJavascript(
-          'try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (_) {}',
+          'try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (err) { console.debug("[evc-wv] blur skipped:", err); }',
         ).timeout(const Duration(milliseconds: 120)).catchError((_) => null),
       );
     }
