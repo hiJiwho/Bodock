@@ -686,7 +686,7 @@ iframe{width:${wPx}px;height:${hPx}px;border:1px solid #3B82F6;border-radius:18p
       res.end('400 Bad Request');
       return;
     }
-    if (relPath.includes('\0')) {
+    if (relPath.includes('\0') || relPath.includes('\\') || relPath.includes(':')) {
       res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
       res.end('400 Bad Request');
       return;

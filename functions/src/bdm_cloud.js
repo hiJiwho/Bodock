@@ -1002,8 +1002,12 @@ async function handleUploadFile(request, authHeaders, corsHeaders, doFetch) {
   const MAX_REQUEST_BODY_BYTES = MAX_UPLOAD_BYTES + 262144;
   const rawContentLenHeader = request.headers?.get?.('content-length');
   if (rawContentLenHeader !== null && rawContentLenHeader !== undefined && rawContentLenHeader !== '') {
-    const rawContentLen = Number(rawContentLenHeader);
-    if (!Number.isFinite(rawContentLen) || rawContentLen < 0) {
+    const trimmedLen = String(rawContentLenHeader).trim();
+    if (!/^\d+$/.test(trimmedLen)) {
+      return errorResponse('BAD_REQUEST', 'Invalid Content-Length header.', 400, corsHeaders);
+    }
+    const rawContentLen = Number(trimmedLen);
+    if (!Number.isSafeInteger(rawContentLen) || rawContentLen < 0) {
       return errorResponse('BAD_REQUEST', 'Invalid Content-Length header.', 400, corsHeaders);
     }
     if (rawContentLen > MAX_REQUEST_BODY_BYTES) {

@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -43,6 +45,12 @@ test('BDK-R34-08: firestore.rules & database.rules.json R34 hardenings are intac
   assert.ok(fsRules.includes("request.auth.token.get('email_verified', false) == true"));
   assert.ok(fsRules.includes('match /user_settings/{userId}'));
   assert.ok(fsRules.includes('schoolCodeUnchanged() && !isClassroomEmail()'));
+  assert.ok(
+    fsRules.includes('match /teachers_cloud/{uid}/{document=**} {\n      allow read: if isOwner(uid) || isAdmin();\n      allow write: if isAdmin() || (isOwner(uid) && !isClassroomEmail());')
+  );
+  assert.ok(
+    fsRules.includes('match /cloud_connections/{uid}/{document=**} {\n      allow read: if isOwner(uid) || isAdmin();\n      allow write: if isAdmin() || (isOwner(uid) && !isClassroomEmail());')
+  );
 
   const rtdbRules = JSON.parse(
     fs.readFileSync(path.join(ROOT, 'database.rules.json'), 'utf8')
@@ -54,14 +62,91 @@ test('BDK-R34-08: firestore.rules & database.rules.json R34 hardenings are intac
   );
 });
 
-test('BDK-R34-10: SDK CLI mirror parity, dangling symlink guard & userInfo rejection', () => {
-  const sdkCli = fs.readFileSync(path.join(ROOT, 'sdk/bodock-sdk/bodock-cli.mjs'), 'utf8');
-  const hostCli = fs.readFileSync(path.join(ROOT, 'hosting/bodock/sdk/bodock-cli.mjs'), 'utf8');
-  assert.equal(sdkCli, hostCli, 'sdk/bodock-sdk/bodock-cli.mjs and hosting mirror must be byte-identical');
-  assert.ok(sdkCli.includes('!parsed.username && !parsed.password'));
-  assert.ok(!sdkCli.includes('fs.existsSync(outPath) && fs.lstatSync(outPath).isSymbolicLink()'));
-  assert.ok(sdkCli.includes('fs.lstatSync(outPath).isSymbolicLink()'));
-  assert.ok(sdkCli.includes('!Number.isInteger(port) || port < 1 || port > 65535'));
+test('BDK-R34-10: SDK CLI behavioral tests (userInfo URL rejection, dangling symlink refusal, invalid port, mirror parity)', async () => {
+  const sdkCliPath = path.join(ROOT, 'sdk/bodock-sdk/bodock-cli.mjs');
+  const hostCliPath = path.join(ROOT, 'hosting/bodock/sdk/bodock-cli.mjs');
+  assert.equal(
+    fs.readFileSync(sdkCliPath, 'utf8'),
+    fs.readFileSync(hostCliPath, 'utf8'),
+    'sdk/bodock-sdk/bodock-cli.mjs and hosting mirror must be byte-identical'
+  );
+
+  const { validateModuleDir } = await import(pathToFileURL(sdkCliPath).href);
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bodock_r34_cli_'));
+  try {
+    const modDir = path.join(tmpDir, 'demo-mod');
+    fs.mkdirSync(modDir, { recursive: true });
+    fs.writeFileSync(path.join(modDir, 'index.html'), '<!doctype html><title>ok</title>');
+    fs.writeFileSync(
+      path.join(modDir, 'manifest.json'),
+      JSON.stringify({
+        schemaVersion: 3,
+        id: 'demo-mod',
+        name: 'Demo',
+        version: '1.0.0',
+        tier: 'third',
+        developer: 'Test Dev',
+        permissions: [],
+        entry: 'index.html',
+        url: 'https://user:pass@example.com/demo-mod.web.BDM',
+      })
+    );
+
+    // 1. Behavioral: validateModuleDir rejects userInfo URL
+    const validation = validateModuleDir(modDir);
+    assert.equal(validation.ok, false);
+    assert.ok(
+      validation.errors.some((e) => e.includes('url')),
+      `Expected URL validation error, got: ${JSON.stringify(validation.errors)}`
+    );
+
+    // Fix manifest URL for cmdPack dangling symlink test
+    fs.writeFileSync(
+      path.join(modDir, 'manifest.json'),
+      JSON.stringify({
+        schemaVersion: 3,
+        id: 'demo-mod',
+        name: 'Demo',
+        version: '1.0.0',
+        tier: 'third',
+        developer: 'Test Dev',
+        permissions: [],
+        entry: 'index.html',
+        url: 'https://example.com/demo-mod.web.BDM',
+      })
+    );
+
+    // 2. Behavioral: cmdPack refuses to write through a dangling symlink
+    const danglingTarget = path.join(tmpDir, 'never-created-target.bdm');
+    const danglingLink = path.join(tmpDir, 'out.web.BDM');
+    fs.symlinkSync(danglingTarget, danglingLink);
+    let packFailed = false;
+    try {
+      execFileSync(process.execPath, [sdkCliPath, 'pack', modDir, '--out', danglingLink], {
+        stdio: 'pipe',
+      });
+    } catch (err) {
+      packFailed = true;
+      const stderr = String(err.stderr || '');
+      assert.match(stderr, /symbolic link/i);
+    }
+    assert.equal(packFailed, true, 'cmdPack must refuse dangling symlink output');
+    assert.equal(fs.existsSync(danglingTarget), false, 'dangling symlink target must not be created');
+
+    // 3. Behavioral: cmdDev rejects out-of-range port
+    let devFailed = false;
+    try {
+      execFileSync(process.execPath, [sdkCliPath, 'dev', modDir, '--port', '99999'], {
+        stdio: 'pipe',
+      });
+    } catch (err) {
+      devFailed = true;
+      assert.match(String(err.stderr || ''), /Invalid port/i);
+    }
+    assert.equal(devFailed, true, 'cmdDev must reject port > 65535');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });
 
 test('BDK-R34-10: hosting inline <script>/<style> SHA-256 hashes 100% match _headers', () => {

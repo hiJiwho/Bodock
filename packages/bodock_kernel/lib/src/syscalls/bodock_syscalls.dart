@@ -350,6 +350,15 @@ class BodockSyscalls {
 
   static const int _maxNetFetchBytes = 10 * 1024 * 1024;
   static const int _maxNetFetchRedirects = 5;
+  static const Set<int> _redirectStatusCodes = {301, 302, 303, 307, 308};
+
+  static String? _headerIgnoreCase(Map<String, String> headers, String name) {
+    final target = name.toLowerCase();
+    for (final entry in headers.entries) {
+      if (entry.key.toLowerCase() == target) return entry.value;
+    }
+    return null;
+  }
 
   Future<List<int>> _readBoundedNetFetchStream(
     Stream<List<int>> stream, {
@@ -412,6 +421,9 @@ class BodockSyscalls {
     int maxBytes = _maxNetFetchBytes,
   }) async {
     final initialUri = Uri.tryParse(url);
+    if (maxBytes <= 0) {
+      throw ArgumentError.value(maxBytes, 'maxBytes', 'Must be positive');
+    }
     if (initialUri == null ||
         !initialUri.hasScheme ||
         (initialUri.scheme != 'http' && initialUri.scheme != 'https') ||
@@ -445,10 +457,9 @@ class BodockSyscalls {
           req.body = currentBody;
         }
         final candidate = await effectiveClient.send(req).timeout(remaining);
-        final loc = candidate.headers['location']?.trim();
+        final loc = _headerIgnoreCase(candidate.headers, 'location')?.trim();
         final isRedirect =
-            candidate.statusCode >= 300 &&
-            candidate.statusCode < 400 &&
+            _redirectStatusCodes.contains(candidate.statusCode) &&
             loc != null &&
             loc.isNotEmpty;
         if (isRedirect) {
@@ -457,7 +468,15 @@ class BodockSyscalls {
           if (hop == _maxNetFetchRedirects) {
             throw StateError('Too many redirects');
           }
-          final nextUri = currentUri.resolve(loc);
+          if (RegExp(r'[\x00-\x1F\x7F]').hasMatch(loc)) {
+            throw StateError('Disallowed redirect target');
+          }
+          final Uri nextUri;
+          try {
+            nextUri = currentUri.resolve(loc);
+          } on FormatException {
+            throw StateError('Disallowed redirect target');
+          }
           final nextScheme = nextUri.scheme.toLowerCase();
           if ((nextScheme != 'https' && nextScheme != 'http') ||
               (currentUri.scheme.toLowerCase() == 'https' &&
@@ -475,17 +494,22 @@ class BodockSyscalls {
               final kl = k.toLowerCase();
               return kl == 'authorization' ||
                   kl == 'cookie' ||
-                  kl == 'proxy-authorization';
+                  kl == 'proxy-authorization' ||
+                  kl == 'host';
             });
           }
-          if (candidate.statusCode == 303 ||
+          if ((candidate.statusCode == 303 && currentMethod != 'HEAD') ||
               ((candidate.statusCode == 301 || candidate.statusCode == 302) &&
                   currentMethod == 'POST')) {
             currentMethod = 'GET';
             currentBody = null;
             currentHeaders.removeWhere((k, _) {
               final kl = k.toLowerCase();
-              return kl == 'content-type' || kl == 'content-length';
+              return kl == 'content-type' ||
+                  kl == 'content-length' ||
+                  kl == 'content-encoding' ||
+                  kl == 'content-language' ||
+                  kl == 'content-location';
             });
           }
           currentUri = nextUri;

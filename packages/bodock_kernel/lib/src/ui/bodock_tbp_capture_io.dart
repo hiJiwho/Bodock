@@ -13,14 +13,14 @@ String _sanitizeTbpCaptureFileName(String raw) {
       .toList();
   final base = segments.isEmpty ? '' : segments.last;
   final cleaned = base
-      .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1F]'), '_')
+      .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1F\x7F\u0080-\u009F\u202A-\u202E\u2066-\u2069]'), '_')
       .replaceAll(RegExp(r'[. ]+$'), '')
       .trim();
   if (cleaned.isEmpty || cleaned == '.' || cleaned == '..') {
     return 'tbp_capture.png';
   }
   if (RegExp(
-    r'^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$',
+    r'^(?:CON|PRN|AUX|NUL|COM[0-9\u00B9\u00B2\u00B3]|LPT[0-9\u00B9\u00B2\u00B3])(?:\s*(?:\..*)?)?$',
     caseSensitive: false,
   ).hasMatch(cleaned)) {
     return '_$cleaned';
@@ -42,6 +42,9 @@ Future<String> saveTbpCapturePngToDir(
   final safeName = _sanitizeTbpCaptureFileName(fileName);
   final sep = Platform.pathSeparator;
   final target = File('${dir.path}$sep$safeName');
+  if (FileSystemEntity.isLinkSync(target.path)) {
+    throw const FileSystemException('Refusing to overwrite symlink target');
+  }
   final tmp = File('${target.path}.$pid.${++_tbpCaptureTmpSeq}.tmp');
   try {
     await tmp.writeAsBytes(bytes, flush: true);

@@ -18,23 +18,25 @@ test('BDK-R34-01: deobfAll handles ]] inside JSON string literals and optional s
   assert.equal(deobfAll(withoutSemi), 'A NOSEMI B');
 });
 
-test('BDK-R34-07: bdm_cloud rejects negative Content-Length and oversized chunked upload streams', async () => {
+test('BDK-R34-07: bdm_cloud rejects negative/malformed Content-Length and oversized chunked upload streams', async () => {
   const handler = createBdmCloudHandler({
     fetchImpl: async () => new Response('{}', { status: 200 }),
   });
 
-  // 1. Negative Content-Length
-  const negReq = new Request('https://example.com/api/bdm-cloud/files', {
-    method: 'POST',
-    headers: {
-      Authorization: 'Bearer test-token',
-      'Content-Type': 'application/json',
-      'Content-Length': '-5',
-    },
-    body: '{}',
-  });
-  const negRes = await handler.fetch(negReq, {});
-  assert.equal(negRes.status, 400);
+  // 1. Negative & non-integer Content-Length headers
+  for (const badLen of ['-5', '12.5', '0x10', '1e5', 'NaN']) {
+    const badReq = new Request('https://example.com/api/bdm-cloud/files', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer test-token',
+        'Content-Type': 'application/json',
+        'Content-Length': badLen,
+      },
+      body: '{}',
+    });
+    const badRes = await handler.fetch(badReq, {});
+    assert.equal(badRes.status, 400, `Expected 400 for Content-Length: ${badLen}`);
+  }
 
   // 2. Oversized chunked stream (no Content-Length) aborts and cancels reader
   let cancelled = false;
@@ -66,25 +68,31 @@ test('BDK-R34-07: bdm_cloud rejects negative Content-Length and oversized chunke
   assert.equal(cancelled, true);
 });
 
-test('BDK-R34-07: cloud_auth rejects redirect_uri containing embedded credentials', async () => {
+test('BDK-R34-07: cloud_auth rejects redirect_uri containing credentials, backslashes, or control chars', async () => {
   const handler = createCloudAuthHandler({
     fetchImpl: async () => new Response('{}', { status: 200 }),
   });
-  const req = new Request('https://example.com/api/auth/token/exchange', {
-    method: 'POST',
-    headers: {
-      Origin: 'https://bodock-login.web.app',
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      code: 'abc',
-      redirect_uri: 'https://user:pass@bodock-login.web.app/callback',
-    }),
-  });
-  const res = await handler.fetch(req, {
-    GOOGLE_CLIENT_ID: 'cid',
-    GOOGLE_CLIENT_SECRET: 'csec',
-    ALLOWED_ORIGINS: 'https://bodock-login.web.app',
-  });
-  assert.equal(res.status, 400);
+  for (const badUri of [
+    'https://user:pass@bodock-login.web.app/callback',
+    'https://bodock-login.web.app\\@evil.com/callback',
+    'https://bodock-login.web.app/callback\r\nX-Test: 1',
+  ]) {
+    const req = new Request('https://example.com/api/auth/token/exchange', {
+      method: 'POST',
+      headers: {
+        Origin: 'https://bodock-login.web.app',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        code: 'abc',
+        redirect_uri: badUri,
+      }),
+    });
+    const res = await handler.fetch(req, {
+      GOOGLE_CLIENT_ID: 'cid',
+      GOOGLE_CLIENT_SECRET: 'csec',
+      ALLOWED_ORIGINS: 'https://bodock-login.web.app',
+    });
+    assert.equal(res.status, 400, `Expected 400 for redirect_uri: ${badUri}`);
+  }
 });

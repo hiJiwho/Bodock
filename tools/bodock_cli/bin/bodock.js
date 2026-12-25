@@ -353,7 +353,7 @@ function cmdDev(moduleDir, flags) {
       res.end('Bad Request');
       return;
     }
-    if (reqPath.includes('\0')) {
+    if (reqPath.includes('\0') || reqPath.includes('\\') || reqPath.includes(':')) {
       res.writeHead(400);
       res.end('Bad Request');
       return;
@@ -368,14 +368,21 @@ function cmdDev(moduleDir, flags) {
       res.end('Not found');
       return;
     }
-    if (rel.startsWith('..') || path.isAbsolute(rel) || !targetStat.isFile()) {
+    if (rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel) || !targetStat.isFile()) {
       res.writeHead(404);
       res.end('Not found');
       return;
     }
-    const realTarget = fs.realpathSync(target);
+    let realTarget;
+    try {
+      realTarget = fs.realpathSync(target);
+    } catch {
+      res.writeHead(404);
+      res.end('Not found');
+      return;
+    }
     const realRel = path.relative(realRoot, realTarget);
-    if (realRel.startsWith('..') || path.isAbsolute(realRel)) {
+    if (realRel === '..' || realRel.startsWith('..' + path.sep) || path.isAbsolute(realRel)) {
       res.writeHead(404);
       res.end('Not found');
       return;
