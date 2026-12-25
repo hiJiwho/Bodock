@@ -232,7 +232,10 @@ void main() {
           .cast<Map<String, dynamic>>()
           .map((m) => m['id'] as String)
           .toSet();
-      expect(ids, containsAll(BodockModuleManager.requiredSystemModuleIds));
+      expect(
+        {...ids, 'timetable'},
+        containsAll(BodockModuleManager.requiredSystemModuleIds),
+      );
     });
   });
 }

@@ -1666,7 +1666,9 @@ class WebWidgetCard extends StatelessWidget {
         final bw = c.maxWidth;
         final rowGap = bh < 80 ? 2.0 : (compact ? 3.5 : 4.5);
         final minRowH = bh < 80 ? 18.0 : 24.0;
-        final maxFit = ((bh + rowGap) / (minRowH + rowGap)).floor().clamp(1, 7);
+        final maxFit = ((bh + rowGap) / (minRowH + rowGap))
+            .floor()
+            .clamp(1, periods.length.clamp(1, 10));
         final visibleCount = math.min(periods.length, maxFit);
         final visibleRows = periods.take(visibleCount).toList();
         final showPeriodSuffix = bw >= 115 && !veryCompact;
@@ -2332,8 +2334,10 @@ class WebWidgetCard extends StatelessWidget {
         }
 
         final showFooter = bh >= 118;
-        final usableH = bh - (showFooter ? 20.0 : 0.0);
-        final maxLinesToShow = (usableH / 21.0).floor().clamp(1, 6);
+        final textScale = MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.8);
+        final usableH = bh - (showFooter ? 20.0 * textScale : 0.0);
+        final maxLinesToShow =
+            (usableH / (21.0 * textScale)).floor().clamp(1, 6);
         final visibleItems = items.take(maxLinesToShow).toList();
         return Column(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -5112,8 +5116,14 @@ class _BodockCloudLiveBodyState extends State<_BodockCloudLiveBody> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (showFolderBar) ...[
-              SizedBox(
-                height: 24,
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: (24.0 *
+                          MediaQuery.textScalerOf(context)
+                              .scale(1.0)
+                              .clamp(1.0, 1.8))
+                      .roundToDouble(),
+                ),
                 child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
@@ -5361,10 +5371,15 @@ class _BodockAssessmentListBodyState extends State<_BodockAssessmentListBody> {
     }
   }
 
+  String? _loadError;
+
   Future<void> _loadItems() async {
     final m = widget.manager;
     if (m == null) return;
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _loadError = null;
+    });
     try {
       final loaded = await m.loadClassroomTasks(syncRemote: true);
       if (!mounted) return;
@@ -5372,9 +5387,15 @@ class _BodockAssessmentListBodyState extends State<_BodockAssessmentListBody> {
       setState(() {
         _items = loaded;
         _loading = false;
+        _loadError = null;
       });
     } catch (_) {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _loadError = '수행평가 · 과제를 불러오지 못했습니다.';
+        });
+      }
     }
   }
 
@@ -5403,6 +5424,39 @@ class _BodockAssessmentListBodyState extends State<_BodockAssessmentListBody> {
           }))
         : const <Map<String, dynamic>>[];
     if (sortedItems.isEmpty) {
+      if (_loadError != null) {
+        return Center(
+          key: const Key('bodock_assessment_widget_error_state'),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  _loadError!,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: widget.style.secondaryTextColor,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    shadows: widget.style.textShadows,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                TextButton.icon(
+                  key: const Key('bodock_assessment_widget_retry_button'),
+                  onPressed: _loading ? null : _loadItems,
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  ),
+                  icon: const Icon(Icons.refresh_rounded, size: 14),
+                  label: const Text('다시 시도', style: TextStyle(fontSize: 11.5)),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
       return Center(
         key: const Key('bodock_assessment_widget_empty_state'),
         child: FittedBox(
@@ -5425,7 +5479,8 @@ class _BodockAssessmentListBodyState extends State<_BodockAssessmentListBody> {
         final bh = c.maxHeight;
         final bw = c.maxWidth;
         final ultraTight = bw < 92;
-        final maxRows = (bh / 26.0).floor().clamp(1, 5);
+        final textScale = MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.8);
+        final maxRows = (bh / (26.0 * textScale)).floor().clamp(1, 5);
         final visible = sortedItems.take(maxRows).toList();
         return Column(
           mainAxisAlignment: MainAxisAlignment.center,

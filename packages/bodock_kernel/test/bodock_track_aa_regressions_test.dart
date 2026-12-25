@@ -35,10 +35,13 @@ void main() {
             .map((m) => m['id'].toString())
             .toSet();
 
-        expect(BodockModuleManager.requiredSystemModuleIds.length, 8);
+        // BDK-R37-01: `timetable` is a built-in native Layer 1A system service
+        // registered by `_ensureCoreSystemServicesRegistered()` alongside the 8
+        // downloadable bundles in hosting/bdo/sysmod/registry.json.
+        expect(BodockModuleManager.requiredSystemModuleIds.length, 9);
         expect(
           BodockModuleManager.requiredSystemModuleIds.toSet(),
-          equals(activeRequiredIds),
+          equals({...activeRequiredIds, 'timetable'}),
         );
       },
     );

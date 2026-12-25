@@ -93,15 +93,24 @@ class HomeScreen extends StatefulWidget {
         int colorValue,
       })> buildClassroomAutoWidgetSpecs(BodockModuleManager? manager) {
     if (manager == null) return const [];
+    // BDK-R37-01: `timetable` is registered as a Layer 1A system service
+    // (`isService == true`), yet still backs the default Bento 8x6 TimetableDock
+    // widget on clean installs and upgrades.
+    const serviceBackedWidgetCanonicals = <String>{
+      'timetable',
+      'timetabledock',
+    };
     final installedCanonicals = <String>{};
     for (final mod in manager.installedModules) {
-      if (mod.isService) continue;
       final norm = mod.id
           .trim()
           .toLowerCase()
           .replaceAll('_', '-')
           .replaceFirst(RegExp(r'^(mod-|sys-|first-|second-|third-)'), '')
           .replaceAll(RegExp(r'-(teacher|student|class)$'), '');
+      if (mod.isService && !serviceBackedWidgetCanonicals.contains(norm)) {
+        continue;
+      }
       installedCanonicals.add(norm);
     }
     const rules = <({
