@@ -53,28 +53,11 @@ void main() {
     });
   });
 
-  group('BDK-R10-07 & R10-08: teacher web refreshToken rotation & logging', () {
-    final teacherMain = File(
-    ).readAsStringSync();
-    final assessmentScreen = File(
-    ).readAsStringSync();
+  group('BDK-R10-07 & R10-08: boteach logging (bodock_teacher_web removed in R35)', () {
     final boteachMain =
         File('${repoRoot.path}/apps/boteach/lib/main.dart').readAsStringSync();
 
-    test('persists rotated refreshToken and idToken on refreshAuthToken', () {
-      expect(teacherMain, contains('var activeIdToken ='));
-      expect(teacherMain, contains('var activeRefreshToken ='));
-      expect(teacherMain, contains('Future<void> persistProfile()'));
-      expect(teacherMain, contains('activeRefreshToken = newRefreshToken;'));
-      expect(teacherMain, contains('await persistProfile();'));
-      expect(teacherMain, contains('[TeacherWeb] Token refresh failed:'));
-    });
-
-    test('replaces empty catch blocks with debugPrint logging', () {
-      expect(teacherMain, contains('[TeacherWeb] Failed to load SharedPreferences:'));
-      expect(teacherMain, contains('[TeacherWeb] Failed to parse stored profile:'));
-      expect(assessmentScreen, contains('[AssessmentNotice] Failed to load cached data:'));
-      expect(assessmentScreen, contains('[AssessmentNotice] Failed to save cached data:'));
+    test('replaces empty catch blocks with debugPrint logging in boteach', () {
       expect(boteachMain, contains('[Bo-teach] Failed to persist pinned modules:'));
       expect(boteachMain, contains('[Bo-teach] Failed to refresh teacher session:'));
       expect(boteachMain, contains('[Bo-teach] Failed to refresh online classrooms:'));
