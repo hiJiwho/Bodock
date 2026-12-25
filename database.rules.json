@@ -352,7 +352,7 @@
     "cloud_notes": {
       "$room_key": {
         ".read": "auth != null",
-        ".write": "auth != null"
+        ".write": "auth != null && (auth.token.email == null || !auth.token.email.toLowerCase().endsWith('.bodock.local'))"
       }
     },
     "class_tasks": {

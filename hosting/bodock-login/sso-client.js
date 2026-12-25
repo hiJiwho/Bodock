@@ -27,7 +27,7 @@
         clearTimeout(timer);
         iframeEl = null;
         iframePromise = null;
-        try { if (iframe.parentNode) iframe.parentNode.removeChild(iframe); } catch (err) { console.debug('[bodock-sso-client] Failed to remove iframe:', err); }
+        try { if (iframe.parentNode) iframe.parentNode.removeChild(iframe); } catch (rmErr) { console.debug('[bodock-sso-client] Failed to remove iframe:', rmErr); }
         reject(err);
       }
       var timer = setTimeout(function () {
@@ -60,6 +60,7 @@
         }
         function onMsg(event) {
           if (event.origin !== SSO_ORIGIN) return;
+          if (!iframe.contentWindow || event.source !== iframe.contentWindow) return;
           var d = event.data;
           if (!d || d.type !== 'BODOCK_SSO_SESSION' || d.requestId !== reqId) return;
           cleanup();
@@ -72,7 +73,8 @@
         global.addEventListener('message', onMsg);
         try {
           iframe.contentWindow.postMessage({ type: 'BODOCK_SSO_REQUEST', requestId: reqId }, SSO_ORIGIN);
-        } catch (_) {
+        } catch (err) {
+          console.debug('[bodock-sso-client] Failed to post SSO request:', err);
           cleanup();
           resolve(null);
         }
@@ -120,6 +122,7 @@
 
   global.addEventListener('message', function (event) {
     if (event.origin !== SSO_ORIGIN) return;
+    if (!iframeEl || !iframeEl.contentWindow || event.source !== iframeEl.contentWindow) return;
     if (event.data && event.data.type === 'BODOCK_SSO_LOGOUT') {
       logoutListeners.forEach(function (fn) {
         try { fn(); } catch (err) { console.warn('[bodock-sso-client] Logout listener failed:', err); }
