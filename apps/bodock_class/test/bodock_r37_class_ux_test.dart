@@ -199,12 +199,12 @@ void main() {
           home: Scaffold(body: CloudNotesPanel(manager: manager)),
         ),
       );
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 300));
 
       // First load failed -> Retry button must appear and be tappable
       expect(find.byKey(const Key('cloud_notes_retry_button')), findsOneWidget);
       await tester.tap(find.byKey(const Key('cloud_notes_retry_button')));
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 300));
 
       // Second load succeeded -> n-alive shown, n-deleted suppressed by preserved tombstone
       expect(find.text('Live Note'), findsOneWidget);

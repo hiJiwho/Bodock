@@ -237,13 +237,31 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      // Verify installed modules do not appear in both Quick Explore shelf and main catalog (BDK-R37-08).
+      final seenCardIds = <String>{};
+      for (final element in find.byType(InkWell).evaluate()) {
+        final key = element.widget.key;
+        if (key is ValueKey<String> &&
+            (key.value.startsWith('store_card_') ||
+                key.value.startsWith('store_shelf_card_'))) {
+          final id = key.value
+              .replaceFirst('store_card_', '')
+              .replaceFirst('store_shelf_card_', '');
+          expect(
+            seenCardIds.add(id),
+            isTrue,
+            reason: 'Module $id duplicated between quick explore shelf and catalog',
+          );
+        }
+      }
 
       // Switch to '업데이트 · 시스템' tab
       final tabFinder = find.textContaining('시스템');
       expect(tabFinder, findsWidgets);
       await tester.tap(tabFinder.first);
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 200));
 
       expect(find.text('최신 · 시스템'), findsWidgets);
       expect(find.widgetWithText(FilledButton, '설치'), findsNothing);
@@ -265,7 +283,7 @@ void main() {
           home: Scaffold(body: BodockStoreView(manager: manager)),
         ),
       );
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 200));
       expect(tester.takeException(), isNull);
 
       // 200% DPI logical 1368x912 with high text scale check
@@ -281,7 +299,7 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 200));
       expect(tester.takeException(), isNull);
     });
 
