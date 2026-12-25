@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:path_provider/path_provider.dart';
 
 int _penExportTmpSeq = 0;
@@ -50,7 +50,9 @@ Future<String> saveBodockPenExportFileToDir({
       if (await tmp.exists()) {
         await tmp.delete();
       }
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockPenDockFileSaver] suppressed error: $err');
+    }
   }
   return file.path;
 }
@@ -65,11 +67,15 @@ Future<String?> saveBodockPenExportFile({
   Directory? targetDir;
   try {
     targetDir = await getDownloadsDirectory();
-  } catch (_) {}
+  } catch (err) {
+    debugPrint('[BodockPenDockFileSaver] suppressed error: $err');
+  }
   if (targetDir == null) {
     try {
       targetDir = await getApplicationDocumentsDirectory();
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockPenDockFileSaver] suppressed error: $err');
+    }
   }
   targetDir ??= Directory.systemTemp;
 

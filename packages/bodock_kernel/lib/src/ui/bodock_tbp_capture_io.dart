@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 
 int _tbpCaptureTmpSeq = 0;
 
@@ -49,7 +49,9 @@ Future<String> saveTbpCapturePngToDir(
       if (await tmp.exists()) {
         await tmp.delete();
       }
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockTbpCapture] suppressed error: $err');
+    }
   }
   return target.path;
 }

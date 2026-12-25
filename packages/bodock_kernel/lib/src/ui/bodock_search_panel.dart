@@ -96,14 +96,18 @@ class _BodockSearchPanelState extends State<BodockSearchPanel> {
             .take(10)
             .toList();
       });
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockSearchPanel] suppressed error: $err');
+    }
   }
 
   Future<void> _saveHistory() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_historyPrefsKey, jsonEncode(_recentQueries));
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockSearchPanel] suppressed error: $err');
+    }
   }
 
   void _recordQuery(String q) {

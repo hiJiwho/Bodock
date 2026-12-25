@@ -304,7 +304,9 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(kBodockClockSoundEnabledKey, _soundEnabled);
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockClockTimerPanel] suppressed error: $err');
+    }
   }
 
   void _triggerTimerFinishedAlert() {
@@ -314,15 +316,21 @@ class _BodockClockTimerPanelState extends State<BodockClockTimerPanel> {
     if (_soundEnabled) {
       try {
         unawaited(SystemSound.play(SystemSoundType.alert).catchError((_) {}));
-      } catch (_) {}
+      } catch (err) {
+        debugPrint('[BodockClockTimerPanel] suppressed error: $err');
+      }
       try {
         unawaited(bodockPlayClockChime().catchError((_) => false));
-      } catch (_) {}
+      } catch (err) {
+        debugPrint('[BodockClockTimerPanel] suppressed error: $err');
+      }
       widget.onChimePlayed?.call();
     }
     try {
       unawaited(HapticFeedback.heavyImpact().catchError((_) {}));
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockClockTimerPanel] suppressed error: $err');
+    }
     widget.onTimerFinished?.call();
     if (!mounted) return;
     final messenger = ScaffoldMessenger.maybeOf(context);

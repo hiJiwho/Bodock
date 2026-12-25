@@ -1,6 +1,8 @@
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
+import 'package:flutter/foundation.dart' show debugPrint;
+
 JSObject? _sharedAudioCtx;
 
 JSObject? _ensureAudioContext() {
@@ -27,7 +29,9 @@ void bodockUnlockClockAudio() {
     if (state == 'suspended') {
       ctx.callMethod<JSAny?>('resume'.toJS);
     }
-  } catch (_) {}
+  } catch (err) {
+    debugPrint('[BodockClockChime] suppressed error: $err');
+  }
 }
 
 /// Synthesizes a 3-note classroom bell chime (A5 -> C#6 -> E6) using Web Audio API.

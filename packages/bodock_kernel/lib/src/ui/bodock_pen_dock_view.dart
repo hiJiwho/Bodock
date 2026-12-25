@@ -239,7 +239,9 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
       } else {
         await store.saveNewSlot(kBodockPenDockDefaultSlotName, doc);
       }
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockPenDockView] suppressed error: $err');
+    }
   }
 
   @override
@@ -523,7 +525,9 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
           _activeSlot = active;
         });
       }
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockPenDockView] suppressed error: $err');
+    }
   }
 
   Future<void> _saveToPrefs({required bool showToast}) async {
