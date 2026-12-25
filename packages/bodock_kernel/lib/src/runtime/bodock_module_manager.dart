@@ -1049,7 +1049,9 @@ class BodockModuleManager extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setStringList(_favoriteModulesPrefKey, _favoriteModuleIds);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockModuleManager] Failed to persist favorite modules: $e');
+    }
   }
 
   Future<void> recordRecentModule(String moduleId) async {
@@ -1064,7 +1066,9 @@ class BodockModuleManager extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setStringList(_recentModulesPrefKey, _recentModuleIds);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockModuleManager] Failed to persist recent modules: $e');
+    }
   }
 
   Future<void> _loadCurationPrefs(SharedPreferences prefs) async {

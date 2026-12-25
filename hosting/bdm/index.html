@@ -158,6 +158,16 @@
       }
     })();
 
+    async function fetchWithTimeout(url, opts = {}, timeoutMs = 10000) {
+      const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+      try {
+        return await fetch(url, ctrl ? { ...opts, signal: ctrl.signal } : opts);
+      } finally {
+        if (timer !== null) clearTimeout(timer);
+      }
+    }
+
     function beep() {
       try {
         const ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -165,7 +175,9 @@
         osc.type = 'sine'; osc.frequency.value = 880;
         osc.connect(ctx.destination); osc.start();
         setTimeout(() => { osc.stop(); ctx.close(); }, 350);
-      } catch {}
+      } catch (err) {
+        console.debug('[bdm] beep skipped:', err);
+      }
     }
 
     async function renderModule(role, modId, session) {
@@ -207,7 +219,7 @@
             const qrAuth = session.idToken ? `?auth=${encodeURIComponent(session.idToken)}` : '';
             statusEl.textContent = '전송 중...';
             try {
-              const res = await fetch(`${RTDB_BASE}/qr_sessions/${encodeURIComponent(sid)}.json${qrAuth}`, {
+              const res = await fetchWithTimeout(`${RTDB_BASE}/qr_sessions/${encodeURIComponent(sid)}.json${qrAuth}`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ school: roomKey, approvedAt: Date.now(), expiresAt: Date.now() + 60000 }),
@@ -405,7 +417,7 @@
           const sc = document.getElementById('neisSchool').value.trim();
           const resEl = document.getElementById('mealResult');
           try {
-            const r = await fetch(`https://open.neis.go.kr/hub/mealServiceDietInfo?Type=json&ATPT_OFCDC_SC_CODE=${encodeURIComponent(of)}&SD_SCHUL_CODE=${encodeURIComponent(sc)}&MLSV_YMD=${today}`);
+            const r = await fetchWithTimeout(`https://open.neis.go.kr/hub/mealServiceDietInfo?Type=json&ATPT_OFCDC_SC_CODE=${encodeURIComponent(of)}&SD_SCHUL_CODE=${encodeURIComponent(sc)}&MLSV_YMD=${today}`);
             if (!r.ok) { resEl.textContent = `NEIS 급식 조회 실패 (HTTP ${r.status})`; return; }
             const j = await r.json();
             const row = j?.mealServiceDietInfo?.[1]?.row?.[0];
@@ -434,7 +446,7 @@
           document.getElementById('btnSendMealCall').onclick = async () => {
             const mealAuth = session.idToken ? `?auth=${encodeURIComponent(session.idToken)}` : '';
             try {
-              const res = await fetch(`${RTDB_BASE}/eat_calls/${roomKey}.json${mealAuth}`, {
+              const res = await fetchWithTimeout(`${RTDB_BASE}/eat_calls/${roomKey}.json${mealAuth}`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ schoolCode, grade: gradeNum, classNum, called: true, mealMessage: '🍱 급식 시간입니다! 손을 씻고 급식실로 이동해 주세요.', lastCalledAt: Date.now(), calledBy: '교사' }),
@@ -465,8 +477,8 @@
           const msgLatestEl = document.getElementById('msgLatest');
           try {
             const [mResp, eResp] = await Promise.all([
-              fetch(`${RTDB_BASE}/messages/${msgPath}/latest.json`),
-              fetch(`${RTDB_BASE}/eat_calls/${roomKey}.json`),
+              fetchWithTimeout(`${RTDB_BASE}/messages/${msgPath}/latest.json`),
+              fetchWithTimeout(`${RTDB_BASE}/eat_calls/${roomKey}.json`),
             ]);
             if (!mResp.ok && !eResp.ok) {
               msgLatestEl.textContent = `RTDB 조회 실패 (HTTP ${mResp.status}/${eResp.status})`;
@@ -500,7 +512,7 @@
             if (!v) return;
             const msgAuth = session.idToken ? `?auth=${encodeURIComponent(session.idToken)}` : '';
             try {
-              const res = await fetch(`${RTDB_BASE}/messages/${msgPath}/latest.json${msgAuth}`, {
+              const res = await fetchWithTimeout(`${RTDB_BASE}/messages/${msgPath}/latest.json${msgAuth}`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ schoolCode, classId: _m ? `${gradeNum}-${classNum}` : 'ALL', text: v, message: v, sender: '교사', grade: gradeNum, classNum, sentAt: Date.now() }),
@@ -659,7 +671,7 @@
               ...(Object.keys(cleanTombstones).length > 0 ? { tombstones: cleanTombstones } : {}),
             }
           : nextList;
-        const res = await fetch(`${RTDB_BASE}/${node}.json${rtdbAuth}`, {
+        const res = await fetchWithTimeout(`${RTDB_BASE}/${node}.json${rtdbAuth}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
@@ -674,7 +686,7 @@
       async function loadItems() {
         const listEl = document.getElementById('itemList');
         try {
-          const resp = await fetch(`${RTDB_BASE}/${node}.json${rtdbAuth}`);
+          const resp = await fetchWithTimeout(`${RTDB_BASE}/${node}.json${rtdbAuth}`);
           if (!resp.ok) {
             listEl.textContent = (resp.status === 401 || resp.status === 403)
               ? `불러오기 실패 (HTTP ${resp.status}): 인증이 필요합니다.`
@@ -735,7 +747,7 @@
           if (!v) return;
           try {
             // Fail closed: never overwrite existing RTDB list if current state cannot be read.
-            const curResp = await fetch(`${RTDB_BASE}/${node}.json${rtdbAuth}`);
+            const curResp = await fetchWithTimeout(`${RTDB_BASE}/${node}.json${rtdbAuth}`);
             if (!curResp.ok) {
               alert((curResp.status === 401 || curResp.status === 403)
                 ? `기존 목록 확인 실패 (HTTP ${curResp.status}): 교사 로그인이 필요합니다.`

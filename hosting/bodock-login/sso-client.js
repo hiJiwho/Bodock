@@ -27,7 +27,7 @@
         clearTimeout(timer);
         iframeEl = null;
         iframePromise = null;
-        try { if (iframe.parentNode) iframe.parentNode.removeChild(iframe); } catch (_) {}
+        try { if (iframe.parentNode) iframe.parentNode.removeChild(iframe); } catch (err) { console.debug('[bodock-sso-client] Failed to remove iframe:', err); }
         reject(err);
       }
       var timer = setTimeout(function () {
@@ -85,18 +85,24 @@
   function triggerLogout() {
     try {
       document.cookie = 'bodock_sso=; Domain=.753210.xyz; Path=/; Max-Age=0; Secure; SameSite=Lax';
-    } catch (_) {}
+    } catch (err) {
+      console.debug('[bodock-sso-client] Failed to clear cookie:', err);
+    }
     try {
       if (typeof BroadcastChannel === 'function') {
         var bc = new BroadcastChannel(CHANNEL_NAME);
         bc.postMessage({ type: 'BODOCK_SSO_LOGOUT', ts: Date.now() });
         bc.close();
       }
-    } catch (_) {}
+    } catch (err) {
+      console.debug('[bodock-sso-client] BroadcastChannel logout failed:', err);
+    }
     return ensureBridgeIframe().then(function (iframe) {
       try {
         iframe.contentWindow.postMessage({ type: 'BODOCK_SSO_LOGOUT' }, SSO_ORIGIN);
-      } catch (_) {}
+      } catch (err) {
+        console.debug('[bodock-sso-client] Failed to post logout to iframe:', err);
+      }
       return true;
     }).catch(function () {
       return false;
@@ -116,7 +122,7 @@
     if (event.origin !== SSO_ORIGIN) return;
     if (event.data && event.data.type === 'BODOCK_SSO_LOGOUT') {
       logoutListeners.forEach(function (fn) {
-        try { fn(); } catch (_) {}
+        try { fn(); } catch (err) { console.warn('[bodock-sso-client] Logout listener failed:', err); }
       });
     }
   });

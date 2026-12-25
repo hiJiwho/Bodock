@@ -97,7 +97,9 @@
           if (th === 'dark' || th === 'light') result.theme = th;
         }
       }
-    } catch (_) {}
+    } catch (err) {
+      if (typeof console !== 'undefined' && console.debug) console.debug('[bodock-sdk] query parse error:', err);
+    }
     return result;
   }
 
@@ -125,7 +127,9 @@
     for (var i = 0; i < widgetResizeListeners.length; i++) {
       try {
         widgetResizeListeners[i](snapshot);
-      } catch (_) {}
+      } catch (err) {
+        if (typeof console !== 'undefined' && console.debug) console.debug('[bodock-sdk] widgetResize listener error:', err);
+      }
     }
   }
 
@@ -181,7 +185,9 @@
           if (id) return id;
         }
       }
-    } catch (_) {}
+    } catch (err) {
+      if (typeof console !== 'undefined' && console.debug) console.debug('[bodock-sdk] ignored error:', err);
+    }
     return 'third-party-module';
   }
 
@@ -417,7 +423,9 @@
         if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
           prefersLight = window.matchMedia('(prefers-color-scheme: light)').matches;
         }
-      } catch (_) {}
+      } catch (err) {
+      if (typeof console !== 'undefined' && console.debug) console.debug('[bodock-sdk] ignored error:', err);
+    }
     }
     if (prefersLight) {
       return {
@@ -536,7 +544,9 @@
         } catch (_) {
           return raw;
         }
-      } catch (_) {}
+      } catch (err) {
+      if (typeof console !== 'undefined' && console.debug) console.debug('[bodock-sdk] ignored error:', err);
+    }
     }
     return Object.prototype.hasOwnProperty.call(memoryStore, fullKey)
       ? memoryStore[fullKey]
@@ -549,7 +559,9 @@
       try {
         window.localStorage.setItem(fullKey, JSON.stringify(value));
         return;
-      } catch (_) {}
+      } catch (err) {
+      if (typeof console !== 'undefined' && console.debug) console.debug('[bodock-sdk] ignored error:', err);
+    }
     }
     memoryStore[fullKey] = value;
   }
@@ -560,7 +572,9 @@
       try {
         window.localStorage.removeItem(fullKey);
         return;
-      } catch (_) {}
+      } catch (err) {
+      if (typeof console !== 'undefined' && console.debug) console.debug('[bodock-sdk] ignored error:', err);
+    }
     }
     delete memoryStore[fullKey];
   }
@@ -580,7 +594,9 @@
           window.localStorage.removeItem(toDelete[j]);
         }
         return;
-      } catch (_) {}
+      } catch (err) {
+      if (typeof console !== 'undefined' && console.debug) console.debug('[bodock-sdk] ignored error:', err);
+    }
     }
     Object.keys(memoryStore).forEach(function (k) {
       if (k.indexOf(scopePrefix) === 0) {

@@ -45,7 +45,9 @@
         var refOrigin = new URL(document.referrer).origin;
         if (isAllowedOrigin(refOrigin)) return refOrigin;
       }
-    } catch (_) {}
+    } catch (err) {
+      console.debug('[bodock-sso] Failed to resolve parent origin:', err);
+    }
     return lastAllowedOrigin && isAllowedOrigin(lastAllowedOrigin) ? lastAllowedOrigin : '';
   }
 
@@ -73,11 +75,13 @@
   }
 
   function clearSession() {
-    try { window.localStorage.removeItem(STORAGE_KEY); } catch (_) {}
-    try { window.localStorage.setItem(LOGOUT_KEY, String(Date.now())); } catch (_) {}
+    try { window.localStorage.removeItem(STORAGE_KEY); } catch (err) { console.debug('[bodock-sso] Failed to remove session:', err); }
+    try { window.localStorage.setItem(LOGOUT_KEY, String(Date.now())); } catch (err) { console.debug('[bodock-sso] Failed to write logout ts:', err); }
     try {
       document.cookie = COOKIE_NAME + '=; Domain=.753210.xyz; Path=/; Max-Age=0; Secure; SameSite=Lax';
-    } catch (_) {}
+    } catch (err) {
+      console.debug('[bodock-sso] Failed to clear cookie:', err);
+    }
   }
 
   var bc = null;
@@ -93,11 +97,15 @@
                 window.parent.postMessage({ type: 'BODOCK_SSO_LOGOUT' }, targetOrigin);
               }
             }
-          } catch (_) {}
+          } catch (err) {
+            console.debug('[bodock-sso] Failed to forward logout postMessage:', err);
+          }
         }
       };
     }
-  } catch (_) {}
+  } catch (err) {
+    console.debug('[bodock-sso] BroadcastChannel init failed:', err);
+  }
 
   window.addEventListener('message', function (event) {
     if (!isAllowedOrigin(event.origin)) return;
@@ -118,19 +126,23 @@
           },
           event.origin
         );
-      } catch (_) {}
+      } catch (err) {
+        console.debug('[bodock-sso] Failed to reply session postMessage:', err);
+      }
       return;
     }
 
     if (data.type === 'BODOCK_SSO_LOGOUT') {
       clearSession();
-      try { if (bc) bc.postMessage({ type: 'BODOCK_SSO_LOGOUT', ts: Date.now() }); } catch (_) {}
+      try { if (bc) bc.postMessage({ type: 'BODOCK_SSO_LOGOUT', ts: Date.now() }); } catch (err) { console.debug('[bodock-sso] Failed to broadcast logout:', err); }
       try {
         event.source.postMessage(
           { type: 'BODOCK_SSO_LOGOUT_ACK', requestId: data.requestId || '' },
           event.origin
         );
-      } catch (_) {}
+      } catch (err) {
+        console.debug('[bodock-sso] Failed to reply logout ack:', err);
+      }
     }
   });
 })();
