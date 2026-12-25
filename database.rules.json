@@ -103,7 +103,7 @@
       "sessions": {
         "$session_id": {
           ".read": "auth != null && (data.child('ownerUid').val() == auth.uid || (auth.token.email != null && data.child('teacherEmail').val() == auth.token.email))",
-          ".write": "auth != null && ((!data.exists() && (!newData.hasChild('ownerUid') || newData.child('ownerUid').val() == auth.uid) && (!newData.hasChild('accessToken') || (auth.token.email != null && newData.child('teacherEmail').val() == auth.token.email))) || (!newData.exists() && (data.child('ownerUid').val() == auth.uid || (auth.token.email != null && data.child('teacherEmail').val() == auth.token.email))) || (data.child('status').val() == 'waiting' && (newData.child('status').val() == 'approved' || newData.child('status').val() == 'rejected') && (!data.hasChild('ownerUid') || newData.child('ownerUid').val() == data.child('ownerUid').val()) && (!newData.hasChild('accessToken') || (auth.token.email != null && newData.child('teacherEmail').val() == auth.token.email))))",
+          ".write": "auth != null && ((!data.exists() && (!newData.hasChild('ownerUid') || newData.child('ownerUid').val() == auth.uid) && ((!newData.hasChild('accessToken') && !newData.hasChild('refreshToken') && !newData.hasChild('token')) || (auth.token.email != null && newData.child('teacherEmail').val() == auth.token.email))) || (!newData.exists() && (data.child('ownerUid').val() == auth.uid || (auth.token.email != null && data.child('teacherEmail').val() == auth.token.email))) || (data.child('status').val() == 'waiting' && (newData.child('status').val() == 'approved' || newData.child('status').val() == 'rejected') && (!data.hasChild('ownerUid') || newData.child('ownerUid').val() == data.child('ownerUid').val()) && ((!newData.hasChild('accessToken') && !newData.hasChild('refreshToken') && !newData.hasChild('token')) || (auth.token.email != null && newData.child('teacherEmail').val() == auth.token.email))))",
           ".validate": "!newData.exists() || (newData.hasChildren(['status']) && newData.child('status').isString() && (newData.child('status').val() == 'waiting' || newData.child('status').val() == 'approved' || newData.child('status').val() == 'rejected'))",
           "status": {
             ".validate": "newData.isString() && (newData.val() == 'waiting' || newData.val() == 'approved' || newData.val() == 'rejected')"
@@ -360,7 +360,7 @@
         "$class_id": {
           ".read": true,
           ".write": "auth != null && (auth.token.email == null || !auth.token.email.toLowerCase().endsWith('.bodock.local') || auth.token.email.toLowerCase().endsWith('@' + $school.toLowerCase() + '.bodock.local'))",
-          ".validate": "!newData.exists() || (newData.hasChildren(['schoolCode', 'classId', 'updatedAt']) && newData.child('schoolCode').isString() && newData.child('schoolCode').val().length <= 48 && newData.child('classId').isString() && newData.child('classId').val().length <= 48 && newData.child('updatedAt').isNumber())",
+          ".validate": "!newData.exists() || (newData.hasChildren(['schoolCode', 'classId', 'updatedAt']) && newData.child('schoolCode').isString() && newData.child('schoolCode').val().length <= 48 && newData.child('schoolCode').val() == $school && newData.child('classId').isString() && newData.child('classId').val().length <= 48 && newData.child('updatedAt').isNumber())",
           "schoolCode": {
             ".validate": "newData.isString() && newData.val().length <= 48"
           },
