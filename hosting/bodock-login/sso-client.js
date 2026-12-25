@@ -84,7 +84,8 @@
     });
   }
 
-  function triggerLogout() {
+  function triggerLogout(timeoutMs) {
+    var ms = typeof timeoutMs === 'number' ? timeoutMs : 3500;
     try {
       document.cookie = 'bodock_sso=; Domain=.753210.xyz; Path=/; Max-Age=0; Secure; SameSite=Lax';
     } catch (err) {
@@ -100,12 +101,41 @@
       console.debug('[bodock-sso-client] BroadcastChannel logout failed:', err);
     }
     return ensureBridgeIframe().then(function (iframe) {
-      try {
-        iframe.contentWindow.postMessage({ type: 'BODOCK_SSO_LOGOUT' }, SSO_ORIGIN);
-      } catch (err) {
-        console.debug('[bodock-sso-client] Failed to post logout to iframe:', err);
-      }
-      return true;
+      return new Promise(function (resolve) {
+        var reqId = 'logout_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+        var settled = false;
+        var timer = setTimeout(function () {
+          if (settled) return;
+          settled = true;
+          global.removeEventListener('message', onMsg);
+          resolve(false);
+        }, ms);
+
+        function onMsg(event) {
+          if (event.origin !== SSO_ORIGIN) return;
+          if (!iframe.contentWindow || event.source !== iframe.contentWindow) return;
+          var d = event.data;
+          if (!d || d.type !== 'BODOCK_SSO_LOGOUT_ACK' || d.requestId !== reqId) return;
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          global.removeEventListener('message', onMsg);
+          resolve(true);
+        }
+
+        global.addEventListener('message', onMsg);
+        try {
+          iframe.contentWindow.postMessage({ type: 'BODOCK_SSO_LOGOUT', requestId: reqId }, SSO_ORIGIN);
+        } catch (err) {
+          console.debug('[bodock-sso-client] Failed to post logout to iframe:', err);
+          if (!settled) {
+            settled = true;
+            clearTimeout(timer);
+            global.removeEventListener('message', onMsg);
+            resolve(false);
+          }
+        }
+      });
     }).catch(function () {
       return false;
     });

@@ -105,8 +105,22 @@ if ($hasDir -and (Test-PathInsideDirectory -CandidatePath $resolvedStandaloneDir
 if ($hasDir -and (Test-PathInsideDirectory -CandidatePath $resolvedOutputDir -DirectoryPath $resolvedStandaloneDir)) {
   throw "OutputDir must not be located inside StandaloneDir: $OutputDir"
 }
-if (-not [string]::IsNullOrWhiteSpace($resolvedOutputZip) -and (Test-PathInsideDirectory -CandidatePath $resolvedOutputZip -DirectoryPath $resolvedOutputDir)) {
-  throw "OutputZip must not be located inside OutputDir: $OutputZip"
+if (-not [string]::IsNullOrWhiteSpace($resolvedOutputZip)) {
+  if (Test-PathInsideDirectory -CandidatePath $resolvedOutputZip -DirectoryPath $resolvedOutputDir) {
+    throw "OutputZip must not be located inside OutputDir: $OutputZip"
+  }
+  if ($resolvedOutputZip.Equals($bdmItem.FullName, [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw "OutputZip must not overwrite BdmPath: $OutputZip"
+  }
+  if ($hasZip -and $resolvedOutputZip.Equals($resolvedStandaloneZip, [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw "OutputZip must not overwrite StandaloneZip: $OutputZip"
+  }
+  if ($hasDir -and (Test-PathInsideDirectory -CandidatePath $resolvedOutputZip -DirectoryPath $resolvedStandaloneDir)) {
+    throw "OutputZip must not be located inside StandaloneDir: $OutputZip"
+  }
+}
+if ([System.IO.Path]::GetPathRoot($resolvedOutputDir) -eq $resolvedOutputDir) {
+  throw "OutputDir must not be a filesystem root: $OutputDir"
 }
 
 # 4. Prepare output directory
@@ -123,7 +137,28 @@ if ($hasZip) {
   if (-not (Test-Path -LiteralPath $resolvedStandaloneZip -PathType Leaf)) {
     throw "StandaloneZip not found: $StandaloneZip"
   }
-  Expand-Archive -LiteralPath $resolvedStandaloneZip -DestinationPath $resolvedOutputDir -Force
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  $fullDest = $resolvedOutputDir.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+  $zip = [System.IO.Compression.ZipFile]::OpenRead($resolvedStandaloneZip)
+  try {
+    foreach ($entry in $zip.Entries) {
+      $targetPath = [System.IO.Path]::GetFullPath((Join-Path $resolvedOutputDir $entry.FullName))
+      if (-not $targetPath.StartsWith($fullDest, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Unsafe ZIP entry path: $($entry.FullName)"
+      }
+      if ([string]::IsNullOrEmpty($entry.Name)) {
+        New-Item -ItemType Directory -Path $targetPath -Force | Out-Null
+      } else {
+        $parent = Split-Path -Parent $targetPath
+        if (-not (Test-Path -LiteralPath $parent)) {
+          New-Item -ItemType Directory -Path $parent -Force | Out-Null
+        }
+        [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $targetPath, $true)
+      }
+    }
+  } finally {
+    $zip.Dispose()
+  }
 } else {
   if (-not (Test-Path -LiteralPath $resolvedStandaloneDir -PathType Container)) {
     throw "StandaloneDir not found: $StandaloneDir"

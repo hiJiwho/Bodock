@@ -15,6 +15,9 @@
 from __future__ import annotations
 
 import json
+import os
+import re
+import tempfile
 from collections import Counter
 from pathlib import Path
 
@@ -63,11 +66,14 @@ def reconcile_modules(modules: list[dict]) -> tuple[list[dict], list[str]]:
             continue
         mod_id = str(mod.get("id") or "").strip()
         sha = str(mod.get("sha256") or "").strip()
+        if not mod_id:
+            removed.append("(empty id)")
+            continue
 
         if mod_id in GHOST_IDS:
             removed.append(f"{mod_id} (ghost)")
             continue
-        if not sha and not _is_pending_system(mod):
+        if not re.fullmatch(r"[0-9a-fA-F]{64}", sha) and not _is_pending_system(mod):
             removed.append(f"{mod_id} (missing sha256)")
             continue
 

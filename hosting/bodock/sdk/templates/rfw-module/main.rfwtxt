@@ -1,0 +1,124 @@
+import core.widgets;
+import core.material;
+
+widget root = Container(
+  padding: [20.0],
+  decoration: {
+    type: "box",
+    color: 0xFF0A0D14,
+    borderRadius: [{ x: 20.0, y: 20.0 }],
+  },
+  child: Column(
+    crossAxisAlignment: "stretch",
+    mainAxisSize: "min",
+    children: [
+      Row(
+        mainAxisAlignment: "spaceBetween",
+        children: [
+          Text(
+            text: "__MODULE_NAME__",
+            style: {
+              color: 0xFFF8FAFC,
+              fontSize: 20.0,
+              fontWeight: "bold",
+            },
+          ),
+          Text(
+            text: "RFW Popup",
+            style: {
+              color: 0xFF22D3EE,
+              fontSize: 12.0,
+              fontWeight: "w600",
+            },
+          ),
+        ],
+      ),
+      SizedBox(height: 14.0),
+      Container(
+        padding: [14.0],
+        decoration: {
+          type: "box",
+          color: 0xFF151E30,
+          borderRadius: [{ x: 14.0, y: 14.0 }],
+        },
+        child: Column(
+          crossAxisAlignment: "start",
+          children: [
+            Text(
+              text: data.schoolName,
+              style: {
+                color: 0xFFF8FAFC,
+                fontSize: 16.0,
+                fontWeight: "w600",
+              },
+            ),
+            SizedBox(height: 4.0),
+            Text(
+              text: data.classLabel,
+              style: {
+                color: 0xFF94A3B8,
+                fontSize: 13.0,
+              },
+            ),
+            SizedBox(height: 10.0),
+            Text(
+              text: data.mealSummary,
+              style: {
+                color: 0xFF22D3EE,
+                fontSize: 13.0,
+              },
+            ),
+          ],
+        ),
+      ),
+      SizedBox(height: 14.0),
+      Container(
+        padding: [14.0],
+        decoration: {
+          type: "box",
+          color: 0xFF192236,
+          borderRadius: [{ x: 14.0, y: 14.0 }],
+        },
+        child: Row(
+          mainAxisAlignment: "spaceBetween",
+          children: [
+            Text(
+              text: data.counterText,
+              style: {
+                color: 0xFFF8FAFC,
+                fontSize: 24.0,
+                fontWeight: "bold",
+              },
+            ),
+            Row(
+              children: [
+                ElevatedButton(
+                  onPressed: event "increment" {},
+                  child: Text(text: "+1 카운트"),
+                ),
+                SizedBox(width: 8.0),
+                OutlinedButton(
+                  onPressed: event "reset" {},
+                  child: Text(text: "초기화"),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      SizedBox(height: 14.0),
+      ElevatedButton(
+        onPressed: event "sync_school" {},
+        child: Text(text: "학교 · 급식 동기화"),
+      ),
+      SizedBox(height: 10.0),
+      Text(
+        text: data.statusText,
+        style: {
+          color: 0xFF94A3B8,
+          fontSize: 12.0,
+        },
+      ),
+    ],
+  ),
+);

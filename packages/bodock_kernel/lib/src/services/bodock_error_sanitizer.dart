@@ -6,17 +6,17 @@ class BodockErrorSanitizer {
   BodockErrorSanitizer._();
 
   static final RegExp _querySecretPattern = RegExp(
-    r'''(\b(?:auth|key|api[_-]?key|client[_-]?secret|session[_-]?token|id_token|refresh_token|access_token|token|password|secret)=)([^&\s"'\)\}]+)''',
+    r'''(\b(?:auth|key|api[_-]?key|client[_-]?secret|session[_-]?token|id[_-]?token|refresh[_-]?token|access[_-]?token|private[_-]?key|code[_-]?verifier|token|password|secret)=)([^&\s"'\)\}]+)''',
     caseSensitive: false,
   );
 
   static final RegExp _bearerPattern = RegExp(
-    r'(\b(?:Bearer|Basic)\s+)([A-Za-z0-9\-._~+/]+=*)',
+    r'(\b(?:Bearer|Basic|Token|Digest)\s+)([A-Za-z0-9\-._~+/]+=*)',
     caseSensitive: false,
   );
 
   static final RegExp _headerSecretPattern = RegExp(
-    r'(\b(?:x-api-key|x-goog-api-key|authorization)\s*:\s*)(?!Bearer\b|Basic\b)([^\s,;\r\n"\x27\)\}]+)',
+    r'(\b(?:x-api-key|x-goog-api-key|x-auth-token|proxy-authorization|authorization|set-cookie|cookie)\s*:\s*)(?!Bearer\b|Basic\b|Token\b|Digest\b)([^\s,;\r\n"\x27\)\}]+)',
     caseSensitive: false,
   );
 
@@ -26,7 +26,7 @@ class BodockErrorSanitizer {
   );
 
   static final RegExp _jsonSecretPattern = RegExp(
-    r'("(?:idToken|id_token|refreshToken|refresh_token|accessToken|access_token|sessionToken|session_token|clientSecret|client_secret|authorization|password|apiKey|api_key|secret)"\s*:\s*")([^"]+)(")',
+    r'("(?:idToken|id_token|refreshToken|refresh_token|accessToken|access_token|sessionToken|session_token|clientSecret|client_secret|privateKey|private_key|codeVerifier|code_verifier|cookie|authorization|password|apiKey|api_key|secret)"\s*:\s*")([^"]+)(")',
     caseSensitive: false,
   );
 
@@ -65,10 +65,13 @@ void installBodockGlobalErrorHandlers({String appTag = 'Bo-dock'}) {
       debugPrint('[$appTag][FlutterError] $safeMsg');
     }
     if (previousFlutterError != null && kDebugMode) {
+      final safeStack = details.stack != null
+          ? StackTrace.fromString(BodockErrorSanitizer.sanitize(details.stack))
+          : null;
       previousFlutterError(
         FlutterErrorDetails(
           exception: safeMsg,
-          stack: details.stack,
+          stack: safeStack,
           library: details.library,
           context: details.context,
           silent: details.silent,

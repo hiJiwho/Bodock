@@ -21,6 +21,12 @@ void _writeBytesAtomically(File target, List<int> bytes) {
     try {
       tmp.renameSync(target.path);
     } on FileSystemException {
+      if (FileSystemEntity.isLinkSync(target.path)) {
+        throw FileSystemException(
+          'Refusing to overwrite symbolic link',
+          target.path,
+        );
+      }
       tmp.copySync(target.path);
     }
   } finally {
@@ -54,12 +60,21 @@ String _basename(String filePath) {
   return normalized.substring(idx + 1);
 }
 
+final RegExp _windowsReservedNameRe = RegExp(
+  r'^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$',
+  caseSensitive: false,
+);
+
 String _sanitizeSegment(String raw, {String fallback = 'default'}) {
   final cleaned = _basename(raw.trim())
       .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1F]'), '_')
+      .replaceAll(RegExp(r'[. ]+$'), '')
       .trim();
   if (cleaned.isEmpty || cleaned == '.' || cleaned == '..') {
     return fallback;
+  }
+  if (_windowsReservedNameRe.hasMatch(cleaned)) {
+    return '_$cleaned';
   }
   return cleaned;
 }
@@ -380,7 +395,8 @@ Future<int> cleanupOldTbpExtractCacheStorageImpl({
     final tmpDir = Directory.systemTemp;
     if (!tmpDir.existsSync()) return 0;
     final now = DateTime.now();
-    for (final entity in tmpDir.listSync()) {
+    for (final entity in tmpDir.listSync(followLinks: false)) {
+      if (entity is Link || FileSystemEntity.isLinkSync(entity.path)) continue;
       if (entity is! Directory) continue;
       final name = _basename(entity.path);
       if (!name.startsWith('bodock_tbp_') && !name.startsWith('bstTBP_')) {

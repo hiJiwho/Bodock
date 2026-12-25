@@ -7,6 +7,8 @@ namespace BodockInstaller;
 internal sealed class InstallEngine
 {
     private const int MaxRedirects = 5;
+    private const int MaxZipEntries = 25_000;
+    private const long MaxUnzippedBytes = 2L * 1024 * 1024 * 1024;
     private const long MaxDownloadBytes = 500L * 1024 * 1024;
 
     private static readonly HttpClient SharedHttp = new(new HttpClientHandler
@@ -149,7 +151,7 @@ internal sealed class InstallEngine
         var currentUrl = initialUrl;
         for (var hop = 0; hop <= MaxRedirects; hop++)
         {
-            if (!UrlValidator.IsAllowedDownloadUrl(currentUrl))
+            if (!UrlValidator.IsAllowedDownloadUrl(currentUrl, isRedirect: hop > 0))
                 throw new InvalidOperationException($"차단된 다운로드 URL입니다: {currentUrl}");
 
             using var req = new HttpRequestMessage(HttpMethod.Get, currentUrl);
@@ -190,6 +192,11 @@ internal sealed class InstallEngine
         var rootFull = Path.GetFullPath(targetDir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
 
         using var archive = ZipFile.OpenRead(zipPath);
+        if (archive.Entries.Count > MaxZipEntries)
+            throw new InvalidOperationException("ZIP 항목 수가 허용 한도를 초과했습니다.");
+
+        long totalUncompressed = 0;
+        var buffer = new byte[81920];
         foreach (var entry in archive.Entries)
         {
             var name = entry.FullName;
@@ -218,7 +225,19 @@ internal sealed class InstallEngine
                 Directory.CreateDirectory(parent);
 
             ProcessCleanupHelper.ExtractEntryWithRetry(
-                () => entry.ExtractToFile(destFull, overwrite: true),
+                () =>
+                {
+                    using var srcStream = entry.Open();
+                    using var dstStream = new FileStream(destFull, FileMode.Create, FileAccess.Write, FileShare.None);
+                    int read;
+                    while ((read = srcStream.Read(buffer, 0, buffer.Length)) > 0)
+                    {
+                        totalUncompressed += read;
+                        if (totalUncompressed > MaxUnzippedBytes)
+                            throw new InvalidOperationException("ZIP 압축 해제 크기가 허용 한도를 초과했습니다.");
+                        dstStream.Write(buffer, 0, read);
+                    }
+                },
                 name);
         }
     }

@@ -288,7 +288,7 @@
           return;
         }
         box.textContent = '';
-        rows.slice(0, 15).forEach((r) => {
+        (Array.isArray(rows) ? rows : []).slice(0, 15).forEach((r) => {
           const btn = document.createElement('button');
           btn.type = 'button';
           btn.className = 'school-opt';

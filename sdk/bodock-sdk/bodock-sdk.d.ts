@@ -293,6 +293,12 @@ export interface BodockSDK {
     requestRefresh(): Promise<void>;
   };
 
+  /** Safe external link / deep-link helpers. */
+  os: {
+    openUrl(url: string): Promise<boolean>;
+    openDeepLink(url: string, fallbackUrl?: string): Promise<boolean>;
+  };
+
   /** Backward-compatible UI helpers (delegates to toast.show). */
   ui: {
     toast(message: string): Promise<void>;

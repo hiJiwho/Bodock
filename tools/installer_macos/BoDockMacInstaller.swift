@@ -198,14 +198,26 @@ final class InstallerController: NSObject, NSApplicationDelegate, NSWindowDelega
         return url.scheme?.lowercased() == "https" && url.host?.lowercased() == kTrustedHost
     }
 
-    private func isAllowedDownloadURL(_ url: URL) -> Bool {
-        guard url.scheme?.lowercased() == "https", let host = url.host?.lowercased() else {
+    private func isAllowedDownloadURL(_ url: URL, isRedirect: Bool = false) -> Bool {
+        guard url.scheme?.lowercased() == "https",
+              url.user == nil,
+              url.password == nil,
+              (url.port == nil || url.port == 443),
+              let host = url.host?.lowercased() else {
             return false
         }
-        if host == "github.com" && (url.path.lowercased().hasPrefix("/hijiwho/bodock/") || url.path.lowercased().hasPrefix("/hijiwho/bodock-store/")) {
+        let pathLow = url.path.lowercased()
+        if host == "github.com" && (
+            pathLow.hasPrefix("/hijiwho/bodock/") ||
+            pathLow.hasPrefix("/hijiwho/bodock-releases/") ||
+            pathLow.hasPrefix("/hijiwho/bodock-store/")
+        ) {
             return true
         }
-        if host.hasSuffix(".githubusercontent.com") || host == kTrustedHost {
+        if host == kTrustedHost {
+            return true
+        }
+        if isRedirect && (host == "objects.githubusercontent.com" || host == "release-assets.githubusercontent.com") {
             return true
         }
         return false
@@ -386,13 +398,13 @@ final class InstallerController: NSObject, NSApplicationDelegate, NSWindowDelega
 
         case "createShortcutsAndAutostart":
             let autostart = payload["autostart"] as? Bool ?? true
-            let appPath = (payload["appPath"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? installedAppPath
+            let appPath = installedAppPath
             DispatchQueue.global(qos: .userInitiated).async {
                 self.handleCreateShortcutsAndAutostart(reqId: reqId, appPath: appPath, autostart: autostart)
             }
 
         case "launchApp":
-            let appPath = (payload["appPath"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? installedAppPath
+            let appPath = installedAppPath
             handleLaunchApp(appPath: appPath)
 
         default:
@@ -465,8 +477,10 @@ final class InstallerController: NSObject, NSApplicationDelegate, NSWindowDelega
     // MARK: - Stage 3: Extract via /usr/bin/ditto -xk, copy to /Applications/Bo-dock.app (fallback ~/Applications), clear quarantine
     private func handleExtractAndCopyApp(reqId: String, zipPath: String) {
         let fm = FileManager.default
-        guard !zipPath.isEmpty, fm.fileExists(atPath: zipPath) else {
-            sendError(reqId: reqId, message: "다운로드된 ZIP 파일을 찾을 수 없습니다.")
+        let resolvedZip = URL(fileURLWithPath: zipPath).standardizedFileURL.path
+        let tempPrefix = tempWorkDir.standardizedFileURL.path + "/"
+        guard !zipPath.isEmpty, resolvedZip.hasPrefix(tempPrefix), fm.fileExists(atPath: resolvedZip) else {
+            sendError(reqId: reqId, message: "허용되지 않거나 존재하지 않는 ZIP 경로입니다.")
             return
         }
 

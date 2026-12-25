@@ -31,6 +31,17 @@ class RemoteWallpaperService {
     'webp',
   ];
   static const int _minValidImageBytes = 1025;
+  static const int _maxWallpaperBytes = 20 * 1024 * 1024;
+  static const Set<String> _allowedWallpaperHosts = <String>{
+    'raw.githubusercontent.com',
+  };
+
+  @visibleForTesting
+  static bool isAllowedWallpaperUri(Uri uri) {
+    return uri.isScheme('https') &&
+        uri.userInfo.isEmpty &&
+        _allowedWallpaperHosts.contains(uri.host.toLowerCase());
+  }
 
   static const String _prefCachedPath =
       'bodock_github_default_wallpaper_path_v1';
@@ -118,7 +129,7 @@ class RemoteWallpaperService {
 
       for (final url in candidateUrls) {
         final uri = Uri.tryParse(url);
-        if (uri == null || !(uri.isScheme('http') || uri.isScheme('https'))) {
+        if (uri == null || !isAllowedWallpaperUri(uri)) {
           continue;
         }
 
@@ -151,11 +162,16 @@ class RemoteWallpaperService {
             continue;
           }
 
+          if (response.contentLength > _maxWallpaperBytes) {
+            await response.drain<void>().timeout(timeout);
+            continue;
+          }
           final bytes =
               await consolidateHttpClientResponseBytes(response).timeout(
             timeout,
           );
-          if (bytes.length < _minValidImageBytes) {
+          if (bytes.length < _minValidImageBytes ||
+              bytes.length > _maxWallpaperBytes) {
             continue;
           }
 

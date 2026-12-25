@@ -53,8 +53,12 @@ class WindowsDesktopShellService {
   ) =>
       runner('reg', args).timeout(regCommandTimeout);
 
-  static String canonicalRunCommand(String executablePath) =>
-      '"$executablePath" --desktop-takeover';
+  static String canonicalRunCommand(String executablePath) {
+    final clean = executablePath
+        .trim()
+        .replaceAll(RegExp(r'[\x00-\x1F\x7F"]'), '');
+    return '"$clean" --desktop-takeover';
+  }
 
   static Future<bool> _hasRunValue(
     String valueName,
@@ -316,9 +320,16 @@ class WindowsDesktopShellService {
 
   static Future<void> launchWindowsApp(String path) async {
     if (!Platform.isWindows) return;
+    final trimmed = path.trim();
+    if (trimmed.isEmpty ||
+        !trimmed.toLowerCase().endsWith('.lnk') ||
+        !RegExp(r'^[A-Za-z]:[\\/]').hasMatch(trimmed) ||
+        RegExp(r'[\x00-\x1F\x7F&|;><^%!"`]').hasMatch(trimmed)) {
+      return;
+    }
     await Process.start(
-      'cmd',
-      ['/c', 'start', '', path],
+      'explorer.exe',
+      [trimmed],
       runInShell: false,
       mode: ProcessStartMode.detached,
     );

@@ -18,10 +18,14 @@ internal static class UrlValidator
 
     private static readonly HashSet<string> AllowedStaticHosts = new(StringComparer.OrdinalIgnoreCase)
     {
-        "objects.githubusercontent.com",
-        "release-assets.githubusercontent.com",
         "install.753210.xyz",
         "bodock-install.web.app",
+    };
+
+    private static readonly HashSet<string> AllowedRedirectHosts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
     };
 
     private static readonly string[] AllowedMicrosoftHostSuffixes =
@@ -40,7 +44,7 @@ internal static class UrlValidator
         return AllowedOriginRegex.IsMatch(origin);
     }
 
-    public static bool IsAllowedDownloadUrl(string? url)
+    public static bool IsAllowedDownloadUrl(string? url, bool isRedirect = false)
     {
         if (!TryParseSafeHttpsUri(url, out var trimmed, out var uri))
             return false;
@@ -52,7 +56,10 @@ internal static class UrlValidator
         if (host == "github.com")
             return AllowedGitHubPathRegex.IsMatch(uri.AbsolutePath);
 
-        return AllowedStaticHosts.Contains(host);
+        if (AllowedStaticHosts.Contains(host))
+            return true;
+
+        return isRedirect && AllowedRedirectHosts.Contains(host);
     }
 
     public static bool IsAllowedExternalUrl(string? url)

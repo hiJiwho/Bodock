@@ -61,6 +61,26 @@ class _IoBodockLocalHtmlHost implements BodockLocalHtmlHost {
     headers.set('referrer-policy', 'no-referrer');
   }
 
+  static bool _isAllowedLoopbackHost(String? rawHost) {
+    if (rawHost == null || rawHost.trim().isEmpty) return false;
+    final lower = rawHost.trim().toLowerCase();
+    return lower == '127.0.0.1' ||
+        lower.startsWith('127.0.0.1:') ||
+        lower == 'localhost' ||
+        lower.startsWith('localhost:');
+  }
+
+  static bool _isAllowedLoopbackOrigin(String? rawOrigin) {
+    if (rawOrigin == null || rawOrigin.trim().isEmpty) return true;
+    final trimmed = rawOrigin.trim();
+    if (trimmed == 'null') return true;
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null || !uri.hasScheme) return false;
+    final host = uri.host.toLowerCase();
+    return (uri.scheme == 'http' || uri.scheme == 'https') &&
+        (host == '127.0.0.1' || host == 'localhost');
+  }
+
   @override
   Future<BodockHostedHtmlHandle> hostViaLoopbackHttp(String html) async {
     final bytes = utf8.encode(html);
@@ -70,6 +90,14 @@ class _IoBodockLocalHtmlHost implements BodockLocalHtmlHost {
       server.listen((HttpRequest request) async {
         try {
           _applySecurityHeaders(request.response.headers);
+          final hostHeader = request.headers.value(HttpHeaders.hostHeader);
+          final originHeader = request.headers.value('origin');
+          if (!_isAllowedLoopbackHost(hostHeader) ||
+              !_isAllowedLoopbackOrigin(originHeader)) {
+            request.response.statusCode = HttpStatus.forbidden;
+            await request.response.close();
+            return;
+          }
           final method = request.method.toUpperCase();
           if (method != 'GET' && method != 'HEAD') {
             request.response.statusCode = HttpStatus.methodNotAllowed;

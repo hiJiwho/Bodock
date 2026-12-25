@@ -23,5 +23,6 @@ export const theme = sdk.theme;
 export const storage = sdk.storage;
 export const widget = sdk.widget;
 export const ui = sdk.ui;
+export const os = sdk.os;
 
 export default sdk;

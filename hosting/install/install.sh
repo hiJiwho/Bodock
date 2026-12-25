@@ -67,10 +67,12 @@ ORIGIN_LOCAL_RE = re.compile(r"\Ahttp://(127\.0\.0\.1|localhost)(:[1-9][0-9]{0,4
 GITHUB_PATH_RE = re.compile(r"\A/hiJiwho/(Bodock-releases|Bodock|Codock)/")
 
 ALLOWED_STATIC_HOSTS = frozenset({
-    "objects.githubusercontent.com",
-    "release-assets.githubusercontent.com",
     "install.753210.xyz",
     "bodock-install.web.app",
+})
+ALLOWED_REDIRECT_HOSTS = frozenset({
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
 })
 
 MAX_REQUEST_BYTES = 64 * 1024
@@ -189,7 +191,7 @@ def validate_app_id(app_id: str) -> str:
     return normalized
 
 
-def validate_https_url(url: str, *, allow_file_for_test: bool = False) -> str:
+def validate_https_url(url: str, *, allow_file_for_test: bool = False, is_redirect: bool = False) -> str:
     if not isinstance(url, str) or not url.strip():
         raise InstallError("Missing download URL", 400, "validation_failed")
     raw = url.strip()
@@ -222,6 +224,8 @@ def validate_https_url(url: str, *, allow_file_for_test: bool = False) -> str:
         return raw
     if host in ALLOWED_STATIC_HOSTS:
         return raw
+    if is_redirect and host in ALLOWED_REDIRECT_HOSTS:
+        return raw
 
     raise InstallError(f"Download host '{host}' is not in allowlist", 403, "forbidden_url")
 
@@ -231,7 +235,7 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         resolved = urllib.parse.urljoin(req.full_url, newurl)
-        validate_https_url(resolved)
+        validate_https_url(resolved, is_redirect=True)
         return super().redirect_request(req, fp, code, msg, headers, resolved)
 
 
@@ -299,7 +303,13 @@ def validate_zip_safety(zip_path: Path) -> None:
                 raise InstallError("Zip archive exceeds uncompressed size limit", 400, "invalid_archive")
 
             if _is_zip_symlink(info):
-                link_target = zf.read(info).decode("utf-8", errors="strict")
+                if info.file_size > 4096:
+                    raise InstallError(f"Oversized symlink entry rejected: {name!r}", 400, "zip_slip")
+                with zf.open(info, "r") as lf:
+                    raw_link = lf.read(4097)
+                if len(raw_link) > 4096:
+                    raise InstallError(f"Oversized symlink entry rejected: {name!r}", 400, "zip_slip")
+                link_target = raw_link.decode("utf-8", errors="strict")
                 if "\x00" in link_target or link_target.startswith("/"):
                     raise InstallError(
                         f"Escaping symlink rejected: {name!r} -> {link_target!r}", 400, "zip_slip"
@@ -338,8 +348,27 @@ def extract_zip(zip_path: Path, extract_dir: Path) -> None:
         return
 
     # Pure-Python fallback when neither ditto nor unzip exists (e.g., minimal CI containers)
+    total_written = 0
+    root_real = os.path.realpath(str(extract_dir))
     with zipfile.ZipFile(zip_path, "r") as zf:
-        zf.extractall(extract_dir)
+        for info in zf.infolist():
+            name = info.filename
+            if not name or name.endswith("/"):
+                (extract_dir / name).mkdir(parents=True, exist_ok=True)
+                continue
+            target = (extract_dir / name).resolve()
+            if not (str(target) == root_real or str(target).startswith(root_real + os.sep)):
+                raise InstallError(f"Zip-slip entry rejected: {name!r}", 400, "zip_slip")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with zf.open(info, "r") as src_f, open(target, "wb") as dst_f:
+                while True:
+                    chunk = src_f.read(65536)
+                    if not chunk:
+                        break
+                    total_written += len(chunk)
+                    if total_written > MAX_UNZIPPED_BYTES:
+                        raise InstallError("Zip archive exceeds uncompressed size limit", 400, "invalid_archive")
+                    dst_f.write(chunk)
 
 
 def locate_app_bundle(extract_dir: Path, app_id: str) -> Path:

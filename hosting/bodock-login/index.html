@@ -153,7 +153,7 @@
     }
   }
 
-    (function(){var q=new URLSearchParams(location.search);if(q.get('embed')==='1'||q.get('chrome')==='0')document.documentElement.classList.add('embed-mode');if(q.get('action')==='logout'){clearCrossSubdomainSso();}})();
+    (function(){var q=new URLSearchParams(location.search);if(q.get('embed')==='1'||q.get('chrome')==='0')document.documentElement.classList.add('embed-mode');})();
   </script>
 </head>
 <body>
@@ -512,8 +512,13 @@
     function isAllowedRedirectOrigin(rawUrl) {
       try {
         const parsed = new URL(rawUrl);
+        if (parsed.username || parsed.password) return null;
         const h = parsed.hostname.toLowerCase();
         const isLocal = h === 'localhost' || h === '127.0.0.1';
+        if (isLocal && parsed.port) {
+          const portNum = Number(parsed.port);
+          if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) return null;
+        }
         if (parsed.protocol === 'http:') {
           return isLocal ? parsed.origin : null;
         }
@@ -534,6 +539,43 @@
         return null;
       }
     }
+
+    (function handleLogoutAction() {
+      const q = new URLSearchParams(location.search);
+      if (q.get('action') !== 'logout') return;
+      const refOrigin = document.referrer ? isAllowedRedirectOrigin(document.referrer) : null;
+      const isTrustedLogoutReferrer = Boolean(
+        document.referrer && (refOrigin || document.referrer.startsWith(location.origin + '/'))
+      );
+      const performLogout = () => {
+        clearCrossSubdomainSso();
+        try {
+          firebase.auth().signOut().catch((err) => {
+            console.warn('[bodock-login] Firebase signOut failed:', err);
+          });
+        } catch (err) {
+          console.warn('[bodock-login] Firebase signOut unavailable:', err);
+        }
+        if (statusEl) {
+          statusEl.style.color = '#00F5D4';
+          statusEl.textContent = '로그아웃되었습니다.';
+        }
+      };
+      if (isTrustedLogoutReferrer) {
+        performLogout();
+      } else if (statusEl) {
+        statusEl.textContent = '';
+        const msg = document.createElement('span');
+        msg.textContent = '로그아웃을 진행하시겠습니까? ';
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = '로그아웃 확인';
+        btn.style.marginLeft = '8px';
+        btn.addEventListener('click', performLogout);
+        statusEl.appendChild(msg);
+        statusEl.appendChild(btn);
+      }
+    })();
 
     async function completeRedirect(payload, destOverride) {
       statusEl.style.color = '#00F5D4';

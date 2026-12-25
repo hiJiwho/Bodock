@@ -195,17 +195,26 @@ namespace BoDockInstaller
 
         private bool IsAllowedDownloadUrl(string urlString)
         {
+            return IsAllowedDownloadUrl(urlString, false);
+        }
+
+        private bool IsAllowedDownloadUrl(string urlString, bool isRedirect)
+        {
             if (string.IsNullOrEmpty(urlString)) return false;
             Uri uri;
             if (!Uri.TryCreate(urlString, UriKind.Absolute, out uri)) return false;
             if (!string.Equals(uri.Scheme, "https", StringComparison.OrdinalIgnoreCase)) return false;
+            if (!string.IsNullOrEmpty(uri.UserInfo)) return false;
             string host = uri.Host.ToLowerInvariant();
-            return (host == "github.com" && (
+            if (host == "github.com" && (
                     uri.AbsolutePath.StartsWith("/hiJiwho/Bodock/", StringComparison.OrdinalIgnoreCase)
                     || uri.AbsolutePath.StartsWith("/hiJiwho/Bodock-releases/", StringComparison.OrdinalIgnoreCase)
                     || uri.AbsolutePath.StartsWith("/hiJiwho/Bodock-store/", StringComparison.OrdinalIgnoreCase)))
-                || host.EndsWith(".githubusercontent.com")
-                || host == TrustedHost;
+                return true;
+            if (host == TrustedHost) return true;
+            if (isRedirect && (host == "objects.githubusercontent.com" || host == "release-assets.githubusercontent.com"))
+                return true;
+            return false;
         }
 
         private async Task InitializeWebViewAsync()
@@ -369,16 +378,19 @@ namespace BoDockInstaller
                 string senderUrl = e.Source ?? "";
                 string currentUrl = (_webView != null && _webView.CoreWebView2 != null) ? (_webView.CoreWebView2.Source ?? "") : "";
 
-                bool senderTrusted = IsTrustedOrigin(senderUrl) || senderUrl.StartsWith("about:blank", StringComparison.OrdinalIgnoreCase) || senderUrl.StartsWith("data:", StringComparison.OrdinalIgnoreCase);
-                bool viewTrusted = IsTrustedOrigin(currentUrl) || currentUrl.StartsWith("about:blank", StringComparison.OrdinalIgnoreCase) || currentUrl.StartsWith("data:", StringComparison.OrdinalIgnoreCase);
+                bool senderIsTrustedOrigin = IsTrustedOrigin(senderUrl);
+                bool viewIsTrustedOrigin = IsTrustedOrigin(currentUrl);
+                bool isOfflinePage = senderUrl.StartsWith("about:blank", StringComparison.OrdinalIgnoreCase)
+                    && currentUrl.StartsWith("about:blank", StringComparison.OrdinalIgnoreCase);
 
-                if (!senderTrusted || !viewTrusted) return;
+                if (!(senderIsTrustedOrigin && viewIsTrustedOrigin) && !isOfflinePage) return;
 
                 string json = e.TryGetWebMessageAsString();
                 if (string.IsNullOrEmpty(json)) return;
 
                 string action = ExtractJsonString(json, "action");
                 string reqId = ExtractJsonString(json, "reqId");
+                if (isOfflinePage && action != "retry" && action != "close") return;
 
                 if (action == "uiReady")
                 {
@@ -516,7 +528,7 @@ namespace BoDockInstaller
                     try
                     {
                         string path = p.MainModule != null ? p.MainModule.FileName : "";
-                        if (!string.IsNullOrEmpty(path) && path.StartsWith(_installDir, StringComparison.OrdinalIgnoreCase))
+                        if (!string.IsNullOrEmpty(path) && IsPathInsideDirectory(path, _installDir))
                         {
                             p.Kill();
                             p.WaitForExit(3000);
@@ -622,11 +634,57 @@ namespace BoDockInstaller
                     return;
                 }
 
+                if (!IsPathInsideDirectory(zipPath, _tempWorkDir))
+                {
+                    SendError(reqId, "허용되지 않은 ZIP 경로입니다.");
+                    return;
+                }
                 string stagingDir = Path.Combine(_tempWorkDir, "extracted");
                 if (Directory.Exists(stagingDir)) Directory.Delete(stagingDir, true);
                 Directory.CreateDirectory(stagingDir);
 
-                ZipFile.ExtractToDirectory(zipPath, stagingDir);
+                string rootFull = Path.GetFullPath(stagingDir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                const int maxZipEntries = 25000;
+                const long maxUnzippedBytes = 2L * 1024 * 1024 * 1024;
+                long totalExtracted = 0;
+                byte[] copyBuf = new byte[81920];
+                using (ZipArchive archive = ZipFile.OpenRead(zipPath))
+                {
+                    if (archive.Entries.Count > maxZipEntries)
+                        throw new InvalidOperationException("ZIP 항목 수가 허용 한도를 초과했습니다.");
+                    foreach (ZipArchiveEntry entry in archive.Entries)
+                    {
+                        string entryName = entry.FullName;
+                        if (string.IsNullOrWhiteSpace(entryName)) continue;
+                        if (Path.IsPathRooted(entryName) || (entryName.Length >= 2 && char.IsLetter(entryName[0]) && entryName[1] == ':'))
+                            throw new InvalidOperationException("안전하지 않은 ZIP 경로가 거부되었습니다.");
+                        int unixMode = (entry.ExternalAttributes >> 16) & 0xF000;
+                        if (unixMode == 0xA000)
+                            throw new InvalidOperationException("심볼릭 링크 ZIP 항목이 거부되었습니다.");
+                        string destFull = Path.GetFullPath(Path.Combine(rootFull, entryName));
+                        if (!destFull.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidOperationException("Zip-slip 경로 이탈이 차단되었습니다.");
+                        if (entryName.EndsWith("/") || entryName.EndsWith("\\") || string.IsNullOrEmpty(entry.Name))
+                        {
+                            Directory.CreateDirectory(destFull);
+                            continue;
+                        }
+                        string parent = Path.GetDirectoryName(destFull);
+                        if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
+                        using (Stream srcStream = entry.Open())
+                        using (FileStream dstStream = new FileStream(destFull, FileMode.Create, FileAccess.Write, FileShare.None))
+                        {
+                            int n;
+                            while ((n = srcStream.Read(copyBuf, 0, copyBuf.Length)) > 0)
+                            {
+                                totalExtracted += n;
+                                if (totalExtracted > maxUnzippedBytes)
+                                    throw new InvalidOperationException("ZIP 압축 해제 크기가 허용 한도를 초과했습니다.");
+                                dstStream.Write(copyBuf, 0, n);
+                            }
+                        }
+                    }
+                }
 
                 // Handle case where ZIP wraps all files in a single top-level directory
                 string sourceRoot = stagingDir;
@@ -1040,7 +1098,7 @@ namespace BoDockInstaller
 
                 // Remove install directory (schedule self-destruct if running from inside _installDir)
                 string selfPath = Application.ExecutablePath ?? "";
-                bool runningInsideInstallDir = selfPath.StartsWith(_installDir, StringComparison.OrdinalIgnoreCase);
+                bool runningInsideInstallDir = IsPathInsideDirectory(selfPath, _installDir);
 
                 if (Directory.Exists(_installDir))
                 {
@@ -1174,13 +1232,14 @@ namespace BoDockInstaller
                     return;
                 }
 
+                string sessionDllDir = Path.Combine(Path.GetTempPath(), "BoDockInstaller_Libs_" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(sessionDllDir);
+
                 // Resolve embedded WebView2 managed DLLs
                 AppDomain.CurrentDomain.AssemblyResolve += (sender, resolveArgs) =>
                 {
                     string dllName = new AssemblyName(resolveArgs.Name).Name + ".dll";
-                    string tempDllDir = Path.Combine(Path.GetTempPath(), "BoDockInstaller_Libs");
-                    Directory.CreateDirectory(tempDllDir);
-                    string dllPath = Path.Combine(tempDllDir, dllName);
+                    string dllPath = Path.Combine(sessionDllDir, dllName);
 
                     Assembly asm = Assembly.GetExecutingAssembly();
                     using (Stream stream = asm.GetManifestResourceStream(dllName))
@@ -1189,12 +1248,9 @@ namespace BoDockInstaller
                         {
                             try
                             {
-                                if (!File.Exists(dllPath))
+                                using (FileStream fs = new FileStream(dllPath, FileMode.Create, FileAccess.Write, FileShare.None))
                                 {
-                                    using (FileStream fs = new FileStream(dllPath, FileMode.Create, FileAccess.Write))
-                                    {
-                                        stream.CopyTo(fs);
-                                    }
+                                    stream.CopyTo(fs);
                                 }
                                 return Assembly.LoadFrom(dllPath);
                             }
@@ -1204,7 +1260,7 @@ namespace BoDockInstaller
                     return null;
                 };
 
-                ExtractNativeLoader();
+                ExtractNativeLoader(sessionDllDir);
 
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
@@ -1212,25 +1268,24 @@ namespace BoDockInstaller
             }
         }
 
-        private static void ExtractNativeLoader()
+        private static void ExtractNativeLoader(string sessionDllDir)
         {
             try
             {
-                string tempDllDir = Path.Combine(Path.GetTempPath(), "BoDockInstaller_Libs");
-                Directory.CreateDirectory(tempDllDir);
-                string loaderPath = Path.Combine(tempDllDir, "WebView2Loader.dll");
+                Directory.CreateDirectory(sessionDllDir);
+                string loaderPath = Path.Combine(sessionDllDir, "WebView2Loader.dll");
                 Assembly asm = Assembly.GetExecutingAssembly();
                 using (Stream stream = asm.GetManifestResourceStream("WebView2Loader.dll"))
                 {
-                    if (stream != null && !File.Exists(loaderPath))
+                    if (stream != null)
                     {
-                        using (FileStream fs = new FileStream(loaderPath, FileMode.Create, FileAccess.Write))
+                        using (FileStream fs = new FileStream(loaderPath, FileMode.Create, FileAccess.Write, FileShare.None))
                         {
                             stream.CopyTo(fs);
                         }
                     }
                 }
-                SetDllDirectory(tempDllDir);
+                SetDllDirectory(sessionDllDir);
             }
             catch { }
         }

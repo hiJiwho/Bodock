@@ -121,20 +121,42 @@ class BodockSubWindowArgs {
     );
   }
 
+  static String _sanitizeCliValue(String value) =>
+      value.replaceAll(RegExp(r'[\x00-\x1F\x7F]'), '').trim();
+
+  static bool _isAllowedSubWindowUrl(String rawUrl) {
+    final uri = Uri.tryParse(rawUrl);
+    if (uri == null || !uri.hasScheme) return false;
+    final scheme = uri.scheme.toLowerCase();
+    return (scheme == 'http' || scheme == 'https') &&
+        uri.host.trim().isNotEmpty &&
+        uri.userInfo.isEmpty;
+  }
+
   /// Serializes into CLI arguments for `Process.start(Platform.resolvedExecutable, ...)`.
   List<String> toCliArgs() {
-    final result = <String>['--module=$moduleId'];
-    if (role != null && role!.trim().isNotEmpty) {
-      result.add('--role=${role!.trim()}');
+    final safeModule = _sanitizeCliValue(moduleId);
+    final result = <String>['--module=$safeModule'];
+    if (role != null) {
+      final safeRole = _sanitizeCliValue(role!);
+      if (safeRole.isNotEmpty) {
+        result.add('--role=$safeRole');
+      }
     }
     if (bare) {
       result.add('--bare=1');
     }
-    if (title != null && title!.trim().isNotEmpty) {
-      result.add('--title=${title!.trim()}');
+    if (title != null) {
+      final safeTitle = _sanitizeCliValue(title!);
+      if (safeTitle.isNotEmpty) {
+        result.add('--title=$safeTitle');
+      }
     }
-    if (url != null && url!.trim().isNotEmpty) {
-      result.add('--url=${url!.trim()}');
+    if (url != null) {
+      final safeUrl = _sanitizeCliValue(url!);
+      if (safeUrl.isNotEmpty && _isAllowedSubWindowUrl(safeUrl)) {
+        result.add('--url=$safeUrl');
+      }
     }
     return result;
   }

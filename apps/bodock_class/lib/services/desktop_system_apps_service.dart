@@ -142,22 +142,50 @@ $out | Sort-Object name | ConvertTo-Json -Compress
     return const [];
   }
 
+  @visibleForTesting
+  static bool isSafeDesktopLaunchPath(
+    String launchPath, {
+    required bool isWindows,
+    required bool isMacOs,
+  }) {
+    final trimmed = launchPath.trim();
+    if (trimmed.isEmpty ||
+        trimmed.startsWith('-') ||
+        RegExp(r'[\x00-\x1F\x7F&|;><^%!"`]').hasMatch(trimmed)) {
+      return false;
+    }
+    if (isWindows) {
+      return trimmed.toLowerCase().endsWith('.lnk') &&
+          RegExp(r'^[A-Za-z]:[\\/]').hasMatch(trimmed);
+    }
+    if (isMacOs) {
+      return trimmed.startsWith('/') && trimmed.toLowerCase().endsWith('.app');
+    }
+    return false;
+  }
+
   static Future<bool> launchDesktopApp(String launchPath) async {
-    if (kIsWeb || launchPath.isEmpty) return false;
+    if (kIsWeb || launchPath.trim().isEmpty) return false;
+    final trimmed = launchPath.trim();
+    if (!isSafeDesktopLaunchPath(
+      trimmed,
+      isWindows: Platform.isWindows,
+      isMacOs: Platform.isMacOS,
+    )) {
+      return false;
+    }
     try {
       if (Platform.isWindows) {
-        // Avoid nested `cmd /c` with `runInShell: true` which breaks `start ""` quoting
-        // on paths containing spaces (e.g. Start Menu `.lnk` shortcuts).
         await Process.start(
-          'cmd',
-          ['/c', 'start', '', launchPath],
+          'explorer.exe',
+          [trimmed],
           runInShell: false,
           mode: ProcessStartMode.detached,
         );
         return true;
       }
       if (Platform.isMacOS) {
-        await Process.start('open', ['-a', launchPath]);
+        await Process.start('open', ['-a', trimmed]);
         return true;
       }
     } catch (_) {}

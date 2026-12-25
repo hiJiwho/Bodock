@@ -667,8 +667,11 @@ class BodockDriveWriteService {
   }) async {
     final escapedName =
         folderName.replaceAll(r'\', r'\\').replaceAll("'", r"\'");
-    final parentClause =
-        (parentId != null && parentId.isNotEmpty) ? " and '$parentId' in parents" : '';
+    final escapedParentId =
+        parentId?.replaceAll(r'\', r'\\').replaceAll("'", r"\'");
+    final parentClause = (escapedParentId != null && escapedParentId.isNotEmpty)
+        ? " and '$escapedParentId' in parents"
+        : '';
     final q = Uri.encodeComponent(
       "name='$escapedName' and mimeType='application/vnd.google-apps.folder' and trashed=false$parentClause",
     );
@@ -779,7 +782,7 @@ class BodockDriveWriteService {
     final isUpdate = existingFileId != null && existingFileId.isNotEmpty;
     final uri = isUpdate
         ? Uri.parse(
-            '$_driveUploadApi/$existingFileId?uploadType=multipart&fields=id,name,mimeType',
+            '$_driveUploadApi/${Uri.encodeComponent(existingFileId)}?uploadType=multipart&fields=id,name,mimeType',
           )
         : Uri.parse(
             '$_driveUploadApi?uploadType=multipart&fields=id,name,mimeType',

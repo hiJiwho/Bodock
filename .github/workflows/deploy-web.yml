@@ -36,18 +36,20 @@ jobs:
   deploy-firebase:
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
     steps:
       - name: Checkout Bodock
         uses: actions/checkout@v5
         with:
           path: Bodock
+          persist-credentials: false
 
       - name: Checkout Codock
         uses: actions/checkout@v5
         with:
           repository: hiJiwho/Codock
           path: Codock
+          persist-credentials: false
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
@@ -155,7 +157,6 @@ jobs:
       - name: Deploy Firebase Hosting (bodock project)
         working-directory: Bodock
         env:
-          GOOGLE_APPLICATION_CREDENTIALS: /tmp/firebase-sa.json
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_BODOCK }}
         run: |
           if [[ -z "${FIREBASE_SERVICE_ACCOUNT:-}" ]]; then
@@ -175,11 +176,12 @@ jobs:
             echo "::warning title=Live Hosting Deploy Skipped::${MSG}"
             exit 0
           fi
-          printf '%s' "${FIREBASE_SERVICE_ACCOUNT}" > /tmp/firebase-sa.json
-          chmod 600 /tmp/firebase-sa.json
-          trap 'rm -f /tmp/firebase-sa.json' EXIT
-          node -e "JSON.parse(require('fs').readFileSync('/tmp/firebase-sa.json','utf8'))"
-          npx --yes firebase-tools deploy --project bodock \
+          umask 077
+          SA_FILE="$(mktemp "${RUNNER_TEMP:-/tmp}/firebase-sa.XXXXXX.json")"
+          trap 'rm -f "$SA_FILE"' EXIT
+          printf '%s' "${FIREBASE_SERVICE_ACCOUNT}" > "$SA_FILE"
+          node -e "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'))" "$SA_FILE"
+          GOOGLE_APPLICATION_CREDENTIALS="$SA_FILE" npx --yes firebase-tools@13.35.1 deploy --project bodock \
             --only hosting:bdmsys,hosting:bdmmod,hosting:bodock-by-jiwho
 
       # NOTE (BDK-R9-04): jiwhosboardest project hosts bodock, bdo, clouddock,
@@ -189,7 +191,6 @@ jobs:
       - name: Deploy Firebase Hosting (jiwhosboardest project)
         working-directory: Bodock
         env:
-          GOOGLE_APPLICATION_CREDENTIALS: /tmp/firebase-sa-legacy.json
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JIWHOSBOARDEST }}
         run: |
           if [[ -z "${FIREBASE_SERVICE_ACCOUNT:-}" ]]; then
@@ -205,9 +206,10 @@ jobs:
             echo "::warning title=jiwhosboardest Hosting Deploy Skipped::${MSG}"
             exit 0
           fi
-          printf '%s' "${FIREBASE_SERVICE_ACCOUNT}" > /tmp/firebase-sa-legacy.json
-          chmod 600 /tmp/firebase-sa-legacy.json
-          trap 'rm -f /tmp/firebase-sa-legacy.json' EXIT
-          node -e "JSON.parse(require('fs').readFileSync('/tmp/firebase-sa-legacy.json','utf8'))"
-          npx --yes firebase-tools deploy --project jiwhosboardest \
+          umask 077
+          SA_FILE="$(mktemp "${RUNNER_TEMP:-/tmp}/firebase-sa-legacy.XXXXXX.json")"
+          trap 'rm -f "$SA_FILE"' EXIT
+          printf '%s' "${FIREBASE_SERVICE_ACCOUNT}" > "$SA_FILE"
+          node -e "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'))" "$SA_FILE"
+          GOOGLE_APPLICATION_CREDENTIALS="$SA_FILE" npx --yes firebase-tools@13.35.1 deploy --project jiwhosboardest \
             --only hosting:bodock,hosting:bdo,hosting:clouddock,hosting:bodock-teacher,hosting:boteach,hosting:bdm,hosting:bodock-login,hosting:bodock-admin

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -92,11 +93,26 @@ class BodockStandaloneHostApi implements BodockHostApi {
     }
   }
 
+  static bool _isSafeExternalHttpUrl(String rawUrl) {
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty || RegExp(r'[\x00-\x1F\x7F]').hasMatch(trimmed)) {
+      return false;
+    }
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null || !uri.hasScheme) return false;
+    final scheme = uri.scheme.toLowerCase();
+    return (scheme == 'http' || scheme == 'https') &&
+        uri.host.trim().isNotEmpty &&
+        uri.userInfo.isEmpty;
+  }
+
   @override
   Future<bool> openExternalUrl(String url) async {
+    final trimmed = url.trim();
+    if (!_isSafeExternalHttpUrl(trimmed)) return false;
     final cb = _config.onOpenExternalUrl;
     if (cb != null) {
-      return await cb(url);
+      return await cb(trimmed);
     }
     return false;
   }
@@ -316,6 +332,15 @@ class _StandalonePdfHostApi implements BodockPdfHostApi {
     };
   }
 
+  static const int _maxAnnotationJsonBytes = 4 * 1024 * 1024;
+
+  static bool _isValidPdfAnnotationPath(String path) {
+    if (path.isEmpty || RegExp(r'[\x00-\x1F\x7F]').hasMatch(path)) {
+      return false;
+    }
+    return path.toLowerCase().endsWith('.pdf');
+  }
+
   @override
   Future<Map<String, dynamic>> loadAnnotations(String pdfPath) async {
     final clean = pdfPath.trim();
@@ -323,6 +348,14 @@ class _StandalonePdfHostApi implements BodockPdfHostApi {
       return {
         'ok': true,
         'hostMode': BodockHostMode.standalone.id,
+        'pages': const <String, dynamic>{},
+      };
+    }
+    if (!_isValidPdfAnnotationPath(clean)) {
+      return {
+        'ok': false,
+        'hostMode': BodockHostMode.standalone.id,
+        'error': 'Invalid PDF path',
         'pages': const <String, dynamic>{},
       };
     }
@@ -367,11 +400,18 @@ class _StandalonePdfHostApi implements BodockPdfHostApi {
     int currentPage = 1,
   }) async {
     final clean = pdfPath.trim();
-    if (clean.isEmpty) {
+    if (clean.isEmpty || !_isValidPdfAnnotationPath(clean)) {
       return {
         'ok': false,
         'hostMode': BodockHostMode.standalone.id,
-        'error': 'pdfPath is required',
+        'error': 'Valid .pdf path is required',
+      };
+    }
+    if (utf8.encode(jsonEncode(pages)).length > _maxAnnotationJsonBytes) {
+      return {
+        'ok': false,
+        'hostMode': BodockHostMode.standalone.id,
+        'error': 'Annotation payload exceeds size limit',
       };
     }
     _host._pdfAnnotationsMemory[clean] = Map<String, dynamic>.from(pages);

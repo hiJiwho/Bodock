@@ -151,6 +151,7 @@ internal sealed class MainForm : Form
             var core = _webView.CoreWebView2;
             core.Settings.AreHostObjectsAllowed = false;
             core.Settings.AreDefaultContextMenusEnabled = false;
+            core.Settings.AreDevToolsEnabled = false;
             core.Settings.IsStatusBarEnabled = false;
             core.Settings.UserAgent = core.Settings.UserAgent + LauncherUaToken;
 
@@ -313,7 +314,7 @@ internal sealed class MainForm : Form
     private async void OnWebMessageReceivedAsync(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         var core = _webView.CoreWebView2;
-        if (core is null || !UrlValidator.IsAllowedOrigin(core.Source))
+        if (core is null || !UrlValidator.IsAllowedOrigin(core.Source) || !UrlValidator.IsAllowedOrigin(e.Source))
         {
             return;
         }

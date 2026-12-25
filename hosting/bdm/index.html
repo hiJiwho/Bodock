@@ -215,7 +215,8 @@
 
       // 0. QR (Zero-Persistence CloudDock QR Session Module: class.basic.qr / teacher.basic.qr)
       if (modId === 'qr') {
-        const sid = (new URLSearchParams(location.search).get('sid')) || (crypto.randomUUID ? crypto.randomUUID().slice(0, 12) : String(Date.now()));
+        const rawSid = (new URLSearchParams(location.search).get('sid') || '').trim();
+        const sid = /^[A-Za-z0-9_-]{6,64}$/.test(rawSid) ? rawSid : (crypto.randomUUID ? crypto.randomUUID().slice(0, 12) : String(Date.now()));
         const connectUrl = `https://clouddock.753210.xyz/connect/?role=teacher&sid=${encodeURIComponent(sid)}&school=${encodeURIComponent(roomKey)}`;
         body.replaceChildren();
         const box = document.createElement('div');
@@ -387,7 +388,7 @@
             if (j.ok && j.timetable) {
               const next = {};
               days.forEach((d, di) => {
-                (j.timetable[d] || []).forEach((item) => {
+                (Array.isArray(j.timetable && j.timetable[d]) ? j.timetable[d] : []).forEach((item) => {
                   next[`${di}_${item.period}`] = item.teacher ? `${item.subject}(${item.teacher})` : item.subject;
                 });
               });

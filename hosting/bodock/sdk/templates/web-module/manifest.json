@@ -1,0 +1,41 @@
+{
+  "id": "starter-web",
+  "name": "Bo-dock Web Starter",
+  "version": "1.0.0",
+  "tier": "third",
+  "format": "web.BDM",
+  "category": "tools",
+  "description": "학교 프로필, 오늘의 급식, 시간표, KV 메모 카운터를 포함한 Bo-dock 서드파티 웹 모듈 스타터",
+  "entry": "index.html",
+  "icon": "widgets",
+  "accentColor": "#3B82F6",
+  "permissions": [
+    "storage",
+    "theme",
+    "toast",
+    "school",
+    "neis",
+    "timetable",
+    "kv"
+  ],
+  "modes": [
+    "classroom",
+    "teacher"
+  ],
+  "developer": {
+    "name": "Bo-dock Developer",
+    "github": "@bodock-dev"
+  },
+  "presentation": "fullScreen",
+  "widget": {
+    "enabled": true,
+    "entry": "widget.html",
+    "defaultSpanX": 2,
+    "defaultSpanY": 2,
+    "minSpanX": 1,
+    "minSpanY": 1,
+    "maxSpanX": 4,
+    "maxSpanY": 4,
+    "refreshSec": 300
+  }
+}

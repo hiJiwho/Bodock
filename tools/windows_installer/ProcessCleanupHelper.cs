@@ -237,7 +237,7 @@ internal static class ProcessCleanupHelper
                 var nameMatch = !string.IsNullOrWhiteSpace(proc.ProcessName) &&
                                 nameSet.Contains(proc.ProcessName);
 
-                if (inInstallDir || nameMatch)
+                if (inInstallDir || (string.IsNullOrWhiteSpace(modulePath) && nameMatch))
                 {
                     targets.Add(proc);
                 }
