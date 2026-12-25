@@ -3164,8 +3164,12 @@ class BodockModuleManager extends ChangeNotifier {
             reqHost == 'localhost:$boundPort';
         final reqOrigin = (req.headers.value('origin') ?? '').trim();
         final allowedLoopbackOrigin = reqOrigin.isEmpty ||
-            reqOrigin == 'https://login.bodock.753210.xyz' ||
-            reqOrigin == 'https://bodock-login.web.app' ||
+            reqOrigin == BodockDomains.loginPortalBaseUrl ||
+            BodockDomains.legacyExternalAliases.entries.any(
+              (entry) =>
+                  entry.value == BodockDomains.loginPortalBaseUrl &&
+                  reqOrigin == 'https://${entry.key}',
+            ) ||
             reqOrigin == 'http://127.0.0.1:$boundPort' ||
             reqOrigin == 'http://localhost:$boundPort';
         if (!validLoopbackHost || !allowedLoopbackOrigin) {

@@ -887,7 +887,7 @@
       updateOtpDom();
     }
 
-    document.addEventListener('click', (ev) => {
+    function handleDelegatedClick(ev) {
       const stopEl = ev.target.closest('[data-stop-prop]');
       if (stopEl) {
         ev.stopPropagation();
@@ -935,6 +935,12 @@
       } else if (action === 'quick-action') {
         sendQuickAction(actionEl.dataset.kind, actionEl.dataset.msg, actionEl.dataset.target);
       }
+    }
+
+    workspaceEl.addEventListener('click', handleDelegatedClick);
+    document.addEventListener('click', (ev) => {
+      if (workspaceEl && workspaceEl.contains(ev.target)) return;
+      handleDelegatedClick(ev);
     });
 
     renderAll();

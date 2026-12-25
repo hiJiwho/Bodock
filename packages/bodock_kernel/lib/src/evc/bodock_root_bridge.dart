@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'bodock_bdm_spec.dart';
+import '../runtime/bodock_domains.dart';
 import '../services/bodock_url_policy.dart';
 import 'bodock_module_crypto.dart';
 import '../standalone/bodock_host_api.dart';
@@ -1277,7 +1278,7 @@ class BodockRootBridge {
               (origin == 'null' ||
                   (!origin.startsWith('http://127.0.0.1:') &&
                       !origin.startsWith('http://localhost:') &&
-                      !origin.startsWith('https://login.bodock.753210.xyz')));
+                      !origin.startsWith(BodockDomains.loginPortalBaseUrl)));
           if (!validHost || badOrigin) {
             req.response
               ..statusCode = HttpStatus.forbidden
@@ -1301,9 +1302,12 @@ class BodockRootBridge {
             ..write(htmlResponse);
           await req.response.close();
         } catch (e) {
+          debugPrint('[BodockRootBridge] loopback callback error: $e');
           try {
             await req.response.close();
-          } catch (_) {}
+          } catch (closeErr) {
+            debugPrint('[BodockRootBridge] loopback response close failed: $closeErr');
+          }
         }
       }
     }());

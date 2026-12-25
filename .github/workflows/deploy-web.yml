@@ -64,7 +64,9 @@ jobs:
 
       - name: Test Firebase Functions (full suite)
         working-directory: Bodock/functions
-        run: node --test test/*.test.mjs
+        run: |
+          test -f test/bdm_cloud.test.mjs
+          node --test test/*.test.mjs
 
       - name: Test Cross-Subdomain SSO Bridge, Landing Pages & Hosting/CSP Regressions
         working-directory: Bodock

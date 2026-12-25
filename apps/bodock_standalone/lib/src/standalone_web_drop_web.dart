@@ -95,7 +95,9 @@ VoidCallback bodockStandaloneAttachWebDrop({
       unawaited(loadEndSub?.cancel());
       try {
         reader.abort();
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[BodockStandalone] FileReader abort error: $e');
+      }
     };
 
     errorSub = reader.onError.listen((_) {

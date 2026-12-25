@@ -509,8 +509,7 @@ Future<BodockTbpDownloadResult> handleTbpDownloadRequestImpl({
       http.StreamedResponse? streamed;
       for (var hop = 0; hop <= maxRedirects; hop++) {
         final req = http.Request('GET', currentUri)
-          ..followRedirects = false
-          ..maxRedirects = 0;
+          ..followRedirects = false;
         final candidate = await httpClient.send(req).timeout(timeout);
         if (candidate.statusCode >= 300 &&
             candidate.statusCode < 400 &&
