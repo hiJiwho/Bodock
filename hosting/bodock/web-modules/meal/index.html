@@ -235,7 +235,9 @@
             const cleanUrl = location.pathname + (qStr ? '?' + qStr : '') + (hStr ? '#' + hStr : '');
             history.replaceState(null, '', cleanUrl);
           }
-        } catch (_) {}
+        } catch (err) {
+          console.debug('[meal] scrubSensitiveUrlParams failed:', err);
+        }
       }
 
       function resolveAuthToken() {
@@ -243,7 +245,7 @@
         const fromQuery = (params.get('firebaseIdToken') || params.get('idToken') || params.get('auth') || '').trim();
         const incoming = fromHash || fromQuery;
         if (incoming) {
-          try { sessionStorage.setItem(AUTH_STORAGE_KEY, incoming); } catch (_) {}
+          try { sessionStorage.setItem(AUTH_STORAGE_KEY, incoming); } catch (err) { console.debug('[meal] failed to persist auth token:', err); }
           scrubSensitiveUrlParams();
           return incoming;
         }
@@ -274,7 +276,9 @@
             $('authHint').textContent = '로그인된 교사 계정: ' + teacherLabel;
             $('loginBtn').textContent = teacherLabel;
           }
-        } catch (_) {}
+        } catch (err) {
+          console.debug('[meal] loadPrefs failed:', err);
+        }
       }
 
       function savePrefs() {
@@ -285,7 +289,9 @@
             schulCode: $('schulCode').value.trim(),
             senderName: $('senderName').value.trim(),
           }));
-        } catch (_) {}
+        } catch (err) {
+          console.debug('[meal] savePrefs failed:', err);
+        }
       }
 
       function showStatus(kind, msg) {

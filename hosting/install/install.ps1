@@ -80,7 +80,9 @@ function Confirm-OriginConsent {
                 return $true
             }
         }
-    } catch {}
+    } catch {
+        Write-AgentLog -Level 'DEBUG' -Message ("Failed to read trusted origins: " + $_.Exception.Message)
+    }
 
     $approved = $false
     try {
@@ -111,7 +113,9 @@ function Confirm-OriginConsent {
             $tmpTrust = $TrustedOriginsPath + '.tmp'
             ConvertTo-Json -InputObject @($list) | Set-Content -Path $tmpTrust -Encoding ASCII
             Move-Item -Path $tmpTrust -Destination $TrustedOriginsPath -Force
-        } catch {}
+        } catch {
+            Write-AgentLog -Level 'DEBUG' -Message ("Failed to persist trusted origins: " + $_.Exception.Message)
+        }
     }
     return $approved
 }
@@ -215,8 +219,12 @@ function Send-JsonResponse {
     } catch {
         Write-AgentLog -Level 'WARN' -Message ("Failed to write response: " + $_.Exception.Message)
     } finally {
-        try { $Response.OutputStream.Close() } catch {}
-        try { $Response.Close() } catch {}
+        try { $Response.OutputStream.Close() } catch {
+            Write-AgentLog -Level 'DEBUG' -Message ("Failed to close response output stream: " + $_.Exception.Message)
+        }
+        try { $Response.Close() } catch {
+            Write-AgentLog -Level 'DEBUG' -Message ("Failed to close response: " + $_.Exception.Message)
+        }
     }
 }
 
@@ -233,7 +241,9 @@ function Send-NoContentResponse {
     } catch {
         Write-AgentLog -Level 'WARN' -Message ("Failed to write empty response: " + $_.Exception.Message)
     } finally {
-        try { $Response.Close() } catch {}
+        try { $Response.Close() } catch {
+            Write-AgentLog -Level 'DEBUG' -Message ("Failed to close empty response: " + $_.Exception.Message)
+        }
     }
 }
 
@@ -756,7 +766,13 @@ try {
     }
     try {
         if ($listener.IsListening) { $listener.Stop() }
-    } catch {}
-    try { $listener.Close() } catch {}
-    try { ([IDisposable]$listener).Dispose() } catch {}
+    } catch {
+        Write-AgentLog -Level 'DEBUG' -Message ("Failed to stop HTTP listener: " + $_.Exception.Message)
+    }
+    try { $listener.Close() } catch {
+        Write-AgentLog -Level 'DEBUG' -Message ("Failed to close HTTP listener: " + $_.Exception.Message)
+    }
+    try { ([IDisposable]$listener).Dispose() } catch {
+        Write-AgentLog -Level 'DEBUG' -Message ("Failed to dispose HTTP listener: " + $_.Exception.Message)
+    }
 }

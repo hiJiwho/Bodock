@@ -225,7 +225,9 @@
             const cleanUrl = location.pathname + (qStr ? '?' + qStr : '') + (hStr ? '#' + hStr : '');
             history.replaceState(null, '', cleanUrl);
           }
-        } catch (_) {}
+        } catch (err) {
+          console.debug('[msgdock] scrubSensitiveUrlParams failed:', err);
+        }
       }
 
       function resolveAuthToken() {
@@ -233,7 +235,7 @@
         const fromQuery = (params.get('firebaseIdToken') || params.get('idToken') || params.get('auth') || '').trim();
         const incoming = fromHash || fromQuery;
         if (incoming) {
-          try { sessionStorage.setItem(AUTH_STORAGE_KEY, incoming); } catch (_) {}
+          try { sessionStorage.setItem(AUTH_STORAGE_KEY, incoming); } catch (err) { console.debug('[msgdock] failed to persist auth token:', err); }
           scrubSensitiveUrlParams();
           return incoming;
         }
@@ -259,7 +261,9 @@
           if (teacherLabel) {
             $('loginBtn').textContent = teacherLabel;
           }
-        } catch (_) {}
+        } catch (err) {
+          console.debug('[msgdock] loadPrefs failed:', err);
+        }
       }
 
       function savePrefs() {
@@ -269,7 +273,9 @@
             targetClass: $('targetClass').value.trim(),
             senderName: $('senderName').value.trim(),
           }));
-        } catch (_) {}
+        } catch (err) {
+          console.debug('[msgdock] savePrefs failed:', err);
+        }
       }
 
       function showStatus(kind, msg) {

@@ -242,10 +242,10 @@
     function saveSession(s) {
       const now = Date.now();
       const payload = { ...s, savedAt: now, expiresAt: now + SESSION_TTL_MS };
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(payload)); } catch {}
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(payload)); } catch (err) { console.debug('[bdo] failed to persist session:', err); }
     }
     function clearSession() {
-      try { localStorage.removeItem(STORAGE_KEY); } catch {}
+      try { localStorage.removeItem(STORAGE_KEY); } catch (err) { console.debug('[bdo] failed to clear session:', err); }
     }
 
     (function consumeOAuth() {
