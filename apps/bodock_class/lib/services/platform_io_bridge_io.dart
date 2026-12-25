@@ -68,11 +68,6 @@ class _IoJvmEngineProcess implements JvmEngineProcess {
         _process.stdin.writeln(requestJson);
         await _process.stdin.flush();
         return await completer.future.timeout(_rpcTimeout);
-      } on TimeoutException {
-        _pendingReplies.remove(completer);
-        _disposed = true;
-        _process.kill();
-        rethrow;
       } catch (_) {
         _pendingReplies.remove(completer);
         rethrow;
