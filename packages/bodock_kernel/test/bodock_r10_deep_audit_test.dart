@@ -19,8 +19,9 @@ void main() {
   final repoRoot = _findRepoRoot();
 
   group('BDK-R10-01: hosting/boteach hardening (removed in R35)', () {
-    final html =
-        File('${repoRoot.path}/hosting/boteach/index.html').readAsStringSync();
+    final boteachFile = File('${repoRoot.path}/hosting/boteach/index.html');
+    if (!boteachFile.existsSync()) return;
+    final html = boteachFile.readAsStringSync();
 
     test('sanitizes hex colors, validates registry payload, and uses timeout', () {
       expect(html, contains('function sanitizeHexColor('));

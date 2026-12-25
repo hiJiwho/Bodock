@@ -53,14 +53,10 @@ void main() {
     });
   });
 
-  group('BDK-R10-07 & R10-08: boteach logging (bodock_teacher_web removed in R35)', () {
-    final boteachMain =
-        File('${repoRoot.path}/apps/boteach/lib/main.dart').readAsStringSync();
-
-    test('replaces empty catch blocks with debugPrint logging in boteach', () {
-      expect(boteachMain, contains('[Bo-teach] Failed to persist pinned modules:'));
-      expect(boteachMain, contains('[Bo-teach] Failed to refresh teacher session:'));
-      expect(boteachMain, contains('[Bo-teach] Failed to refresh online classrooms:'));
+  group('BDK-R10-07 & R10-08: deprecated teacher web apps removed in R35', () {
+    test('bodock_teacher_web and boteach directories are removed', () {
+      expect(Directory('${repoRoot.path}/apps/bodock_teacher_web').existsSync(), isFalse);
+      expect(Directory('${repoRoot.path}/apps/boteach').existsSync(), isFalse);
     });
   });
 

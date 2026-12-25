@@ -134,6 +134,7 @@ function makeStubDom() {
 test('BDK-R35-01 & BDK-R35-12: hosting/boteach & apps/bodock_teacher_web removed; all remaining hosting HTML inline scripts parse & boot cleanly without ReferenceError', () => {
   assert.equal(fs.existsSync(path.join(REPO_ROOT, 'hosting/boteach')), false, 'hosting/boteach must be removed');
   assert.equal(fs.existsSync(path.join(REPO_ROOT, 'apps/bodock_teacher_web')), false, 'apps/bodock_teacher_web must be removed');
+  assert.equal(fs.existsSync(path.join(REPO_ROOT, 'apps/boteach')), false, 'apps/boteach must be removed');
 
   const htmlTargets = [
     'hosting/bodock/index.html',

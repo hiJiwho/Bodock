@@ -460,7 +460,6 @@ console.log('ALL_TSOL_HARNESS_OK');
       final root = _findRepoRoot();
       final htmlFiles = <File>[
         File('${root.path}/apps/bodock_class/web/index.html'),
-        File('${root.path}/apps/boteach/web/index.html'),
       ];
       final hostingDir = Directory('${root.path}/hosting');
       for (final entity in hostingDir.listSync(recursive: true)) {

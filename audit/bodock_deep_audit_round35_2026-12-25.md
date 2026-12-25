@@ -35,7 +35,7 @@
 | **BDK-R35-09** | P1 | Hosting CSP `_headers` | `bodock`, `bodock-login`(라우트별 `/`·`/sso`), `bdm`, `codock`, `clouddock/connect` `<meta>` CSP SHA-256 100% 동기화. *(금지 파일 `firebase.json`·`hosting/clouddock/_headers` 미수정)* |
 | **BDK-R35-10** (A) | P0 | Google OAuth 팝업 전용 | `hosting/bodock-login/index.html`, `hosting/clouddock/connect/index.html`, `bodock_web_platform_{web,stub}.dart`에서 리다이렉트 경로 전면 제거 → 무조건 `signInWithPopup`. 팝업 차단 시 DOM 가입 입력값 유지 + 친절한 한국어 안내. |
 | **BDK-R35-11** (B) | Feature | 다운로드 섹션 | `hosting/bodock/index.html` 및 `hosting/codock/index.html` 하단에 반응형·키보드 접근성(`aria-labelledby`, `focus-visible`) 다운로드 섹션(`#downloads`) 추가. Bodock Windows/Android/Web/macOS(미서명 안내 포함) 및 Codock Windows/macOS/Linux/웹 에디터 링크 배치. |
-| **BDK-R35-12** (C) | Feature | `교사 웹 콘솔` 완전 제거 | `git rm -r hosting/boteach apps/bodock_teacher_web`. `hosting/bodock/index.html`에서 `교사 웹 콘솔` 링크 제거(`login.bodock.753210.xyz` 유지). `.github/workflows/build.yml` 및 구 테스트에서 삭제된 디렉토리 참조 정리(CI 5/5 보장). |
+| **BDK-R35-12** (C) | Feature | `교사 웹 콘솔` 완전 제거 | `git rm -r hosting/boteach apps/bodock_teacher_web apps/boteach` (deprecated 교사 웹 콘솔·구형 Flutter 교사 앱 일괄 제거). `hosting/bodock/index.html`에서 `교사 웹 콘솔` 링크 제거(`login.bodock.753210.xyz` 유지). `.github/workflows/build.yml` 및 구 테스트에서 삭제된 디렉토리 참조 정리(CI 5/5 보장). |
 | **BDK-R35-13** (D) | UX | 표시 명칭 `Bodock` 통일 | `hosting/bodock/index.html`, `bodock_class` (`main.dart`, `bodock_class_shell.dart`, `AndroidManifest.xml`, `windows/runner/main.cpp`, `web/index.html`, `web/manifest.json`) 표시 명칭을 `Bodock`으로 통일(디렉토리·패키지·빌드 바이너리명 불변). |
 | **BDK-R35-14** (E) | P0 | TBP 핫스팟 클라우드 동기화 | `sys-cloud` `saveTbpState`/`loadTbpState` + `BodockTbpViewerDialog` `onCloudSave`/`onCloudLoad` + `mergeWithCloud` 구현 및 통합. |
 | **BDK-R35-15** (F) | Feature | `cloud_notes` 교사↔교실 동기화 | `apps/bodock_class/lib/features/teacher/cloud_notes_panel.dart`에서 RTDB `cloud_notes/{roomKey}` 읽기/쓰기 연동(오프라인 시 로컬 `SharedPreferences` 폴백) + 빈 입력 시 안내 토스트 추가. |
@@ -108,7 +108,8 @@
    - 주간 시간표 표 열 너비 균등화, 과목명+교사명 2줄 배치 및 오버플로우 방지, 현재 교시 좌측 강조 바 + 진행률 게이지, 빈 시간표/로딩 실패 시 컴시간 학교 코드 재검색 원클릭 버튼 제공.
 3. **클린 설치 기본 위젯 시각 리디자인 (`home_screen.dart`, `web_widget_card.dart`) — 지시 G**:
    - 15×9 그리드 초기 배치 프리셋 전면 개편(시계·시간표·급식·수업메모 4종 황금 비율 배치, 일관된 내부 패딩·타이포그래피·배경 대비).
-4. **호스팅 배포 설정 정리 (금지 파일 해제 후 별도 PR)**:
+4. **웹 모듈 전체 번들 다이어트 & 공개 SDK(`hiJiwho/bodock-sdk`) 연계**: R36에서 초기 로딩 최적화 및 1st/2nd-party 번들 분리 진행.
+5. **호스팅 배포 설정 정리 (금지 파일 해제 후 별도 PR)**:
    - `firebase.json`·`.firebaserc`·`.github/workflows/deploy-web.yml`에서 삭제된 `boteach`·`bodock-teacher` 타깃 제거.
 
 ---
