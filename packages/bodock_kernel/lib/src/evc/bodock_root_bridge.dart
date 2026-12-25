@@ -761,7 +761,12 @@ class BodockRootBridge {
       callerModuleId: callerModuleId,
       capability: destDir != null ? 'fs' : 'zip',
     );
+    const maxEntries = 2048;
+    const maxTotalBytes = 64 * 1024 * 1024;
     final archive = ZipDecoder().decodeBytes(zipBytes);
+    if (archive.length > maxEntries) {
+      throw FormatException('ZIP entry count exceeds limit ($maxEntries)');
+    }
     final extracted = <String, Uint8List>{};
     String? canonicalDest;
     if (destDir != null && !kIsWeb) {
@@ -770,21 +775,35 @@ class BodockRootBridge {
       canonicalDest = dir.absolute.path;
     }
 
+    var totalBytes = 0;
     for (final entry in archive) {
       final normalized = entry.name.replaceAll('\\', '/');
+      final segments = normalized.split('/');
       if (normalized.isEmpty ||
           normalized.startsWith('/') ||
-          normalized.contains('..') ||
+          normalized.contains('\u0000') ||
+          segments.any((s) => s == '..') ||
           RegExp(r'^[a-zA-Z]:').hasMatch(normalized)) {
         throw FormatException('Unsafe ZIP entry path: ${entry.name}');
       }
       if (entry.isFile) {
         final data = Uint8List.fromList(entry.content as List<int>);
+        totalBytes += data.length;
+        if (totalBytes > maxTotalBytes) {
+          throw FormatException('ZIP extracted size exceeds limit ($maxTotalBytes bytes)');
+        }
         extracted[normalized] = data;
         if (canonicalDest != null) {
           final outPath =
               '$canonicalDest${Platform.pathSeparator}${normalized.replaceAll('/', Platform.pathSeparator)}';
-          final outFile = File(outPath);
+          final resolvedOut = File(outPath).absolute.path;
+          final rootPrefix = canonicalDest.endsWith(Platform.pathSeparator)
+              ? canonicalDest
+              : '$canonicalDest${Platform.pathSeparator}';
+          if (!resolvedOut.startsWith(rootPrefix)) {
+            throw FormatException('ZIP entry escapes destination: ${entry.name}');
+          }
+          final outFile = File(resolvedOut);
           await outFile.parent.create(recursive: true);
           await outFile.writeAsBytes(data, flush: true);
         }

@@ -496,7 +496,9 @@ async function postComciJson(buildBody, invalidJsonMessage) {
       }
       return { json, ctx };
     } catch (err) {
-      clearComciSessionCache();
+      cachedSession = null;
+      cachedSessionAt = 0;
+      cachedSessionInFlight = null;
       if (!fromCache || attempt > 0) {
         throw err;
       }
@@ -974,6 +976,9 @@ export default {
       if (request.method === 'OPTIONS') {
         return new Response(null, { status: 204, headers: CORS });
       }
+      if (request.method !== 'GET' && request.method !== 'HEAD') {
+        return jsonResp({ ok: false, error: 'Method Not Allowed' }, 405);
+      }
       const url = new URL(request.url);
       const path = url.pathname.replace(/\/+$/, '') || '/';
 
@@ -1033,7 +1038,7 @@ export default {
         const grade = parsePositiveInt(url.searchParams.get('grade'), 1);
         const classNo = parsePositiveInt(url.searchParams.get('class'), 1);
         const rawOffset = Number(url.searchParams.get('offset') || 0);
-        const offset = Number.isInteger(rawOffset) ? rawOffset : 0;
+        const offset = Number.isInteger(rawOffset) ? Math.max(-2, Math.min(12, rawOffset)) : 0;
         if (!code) {
           return buildFallbackResponse('유효한 code(컴시간 학교코드) 양의 정수 파라미터가 필요합니다.');
         }

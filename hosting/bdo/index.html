@@ -279,7 +279,7 @@
         render();
         return;
       }
-      const targetSession = session && activeSession.role === session.role ? activeSession : session;
+      const targetSession = activeSession;
       const url = new URL(BDM_HOST);
       url.searchParams.set('role', targetSession.role);
       url.searchParams.set('mod', modId);
@@ -324,7 +324,7 @@
         wUrl.searchParams.set('role', session.role);
         wUrl.searchParams.set('mod', mod.id);
         wUrl.searchParams.set('embed', '1');
-        if (session.role === 'teacher' && session.token) {
+        if (session.role === 'teacher' && session.token && mod.id === 'msg') {
           const wFrag = new URLSearchParams();
           wFrag.set('token', session.token);
           wUrl.hash = wFrag.toString();
@@ -350,6 +350,7 @@
         iframe.className = 'widget-frame';
         iframe.loading = 'lazy';
         iframe.referrerPolicy = 'no-referrer';
+        iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-popups');
         iframe.src = wUrl.toString();
 
         card.append(head, iframe);

@@ -1228,6 +1228,9 @@
 
     function onManualKeyInput() {
       const val = document.getElementById("manualKeyInput").value.trim();
+      if (val !== sessionKey) {
+        expiresAtMs = null;
+      }
       sessionKey = val;
       document.getElementById("infoSessionKey").textContent = val || "미입력";
       document.getElementById("qrRejectBtn").classList.toggle("hidden", !val);
@@ -1340,9 +1343,9 @@
           return;
         }
 
-        if (!schoolName && data.school) schoolName = String(data.school);
-        if (!deviceLabel && (data.room || data.device)) deviceLabel = String(data.room || data.device);
-        if (!schoolId && data.schoolId) schoolId = String(data.schoolId);
+        if (data.school) schoolName = String(data.school).slice(0, 80);
+        if (data.room || data.device) deviceLabel = String(data.room || data.device).slice(0, 64);
+        if (data.schoolId) schoolId = String(data.schoolId).slice(0, 48);
         renderSessionInfo();
 
         if (data.status === "approved") {
@@ -1549,9 +1552,9 @@
           teacherEmail: signed.teacherEmail,
           email: signed.teacherEmail,
           accessToken: signed.accessToken,
-          schoolId: schoolId || "",
-          schoolName: schoolName || "",
-          device: deviceLabel || "",
+          schoolId: String(schoolId || "").slice(0, 48),
+          schoolName: String(schoolName || "").slice(0, 80),
+          device: String(deviceLabel || "").slice(0, 64),
           proof: proof,
           source: "clouddock",
           createdAt: nowMs,
@@ -1702,7 +1705,7 @@
 
         updateProgressStepper();
         const decoded = decodeSteganoOtp(code);
-        const otpSessionKey = sessionKey || (await buildOtpSessionKey(code));
+        const otpSessionKey = await buildOtpSessionKey(code);
         const proof = await sha256Hex(`${otpSessionKey}:${qrChallenge || code}:${signed.accessToken}:${PROOF_SALT}`);
         const nowMs = Date.now();
 
