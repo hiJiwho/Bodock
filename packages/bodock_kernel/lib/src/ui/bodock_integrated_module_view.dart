@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb, visibleForTesting;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -810,7 +810,7 @@ class _BodockIntegratedModuleViewState
           _mealCallHistory.clear();
         });
       }
-    } catch (_) {}
+    } catch (err) { debugPrint('[BodockIntegratedModuleView] suppressed error: $err'); }
   }
 
   Future<void> _saveMealCallRangeSettings({
@@ -843,7 +843,7 @@ class _BodockIntegratedModuleViewState
           'maxClass': safeClass,
         },
       );
-    } catch (_) {}
+    } catch (err) { debugPrint('[BodockIntegratedModuleView] suppressed error: $err'); }
   }
 
   Future<void> _showMealCallRangeSettingsDialog() async {
@@ -871,7 +871,7 @@ class _BodockIntegratedModuleViewState
     _mealCallMessageController.text = msg;
     try {
       await widget.manager.syscalls.kvSet('sys-school', 'meal_call_message', msg);
-    } catch (_) {}
+    } catch (err) { debugPrint('[BodockIntegratedModuleView] suppressed error: $err'); }
     if (mounted) {
       setState(() {
         _statusRequiresRetry = false;
@@ -888,7 +888,7 @@ class _BodockIntegratedModuleViewState
         'meal_call_message',
         _defaultMealCallMessage,
       );
-    } catch (_) {}
+    } catch (err) { debugPrint('[BodockIntegratedModuleView] suppressed error: $err'); }
     if (mounted) {
       setState(() {
         _statusRequiresRetry = false;
@@ -929,7 +929,7 @@ class _BodockIntegratedModuleViewState
         'meal_call_message',
         mealMessage,
       );
-    } catch (_) {}
+    } catch (err) { debugPrint('[BodockIntegratedModuleView] suppressed error: $err'); }
     try {
       final res = await widget.manager.syscalls.ipcCall(
         'sys-rtdb',
@@ -973,7 +973,7 @@ class _BodockIntegratedModuleViewState
             ..addAll(updatedHistory);
         });
       }
-    } catch (_) {}
+    } catch (err) { debugPrint('[BodockIntegratedModuleView] suppressed error: $err'); }
 
     if (mounted) {
       setState(() {
@@ -1057,7 +1057,7 @@ class _BodockIntegratedModuleViewState
             updatedHistory.first,
           );
         }
-      } catch (_) {}
+      } catch (err) { debugPrint('[BodockIntegratedModuleView] suppressed error: $err'); }
 
       if (mounted) {
         setState(() {
@@ -1090,7 +1090,7 @@ class _BodockIntegratedModuleViewState
           ..clear()
           ..addAll(loaded);
       });
-    } catch (_) {}
+    } catch (err) { debugPrint('[BodockIntegratedModuleView] suppressed error: $err'); }
   }
 
   /// Reads local KV-backed assessment items without triggering remote I/O or
@@ -1129,7 +1129,7 @@ class _BodockIntegratedModuleViewState
         deletedIds: deletedIds,
       );
       _lastClassTasksVersion = widget.manager.classroomTasksVersion;
-    } catch (_) {}
+    } catch (err) { debugPrint('[BodockIntegratedModuleView] suppressed error: $err'); }
   }
 
   Future<void> _addAssessment() async {
@@ -1360,7 +1360,7 @@ class _BodockIntegratedModuleViewState
         _roomNoticesKvKey,
         _roomNotices.map((n) => n.toJson()).toList(),
       );
-    } catch (_) {}
+    } catch (err) { debugPrint('[BodockIntegratedModuleView] suppressed error: $err'); }
   }
 
   Future<void> _saveRoomNotice(String text) async {
@@ -1533,7 +1533,7 @@ class _BodockIntegratedModuleViewState
           _localMessages.clear();
         });
       }
-    } catch (_) {}
+    } catch (err) { debugPrint('[BodockIntegratedModuleView] suppressed error: $err'); }
   }
 
   Future<void> _persistLocalMessages() async {
@@ -1543,7 +1543,7 @@ class _BodockIntegratedModuleViewState
         _localMessagesKvKey,
         _localMessages,
       );
-    } catch (_) {}
+    } catch (err) { debugPrint('[BodockIntegratedModuleView] suppressed error: $err'); }
   }
 
   void _ensureMessageAckPolling() {
@@ -1775,7 +1775,7 @@ class _BodockIntegratedModuleViewState
     List<Map<String, dynamic>> savedTbpLinks = const <Map<String, dynamic>>[];
     try {
       savedTbpLinks = await widget.manager.loadSavedTbpLinkEntries();
-    } catch (_) {}
+    } catch (err) { debugPrint('[BodockIntegratedModuleView] suppressed error: $err'); }
 
     if (!_isDriveConnected) {
       // Do not call Drive API or expose stale/cached Drive files while disconnected.
@@ -5606,7 +5606,7 @@ class _BodockIntegratedModuleViewState
           'pinned': nextPinned,
         },
       );
-    } catch (_) {}
+    } catch (err) { debugPrint('[BodockIntegratedModuleView] suppressed error: $err'); }
   }
 
   Future<void> _deleteLocalMessage(Map<String, dynamic> m) async {
@@ -5652,7 +5652,7 @@ class _BodockIntegratedModuleViewState
           },
         );
       }
-    } catch (_) {}
+    } catch (err) { debugPrint('[BodockIntegratedModuleView] suppressed error: $err'); }
   }
 
   Future<void> _sendLocalClassMessage([String? presetText]) async {

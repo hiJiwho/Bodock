@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 
 import '../evc/bodock_native_webview.dart';
 
@@ -179,18 +179,18 @@ class BodockTbpDhashEngine {
               try {
                 if (dWinW && dWinW.get) return dWinW.get.call(window);
                 if (dDocW && dDocW.get) return dDocW.get.call(document.documentElement);
-              } catch (e) {}
+              } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
               return window.outerWidth || screen.width || 1536;
             };
             window.__bstGetRealH = function() {
               try {
                 if (dWinH && dWinH.get) return dWinH.get.call(window);
                 if (dDocH && dDocH.get) return dDocH.get.call(document.documentElement);
-              } catch (e) {}
+              } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
               return window.outerHeight || screen.height || 864;
             };
           }
-        } catch (ge) {}
+        } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
       }
 
       function sync1536Scale() {
@@ -228,10 +228,10 @@ class BodockTbpDhashEngine {
           if (!window.__bstInitialResizeDispatched) {
             window.__bstInitialResizeDispatched = true;
             setTimeout(function() {
-              try { window.dispatchEvent(new Event('resize')); } catch (re) {}
+              try { window.dispatchEvent(new Event('resize')); } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
             }, 60);
           }
-        } catch (ve) {}
+        } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
         window.__bstInSyncScale = false;
       }
 
@@ -247,12 +247,12 @@ class BodockTbpDhashEngine {
           if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
             window.chrome.webview.postMessage(msg);
           }
-        } catch (e1) {}
+        } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
         try {
           if (window.$channel && window.$channel.postMessage) {
             window.$channel.postMessage(msg);
           }
-        } catch (e2) {}
+        } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
       }
 
       function isEditableTarget(el) {
@@ -268,7 +268,7 @@ class BodockTbpDhashEngine {
             e.preventDefault();
             e.stopPropagation();
             if (e.stopImmediatePropagation) e.stopImmediatePropagation();
-          } catch (_) {}
+          } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
           if (e.type === 'keydown') {
             postToFlutter({ type: 'bodock_tbp_escape' });
           }
@@ -320,7 +320,7 @@ class BodockTbpDhashEngine {
               oy += r.top + (fe.clientTop || 0);
               w = w.parent;
             }
-          } catch (_) {}
+          } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
           var vw = (window.__bstGetRealW ? window.__bstGetRealW() : window.innerWidth) || 1536;
           var vh = (window.__bstGetRealH ? window.__bstGetRealH() : window.innerHeight) || 864;
           var cx = (e.clientX || 0) + ox;
@@ -368,7 +368,7 @@ class BodockTbpDhashEngine {
                 filename: fname
               });
             }
-          } catch (de) {}
+          } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
         }, true);
       }
 
@@ -466,7 +466,7 @@ class BodockTbpDhashEngine {
           if (loc && loc.hash && loc.hash.length > 1) {
             return 'hash_' + loc.hash.replace(/[^a-zA-Z0-9_-]/g, '_');
           }
-        } catch(e) {}
+        } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
         return '';
       }
 
@@ -484,7 +484,7 @@ class BodockTbpDhashEngine {
               if (window.checkPage) window.checkPage(false);
             }, delays[di]));
           }
-        } catch(_) {}
+        } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
       };
 
       window.checkPage = function(force) {
@@ -501,7 +501,7 @@ class BodockTbpDhashEngine {
                     if (frameEl.contentDocument) {
                       bindDocEvents(frameEl.contentDocument, frameEl.contentWindow, 0, 0);
                     }
-                  } catch(_) {}
+                  } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
                   if (window.__bstScheduleBurstCheck) window.__bstScheduleBurstCheck();
                 });
               })(frames[fb]);
@@ -509,7 +509,7 @@ class BodockTbpDhashEngine {
             if (frames[fb].contentDocument) {
               bindDocEvents(frames[fb].contentDocument, frames[fb].contentWindow, 0, 0);
             }
-          } catch(_) {}
+          } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
         }
 
         if (!detectedId || /^ui_home(?:_|\$)/i.test(detectedId)) {
@@ -532,7 +532,7 @@ class BodockTbpDhashEngine {
                 detectedId = frameId;
                 break;
               }
-            } catch(fe) {}
+            } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
           }
         }
 
@@ -544,7 +544,7 @@ class BodockTbpDhashEngine {
                 targetDoc = frames[f2].contentDocument;
                 break;
               }
-            } catch(fe2) {}
+            } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
           }
           var bodyText = (targetDoc.body ? (targetDoc.body.innerText || '') : '').replace(/\\s+/g, '').substring(0, 400);
           var imgSrcs = '';
@@ -555,7 +555,7 @@ class BodockTbpDhashEngine {
                 imgSrcs += (imgs[im].src || imgs[im].id || imgs[im].className || '');
               }
             }
-          } catch(ie) {}
+          } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
           var raw = window.location.pathname + '_' + window.location.search + '_' + bodyText + '_' + imgSrcs;
           detectedId = getFastHash(raw);
         }
@@ -592,7 +592,7 @@ class BodockTbpDhashEngine {
                   if (n3) return n3;
                 }
               }
-            } catch(_) {}
+            } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
             return null;
           };
           if (!/^ui_home(?:_|\$)/i.test(detectedId)) {
@@ -604,11 +604,11 @@ class BodockTbpDhashEngine {
                     detectedPage = probeWin(frames[pf].contentDocument, frames[pf].contentWindow);
                     if (detectedPage) break;
                   }
-                } catch(_) {}
+                } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
               }
             }
           }
-        } catch(_) {}
+        } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
 
         var detectedTotalPages = null;
         try {
@@ -647,7 +647,7 @@ class BodockTbpDhashEngine {
                   }
                 }
               }
-            } catch(_) {}
+            } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
             return null;
           };
           detectedTotalPages = probeTotal(document, window);
@@ -658,10 +658,10 @@ class BodockTbpDhashEngine {
                   detectedTotalPages = probeTotal(frames[tf].contentDocument, frames[tf].contentWindow);
                   if (detectedTotalPages) break;
                 }
-              } catch(_) {}
+              } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
             }
           }
-        } catch(_) {}
+        } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
 
         var shouldEmit = !!force || detectedId !== window.__bstLastPageId || (detectedPage && detectedPage !== window.__bstLastPageNum) || (detectedTotalPages && detectedTotalPages !== window.__bstLastTotalPages);
         if (detectedId && shouldEmit) {
@@ -705,7 +705,7 @@ class BodockTbpDhashEngine {
               return r;
             };
           }
-        } catch(_) {}
+        } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
       }
       if (!window.__bstMutationObserverBound && typeof MutationObserver !== 'undefined' && document.body) {
         try {
@@ -726,15 +726,15 @@ class BodockTbpDhashEngine {
           });
           window.__bstMutationObserver = mo;
           window.__bstCleanup = function() {
-            try { if (window.__bstIntervalId) { clearInterval(window.__bstIntervalId); window.__bstIntervalId = null; } } catch(_) {}
-            try { if (window.__bstMutationObserver) { window.__bstMutationObserver.disconnect(); window.__bstMutationObserver = null; } } catch(_) {}
+            try { if (window.__bstIntervalId) { clearInterval(window.__bstIntervalId); window.__bstIntervalId = null; } } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
+            try { if (window.__bstMutationObserver) { window.__bstMutationObserver.disconnect(); window.__bstMutationObserver = null; } } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
             try {
               var timers = window.__bstBurstTimers || [];
               for (var i = 0; i < timers.length; i++) clearTimeout(timers[i]);
               window.__bstBurstTimers = [];
-            } catch(_) {}
+            } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
           };
-        } catch(_) {}
+        } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
       }
     })();
     ''';
@@ -870,7 +870,7 @@ class BodockTbpDhashEngine {
         }
         onDownloadRequested!(rawUrl, filename);
       }
-    } catch (_) {}
+    } catch (err) { debugPrint('[BodockTbpDhash] suppressed error: $err'); }
   }
 
   /// Turns the textbook page with a 350ms cooldown guard to prevent double
@@ -960,13 +960,13 @@ class BodockTbpDhashEngine {
             charCode: charCode || 0
           });
           if (evt.keyCode !== keyCode) {
-            try { Object.defineProperty(evt, 'keyCode', { get: function() { return keyCode; } }); } catch (_) {}
+            try { Object.defineProperty(evt, 'keyCode', { get: function() { return keyCode; } }); } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
           }
           if (evt.which !== keyCode) {
-            try { Object.defineProperty(evt, 'which', { get: function() { return keyCode; } }); } catch (_) {}
+            try { Object.defineProperty(evt, 'which', { get: function() { return keyCode; } }); } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
           }
           if (charCode && evt.charCode !== charCode) {
-            try { Object.defineProperty(evt, 'charCode', { get: function() { return charCode; } }); } catch (_) {}
+            try { Object.defineProperty(evt, 'charCode', { get: function() { return charCode; } }); } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
           }
           evt.__bstSynthetic = true;
           return evt;
@@ -990,7 +990,7 @@ class BodockTbpDhashEngine {
                 }
                 return;
               }
-            } catch (_) {}
+            } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
           }
           inp.value = str;
         }
@@ -1030,8 +1030,8 @@ class BodockTbpDhashEngine {
                 pointerId: 1, pointerType: 'mouse', isPrimary: true
               }));
             }
-          } catch (_) {}
-          try { el.dispatchEvent(makeEvent(w, 'MouseEvent', 'mousedown', downBase)); } catch (_) {}
+          } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
+          try { el.dispatchEvent(makeEvent(w, 'MouseEvent', 'mousedown', downBase)); } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
           try {
             if ((w && w.PointerEvent) || window.PointerEvent) {
               el.dispatchEvent(makeEvent(w, 'PointerEvent', 'pointerup', {
@@ -1040,8 +1040,8 @@ class BodockTbpDhashEngine {
                 pointerId: 1, pointerType: 'mouse', isPrimary: true
               }));
             }
-          } catch (_) {}
-          try { el.dispatchEvent(makeEvent(w, 'MouseEvent', 'mouseup', base)); } catch (_) {}
+          } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
+          try { el.dispatchEvent(makeEvent(w, 'MouseEvent', 'mouseup', base)); } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
           var tag = String(el.tagName || '').toLowerCase();
           if ((tag === 'a' || tag === 'button' || tag === 'input') && typeof el.click === 'function') {
             el.click();
@@ -1064,13 +1064,13 @@ class BodockTbpDhashEngine {
                 var rect = fr.getBoundingClientRect ? fr.getBoundingClientRect() : { width: 0, height: 0 };
                 var area = (rect.width || 0) * (rect.height || 0);
                 scored.push({ doc: fr.contentDocument, area: area });
-              } catch(_) {}
+              } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
             }
             scored.sort(function(a, b) { return b.area - a.area; });
             for (var j = 0; j < scored.length; j++) {
               collectDocs(scored[j].doc, depth + 1, out);
             }
-          } catch(_) {}
+          } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
         }
 
         var TOC_EXCLUDE_SEL = '.toc, .sidebar, .side_menu, .side-menu, .side_bar, .drawer, .index, .contents_list, .chapter_list, .unit_list, #menu, #toc, #sidebar, #lnb, [role="tree"], [role="tablist"]';
@@ -1091,7 +1091,7 @@ class BodockTbpDhashEngine {
           if (b.classList && (b.classList.contains('disabled') || b.classList.contains('is-disabled'))) return false;
           var w = win || getWin(b.ownerDocument);
           var cs = null;
-          try { cs = w.getComputedStyle(b); } catch(_) {}
+          try { cs = w.getComputedStyle(b); } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
           if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || cs.pointerEvents === 'none')) return false;
           if (cs && cs.display === 'contents') return true;
           if (b.offsetParent === null && !(b.getClientRects && b.getClientRects().length > 0)) return false;
@@ -1137,7 +1137,7 @@ class BodockTbpDhashEngine {
               var wp = parsePageNum(w.curPage || w.pageNo || w.currentPage);
               if (wp !== null) return wp;
             }
-          } catch(_) {}
+          } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
           return null;
         }
 
@@ -1155,7 +1155,7 @@ class BodockTbpDhashEngine {
                 acted = true;
                 return true;
               }
-            } catch(_) {}
+            } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
             // Jihak T-sol viewer (abc202250Viewer.min.js):
             // Ui.goDirect is a boot gatekeeper, NOT page jump.
             // From home/non-ebook scene, call Ui.switchScene('ebook', { pno: p }).
@@ -1179,7 +1179,7 @@ class BodockTbpDhashEngine {
                       if (w.Ui.now) w.Ui.now.ebook_pno = tsolP;
                       w.Ui.switchScene('ebook', { pno: tsolP });
                       if (w.Home && typeof w.Home.clearUnitMenu === 'function') {
-                        try { w.Home.clearUnitMenu(); } catch(_) {}
+                        try { w.Home.clearUnitMenu(); } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
                       }
                       var tsolAfterSwitch = readWindowPage(w);
                       if (tsolBefore === null || tsolAfterSwitch === null || tsolAfterSwitch !== tsolBefore || tsolBefore === tsolP) {
@@ -1218,7 +1218,7 @@ class BodockTbpDhashEngine {
                   }
                 }
               }
-            } catch(_) {}
+            } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
             var gotoTargets = [w.Ui, w.Ebk, w.ebook, w.Book, w.Viewer, w.EBook, w.ebookViewer];
             var gotoMethods = ['gotoPage', 'goPage', 'movePage', 'setPage', 'goDirect'];
             for (var g = 0; g < gotoTargets.length; g++) {
@@ -1240,7 +1240,7 @@ class BodockTbpDhashEngine {
                     }
                     acted = true;
                     return true;
-                  } catch(_) {}
+                  } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
                 }
               }
             }
@@ -1261,7 +1261,7 @@ class BodockTbpDhashEngine {
                       acted = true;
                       return true;
                     }
-                  } catch(_) {}
+                  } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
                 }
               }
             }
@@ -1310,7 +1310,7 @@ class BodockTbpDhashEngine {
             var enterPress = makeKeyEvent(win, 'keypress', 'Enter', 'Enter', 13, 13);
             notCanceled = inp.dispatchEvent(enterPress);
           }
-          try { inp.dispatchEvent(makeEvent(win, 'Event', 'change', { bubbles: true })); } catch (_) {}
+          try { inp.dispatchEvent(makeEvent(win, 'Event', 'change', { bubbles: true })); } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
           inp.dispatchEvent(makeKeyEvent(win, 'keyup', 'Enter', 'Enter', 13, 0));
           return notCanceled !== false;
         }
@@ -1364,8 +1364,8 @@ class BodockTbpDhashEngine {
               var goBtn = findGoButton(inp, scope, win);
               var moved = false;
               if (goBtn) {
-                try { inp.dispatchEvent(makeEvent(win, 'FocusEvent', 'blur', { bubbles: false })); } catch (_) {}
-                try { inp.dispatchEvent(makeEvent(win, 'FocusEvent', 'focusout', { bubbles: true })); } catch (_) {}
+                try { inp.dispatchEvent(makeEvent(win, 'FocusEvent', 'blur', { bubbles: false })); } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
+                try { inp.dispatchEvent(makeEvent(win, 'FocusEvent', 'focusout', { bubbles: true })); } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
                 synthesizeClick(goBtn, win);
                 var afterBtnPno = readWindowPage(win);
                 if (afterBtnPno === targetPage || (beforePno !== null && afterBtnPno !== null && afterBtnPno !== beforePno)) {
@@ -1389,7 +1389,7 @@ class BodockTbpDhashEngine {
                         inp.form.submit();
                       }
                     }
-                  } catch (_) {}
+                  } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
                 }
               }
               var finalPno = readWindowPage(win);
@@ -1399,7 +1399,7 @@ class BodockTbpDhashEngine {
               acted = true;
               return true;
             }
-          } catch(_) {}
+          } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
           return false;
         }
 
@@ -1410,7 +1410,7 @@ class BodockTbpDhashEngine {
           for (var i = 0; i < list.length; i++) {
             var b = list[i];
             if (isClickable(b, win)) {
-              try { synthesizeClick(b, win); acted = true; return true; } catch(e) {}
+              try { synthesizeClick(b, win); acted = true; return true; } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
             }
           }
           return false;
@@ -1437,7 +1437,7 @@ class BodockTbpDhashEngine {
             upEvt.__bstSynthetic = true;
             el.dispatchEvent(upEvt);
             dispatched = true;
-          } catch(_) {}
+          } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
           if (!dispatched) {
             try {
               var winDown = new KeyboardEvent('keydown', {
@@ -1448,7 +1448,7 @@ class BodockTbpDhashEngine {
               winDown.__bstSynthetic = true;
               win.dispatchEvent(winDown);
               dispatched = true;
-            } catch(_) {}
+            } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
           }
           return dispatched;
         }
@@ -1469,7 +1469,7 @@ class BodockTbpDhashEngine {
             for (var h = 0; h < searchDocs.length && !acted; h++) {
               var firstCh = searchDocs[h].querySelector('#home .list li a, #home .list li, .main_list li a, .toc li a');
               if (firstCh && isClickable(firstCh, getWin(searchDocs[h]), true)) {
-                try { synthesizeClick(firstCh, getWin(searchDocs[h])); acted = true; } catch(e) {}
+                try { synthesizeClick(firstCh, getWin(searchDocs[h])); acted = true; } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
               }
             }
           }
@@ -1552,7 +1552,7 @@ class BodockTbpDhashEngine {
       if (decoded is Map && decoded.containsKey('acted')) {
         return decoded['acted'] == true;
       }
-    } catch (_) {}
+    } catch (err) { debugPrint('[BodockTbpDhash] suppressed error: $err'); }
     return true;
   }
 
@@ -1663,7 +1663,7 @@ class BodockTbpDhashEngine {
         return decoded['ready'] == true;
       }
       if (decoded is bool) return decoded;
-    } catch (_) {}
+    } catch (err) { debugPrint('[BodockTbpDhash] suppressed error: $err'); }
     return text.contains('"ready":true');
   }
 
