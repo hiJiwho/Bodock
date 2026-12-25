@@ -122,8 +122,15 @@ class WallpaperLuminanceService {
       return WallpaperAdaptiveStyle.darkDefault;
     }
 
+    const maxWallpaperAnalyzeBytes = 20 * 1024 * 1024;
     final file = File(trimmed);
-    if (!await file.exists()) {
+    if (FileSystemEntity.isLinkSync(file.path) || !await file.exists()) {
+      return WallpaperAdaptiveStyle.darkDefault;
+    }
+    final stat = await file.stat();
+    if (stat.type != FileSystemEntityType.file ||
+        stat.size <= 0 ||
+        stat.size > maxWallpaperAnalyzeBytes) {
       return WallpaperAdaptiveStyle.darkDefault;
     }
 

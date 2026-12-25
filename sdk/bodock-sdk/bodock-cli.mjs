@@ -188,21 +188,29 @@ export function cmdInit(positionals, flags) {
     if (fs.existsSync(sdkSrc)) {
       fs.copyFileSync(sdkSrc, path.join(targetDir, 'bodock-sdk.js'));
     }
+    const escapeHtml = (str) =>
+      String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    const safeDisplayName = escapeHtml(displayName);
     const indexPath = path.join(targetDir, 'index.html');
     if (fs.existsSync(indexPath)) {
       let html = fs.readFileSync(indexPath, 'utf8');
       html = html
-        .replace(/__MODULE_ID__/g, moduleId)
-        .replace(/__MODULE_NAME__/g, displayName)
-        .replace(/<title>.*?<\/title>/, `<title>${displayName} · Bo-dock Module</title>`);
+        .replace(/__MODULE_ID__/g, () => moduleId)
+        .replace(/__MODULE_NAME__/g, () => safeDisplayName)
+        .replace(/<title>.*?<\/title>/, () => `<title>${safeDisplayName} · Bo-dock Module</title>`);
       fs.writeFileSync(indexPath, html, 'utf8');
     }
     const widgetPath = path.join(targetDir, 'widget.html');
     if (fs.existsSync(widgetPath)) {
       let whtml = fs.readFileSync(widgetPath, 'utf8');
       whtml = whtml
-        .replace(/__MODULE_ID__/g, moduleId)
-        .replace(/__MODULE_NAME__/g, displayName);
+        .replace(/__MODULE_ID__/g, () => moduleId)
+        .replace(/__MODULE_NAME__/g, () => safeDisplayName);
       fs.writeFileSync(widgetPath, whtml, 'utf8');
     }
   }

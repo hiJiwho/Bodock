@@ -437,7 +437,9 @@ def install_bundle(src_app: Path, dest_root: Path) -> Path:
     dest_app = dest_root / src_app.name
     staging_app = dest_root / f".{src_app.name}.staging.{os.getpid()}"
 
-    if staging_app.exists() or staging_app.is_symlink():
+    if staging_app.is_symlink():
+        staging_app.unlink()
+    elif staging_app.exists():
         shutil.rmtree(staging_app)
 
     shutil.move(str(src_app), str(staging_app))
@@ -451,7 +453,9 @@ def install_bundle(src_app: Path, dest_root: Path) -> Path:
                 os.replace(backup_app, dest_app)
                 raise
             finally:
-                if backup_app.exists() or backup_app.is_symlink():
+                if backup_app.is_symlink():
+                    backup_app.unlink(missing_ok=True)
+                elif backup_app.exists():
                     shutil.rmtree(backup_app, ignore_errors=True)
         else:
             os.replace(staging_app, dest_app)
@@ -701,7 +705,7 @@ def make_handler(bound_port: int):
 
             raw_apps = payload.get("apps")
             if raw_apps is None and (payload.get("id") or payload.get("app")):
-                raw_apps = [{"id": payload.get("id") or payload.get("app"), "downloadUrl": payload.get("downloadUrl") or payload.get("url")}]
+                raw_apps = [{"id": payload.get("id") or payload.get("app"), "downloadUrl": payload.get("downloadUrl") or payload.get("url"), "sha256": payload.get("sha256")}]
 
             if not isinstance(raw_apps, list) or len(raw_apps) == 0:
                 self._send_json(400, {"status": "error", "error": "validation_failed", "message": "Missing apps array."}, allowed_origin)

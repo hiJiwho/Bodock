@@ -2,6 +2,7 @@ library bodock_module_sdk;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:io';
 import 'dart:math';
 
@@ -1052,9 +1053,63 @@ class BodockModuleContext {
 // =============================================================================
 
 class DefaultBodockNetApi extends BodockNetApi {
+  static const int defaultMaxResponseBytes = 16 * 1024 * 1024;
   final http.Client _client;
-  DefaultBodockNetApi({http.Client? httpClient})
-      : _client = httpClient ?? http.Client();
+  final bool _ownsClient;
+  final int maxResponseBytes;
+
+  DefaultBodockNetApi({
+    http.Client? httpClient,
+    this.maxResponseBytes = defaultMaxResponseBytes,
+  })  : _client = httpClient ?? http.Client(),
+        _ownsClient = httpClient == null;
+
+  void close() {
+    if (_ownsClient) {
+      _client.close();
+    }
+  }
+
+  static Future<Uint8List> _readBoundedStream(
+    Stream<List<int>> stream, {
+    required int maxBytes,
+    required Duration timeout,
+  }) {
+    final completer = Completer<Uint8List>();
+    final builder = BytesBuilder(copy: false);
+    var total = 0;
+    StreamSubscription<List<int>>? sub;
+    Timer? timer;
+
+    void fail(Object err) {
+      if (completer.isCompleted) return;
+      timer?.cancel();
+      unawaited(sub?.cancel());
+      completer.completeError(err);
+    }
+
+    timer = Timer(timeout, () {
+      fail(TimeoutException('Network response timed out', timeout));
+    });
+    sub = stream.listen(
+      (chunk) {
+        total += chunk.length;
+        if (total > maxBytes) {
+          fail(FormatException('Response exceeds maximum allowed size ($maxBytes bytes)'));
+          return;
+        }
+        builder.add(chunk);
+      },
+      onError: fail,
+      onDone: () {
+        if (completer.isCompleted) return;
+        timer?.cancel();
+        completer.complete(builder.takeBytes());
+      },
+      cancelOnError: true,
+    );
+    return completer.future;
+  }
 
   @override
   Future<BodockHttpResponse> fetch({
@@ -1065,7 +1120,20 @@ class DefaultBodockNetApi extends BodockNetApi {
     int timeoutSeconds = 15,
   }) async {
     try {
-      final uri = Uri.parse(url);
+      final uri = Uri.tryParse(url.trim());
+      final scheme = uri?.scheme.toLowerCase() ?? '';
+      if (uri == null ||
+          (scheme != 'http' && scheme != 'https') ||
+          uri.host.isEmpty ||
+          uri.userInfo.isNotEmpty) {
+        return const BodockHttpResponse(
+          ok: false,
+          status: 0,
+          error: 'Invalid or unsupported URL',
+        );
+      }
+      final safeTimeout = Duration(seconds: timeoutSeconds.clamp(1, 120));
+      final deadline = DateTime.now().add(safeTimeout);
       final req = http.Request(method.toUpperCase(), uri);
       if (headers != null) req.headers.addAll(headers);
       if (body is Uint8List) {
@@ -1077,18 +1145,35 @@ class DefaultBodockNetApi extends BodockNetApi {
       } else if (body != null) {
         req.body = jsonEncode(body);
       }
-      final streamed =
-          await _client.send(req).timeout(Duration(seconds: timeoutSeconds));
-      final resp = await http.Response.fromStream(streamed);
+      final streamed = await _client.send(req).timeout(safeTimeout);
+      final declared = streamed.contentLength;
+      if (declared != null && declared > maxResponseBytes) {
+        unawaited(streamed.stream.drain<void>().catchError((_) {}));
+        return BodockHttpResponse(
+          ok: false,
+          status: 0,
+          error: 'Response exceeds maximum allowed size ($maxResponseBytes bytes)',
+        );
+      }
+      final remaining = deadline.difference(DateTime.now());
+      final bodyBytes = await _readBoundedStream(
+        streamed.stream,
+        maxBytes: maxResponseBytes,
+        timeout: remaining.isNegative ? const Duration(milliseconds: 1) : remaining,
+      );
       return BodockHttpResponse(
-        ok: resp.statusCode >= 200 && resp.statusCode < 300,
-        status: resp.statusCode,
-        headers: resp.headers,
-        body: resp.body,
-        bodyBytes: resp.bodyBytes,
+        ok: streamed.statusCode >= 200 && streamed.statusCode < 300,
+        status: streamed.statusCode,
+        headers: streamed.headers,
+        body: utf8.decode(bodyBytes, allowMalformed: true),
+        bodyBytes: bodyBytes,
       );
     } catch (e) {
-      return BodockHttpResponse(ok: false, status: 0, error: e.toString());
+      return BodockHttpResponse(
+        ok: false,
+        status: 0,
+        error: e.runtimeType.toString(),
+      );
     }
   }
 }
@@ -1196,6 +1281,10 @@ class DefaultBodockZipApi extends BodockZipApi {
   final int maxTotalBytes;
 
   static final RegExp _drivePrefixRe = RegExp(r'^[a-zA-Z]:');
+  static final RegExp _windowsReservedRe = RegExp(
+    r'^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$',
+    caseSensitive: false,
+  );
 
   static String validateSafeEntryPath(String rawName) {
     final normalized = rawName.replaceAll('\\', '/');
@@ -1209,8 +1298,12 @@ class DefaultBodockZipApi extends BodockZipApi {
     final cleanSegments = <String>[];
     for (final seg in segments) {
       if (seg.isEmpty || seg == '.') continue;
-      if (seg == '..') {
+      if (seg == '..' || seg.contains(':')) {
         throw FormatException('Zip-slip path traversal rejected: $rawName');
+      }
+      final trimmedSeg = seg.replaceFirst(RegExp(r'[. ]+$'), '');
+      if (trimmedSeg.isNotEmpty && _windowsReservedRe.hasMatch(trimmedSeg)) {
+        throw FormatException('Windows reserved ZIP entry path rejected: $rawName');
       }
       cleanSegments.add(seg);
     }
@@ -1609,6 +1702,22 @@ class DefaultBodockOsApi extends BodockOsApi {
     unawaited(() async {
       await for (final req in server) {
         try {
+          final host = (req.headers.value(HttpHeaders.hostHeader) ?? '').trim().toLowerCase();
+          final validHost = host == '127.0.0.1:$actualPort' || host == 'localhost:$actualPort';
+          final origin = (req.headers.value('origin') ?? '').trim().toLowerCase();
+          final badOrigin = origin.isNotEmpty &&
+              (origin == 'null' ||
+                  (origin != 'http://127.0.0.1:$actualPort' &&
+                      origin != 'http://localhost:$actualPort' &&
+                      origin != 'https://login.bodock.753210.xyz'));
+          if (!validHost || badOrigin) {
+            req.response
+              ..statusCode = HttpStatus.forbidden
+              ..headers.set('X-Content-Type-Options', 'nosniff')
+              ..headers.set('Cache-Control', 'no-store');
+            await req.response.close();
+            continue;
+          }
           onCallback({
             'method': req.method,
             'path': req.uri.path,

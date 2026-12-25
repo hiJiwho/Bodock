@@ -105,7 +105,8 @@ String _extractWebUrl(Map<String, dynamic> json) {
     final uri = Uri.tryParse(value);
     if (uri != null &&
         (uri.scheme == 'http' || uri.scheme == 'https') &&
-        uri.host.isNotEmpty) {
+        uri.host.isNotEmpty &&
+        uri.userInfo.isEmpty) {
       return value;
     }
   }
@@ -195,6 +196,10 @@ bool preflightTbpZipCentralDirectory(
     final nameLen = data.getUint16(pos + 28, Endian.little);
     final extraLen = data.getUint16(pos + 30, Endian.little);
     final commentLen = data.getUint16(pos + 32, Endian.little);
+    final extAttr = data.getUint32(pos + 38, Endian.little);
+    if (((extAttr >> 16) & 0xF000) == 0xA000) {
+      return false;
+    }
     if (uncompressedSize == 0xFFFFFFFF || uncompressedSize > maxSingleEntryBytes) {
       return false;
     }
@@ -518,6 +523,7 @@ Future<BodockTbpDownloadResult> handleTbpDownloadRequestImpl({
           await candidate.stream.drain<void>().catchError((_) {});
           final nextUri = currentUri.resolve(loc);
           if ((nextUri.scheme != 'https' && nextUri.scheme != 'http') ||
+              (currentUri.scheme == 'https' && nextUri.scheme != 'https') ||
               nextUri.host.isEmpty ||
               nextUri.userInfo.isNotEmpty) {
             return BodockTbpDownloadResult(
@@ -594,7 +600,10 @@ Future<BodockTbpDownloadResult> handleTbpDownloadRequestImpl({
       try {
         tmpFile.renameSync(targetFile.path);
       } on FileSystemException {
-        // Fallback if target is transiently locked on Windows.
+        // Fallback if target is transiently locked on Windows (never follow symlinks).
+        if (FileSystemEntity.isLinkSync(targetFile.path)) {
+          throw const FileSystemException('Refusing to overwrite symlink target');
+        }
         tmpFile.copySync(targetFile.path);
       }
       return BodockTbpDownloadResult(

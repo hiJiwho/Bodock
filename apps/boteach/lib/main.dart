@@ -632,7 +632,7 @@ class _BoteachWorkspaceScreenState extends State<BoteachWorkspaceScreen> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setStringList(_pinnedPrefKey, _pinnedIds);
     } catch (e) {
-      debugPrint('[Bo-teach] Failed to persist pinned modules: $e');
+      debugPrint('[Bo-teach] Failed to persist pinned modules: ${BodockErrorSanitizer.sanitize(e)}');
     }
   }
 
@@ -643,7 +643,7 @@ class _BoteachWorkspaceScreenState extends State<BoteachWorkspaceScreen> {
       await _manager.fetchRegistry(force: force);
     } catch (e) {
       // Offline fallback uses built-in v3 catalog cleanly.
-      debugPrint('[Bo-teach] Registry refresh failed (using fallback): $e');
+      debugPrint('[Bo-teach] Registry refresh failed (using fallback): ${BodockErrorSanitizer.sanitize(e)}');
     } finally {
       if (mounted) setState(() => _loadingRegistry = false);
     }
@@ -660,7 +660,7 @@ class _BoteachWorkspaceScreenState extends State<BoteachWorkspaceScreen> {
         });
       }
     } catch (e) {
-      debugPrint('[Bo-teach] Failed to refresh teacher session: $e');
+      debugPrint('[Bo-teach] Failed to refresh teacher session: ${BodockErrorSanitizer.sanitize(e)}');
     }
   }
 
@@ -682,7 +682,7 @@ class _BoteachWorkspaceScreenState extends State<BoteachWorkspaceScreen> {
         });
       }
     } catch (e) {
-      debugPrint('[Bo-teach] Failed to refresh online classrooms: $e');
+      debugPrint('[Bo-teach] Failed to refresh online classrooms: ${BodockErrorSanitizer.sanitize(e)}');
     }
   }
 

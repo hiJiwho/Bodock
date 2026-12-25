@@ -1,5 +1,7 @@
+import 'dart:typed_data';
 import 'dart:async';
 import 'dart:convert';
+import '../services/bodock_error_sanitizer.dart';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -552,25 +554,104 @@ class BodockRootBridge {
       callerModuleId: callerModuleId,
       capability: 'net',
     );
+    const maxResponseBytes = 16 * 1024 * 1024;
     try {
-      final uri = Uri.parse(url);
+      final uri = Uri.tryParse(url.trim());
+      final scheme = uri?.scheme.toLowerCase() ?? '';
+      if (uri == null ||
+          (scheme != 'http' && scheme != 'https') ||
+          uri.host.isEmpty ||
+          uri.userInfo.isNotEmpty) {
+        return {
+          'ok': false,
+          'status': 0,
+          'error': 'Invalid or unsupported URL',
+          'body': '',
+        };
+      }
+      final safeTimeout = Duration(seconds: timeoutSeconds.clamp(1, 120));
+      final deadline = DateTime.now().add(safeTimeout);
       final req = http.Request(method.toUpperCase(), uri);
       if (headers != null) req.headers.addAll(headers);
       if (body != null && body.isNotEmpty) req.body = body;
-      final streamed = await _httpClient
-          .send(req)
-          .timeout(Duration(seconds: timeoutSeconds));
-      final resp = await http.Response.fromStream(streamed);
+      final streamed = await _httpClient.send(req).timeout(safeTimeout);
+      final declared = streamed.contentLength;
+      if (declared != null && declared > maxResponseBytes) {
+        unawaited(streamed.stream.drain<void>().catchError((_) {}));
+        return {
+          'ok': false,
+          'status': 0,
+          'error': 'Response exceeds maximum allowed size ($maxResponseBytes bytes)',
+          'body': '',
+        };
+      }
+      final remaining = deadline.difference(DateTime.now());
+      final bodyBytes = await _readBoundedResponseStream(
+        streamed.stream,
+        maxBytes: maxResponseBytes,
+        timeout: remaining.isNegative ? const Duration(milliseconds: 1) : remaining,
+      );
       return {
-        'ok': resp.statusCode >= 200 && resp.statusCode < 300,
-        'status': resp.statusCode,
-        'headers': resp.headers,
-        'body': returnBase64 ? base64Encode(resp.bodyBytes) : resp.body,
+        'ok': streamed.statusCode >= 200 && streamed.statusCode < 300,
+        'status': streamed.statusCode,
+        'headers': streamed.headers,
+        'body': returnBase64
+            ? base64Encode(bodyBytes)
+            : utf8.decode(bodyBytes, allowMalformed: true),
         if (returnBase64) 'isBase64': true,
       };
     } catch (e) {
-      return {'ok': false, 'status': 0, 'error': e.toString(), 'body': ''};
+      return {
+        'ok': false,
+        'status': 0,
+        'error': BodockErrorSanitizer.sanitize(e),
+        'body': '',
+      };
     }
+  }
+
+
+  static Future<Uint8List> _readBoundedResponseStream(
+    Stream<List<int>> stream, {
+    required int maxBytes,
+    required Duration timeout,
+  }) {
+    final completer = Completer<Uint8List>();
+    final builder = BytesBuilder(copy: false);
+    var total = 0;
+    StreamSubscription<List<int>>? sub;
+    Timer? timer;
+
+    void finishError(Object error) {
+      if (completer.isCompleted) return;
+      timer?.cancel();
+      unawaited(sub?.cancel());
+      completer.completeError(error);
+    }
+
+    timer = Timer(timeout, () {
+      finishError(TimeoutException('Network response timed out', timeout));
+    });
+    sub = stream.listen(
+      (chunk) {
+        total += chunk.length;
+        if (total > maxBytes) {
+          finishError(
+            FormatException('Response exceeds maximum allowed size ($maxBytes bytes)'),
+          );
+          return;
+        }
+        builder.add(chunk);
+      },
+      onError: finishError,
+      onDone: () {
+        if (completer.isCompleted) return;
+        timer?.cancel();
+        completer.complete(builder.takeBytes());
+      },
+      cancelOnError: true,
+    );
+    return completer.future;
   }
 
   // ---------------------------------------------------------------------------
@@ -766,6 +847,11 @@ class BodockRootBridge {
     );
     const maxEntries = 2048;
     const maxTotalBytes = 64 * 1024 * 1024;
+    _preflightRootZip(
+      zipBytes,
+      maxEntries: maxEntries,
+      maxTotalBytes: maxTotalBytes,
+    );
     final archive = ZipDecoder().decodeBytes(zipBytes);
     if (archive.length > maxEntries) {
       throw FormatException('ZIP entry count exceeds limit ($maxEntries)');
@@ -780,15 +866,7 @@ class BodockRootBridge {
 
     var totalBytes = 0;
     for (final entry in archive) {
-      final normalized = entry.name.replaceAll('\\', '/');
-      final segments = normalized.split('/');
-      if (normalized.isEmpty ||
-          normalized.startsWith('/') ||
-          normalized.contains('\u0000') ||
-          segments.any((s) => s == '..') ||
-          RegExp(r'^[a-zA-Z]:').hasMatch(normalized)) {
-        throw FormatException('Unsafe ZIP entry path: ${entry.name}');
-      }
+      final normalized = _validateRootZipEntryPath(entry.name);
       if (entry.isFile) {
         final data = Uint8List.fromList(entry.content as List<int>);
         totalBytes += data.length;
@@ -828,12 +906,122 @@ class BodockRootBridge {
       callerModuleId: callerModuleId,
       capability: 'zip',
     );
+    const maxEntries = 2048;
+    const maxTotalBytes = 64 * 1024 * 1024;
+    if (files.length > maxEntries) {
+      throw FormatException('ZIP entry count exceeds limit ($maxEntries)');
+    }
+    var totalBytes = 0;
     final archive = Archive();
     for (final entry in files.entries) {
-      archive.addFile(ArchiveFile(entry.key, entry.value.length, entry.value));
+      final safeName = _validateRootZipEntryPath(entry.key);
+      totalBytes += entry.value.length;
+      if (totalBytes > maxTotalBytes) {
+        throw FormatException('ZIP total size exceeds limit ($maxTotalBytes bytes)');
+      }
+      archive.addFile(ArchiveFile(safeName, entry.value.length, entry.value));
     }
     final encoded = ZipEncoder().encode(archive);
     return Uint8List.fromList(encoded);
+  }
+
+  static final RegExp _windowsReservedNameRe = RegExp(
+    r'^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$',
+    caseSensitive: false,
+  );
+
+  static String _validateRootZipEntryPath(String rawName) {
+    final normalized = rawName.replaceAll('\\', '/');
+    final segments = normalized.split('/');
+    if (normalized.isEmpty ||
+        normalized.startsWith('/') ||
+        normalized.contains('\u0000') ||
+        segments.any((s) => s == '..' || s.contains(':')) ||
+        RegExp(r'^[a-zA-Z]:').hasMatch(normalized)) {
+      throw FormatException('Unsafe ZIP entry path: $rawName');
+    }
+    for (final seg in segments) {
+      final trimmedSeg = seg.replaceFirst(RegExp(r'[. ]+$'), '');
+      if (trimmedSeg.isNotEmpty && _windowsReservedNameRe.hasMatch(trimmedSeg)) {
+        throw FormatException('Windows reserved ZIP entry path rejected: $rawName');
+      }
+    }
+    return normalized;
+  }
+
+  static void _preflightRootZip(
+    Uint8List bytes, {
+    required int maxEntries,
+    required int maxTotalBytes,
+  }) {
+    if (bytes.length < 22) {
+      throw const FormatException('Invalid ZIP: missing EOCD');
+    }
+    final view = ByteData.sublistView(bytes);
+    final minOff = bytes.length > 65557 ? bytes.length - 65557 : 0;
+    var eocd = -1;
+    for (var i = bytes.length - 22; i >= minOff; i--) {
+      if (bytes[i] == 0x50 &&
+          bytes[i + 1] == 0x4B &&
+          bytes[i + 2] == 0x05 &&
+          bytes[i + 3] == 0x06) {
+        final commentLen = view.getUint16(i + 20, Endian.little);
+        if (i + 22 + commentLen == bytes.length) {
+          eocd = i;
+          break;
+        }
+      }
+    }
+    if (eocd < 0) {
+      throw const FormatException('Invalid ZIP: EOCD signature not found');
+    }
+    final totalEntries = view.getUint16(eocd + 10, Endian.little);
+    final cdSize = view.getUint32(eocd + 12, Endian.little);
+    final cdOffset = view.getUint32(eocd + 16, Endian.little);
+    if (totalEntries == 0xFFFF || cdSize == 0xFFFFFFFF || cdOffset == 0xFFFFFFFF) {
+      throw const FormatException('ZIP64 archives are not supported');
+    }
+    if (totalEntries > maxEntries) {
+      throw FormatException('ZIP entry count exceeds limit ($maxEntries)');
+    }
+    if (cdOffset + cdSize > eocd) {
+      throw const FormatException('Invalid ZIP central directory bounds');
+    }
+    var pos = cdOffset;
+    final cdEnd = cdOffset + cdSize;
+    var totalUncompressed = 0;
+    var parsed = 0;
+    while (pos + 46 <= cdEnd) {
+      if (bytes[pos] != 0x50 ||
+          bytes[pos + 1] != 0x4B ||
+          bytes[pos + 2] != 0x01 ||
+          bytes[pos + 3] != 0x02) {
+        throw const FormatException('Invalid ZIP central directory entry');
+      }
+      final uncompressed = view.getUint32(pos + 24, Endian.little);
+      final nameLen = view.getUint16(pos + 28, Endian.little);
+      final extraLen = view.getUint16(pos + 30, Endian.little);
+      final commentLen = view.getUint16(pos + 32, Endian.little);
+      final extAttr = view.getUint32(pos + 38, Endian.little);
+      if (((extAttr >> 16) & 0xF000) == 0xA000) {
+        throw const FormatException('ZIP symlink entries are not allowed');
+      }
+      if (uncompressed == 0xFFFFFFFF) {
+        throw const FormatException('ZIP64 entry size is not supported');
+      }
+      totalUncompressed += uncompressed;
+      if (totalUncompressed > maxTotalBytes) {
+        throw FormatException('ZIP uncompressed size exceeds limit ($maxTotalBytes bytes)');
+      }
+      if (pos + 46 + nameLen + extraLen + commentLen > cdEnd) {
+        throw const FormatException('Truncated ZIP central directory entry');
+      }
+      parsed++;
+      if (parsed > maxEntries) {
+        throw FormatException('ZIP entry count exceeds limit ($maxEntries)');
+      }
+      pos += 46 + nameLen + extraLen + commentLen;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -1274,11 +1462,12 @@ class BodockRootBridge {
           final host = (req.headers.value(HttpHeaders.hostHeader) ?? '').trim().toLowerCase();
           final validHost = host == '127.0.0.1:$actualPort' || host == 'localhost:$actualPort';
           final origin = (req.headers.value('origin') ?? '').trim().toLowerCase();
+          final portalOrigin = BodockDomains.loginPortalBaseUrl.trim().toLowerCase();
           final badOrigin = origin.isNotEmpty &&
               (origin == 'null' ||
-                  (!origin.startsWith('http://127.0.0.1:') &&
-                      !origin.startsWith('http://localhost:') &&
-                      !origin.startsWith(BodockDomains.loginPortalBaseUrl)));
+                  (origin != 'http://127.0.0.1:$actualPort' &&
+                      origin != 'http://localhost:$actualPort' &&
+                      origin != portalOrigin));
           if (!validHost || badOrigin) {
             req.response
               ..statusCode = HttpStatus.forbidden
