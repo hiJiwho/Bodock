@@ -67,6 +67,23 @@
     }
     .card h2 { font-size: 19px; font-weight: 900; margin-bottom: 8px; }
     .card p { font-size: 13.5px; color: var(--text-sub); line-height: 1.65; }
+    .dl-section { margin-top: 56px; }
+    .dl-head { text-align: center; margin-bottom: 26px; }
+    .dl-head h2 { font-size: clamp(24px, 4vw, 34px); font-weight: 900; margin-bottom: 8px; }
+    .dl-head h2 span { color: var(--teal); }
+    .dl-head p { color: var(--text-sub); font-size: 14.5px; }
+    .dl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 18px; }
+    .dl-card {
+      background: var(--card-bg); border: 1.5px solid var(--card-border);
+      border-radius: 22px; padding: 22px 20px; display: flex; flex-direction: column; gap: 10px;
+      backdrop-filter: blur(20px);
+    }
+    .dl-card h3 { font-size: 17px; font-weight: 900; }
+    .dl-card p { font-size: 13px; color: var(--text-sub); line-height: 1.6; flex: 1; }
+    .dl-note { font-size: 11.5px; color: var(--orange); line-height: 1.5; }
+    .dl-card .btn { justify-content: center; width: 100%; padding: 11px 14px; font-size: 13.5px; }
+    .dl-all { text-align: center; margin-top: 18px; }
+    .btn:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
     footer { text-align: center; margin-top: 56px; font-size: 12.5px; color: #64748B; }
   </style>
   <style>
@@ -83,8 +100,7 @@
       <div class="nav-links">
         <a class="btn btn-ghost" href="https://fast.bodock.753210.xyz/">웹 런처</a>
         <a class="btn btn-ghost" href="https://bodock.753210.xyz/store/registry.json" target="_blank" rel="noopener noreferrer">모듈 스토어</a>
-        <a class="btn btn-ghost" href="https://teach.753210.xyz">교사 웹 콘솔</a>
-        <a class="btn btn-ghost" href="https://github.com/hiJiwho/Bodock-releases/releases/latest" target="_blank" rel="noopener noreferrer">다운로드</a>
+        <a class="btn btn-ghost" href="#downloads">다운로드</a>
         <a class="btn btn-ghost" href="https://github.com/hiJiwho/Codock" target="_blank" rel="noopener noreferrer">Codock SDK</a>
       </div>
     </nav>
@@ -93,13 +109,13 @@
       <div class="pill">Smart School Microkernel OS · Open Source</div>
       <h1>런처는 동결, 모든 기능은 <span>무음 핫스왑</span></h1>
       <p>
-        전자칠판·교사·학생 통합 Flutter 앱(Bo-dock Class), 모듈별 웹 런처(fast.bodock.753210.xyz), 그리고 공식 통합 IDE(Codock Studio)까지 —
+        전자칠판·교사·학생 통합 Flutter 앱(Bodock), 모듈별 웹 런처(fast.bodock.753210.xyz), 그리고 공식 통합 IDE(Codock Studio)까지 —
         모듈(<code>.BDM</code>)만 교체하면 앱 재설치 없이 모든 교실과 교사 기기가 최신 상태로 유지됩니다.
       </p>
       <div class="actions">
         <a class="btn btn-teal" href="https://fast.bodock.753210.xyz/">🚀 웹 런처 바로 시작</a>
         <a class="btn btn-purple" href="https://login.bodock.753210.xyz">👩‍🏫 교사 로그인 · 회원가입</a>
-        <a class="btn btn-ghost" style="padding:14px 20px; font-size:15px;" href="https://github.com/hiJiwho/Bodock-releases/releases/latest" target="_blank" rel="noopener noreferrer">⬇️ 앱 다운로드 (Windows/macOS/Android)</a>
+        <a class="btn btn-ghost" style="padding:14px 20px; font-size:15px;" href="#downloads">⬇️ Bodock 다운로드 (Windows/Android/macOS/웹)</a>
       </div>
     </section>
 
@@ -123,6 +139,40 @@
       <div class="card">
         <h2>📦 가이드 ② 보독 안에서 BDM 모듈 만들기</h2>
         <p><a href="https://edit.codock.753210.xyz" style="color:#00F5D4;">edit.codock.753210.xyz</a>에서 <strong>웹/Flutter → 보독 모듈(.BDM)</strong>을 선택해 UI·블록 코딩 후 5종 Export로 패키징하여 Bo-dock 스토어에 바로 등록하세요.</p>
+      </div>
+    </section>
+
+    <section id="downloads" class="dl-section" aria-labelledby="bodock-downloads-heading">
+      <div class="dl-head">
+        <h2 id="bodock-downloads-heading">Bodock <span>다운로드</span></h2>
+        <p>교실 전자칠판·교사 PC·태블릿 환경에 맞는 최신 배포본을 바로 받아 설치하세요.</p>
+      </div>
+      <div class="dl-grid">
+        <article class="dl-card">
+          <h3>🪟 Windows (.exe)</h3>
+          <p>전자칠판 및 교사 PC용 Bodock 통합 설치 프로그램(<code>BoDock-Install.exe</code>).</p>
+          <a class="btn btn-teal" href="https://github.com/hiJiwho/Bodock-releases/releases/latest/download/BoDock-Install.exe" target="_blank" rel="noopener noreferrer" aria-label="Windows용 Bodock 설치 파일 다운로드">Windows 설치본 받기</a>
+        </article>
+        <article class="dl-card">
+          <h3>🤖 Android (.apk)</h3>
+          <p>안드로이드 태블릿·전자칠판용 Bodock 런처 APK(<code>bodock-launcher-android.apk</code>).</p>
+          <a class="btn btn-purple" href="https://github.com/hiJiwho/Bodock-releases/releases/latest/download/bodock-launcher-android.apk" target="_blank" rel="noopener noreferrer" aria-label="Android용 Bodock APK 다운로드">Android APK 받기</a>
+        </article>
+        <article class="dl-card">
+          <h3>🌐 웹 런처 · 오프라인 웹</h3>
+          <p>설치 없이 브라우저에서 바로 실행하거나 독립형 웹 번들(<code>bodock-standalone-web.zip</code>)을 내려받으세요.</p>
+          <a class="btn btn-teal" href="https://fast.bodock.753210.xyz/" aria-label="Bodock 웹 런처 바로 열기">웹 런처 바로 열기</a>
+          <a class="btn btn-ghost" href="https://github.com/hiJiwho/Bodock-releases/releases/latest/download/bodock-standalone-web.zip" target="_blank" rel="noopener noreferrer" aria-label="Bodock 독립형 웹 ZIP 다운로드">독립형 웹 ZIP 받기</a>
+        </article>
+        <article class="dl-card">
+          <h3>🍎 macOS (.zip)</h3>
+          <p>macOS용 Bodock 런처 압축본(<code>bodock-launcher-macos.zip</code>).</p>
+          <div class="dl-note">※ 미서명(Ad-hoc) 빌드입니다. 첫 실행 시 우클릭 → 열기 또는 시스템 설정 &gt; 개인정보 보호 및 보안에서 허용해 주세요.</div>
+          <a class="btn btn-ghost" href="https://github.com/hiJiwho/Bodock-releases/releases/latest/download/bodock-launcher-macos.zip" target="_blank" rel="noopener noreferrer" aria-label="macOS용 Bodock ZIP 다운로드">macOS 빌드 받기</a>
+        </article>
+      </div>
+      <div class="dl-all">
+        <a class="btn btn-ghost" href="https://github.com/hiJiwho/Bodock-releases/releases/latest" target="_blank" rel="noopener noreferrer">GitHub Releases에서 전체 버전 보기 →</a>
       </div>
     </section>
 

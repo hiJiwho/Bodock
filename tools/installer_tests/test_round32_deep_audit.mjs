@@ -79,7 +79,6 @@ test('BDK-R32-08: All hosting/*/_headers CSP inline script/style SHA-256 hashes 
     { headers: 'hosting/bodock-login/_headers', html: 'hosting/bodock-login/index.html', checkStyles: true },
     { headers: 'hosting/bodock-login/_headers', html: 'hosting/bodock-login/sso.html', checkStyles: true },
     { headers: 'hosting/bodock-shell/_headers', html: 'hosting/bodock-shell/index.html', checkStyles: false },
-    { headers: 'hosting/boteach/_headers', html: 'hosting/boteach/index.html', checkStyles: false },
   ];
 
   for (const item of checks) {
@@ -97,13 +96,7 @@ test('BDK-R32-08: All hosting/*/_headers CSP inline script/style SHA-256 hashes 
     }
   }
 
-  const teacherHeaders = fs.readFileSync(
-    path.join(REPO_ROOT, 'apps/bodock_teacher_web/web/_headers'),
-    'utf8'
-  );
-  assert.match(teacherHeaders, /Content-Security-Policy:/);
-  assert.match(teacherHeaders, /script-src-attr 'none'/);
-  assert.match(teacherHeaders, /object-src 'none'/);
+  // apps/bodock_teacher_web removed in R35 (BDK-R35-12)
 });
 
 test('BDK-R32-10: CLI id validation, SDK mirror parity, HTML escaping, and install.sh symlink/sha256 hardening', () => {

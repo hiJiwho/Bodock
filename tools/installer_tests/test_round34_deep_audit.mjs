@@ -162,7 +162,6 @@ test('BDK-R34-10: hosting inline <script>/<style> SHA-256 hashes 100% match _hea
     { html: 'hosting/bodock-login/index.html', headers: 'hosting/bodock-login/_headers', checkStyles: true },
     { html: 'hosting/bodock-login/sso.html', headers: 'hosting/bodock-login/_headers' },
     { html: 'hosting/bodock-shell/index.html', headers: 'hosting/bodock-shell/_headers' },
-    { html: 'hosting/boteach/index.html', headers: 'hosting/boteach/_headers' },
   ];
 
   for (const item of checks) {

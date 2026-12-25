@@ -152,6 +152,7 @@ $out | Sort-Object name | ConvertTo-Json -Compress
     final trimmed = launchPath.trim();
     if (trimmed.isEmpty ||
         trimmed.startsWith('-') ||
+        trimmed.contains('..') ||
         RegExp(r'[\x00-\x1F\x7F&|;><^%!"`]').hasMatch(trimmed)) {
       return false;
     }

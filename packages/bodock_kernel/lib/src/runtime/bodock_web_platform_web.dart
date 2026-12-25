@@ -255,23 +255,15 @@ bool bodockWebOpenModulePopup({
 
 /// Starts real Web Google OAuth at [loginUrl].
 ///
-/// Defaults to **same-window redirect** (`window.location.assign(loginUrl)`)
-/// so Chrome third-party storage partitioning never breaks `window.opener` or
-/// `signInWithPopup`. Returns `{'redirecting': 'true'}` immediately when
-/// redirecting.
-///
-/// Pass `usePopup: true` only when a popup window + `postMessage` flow is
-/// explicitly requested.
+/// Always opens Google OAuth in a popup (`usePopup: true` by default) so
+/// in-progress signup or classroom state is never lost to a full-page redirect.
 Future<Map<String, String>?> bodockWebStartGoogleOAuth(
   String loginUrl, {
   Duration timeout = const Duration(minutes: 3),
-  bool usePopup = false,
+  bool usePopup = true,
 }) async {
-  if (!usePopup) {
-    html.window.location.assign(loginUrl);
-    return const {'redirecting': 'true'};
-  }
-
+  // R35 (BDK-R35-10): Always open Google OAuth in a popup so in-progress
+  // signup/classroom state is never lost to a full-page redirect.
   html.WindowBase? popup;
   try {
     popup = html.window.open(
@@ -283,8 +275,9 @@ Future<Map<String, String>?> bodockWebStartGoogleOAuth(
     popup = null;
   }
   if (popup == null) {
-    html.window.location.assign(loginUrl);
-    return const {'redirecting': 'true'};
+    return const {
+      'error': '팝업이 차단되었습니다. 브라우저에서 팝업 허용 후 다시 눌러 주세요.',
+    };
   }
 
   final activePopup = popup;

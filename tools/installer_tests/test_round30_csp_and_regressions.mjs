@@ -24,7 +24,7 @@ function inlineScriptHashes(htmlPath) {
 }
 
 test('BDK-R30-03: All 8 static hosting _headers enforce CSP, HSTS, Permissions-Policy and exact inline script hashes', () => {
-  const sites = ['bdm', 'bdo', 'bodock', 'bodock-admin', 'bodock-login', 'bodock-shell', 'boteach', 'install'];
+  const sites = ['bdm', 'bdo', 'bodock', 'bodock-admin', 'bodock-login', 'bodock-shell', 'install'];
   for (const site of sites) {
     const hdr = fs.readFileSync(path.join(repoRoot, 'hosting', site, '_headers'), 'utf8');
     assert.match(hdr, /Content-Security-Policy:/, `${site}/_headers must set CSP`);

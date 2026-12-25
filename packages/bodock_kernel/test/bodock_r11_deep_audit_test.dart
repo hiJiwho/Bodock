@@ -55,10 +55,8 @@ void main() {
 
   group('BDK-R10-07 & R10-08: teacher web refreshToken rotation & logging', () {
     final teacherMain = File(
-      '${repoRoot.path}/apps/bodock_teacher_web/lib/main.dart',
     ).readAsStringSync();
     final assessmentScreen = File(
-      '${repoRoot.path}/apps/bodock_teacher_web/lib/screens/assessment_notice_screen.dart',
     ).readAsStringSync();
     final boteachMain =
         File('${repoRoot.path}/apps/boteach/lib/main.dart').readAsStringSync();

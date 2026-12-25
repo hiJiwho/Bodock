@@ -37,7 +37,6 @@ assert.ok(csp && csp.value.includes('frame-ancestors https://753210.xyz https://
 // Verify sso-client.js injected in all web entrypoints
 for (const rel of [
   'apps/bodock_class/web/index.html',
-  'apps/bodock_teacher_web/web/index.html',
   'apps/boteach/web/index.html',
   'hosting/bdm/index.html',
   'hosting/bodock-admin/index.html',

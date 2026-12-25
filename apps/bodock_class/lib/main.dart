@@ -12,7 +12,7 @@ import 'theme/boardest_theme.dart';
 
 void main(List<String> args) {
   WidgetsFlutterBinding.ensureInitialized();
-  installBodockGlobalErrorHandlers(appTag: 'Bo-dock Class');
+  installBodockGlobalErrorHandlers(appTag: 'Bodock');
   installBodockHttpOverrides();
   BodockSafePrefsGuard.ensureHealthyStartupPrefsSync();
 

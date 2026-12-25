@@ -36,30 +36,86 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
     super.dispose();
   }
 
+  String _cloudNotesRoomKey() {
+    final rid = widget.manager.roomId.trim();
+    if (rid.isNotEmpty) return rid;
+    final sid = widget.manager.schoolId.trim();
+    if (sid.isNotEmpty) {
+      return '${sid}_${widget.manager.grade}_${widget.manager.classNo}';
+    }
+    return '';
+  }
+
   Future<void> _load() async {
+    final localNotes = <Map<String, String>>[];
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_prefKey);
       if (raw != null && raw.isNotEmpty) {
         final decoded = jsonDecode(raw);
         if (decoded is List) {
-          _notes = decoded
-              .whereType<Map>()
-              .map((m) => m.map((k, v) => MapEntry(k.toString(), v.toString())))
-              .toList();
+          localNotes.addAll(
+            decoded
+                .whereType<Map>()
+                .map((m) => m.map((k, v) => MapEntry(k.toString(), v.toString()))),
+          );
         }
       }
-    } catch (_) {
-      _notes = [];
-    } finally {
-      if (mounted) setState(() => _loading = false);
+    } catch (_) {}
+
+    // R35 (F): Sync teacher <-> classroom notes from RTDB `cloud_notes/{roomKey}`
+    final roomKey = _cloudNotesRoomKey();
+    if (roomKey.isNotEmpty && widget.manager.syscalls.hasService('sys-rtdb')) {
+      try {
+        final remote = await widget.manager.syscalls.ipcCall(
+          'sys-rtdb',
+          'get',
+          {'path': 'cloud_notes/$roomKey'},
+        );
+        final remoteItems = remote is Map ? remote['items'] : remote;
+        if (remoteItems is List) {
+          final mergedById = <String, Map<String, String>>{
+            for (final n in localNotes)
+              if ((n['id'] ?? '').isNotEmpty) n['id']!: n,
+          };
+          for (final item in remoteItems.whereType<Map>()) {
+            final map = item.map((k, v) => MapEntry(k.toString(), v.toString()));
+            final id = (map['id'] ?? '').trim();
+            if (id.isNotEmpty) mergedById[id] = map;
+          }
+          _notes = mergedById.values.toList()
+            ..sort((a, b) => (b['updatedAt'] ?? '').compareTo(a['updatedAt'] ?? ''));
+        } else {
+          _notes = localNotes;
+        }
+      } catch (_) {
+        _notes = localNotes;
+      }
+    } else {
+      _notes = localNotes;
     }
+
+    if (mounted) setState(() => _loading = false);
   }
 
   Future<void> _save() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_prefKey, jsonEncode(_notes));
+      final roomKey = _cloudNotesRoomKey();
+      if (roomKey.isNotEmpty && widget.manager.syscalls.hasService('sys-rtdb')) {
+        await widget.manager.syscalls.ipcCall(
+          'sys-rtdb',
+          'set',
+          {
+            'path': 'cloud_notes/$roomKey',
+            'data': {
+              'items': _notes,
+              'updatedAt': DateTime.now().toIso8601String(),
+            },
+          },
+        );
+      }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -72,7 +128,14 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
   Future<void> _addNote() async {
     final title = _titleCtrl.text.trim();
     final body = _bodyCtrl.text.trim();
-    if (title.isEmpty && body.isEmpty) return;
+    if (title.isEmpty && body.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('제목이나 내용을 입력한 뒤 저장해 주세요.')),
+        );
+      }
+      return;
+    }
     setState(() {
       _notes.insert(0, {
         'id': DateTime.now().microsecondsSinceEpoch.toString(),
@@ -106,7 +169,7 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
           child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text('수업 메모 (이 기기에 저장)',
+                const Text('수업 메모 (교사 · 교실 자동 동기화)',
                     style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
                 const SizedBox(height: 10),
                 TextField(

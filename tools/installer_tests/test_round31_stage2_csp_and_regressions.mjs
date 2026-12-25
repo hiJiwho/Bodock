@@ -136,16 +136,7 @@ test('BDK-R31-02b: bodock-login does not bleed stale restoredPending.state into 
 test('BDK-R31-03: boteach & clouddock/connect remove inline handlers & unsafe-inline; all hosting _headers enforce script-src-attr none', () => {
   // Track AI rule: hosting/clouddock/_headers must NOT be created
   assert.equal(fs.existsSync(path.join(REPO_ROOT, 'hosting/clouddock/_headers')), false);
-
-  // boteach
-  const btHtml = fs.readFileSync(path.join(REPO_ROOT, 'hosting/boteach/index.html'), 'utf8');
-  const btHdr = fs.readFileSync(path.join(REPO_ROOT, 'hosting/boteach/_headers'), 'utf8');
-  assert.ok(!btHtml.includes('onclick='), 'hosting/boteach/index.html must have zero onclick=');
-  assert.ok(!btHdr.includes("script-src 'self' 'unsafe-inline'"), 'hosting/boteach/_headers must not allow script unsafe-inline');
-  assert.ok(btHdr.includes("script-src-attr 'none'"));
-  for (const h of extractInlineTags(btHtml, 'script').map(sha256Csp)) {
-    assert.ok(btHdr.includes(h), `hosting/boteach/_headers missing hash ${h}`);
-  }
+  // hosting/boteach removed in R35 (BDK-R35-12)
 
   // clouddock/connect
   const ccHtml = fs.readFileSync(path.join(REPO_ROOT, 'hosting/clouddock/connect/index.html'), 'utf8');

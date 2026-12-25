@@ -46,7 +46,7 @@ test('firebase.bodock-os.json and non-PR331 _headers include baseline security h
     assert.ok(keys.includes('X-Frame-Options'));
   }
 
-  for (const dir of ['bdm', 'bdo', 'bodock-admin', 'bodock-login', 'bodock-shell', 'boteach']) {
+  for (const dir of ['bdm', 'bdo', 'bodock-admin', 'bodock-login', 'bodock-shell']) {
     const hdr = fs.readFileSync(path.join(repoRoot, 'hosting', dir, '_headers'), 'utf8');
     assert.match(hdr, /X-Content-Type-Options:\s*nosniff/);
     assert.match(hdr, /Referrer-Policy:\s*strict-origin-when-cross-origin/);

@@ -646,7 +646,7 @@
       "name": "CalcDock · 전자칠판 공학 계산기 & 단위 변환",
       "description": "Touch-optimized standard and scientific calculator for interactive whiteboards plus length, weight, and time unit converter.",
       "version": "2.0.0",
-      "tier": "first",
+      "tier": "second",
       "format": "flutter.BDM",
       "encrypted": true,
       "required": false,
@@ -1045,7 +1045,7 @@
       "name": "NoiseDock · 교실 소음 측정기",
       "description": "Live classroom decibel gauge, quiet/discussion/presentation threshold presets, visual over-limit alert, and peak history log.",
       "version": "2.0.0",
-      "tier": "first",
+      "tier": "second",
       "format": "flutter.BDM",
       "encrypted": true,
       "required": false,
@@ -1173,7 +1173,7 @@
       "name": "RandomDock · 랜덤 뽑기 & 모둠 편성",
       "description": "Class size & absentee exclusion, animated single/multi presenter picker, classroom dice roller, and automatic group generator.",
       "version": "2.0.0",
-      "tier": "first",
+      "tier": "second",
       "format": "flutter.BDM",
       "encrypted": true,
       "required": false,
@@ -1227,7 +1227,7 @@
       "name": "SearchDock · 교실 통합 검색 브라우저",
       "description": "One-tap Google, Naver, Wikipedia, and EBS classroom search tabs with embedded WebView browser and search history.",
       "version": "2.0.0",
-      "tier": "first",
+      "tier": "second",
       "format": "flutter.BDM",
       "encrypted": true,
       "required": false,
@@ -1309,7 +1309,7 @@
       "name": "VideoDock · 수업 영상 플레이어",
       "description": "Distraction-free YouTube & lesson video embed player with saved playlists and fullscreen classroom playback.",
       "version": "2.0.0",
-      "tier": "first",
+      "tier": "second",
       "format": "flutter.BDM",
       "encrypted": true,
       "required": false,
@@ -1336,180 +1336,6 @@
       ],
       "gradeBands": [
         "all_grades"
-      ],
-      "lessonPhases": [
-        "activity"
-      ]
-    },
-    {
-      "id": "pdf-pen",
-      "name": "PDF · 웹 판서 뷰어",
-      "description": "Sandboxed HTML5 PDF & Canvas viewer running on sys-webview with minimal BodockSDK.",
-      "version": "1.0.0",
-      "tier": "second",
-      "format": "web.BDM",
-      "encrypted": false,
-      "required": false,
-      "modes": [
-        "classroom",
-        "teacher"
-      ],
-      "permissions": [
-        "sdk.basic"
-      ],
-      "hasWidget": false,
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/second/pdf-pen.web.BDM",
-      "sha256": "69f5a82bedf5374709091d1b9a6f283bcb256106a0bd8ffe50dd73f80383b0e7",
-      "sizeBytes": 1196,
-      "category": "판서 · 자료 · 교과서",
-      "subjects": [
-        "all_subjects",
-        "korean_english"
-      ],
-      "gradeBands": [
-        "all_grades",
-        "middle",
-        "high"
-      ],
-      "lessonPhases": [
-        "activity"
-      ]
-    },
-    {
-      "id": "timer-web",
-      "name": "포모도로 웹 타이머",
-      "description": "Community Second-Party HTML timer running in sys-webview sandbox.",
-      "version": "1.0.0",
-      "tier": "second",
-      "format": "web.BDM",
-      "encrypted": false,
-      "required": false,
-      "modes": [
-        "classroom",
-        "teacher"
-      ],
-      "permissions": [
-        "sdk.basic"
-      ],
-      "hasWidget": false,
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/second/timer-web.web.BDM",
-      "sha256": "9aa71a17979078ef8ad4dc645d2be9af8df95b9db4688db6ca33a629ba2bfae1",
-      "sizeBytes": 1028,
-      "category": "수업 진행 · 집중",
-      "subjects": [
-        "all_subjects"
-      ],
-      "gradeBands": [
-        "all_grades"
-      ],
-      "lessonPhases": [
-        "activity"
-      ]
-    },
-    {
-      "id": "class-routine-timer",
-      "name": "수업 루틴 타이머 (집중·활동·정리)",
-      "description": "생각 열기·활동·정리 등 수업 단계를 순차적으로 진행하는 교실 루틴 타이머와 홈 화면 위젯입니다.",
-      "version": "1.0.0",
-      "tier": "third",
-      "format": "web.BDM",
-      "encrypted": false,
-      "required": false,
-      "modes": [
-        "classroom",
-        "teacher"
-      ],
-      "category": "classroom",
-      "entry": "index.html",
-      "icon": "timer",
-      "accentColor": "#22C55E",
-      "developer": {
-        "name": "Bo-dock Community",
-        "github": "@hiJiwho"
-      },
-      "presentation": "modal",
-      "permissions": [
-        "storage",
-        "theme",
-        "toast"
-      ],
-      "hasWidget": true,
-      "widget": {
-        "enabled": true,
-        "entry": "widget.html",
-        "defaultSpanX": 2,
-        "defaultSpanY": 1,
-        "minSpanX": 1,
-        "minSpanY": 1,
-        "maxSpanX": 4,
-        "maxSpanY": 2,
-        "refreshSec": 1
-      },
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/third/class-routine-timer.web.BDM",
-      "sha256": "e3506ca7bc626c9eebe42f9309e662f7388e88460e291b0d13498ea06961b60a",
-      "sizeBytes": 14942,
-      "subjects": [
-        "all_subjects",
-        "creative_homeroom"
-      ],
-      "gradeBands": [
-        "all_grades"
-      ],
-      "lessonPhases": [
-        "intro",
-        "activity"
-      ]
-    },
-    {
-      "id": "pomodoro-timer",
-      "name": "포모도로 교실 타이머",
-      "description": "BodockSDK v2.0.0 기반 집중/휴식 교실 포모도로 타이머 + 홈 화면 위젯",
-      "version": "2.0.0",
-      "tier": "third",
-      "format": "web.BDM",
-      "encrypted": false,
-      "required": false,
-      "modes": [
-        "classroom",
-        "teacher",
-        "student"
-      ],
-      "category": "classroom",
-      "entry": "index.html",
-      "icon": "timer",
-      "accentColor": "#3B82F6",
-      "developer": {
-        "name": "Bo-dock Community",
-        "github": "@hiJiwho"
-      },
-      "presentation": "modal",
-      "permissions": [
-        "storage",
-        "theme",
-        "toast"
-      ],
-      "hasWidget": true,
-      "widget": {
-        "enabled": true,
-        "entry": "widget.html",
-        "defaultSpanX": 2,
-        "defaultSpanY": 1,
-        "minSpanX": 1,
-        "minSpanY": 1,
-        "maxSpanX": 4,
-        "maxSpanY": 2,
-        "refreshSec": 0
-      },
-      "url": "https://raw.githubusercontent.com/hiJiwho/Bodock-store/main/third/pomodoro-timer.web.BDM",
-      "sha256": "e93db2570834ae5154dbed6bfaa28e8cf7a73cc33cade2ab862124c475a363ec",
-      "sizeBytes": 33933,
-      "subjects": [
-        "all_subjects"
-      ],
-      "gradeBands": [
-        "all_grades",
-        "middle",
-        "high"
       ],
       "lessonPhases": [
         "activity"
