@@ -123,11 +123,16 @@ void main() {
       expect(teachersBlock, isNot(contains('allow read, write: if signedIn();')));
 
       final teachersSub = _extractMatchBlock(rules, 'match /teachers_cloud/{uid}/{document=**}');
-      expect(teachersSub, contains('allow read, write: if isOwner(uid) || isAdmin();'));
+      expect(teachersSub, contains('allow read: if isOwner(uid) || isAdmin();'));
+      expect(teachersSub, contains('allow write: if isAdmin() || (isOwner(uid) && !isClassroomEmail());'));
 
       final connBlock = _extractMatchBlock(rules, 'match /cloud_connections/{uid}');
       expect(connBlock, contains('isOwner(uid) || isAdmin()'));
       expect(connBlock, isNot(contains('allow read, write: if signedIn();')));
+
+      final connSub = _extractMatchBlock(rules, 'match /cloud_connections/{uid}/{document=**}');
+      expect(connSub, contains('allow read: if isOwner(uid) || isAdmin();'));
+      expect(connSub, contains('allow write: if isAdmin() || (isOwner(uid) && !isClassroomEmail());'));
     });
 
     test('token_requests, cloud_pair_sessions, and teacher_lesson_states require owner or admin', () {

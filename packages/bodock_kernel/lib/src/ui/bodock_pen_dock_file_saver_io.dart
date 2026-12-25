@@ -14,11 +14,17 @@ String _sanitizePenExportFileName(String raw) {
       .toList();
   final base = segments.isEmpty ? '' : segments.last;
   final cleaned = base
-      .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1F]'), '_')
+      .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1F\x7F\u0080-\u009F\u202A-\u202E\u2066-\u2069]'), '_')
       .replaceAll(RegExp(r'[. ]+$'), '')
       .trim();
   if (cleaned.isEmpty || cleaned == '.' || cleaned == '..') {
     return 'pendock_export';
+  }
+  if (RegExp(
+    r'^(?:CON|PRN|AUX|NUL|COM[0-9\u00B9\u00B2\u00B3]|LPT[0-9\u00B9\u00B2\u00B3])(?:\s*(?:\..*)?)?$',
+    caseSensitive: false,
+  ).hasMatch(cleaned)) {
+    return '_$cleaned';
   }
   return cleaned;
 }
@@ -37,6 +43,9 @@ Future<String> saveBodockPenExportFileToDir({
   final safeName = _sanitizePenExportFileName(fileName);
   final sep = Platform.pathSeparator;
   final file = File('${targetDir.path}$sep$safeName');
+  if (FileSystemEntity.isLinkSync(file.path)) {
+    throw const FileSystemException('Refusing to overwrite symlink target');
+  }
   final tmp = File('${file.path}.$pid.${++_penExportTmpSeq}.tmp');
   try {
     await tmp.writeAsBytes(bytes, flush: true);

@@ -1,3 +1,4 @@
+import 'package:bodock_kernel/bodock_kernel.dart';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show debugPrint;
@@ -44,7 +45,7 @@ class WorkspacePersistenceService {
         encoded,
       );
     } catch (e) {
-      debugPrint('[WorkspacePersistence] saveState failed: $e');
+      debugPrint('[WorkspacePersistence] saveState failed: ${BodockErrorSanitizer.sanitize(e)}');
     }
   }
 
@@ -63,7 +64,7 @@ class WorkspacePersistenceService {
       );
       await prefs.setString(_layoutKey, encoded);
     } catch (e) {
-      debugPrint('[WorkspacePersistence] saveStateForOrientation failed: $e');
+      debugPrint('[WorkspacePersistence] saveStateForOrientation failed: ${BodockErrorSanitizer.sanitize(e)}');
     }
   }
 
@@ -79,7 +80,7 @@ class WorkspacePersistenceService {
       final decoded = jsonDecode(raw);
       if (decoded is Map<String, dynamic>) return decoded;
     } catch (e) {
-      debugPrint('[WorkspacePersistence] loadStateForOrientation failed: $e');
+      debugPrint('[WorkspacePersistence] loadStateForOrientation failed: ${BodockErrorSanitizer.sanitize(e)}');
     }
     return null;
   }
@@ -95,7 +96,7 @@ class WorkspacePersistenceService {
       final decoded = jsonDecode(raw);
       if (decoded is Map<String, dynamic>) return decoded;
     } catch (e) {
-      debugPrint('[WorkspacePersistence] loadRawLayout failed: $e');
+      debugPrint('[WorkspacePersistence] loadRawLayout failed: ${BodockErrorSanitizer.sanitize(e)}');
     }
     return null;
   }
@@ -107,7 +108,7 @@ class WorkspacePersistenceService {
       await prefs.remove(_landscapeLayoutKey);
       await prefs.remove(_portraitLayoutKey);
     } catch (e) {
-      debugPrint('[WorkspacePersistence] clearLayout failed: $e');
+      debugPrint('[WorkspacePersistence] clearLayout failed: ${BodockErrorSanitizer.sanitize(e)}');
     }
   }
 
@@ -153,7 +154,7 @@ class WorkspacePersistenceService {
         jsonEncode(_encodeState(state)),
       );
     } catch (e) {
-      debugPrint('[WorkspacePersistence] saveUndoBackup failed: $e');
+      debugPrint('[WorkspacePersistence] saveUndoBackup failed: ${BodockErrorSanitizer.sanitize(e)}');
     }
   }
 
@@ -168,7 +169,7 @@ class WorkspacePersistenceService {
       final decoded = jsonDecode(raw);
       if (decoded is Map<String, dynamic>) return decoded;
     } catch (e) {
-      debugPrint('[WorkspacePersistence] loadUndoBackup failed: $e');
+      debugPrint('[WorkspacePersistence] loadUndoBackup failed: ${BodockErrorSanitizer.sanitize(e)}');
     }
     return null;
   }
@@ -179,7 +180,7 @@ class WorkspacePersistenceService {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_undoKeyForOrientation(isLandscape: isLandscape));
     } catch (e) {
-      debugPrint('[WorkspacePersistence] clearUndoBackup failed: $e');
+      debugPrint('[WorkspacePersistence] clearUndoBackup failed: ${BodockErrorSanitizer.sanitize(e)}');
     }
   }
 
@@ -201,13 +202,13 @@ class WorkspacePersistenceService {
               presets.add(preset);
             }
           } catch (e) {
-            debugPrint('[WorkspacePersistence] Skipping corrupt custom preset: $e');
+            debugPrint('[WorkspacePersistence] Skipping corrupt custom preset: ${BodockErrorSanitizer.sanitize(e)}');
           }
         }
         return presets;
       }
     } catch (e) {
-      debugPrint('[WorkspacePersistence] loadCustomPresets failed: $e');
+      debugPrint('[WorkspacePersistence] loadCustomPresets failed: ${BodockErrorSanitizer.sanitize(e)}');
     }
     return const <ClassroomRoutinePreset>[];
   }
@@ -222,7 +223,7 @@ class WorkspacePersistenceService {
         jsonEncode(presets.map((p) => p.toJson()).toList(growable: false)),
       );
     } catch (e) {
-      debugPrint('[WorkspacePersistence] _writeCustomPresets failed: $e');
+      debugPrint('[WorkspacePersistence] _writeCustomPresets failed: ${BodockErrorSanitizer.sanitize(e)}');
     }
   }
 

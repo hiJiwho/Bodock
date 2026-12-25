@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
@@ -347,6 +348,69 @@ class BodockSyscalls {
   @visibleForTesting
   http.Client Function()? ephemeralHttpClientFactory;
 
+  static const int _maxNetFetchBytes = 10 * 1024 * 1024;
+  static const int _maxNetFetchRedirects = 5;
+  static const Set<int> _redirectStatusCodes = {301, 302, 303, 307, 308};
+
+  static String? _headerIgnoreCase(Map<String, String> headers, String name) {
+    final target = name.toLowerCase();
+    for (final entry in headers.entries) {
+      if (entry.key.toLowerCase() == target) return entry.value;
+    }
+    return null;
+  }
+
+  Future<List<int>> _readBoundedNetFetchStream(
+    Stream<List<int>> stream, {
+    required int maxBytes,
+    required DateTime deadline,
+  }) async {
+    final remaining = deadline.difference(DateTime.now());
+    if (remaining <= Duration.zero) {
+      final sub = stream.listen((_) {}, onError: (_) {});
+      unawaited(sub.cancel().catchError((_) {}));
+      throw TimeoutException('netFetch timed out');
+    }
+    final completer = Completer<List<int>>();
+    final builder = BytesBuilder(copy: false);
+    late final StreamSubscription<List<int>> sub;
+    final timer = Timer(remaining, () {
+      if (!completer.isCompleted) {
+        completer.completeError(TimeoutException('netFetch timed out'));
+        unawaited(sub.cancel().catchError((_) {}));
+      }
+    });
+    sub = stream.listen(
+      (chunk) {
+        if (builder.length + chunk.length > maxBytes) {
+          timer.cancel();
+          if (!completer.isCompleted) {
+            completer.completeError(
+              StateError('Response exceeds maximum allowed size ($maxBytes bytes)'),
+            );
+          }
+          unawaited(sub.cancel().catchError((_) {}));
+          return;
+        }
+        builder.add(chunk);
+      },
+      onDone: () {
+        timer.cancel();
+        if (!completer.isCompleted) {
+          completer.complete(builder.takeBytes());
+        }
+      },
+      onError: (Object err, StackTrace st) {
+        timer.cancel();
+        if (!completer.isCompleted) {
+          completer.completeError(err, st);
+        }
+      },
+      cancelOnError: true,
+    );
+    return completer.future;
+  }
+
   // --- 1. sys.net ---
   Future<Map<String, dynamic>> netFetch(
     String url, {
@@ -354,29 +418,122 @@ class BodockSyscalls {
     Map<String, String>? headers,
     String? body,
     Duration timeout = const Duration(seconds: 15),
+    int maxBytes = _maxNetFetchBytes,
   }) async {
-    final uri = Uri.tryParse(url);
-    if (uri == null ||
-        !uri.hasScheme ||
-        (uri.scheme != 'http' && uri.scheme != 'https') ||
-        uri.host.isEmpty) {
+    final initialUri = Uri.tryParse(url);
+    if (maxBytes <= 0) {
+      throw ArgumentError.value(maxBytes, 'maxBytes', 'Must be positive');
+    }
+    if (initialUri == null ||
+        !initialUri.hasScheme ||
+        (initialUri.scheme != 'http' && initialUri.scheme != 'https') ||
+        initialUri.host.isEmpty ||
+        initialUri.userInfo.isNotEmpty) {
       throw ArgumentError.value(url, 'url', 'Only http/https URLs with a valid host are allowed');
     }
-    final req = http.Request(method.toUpperCase(), uri);
-    if (headers != null) req.headers.addAll(headers);
-    if (body != null) req.body = body;
+    final deadline = DateTime.now().add(timeout);
+    var currentUri = initialUri;
+    var currentMethod = method.toUpperCase();
+    var currentBody = body;
+    final currentHeaders = Map<String, String>.from(headers ?? const {});
     final injectedClient = httpClientOverride;
     final ownedClient = injectedClient == null
         ? (ephemeralHttpClientFactory?.call() ?? http.Client())
         : null;
     final effectiveClient = injectedClient ?? ownedClient!;
     try {
-      final streamed = await effectiveClient.send(req).timeout(timeout);
-      final resp = await http.Response.fromStream(streamed).timeout(timeout);
+      http.StreamedResponse? finalStreamed;
+      for (var hop = 0; hop <= _maxNetFetchRedirects; hop++) {
+        final remaining = deadline.difference(DateTime.now());
+        if (remaining <= Duration.zero) {
+          throw TimeoutException('netFetch timed out');
+        }
+        final req = http.Request(currentMethod, currentUri)
+          ..followRedirects = false
+          ..headers.addAll(currentHeaders);
+        if (currentBody != null &&
+            currentMethod != 'GET' &&
+            currentMethod != 'HEAD') {
+          req.body = currentBody;
+        }
+        final candidate = await effectiveClient.send(req).timeout(remaining);
+        final loc = _headerIgnoreCase(candidate.headers, 'location')?.trim();
+        final isRedirect =
+            _redirectStatusCodes.contains(candidate.statusCode) &&
+            loc != null &&
+            loc.isNotEmpty;
+        if (isRedirect) {
+          final sub = candidate.stream.listen((_) {}, onError: (_) {});
+          unawaited(sub.cancel().catchError((_) {}));
+          if (hop == _maxNetFetchRedirects) {
+            throw StateError('Too many redirects');
+          }
+          if (RegExp(r'[\x00-\x1F\x7F]').hasMatch(loc)) {
+            throw StateError('Disallowed redirect target');
+          }
+          final Uri nextUri;
+          try {
+            nextUri = currentUri.resolve(loc);
+          } on FormatException {
+            throw StateError('Disallowed redirect target');
+          }
+          final nextScheme = nextUri.scheme.toLowerCase();
+          if ((nextScheme != 'https' && nextScheme != 'http') ||
+              (currentUri.scheme.toLowerCase() == 'https' &&
+                  nextScheme != 'https') ||
+              nextUri.host.isEmpty ||
+              nextUri.userInfo.isNotEmpty) {
+            throw StateError('Disallowed redirect target');
+          }
+          final sameOrigin =
+              nextScheme == currentUri.scheme.toLowerCase() &&
+              nextUri.host.toLowerCase() == currentUri.host.toLowerCase() &&
+              nextUri.port == currentUri.port;
+          if (!sameOrigin) {
+            currentHeaders.removeWhere((k, _) {
+              final kl = k.toLowerCase();
+              return kl == 'authorization' ||
+                  kl == 'cookie' ||
+                  kl == 'proxy-authorization' ||
+                  kl == 'host';
+            });
+          }
+          if ((candidate.statusCode == 303 && currentMethod != 'HEAD') ||
+              ((candidate.statusCode == 301 || candidate.statusCode == 302) &&
+                  currentMethod == 'POST')) {
+            currentMethod = 'GET';
+            currentBody = null;
+            currentHeaders.removeWhere((k, _) {
+              final kl = k.toLowerCase();
+              return kl == 'content-type' ||
+                  kl == 'content-length' ||
+                  kl == 'content-encoding' ||
+                  kl == 'content-language' ||
+                  kl == 'content-location';
+            });
+          }
+          currentUri = nextUri;
+          continue;
+        }
+        finalStreamed = candidate;
+        break;
+      }
+      final resp = finalStreamed!;
+      final declared = resp.contentLength;
+      if (declared != null && declared > maxBytes) {
+        final sub = resp.stream.listen((_) {}, onError: (_) {});
+        unawaited(sub.cancel().catchError((_) {}));
+        throw StateError('Response exceeds maximum allowed size ($maxBytes bytes)');
+      }
+      final bodyBytes = await _readBoundedNetFetchStream(
+        resp.stream,
+        maxBytes: maxBytes,
+        deadline: deadline,
+      );
       return {
         'status': resp.statusCode,
         'headers': resp.headers,
-        'body': resp.body,
+        'body': utf8.decode(bodyBytes, allowMalformed: true),
       };
     } finally {
       ownedClient?.close();

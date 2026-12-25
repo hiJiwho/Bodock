@@ -323,9 +323,16 @@ export function createCloudAuthHandler(fetchImpl = fetch, options = {}) {
         if (!code || !redirect_uri) {
           return json({ ok: false, error: 'code and redirect_uri are required' }, 400, tokenHeaders);
         }
+        if (/[\x00-\x1F\x7F\\]/.test(redirect_uri)) {
+          return json({ ok: false, error: 'redirect_uri must be a valid URL' }, 400, tokenHeaders);
+        }
         let redirectOrigin = '';
         try {
-          redirectOrigin = new URL(redirect_uri).origin;
+          const parsedRedirect = new URL(redirect_uri);
+          if (parsedRedirect.username || parsedRedirect.password) {
+            return json({ ok: false, error: 'redirect_uri must not contain credentials' }, 400, tokenHeaders);
+          }
+          redirectOrigin = parsedRedirect.origin;
         } catch {
           return json({ ok: false, error: 'redirect_uri must be a valid URL' }, 400, tokenHeaders);
         }

@@ -159,7 +159,7 @@ void main() {
       expect(sessionWrite, contains("!auth.token.email.toLowerCase().endsWith('.bodock.local')"));
 
       final firestore = File('$root/firestore.rules').readAsStringSync();
-      expect(firestore, contains('request.auth.token.email_verified == true'));
+      expect(firestore, contains("request.auth.token.get('email_verified', false) == true"));
       expect(firestore, contains('request.resource.data.keys().size() <= 16'));
 
       final deployYml =

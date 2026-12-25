@@ -104,7 +104,7 @@ class _StudentJoinSessionDialogState extends State<StudentJoinSessionDialog> {
   }
 
   Future<void> _startSession() async {
-    ++_sessionGeneration;
+    final gen = ++_sessionGeneration;
     setState(() => _busy = true);
     try {
       final created = await _service.createSession(
@@ -116,7 +116,7 @@ class _StudentJoinSessionDialogState extends State<StudentJoinSessionDialog> {
         options: _parsedOptions(),
         authToken: widget.session.activeRtdbAuthToken,
       );
-      if (!mounted) return;
+      if (!mounted || gen != _sessionGeneration) return;
       setState(() {
         _activeSession = created;
       });
@@ -163,6 +163,7 @@ class _StudentJoinSessionDialogState extends State<StudentJoinSessionDialog> {
   Future<void> _updatePrompt() async {
     final current = _activeSession;
     if (current == null) return;
+    final gen = _sessionGeneration;
     setState(() => _busy = true);
     try {
       final updated = await _service.updatePrompt(
@@ -173,7 +174,7 @@ class _StudentJoinSessionDialogState extends State<StudentJoinSessionDialog> {
         clearResponses: true,
         authToken: widget.session.activeRtdbAuthToken,
       );
-      if (!mounted) return;
+      if (!mounted || gen != _sessionGeneration) return;
       setState(() => _activeSession = updated);
       _setStatus('새 질문을 전송하고 이전 응답을 초기화했습니다.');
     } catch (err) {
@@ -189,13 +190,14 @@ class _StudentJoinSessionDialogState extends State<StudentJoinSessionDialog> {
   Future<void> _regenerateCode() async {
     final current = _activeSession;
     if (current == null) return;
+    final gen = _sessionGeneration;
     setState(() => _busy = true);
     try {
       final updated = await _service.regenerateCode(
         session: current,
         authToken: widget.session.activeRtdbAuthToken,
       );
-      if (!mounted) return;
+      if (!mounted || gen != _sessionGeneration) return;
       setState(() => _activeSession = updated);
       _setStatus('새 6자리 코드(${updated.joinCode})가 발급되었습니다.');
     } catch (err) {
@@ -246,7 +248,9 @@ class _StudentJoinSessionDialogState extends State<StudentJoinSessionDialog> {
         participants: current.participants,
         authToken: widget.session.activeRtdbAuthToken,
       );
+      if (!mounted || gen != _sessionGeneration) return;
       await _refreshSession(silent: true);
+      if (!mounted || gen != _sessionGeneration) return;
       _setStatus('학생 응답과 손들기를 초기화했습니다.');
     } catch (err) {
       _setStatus(

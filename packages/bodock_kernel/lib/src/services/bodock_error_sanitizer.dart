@@ -72,9 +72,13 @@ class BodockErrorSanitizer {
     if (wasTruncated) {
       // Retain a 256-char lookahead overlap so secrets straddling the 16 KiB
       // boundary are still matched and redacted before the final truncation.
-      final overlapEnd = text.length < _maxSanitizeInputLength + 256
+      var overlapEnd = text.length < _maxSanitizeInputLength + 256
           ? text.length
           : _maxSanitizeInputLength + 256;
+      if (overlapEnd > 0 && overlapEnd < text.length) {
+        final cu = text.codeUnitAt(overlapEnd - 1);
+        if (cu >= 0xD800 && cu <= 0xDBFF) overlapEnd -= 1;
+      }
       text = text.substring(0, overlapEnd);
     }
     text = text.replaceAllMapped(_urlCredentialsPattern, (m) => '${m[1]}***@');
@@ -93,9 +97,13 @@ class BodockErrorSanitizer {
     text = text.replaceAll(_googleOAuthTokenPattern, '<oauth-token-redacted>');
     text = text.replaceAll(_emailPattern, '<email>');
     if (wasTruncated) {
-      final cut = text.length < _maxSanitizeInputLength
+      var cut = text.length < _maxSanitizeInputLength
           ? text.length
           : _maxSanitizeInputLength;
+      if (cut > 0 && cut < text.length) {
+        final cu = text.codeUnitAt(cut - 1);
+        if (cu >= 0xD800 && cu <= 0xDBFF) cut -= 1;
+      }
       text = '${text.substring(0, cut)}…<truncated>';
     }
     return text;

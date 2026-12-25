@@ -698,7 +698,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       if (!mounted || sortedApps.isEmpty) return;
       setState(() => _installedApps = sortedApps);
     } catch (e) {
-      debugPrint('[HomeScreen] Lazy installed-apps rescan failed: $e');
+      debugPrint('[HomeScreen] Lazy installed-apps rescan failed: ${BodockErrorSanitizer.sanitize(e)}');
     } finally {
       _rescanningInstalledApps = false;
     }

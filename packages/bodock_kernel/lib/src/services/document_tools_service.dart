@@ -1,3 +1,4 @@
+import 'bodock_error_sanitizer.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -122,15 +123,30 @@ class BodockPdfAnnotatorService {
       '${file.path}.tmp.$pid.${DateTime.now().microsecondsSinceEpoch}.$seq',
     );
     try {
+      if (FileSystemEntity.isLinkSync(file.path)) {
+        throw const FileSystemException('Refusing to overwrite symlink sidecar');
+      }
       await tmp.writeAsString(payload, flush: true);
-      await tmp.rename(file.path);
+      try {
+        await tmp.rename(file.path);
+      } on FileSystemException {
+        if (FileSystemEntity.isLinkSync(file.path)) {
+          throw const FileSystemException('Refusing to overwrite symlink sidecar');
+        }
+        await tmp.copy(file.path);
+        try {
+          await tmp.delete();
+        } catch (cleanupErr) {
+          debugPrint('[BodockPdfAnnotation] Failed to delete temp sidecar after copy: ${BodockErrorSanitizer.sanitize(cleanupErr)}');
+        }
+      }
     } catch (_) {
       try {
         if (await tmp.exists()) {
           await tmp.delete();
         }
       } catch (e) {
-        debugPrint('[BodockPdfAnnotation] Failed to delete temp sidecar ${tmp.path}: $e');
+        debugPrint('[BodockPdfAnnotation] Failed to delete temp sidecar ${tmp.path}: ${BodockErrorSanitizer.sanitize(e)}');
       }
       rethrow;
     }
@@ -142,8 +158,10 @@ class BodockPdfAnnotatorService {
     String pdfPath,
   ) async {
     final file = File(sidecarPathFor(pdfPath));
-    if (!await file.exists()) return {};
+    if (!await file.exists() || FileSystemEntity.isLinkSync(file.path)) return {};
     try {
+      final stat = await file.stat();
+      if (stat.size > 16 * 1024 * 1024) return {};
       final raw = await file.readAsString();
       return decodeFilePen(raw);
     } catch (_) {
@@ -406,21 +424,22 @@ try {
           return expectedPdf;
         }
       } catch (e) {
-        debugPrint('[BodockDocumentConverter] HWP COM fallback failed: $e');
+        debugPrint('[BodockDocumentConverter] HWP COM fallback failed: ${BodockErrorSanitizer.sanitize(e)}');
       }
     }
 
     // 2. Fallback to LibreOffice headless (`soffice`).
     try {
+      final safeHwpPath = File(hwpPath).absolute.path;
       final res = await _runProcess(
         'soffice',
-        ['--headless', '--convert-to', 'pdf', '--outdir', outDir.path, hwpPath],
+        ['--headless', '--convert-to', 'pdf', '--outdir', outDir.path, safeHwpPath],
       ).timeout(_commandTimeout);
       if (res.exitCode == 0 && await File(expectedPdf).exists()) {
         return expectedPdf;
       }
     } catch (e) {
-      debugPrint('[BodockDocumentConverter] soffice conversion failed: $e');
+      debugPrint('[BodockDocumentConverter] soffice conversion failed: ${BodockErrorSanitizer.sanitize(e)}');
     }
 
     return null;

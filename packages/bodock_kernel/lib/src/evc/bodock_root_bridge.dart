@@ -588,9 +588,15 @@ class BodockRootBridge {
         req.headers.addAll(currentHeaders);
         if (currentBody != null) req.body = currentBody;
         final candidate = await _httpClient.send(req).timeout(hopRemaining);
-        final loc = candidate.headers['location']?.trim();
-        if (candidate.statusCode >= 300 &&
-            candidate.statusCode < 400 &&
+        String? loc;
+        for (final entry in candidate.headers.entries) {
+          if (entry.key.toLowerCase() == 'location') {
+            loc = entry.value.trim();
+            break;
+          }
+        }
+        const redirectStatuses = {301, 302, 303, 307, 308};
+        if (redirectStatuses.contains(candidate.statusCode) &&
             loc != null &&
             loc.isNotEmpty) {
           final sub = candidate.stream.listen((_) {}, onError: (_) {});
@@ -603,7 +609,25 @@ class BodockRootBridge {
               'body': '',
             };
           }
-          final nextUri = currentUri.resolve(loc);
+          if (RegExp(r'[\x00-\x1F\x7F]').hasMatch(loc)) {
+            return {
+              'ok': false,
+              'status': 0,
+              'error': 'Disallowed redirect target',
+              'body': '',
+            };
+          }
+          final Uri nextUri;
+          try {
+            nextUri = currentUri.resolve(loc);
+          } on FormatException {
+            return {
+              'ok': false,
+              'status': 0,
+              'error': 'Disallowed redirect target',
+              'body': '',
+            };
+          }
           final nextScheme = nextUri.scheme.toLowerCase();
           if ((nextScheme != 'http' && nextScheme != 'https') ||
               (currentUri.scheme.toLowerCase() == 'https' &&
@@ -624,14 +648,25 @@ class BodockRootBridge {
           if (!sameOrigin) {
             currentHeaders.removeWhere((k, _) {
               final kl = k.toLowerCase();
-              return kl == 'authorization' || kl == 'cookie';
+              return kl == 'authorization' ||
+                  kl == 'cookie' ||
+                  kl == 'proxy-authorization' ||
+                  kl == 'host';
             });
           }
-          if (candidate.statusCode == 303 ||
+          if ((candidate.statusCode == 303 && currentMethod != 'HEAD') ||
               ((candidate.statusCode == 301 || candidate.statusCode == 302) &&
                   currentMethod == 'POST')) {
             currentMethod = 'GET';
             currentBody = null;
+            currentHeaders.removeWhere((k, _) {
+              final kl = k.toLowerCase();
+              return kl == 'content-type' ||
+                  kl == 'content-length' ||
+                  kl == 'content-encoding' ||
+                  kl == 'content-language' ||
+                  kl == 'content-location';
+            });
           }
           currentUri = nextUri;
           continue;
@@ -659,10 +694,15 @@ class BodockRootBridge {
         };
       }
       final remaining = deadline.difference(DateTime.now());
+      if (remaining <= Duration.zero) {
+        final sub = streamed.stream.listen((_) {}, onError: (_) {});
+        unawaited(sub.cancel().catchError((_) {}));
+        throw TimeoutException('Request timed out');
+      }
       final bodyBytes = await _readBoundedResponseStream(
         streamed.stream,
         maxBytes: maxResponseBytes,
-        timeout: remaining.isNegative ? const Duration(milliseconds: 1) : remaining,
+        timeout: remaining,
       );
       return {
         'ok': streamed.statusCode >= 200 && streamed.statusCode < 300,

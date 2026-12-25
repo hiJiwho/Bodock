@@ -334,10 +334,13 @@ function cmdRegistry(distDirs, flags) {
 function cmdDev(moduleDir, flags) {
   const absDir = path.resolve(moduleDir || '.');
   const port = Number(flags.port || 8787);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error(`Invalid port: ${flags.port}`);
+  }
   const realRoot = fs.realpathSync(absDir);
   const server = http.createServer((req, res) => {
     const hostHdr = String(req.headers.host || '').trim().toLowerCase();
-    if (hostHdr && hostHdr !== `127.0.0.1:${port}` && hostHdr !== `localhost:${port}`) {
+    if (!hostHdr || (hostHdr !== `127.0.0.1:${port}` && hostHdr !== `localhost:${port}` && hostHdr !== `[::1]:${port}`)) {
       res.writeHead(403, { 'X-Content-Type-Options': 'nosniff' });
       res.end('Forbidden');
       return;
@@ -350,26 +353,41 @@ function cmdDev(moduleDir, flags) {
       res.end('Bad Request');
       return;
     }
-    if (reqPath.includes('\0')) {
+    if (reqPath.includes('\0') || reqPath.includes('\\') || reqPath.includes(':')) {
       res.writeHead(400);
       res.end('Bad Request');
       return;
     }
     const target = path.resolve(absDir, '.' + (reqPath === '/' ? '/manifest.json' : reqPath));
     const rel = path.relative(absDir, target);
-    if (rel.startsWith('..') || path.isAbsolute(rel) || !fs.existsSync(target) || fs.statSync(target).isDirectory()) {
+    let targetStat;
+    try {
+      targetStat = fs.statSync(target);
+    } catch {
       res.writeHead(404);
       res.end('Not found');
       return;
     }
-    const realTarget = fs.realpathSync(target);
+    if (rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel) || !targetStat.isFile()) {
+      res.writeHead(404);
+      res.end('Not found');
+      return;
+    }
+    let realTarget;
+    try {
+      realTarget = fs.realpathSync(target);
+    } catch {
+      res.writeHead(404);
+      res.end('Not found');
+      return;
+    }
     const realRel = path.relative(realRoot, realTarget);
-    if (realRel.startsWith('..') || path.isAbsolute(realRel)) {
+    if (realRel === '..' || realRel.startsWith('..' + path.sep) || path.isAbsolute(realRel)) {
       res.writeHead(404);
       res.end('Not found');
       return;
     }
-    const ext = path.extname(target);
+    const ext = path.extname(target).toLowerCase();
     const mime =
       ext === '.json'
         ? 'application/json'
@@ -383,7 +401,12 @@ function cmdDev(moduleDir, flags) {
       'X-Content-Type-Options': 'nosniff',
       'Cache-Control': 'no-store',
     });
-    fs.createReadStream(target).pipe(res);
+    const stream = fs.createReadStream(target);
+    stream.on('error', () => {
+      if (!res.headersSent) res.writeHead(500);
+      res.end('Internal Server Error');
+    });
+    stream.pipe(res);
   });
   server.listen(port, '127.0.0.1', () => {
     console.log(`Bo-dock dev server running at http://127.0.0.1:${port} (${absDir})`);

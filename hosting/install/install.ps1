@@ -110,8 +110,9 @@ function Confirm-OriginConsent {
                 if ($existing) { $list = @($existing) }
             }
             if ($list -notcontains $Origin) { $list += $Origin }
-            $tmpTrust = $TrustedOriginsPath + '.tmp'
-            ConvertTo-Json -InputObject @($list) | Set-Content -Path $tmpTrust -Encoding ASCII
+            $tmpTrust = $TrustedOriginsPath + '.tmp.' + [Guid]::NewGuid().ToString('N')
+            $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+            [System.IO.File]::WriteAllText($tmpTrust, (ConvertTo-Json -InputObject @($list)), $utf8NoBom)
             Move-Item -Path $tmpTrust -Destination $TrustedOriginsPath -Force
         } catch {
             Write-AgentLog -Level 'DEBUG' -Message ("Failed to persist trusted origins: " + $_.Exception.Message)

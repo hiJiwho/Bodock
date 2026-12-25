@@ -33,12 +33,17 @@ class BodockTbpCloseDiag {
     final path = _resolveLogPath();
     if (path == null || path.isEmpty) return;
     try {
+      if (FileSystemEntity.isLinkSync(path)) return;
       final file = File(path);
       final parent = file.parent;
       if (!parent.existsSync()) {
         parent.createSync(recursive: true);
       }
-      file.writeAsStringSync('$line\n', mode: FileMode.append, flush: true);
+      final mode =
+          file.existsSync() && file.lengthSync() > 2 * 1024 * 1024
+              ? FileMode.write
+              : FileMode.append;
+      file.writeAsStringSync('$line\n', mode: mode, flush: true);
     } catch (err) {
       debugPrint('[BodockTbpCloseDiag] suppressed error: $err');
     }

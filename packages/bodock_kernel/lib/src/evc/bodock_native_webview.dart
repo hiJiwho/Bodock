@@ -1,3 +1,4 @@
+import '../services/bodock_error_sanitizer.dart';
 import 'dart:async';
 import 'dart:convert' show jsonEncode;
 import 'dart:io' show Platform;
@@ -263,7 +264,7 @@ class BodockNativeWebViewController extends ChangeNotifier {
       await _transportLoadUrl(url);
     } catch (e) {
       if (_disposed || loadGen != _loadGeneration) return;
-      _lastError = e.toString();
+      _lastError = BodockErrorSanitizer.sanitize(e);
       onError?.call(_lastError!);
       _safeNotifyListeners();
     }
@@ -339,7 +340,7 @@ class BodockNativeWebViewController extends ChangeNotifier {
       } catch (e) {
         if (_disposed || loadGen != _loadGeneration) return;
         _lastError =
-            'HTML 로드 실패 (loopback: $loopbackError, file: $fileError, inline: $e)';
+            'HTML 로드 실패 (loopback: ${BodockErrorSanitizer.sanitize(loopbackError)}, file: ${BodockErrorSanitizer.sanitize(fileError)}, inline: ${BodockErrorSanitizer.sanitize(e)})';
         onError?.call(_lastError!);
         _safeNotifyListeners();
         return;
@@ -351,7 +352,7 @@ class BodockNativeWebViewController extends ChangeNotifier {
       await _transportLoadHtmlString(html, baseUrl: baseUrl);
     } catch (e) {
       if (_disposed || loadGen != _loadGeneration) return;
-      _lastError = e.toString();
+      _lastError = BodockErrorSanitizer.sanitize(e);
       onError?.call(_lastError!);
       _safeNotifyListeners();
     }

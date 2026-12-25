@@ -235,6 +235,7 @@ export function deobfAll(src) {
       const midIdx = cur.indexOf(MID, pos);
       if (midIdx < 0) {
         out += cur.slice(pos);
+        pos = cur.length;
         break;
       }
       const startIdx = cur.lastIndexOf(PREFIX, midIdx);
@@ -249,15 +250,41 @@ export function deobfAll(src) {
         pos = midIdx + MID.length;
         continue;
       }
-      const arrEndMarker = cur.indexOf(']]', arrStart + 2);
-      if (arrEndMarker < 0) {
+      let arrEnd = -1;
+      let depth = 0;
+      let inStr = false;
+      let escaped = false;
+      for (let idx = arrStart; idx < cur.length; idx++) {
+        const ch = cur[idx];
+        if (inStr) {
+          if (escaped) {
+            escaped = false;
+          } else if (ch === '\\') {
+            escaped = true;
+          } else if (ch === '"') {
+            inStr = false;
+          }
+          continue;
+        }
+        if (ch === '"') {
+          inStr = true;
+        } else if (ch === '[') {
+          depth++;
+        } else if (ch === ']') {
+          depth--;
+          if (depth === 0) {
+            arrEnd = idx + 1;
+            break;
+          }
+        }
+      }
+      if (arrEnd < 0) {
         out += cur.slice(pos);
         pos = cur.length;
         break;
       }
-      const arrEnd = arrEndMarker + 2;
       const tail = cur.slice(arrEnd, Math.min(cur.length, arrEnd + 32));
-      const kMatch = tail.match(/^,\s*(\d+)\);/);
+      const kMatch = tail.match(/^,\s*(\d+)\);?/);
       if (!kMatch) {
         out += cur.slice(pos, arrEnd);
         pos = arrEnd;
@@ -418,7 +445,7 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = UPSTREAM_TIMEOUT_
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(url, { ...options, signal: controller.signal });
+    const res = await fetch(url, { redirect: 'error', ...options, signal: controller.signal });
     if (!res || !res.ok) {
       await res?.body?.cancel?.().catch(() => {});
       throw new Error(`Upstream HTTP ${res ? res.status : 'NO_RESPONSE'} from ${url}`);
@@ -577,7 +604,7 @@ async function postComciJson(buildBody, invalidJsonMessage) {
         },
         body,
       });
-      const raw = await res.text();
+      const raw = new TextDecoder('utf-8').decode(await readResponseBytesCapped(res, 2 * 1024 * 1024));
       const decrypted = await decryptComciPayload(raw, ctx.aesHexKey);
       const json = safeJsonParse(decrypted);
       if (!json || typeof json !== 'object') {
@@ -1240,7 +1267,7 @@ export default {
           const nRes = await fetchWithTimeout(
             `https://open.neis.go.kr/hub/schoolInfo?Type=json&ATPT_OFCDC_SC_CODE=${encodeURIComponent(office)}&SD_SCHUL_CODE=${encodeURIComponent(neisCode)}`
           );
-          const nJson = safeJsonParse(await nRes.text());
+          const nJson = safeJsonParse(new TextDecoder('utf-8').decode(await readResponseBytesCapped(nRes, 256 * 1024)));
           const row = nJson?.schoolInfo?.[1]?.row?.[0];
           if (!row) {
             return buildFallbackResponse('NEIS에서 해당 학교를 찾을 수 없습니다.', {

@@ -52,7 +52,7 @@ class DesktopSystemAppsService {
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Drawing
 $ws = New-Object -ComObject WScript.Shell
-$dirs = @("${BodockErrorSanitizer.sanitize(e)}nv:ProgramData\Microsoft\Windows\Start Menu\Programs", "${BodockErrorSanitizer.sanitize(e)}nv:APPDATA\Microsoft\Windows\Start Menu\Programs")
+$dirs = @("$env:ProgramData\Microsoft\Windows\Start Menu\Programs", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs")
 $seen = @{}
 $out = @()
 foreach ($d in $dirs) {

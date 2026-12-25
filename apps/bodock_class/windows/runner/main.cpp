@@ -11,13 +11,17 @@
 namespace {
 
 std::wstring Utf8ToWideMain(const std::string& utf8) {
-  if (utf8.empty()) return std::wstring();
+  if (utf8.empty() || utf8.size() > 65536) return std::wstring();
   int needed = MultiByteToWideChar(
-      CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), nullptr, 0);
+      CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(), static_cast<int>(utf8.size()),
+      nullptr, 0);
   if (needed <= 0) return std::wstring();
   std::wstring wide(static_cast<size_t>(needed), L'\0');
-  MultiByteToWideChar(
-      CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), &wide[0], needed);
+  int written = MultiByteToWideChar(
+      CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(), static_cast<int>(utf8.size()),
+      &wide[0], needed);
+  if (written <= 0) return std::wstring();
+  wide.resize(static_cast<size_t>(written));
   return wide;
 }
 

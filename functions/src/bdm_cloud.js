@@ -999,20 +999,75 @@ async function handleUploadFile(request, authHeaders, corsHeaders, doFetch) {
   let appProperties = undefined;
   let contentBytes = null;
 
-  const rawContentLen = Number(request.headers?.get?.('content-length') || '0');
-  if (Number.isFinite(rawContentLen) && rawContentLen > MAX_UPLOAD_BYTES + 262144) {
-    return errorResponse(
-      'PAYLOAD_TOO_LARGE',
-      `File exceeds maximum allowed size (${MAX_UPLOAD_BYTES} bytes).`,
-      413,
-      corsHeaders
-    );
+  const MAX_REQUEST_BODY_BYTES = MAX_UPLOAD_BYTES + 262144;
+  const rawContentLenHeader = request.headers?.get?.('content-length');
+  if (rawContentLenHeader !== null && rawContentLenHeader !== undefined && rawContentLenHeader !== '') {
+    const trimmedLen = String(rawContentLenHeader).trim();
+    if (!/^\d+$/.test(trimmedLen)) {
+      return errorResponse('BAD_REQUEST', 'Invalid Content-Length header.', 400, corsHeaders);
+    }
+    const rawContentLen = Number(trimmedLen);
+    if (!Number.isSafeInteger(rawContentLen) || rawContentLen < 0) {
+      return errorResponse('BAD_REQUEST', 'Invalid Content-Length header.', 400, corsHeaders);
+    }
+    if (rawContentLen > MAX_REQUEST_BODY_BYTES) {
+      return errorResponse(
+        'PAYLOAD_TOO_LARGE',
+        `File exceeds maximum allowed size (${MAX_UPLOAD_BYTES} bytes).`,
+        413,
+        corsHeaders
+      );
+    }
+  }
+
+  let boundedBytes = null;
+  if (request.body && typeof request.body.getReader === 'function') {
+    const reader = request.body.getReader();
+    const chunks = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value) continue;
+        total += value.byteLength;
+        if (total > MAX_REQUEST_BODY_BYTES) {
+          await reader.cancel().catch(() => {});
+          return errorResponse(
+            'PAYLOAD_TOO_LARGE',
+            `File exceeds maximum allowed size (${MAX_UPLOAD_BYTES} bytes).`,
+            413,
+            corsHeaders
+          );
+        }
+        chunks.push(value);
+      }
+    } finally {
+      try {
+        reader.releaseLock();
+      } catch {
+        // ignore
+      }
+    }
+    boundedBytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      boundedBytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
   }
 
   if (contentType.includes('multipart/form-data')) {
     let form;
     try {
-      form = await request.formData();
+      const formReq = boundedBytes
+        ? new Request(request.url || 'https://bodock.local/upload', {
+            method: 'POST',
+            headers: request.headers,
+            body: boundedBytes,
+          })
+        : request;
+      form = await formReq.formData();
     } catch {
       return errorResponse('BAD_REQUEST', 'Invalid multipart/form-data payload.', 400, corsHeaders);
     }
@@ -1065,7 +1120,9 @@ async function handleUploadFile(request, authHeaders, corsHeaders, doFetch) {
   } else {
     let body;
     try {
-      body = await request.json();
+      body = boundedBytes
+        ? JSON.parse(new TextDecoder('utf-8').decode(boundedBytes))
+        : await request.json();
     } catch {
       return errorResponse('BAD_REQUEST', 'Invalid JSON request body.', 400, corsHeaders);
     }
@@ -1250,7 +1307,7 @@ async function readResponseTextCapped(resp, maxBytes = MAX_TBP_DESCRIPTOR_BYTES)
 
 async function handleListTbpLinks(url, authHeaders, corsHeaders, doFetch) {
   const resolveMedia = url.searchParams.get('resolveMedia') !== 'false';
-  const pageToken = (url.searchParams.get('pageToken') || '').trim();
+  const pageToken = (url.searchParams.get('pageToken') || '').trim().slice(0, 1024);
   const params = new URLSearchParams({
     spaces: 'appDataFolder',
     q: "(name contains '.tbp' or mimeType='application/vnd.bodock.tbp') and trashed=false",
@@ -1348,7 +1405,7 @@ async function handleListTbpLinks(url, authHeaders, corsHeaders, doFetch) {
 
 async function handleClassSharedFiles(school, classId, url, env, authHeaders, corsHeaders, doFetch) {
   const includeNotes = url.searchParams.get('includeNotes') === '1' || url.searchParams.get('includeNotes') === 'true';
-  const pageToken = (url.searchParams.get('pageToken') || '').trim();
+  const pageToken = (url.searchParams.get('pageToken') || '').trim().slice(0, 1024);
   const escapedSchool = escapeDriveQueryLiteral(school);
   const escapedClass = escapeDriveQueryLiteral(classId);
 
@@ -1392,12 +1449,21 @@ async function handleClassSharedFiles(school, classId, url, env, authHeaders, co
         headers: { Accept: 'application/json' },
       });
       if (notesResp.ok) {
-        const notesData = await notesResp.json();
+        const { text: notesText, tooLarge: notesTooLarge } = await readResponseTextCapped(
+          notesResp,
+          512 * 1024
+        );
+        if (notesTooLarge) {
+          notesStatus = 'error';
+          partialFailure = true;
+        } else {
+        const notesData = JSON.parse(notesText);
         if (notesData && typeof notesData === 'object') {
           notes = (Array.isArray(notesData) ? notesData : Object.values(notesData)).filter(Boolean);
           notesStatus = notes.length > 0 ? 'ok' : 'empty';
         } else {
           notesStatus = 'empty';
+        }
         }
       } else {
         await notesResp.body?.cancel?.().catch(() => {});

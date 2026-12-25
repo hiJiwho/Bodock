@@ -41,6 +41,7 @@ class RemoteWallpaperService {
   @visibleForTesting
   static bool isAllowedWallpaperUri(Uri uri) {
     return uri.isScheme('https') &&
+        (!uri.hasPort || uri.port == 443) &&
         uri.userInfo.isEmpty &&
         _allowedWallpaperHosts.contains(uri.host.toLowerCase());
   }
@@ -370,7 +371,7 @@ class RemoteWallpaperService {
       for (final otherExt in _supportedExtensions) {
         if (otherExt == extension) continue;
         final stale = File('${dir.path}$sep$_cacheFilePrefix.$otherExt');
-        if (await stale.exists()) {
+        if (!FileSystemEntity.isLinkSync(stale.path) && await stale.exists()) {
           try {
             await stale.delete();
           } catch (_) {}

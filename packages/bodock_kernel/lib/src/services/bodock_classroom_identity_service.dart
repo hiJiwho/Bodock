@@ -1,3 +1,4 @@
+import 'bodock_error_sanitizer.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -182,7 +183,7 @@ class BodockClassroomIdentityService {
     try {
       signInResp = await _client
           .post(
-            Uri.parse('$_identityBase/accounts:signInWithPassword?key=$key'),
+            Uri.parse('$_identityBase/accounts:signInWithPassword?key=${Uri.encodeQueryComponent(key)}'),
             headers: headers,
             body: body,
           )
@@ -213,7 +214,7 @@ class BodockClassroomIdentityService {
     try {
       signUpResp = await _client
           .post(
-            Uri.parse('$_identityBase/accounts:signUp?key=$key'),
+            Uri.parse('$_identityBase/accounts:signUp?key=${Uri.encodeQueryComponent(key)}'),
             headers: headers,
             body: body,
           )
@@ -250,7 +251,7 @@ class BodockClassroomIdentityService {
     try {
       resp = await _client
           .post(
-            Uri.parse('$_secureTokenBase/token?key=$key'),
+            Uri.parse('$_secureTokenBase/token?key=${Uri.encodeQueryComponent(key)}'),
             headers: const {'Content-Type': 'application/x-www-form-urlencoded'},
             body:
                 'grant_type=refresh_token&refresh_token=${Uri.encodeQueryComponent(rt)}',
@@ -266,7 +267,13 @@ class BodockClassroomIdentityService {
           parseFirebaseErrorCode(resp.body) ?? 'HTTP_${resp.statusCode}';
       return null;
     }
-    final decoded = jsonDecode(resp.body);
+    Object? decoded;
+    try {
+      decoded = jsonDecode(resp.body);
+    } on FormatException {
+      _lastAuthErrorCode = 'INVALID_JSON';
+      return null;
+    }
     if (decoded is! Map) return null;
     final idToken =
         (decoded['id_token'] ?? decoded['idToken'])?.toString().trim() ?? '';
@@ -296,7 +303,13 @@ class BodockClassroomIdentityService {
     String rawBody,
     String fallbackEmail,
   ) {
-    final decoded = jsonDecode(rawBody);
+    Object? decoded;
+    try {
+      decoded = jsonDecode(rawBody);
+    } on FormatException {
+      _lastAuthErrorCode = 'INVALID_JSON';
+      return null;
+    }
     if (decoded is! Map) return null;
     final idToken = decoded['idToken']?.toString() ?? '';
     final uid = decoded['localId']?.toString() ?? '';
@@ -325,6 +338,13 @@ class BodockClassroomIdentityService {
     final cleanToken = fcmToken.trim();
     final cleanBase = rtdbBaseUrl.trim().replaceAll(RegExp(r'/+$'), '');
     if (cleanToken.isEmpty || cleanBase.isEmpty) return false;
+    final baseUri = Uri.tryParse(cleanBase);
+    if (baseUri == null ||
+        !baseUri.isScheme('https') ||
+        baseUri.host.isEmpty ||
+        baseUri.userInfo.isNotEmpty) {
+      return false;
+    }
     final authQuery = (idToken != null && idToken.trim().isNotEmpty)
         ? '?auth=${Uri.encodeQueryComponent(idToken.trim())}'
         : '';
@@ -356,10 +376,17 @@ class BodockClassroomIdentityService {
   static Stream<BodockRtdbSseEvent> parseRtdbSseStream(
     Stream<String> lines,
   ) async* {
+    const maxSseFrameChars = 1024 * 1024;
     String currentEvent = 'put';
     final dataBuffer = StringBuffer();
+    var frameOverflow = false;
 
     BodockRtdbSseEvent? flush() {
+      if (frameOverflow) {
+        dataBuffer.clear();
+        frameOverflow = false;
+        return null;
+      }
       final rawData = dataBuffer.toString().trim();
       dataBuffer.clear();
       if (rawData.isEmpty || currentEvent == 'keep-alive') return null;
@@ -373,7 +400,7 @@ class BodockClassroomIdentityService {
           );
         }
       } catch (e) {
-        debugPrint('[BodockClassroomIdentity] Failed to parse RTDB SSE event JSON: $e');
+        debugPrint('[BodockClassroomIdentity] Failed to parse RTDB SSE event JSON: ${BodockErrorSanitizer.sanitize(e)}');
       }
       return null;
     }
@@ -389,8 +416,15 @@ class BodockClassroomIdentityService {
       if (line.startsWith('event:')) {
         currentEvent = line.substring(6).trim();
       } else if (line.startsWith('data:')) {
+        if (frameOverflow) continue;
+        final payload = line.substring(5).trim();
+        if (dataBuffer.length + payload.length + 1 > maxSseFrameChars) {
+          dataBuffer.clear();
+          frameOverflow = true;
+          continue;
+        }
         if (dataBuffer.isNotEmpty) dataBuffer.write('\n');
-        dataBuffer.write(line.substring(5).trim());
+        dataBuffer.write(payload);
       }
     }
     final trailing = flush();
