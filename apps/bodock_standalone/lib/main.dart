@@ -826,7 +826,9 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
         remoteUrl,
         baseUri: widget.launchConfig.browserUri,
       );
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockStandalone] Failed to parse remote BDM URI: $e');
+    }
     final originLabel = parsed?.origin ?? remoteUrl;
 
     return MaterialApp(

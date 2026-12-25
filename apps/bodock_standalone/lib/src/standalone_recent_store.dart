@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:bodock_kernel/bodock_kernel.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Formats an epoch millisecond timestamp into a compact Korean relative time
@@ -260,7 +261,9 @@ class StandaloneRecentStore {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(prefsKey);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockStandalone] Failed to clear recent BDMs: $e');
+    }
   }
 
   Future<void> _save(List<StandaloneRecentBdmEntry> entries) async {
@@ -270,6 +273,8 @@ class StandaloneRecentStore {
         prefsKey,
         jsonEncode(entries.map((e) => e.toJson()).toList(growable: false)),
       );
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockStandalone] Failed to save recent BDMs: $e');
+    }
   }
 }
