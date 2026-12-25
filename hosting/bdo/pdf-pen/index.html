@@ -120,7 +120,7 @@
       try {
         const nextDoc = await pdfjsLib.getDocument({ data: await f.arrayBuffer() }).promise;
         if (pdfDoc && typeof pdfDoc.destroy === 'function') {
-          try { await pdfDoc.destroy(); } catch {}
+          try { await pdfDoc.destroy(); } catch (err) { console.debug('[pdf-pen] pdfDoc.destroy failed:', err); }
         }
         pdfDoc = nextDoc;
         for (const k in strokes) delete strokes[k];

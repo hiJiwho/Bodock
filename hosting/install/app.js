@@ -246,7 +246,7 @@
         pollTimerId = null;
       }
       if (activeAbort) {
-        try { activeAbort.abort(); } catch (_) {}
+        try { activeAbort.abort(); } catch (err) { console.debug('[installer] activeAbort failed:', err); }
         activeAbort = null;
       }
     }
@@ -256,7 +256,7 @@
       const controller = typeof AbortController === 'function' ? new AbortController() : null;
       activeAbort = controller;
       const timeoutId = controller
-        ? setTimer(() => { try { controller.abort(); } catch (_) {} }, pingTimeoutMs)
+        ? setTimer(() => { try { controller.abort(); } catch (err) { console.debug('[installer] ping abort failed:', err); } }, pingTimeoutMs)
         : null;
 
       try {
@@ -274,7 +274,9 @@
             if (errData && errData.error === 'origin_denied') {
               return { denied: true, message: errData.message || '로컬 인스톨러 브리지 Origin 승인이 거부되었습니다.' };
             }
-          } catch (_) {}
+          } catch (err) {
+            console.debug('[installer] failed to parse 403 bridge response:', err);
+          }
           return null;
         }
         if (!res.ok) return null;
@@ -508,7 +510,7 @@
       const installTimer = controller
         ? setTimer(() => {
           timedOut = true;
-          try { controller.abort(); } catch (_) {}
+          try { controller.abort(); } catch (err) { console.debug('[installer] install abort failed:', err); }
         }, installTimeoutMs)
         : null;
       try {

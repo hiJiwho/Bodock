@@ -114,7 +114,7 @@
 
     function saveRuntimeSession(patch) {
       let cur = {};
-      try { cur = JSON.parse(sessionStorage.getItem(SESSION_KEY) || '{}'); } catch {}
+      try { cur = JSON.parse(sessionStorage.getItem(SESSION_KEY) || '{}'); } catch (err) { console.debug('[bdm] invalid session JSON:', err); }
       const next = { ...cur, ...patch, updatedAt: Date.now() };
       sessionStorage.setItem(SESSION_KEY, JSON.stringify(next));
       return next;
@@ -174,13 +174,36 @@
         const osc = ctx.createOscillator();
         osc.type = 'sine'; osc.frequency.value = 880;
         osc.connect(ctx.destination); osc.start();
-        setTimeout(() => { osc.stop(); ctx.close(); }, 350);
+        setTimeout(() => {
+          try {
+            osc.stop();
+            ctx.close();
+          } catch (err) {
+            console.debug('[bdm] beep cleanup skipped:', err);
+          }
+        }, 350);
       } catch (err) {
         console.debug('[bdm] beep skipped:', err);
       }
     }
 
+    let cleanupPendockListeners = null;
+
+    function safeDecodePathSegment(raw, fallback) {
+      if (!raw) return fallback;
+      try {
+        return decodeURIComponent(raw);
+      } catch (err) {
+        console.debug('[bdm] invalid path segment encoding:', raw, err);
+        return raw || fallback;
+      }
+    }
+
     async function renderModule(role, modId, session) {
+      if (cleanupPendockListeners) {
+        cleanupPendockListeners();
+        cleanupPendockListeners = null;
+      }
       const body = document.getElementById('modBody');
       const roomKey = (session.classCode || 'demo_ALL').replace(/[^a-zA-Z0-9_-]/g, '_');
       // Unified RTDB schema: eat_calls/{school}_{g}_{c}, messages/{school}/{g}-{c}/latest
@@ -307,7 +330,9 @@
         try {
           const parsedSaved = JSON.parse(localStorage.getItem(lsKey) || '{}');
           if (parsedSaved && typeof parsedSaved === 'object' && !Array.isArray(parsedSaved)) saved = parsedSaved;
-        } catch {}
+        } catch (err) {
+          console.debug('[bdm] invalid timetable cache JSON:', err);
+        }
         function renderTTTable() {
           const rowsHtml = [1,2,3,4,5,6,7].map((p) => {
             const cells = days.map((d, di) => {
@@ -367,7 +392,7 @@
                 });
               });
               saved = next;
-              try { localStorage.setItem(lsKey, JSON.stringify(saved)); } catch {}
+              try { localStorage.setItem(lsKey, JSON.stringify(saved)); } catch (err) { console.debug('[bdm] failed to persist timetable cache:', err); }
               renderTTTable();
               msgEl.textContent = `✓ 컴시간 실시간 시간표 로드 완료 (${j.matchedSchool?.name || ''})`;
             } else {
@@ -575,6 +600,10 @@
         const end = () => { drawing = false; };
         canvas.addEventListener('mousedown', start); canvas.addEventListener('mousemove', move); window.addEventListener('mouseup', end);
         canvas.addEventListener('touchstart', start); canvas.addEventListener('touchmove', move); window.addEventListener('touchend', end);
+        cleanupPendockListeners = () => {
+          window.removeEventListener('mouseup', end);
+          window.removeEventListener('touchend', end);
+        };
         document.getElementById('pWhite').onclick = () => color = '#FFFFFF';
         document.getElementById('pYellow').onclick = () => color = '#FACC15';
         document.getElementById('pMint').onclick = () => color = '#00F5D4';
@@ -784,19 +813,19 @@
       let displayPath = '/mod/cloud';
       if (parts[0] === 'mod') {
         role = VALID_ROLES.has(qRole) ? qRole : 'class';
-        modId = decodeURIComponent(parts[1] || 'cloud');
+        modId = safeDecodePathSegment(parts[1], 'cloud');
         displayPath = `/mod/${modId}`;
       } else if (parts[0] === 'sys') {
         role = 'sys';
-        modId = decodeURIComponent(parts[1] || 'auth');
+        modId = safeDecodePathSegment(parts[1], 'auth');
         displayPath = `/sys/${modId}`;
       } else if (VALID_ROLES.has(parts[0])) {
         role = parts[0];
-        modId = decodeURIComponent(parts[1] || 'cloud');
+        modId = safeDecodePathSegment(parts[1], 'cloud');
         displayPath = `/${role}/${modId}`;
       } else if (parts[0]) {
         role = VALID_ROLES.has(qRole) ? qRole : 'class';
-        modId = decodeURIComponent(parts[0]);
+        modId = safeDecodePathSegment(parts[0], 'cloud');
         displayPath = `/mod/${modId}`;
       }
       const session = getRuntimeSession();

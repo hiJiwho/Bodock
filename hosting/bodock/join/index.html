@@ -419,13 +419,17 @@
             participantId: state.participantId,
             nickname: state.nickname
           }));
-        } catch (_) {}
+        } catch (err) {
+          console.debug('[join] failed to save session snapshot:', err);
+        }
       }
 
       function clearSessionSnapshot() {
         try {
           safeSessionStorage.removeItem(SESSION_STORAGE_KEY);
-        } catch (_) {}
+        } catch (err) {
+          console.debug('[join] failed to clear session snapshot:', err);
+        }
       }
 
       function formatRtdbError(err, fallbackMsg) {
@@ -800,7 +804,9 @@
             }
           }
         }
-      } catch (_) {}
+      } catch (err) {
+        console.debug('[join] failed to restore session snapshot:', err);
+      }
 
       if (!restored && prefill) {
         codeInput.value = prefill;
