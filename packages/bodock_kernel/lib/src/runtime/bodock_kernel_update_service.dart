@@ -71,6 +71,10 @@ class BodockHttpOverrides extends HttpOverrides {
     return 'PROXY $cleaned; DIRECT';
   }
 
+  static final RegExp _safeProxyHostPort = RegExp(
+    r'^(?:\[[0-9a-fA-F:]+\]|[a-zA-Z0-9.-]+)(?::\d{1,5})?$',
+  );
+
   static String _stripScheme(String raw) {
     var s = raw.trim();
     if (s.startsWith('http://')) {
@@ -80,6 +84,9 @@ class BodockHttpOverrides extends HttpOverrides {
     }
     if (s.endsWith('/')) {
       s = s.substring(0, s.length - 1);
+    }
+    if (s.isEmpty || !_safeProxyHostPort.hasMatch(s)) {
+      return '';
     }
     return s;
   }
@@ -230,6 +237,40 @@ class BodockKernelUpdateService {
   static const String _lastPublishedAtPrefKey =
       'bodock_kernel_installed_published_at_v1';
 
+  static const Set<String> _allowedUpdateExtensions = <String>{
+    '.zip',
+    '.exe',
+    '.dmg',
+    '.apk',
+  };
+
+  static final Set<String> _allowedUpdateInitialHosts = <String>{
+    Uri.parse(BodockDomains.kernelVersionUrl).host.toLowerCase(),
+    Uri.parse(BodockDomains.portalBaseUrl).host.toLowerCase(),
+    'github.com',
+    'api.github.com',
+  };
+
+  static final Set<String> _allowedUpdateRedirectHosts = <String>{
+    ..._allowedUpdateInitialHosts,
+    'objects.githubusercontent.com',
+    'release-assets.githubusercontent.com',
+  };
+
+  /// Validates that an update download URI uses HTTPS, has no userinfo, and
+  /// targets an explicitly allowed Bo-dock / GitHub Releases host.
+  static bool isAllowedUpdateUri(Uri uri, {bool isRedirect = false}) {
+    if (uri.scheme.toLowerCase() != 'https' ||
+        uri.host.trim().isEmpty ||
+        uri.userInfo.isNotEmpty) {
+      return false;
+    }
+    final host = uri.host.toLowerCase();
+    final allowed =
+        isRedirect ? _allowedUpdateRedirectHosts : _allowedUpdateInitialHosts;
+    return allowed.contains(host);
+  }
+
   static Future<BodockKernelUpdateInfo?> checkForUpdate({
     required String edition, // 'launcher'
     String versionUrl = defaultVersionUrl,
@@ -377,10 +418,14 @@ class BodockKernelUpdateService {
           .whereType<Map<String, dynamic>>()
           .toList();
       final selectedAsset = _pickAssetForCurrentOs(assets, edition);
-      final downloadUrl = selectedAsset?['browser_download_url']?.toString() ??
-          (data['html_url'] ??
-                  'https://github.com/hiJiwho/Bodock-releases/releases/latest')
-              .toString();
+      final downloadUrl = selectedAsset?['browser_download_url']?.toString();
+      if (downloadUrl == null || downloadUrl.trim().isEmpty) {
+        return null;
+      }
+      final parsedDownload = Uri.tryParse(downloadUrl);
+      if (parsedDownload == null || !isAllowedUpdateUri(parsedDownload)) {
+        return null;
+      }
       final assetName = selectedAsset?['name']?.toString();
 
       return BodockKernelUpdateInfo(
@@ -447,11 +492,9 @@ class BodockKernelUpdateService {
   }) async {
     if (kIsWeb) return false;
     final uri = Uri.tryParse(info.downloadUrl);
-    if (uri == null ||
-        uri.scheme.toLowerCase() != 'https' ||
-        uri.host.trim().isEmpty) {
+    if (uri == null || !isAllowedUpdateUri(uri)) {
       debugPrint(
-        '[BodockKernelUpdateService] Refusing non-HTTPS update URL: ${info.downloadUrl}',
+        '[BodockKernelUpdateService] Refusing untrusted update URL: ${info.downloadUrl}',
       );
       return false;
     }
@@ -461,11 +504,21 @@ class BodockKernelUpdateService {
     // Download to temp directory with streaming progress and 1 SocketException retry.
     File downloadedFile;
     try {
-      downloadedFile = await _downloadAssetToTemp(info, uri, onProgress);
+      downloadedFile = await _downloadAssetToTemp(
+        info,
+        uri,
+        onProgress,
+        enforceHostAllowlist: true,
+      );
     } on SocketException {
       await Future<void>.delayed(const Duration(milliseconds: 300));
       try {
-        downloadedFile = await _downloadAssetToTemp(info, uri, onProgress);
+        downloadedFile = await _downloadAssetToTemp(
+          info,
+          uri,
+          onProgress,
+          enforceHostAllowlist: true,
+        );
       } catch (_) {
         return false;
       }
@@ -523,6 +576,7 @@ class BodockKernelUpdateService {
     Directory? tempDirOverride,
     Duration connectTimeout = _defaultDownloadConnectTimeout,
     Duration chunkTimeout = _defaultDownloadChunkTimeout,
+    bool enforceHostAllowlist = false,
   }) async {
     Directory tempDir;
     if (tempDirOverride != null) {
@@ -544,14 +598,42 @@ class BodockKernelUpdateService {
     final effectiveClient = client ?? http.Client();
     final ownsClient = client == null;
     try {
-      final req = http.Request('GET', uri)
-        ..headers['User-Agent'] = bodockBrowserUserAgent
-        ..headers['Accept'] = 'application/octet-stream, */*';
-      final streamed = await effectiveClient.send(req).timeout(connectTimeout);
-      if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
+      var currentUri = uri;
+      http.StreamedResponse? streamed;
+      for (var hop = 0; hop <= 5; hop++) {
+        if (enforceHostAllowlist &&
+            !isAllowedUpdateUri(currentUri, isRedirect: hop > 0)) {
+          throw HttpException(
+            'Refusing untrusted update redirect host: ${currentUri.host}',
+            uri: currentUri,
+          );
+        }
+        final req = http.Request('GET', currentUri)
+          ..followRedirects = false
+          ..headers['User-Agent'] = bodockBrowserUserAgent
+          ..headers['Accept'] = 'application/octet-stream, */*';
+        final resp = await effectiveClient.send(req).timeout(connectTimeout);
+        if (resp.statusCode >= 300 && resp.statusCode < 400) {
+          final location = resp.headers['location'];
+          await resp.stream.drain<void>();
+          if (location == null || location.trim().isEmpty || hop == 5) {
+            throw HttpException(
+              'Invalid or excessive redirect during update download',
+              uri: currentUri,
+            );
+          }
+          currentUri = currentUri.resolve(location.trim());
+          continue;
+        }
+        streamed = resp;
+        break;
+      }
+      if (streamed == null ||
+          streamed.statusCode < 200 ||
+          streamed.statusCode >= 300) {
         throw HttpException(
-          'Update download failed (${streamed.statusCode})',
-          uri: uri,
+          'Update download failed (${streamed?.statusCode ?? 0})',
+          uri: currentUri,
         );
       }
 
@@ -630,13 +712,18 @@ class BodockKernelUpdateService {
   }
 
   static String _resolveDownloadFileName(BodockKernelUpdateInfo info, Uri uri) {
+    bool hasAllowedExt(String name) {
+      final lower = name.toLowerCase();
+      return _allowedUpdateExtensions.any(lower.endsWith);
+    }
+
     if (info.assetName != null && info.assetName!.trim().isNotEmpty) {
       final safe = _sanitizeDownloadFileName(info.assetName!);
-      if (safe.isNotEmpty) return safe;
+      if (safe.isNotEmpty && hasAllowedExt(safe)) return safe;
     }
     if (uri.pathSegments.isNotEmpty && uri.pathSegments.last.contains('.')) {
       final safe = _sanitizeDownloadFileName(uri.pathSegments.last);
-      if (safe.isNotEmpty) return safe;
+      if (safe.isNotEmpty && hasAllowedExt(safe)) return safe;
     }
     if (Platform.isAndroid) return 'bodock_update.apk';
     return 'bodock_update.zip';
@@ -651,13 +738,13 @@ class BodockKernelUpdateService {
         final exePath = Platform.resolvedExecutable;
         final appDir = File(exePath).parent.path;
         final tempDir = downloadedFile.parent.path;
-        final scriptFile = File('$tempDir\\bodock_self_update.ps1');
+        final scriptFile = File('$tempDir\\bodock_self_update_$pid.ps1');
         final lowerPath = downloadedFile.path.toLowerCase();
 
         if (lowerPath.endsWith('.zip')) {
-          final safeZip = downloadedFile.path.replaceAll("'", "''");
-          final safeAppDir = appDir.replaceAll("'", "''");
-          final safeExe = exePath.replaceAll("'", "''");
+          final zipB64 = base64Encode(utf8.encode(downloadedFile.path));
+          final appDirB64 = base64Encode(utf8.encode(appDir));
+          final exeB64 = base64Encode(utf8.encode(exePath));
           final script = '''
 Start-Sleep -Seconds 2
 try {
@@ -666,8 +753,30 @@ try {
   Write-Verbose ("Stop-Process skipped: " + \$_.Exception.Message)
 }
 Start-Sleep -Milliseconds 600
-Expand-Archive -LiteralPath '$safeZip' -DestinationPath '$safeAppDir' -Force
-Start-Process -FilePath '$safeExe'
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+\$zipPath = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('$zipB64'))
+\$destRoot = [System.IO.Path]::GetFullPath([System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('$appDirB64'))).TrimEnd('\') + '\'
+\$exePath = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('$exeB64'))
+\$archive = [System.IO.Compression.ZipFile]::OpenRead(\$zipPath)
+try {
+  foreach (\$entry in \$archive.Entries) {
+    \$rel = \$entry.FullName.Replace('/', '\')
+    \$target = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine(\$destRoot, \$rel))
+    if (-not \$target.StartsWith(\$destRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+      throw "Unsafe ZIP entry path: " + \$entry.FullName
+    }
+    if (\$entry.FullName.EndsWith('/') -or \$entry.FullName.EndsWith('\')) {
+      New-Item -ItemType Directory -Path \$target -Force | Out-Null
+    } else {
+      \$parent = [System.IO.Path]::GetDirectoryName(\$target)
+      if (\$parent) { New-Item -ItemType Directory -Path \$parent -Force | Out-Null }
+      [System.IO.Compression.ZipFileExtensions]::ExtractToFile(\$entry, \$target, \$true)
+    }
+  }
+} finally {
+  \$archive.Dispose()
+}
+Start-Process -FilePath \$exePath
 ''';
           await scriptFile.writeAsString(script, flush: true);
           await Process.start(

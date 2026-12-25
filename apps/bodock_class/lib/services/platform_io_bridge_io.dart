@@ -3,7 +3,7 @@ import 'dart:collection';
 import 'dart:convert';
 import 'dart:io' show Directory, File, Platform, Process, ProcessResult;
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show kDebugMode, visibleForTesting;
 
 import 'platform_io_types.dart';
 
@@ -166,8 +166,10 @@ class _IoPlatformBridge extends PlatformIoBridge {
       '${exeDir.path}/launcher3-engine.jar',
       '${exeDir.path}/data/launcher3-engine.jar',
       '${exeDir.parent.path}/Resources/launcher3-engine.jar',
-      '${Directory.current.path}/engine/build/libs/launcher3-engine.jar',
-      '${Directory.current.path}/../engine/build/libs/launcher3-engine.jar',
+      if (kDebugMode) ...[
+        '${Directory.current.path}/engine/build/libs/launcher3-engine.jar',
+        '${Directory.current.path}/../engine/build/libs/launcher3-engine.jar',
+      ],
     ];
     for (final path in candidates) {
       if (File(path).existsSync()) {
@@ -177,22 +179,49 @@ class _IoPlatformBridge extends PlatformIoBridge {
     return null;
   }
 
+  static bool _isSafeExternalUrl(String rawUrl) {
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty ||
+        trimmed.startsWith('-') ||
+        RegExp(r'[\x00-\x1F\x7F]').hasMatch(trimmed)) {
+      return false;
+    }
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null || !uri.hasScheme) return false;
+    final scheme = uri.scheme.toLowerCase();
+    if (scheme == 'http' || scheme == 'https') {
+      return uri.host.trim().isNotEmpty && uri.userInfo.isEmpty;
+    }
+    if (scheme == 'mailto') {
+      return uri.path.trim().isNotEmpty;
+    }
+    if (scheme == 'bodock' || scheme == 'boardest') {
+      return uri.host.trim().isNotEmpty || uri.path.trim().isNotEmpty;
+    }
+    return false;
+  }
+
   @override
   Future<bool> openExternalUrl(String url) async {
+    final trimmed = url.trim();
+    if (!_isSafeExternalUrl(trimmed)) return false;
     final runner = externalUrlRunnerOverride ?? Process.run;
     try {
       if (Platform.isMacOS) {
-        final result = await runner('open', [url]).timeout(externalUrlTimeout);
+        final result =
+            await runner('open', [trimmed]).timeout(externalUrlTimeout);
         return result.exitCode == 0;
       }
       if (Platform.isWindows) {
-        final result = await runner('cmd', ['/c', 'start', '', url])
-            .timeout(externalUrlTimeout);
+        final result = await runner(
+          'rundll32.exe',
+          ['url.dll,FileProtocolHandler', trimmed],
+        ).timeout(externalUrlTimeout);
         return result.exitCode == 0;
       }
       if (Platform.isLinux) {
         final result =
-            await runner('xdg-open', [url]).timeout(externalUrlTimeout);
+            await runner('xdg-open', [trimmed]).timeout(externalUrlTimeout);
         return result.exitCode == 0;
       }
     } catch (_) {

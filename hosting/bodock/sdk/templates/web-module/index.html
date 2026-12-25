@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>__MODULE_NAME__ · Bo-dock Module</title>
+  <script>
+    window.__BODOCK_MODULE_ID__ = '__MODULE_ID__';
+  </script>
+  <script src="./bodock-sdk.js" onerror="var s=document.createElement('script');s.src='../../bodock-sdk.js';s.onerror=function(){var c=document.createElement('script');c.src='https://bodock.753210.xyz/sdk/bodock-sdk.js';document.head.appendChild(c);};document.head.appendChild(s);"></script>
+  <style>
+    :root {
+      --bg: #0A0D14;
+      --surface: #111726;
+      --card: #151E30;
+      --elevated: #192236;
+      --border: #26334D;
+      --primary: #3B82F6;
+      --primary-deep: #2563EB;
+      --cyan: #22D3EE;
+      --text: #F8FAFC;
+      --muted: #94A3B8;
+      --success: #10B981;
+      --warning: #F59E0B;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      min-height: 100vh;
+      background:
+        radial-gradient(900px 420px at 10% -10%, rgba(59, 130, 246, 0.18), transparent 60%),
+        radial-gradient(700px 360px at 95% 0%, rgba(34, 211, 238, 0.12), transparent 55%),
+        var(--bg);
+      color: var(--text);
+      font-family: Pretendard, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      padding: 24px;
+      line-height: 1.5;
+    }
+
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 18px 22px;
+      background: rgba(17, 23, 38, 0.88);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      backdrop-filter: blur(12px);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, var(--primary), var(--cyan));
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 16px;
+      color: #06101E;
+      box-shadow: 0 8px 20px rgba(59, 130, 246, 0.35);
+    }
+
+    .brand h1 {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .brand p {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--elevated);
+      color: var(--muted);
+    }
+
+    .badge.native {
+      border-color: rgba(16, 185, 129, 0.45);
+      color: #6EE7B7;
+      background: rgba(16, 185, 129, 0.12);
+    }
+
+    .badge.mock {
+      border-color: rgba(59, 130, 246, 0.45);
+      color: #93C5FD;
+      background: rgba(59, 130, 246, 0.14);
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 18px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .card-title {
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--cyan);
+    }
+
+    .meta-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 9px 12px;
+      border-radius: 11px;
+      background: var(--elevated);
+      border: 1px solid rgba(38, 51, 77, 0.75);
+      font-size: 13px;
+    }
+
+    .meta-label { color: var(--muted); }
+    .meta-val { font-weight: 600; color: var(--text); }
+
+    .meal-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .meal-list li {
+      padding: 9px 12px;
+      border-radius: 10px;
+      background: var(--elevated);
+      border: 1px solid rgba(38, 51, 77, 0.75);
+      font-size: 14px;
+      font-weight: 500;
+    }
+
+    .meal-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--muted);
+      padding-top: 4px;
+    }
+
+    .counter-box {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, rgba(59, 130, 246, 0.16), rgba(34, 211, 238, 0.08));
+      border: 1px solid rgba(59, 130, 246, 0.35);
+    }
+
+    .counter-num {
+      font-size: 36px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      color: var(--text);
+    }
+
+    .btn-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    button {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--elevated);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px 14px;
+      border-radius: 10px;
+      transition: transform 120ms ease, background 120ms ease, border-color 120ms ease;
+    }
+
+    button:hover {
+      border-color: var(--primary);
+      background: #1E2B44;
+    }
+
+    button:active { transform: scale(0.97); }
+
+    button.primary {
+      background: linear-gradient(135deg, var(--primary), var(--primary-deep));
+      border-color: rgba(59, 130, 246, 0.8);
+      color: #FFFFFF;
+    }
+
+    button.primary:hover {
+      filter: brightness(1.08);
+    }
+
+    button.small {
+      padding: 5px 10px;
+      font-size: 12px;
+    }
+
+    input.note-input {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 13px;
+      outline: none;
+    }
+
+    input.note-input:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2);
+    }
+
+    .saved-note {
+      font-size: 12px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon">BD</div>
+        <div>
+          <h1 id="moduleTitle">__MODULE_NAME__</h1>
+          <p id="sdkSubtitle">Bo-dock Third-Party Web Module</p>
+        </div>
+      </div>
+      <div id="runtimeBadge" class="badge">
+        <span class="dot"></span>
+        <span>초기화 중...</span>
+      </div>
+    </header>
+
+    <main class="grid">
+      <!-- 1. School Profile -->
+      <section class="card">
+        <div class="card-head">
+          <span class="card-title">School Profile</span>
+          <button class="small" id="btnRefreshProfile">새로고침</button>
+        </div>
+        <div class="meta-row">
+          <span class="meta-label">학교명</span>
+          <span class="meta-val" id="schoolName">-</span>
+        </div>
+        <div class="meta-row">
+          <span class="meta-label">학급</span>
+          <span class="meta-val" id="classInfo">-</span>
+        </div>
+        <div class="meta-row">
+          <span class="meta-label">역할</span>
+          <span class="meta-val" id="roleInfo">-</span>
+        </div>
+        <div class="meta-row">
+          <span class="meta-label">School ID</span>
+          <span class="meta-val" id="schoolId">-</span>
+        </div>
+      </section>
+
+      <!-- 2. Today's Meal -->
+      <section class="card">
+        <div class="card-head">
+          <span class="card-title" id="mealHeader">Today's Meal</span>
+          <div class="btn-row">
+            <button class="small primary" id="btnMealToday">오늘</button>
+            <button class="small" id="btnMealTomorrow">내일</button>
+          </div>
+        </div>
+        <ul class="meal-list" id="mealList">
+          <li>급식 정보를 불러오는 중...</li>
+        </ul>
+        <div class="meal-footer">
+          <span id="mealDateLabel">-</span>
+          <span id="mealCalories">-</span>
+        </div>
+      </section>
+
+      <!-- 3. KV Note Counter -->
+      <section class="card">
+        <div class="card-head">
+          <span class="card-title">KV Note Counter</span>
+          <button class="small" id="btnResetCount">초기화</button>
+        </div>
+        <div class="counter-box">
+          <div>
+            <div style="font-size:12px;color:var(--muted);">저장된 카운트</div>
+            <div class="counter-num" id="countValue">0</div>
+          </div>
+          <div class="btn-row">
+            <button id="btnDec">-1</button>
+            <button class="primary" id="btnInc">+1</button>
+          </div>
+        </div>
+        <input
+          id="noteInput"
+          class="note-input"
+          type="text"
+          placeholder="학급 메모를 입력하세요 (KV 자동 저장)"
+        />
+        <div class="btn-row" style="justify-content:space-between;align-items:center;">
+          <span class="saved-note" id="savedNotePreview">저장된 메모 없음</span>
+          <button class="primary small" id="btnSaveNote">메모 저장</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      function boot() {
+        var sdk = window.BodockSDK;
+        if (!sdk) {
+          setTimeout(boot, 40);
+          return;
+        }
+
+        var badge = document.getElementById('runtimeBadge');
+        badge.className = 'badge ' + (sdk.isNative ? 'native' : 'mock');
+        badge.innerHTML =
+          '<span class="dot"></span><span>' +
+          (sdk.isNative ? 'Bo-dock Native' : 'Local Dev Mock') +
+          ' · SDK v' + sdk.version +
+          '</span>';
+
+        var titleEl = document.getElementById('moduleTitle');
+        if (titleEl.textContent === '__MODULE_NAME__') {
+          titleEl.textContent = 'Bo-dock Web Starter';
+        }
+
+        async function loadProfile() {
+          var profile = await sdk.school.getProfile();
+          document.getElementById('schoolName').textContent = profile.schoolName || '-';
+          document.getElementById('classInfo').textContent =
+            profile.grade + '학년 ' + profile.classNo + '반';
+          document.getElementById('roleInfo').textContent = profile.mode || profile.role || 'classroom';
+          document.getElementById('schoolId').textContent = profile.schoolId || '-';
+        }
+
+        async function loadMeal(offsetDays) {
+          var meal = await sdk.neis.getMeal({ offsetDays: offsetDays });
+          var list = document.getElementById('mealList');
+          list.innerHTML = '';
+          var dishes = Array.isArray(meal.dishes) && meal.dishes.length
+            ? meal.dishes
+            : ['급식 정보가 없습니다.'];
+          dishes.forEach(function (dish) {
+            var li = document.createElement('li');
+            li.textContent = dish;
+            list.appendChild(li);
+          });
+          document.getElementById('mealDateLabel').textContent = meal.dateLabel || meal.ymd || '-';
+          document.getElementById('mealCalories').textContent = meal.calories || '-';
+        }
+
+        var currentCount = 0;
+
+        async function loadKvState() {
+          var savedCount = await sdk.kv.get('note_counter');
+          currentCount = typeof savedCount === 'number' ? savedCount : 0;
+          document.getElementById('countValue').textContent = String(currentCount);
+
+          var savedNote = await sdk.kv.get('class_note');
+          if (typeof savedNote === 'string' && savedNote.trim()) {
+            document.getElementById('noteInput').value = savedNote;
+            document.getElementById('savedNotePreview').textContent = '저장됨: ' + savedNote;
+          }
+        }
+
+        async function updateCount(next) {
+          currentCount = Math.max(0, next);
+          document.getElementById('countValue').textContent = String(currentCount);
+          await sdk.kv.set('note_counter', currentCount);
+          await sdk.toast.show('카운트가 ' + currentCount + '(으)로 저장되었습니다.');
+        }
+
+        document.getElementById('btnRefreshProfile').addEventListener('click', function () {
+          loadProfile().then(function () {
+            sdk.toast.show('학교 프로필을 새로고침했습니다.');
+          });
+        });
+
+        document.getElementById('btnMealToday').addEventListener('click', function () {
+          document.getElementById('btnMealToday').classList.add('primary');
+          document.getElementById('btnMealTomorrow').classList.remove('primary');
+          loadMeal(0);
+        });
+
+        document.getElementById('btnMealTomorrow').addEventListener('click', function () {
+          document.getElementById('btnMealTomorrow').classList.add('primary');
+          document.getElementById('btnMealToday').classList.remove('primary');
+          loadMeal(1);
+        });
+
+        document.getElementById('btnInc').addEventListener('click', function () {
+          updateCount(currentCount + 1);
+        });
+
+        document.getElementById('btnDec').addEventListener('click', function () {
+          updateCount(currentCount - 1);
+        });
+
+        document.getElementById('btnResetCount').addEventListener('click', function () {
+          updateCount(0);
+        });
+
+        document.getElementById('btnSaveNote').addEventListener('click', async function () {
+          var text = document.getElementById('noteInput').value.trim();
+          await sdk.kv.set('class_note', text);
+          document.getElementById('savedNotePreview').textContent =
+            text ? '저장됨: ' + text : '저장된 메모 없음';
+          await sdk.toast.show('메모가 KV 스토리지에 저장되었습니다.');
+        });
+
+        loadProfile();
+        loadMeal(0);
+        loadKvState();
+      }
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', boot);
+      } else {
+        boot();
+      }
+    })();
+  </script>
+</body>
+</html>

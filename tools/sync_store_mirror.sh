@@ -19,17 +19,22 @@ fi
 
 mkdir -p "$DEST"
 
-if [[ "${1:-}" == "--with-bundles" ]]; then
+MODE="${1:-}"
+if [[ -n "$MODE" && "$MODE" != "--with-bundles" ]]; then
+  echo "ERROR: Unknown argument: $MODE (expected --with-bundles or none)" >&2
+  exit 2
+fi
+if [[ "$MODE" == "--with-bundles" ]]; then
   for sub in system first second; do
     if [[ -d "$STORE_REPO/$sub" ]]; then
       mkdir -p "$DEST/$sub"
-      cp -R "$STORE_REPO/$sub/." "$DEST/$sub/"
+      cp -RP -- "$STORE_REPO/$sub/." "$DEST/$sub/"
     fi
   done
 
-  cp "$STORE_REPO/registry.json" "$DEST/registry.json"
+  cp -- "$STORE_REPO/registry.json" "$DEST/registry.json"
   echo "✓ Synced registry.json (raw URLs preserved) + system/first/second bundles to $DEST"
 else
-  cp "$STORE_REPO/registry.json" "$DEST/registry.json"
+  cp -- "$STORE_REPO/registry.json" "$DEST/registry.json"
   echo "✓ Synced registry.json to $DEST/registry.json"
 fi

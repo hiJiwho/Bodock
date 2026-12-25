@@ -192,6 +192,9 @@ bool preflightTbpZipCentralDirectory(
     if (totalUncompressed > maxTotalUncompressedBytes) {
       return false;
     }
+    if (pos + 46 + nameLen + extraLen + commentLen > cdEnd) {
+      return false;
+    }
     parsedEntries++;
     if (parsedEntries > maxEntryCount) {
       return false;
@@ -319,8 +322,16 @@ Future<BodockTbpPackageInfo?> resolveTbpPackageInfoImpl(
         var extractedTotal = 0;
         for (final entry in archive) {
           if (!entry.isFile) continue;
-          final safeRelative = entry.name.replaceAll('\\', '/');
-          if (safeRelative.startsWith('/') || safeRelative.contains('..')) {
+          final rawName = entry.name;
+          if (rawName.contains('\u0000') ||
+              rawName.startsWith('/') ||
+              rawName.startsWith(r'\') ||
+              RegExp(r'^[A-Za-z]:').hasMatch(rawName)) {
+            continue;
+          }
+          final safeRelative = rawName.replaceAll('\\', '/');
+          if (safeRelative.startsWith('/') ||
+              safeRelative.split('/').contains('..')) {
             continue;
           }
           final outPath = _joinPath(extractDir.path, safeRelative);
@@ -364,10 +375,16 @@ Future<BodockTbpPackageInfo?> resolveTbpPackageInfoImpl(
     var webUrl = _extractWebUrl(meta);
     var folderPath = _dirname(file.path);
 
-    final folderId = meta['folderId']?.toString().trim() ?? '';
+    final rawFolderId = meta['folderId']?.toString().trim() ?? '';
+    final folderId = rawFolderId.isNotEmpty
+        ? _sanitizeSegment(rawFolderId, fallback: '')
+        : '';
     if (folderId.isNotEmpty) {
       final siblingDir = Directory(_joinPath(folderPath, 'TBP-$folderId'));
-      if (siblingDir.existsSync()) {
+      final baseNorm = Directory(folderPath).absolute.path.replaceAll('\\', '/');
+      final sibNorm = siblingDir.absolute.path.replaceAll('\\', '/');
+      if ((sibNorm == baseNorm || sibNorm.startsWith('$baseNorm/')) &&
+          siblingDir.existsSync()) {
         folderPath = siblingDir.path;
         final siblingMeta = await _readMetaJsonFromDir(siblingDir);
         if (siblingMeta != null) {
@@ -446,7 +463,10 @@ Future<BodockTbpDownloadResult> handleTbpDownloadRequestImpl({
   }
 
   final uri = Uri.tryParse(downloadUrl.trim());
-  if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+  if (uri == null ||
+      (uri.scheme != 'http' && uri.scheme != 'https') ||
+      uri.host.trim().isEmpty ||
+      uri.userInfo.isNotEmpty) {
     return BodockTbpDownloadResult(
       status: BodockTbpDownloadStatus.failed,
       filename: safeFilename,
@@ -475,12 +495,21 @@ Future<BodockTbpDownloadResult> handleTbpDownloadRequestImpl({
           error: 'HTTP ${response.statusCode}',
         );
       }
+      const maxDownloadBytes = 100 * 1024 * 1024;
       if (response.bodyBytes.isEmpty) {
         return BodockTbpDownloadResult(
           status: BodockTbpDownloadStatus.failed,
           filename: safeFilename,
           url: downloadUrl,
           error: '다운로드 응답이 비어 있습니다',
+        );
+      }
+      if (response.bodyBytes.length > maxDownloadBytes) {
+        return BodockTbpDownloadResult(
+          status: BodockTbpDownloadStatus.failed,
+          filename: safeFilename,
+          url: downloadUrl,
+          error: '다운로드 파일 크기 상한을 초과했습니다',
         );
       }
       if (!saveDir.existsSync()) {

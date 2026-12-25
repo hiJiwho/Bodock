@@ -250,22 +250,26 @@ abstract final class BodockDomains {
     return updated.toString();
   }
 
+  /// Explicit allowlist of trusted Bo-dock OAuth popup/SSO sender hosts.
+  static const Set<String> trustedLoginHosts = <String>{
+    'login.bodock.753210.xyz',
+    'bodock-login.web.app',
+    'bodock-login-os.web.app',
+  };
+
   /// Returns `true` if [origin] is a trusted Bo-dock OAuth popup/SSO sender
-  /// origin (`login.bodock.753210.xyz`, `*.753210.xyz`, legacy
-  /// `bodock-login*.web.app` aliases, or local dev `localhost`/`127.0.0.1`).
+  /// origin (`login.bodock.753210.xyz`, legacy `bodock-login*.web.app`
+  /// aliases, or local dev `localhost`/`127.0.0.1`).
   static bool isTrustedLoginOrigin(String origin) {
     if (origin.isEmpty) return false;
     final uri = Uri.tryParse(origin);
-    if (uri == null) return false;
+    if (uri == null || uri.userInfo.isNotEmpty) return false;
     final host = uri.host.toLowerCase();
     if (uri.scheme == 'http' && (host == 'localhost' || host == '127.0.0.1')) {
       return true;
     }
     if (uri.scheme != 'https') return false;
-    return host == 'login.bodock.753210.xyz' ||
-        host.endsWith('.753210.xyz') ||
-        host == 'bodock-login.web.app' ||
-        host == 'bodock-login-os.web.app';
+    return trustedLoginHosts.contains(host);
   }
 
   /// Returns `true` if [host] is a teacher-default entry host

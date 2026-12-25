@@ -62,7 +62,7 @@ class BodockUrlPolicy {
       return false;
     }
     if (scheme == 'http' || scheme == 'https') {
-      return uri.host.trim().isNotEmpty;
+      return uri.host.trim().isNotEmpty && uri.userInfo.isEmpty;
     }
     if (scheme == 'mailto') {
       return uri.path.trim().isNotEmpty;

@@ -5,14 +5,14 @@
  * Copyright (c) 2026 Bo-dock Project. MIT License.
  */
 (function (root, factory) {
+  var sdk = factory(root);
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory(root);
+    module.exports = sdk;
   } else if (typeof define === 'function' && define.amd) {
     define([], function () {
-      return factory(root);
+      return sdk;
     });
   }
-  var sdk = factory(root);
   if (root) {
     root.BodockSDK = sdk;
   }
@@ -36,6 +36,10 @@
     theme: true,
     storage: true,
     widget: true
+  };
+  var ALLOWED_OS_METHODS = {
+    openUrl: true,
+    openDeepLink: true
   };
 
   var widgetResizeListeners = [];
@@ -139,11 +143,41 @@
         notifyWidgetResize(ev.detail.spanX, ev.detail.spanY);
       }
     });
+    function getExpectedParentOrigin() {
+      try {
+        if (typeof window.__BODOCK_PARENT_ORIGIN__ === 'string') {
+          var explicit = new URL(window.__BODOCK_PARENT_ORIGIN__).origin;
+          if (explicit && explicit !== 'null') return explicit;
+        }
+      } catch (_) {
+        /* ignore invalid explicit parent origin */
+      }
+      try {
+        if (typeof document !== 'undefined' && document.referrer) {
+          var refOrigin = new URL(document.referrer).origin;
+          if (refOrigin && refOrigin !== 'null') return refOrigin;
+        }
+      } catch (_) {
+        /* ignore invalid document.referrer origin */
+      }
+      try {
+        if (window.location && window.location.origin && window.location.origin !== 'null') {
+          return window.location.origin;
+        }
+      } catch (_) {
+        /* ignore inaccessible window.location origin */
+      }
+      return null;
+    }
     window.addEventListener('message', function (ev) {
-      if (window.parent && window.parent !== window && ev.source && ev.source !== window.parent) {
+      if (!ev || !window.parent || window.parent === window || ev.source !== window.parent) {
         return;
       }
-      if (ev && ev.data && typeof ev.data === 'object' && ev.data.type === 'bodock:widget-resize') {
+      var expectedOrigin = getExpectedParentOrigin();
+      if (!expectedOrigin || ev.origin !== expectedOrigin) {
+        return;
+      }
+      if (ev.data && typeof ev.data === 'object' && ev.data.type === 'bodock:widget-resize') {
         notifyWidgetResize(ev.data.spanX, ev.data.spanY);
       }
     });
@@ -509,9 +543,10 @@
   }
 
   async function callBridge(service, method, params) {
-    if (!ALLOWED_PUBLIC_SERVICES[service]) {
+    var allowedOs = service === 'os' && !!ALLOWED_OS_METHODS[method];
+    if (!ALLOWED_PUBLIC_SERVICES[service] && !allowedOs) {
       throw new Error(
-        '[BodockSDK] Forbidden service "' + service + '". Third-party modules may only access public APIs (school, neis, timetable, kv, toast, theme, storage).'
+        '[BodockSDK] Forbidden service "' + service + '". Third-party modules may only access public APIs (school, neis, timetable, kv, toast, theme, storage, widget, os.openUrl, os.openDeepLink).'
       );
     }
     var payload = params && typeof params === 'object' ? params : {};
@@ -609,11 +644,11 @@
   function isAllowedExternalUrl(rawUrl) {
     try {
       var trimmed = String(rawUrl || '').trim();
-      if (!trimmed) return false;
+      if (!trimmed || /[\x00-\x1F\x7F]/.test(trimmed)) return false;
       var parsed = new URL(trimmed);
       return !!ALLOWED_URL_SCHEMES[String(parsed.protocol || '').toLowerCase()];
     } catch (_) {
-      return /^(https?|mailto|bodock|boardest):/i.test(String(rawUrl || '').trim());
+      return false;
     }
   }
 

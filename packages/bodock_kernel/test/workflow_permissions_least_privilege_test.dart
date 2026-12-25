@@ -27,12 +27,13 @@ void main() {
     );
   });
 
-  test('deploy-web.yml uses top-level contents: read and scopes contents: write to deploy-firebase', () {
+  test('deploy-web.yml uses least-privilege contents: read at top-level and on deploy-firebase', () {
     final yml = File('${repoRoot.path}/.github/workflows/deploy-web.yml').readAsStringSync();
     expect(yml, contains('permissions:\n  contents: read\n'));
     expect(yml.contains('\npermissions:\n  contents: write\n'), isFalse);
+    expect(yml.contains('contents: write'), isFalse);
     expect(
-      RegExp(r'  deploy-firebase:[\s\S]*?    permissions:\n      contents: write\n')
+      RegExp(r'  deploy-firebase:[\s\S]*?    permissions:\n      contents: read\n')
           .hasMatch(yml),
       isTrue,
     );

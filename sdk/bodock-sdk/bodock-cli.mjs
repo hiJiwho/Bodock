@@ -332,12 +332,30 @@ export function validateModuleDir(moduleDir) {
   if (!hasUrl && !hasEntry) {
     errors.push('Either "entry" (e.g. "index.html") or "url" ("https://...") must be specified.');
   }
-  if (hasUrl && !manifest.url.trim().startsWith('https://')) {
-    errors.push(`Field "url" must use HTTPS (got: "${manifest.url}").`);
+  if (hasUrl) {
+    let validHttps = false;
+    try {
+      const trimmedUrl = manifest.url.trim();
+      if (!/[\x00-\x1F\x7F]/.test(trimmedUrl)) {
+        const parsed = new URL(trimmedUrl);
+        validHttps = parsed.protocol === 'https:' && Boolean(parsed.hostname);
+      }
+    } catch {
+      validHttps = false;
+    }
+    if (!validHttps) {
+      errors.push(`Field "url" must be a valid HTTPS URL (got: "${manifest.url}").`);
+    }
   }
   if (hasEntry) {
-    const entryPath = path.join(absDir, manifest.entry);
-    if (!fs.existsSync(entryPath)) {
+    const entryResolved = path.resolve(absDir, String(manifest.entry).replace(/^[/\\]+/, ''));
+    if (
+      String(manifest.entry).includes('\0') ||
+      path.isAbsolute(manifest.entry) ||
+      !(entryResolved === absDir || entryResolved.startsWith(absDir + path.sep))
+    ) {
+      errors.push(`Entry path escapes module directory: ${manifest.entry}`);
+    } else if (!fs.existsSync(entryResolved)) {
       errors.push(`Entry file not found: ${manifest.entry}`);
     }
   }
@@ -579,31 +597,60 @@ function cmdDev(positionals, flags) {
       const wPx = sx * 160;
       const hPx = sy * 160;
       const nextTheme = themeMode === 'dark' ? 'light' : 'dark';
+      const escHtml = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
       const widgetPicker = widgetList.length > 1
-        ? widgetList.map((w) => `<a href="/__bodock_widget?widget=${encodeURIComponent(w.id)}&spanX=${w.defaultSpanX || sx}&spanY=${w.defaultSpanY || sy}&theme=${themeMode}">${w.name || w.id}</a>`).join('')
+        ? widgetList.map((w) => `<a href="/__bodock_widget?widget=${encodeURIComponent(w.id)}&spanX=${w.defaultSpanX || sx}&spanY=${w.defaultSpanY || sy}&theme=${themeMode}">${escHtml(w.name || w.id)}</a>`).join('')
         : '';
-      const previewHtml = `<!doctype html><html lang="ko"><head><meta charset="utf-8"/><title>Widget Preview ${requestedWidgetId} (${sx}x${sy})</title>
+      const previewHtml = `<!doctype html><html lang="ko"><head><meta charset="utf-8"/><title>Widget Preview ${escHtml(requestedWidgetId)} (${sx}x${sy})</title>
 <style>body{margin:0;min-height:100vh;background:#0A0D14;color:#F8FAFC;font-family:system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;}
 .bar{display:flex;gap:8px;flex-wrap:wrap;} .bar a{color:#93C5FD;text-decoration:none;padding:6px 12px;border-radius:8px;border:1px solid #26334D;background:#111726;font-size:12px;font-weight:600;}
 iframe{width:${wPx}px;height:${hPx}px;border:1px solid #3B82F6;border-radius:18px;box-shadow:0 16px 40px rgba(0,0,0,0.5);background:#111726;}</style></head>
 <body><div class="bar"><a href="/">Full App</a>${widgetPicker}<a href="/__bodock_widget?widget=${encodeURIComponent(requestedWidgetId)}&spanX=1&spanY=1&theme=${themeMode}">1x1</a><a href="/__bodock_widget?widget=${encodeURIComponent(requestedWidgetId)}&spanX=2&spanY=1&theme=${themeMode}">2x1</a><a href="/__bodock_widget?widget=${encodeURIComponent(requestedWidgetId)}&spanX=2&spanY=2&theme=${themeMode}">2x2</a><a href="/__bodock_widget?widget=${encodeURIComponent(requestedWidgetId)}&spanX=4&spanY=2&theme=${themeMode}">4x2</a><a href="/__bodock_widget?widget=${encodeURIComponent(requestedWidgetId)}&spanX=${sx}&spanY=${sy}&theme=${nextTheme}">Theme: ${themeMode}</a></div>
-<iframe src="${frameSrc}"></iframe>${HOT_RELOAD_SNIPPET}</body></html>`;
+<iframe src="${escHtml(frameSrc)}"></iframe>${HOT_RELOAD_SNIPPET}</body></html>`;
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(previewHtml);
       return;
     }
 
-    let relPath = decodeURIComponent(reqUrl.pathname);
+    let relPath;
+    try {
+      relPath = decodeURIComponent(reqUrl.pathname);
+    } catch {
+      res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('400 Bad Request');
+      return;
+    }
+    if (relPath.includes('\0')) {
+      res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('400 Bad Request');
+      return;
+    }
     if (relPath === '/' || relPath === '') {
       relPath = '/' + entryFile;
     }
 
-    const safePath = path.normalize(relPath).replace(/^(\.\.[/\\])+/, '');
-    let filePath = path.join(absDir, safePath);
+    const resolvedBase = fs.realpathSync(absDir);
+    const trimmedRel = relPath.replace(/^[/\\]+/, '');
+    let filePath = path.resolve(absDir, trimmedRel);
+    let isSdkFallback = false;
+    if (!(filePath === absDir || filePath.startsWith(absDir + path.sep))) {
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('403 Forbidden');
+      return;
+    }
 
     // Fallback: serve packaged bodock-sdk.js if requested and missing in module dir
-    if (!fs.existsSync(filePath) && path.basename(safePath) === 'bodock-sdk.js') {
+    if (!fs.existsSync(filePath) && path.basename(trimmedRel) === 'bodock-sdk.js') {
       filePath = path.join(__dirname, 'bodock-sdk.js');
+      isSdkFallback = true;
+    }
+    if (!isSdkFallback && fs.existsSync(filePath)) {
+      const realFile = fs.realpathSync(filePath);
+      if (!(realFile === resolvedBase || realFile.startsWith(resolvedBase + path.sep))) {
+        res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('403 Forbidden');
+        return;
+      }
     }
 
     if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {

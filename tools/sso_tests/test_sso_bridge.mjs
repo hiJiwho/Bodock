@@ -89,7 +89,18 @@ import vm from 'node:vm';
                 msgHandlers.forEach((fn) =>
                   fn({
                     origin: 'https://login.bodock.753210.xyz',
-                    data: { type: 'BODOCK_SSO_SESSION', requestId: msg.requestId, authenticated: true, session: { email: 't@example.com' } },
+                    source: lastIframe.contentWindow,
+                    data: { type: 'BODOCK_SSO_SESSION', requestId: msg.requestId, authenticated: true, session: { email: 't@example.com', accessToken: 'tok' } },
+                  })
+                );
+              }
+              if (msg.type === 'BODOCK_SSO_LOGOUT' && !sandbox.__dropLogoutAck) {
+                const msgHandlers = listeners.get('message') || [];
+                msgHandlers.forEach((fn) =>
+                  fn({
+                    origin: 'https://login.bodock.753210.xyz',
+                    source: lastIframe.contentWindow,
+                    data: { type: 'BODOCK_SSO_LOGOUT_ACK', requestId: msg.requestId },
                   })
                 );
               }
@@ -135,14 +146,22 @@ import vm from 'node:vm';
   const unsub1 = sandbox.BodockSso.onLogout(cb);
   sandbox.BodockSso.onLogout(cb);
   (listeners.get('message') || []).forEach((fn) =>
-    fn({ origin: 'https://login.bodock.753210.xyz', data: { type: 'BODOCK_SSO_LOGOUT' } })
+    fn({ origin: 'https://login.bodock.753210.xyz', source: lastIframe.contentWindow, data: { type: 'BODOCK_SSO_LOGOUT' } })
   );
   assert.equal(logoutHits, 1);
   unsub1();
   (listeners.get('message') || []).forEach((fn) =>
-    fn({ origin: 'https://login.bodock.753210.xyz', data: { type: 'BODOCK_SSO_LOGOUT' } })
+    fn({ origin: 'https://login.bodock.753210.xyz', source: lastIframe.contentWindow, data: { type: 'BODOCK_SSO_LOGOUT' } })
   );
   assert.equal(logoutHits, 1);
+
+  // triggerLogout waits for BODOCK_SSO_LOGOUT_ACK and returns false on timeout
+  const okLogout = await sandbox.BodockSso.triggerLogout(100);
+  assert.equal(okLogout, true);
+  sandbox.__dropLogoutAck = true;
+  const timedOutLogout = await sandbox.BodockSso.triggerLogout(30);
+  assert.equal(timedOutLogout, false);
+  sandbox.__dropLogoutAck = false;
 }
 
 // Runtime test: sso.html propagates BroadcastChannel logout via lastAllowedOrigin when referrer is empty

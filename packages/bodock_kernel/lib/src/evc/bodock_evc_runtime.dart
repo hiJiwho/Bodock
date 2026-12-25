@@ -1062,7 +1062,19 @@ class BodockEvcRuntime {
       final ctrl = webViewController(namespaceControllerId(callerModuleId, id));
       switch (action) {
         case 'webview.loadUrl':
-          await ctrl.loadUrl(params['url']?.toString() ?? '');
+          final targetUrl = (params['url']?.toString() ?? '').trim();
+          final parsedTarget = Uri.tryParse(targetUrl);
+          final targetScheme = parsedTarget?.scheme.toLowerCase() ?? '';
+          if (parsedTarget == null ||
+              (targetScheme != 'http' &&
+                  targetScheme != 'https' &&
+                  targetScheme != 'about')) {
+            return jsonEncode({
+              'ok': false,
+              'error': 'Disallowed webview.loadUrl scheme',
+            });
+          }
+          await ctrl.loadUrl(targetUrl);
           return jsonEncode({'ok': true});
         case 'webview.loadHtml':
           await ctrl.loadHtmlString(

@@ -579,12 +579,14 @@ class StaticContractAndSyntaxTests(unittest.TestCase):
             "&sig=pkcDq1G0E2d14hkKzu%2FqtJTq36vr2xKMZAeEk3wGeH4o%3D"
             "&response-content-type=application%2Foctet-stream"
         )
-        self.assertEqual(validate(signed_url), signed_url)
+        with self.assertRaises(install_err):
+            validate(signed_url)
+        self.assertEqual(validate(signed_url, is_redirect=True), signed_url)
 
         with self.assertRaises(install_err):
-            validate("https://release-assets.githubusercontent.com/github-production-release-asset/%2e%2e/secret")
+            validate("https://release-assets.githubusercontent.com/github-production-release-asset/%2e%2e/secret", is_redirect=True)
         with self.assertRaises(install_err):
-            validate("https://release-assets.githubusercontent.com/github-production-release-asset/a%2fb")
+            validate("https://release-assets.githubusercontent.com/github-production-release-asset/a%2fb", is_redirect=True)
 
 
     def test_csharp_sources_have_no_unrecognized_string_escapes(self) -> None:

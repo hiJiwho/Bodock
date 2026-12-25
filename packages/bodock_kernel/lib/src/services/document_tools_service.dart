@@ -368,15 +368,17 @@ class BodockDocumentConverter {
 
     // 1. On Windows, try Hancom HWP COM automation first.
     if (_isWindows) {
-      final escapedIn = hwpPath.replaceAll("'", "''");
-      final escapedOut = expectedPdf.replaceAll("'", "''");
-    final comScript = '''
+      final inB64 = base64Encode(utf8.encode(hwpPath));
+      final outB64 = base64Encode(utf8.encode(expectedPdf));
+      final comScript = '''
 \$hwp = \$null
 try {
+  \$inPath = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('$inB64'))
+  \$outPath = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('$outB64'))
   \$hwp = New-Object -ComObject HWPFrame.HwpObject
   \$hwp.RegisterModule("FilePathCheckDLL", "FilePathCheckerModule") | Out-Null
-  \$hwp.Open('$escapedIn') | Out-Null
-  \$hwp.SaveAs('$escapedOut', 'PDF') | Out-Null
+  \$hwp.Open(\$inPath) | Out-Null
+  \$hwp.SaveAs(\$outPath, 'PDF') | Out-Null
   Write-Output "OK"
 } catch {
   Write-Verbose ("HWP COM conversion failed: " + \$_.Exception.Message)

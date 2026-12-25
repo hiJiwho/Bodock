@@ -31,7 +31,15 @@ void main() {
       );
       expect(
         html,
-        contains("if(q.get('action')==='logout'){clearCrossSubdomainSso();}"),
+        contains("q.get('action') !== 'logout'"),
+      );
+      expect(
+        html,
+        contains('clearCrossSubdomainSso();'),
+      );
+      expect(
+        html,
+        contains('firebase.auth().signOut()'),
       );
       expect(
         html,

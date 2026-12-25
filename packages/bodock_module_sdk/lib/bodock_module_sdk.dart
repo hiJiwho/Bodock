@@ -1181,13 +1181,82 @@ class DefaultBodockFsApi extends BodockFsApi {
 }
 
 class DefaultBodockZipApi extends BodockZipApi {
+  DefaultBodockZipApi({
+    this.maxArchiveBytes = 64 * 1024 * 1024,
+    this.maxEntries = 1000,
+    this.maxEntryBytes = 32 * 1024 * 1024,
+    this.maxTotalBytes = 64 * 1024 * 1024,
+  });
+
+  final int maxArchiveBytes;
+  final int maxEntries;
+  final int maxEntryBytes;
+  final int maxTotalBytes;
+
+  static final RegExp _drivePrefixRe = RegExp(r'^[a-zA-Z]:');
+
+  static String validateSafeEntryPath(String rawName) {
+    final normalized = rawName.replaceAll('\\', '/');
+    if (normalized.isEmpty || normalized.contains('\u0000')) {
+      throw FormatException('Unsafe ZIP entry path: $rawName');
+    }
+    if (normalized.startsWith('/') || _drivePrefixRe.hasMatch(normalized)) {
+      throw FormatException('Absolute ZIP entry path rejected: $rawName');
+    }
+    final segments = normalized.split('/');
+    final cleanSegments = <String>[];
+    for (final seg in segments) {
+      if (seg.isEmpty || seg == '.') continue;
+      if (seg == '..') {
+        throw FormatException('Zip-slip path traversal rejected: $rawName');
+      }
+      cleanSegments.add(seg);
+    }
+    if (cleanSegments.isEmpty) {
+      throw FormatException('Empty ZIP entry path rejected: $rawName');
+    }
+    return cleanSegments.join('/');
+  }
+
   @override
   Future<Map<String, Uint8List>> extractBytes(Uint8List zipBytes) async {
+    if (zipBytes.length > maxArchiveBytes) {
+      throw FormatException(
+        'ZIP archive exceeds maxArchiveBytes ($maxArchiveBytes)',
+      );
+    }
     final archive = ZipDecoder().decodeBytes(zipBytes);
     final result = <String, Uint8List>{};
+    var entryCount = 0;
+    var totalBytes = 0;
     for (final entry in archive) {
       if (!entry.isFile) continue;
-      result[entry.name] = Uint8List.fromList(entry.content);
+      entryCount++;
+      if (entryCount > maxEntries) {
+        throw FormatException('ZIP archive exceeds maxEntries ($maxEntries)');
+      }
+      final safeName = validateSafeEntryPath(entry.name);
+      if (entry.size > maxEntryBytes) {
+        throw FormatException(
+          'ZIP entry "$safeName" exceeds maxEntryBytes ($maxEntryBytes)',
+        );
+      }
+      final bytes = Uint8List.fromList(entry.content);
+      if (bytes.length > maxEntryBytes) {
+        throw FormatException(
+          'ZIP entry "$safeName" exceeds maxEntryBytes ($maxEntryBytes)',
+        );
+      }
+      totalBytes += bytes.length;
+      if (totalBytes > maxTotalBytes) {
+        throw FormatException(
+          'ZIP archive exceeds maxTotalBytes ($maxTotalBytes)',
+        );
+      }
+      if (result.containsKey(safeName)) {
+        throw FormatException('Duplicate normalized ZIP entry: $safeName');
+      }
+      result[safeName] = bytes;
     }
     return result;
   }
@@ -1206,8 +1275,21 @@ class DefaultBodockZipApi extends BodockZipApi {
 
   @override
   Future<List<String>> listEntries(Uint8List zipBytes) async {
+    if (zipBytes.length > maxArchiveBytes) {
+      throw FormatException(
+        'ZIP archive exceeds maxArchiveBytes ($maxArchiveBytes)',
+      );
+    }
     final archive = ZipDecoder().decodeBytes(zipBytes);
-    return archive.where((e) => e.isFile).map((e) => e.name).toList();
+    final entries = <String>[];
+    for (final e in archive) {
+      if (!e.isFile) continue;
+      if (entries.length >= maxEntries) {
+        throw FormatException('ZIP archive exceeds maxEntries ($maxEntries)');
+      }
+      entries.add(validateSafeEntryPath(e.name));
+    }
+    return entries;
   }
 }
 
@@ -1357,24 +1439,44 @@ class DefaultBodockOsApi extends BodockOsApi {
     }
   }
 
+  static final RegExp _unsafeUrlCharsRe = RegExp(r'[\x00-\x1F\x7F\s"`<>]');
+
+  static String? sanitizeExternalHttpUrl(String rawUrl) {
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty || _unsafeUrlCharsRe.hasMatch(trimmed)) return null;
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null) return null;
+    final scheme = uri.scheme.toLowerCase();
+    if (scheme != 'http' && scheme != 'https') return null;
+    if (uri.host.trim().isEmpty || uri.userInfo.isNotEmpty) return null;
+    return uri.toString();
+  }
+
   @override
   Future<bool> openUrl(String url) async {
     if (kIsWeb) return false;
+    final safeUrl = sanitizeExternalHttpUrl(url);
+    if (safeUrl == null) return false;
     try {
       if (Platform.isWindows) {
-        await Process.start('cmd', ['/c', 'start', '', url],
-            mode: ProcessStartMode.detached);
+        await Process.start(
+          'rundll32.exe',
+          ['url.dll,FileProtocolHandler', safeUrl],
+          mode: ProcessStartMode.detached,
+        );
         return true;
       }
       if (Platform.isMacOS) {
-        await Process.start('open', [url], mode: ProcessStartMode.detached);
+        await Process.start('open', ['--', safeUrl], mode: ProcessStartMode.detached);
         return true;
       }
       if (Platform.isLinux) {
-        await Process.start('xdg-open', [url], mode: ProcessStartMode.detached);
+        await Process.start('xdg-open', [safeUrl], mode: ProcessStartMode.detached);
         return true;
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[DefaultBodockOsApi] openUrl failed: $e');
+    }
     return false;
   }
 

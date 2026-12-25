@@ -18,17 +18,25 @@ public sealed class UrlValidatorTests
     [Fact]
     public void AllowsGitHubReleaseAssetsRedirectWithPercentEncodedQueryParams()
     {
-        Assert.True(UrlValidator.IsAllowedDownloadUrl(RealGitHubReleaseAssetRedirectUrl));
+        Assert.False(UrlValidator.IsAllowedDownloadUrl(RealGitHubReleaseAssetRedirectUrl));
+        Assert.True(UrlValidator.IsAllowedDownloadUrl(RealGitHubReleaseAssetRedirectUrl, isRedirect: true));
     }
 
     [Theory]
     [InlineData("https://github.com/hiJiwho/Codock/releases/download/v0.5.1/Codock.Studio-0.5.1-win.zip")]
     [InlineData("https://github.com/hiJiwho/Bodock-releases/releases/latest/download/bodock-launcher-windows.zip")]
-    [InlineData("https://objects.githubusercontent.com/github-production-release-asset-2e65be/123/456?rsct=application%2Foctet-stream")]
-    [InlineData("https://release-assets.githubusercontent.com/github-production-release-asset/123/456?sig=abc%2Fdef%3D")]
     public void AllowsTrustedDownloadUrls(string url)
     {
         Assert.True(UrlValidator.IsAllowedDownloadUrl(url));
+    }
+
+    [Theory]
+    [InlineData("https://objects.githubusercontent.com/github-production-release-asset-2e65be/123/456?rsct=application%2Foctet-stream")]
+    [InlineData("https://release-assets.githubusercontent.com/github-production-release-asset/123/456?sig=abc%2Fdef%3D")]
+    public void AllowsRedirectOnlyGitHubAssetUrls(string url)
+    {
+        Assert.False(UrlValidator.IsAllowedDownloadUrl(url));
+        Assert.True(UrlValidator.IsAllowedDownloadUrl(url, isRedirect: true));
     }
 
     [Theory]

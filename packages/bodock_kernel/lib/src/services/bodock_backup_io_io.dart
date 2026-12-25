@@ -21,6 +21,12 @@ String _sanitizeBackupFileName(String raw) {
   if (cleaned.isEmpty || cleaned == '.' || cleaned == '..') {
     return 'bodock_backup.json';
   }
+  if (RegExp(
+    r'^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$',
+    caseSensitive: false,
+  ).hasMatch(cleaned)) {
+    return '_$cleaned';
+  }
   return cleaned;
 }
 
@@ -43,6 +49,12 @@ Future<String> saveBackupFileToDir({
     try {
       await tmp.rename(file.path);
     } on FileSystemException {
+      if (await FileSystemEntity.isLink(file.path)) {
+        throw FileSystemException(
+          'Refusing to overwrite symbolic link',
+          file.path,
+        );
+      }
       await tmp.copy(file.path);
     }
   } finally {

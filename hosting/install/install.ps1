@@ -140,8 +140,14 @@ function Get-ValidatedOrigin {
     return $null
 }
 
+$MaxZipEntries = 25000
+$MaxUnzippedBytes = 2147483648
+
 function Test-AllowedDownloadUrl {
-    param([string]$Url)
+    param(
+        [string]$Url,
+        [switch]$IsRedirect
+    )
     if ([string]::IsNullOrWhiteSpace($Url)) { return $false }
     if ($Url -match '[\s\\]') { return $false }
 
@@ -176,10 +182,13 @@ function Test-AllowedDownloadUrl {
         $path = $uri.AbsolutePath
         return ($path -match '^/hiJiwho/(Bodock-releases|Bodock|Codock)/')
     }
-    if ($hostLower -eq 'objects.githubusercontent.com' -or
-        $hostLower -eq 'release-assets.githubusercontent.com' -or
-        $hostLower -eq 'install.753210.xyz' -or
+    if ($hostLower -eq 'install.753210.xyz' -or
         $hostLower -eq 'bodock-install.web.app') {
+        return $true
+    }
+    if ($IsRedirect -and (
+        $hostLower -eq 'objects.githubusercontent.com' -or
+        $hostLower -eq 'release-assets.githubusercontent.com')) {
         return $true
     }
     return $false
@@ -254,7 +263,7 @@ function Invoke-VerifiedDownload {
     )
     $currentUrl = $Url
     for ($hop = 0; $hop -le $MaxRedirects; $hop++) {
-        if (-not (Test-AllowedDownloadUrl -Url $currentUrl)) {
+        if (-not (Test-AllowedDownloadUrl -Url $currentUrl -IsRedirect:($hop -gt 0))) {
             throw ("Download URL blocked by allowlist: " + $currentUrl)
         }
         $req = [System.Net.HttpWebRequest]::Create($currentUrl)
@@ -354,6 +363,11 @@ function Expand-ZipSafe {
 
     $archive = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)
     try {
+        if ($archive.Entries.Count -gt $MaxZipEntries) {
+            throw ("Zip archive exceeds maximum entry count: " + $archive.Entries.Count)
+        }
+        [long]$totalUncompressed = 0
+        $buffer = New-Object byte[] 81920
         foreach ($entry in $archive.Entries) {
             $name = $entry.FullName
             if ([string]::IsNullOrWhiteSpace($name)) { continue }
@@ -379,7 +393,23 @@ function Expand-ZipSafe {
             if (-not (Test-Path -LiteralPath $parentDir)) {
                 New-Item -ItemType Directory -Path $parentDir -Force | Out-Null
             }
-            [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $destFull, $true)
+            $srcStream = $entry.Open()
+            try {
+                $dstStream = [System.IO.File]::Open($destFull, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+                try {
+                    while (($read = $srcStream.Read($buffer, 0, $buffer.Length)) -gt 0) {
+                        $totalUncompressed += $read
+                        if ($totalUncompressed -gt $MaxUnzippedBytes) {
+                            throw "Zip archive exceeds uncompressed size limit"
+                        }
+                        $dstStream.Write($buffer, 0, $read)
+                    }
+                } finally {
+                    $dstStream.Dispose()
+                }
+            } finally {
+                $srcStream.Dispose()
+            }
         }
     } finally {
         $archive.Dispose()
@@ -454,8 +484,29 @@ function Install-SingleApp {
         Write-AgentLog -Level 'INFO' -Message ("Downloading {0} from {1}" -f $meta.DisplayName, $DownloadUrl)
         Invoke-VerifiedDownload -Url $DownloadUrl -DestinationPath $zipPath
 
-        Write-AgentLog -Level 'INFO' -Message ("Extracting {0} to {1}" -f $meta.DisplayName, $installDir)
-        Expand-ZipSafe -ZipPath $zipPath -TargetDir $installDir
+        $stageDir = Join-Path $tempRoot 'extracted'
+        Write-AgentLog -Level 'INFO' -Message ("Extracting {0} to staging dir before swapping into {1}" -f $meta.DisplayName, $installDir)
+        Expand-ZipSafe -ZipPath $zipPath -TargetDir $stageDir
+        $installParent = Split-Path -Path $installDir -Parent
+        if (-not (Test-Path -LiteralPath $installParent)) {
+            New-Item -ItemType Directory -Path $installParent -Force | Out-Null
+        }
+        $backupDir = $installDir + '.bak.' + ([Guid]::NewGuid().ToString('N'))
+        $hadExisting = Test-Path -LiteralPath $installDir
+        try {
+            if ($hadExisting) {
+                Move-Item -LiteralPath $installDir -Destination $backupDir -Force
+            }
+            Move-Item -LiteralPath $stageDir -Destination $installDir -Force
+            if ($hadExisting -and (Test-Path -LiteralPath $backupDir)) {
+                Remove-Item -LiteralPath $backupDir -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        } catch {
+            if (-not (Test-Path -LiteralPath $installDir) -and $hadExisting -and (Test-Path -LiteralPath $backupDir)) {
+                Move-Item -LiteralPath $backupDir -Destination $installDir -Force -ErrorAction SilentlyContinue
+            }
+            throw
+        }
 
         $exePath = Find-AppExecutable -InstallDir $installDir -ExeNames $meta.ExeNames
         $workDir = Split-Path -Path $exePath -Parent

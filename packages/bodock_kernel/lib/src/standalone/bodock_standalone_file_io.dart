@@ -61,7 +61,7 @@ Future<BodockAbSlotStore> bodockCreateDefaultStandaloneAbSlotStore({
 /// (strips quotes, PowerShell/AppleScript/shell metacharacters, and control chars).
 String _sanitizePickerTitle(String title) {
   final cleaned = title
-      .replaceAll(RegExp('["\'`\$\\\\;|<>\\r\\n\\t]'), ' ')
+      .replaceAll(RegExp('["\'`\$\\\\;|<>\\x00-\\x1F\\x7F\\u2018-\\u201F]'), ' ')
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
   return cleaned.isEmpty ? 'BDM 파일 선택' : cleaned;
@@ -148,6 +148,7 @@ Future<BodockPickedFile?> bodockPickStandaloneBdmFile({
     final stdoutFuture = proc.stdout
         .transform(const Utf8Decoder(allowMalformed: true))
         .join();
+    unawaited(proc.stderr.drain<void>().catchError((_) {}));
     final exitCode = await proc.exitCode.timeout(
       const Duration(minutes: 2),
       onTimeout: () {

@@ -347,11 +347,12 @@ class BodockBackupExportService {
     buffer.writeln(fields.map(_escapeCsv).join(','));
   }
 
-  static final RegExp _formulaTrigger = RegExp(r'^[=+\-@\t\r]');
+  static final RegExp _formulaTrigger = RegExp(r'^\s*[=+\-@\t\r]');
 
   static String _neutralizeCsvFormula(String value) {
     if (value.isEmpty || !_formulaTrigger.hasMatch(value)) return value;
-    final first = value[0];
+    final trimmed = value.trimLeft();
+    final first = trimmed.isNotEmpty ? trimmed[0] : '';
     if ((first == '-' || first == '+') && num.tryParse(value.trim()) != null) {
       return value;
     }

@@ -442,6 +442,7 @@ class BodockClassSessionService {
       status: 'active',
       createdAt: nowMs,
       updatedAt: nowMs,
+      expiresAt: expiresAtMs,
       prompt: prompt,
       participants: const <BodockClassSessionParticipant>[],
       responses: const <BodockClassSessionResponse>[],
@@ -644,6 +645,7 @@ class BodockClassSessionService {
       status: status,
       createdAt: (meta['createdAt'] as num?)?.toInt() ?? 0,
       updatedAt: (meta['updatedAt'] as num?)?.toInt() ?? 0,
+      expiresAt: _parseInt(meta['expiresAt']),
       prompt: prompt,
       participants: const <BodockClassSessionParticipant>[],
       responses: const <BodockClassSessionResponse>[],
@@ -719,6 +721,7 @@ class BodockClassSessionService {
       status: (meta['status'] ?? 'ended').toString(),
       createdAt: _parseInt(meta['createdAt']),
       updatedAt: _parseInt(meta['updatedAt']),
+      expiresAt: _parseInt(meta['expiresAt']),
       prompt: prompt,
       participants: List<BodockClassSessionParticipant>.unmodifiable(
         participants,

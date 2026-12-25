@@ -82,9 +82,14 @@ class BoardestLegacyMigrationLoader {
 
     // 2. Preserve any additional `auth_*` and `bst_*` keys under `bodock_migrated_*`
     //    so modules can inspect legacy flags without losing data.
+    final sensitiveKeyPattern = RegExp(
+      r'(?:token|password|passwd|secret|oauth|credential|session|cookie|private_?key|api_?key)',
+      caseSensitive: false,
+    );
     for (final key in allKeys) {
       if (!key.startsWith('auth_') && !key.startsWith('bst_')) continue;
       if (_directStringMappings.containsKey(key)) continue;
+      if (sensitiveKeyPattern.hasMatch(key)) continue;
       final target = 'bodock_migrated_$key';
       if (prefs.containsKey(target)) continue;
 

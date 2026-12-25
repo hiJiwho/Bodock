@@ -23,7 +23,61 @@ const ALLOWED_STATIC_ORIGINS = new Set([
   'https://bodock-teacher.web.app',
   'https://bodock.web.app',
 ]);
-const LOCAL_ORIGIN_RE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i;
+const LOCAL_ORIGIN_RE = /^http:\/\/(localhost|127\.0\.0\.1)(?::(\d{1,5}))?$/i;
+
+const DEFAULT_RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const DEFAULT_RATE_LIMIT_MAX = 60;
+const MAX_RATE_LIMIT_CLIENTS = 1000;
+const rateLimitBuckets = new Map();
+
+export function clearCloudAuthRateLimit() {
+  rateLimitBuckets.clear();
+}
+
+function resolveClientKey(request) {
+  const xff = (request.headers?.get?.('x-forwarded-for') || '').trim();
+  if (xff) {
+    const parts = xff.split(',').map((s) => s.trim()).filter(Boolean);
+    if (parts.length > 0) return parts[parts.length - 1];
+  }
+  return (
+    request.headers?.get?.('cf-connecting-ip') ||
+    request.headers?.get?.('x-real-ip') ||
+    'unknown'
+  ).trim() || 'unknown';
+}
+
+function checkCloudAuthRateLimit(clientKey, nowMs, { windowMs = DEFAULT_RATE_LIMIT_WINDOW_MS, maxRequests = DEFAULT_RATE_LIMIT_MAX } = {}) {
+  if (maxRequests <= 0) return { allowed: true, retryAfterSec: 0 };
+  if (rateLimitBuckets.size >= MAX_RATE_LIMIT_CLIENTS) {
+    for (const [k, b] of rateLimitBuckets.entries()) {
+      if (nowMs >= b.resetAt) rateLimitBuckets.delete(k);
+    }
+    if (rateLimitBuckets.size >= MAX_RATE_LIMIT_CLIENTS) {
+      const oldestKey = rateLimitBuckets.keys().next().value;
+      if (oldestKey !== undefined) rateLimitBuckets.delete(oldestKey);
+    }
+  }
+  let bucket = rateLimitBuckets.get(clientKey);
+  if (!bucket || nowMs >= bucket.resetAt) {
+    bucket = { count: 0, resetAt: nowMs + windowMs };
+    rateLimitBuckets.set(clientKey, bucket);
+  }
+  bucket.count += 1;
+  if (bucket.count > maxRequests) {
+    const retryAfterSec = Math.max(1, Math.ceil((bucket.resetAt - nowMs) / 1000));
+    return { allowed: false, retryAfterSec };
+  }
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+function isValidLocalOrigin(normalized) {
+  const m = LOCAL_ORIGIN_RE.exec(normalized);
+  if (!m) return false;
+  if (!m[2]) return true;
+  const port = Number(m[2]);
+  return Number.isInteger(port) && port >= 1 && port <= 65535;
+}
 
 const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
@@ -40,7 +94,7 @@ const SAFE_OAUTH_ERROR_RE = /^[a-z0-9_.-]{1,64}$/i;
 export function isAllowedOrigin(origin, env = {}) {
   if (!origin || typeof origin !== 'string') return false;
   const normalized = origin.trim().toLowerCase();
-  if (ALLOWED_STATIC_ORIGINS.has(normalized) || LOCAL_ORIGIN_RE.test(normalized)) return true;
+  if (ALLOWED_STATIC_ORIGINS.has(normalized) || isValidLocalOrigin(normalized)) return true;
   const extra = (env.ALLOWED_ORIGINS || '')
     .split(',')
     .map((s) => s.trim().toLowerCase())
@@ -132,6 +186,8 @@ export function createCloudAuthHandler(fetchImpl = fetch, options = {}) {
     typeof options.upstreamTimeoutMs === 'number' && options.upstreamTimeoutMs > 0
       ? options.upstreamTimeoutMs
       : DEFAULT_UPSTREAM_TIMEOUT_MS;
+  const rateLimitCfg = options.rateLimit || {};
+  const nowFn = typeof options.now === 'function' ? options.now : Date.now;
 
   return {
     async fetch(request, env = {}) {
@@ -183,6 +239,16 @@ export function createCloudAuthHandler(fetchImpl = fetch, options = {}) {
           tokenHeaders
         );
       }
+      if (isTokenEndpoint) {
+        const rl = checkCloudAuthRateLimit(resolveClientKey(request), nowFn(), rateLimitCfg);
+        if (!rl.allowed) {
+          return json(
+            { ok: false, error: 'RATE_LIMITED', message: 'Too many authentication requests' },
+            429,
+            { ...tokenHeaders, 'Retry-After': String(rl.retryAfterSec) }
+          );
+        }
+      }
 
       if (!env.GOOGLE_CLIENT_ID) {
         return json(
@@ -218,6 +284,13 @@ export function createCloudAuthHandler(fetchImpl = fetch, options = {}) {
         }
         if (!isAllowedOrigin(redirectOrigin, env)) {
           return json({ ok: false, error: 'redirect_uri origin is not allowed' }, 400, tokenHeaders);
+        }
+        if (origin.trim().toLowerCase() !== redirectOrigin.trim().toLowerCase()) {
+          return json(
+            { ok: false, error: 'ORIGIN_REDIRECT_MISMATCH', message: 'Origin must match redirect_uri origin' },
+            403,
+            tokenHeaders
+          );
         }
         const params = new URLSearchParams({
           client_id: env.GOOGLE_CLIENT_ID,

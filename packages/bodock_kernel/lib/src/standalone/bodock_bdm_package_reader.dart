@@ -549,8 +549,14 @@ class BodockBdmPackageReader {
 
     var pos = cdOffset;
     var totalUncompressed = 0;
+    var parsedEntries = 0;
     for (var i = 0; i < totalEntries && pos + 46 <= cdOffset + cdSize; i++) {
-      if (view.getUint32(pos, Endian.little) != 0x02014b50) break;
+      if (view.getUint32(pos, Endian.little) != 0x02014b50) {
+        throw const BodockBdmPackageException(
+          code: BodockBdmPackageErrorCodes.invalidZip,
+          message: 'ZIP Central Directory 헤더 시그니처가 손상되었습니다.',
+        );
+      }
       final uncompressedSize = view.getUint32(pos + 24, Endian.little);
       final nameLen = view.getUint16(pos + 28, Endian.little);
       final extraLen = view.getUint16(pos + 30, Endian.little);
@@ -578,7 +584,14 @@ class BodockBdmPackageReader {
         );
         validateEntryPath(rawEntryName);
       }
+      parsedEntries++;
       pos += 46 + nameLen + extraLen + commentLen;
+    }
+    if (parsedEntries != totalEntries) {
+      throw const BodockBdmPackageException(
+        code: BodockBdmPackageErrorCodes.invalidZip,
+        message: 'ZIP Central Directory 항목 수가 EOCD 선언과 일치하지 않습니다.',
+      );
     }
   }
 

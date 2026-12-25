@@ -12,13 +12,15 @@ permissions:
 
 concurrency:
   group: bodock-release-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   analyze:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -73,6 +75,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -99,6 +103,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - name: Test pack_standalone_app.ps1 relative-path guards (Windows PowerShell 5.1)
         shell: powershell
         run: .\tools\pack_standalone_app_test.ps1
@@ -173,6 +179,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -202,6 +210,8 @@ jobs:
     continue-on-error: true
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -237,6 +247,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           path: all-assets
@@ -264,9 +276,7 @@ jobs:
           ls -lh all-assets/
           if gh release view "$RELEASE_TAG" --repo "$RELEASE_REPO" >/dev/null 2>&1; then
             echo "Release $RELEASE_TAG already exists in $RELEASE_REPO; overwriting assets with --clobber."
-            gh release upload "$RELEASE_TAG" all-assets/* \
-              --repo "$RELEASE_REPO" \
-              --clobber
+            gh release upload "$RELEASE_TAG" --repo "$RELEASE_REPO" --clobber -- all-assets/*
             gh release edit "$RELEASE_TAG" \
               --repo "$RELEASE_REPO" \
               --title "$RELEASE_TITLE" \
@@ -274,12 +284,13 @@ jobs:
               --latest
           else
             echo "Creating release $RELEASE_TAG in $RELEASE_REPO."
-            gh release create "$RELEASE_TAG" all-assets/* \
+            gh release create "$RELEASE_TAG" \
               --repo "$RELEASE_REPO" \
               --target main \
               --title "$RELEASE_TITLE" \
               --notes "$RELEASE_NOTES" \
-              --latest
+              --latest \
+              -- all-assets/*
           fi
       - name: Sync rolling latest tag release in hiJiwho/Bodock-releases
         env:
@@ -303,21 +314,20 @@ jobs:
           fi
           if gh release view "$RELEASE_TAG" --repo "$RELEASE_REPO" >/dev/null 2>&1; then
             echo "Release $RELEASE_TAG already exists in $RELEASE_REPO; overwriting assets with --clobber."
-            gh release upload "$RELEASE_TAG" all-assets/* \
-              --repo "$RELEASE_REPO" \
-              --clobber
+            gh release upload "$RELEASE_TAG" --repo "$RELEASE_REPO" --clobber -- all-assets/*
             gh release edit "$RELEASE_TAG" \
               --repo "$RELEASE_REPO" \
               --title "$RELEASE_TITLE" \
               --notes "$RELEASE_NOTES"
           else
             echo "Creating release $RELEASE_TAG in $RELEASE_REPO (keeping v0.9.7 as Latest)."
-            gh release create "$RELEASE_TAG" all-assets/* \
+            gh release create "$RELEASE_TAG" \
               --repo "$RELEASE_REPO" \
               --target main \
               --latest=false \
               --title "$RELEASE_TITLE" \
-              --notes "$RELEASE_NOTES"
+              --notes "$RELEASE_NOTES" \
+              -- all-assets/*
           fi
       - name: Sync rolling latest tag release in hiJiwho/Bodock
         env:
@@ -337,16 +347,14 @@ jobs:
           fi
           if gh release view "$RELEASE_TAG" --repo "$RELEASE_REPO" >/dev/null 2>&1; then
             echo "Release $RELEASE_TAG already exists in $RELEASE_REPO; overwriting assets with --clobber."
-            gh release upload "$RELEASE_TAG" all-assets/* \
-              --repo "$RELEASE_REPO" \
-              --clobber
+            gh release upload "$RELEASE_TAG" --repo "$RELEASE_REPO" --clobber -- all-assets/*
             gh release edit "$RELEASE_TAG" \
               --repo "$RELEASE_REPO" \
               --title "$RELEASE_TITLE" \
               --notes "$RELEASE_NOTES"
           else
             echo "Creating release $RELEASE_TAG in $RELEASE_REPO."
-            gh release create "$RELEASE_TAG" all-assets/* \
+            gh release create "$RELEASE_TAG" \
               --repo "$RELEASE_REPO" \
               --target main \
               --title "$RELEASE_TITLE" \
