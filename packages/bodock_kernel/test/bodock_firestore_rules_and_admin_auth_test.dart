@@ -61,7 +61,9 @@ void main() {
     test('teacher_profiles restricts read and write to owner or admin (BDK-R4-01)', () {
       final block = _extractMatchBlock(rules, 'match /teacher_profiles/{uid}');
       expect(block, contains('allow read: if isOwner(uid) || isAdmin();'));
-      expect(block, contains('allow write: if isOwner(uid) || isAdmin();'));
+      expect(block, contains('allow create: if isAdmin() || (isOwner(uid) && noPrivilegedFields(request.resource.data));'));
+      expect(block, contains('allow update: if isAdmin() || (isOwner(uid) && privilegedFieldsUnchanged());'));
+      expect(block, contains('allow delete: if isOwner(uid) || isAdmin();'));
       expect(block, isNot(contains('allow read: if signedIn();')));
     });
 
@@ -112,7 +114,7 @@ void main() {
       expect(block, contains('allow get: if isAdmin() || isOwner(tokenId) || (resource != null && isResourceOwner(resource.data));'));
       expect(block, contains('allow create: if isAdmin() || (isOwner(tokenId) && !isClassroomEmail() && isResourceOwner(request.resource.data));'));
       expect(block, contains('allow update: if isAdmin() || (isOwner(tokenId) && !isClassroomEmail() && isResourceOwner(resource.data) && isResourceOwner(request.resource.data) && ownerFieldsUnchanged());'));
-      expect(block, contains('allow delete: if isAdmin() || isOwner(tokenId) || isResourceOwner(resource.data);'));
+      expect(block, contains('allow delete: if isAdmin() || (!isClassroomEmail() && (isOwner(tokenId) || isResourceOwner(resource.data)));'));
     });
 
     test('teachers_cloud and cloud_connections scope access to owner or admin', () {
