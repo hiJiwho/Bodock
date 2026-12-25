@@ -122,6 +122,19 @@ class _MealCallScreenState extends State<MealCallScreen> {
     final msg = _callMessageCtrl.text.trim().isEmpty
         ? '지금 급식실로 이동해 주세요!'
         : _callMessageCtrl.text.trim();
+    if (_sendingCall) return;
+    final schoolCode = widget.session.normalizedSchoolCode;
+    if (widget.session.enableRemoteSync && schoolCode.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('학교 코드가 설정되지 않아 급식 호출을 전송할 수 없습니다.'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+      return;
+    }
     setState(() => _sendingCall = true);
 
     var synced = !widget.session.enableRemoteSync;
@@ -129,7 +142,6 @@ class _MealCallScreenState extends State<MealCallScreen> {
     if (widget.session.enableRemoteSync) {
       final client = widget.httpClient ?? http.Client();
       try {
-        final schoolCode = widget.session.normalizedSchoolCode;
         final nowMs = DateTime.now().millisecondsSinceEpoch;
         final parts = targetKey.split(RegExp(r'[_-]'));
         final parsedGrade = parts.isNotEmpty ? (int.tryParse(parts[0]) ?? 0) : 0;

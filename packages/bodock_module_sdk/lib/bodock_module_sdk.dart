@@ -1193,7 +1193,9 @@ class DefaultBodockNetApi extends BodockNetApi {
           if (!sameOrigin) {
             currentHeaders.removeWhere((k, _) {
               final kl = k.toLowerCase();
-              return kl == 'authorization' || kl == 'cookie';
+              return kl == 'authorization' ||
+                  kl == 'cookie' ||
+                  kl == 'proxy-authorization';
             });
           }
           if (candidate.statusCode == 303 ||
@@ -1201,6 +1203,10 @@ class DefaultBodockNetApi extends BodockNetApi {
                   currentMethod == 'POST')) {
             currentMethod = 'GET';
             currentBody = null;
+            currentHeaders.removeWhere((k, _) {
+              final kl = k.toLowerCase();
+              return kl == 'content-type' || kl == 'content-length';
+            });
           }
           currentUri = nextUri;
           continue;
@@ -1226,10 +1232,15 @@ class DefaultBodockNetApi extends BodockNetApi {
         );
       }
       final remaining = deadline.difference(DateTime.now());
+      if (remaining <= Duration.zero) {
+        final sub = streamed.stream.listen((_) {}, onError: (_) {});
+        unawaited(sub.cancel().catchError((_) {}));
+        throw TimeoutException('Request timed out');
+      }
       final bodyBytes = await _readBoundedStream(
         streamed.stream,
         maxBytes: maxResponseBytes,
-        timeout: remaining.isNegative ? const Duration(milliseconds: 1) : remaining,
+        timeout: remaining,
       );
       return BodockHttpResponse(
         ok: streamed.statusCode >= 200 && streamed.statusCode < 300,

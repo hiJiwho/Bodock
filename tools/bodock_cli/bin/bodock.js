@@ -334,10 +334,13 @@ function cmdRegistry(distDirs, flags) {
 function cmdDev(moduleDir, flags) {
   const absDir = path.resolve(moduleDir || '.');
   const port = Number(flags.port || 8787);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error(`Invalid port: ${flags.port}`);
+  }
   const realRoot = fs.realpathSync(absDir);
   const server = http.createServer((req, res) => {
     const hostHdr = String(req.headers.host || '').trim().toLowerCase();
-    if (hostHdr && hostHdr !== `127.0.0.1:${port}` && hostHdr !== `localhost:${port}`) {
+    if (!hostHdr || (hostHdr !== `127.0.0.1:${port}` && hostHdr !== `localhost:${port}` && hostHdr !== `[::1]:${port}`)) {
       res.writeHead(403, { 'X-Content-Type-Options': 'nosniff' });
       res.end('Forbidden');
       return;
@@ -357,7 +360,15 @@ function cmdDev(moduleDir, flags) {
     }
     const target = path.resolve(absDir, '.' + (reqPath === '/' ? '/manifest.json' : reqPath));
     const rel = path.relative(absDir, target);
-    if (rel.startsWith('..') || path.isAbsolute(rel) || !fs.existsSync(target) || fs.statSync(target).isDirectory()) {
+    let targetStat;
+    try {
+      targetStat = fs.statSync(target);
+    } catch {
+      res.writeHead(404);
+      res.end('Not found');
+      return;
+    }
+    if (rel.startsWith('..') || path.isAbsolute(rel) || !targetStat.isFile()) {
       res.writeHead(404);
       res.end('Not found');
       return;
@@ -369,7 +380,7 @@ function cmdDev(moduleDir, flags) {
       res.end('Not found');
       return;
     }
-    const ext = path.extname(target);
+    const ext = path.extname(target).toLowerCase();
     const mime =
       ext === '.json'
         ? 'application/json'
@@ -383,7 +394,12 @@ function cmdDev(moduleDir, flags) {
       'X-Content-Type-Options': 'nosniff',
       'Cache-Control': 'no-store',
     });
-    fs.createReadStream(target).pipe(res);
+    const stream = fs.createReadStream(target);
+    stream.on('error', () => {
+      if (!res.headersSent) res.writeHead(500);
+      res.end('Internal Server Error');
+    });
+    stream.pipe(res);
   });
   server.listen(port, '127.0.0.1', () => {
     console.log(`Bo-dock dev server running at http://127.0.0.1:${port} (${absDir})`);

@@ -39,7 +39,8 @@ void main() {
       final src = File('${repoRoot.path}/functions/src/cloud_auth.js')
           .readAsStringSync();
 
-      expect(src, contains('redirectOrigin = new URL(redirect_uri).origin;'));
+      expect(src, contains('const parsedRedirect = new URL(redirect_uri);'));
+      expect(src, contains('redirectOrigin = parsedRedirect.origin;'));
       expect(src, contains('if (!isAllowedOrigin(redirectOrigin, env))'));
     });
   });

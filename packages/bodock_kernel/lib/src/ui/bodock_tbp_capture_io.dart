@@ -19,6 +19,12 @@ String _sanitizeTbpCaptureFileName(String raw) {
   if (cleaned.isEmpty || cleaned == '.' || cleaned == '..') {
     return 'tbp_capture.png';
   }
+  if (RegExp(
+    r'^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$',
+    caseSensitive: false,
+  ).hasMatch(cleaned)) {
+    return '_$cleaned';
+  }
   return cleaned;
 }
 

@@ -59,9 +59,29 @@ class _TextbookLookupScreenState extends State<TextbookLookupScreen> {
     });
   }
 
+  static bool isAllowedCoverUrl(String raw) {
+    if (raw.isEmpty) return true;
+    if (RegExp(r'[\x00-\x1F\x7F\s]').hasMatch(raw)) return false;
+    final uri = Uri.tryParse(raw);
+    return uri != null &&
+        uri.isScheme('https') &&
+        uri.host.isNotEmpty &&
+        uri.userInfo.isEmpty;
+  }
+
   Future<void> _bindSelectedCover() async {
-    setState(() => _binding = true);
     final customUrl = _customUrlCtrl.text.trim();
+    if (!isAllowedCoverUrl(customUrl)) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('유효한 https:// 이미지 URL만 입력할 수 있습니다.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    setState(() => _binding = true);
     await BodockTextbookLookupService.bindCatalogEntry(
       _selected,
       customImageUrlOrPath: customUrl.isEmpty ? null : customUrl,

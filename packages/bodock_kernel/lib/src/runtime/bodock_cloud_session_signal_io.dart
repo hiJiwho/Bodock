@@ -118,6 +118,9 @@ class BodockCloudSessionSignal {
         }
       }
       if (!renamed) {
+        if (FileSystemEntity.isLinkSync(path)) {
+          throw const FileSystemException('Refusing to overwrite symlink target');
+        }
         final copyFn = copyOverride ?? (src, dst) => File(src).copy(dst);
         await copyFn(tmp.path, path);
       }

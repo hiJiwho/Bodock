@@ -57,7 +57,10 @@ void main() {
         expect(start, isNot(-1), reason: 'Missing $blockHeader');
         final end = fsRules.indexOf('\n    }', start + blockHeader.length);
         final block = fsRules.substring(start, end + 6);
-        expect(block, contains('allow create: if isOwner(uid) || isAdmin();'));
+        expect(
+          block,
+          contains('allow create: if isAdmin() || (isOwner(uid) && !isClassroomEmail() && noPrivilegedFields(request.resource.data));'),
+        );
       }
     });
   });

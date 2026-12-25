@@ -99,12 +99,23 @@ class _FilesArchiveScreenState extends State<FilesArchiveScreen> {
     ),
   ];
 
+  bool _ownsDriveWriteService = false;
+
   @override
   void initState() {
     super.initState();
+    _ownsDriveWriteService = widget.driveWriteService == null;
     _driveWriteService = widget.driveWriteService ?? BodockDriveWriteService();
     _items.addAll(_defaultSeedItems);
     _loadItems();
+  }
+
+  @override
+  void dispose() {
+    if (_ownsDriveWriteService) {
+      _driveWriteService.dispose();
+    }
+    super.dispose();
   }
 
   Future<void> _loadItems() async {

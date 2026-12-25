@@ -11,7 +11,13 @@ String? bodockValidateDroppedBdmFile({
   int maxBytes = kBodockMaxDroppedBdmBytes,
 }) {
   final trimmed = fileName.trim();
-  if (trimmed.isEmpty || !trimmed.toLowerCase().endsWith('.bdm')) {
+  if (trimmed.isEmpty ||
+      trimmed.length > 255 ||
+      trimmed.contains('..') ||
+      trimmed.contains('/') ||
+      trimmed.contains('\\') ||
+      RegExp(r'[\x00-\x1F\x7F]').hasMatch(trimmed) ||
+      !trimmed.toLowerCase().endsWith('.bdm')) {
     return '.flutter.BDM 또는 .web.BDM 파일만 드롭할 수 있습니다.';
   }
   if (sizeBytes <= 0) {

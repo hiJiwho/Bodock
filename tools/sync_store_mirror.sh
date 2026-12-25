@@ -52,10 +52,14 @@ if [[ "$MODE" == "--with-bundles" ]]; then
         exit 1
       fi
       if [[ -L "$DEST/$sub" ]]; then
-    echo "ERROR: Refusing symlinked destination: $DEST/$sub" >&2
-    exit 1
-  fi
-  mkdir -p "$DEST/$sub"
+        echo "ERROR: Refusing symlinked destination: $DEST/$sub" >&2
+        exit 1
+      fi
+      if [[ -d "$DEST/$sub" ]] && find "$DEST/$sub" -type l -print -quit | grep -q .; then
+        echo "ERROR: Symlink detected inside destination $DEST/$sub; aborting." >&2
+        exit 1
+      fi
+      mkdir -p "$DEST/$sub"
       cp -RP -- "$STORE_REPO/$sub/." "$DEST/$sub/"
     fi
   done

@@ -346,7 +346,7 @@ export function validateModuleDir(moduleDir) {
       const trimmedUrl = manifest.url.trim();
       if (!/[\x00-\x1F\x7F]/.test(trimmedUrl)) {
         const parsed = new URL(trimmedUrl);
-        validHttps = parsed.protocol === 'https:' && Boolean(parsed.hostname);
+        validHttps = parsed.protocol === 'https:' && Boolean(parsed.hostname) && !parsed.username && !parsed.password;
       }
     } catch {
       validHttps = false;
@@ -585,7 +585,12 @@ function cmdDev(positionals, flags) {
   }
 
   const port = Number(flags.port || 4173);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    console.error(`Error: Invalid port: ${flags.port}`);
+    process.exit(1);
+  }
   const host = typeof flags.host === 'string' ? flags.host : '127.0.0.1';
+  const urlHost = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
   const clients = new Set();
 
   let entryFile = 'index.html';
@@ -618,15 +623,15 @@ function cmdDev(positionals, flags) {
 
   const server = http.createServer((req, res) => {
     const hostHdr = String(req.headers.host || '').trim().toLowerCase();
-    const expectedHost = `${String(host).toLowerCase()}:${port}`;
-    if (hostHdr && hostHdr !== expectedHost && hostHdr !== `127.0.0.1:${port}` && hostHdr !== `localhost:${port}`) {
+    const expectedHost = `${String(urlHost).toLowerCase()}:${port}`;
+    if (!hostHdr || (hostHdr !== expectedHost && hostHdr !== `127.0.0.1:${port}` && hostHdr !== `localhost:${port}` && hostHdr !== `[::1]:${port}`)) {
       res.writeHead(403, { 'X-Content-Type-Options': 'nosniff' });
       res.end('Forbidden');
       return;
     }
     let reqUrl;
     try {
-      reqUrl = new URL(req.url || '/', `http://${host}:${port}`);
+      reqUrl = new URL(req.url || '/', `http://${urlHost}:${port}`);
     } catch {
       res.writeHead(400, { 'X-Content-Type-Options': 'nosniff' });
       res.end('Bad Request');
@@ -640,6 +645,7 @@ function cmdDev(positionals, flags) {
       });
       res.write(': connected\n\n');
       clients.add(res);
+      res.on('error', () => clients.delete(res));
       req.on('close', () => clients.delete(res));
       return;
     }
@@ -938,9 +944,13 @@ export function cmdPack(positionals, flags) {
 
   const zipBuf = buildStoreZip(files);
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
-  if (fs.existsSync(outPath) && fs.lstatSync(outPath).isSymbolicLink()) {
-    console.error(`Error: Refusing to overwrite symbolic link: ${outPath}`);
-    process.exit(1);
+  try {
+    if (fs.lstatSync(outPath).isSymbolicLink()) {
+      console.error(`Error: Refusing to overwrite symbolic link: ${outPath}`);
+      process.exit(1);
+    }
+  } catch (err) {
+    if (!err || err.code !== 'ENOENT') throw err;
   }
   fs.writeFileSync(outPath, zipBuf);
 

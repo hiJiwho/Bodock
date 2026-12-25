@@ -95,7 +95,7 @@ def reconcile_modules(modules: list[dict]) -> tuple[list[dict], list[str]]:
 def compute_counts(modules: list[dict]) -> dict[str, int]:
     c = Counter()
     for mod in modules:
-        tier = str(mod.get("tier") or "first").lower()
+        tier = str(mod.get("tier") or mod.get("layer") or "first").lower()
         if tier in ("system", "sys", "sysmod"):
             c["system"] += 1
         elif tier in ("first", "firstmod"):
@@ -129,9 +129,18 @@ def _atomic_write_text(path: Path, content: str) -> None:
         raise
 
 
+def _load_registry(path: Path) -> dict:
+    if path.is_symlink():
+        raise ValueError(f"Refusing symlinked registry file: {path}")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or not isinstance(data.get("modules", []), list):
+        raise ValueError(f"Invalid registry structure in {path}")
+    return data
+
+
 def main() -> None:
     for path in V3_REGISTRIES:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = _load_registry(path)
         cleaned, removed = reconcile_modules(data.get("modules", []))
         data["modules"] = cleaned
         data["counts"] = compute_counts(cleaned)
@@ -144,7 +153,7 @@ def main() -> None:
             f"{len(cleaned)} modules, counts={data['counts']}, removed={removed}"
         )
 
-    sys_data = json.loads(SYSMOD_REGISTRY.read_text(encoding="utf-8"))
+    sys_data = _load_registry(SYSMOD_REGISTRY)
     cleaned_sys, removed_sys = reconcile_modules(sys_data.get("modules", []))
     sys_data["modules"] = cleaned_sys
     _atomic_write_text(

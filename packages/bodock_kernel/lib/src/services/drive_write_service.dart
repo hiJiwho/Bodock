@@ -707,7 +707,12 @@ class BodockDriveWriteService {
     if (listResp.statusCode != 200) {
       return null;
     }
-    final decoded = jsonDecode(listResp.body);
+    Object? decoded;
+    try {
+      decoded = jsonDecode(listResp.body);
+    } on FormatException {
+      return null;
+    }
     if (decoded is Map<String, dynamic>) {
       final files = decoded['files'] as List<dynamic>? ?? const [];
       if (files.isNotEmpty && files.first is Map) {
@@ -737,8 +742,14 @@ class BodockDriveWriteService {
           .timeout(const Duration(seconds: 15)),
     );
     if (createResp.statusCode >= 200 && createResp.statusCode < 300) {
-      final created = jsonDecode(createResp.body) as Map<String, dynamic>;
-      return created['id']?.toString();
+      try {
+        final created = jsonDecode(createResp.body);
+        if (created is Map<String, dynamic>) {
+          return created['id']?.toString();
+        }
+      } on FormatException {
+        return null;
+      }
     }
     return null;
   }

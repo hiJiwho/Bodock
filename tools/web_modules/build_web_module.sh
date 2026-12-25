@@ -62,7 +62,10 @@ H
 if [ "${1:-}" = "--all-scaffold" ]; then
   for t in first sys; do d="$ROOT/Bodock-$([ "$t" = first ] && echo firstmod || echo sysmod)/evc_modules"
     for m in "$d"/*/; do
-    [[ -d "$m" ]] || continue gen "$t" "$(basename "$m")" >/dev/null || true; done; done
+      [[ -d "$m" ]] || continue
+      gen "$t" "$(basename "$m")" >/dev/null || true
+    done
+  done
   echo "scaffolds in $HERE/generated"; exit 0
 fi
 tier="${1:?tier}"; id="${2:?id}"

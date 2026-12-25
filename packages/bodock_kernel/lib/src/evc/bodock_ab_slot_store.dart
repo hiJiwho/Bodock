@@ -625,9 +625,6 @@ class BodockAbSlotStore {
         if (FileSystemEntity.isLinkSync(target.path)) {
           throw const FileSystemException('Refusing to overwrite symlink target');
         }
-        if (FileSystemEntity.isLinkSync(target.path)) {
-          throw const FileSystemException('Refusing to overwrite symlink target');
-        }
         await tmp.copy(target.path);
       }
     } finally {
@@ -654,6 +651,9 @@ class BodockAbSlotStore {
         await tmp.rename(target.path);
         renamed = true;
       } on FileSystemException {
+        if (FileSystemEntity.isLinkSync(target.path)) {
+          throw const FileSystemException('Refusing to overwrite symlink target');
+        }
         await tmp.copy(target.path);
       }
     } finally {

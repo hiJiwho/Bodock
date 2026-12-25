@@ -173,13 +173,18 @@ class BodockSafePrefsGuard {
     if (!writeRecoveryLog) return;
     try {
       final logPath = recoveryLogPath ?? _defaultRecoveryLogPath(event.filePath);
+      if (FileSystemEntity.isLinkSync(logPath)) return;
       final logFile = File(logPath);
       if (!logFile.parent.existsSync()) {
         logFile.parent.createSync(recursive: true);
       }
+      final mode =
+          logFile.existsSync() && logFile.lengthSync() > 2 * 1024 * 1024
+              ? FileMode.write
+              : FileMode.append;
       logFile.writeAsStringSync(
         '${jsonEncode(event.toJson())}\n',
-        mode: FileMode.append,
+        mode: mode,
         flush: true,
       );
     } catch (e) {
@@ -254,6 +259,9 @@ class BodockSafePrefsGuard {
         '[BodockSafePrefs] rename failed ($renameErr), attempting copy+delete',
       );
       try {
+        if (FileSystemEntity.isLinkSync(targetPath)) {
+          return null;
+        }
         file.copySync(targetPath);
         file.deleteSync();
         return targetPath;

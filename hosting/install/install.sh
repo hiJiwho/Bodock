@@ -436,8 +436,10 @@ def choose_install_root() -> Path:
 
 
 def install_bundle(src_app: Path, dest_root: Path) -> Path:
+    import secrets
+    nonce = secrets.token_hex(8)
     dest_app = dest_root / src_app.name
-    staging_app = dest_root / f".{src_app.name}.staging.{os.getpid()}"
+    staging_app = dest_root / f".{src_app.name}.staging.{os.getpid()}.{nonce}"
 
     if staging_app.is_symlink():
         staging_app.unlink()
@@ -447,7 +449,7 @@ def install_bundle(src_app: Path, dest_root: Path) -> Path:
     shutil.move(str(src_app), str(staging_app))
     try:
         if dest_app.exists() or dest_app.is_symlink():
-            backup_app = dest_root / f".{src_app.name}.bak.{os.getpid()}"
+            backup_app = dest_root / f".{src_app.name}.bak.{os.getpid()}.{nonce}"
             os.replace(dest_app, backup_app)
             try:
                 os.replace(staging_app, dest_app)

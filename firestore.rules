@@ -23,7 +23,7 @@ service cloud.firestore {
         data.get('uid', '') == request.auth.uid ||
         data.get('ownerUid', '') == request.auth.uid ||
         data.get('userId', '') == request.auth.uid ||
-        (request.auth.token.email != null && request.auth.token.email_verified == true && (
+        (request.auth.token.get('email', null) != null && request.auth.token.get('email_verified', false) == true && (
           data.get('email', '') == request.auth.token.email ||
           data.get('teacherEmail', '') == request.auth.token.email
         ))
@@ -57,7 +57,10 @@ service cloud.firestore {
       allow delete: if isOwner(userId) || isAdmin();
     }
     match /user_settings/{userId} {
-      allow read, write: if isOwner(userId);
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && noPrivilegedFields(request.resource.data);
+      allow update: if isOwner(userId) && privilegedFieldsUnchanged();
+      allow delete: if isOwner(userId);
     }
     match /teacher_profiles/{uid} {
       allow read: if isOwner(uid) || isAdmin();
@@ -70,9 +73,9 @@ service cloud.firestore {
     }
     match /teachers_cloud/{uid} {
       allow read: if isOwner(uid) || isAdmin() || (resource != null && isResourceOwner(resource.data));
-      allow create: if isOwner(uid) || isAdmin();
-      allow update: if isOwner(uid) || isAdmin() || (isResourceOwner(resource.data) && isResourceOwner(request.resource.data) && ownerFieldsUnchanged());
-      allow delete: if isOwner(uid) || isAdmin() || isResourceOwner(resource.data);
+      allow create: if isAdmin() || (isOwner(uid) && !isClassroomEmail() && noPrivilegedFields(request.resource.data));
+      allow update: if isAdmin() || (isOwner(uid) && !isClassroomEmail() && privilegedFieldsUnchanged()) || (isResourceOwner(resource.data) && isResourceOwner(request.resource.data) && ownerFieldsUnchanged() && privilegedFieldsUnchanged() && !isClassroomEmail());
+      allow delete: if isAdmin() || (isOwner(uid) && !isClassroomEmail()) || (isResourceOwner(resource.data) && !isClassroomEmail());
     }
     match /teachers_cloud/{uid}/{document=**} {
       allow read, write: if isOwner(uid) || isAdmin();
@@ -112,7 +115,7 @@ service cloud.firestore {
     match /homeroom_notices/{id} {
       allow read: if true;
       allow create: if isAdmin() || (isResourceOwner(request.resource.data) && !isClassroomEmail());
-      allow update: if isAdmin() || (isResourceOwner(resource.data) && isResourceOwner(request.resource.data) && ownerFieldsUnchanged() && !isClassroomEmail());
+      allow update: if isAdmin() || (isResourceOwner(resource.data) && isResourceOwner(request.resource.data) && ownerFieldsUnchanged() && schoolCodeUnchanged() && !isClassroomEmail());
       allow delete: if isAdmin() || (isResourceOwner(resource.data) && !isClassroomEmail());
     }
     match /schools/{schoolId} {
@@ -143,9 +146,9 @@ service cloud.firestore {
     }
     match /cloud_connections/{uid} {
       allow read: if isOwner(uid) || isAdmin() || (resource != null && isResourceOwner(resource.data));
-      allow create: if isOwner(uid) || isAdmin();
-      allow update: if isOwner(uid) || isAdmin() || (isResourceOwner(resource.data) && isResourceOwner(request.resource.data) && ownerFieldsUnchanged());
-      allow delete: if isOwner(uid) || isAdmin() || isResourceOwner(resource.data);
+      allow create: if isAdmin() || (isOwner(uid) && !isClassroomEmail() && noPrivilegedFields(request.resource.data));
+      allow update: if isAdmin() || (isOwner(uid) && !isClassroomEmail() && privilegedFieldsUnchanged()) || (isResourceOwner(resource.data) && isResourceOwner(request.resource.data) && ownerFieldsUnchanged() && privilegedFieldsUnchanged() && !isClassroomEmail());
+      allow delete: if isAdmin() || (isOwner(uid) && !isClassroomEmail()) || (isResourceOwner(resource.data) && !isClassroomEmail());
     }
     match /cloud_connections/{uid}/{document=**} {
       allow read, write: if isOwner(uid) || isAdmin();

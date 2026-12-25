@@ -116,7 +116,7 @@ class _AssessmentNoticeScreenState extends State<AssessmentNoticeScreen> {
         await _saveData();
       }
     } catch (e) {
-      debugPrint('[AssessmentNotice] Failed to load cached data: $e');
+      debugPrint('[AssessmentNotice] Failed to load cached data: ${BodockErrorSanitizer.sanitize(e)}');
     }
   }
 
@@ -132,7 +132,7 @@ class _AssessmentNoticeScreenState extends State<AssessmentNoticeScreen> {
         jsonEncode(_notices.map((e) => e.toJson()).toList()),
       );
     } catch (e) {
-      debugPrint('[AssessmentNotice] Failed to save cached data: $e');
+      debugPrint('[AssessmentNotice] Failed to save cached data: ${BodockErrorSanitizer.sanitize(e)}');
     }
     await _syncAssessmentsToRtdb();
   }
