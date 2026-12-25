@@ -777,9 +777,13 @@ class BodockDriveWriteService {
     }
 
     final boundary = 'bodock_multipart_${DateTime.now().microsecondsSinceEpoch}';
+    final safeMimeType = RegExp(r'^[a-zA-Z0-9.+\-]+/[a-zA-Z0-9.+\-]+$')
+            .hasMatch(mimeType.trim())
+        ? mimeType.trim()
+        : 'application/octet-stream';
     final meta = <String, dynamic>{
       'name': fileName,
-      'mimeType': mimeType,
+      'mimeType': safeMimeType,
       if ((existingFileId == null || existingFileId.isEmpty) &&
           targetParentId != null &&
           targetParentId.isNotEmpty)
@@ -791,7 +795,7 @@ class BodockDriveWriteService {
       ..add(utf8.encode('Content-Type: application/json; charset=UTF-8\r\n\r\n'))
       ..add(utf8.encode(jsonEncode(meta)))
       ..add(utf8.encode('\r\n--$boundary\r\n'))
-      ..add(utf8.encode('Content-Type: $mimeType\r\n\r\n'))
+      ..add(utf8.encode('Content-Type: $safeMimeType\r\n\r\n'))
       ..add(bytes)
       ..add(utf8.encode('\r\n--$boundary--\r\n'));
     final payload = bodyBuilder.takeBytes();

@@ -7,7 +7,23 @@
   <script>
     window.__BODOCK_MODULE_ID__ = '__MODULE_ID__';
   </script>
-  <script src="./bodock-sdk.js" onerror="var s=document.createElement('script');s.src='../../bodock-sdk.js';s.onerror=function(){var c=document.createElement('script');c.src='https://bodock.753210.xyz/sdk/bodock-sdk.js';document.head.appendChild(c);};document.head.appendChild(s);"></script>
+  <script id="bodock-sdk-script" src="./bodock-sdk.js"></script>
+  <script>
+    (function () {
+      var el = document.getElementById('bodock-sdk-script');
+      if (!el) return;
+      el.addEventListener('error', function () {
+        var s = document.createElement('script');
+        s.src = '../../bodock-sdk.js';
+        s.addEventListener('error', function () {
+          var c = document.createElement('script');
+          c.src = 'https://bodock.753210.xyz/sdk/bodock-sdk.js';
+          document.head.appendChild(c);
+        });
+        document.head.appendChild(s);
+      });
+    })();
+  </script>
   <style>
     :root {
       --bg: #0A0D14;

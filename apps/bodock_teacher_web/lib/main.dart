@@ -30,7 +30,7 @@ Future<TeacherSession> bootstrapTeacherWebSession({
   try {
     prefs = await SharedPreferences.getInstance();
   } catch (e) {
-    debugPrint('[TeacherWeb] Failed to load SharedPreferences: $e');
+    debugPrint('[TeacherWeb] Failed to load SharedPreferences: ${BodockErrorSanitizer.sanitize(e)}');
   }
 
   Map<String, dynamic> stored = <String, dynamic>{};
@@ -42,7 +42,7 @@ Future<TeacherSession> bootstrapTeacherWebSession({
         stored = Map<String, dynamic>.from(decoded);
       }
     } catch (e) {
-      debugPrint('[TeacherWeb] Failed to parse stored profile: $e');
+      debugPrint('[TeacherWeb] Failed to parse stored profile: ${BodockErrorSanitizer.sanitize(e)}');
     }
   }
 
@@ -92,7 +92,7 @@ Future<TeacherSession> bootstrapTeacherWebSession({
         }),
       );
     } catch (e) {
-      debugPrint('[TeacherWeb] Failed to persist profile: $e');
+      debugPrint('[TeacherWeb] Failed to persist profile: ${BodockErrorSanitizer.sanitize(e)}');
     }
   }
 
@@ -131,7 +131,7 @@ Future<TeacherSession> bootstrapTeacherWebSession({
       }
       return newIdToken.isNotEmpty ? newIdToken : null;
     } catch (e) {
-      debugPrint('[TeacherWeb] Token refresh failed: $e');
+      debugPrint('[TeacherWeb] Token refresh failed: ${BodockErrorSanitizer.sanitize(e)}');
       return null;
     }
   }

@@ -211,6 +211,7 @@ class _StudentJoinSessionDialogState extends State<StudentJoinSessionDialog> {
   Future<void> _confirmResetResponses() async {
     final current = _activeSession;
     if (current == null) return;
+    final gen = _sessionGeneration;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -235,7 +236,7 @@ class _StudentJoinSessionDialogState extends State<StudentJoinSessionDialog> {
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
+    if (confirmed != true || !mounted || gen != _sessionGeneration) return;
 
     setState(() => _busy = true);
     try {

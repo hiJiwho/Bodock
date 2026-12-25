@@ -812,6 +812,9 @@ class BodockKernelUpdateService {
       try {
         await tmpFile.rename(outFile.path);
       } on FileSystemException {
+        if (FileSystemEntity.isLinkSync(outFile.path)) {
+          throw const FileSystemException('Refusing to overwrite symlink target');
+        }
         await tmpFile.copy(outFile.path);
       }
       return outFile;

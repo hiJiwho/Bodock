@@ -1,3 +1,4 @@
+import 'package:bodock_kernel/bodock_kernel.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -51,7 +52,7 @@ class DesktopSystemAppsService {
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Drawing
 $ws = New-Object -ComObject WScript.Shell
-$dirs = @("$env:ProgramData\Microsoft\Windows\Start Menu\Programs", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs")
+$dirs = @("${BodockErrorSanitizer.sanitize(e)}nv:ProgramData\Microsoft\Windows\Start Menu\Programs", "${BodockErrorSanitizer.sanitize(e)}nv:APPDATA\Microsoft\Windows\Start Menu\Programs")
 $seen = @{}
 $out = @()
 foreach ($d in $dirs) {
@@ -211,7 +212,7 @@ $out | Sort-Object name | ConvertTo-Json -Compress
         if (res.exitCode != 0) {
           debugPrint(
             '[DesktopSystemApps] Windows app scan attempt $attempt/$maxAttempts '
-            'failed: exitCode=${res.exitCode} stderr=${res.stderr}',
+            'failed: exitCode=${res.exitCode} stderr=${BodockErrorSanitizer.sanitize(res.stderr)}',
           );
           continue;
         }
@@ -242,7 +243,7 @@ $out | Sort-Object name | ConvertTo-Json -Compress
       } catch (e) {
         debugPrint(
           '[DesktopSystemApps] Windows app scan attempt $attempt/$maxAttempts '
-          'error: $e',
+          'error: ${BodockErrorSanitizer.sanitize(e)}',
         );
       }
     }

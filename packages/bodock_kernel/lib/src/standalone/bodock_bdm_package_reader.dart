@@ -573,6 +573,13 @@ class BodockBdmPackageReader {
       final nameLen = view.getUint16(pos + 28, Endian.little);
       final extraLen = view.getUint16(pos + 30, Endian.little);
       final commentLen = view.getUint16(pos + 32, Endian.little);
+      final extAttr = view.getUint32(pos + 38, Endian.little);
+      if (((extAttr >> 16) & 0xF000) == 0xA000) {
+        throw const BodockBdmPackageException(
+          code: BodockBdmPackageErrorCodes.unsafeEntryPath,
+          message: 'ZIP 심볼릭 링크 항목은 허용되지 않습니다.',
+        );
+      }
       if (uncompressedSize == 0xFFFFFFFF ||
           uncompressedSize > maxSingleEntryBytes) {
         throw BodockBdmPackageException(

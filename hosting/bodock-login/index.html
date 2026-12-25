@@ -615,10 +615,11 @@
       const activeTarget = payload.target || target;
       const activePort = payload.port || port;
       const activeRedirect = destOverride || payload.redirect || redirect;
+      const activeState = sanitizeOAuthState((payload && payload.state) || oauthState);
 
       if (activeTarget === 'win' || activeTarget === 'desktop' || activeTarget === 'app') {
         const parsedPort = Number.parseInt(String(activePort || ''), 10);
-        if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
+        if (!Number.isInteger(parsedPort) || parsedPort < 1024 || parsedPort > 65535) {
           showAppFallback(payload);
           statusEl.style.color = '#FF8906';
           statusEl.textContent = '유효하지 않은 로컬 콜백 포트입니다. 아래 앱 폴백 버튼을 사용해 주세요.';
@@ -631,6 +632,7 @@
         cb.searchParams.set('name', payload.name);
         cb.searchParams.set('email', payload.email);
         cb.searchParams.set('role', 'teacher');
+        if (activeState) cb.searchParams.set('state', activeState);
         if (payload.idToken) cb.searchParams.set('idToken', payload.idToken);
         if (payload.teacherId) cb.searchParams.set('teacherId', payload.teacherId);
         if (payload.schoolId) cb.searchParams.set('schoolId', payload.schoolId);
@@ -650,8 +652,6 @@
         }
         return;
       }
-
-      const activeState = sanitizeOAuthState((payload && payload.state) || oauthState);
 
       // If opened as a popup from teach.753210.xyz, fast.bodock.753210.xyz, or edit.codock.753210.xyz,
       // deliver the real Google OAuth payload directly via postMessage and close the popup.

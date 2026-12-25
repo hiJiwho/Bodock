@@ -47,7 +47,7 @@ class _CockpitPanelState extends State<CockpitPanel> {
       final msg = ok
           ? '교사 Google 계정이 연결되었습니다.'
           : (result.error?.trim().isNotEmpty == true
-              ? result.error!.trim()
+              ? BodockErrorSanitizer.sanitize(result.error!.trim())
               : 'Google 로그인이 취소되었거나 완료되지 않았습니다.');
       messenger?.showSnackBar(
         SnackBar(
@@ -66,7 +66,7 @@ class _CockpitPanelState extends State<CockpitPanel> {
     } catch (e) {
       if (!mounted) return;
       messenger?.showSnackBar(
-        SnackBar(content: Text('Google 로그인 오류: $e')),
+        SnackBar(content: Text('Google 로그인 오류: ${BodockErrorSanitizer.sanitize(e)}')),
       );
     } finally {
       if (mounted) setState(() => _signingIn = false);

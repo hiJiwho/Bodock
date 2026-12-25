@@ -406,6 +406,9 @@ class BodockSafePrefsGuard {
       try {
         tmpFile.renameSync(filePath);
       } on FileSystemException {
+        if (FileSystemEntity.isLinkSync(filePath)) {
+          throw const FileSystemException('Refusing to overwrite symlink target');
+        }
         tmpFile.copySync(filePath);
       }
     } finally {
@@ -447,6 +450,9 @@ class BodockSafePrefsGuard {
         try {
           await tmpFile.rename(filePath);
         } on FileSystemException {
+          if (FileSystemEntity.isLinkSync(filePath)) {
+            throw const FileSystemException('Refusing to overwrite symlink target');
+          }
           await tmpFile.copy(filePath);
         }
         completer.complete();

@@ -347,8 +347,12 @@ Future<BodockTbpPackageInfo?> resolveTbpPackageInfoImpl(
           final safeRelative = rawName.replaceAll('\\', '/');
           final relSegments = safeRelative.split('/');
           if (safeRelative.startsWith('/') ||
-              relSegments.contains('..') ||
-              relSegments.any((seg) => seg.isNotEmpty && _tbpWindowsReservedNameRe.hasMatch(seg))) {
+              relSegments.any((seg) => seg == '..' || seg.contains(':')) ||
+              relSegments.any((seg) {
+                final trimmed = seg.replaceFirst(RegExp(r'[. ]+$'), '');
+                return trimmed.isNotEmpty &&
+                    _tbpWindowsReservedNameRe.hasMatch(trimmed);
+              })) {
             continue;
           }
           final outPath = _joinPath(extractDir.path, safeRelative);
@@ -467,7 +471,9 @@ Future<BodockTbpDownloadResult> handleTbpDownloadRequestImpl({
   final targetFile = File(_joinPath(saveDir.path, safeFilename));
 
   // Existing non-empty cached file -> reuse without re-downloading to preserve annotations.
-  if (targetFile.existsSync() && targetFile.lengthSync() > 0) {
+  if (!FileSystemEntity.isLinkSync(targetFile.path) &&
+      targetFile.existsSync() &&
+      targetFile.lengthSync() > 0) {
     return BodockTbpDownloadResult(
       status: BodockTbpDownloadStatus.cached,
       filename: safeFilename,
@@ -510,12 +516,17 @@ Future<BodockTbpDownloadResult> handleTbpDownloadRequestImpl({
     try {
       const maxDownloadBytes = 100 * 1024 * 1024;
       const maxRedirects = 5;
+      final deadline = DateTime.now().add(timeout);
       var currentUri = uri;
       http.StreamedResponse? streamed;
       for (var hop = 0; hop <= maxRedirects; hop++) {
+        final hopRemaining = deadline.difference(DateTime.now());
+        if (hopRemaining <= Duration.zero) {
+          throw TimeoutException('Download timed out');
+        }
         final req = http.Request('GET', currentUri)
           ..followRedirects = false;
-        final candidate = await httpClient.send(req).timeout(timeout);
+        final candidate = await httpClient.send(req).timeout(hopRemaining);
         if (candidate.statusCode >= 300 &&
             candidate.statusCode < 400 &&
             candidate.headers['location'] != null) {
@@ -570,10 +581,14 @@ Future<BodockTbpDownloadResult> handleTbpDownloadRequestImpl({
       }
       final Uint8List bodyBytes;
       try {
+        final bodyRemaining = deadline.difference(DateTime.now());
+        if (bodyRemaining <= Duration.zero) {
+          throw TimeoutException('Download timed out');
+        }
         bodyBytes = await _readBoundedTbpStream(
           streamed.stream,
           maxBytes: maxDownloadBytes,
-          timeout: timeout,
+          timeout: bodyRemaining,
         );
       } on _TbpDownloadSizeExceededException {
         return BodockTbpDownloadResult(

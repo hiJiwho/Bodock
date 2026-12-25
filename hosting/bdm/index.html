@@ -309,6 +309,12 @@
           timerDispEl.textContent = `${String(Math.floor(sec/60)).padStart(2,'0')}:${String(sec%60).padStart(2,'0')}`;
         };
         upd(); clockInterval = setInterval(upd, 1000);
+        const prevCleanup = cleanupPendockListeners;
+        cleanupPendockListeners = () => {
+          if (clockInterval) { clearInterval(clockInterval); clockInterval = null; }
+          if (timer) { clearInterval(timer); timer = null; }
+          if (typeof prevCleanup === 'function') prevCleanup();
+        };
         document.getElementById('tToggle').onclick = (e) => {
           if (timer) { clearInterval(timer); timer = null; e.target.textContent = '시작'; }
           else {

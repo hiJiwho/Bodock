@@ -16,7 +16,7 @@ class BodockErrorSanitizer {
   );
 
   static final RegExp _mapSecretPattern = RegExp(
-    r'''(\b(?:idToken|id_token|refreshToken|refresh_token|accessToken|access_token|sessionToken|session_token|clientSecret|client_secret|privateKey|private_key|codeVerifier|code_verifier|apiKey|api_key|password|secret)\s*:\s*)(?!\*\*\*)([^\s,}\]"']+)''',
+    r'''(\b(?:idToken|id_token|refreshToken|refresh_token|accessToken|access_token|oauthToken|oauth_token|firebaseToken|firebase_token|customToken|custom_token|authToken|auth_token|csrfToken|csrf_token|sessionToken|session_token|clientSecret|client_secret|privateKey|private_key|codeVerifier|code_verifier|apiKey|api_key|password|secret)\s*:\s*)(?!\*\*\*)([^\s,}\]"']+)''',
     caseSensitive: false,
   );
 
@@ -48,12 +48,12 @@ class BodockErrorSanitizer {
   );
 
   static final RegExp _urlCredentialsPattern = RegExp(
-    r'(\bhttps?://)([^/\s@]+:[^/\s@]+)@',
+    r'(\b(?:https?|wss?|ftps?|postgres(?:ql)?|mysql|redis|mongodb(?:\+srv)?|amqp|ldap)://)([^/\s?#]+:[^/\s?#]+)@',
     caseSensitive: false,
   );
 
   static final RegExp _jsonSecretPattern = RegExp(
-    r'("(?:idToken|id_token|refreshToken|refresh_token|accessToken|access_token|oauthToken|oauth_token|firebaseToken|firebase_token|customToken|custom_token|authToken|auth_token|csrfToken|csrf_token|sessionToken|session_token|clientSecret|client_secret|privateKey|private_key|codeVerifier|code_verifier|x-api-key|cookie|authorization|password|apiKey|api_key|secret)"\s*:\s*")((?:\\.|[^"\\])+)(")',
+    r'("(?:idToken|id_token|refreshToken|refresh_token|accessToken|access_token|oauthToken|oauth_token|firebaseToken|firebase_token|customToken|custom_token|authToken|auth_token|csrfToken|csrf_token|sessionToken|session_token|clientSecret|client_secret|privateKey|private_key|codeVerifier|code_verifier|x-api-key|x-goog-api-key|x-auth-token|proxy-authorization|set-cookie|cookie|authorization|password|apiKey|api_key|secret)"\s*:\s*")((?:\\.|[^"\\])+)(")',
     caseSensitive: false,
   );
 
@@ -68,8 +68,14 @@ class BodockErrorSanitizer {
   static String sanitize(Object? value) {
     if (value == null) return '';
     var text = value.toString();
-    if (text.length > _maxSanitizeInputLength) {
-      text = '${text.substring(0, _maxSanitizeInputLength)}…<truncated>';
+    final wasTruncated = text.length > _maxSanitizeInputLength;
+    if (wasTruncated) {
+      // Retain a 256-char lookahead overlap so secrets straddling the 16 KiB
+      // boundary are still matched and redacted before the final truncation.
+      final overlapEnd = text.length < _maxSanitizeInputLength + 256
+          ? text.length
+          : _maxSanitizeInputLength + 256;
+      text = text.substring(0, overlapEnd);
     }
     text = text.replaceAllMapped(_urlCredentialsPattern, (m) => '${m[1]}***@');
     text = text.replaceAllMapped(_querySecretPattern, (m) => '${m[1]}***');
@@ -86,6 +92,12 @@ class BodockErrorSanitizer {
     text = text.replaceAll(_googleApiKeyPattern, '<api-key-redacted>');
     text = text.replaceAll(_googleOAuthTokenPattern, '<oauth-token-redacted>');
     text = text.replaceAll(_emailPattern, '<email>');
+    if (wasTruncated) {
+      final cut = text.length < _maxSanitizeInputLength
+          ? text.length
+          : _maxSanitizeInputLength;
+      text = '${text.substring(0, cut)}…<truncated>';
+    }
     return text;
   }
 }

@@ -13,6 +13,7 @@ import 'bodock_bdm_spec.dart';
 import 'bodock_native_pen_engine.dart';
 import 'bodock_native_webview.dart';
 import 'bodock_root_bridge.dart';
+import '../services/bodock_error_sanitizer.dart';
 
 /// Result of executing a `.BDM` / `.evc` module entry point.
 class BodockEvcExecResult {
@@ -1078,7 +1079,10 @@ class BodockEvcRuntime {
           return jsonEncode({'ok': false, 'error': 'Unknown pen action: $action'});
       }
     } catch (e) {
-      return jsonEncode({'ok': false, 'error': e.toString()});
+      return jsonEncode({
+        'ok': false,
+        'error': BodockErrorSanitizer.sanitize(e),
+      });
     }
   }
 
@@ -1113,9 +1117,26 @@ class BodockEvcRuntime {
           await ctrl.loadUrl(targetUrl);
           return jsonEncode({'ok': true});
         case 'webview.loadHtml':
+          final rawBaseUrl = params['baseUrl']?.toString().trim();
+          if (rawBaseUrl != null && rawBaseUrl.isNotEmpty) {
+            final parsedBase = Uri.tryParse(rawBaseUrl);
+            final baseScheme = parsedBase?.scheme.toLowerCase() ?? '';
+            final validBase = parsedBase != null &&
+                (baseScheme == 'http' || baseScheme == 'https') &&
+                parsedBase.host.isNotEmpty &&
+                parsedBase.userInfo.isEmpty;
+            if (!validBase) {
+              return jsonEncode({
+                'ok': false,
+                'error': 'Disallowed webview.loadHtml baseUrl',
+              });
+            }
+          }
           await ctrl.loadHtmlString(
             params['html']?.toString() ?? '',
-            baseUrl: params['baseUrl']?.toString(),
+            baseUrl: (rawBaseUrl != null && rawBaseUrl.isNotEmpty)
+                ? rawBaseUrl
+                : null,
           );
           return jsonEncode({'ok': true});
         case 'webview.evalJs':
