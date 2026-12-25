@@ -22,6 +22,7 @@ const MAX_DATA_CACHE_ENTRIES = 200;
 const RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const RATE_LIMIT_MAX_REQUESTS = 60;
 const MAX_RATE_LIMIT_CLIENTS = 1000;
+const MAX_QUERY_LEN = 128;
 
 let cachedSession = null;
 let cachedSessionAt = 0;
@@ -1015,7 +1016,7 @@ export default {
       }
 
       if (path === '/api/comcigan/search') {
-        const school = (url.searchParams.get('school') || '').trim();
+        const school = (url.searchParams.get('school') || '').trim().slice(0, MAX_QUERY_LEN);
         if (!school) {
           return buildFallbackResponse('school 파라미터가 필요합니다.', { count: 0, schools: [] });
         }
@@ -1045,9 +1046,9 @@ export default {
       }
 
       if (path === '/api/comcigan/by-teacher') {
-        const region = (url.searchParams.get('region') || '').trim();
-        const school = (url.searchParams.get('school') || '').trim();
-        const teacher = (url.searchParams.get('teacher') || '').trim();
+        const region = (url.searchParams.get('region') || '').trim().slice(0, MAX_QUERY_LEN);
+        const school = (url.searchParams.get('school') || '').trim().slice(0, MAX_QUERY_LEN);
+        const teacher = (url.searchParams.get('teacher') || '').trim().slice(0, MAX_QUERY_LEN);
         const directCode = parsePositiveInt(url.searchParams.get('code'), 0);
         const anonymousMatchKey = toAnonymousTeacherKey(teacher);
         if ((!school && !directCode) || !teacher) {
@@ -1093,8 +1094,8 @@ export default {
       }
 
       if (path === '/api/comcigan/by-school') {
-        const region = (url.searchParams.get('region') || '').trim();
-        const school = (url.searchParams.get('school') || '').trim();
+        const region = (url.searchParams.get('region') || '').trim().slice(0, MAX_QUERY_LEN);
+        const school = (url.searchParams.get('school') || '').trim().slice(0, MAX_QUERY_LEN);
         const grade = parsePositiveInt(url.searchParams.get('grade'), 1);
         const classNo = parsePositiveInt(url.searchParams.get('class'), 1);
         if (!school) {
@@ -1131,8 +1132,8 @@ export default {
       }
 
       if (path === '/api/comcigan/by-neis') {
-        const office = (url.searchParams.get('office') || '').trim();
-        const neisCode = (url.searchParams.get('neisCode') || url.searchParams.get('code') || '').trim();
+        const office = (url.searchParams.get('office') || '').trim().slice(0, MAX_QUERY_LEN);
+        const neisCode = (url.searchParams.get('neisCode') || url.searchParams.get('code') || '').trim().slice(0, MAX_QUERY_LEN);
         const grade = parsePositiveInt(url.searchParams.get('grade'), 1);
         const classNo = parsePositiveInt(url.searchParams.get('class'), 1);
         if (!office || !neisCode) {
@@ -1154,7 +1155,9 @@ export default {
           const regionShort = region.replace(/(특별시|광역시|특별자치시|특별자치도|도|교육청)/g, '').trim();
           let candidates = await searchComciganSchools(school);
           if (candidates.length === 0) candidates = await searchComciganSchools(school.replace(/학교$/, ''));
-          const matched = candidates.filter((c) => String(c?.region || '').includes(regionShort));
+          const matched = regionShort
+            ? candidates.filter((c) => String(c?.region || '').includes(regionShort))
+            : candidates;
           if (matched.length === 1) {
             const tt = await fetchComciganTimetable(matched[0].code, grade, classNo);
             return jsonResp({ ...tt, neis: { office, neisCode, region, school }, matchedSchool: matched[0] }, 200);

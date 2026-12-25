@@ -45,7 +45,7 @@ service cloud.firestore {
     }
     match /teachers_cloud/{uid} {
       allow read: if isOwner(uid) || isAdmin() || (resource != null && isResourceOwner(resource.data));
-      allow create: if isOwner(uid) || isAdmin() || isResourceOwner(request.resource.data);
+      allow create: if isOwner(uid) || isAdmin();
       allow update: if isOwner(uid) || isAdmin() || (isResourceOwner(resource.data) && isResourceOwner(request.resource.data));
       allow delete: if isOwner(uid) || isAdmin() || isResourceOwner(resource.data);
     }
@@ -118,7 +118,7 @@ service cloud.firestore {
     }
     match /cloud_connections/{uid} {
       allow read: if isOwner(uid) || isAdmin() || (resource != null && isResourceOwner(resource.data));
-      allow create: if isOwner(uid) || isAdmin() || isResourceOwner(request.resource.data);
+      allow create: if isOwner(uid) || isAdmin();
       allow update: if isOwner(uid) || isAdmin() || (isResourceOwner(resource.data) && isResourceOwner(request.resource.data));
       allow delete: if isOwner(uid) || isAdmin() || isResourceOwner(resource.data);
     }

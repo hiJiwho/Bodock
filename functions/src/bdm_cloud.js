@@ -58,13 +58,13 @@ const DRIVE_FILE_FIELDS =
  */
 export function isAllowedOrigin(origin, env = {}) {
   if (!origin || typeof origin !== 'string') return false;
-  const normalized = origin.trim();
+  const normalized = origin.trim().toLowerCase();
   if (!normalized) return false;
   if (LOCAL_DEV_ORIGIN_RE.test(normalized)) return true;
 
   const customList = typeof env?.ALLOWED_ORIGINS === 'string' && env.ALLOWED_ORIGINS.trim()
-    ? env.ALLOWED_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean)
-    : DEFAULT_ALLOWED_ORIGINS;
+    ? env.ALLOWED_ORIGINS.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)
+    : DEFAULT_ALLOWED_ORIGINS.map((s) => s.toLowerCase());
 
   return customList.includes(normalized);
 }
@@ -867,9 +867,15 @@ async function handleGetFile(fileId, url, authHeaders, corsHeaders, doFetch) {
       'text/html',
       'application/xhtml+xml',
       'image/svg+xml',
+      'text/xml',
+      'application/xml',
+      'text/xsl',
+      'application/xslt+xml',
       'text/javascript',
       'application/javascript',
       'application/x-javascript',
+      'text/ecmascript',
+      'application/ecmascript',
     ]);
     const contentType = activeBrowserMimes.has(lowerMime)
       ? 'application/octet-stream'
