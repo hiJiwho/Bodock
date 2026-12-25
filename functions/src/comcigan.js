@@ -1108,8 +1108,8 @@ function parseWeekOffsetParam(raw) {
   const trimmed = String(raw).trim();
   if (trimmed === '') return 0;
   if (!/^[+-]?[0-9]+$/.test(trimmed)) return 0;
-  const n = Number(trimmed);
-  return Number.isInteger(n) ? Math.max(-2, Math.min(12, n)) : 0;
+  const rawOffset = Number(trimmed);
+  return Number.isInteger(rawOffset) ? Math.max(-2, Math.min(12, rawOffset)) : 0;
 }
 
 export default {

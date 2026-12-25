@@ -3884,8 +3884,8 @@ class BodockModuleManager extends ChangeNotifier {
           debugPrint('[BodockModuleManager] suppressed error: $err');
         }
       }
-      if (!isStandalone) {
-        _ensureCoreSystemServicesRegistered();
+      if (!isStandalone && _ensureCoreSystemServicesRegistered()) {
+        await _persistInstalled();
       }
       final rawIcons = prefs.getString(_customIconsPrefKey);
       if (rawIcons != null && rawIcons.isNotEmpty) {
@@ -3984,8 +3984,8 @@ class BodockModuleManager extends ChangeNotifier {
           debugPrint('[BodockModuleManager] suppressed error: $err');
         }
       }
-      if (!isStandalone) {
-        _ensureCoreSystemServicesRegistered();
+      if (!isStandalone && _ensureCoreSystemServicesRegistered()) {
+        await _persistInstalled();
       }
       final rawIcons = prefs.getString(_customIconsPrefKey);
       if (rawIcons != null && rawIcons.isNotEmpty) {
@@ -7539,6 +7539,7 @@ class BodockModuleManager extends ChangeNotifier {
     if (isStandalone) return false;
     final added = _ensureCoreSystemServicesRegistered();
     if (added) {
+      unawaited(_persistInstalled());
       _safeNotifyListeners();
     }
     return added;
@@ -8194,7 +8195,9 @@ class BodockModuleManager extends ChangeNotifier {
     try {
       sysReg = await fetchSysmodRegistry(force: true);
     } catch (e) {
-      _ensureCoreSystemServicesRegistered();
+      if (_ensureCoreSystemServicesRegistered()) {
+        await _persistInstalled();
+      }
       if (hasAllRequiredSystemModules) {
         onProgress?.call(
           '오프라인 모드: 설치된 필수 시스템 모듈로 시작합니다 (${requiredSystemModuleIds.length}/${requiredSystemModuleIds.length})',
@@ -8242,7 +8245,9 @@ class BodockModuleManager extends ChangeNotifier {
 
     final total = toInstall.length;
     if (total == 0) {
-      _ensureCoreSystemServicesRegistered();
+      if (_ensureCoreSystemServicesRegistered()) {
+        await _persistInstalled();
+      }
       onProgress?.call(
         '필수 시스템 모듈 확인 완료 (${orderedTargets.length}개 탑재됨)',
         1.0,
@@ -8269,7 +8274,9 @@ class BodockModuleManager extends ChangeNotifier {
       _availableUpdates.remove(mod.id);
     }
 
-    _ensureCoreSystemServicesRegistered();
+    if (_ensureCoreSystemServicesRegistered()) {
+      await _persistInstalled();
+    }
     onProgress?.call(
       'Layer 1A 시스템 모듈 설치 완료 ($total/$total)',
       1.0,

@@ -162,6 +162,20 @@ void main() {
         'timetable',
       ]));
 
+      // Persistence: newly seeded core services must be persisted to SharedPreferences across restarts.
+      final prefs = await SharedPreferences.getInstance();
+      final persistedRaw = prefs.getString('bodock_installed_modules_v1') ?? '[]';
+      final persistedIds = (jsonDecode(persistedRaw) as List)
+          .whereType<Map>()
+          .map((e) => e['id']?.toString())
+          .toSet();
+      expect(persistedIds, containsAll(const [
+        'files-core',
+        'pen-tools',
+        'scheduler',
+        'timetable',
+      ]));
+
       // Idempotency: higher existing timetable version must NOT be overwritten.
       expect(manager.getInstalled('timetable')?.version, '2.5.0');
       expect(manager.ensureCoreSystemServicesRegistered(), isFalse);
