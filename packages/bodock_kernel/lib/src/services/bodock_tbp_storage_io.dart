@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:path_provider/path_provider.dart';
 
 import '../ui/bodock_tbp_package_io.dart' show resolveTbpPackageInfoImpl;
@@ -26,7 +27,9 @@ void _writeBytesAtomically(File target, List<int> bytes) {
     if (tmp.existsSync()) {
       try {
         tmp.deleteSync();
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[BodockTbpStorage] Failed to delete temp file ${tmp.path}: $e');
+      }
     }
   }
 }
@@ -291,7 +294,9 @@ Future<void> saveTbpStrokeJsonStorageImpl({
       final bstPenFile = File(_joinPath(penDir.path, '$safeHash.bstpen'));
       _writeStringAtomically(bstPenFile, strokeJson);
     }
-  } catch (_) {}
+  } catch (e) {
+    debugPrint('[BodockTbpStorage] saveTbpStrokeJson failed: $e');
+  }
 }
 
 Future<List<Map<String, dynamic>>> loadTbpHotspotsJsonStorageImpl({
@@ -341,7 +346,9 @@ Future<void> saveTbpHotspotsJsonStorageImpl({
     }
     final file = File(_joinPath(dir.path, 'hotspot.bstsave'));
     _writeStringAtomically(file, jsonEncode(hotspots));
-  } catch (_) {}
+  } catch (e) {
+    debugPrint('[BodockTbpStorage] saveTbpHotspotsJson failed: $e');
+  }
 }
 
 Future<bool> checkExistingTbpDownloadStorageImpl({
@@ -385,9 +392,13 @@ Future<int> cleanupOldTbpExtractCacheStorageImpl({
           entity.deleteSync(recursive: true);
           removed++;
         }
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[BodockTbpStorage] Failed to clean cache entry ${entity.path}: $e');
+      }
     }
-  } catch (_) {}
+  } catch (e) {
+    debugPrint('[BodockTbpStorage] cleanupOldTbpExtractCache failed: $e');
+  }
   return removed;
 }
 

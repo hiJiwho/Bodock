@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:http/http.dart' as http;
 
 import '../runtime/bodock_domains.dart';
@@ -276,7 +277,9 @@ class BodockDriveWriteService {
             }
           }
         }
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[BodockDriveWriteService] Failed to parse cloud error JSON: $e');
+      }
     }
 
     if (code == null) {
@@ -549,7 +552,9 @@ class BodockDriveWriteService {
             );
           }
         }
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[BodockDriveWriteService] Direct Google token refresh failed: $e');
+      }
     }
 
     if (oauthWorkerUrl.isNotEmpty) {
@@ -583,7 +588,9 @@ class BodockDriveWriteService {
             );
           }
         }
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[BodockDriveWriteService] OAuth worker token refresh failed: $e');
+      }
     }
     return null;
   }
@@ -992,7 +999,9 @@ class BodockDriveWriteService {
             resolvedPointer = decoded;
           }
         }
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[BodockDriveWriteService] Failed to resolve Drive pointer JSON: $e');
+      }
     }
 
     final targets = <String>[

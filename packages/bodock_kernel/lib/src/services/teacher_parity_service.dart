@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -91,7 +92,9 @@ class BodockTimetableAdjustmentService {
             .map((e) => Map<String, dynamic>.from(e))
             .toList();
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[TeacherParity] Failed to read pending ops: $e');
+    }
     return const [];
   }
 
@@ -103,7 +106,9 @@ class BodockTimetableAdjustmentService {
       } else {
         await prefs.setString(_prefPendingKey, jsonEncode(ops));
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[TeacherParity] Failed to save pending adjustment ops: $e');
+    }
   }
 
   static Future<void> _enqueuePending(Map<String, dynamic> op) async {
@@ -195,7 +200,9 @@ class BodockTimetableAdjustmentService {
             )
             .toList();
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[TeacherParity] Failed to load local cached items: $e');
+    }
     return const [];
   }
 
@@ -206,7 +213,9 @@ class BodockTimetableAdjustmentService {
         _prefKey,
         jsonEncode(items.map((e) => e.toJson()).toList()),
       );
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[TeacherParity] Failed to save local adjustments: $e');
+    }
   }
 
   static Future<List<BodockTimetableAdjustment>> upsertAdjustment(
@@ -375,7 +384,8 @@ class BodockTimetableAdjustmentService {
         await saveLocal(merged);
         return merged;
       }
-    } catch (_) {
+    } catch (e) {
+      debugPrint('[TeacherParity] Adjustment RTDB sync failed: $e');
     } finally {
       if (httpClient == null) client.close();
     }
@@ -479,7 +489,9 @@ class BodockSpecialRoomService {
             .map((e) => Map<String, dynamic>.from(e))
             .toList();
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[TeacherParity] Failed to read pending ops: $e');
+    }
     return const [];
   }
 
@@ -493,7 +505,9 @@ class BodockSpecialRoomService {
       } else {
         await prefs.setString(_prefPendingReservations, jsonEncode(ops));
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[TeacherParity] Failed to save pending reservation ops: $e');
+    }
   }
 
   static Future<void> _enqueuePendingReservation(
@@ -607,7 +621,9 @@ class BodockSpecialRoomService {
       await prefs.setInt(_prefType, type.code);
       await prefs.setString(_prefRoomName, roomName.trim());
       await prefs.setString(_prefTeacherAbbr, teacherAbbr.trim());
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[TeacherParity] Failed to save teacher profile prefs: $e');
+    }
   }
 
   static Future<List<BodockSpecialRoomReservation>> loadReservations() async {
@@ -626,7 +642,9 @@ class BodockSpecialRoomService {
             )
             .toList();
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[TeacherParity] Failed to load local cached items: $e');
+    }
     return const [];
   }
 
@@ -653,7 +671,9 @@ class BodockSpecialRoomService {
         _prefReservations,
         jsonEncode(list.map((e) => e.toJson()).toList()),
       );
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[TeacherParity] Failed to persist reservations: $e');
+    }
 
     final code = schoolCode?.trim() ?? '';
     if (code.isNotEmpty) {
@@ -707,7 +727,9 @@ class BodockSpecialRoomService {
         _prefReservations,
         jsonEncode(list.map((e) => e.toJson()).toList()),
       );
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[TeacherParity] Failed to persist reservations: $e');
+    }
 
     final code = schoolCode?.trim() ?? '';
     if (code.isNotEmpty && roomId != null && roomId.isNotEmpty) {
@@ -806,10 +828,13 @@ class BodockSpecialRoomService {
             _prefReservations,
             jsonEncode(merged.map((e) => e.toJson()).toList()),
           );
-        } catch (_) {}
+        } catch (e) {
+          debugPrint('[TeacherParity] Failed to cache merged reservations: $e');
+        }
         return merged;
       }
-    } catch (_) {
+    } catch (e) {
+      debugPrint('[TeacherParity] Reservation RTDB sync failed: $e');
     } finally {
       if (httpClient == null) client.close();
     }
@@ -1204,7 +1229,9 @@ class BodockMealVoteService {
           (k, v) => MapEntry(k.toString(), (v as num?)?.toInt() ?? 0),
         );
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[TeacherParity] Failed to load meal votes: $e');
+    }
     return {};
   }
 
@@ -1224,7 +1251,9 @@ class BodockMealVoteService {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('${_prefKey}_$dateKey', jsonEncode(votes));
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[TeacherParity] Failed to save meal votes: $e');
+    }
 
     final code = schoolCode?.trim() ?? '';
     if (code.isNotEmpty) {
@@ -1242,7 +1271,8 @@ class BodockMealVoteService {
               body: jsonEncode(nextCount),
             )
             .timeout(const Duration(seconds: 5));
-      } catch (_) {
+      } catch (e) {
+        debugPrint('[TeacherParity] Meal vote RTDB update failed: $e');
       } finally {
         if (httpClient == null) client.close();
       }

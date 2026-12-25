@@ -81,7 +81,9 @@ class BodockSleepScheduler extends ChangeNotifier {
           ? BodockSleepAction.suspend
           : BodockSleepAction.displayOff;
       notifyListeners();
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockSleepScheduler] Failed to load preferences: $e');
+    }
   }
 
   Future<void> configure({
@@ -108,7 +110,9 @@ class BodockSleepScheduler extends ChangeNotifier {
         _prefAction,
         _action == BodockSleepAction.suspend ? 'suspend' : 'displayOff',
       );
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockSleepScheduler] Failed to save preferences: $e');
+    }
 
     if (_disposed) return;
     if (_enabled) {
@@ -244,7 +248,9 @@ class BodockSleepScheduler extends ChangeNotifier {
         ).timeout(processCommandTimeout);
         return res.exitCode == 0;
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockSleepScheduler] OS sleep command failed: $e');
+    }
     return false;
   }
 }
