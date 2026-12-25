@@ -466,8 +466,7 @@ class BodockStoreCuration {
         'pomodoro-timer',
         'class-routine-timer',
         'timer-web',
-        'clock',
-      ],
+        ],
     ),
     BodockStoreQuickSection(
       id: 'group_activity',

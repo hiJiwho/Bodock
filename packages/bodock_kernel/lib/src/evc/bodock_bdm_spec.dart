@@ -287,6 +287,8 @@ class BodockModuleIds {
     'board-tools': 'pendock',
     'mod-seat-chart': 'seat-chart',
     'mod-scoreboard': 'scoreboard',
+    'team-scoreboard': 'scoreboard',
+    'mod-team-scoreboard': 'scoreboard',
     'mod-memo': 'memo',
     'memodock': 'memo',
     'mod-calculator': 'calculator',

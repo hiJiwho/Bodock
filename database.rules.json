@@ -352,7 +352,8 @@
     "cloud_notes": {
       "$room_key": {
         ".read": "auth != null",
-        ".write": "auth != null && (auth.token.email == null || !auth.token.email.toLowerCase().endsWith('.bodock.local'))"
+        ".write": "auth != null && auth.token.email != null && !auth.token.email.toLowerCase().endsWith('.bodock.local')",
+        ".validate": "!newData.exists() || (newData.hasChildren(['items']) && (!newData.child('updatedAt').exists() || newData.child('updatedAt').isString() || newData.child('updatedAt').isNumber()))"
       }
     },
     "class_tasks": {

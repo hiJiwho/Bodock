@@ -2542,8 +2542,8 @@ class _BodockIntegratedModuleViewState
                 const SizedBox(height: 10),
                 Text(
                   currentPeriod >= 1
-                      ? (rawPeriods.length >= currentPeriod
-                          ? '현재 입실 반: ${_formatPeriodRow(rawPeriods[currentPeriod - 1], currentPeriod)}'
+                      ? (_indexPeriodsByNumber(rawPeriods).containsKey(currentPeriod)
+                          ? '현재 입실 반: ${_formatPeriodRow(_indexPeriodsByNumber(rawPeriods)[currentPeriod], currentPeriod)}'
                           : '현재 $currentPeriod교시 배정 학급 정보를 동기화하는 중입니다.')
                       : '현재 정규 수업 시간이 아닙니다 (${livePeriod.label}).',
                   style: const TextStyle(
@@ -2808,123 +2808,192 @@ class _BodockIntegratedModuleViewState
               else if (_schoolDataLoading && rawPeriods.isEmpty)
                 _buildTimetableLoadingState()
               else if (rawPeriods.isEmpty)
-                _buildTimetableEmptyState(isWeekly: false)
+                _buildTimetableEmptyState(
+                  isWeekly: false,
+                  errorMessage: ttErrorRaw,
+                )
               else
-                Column(
-                  children: [
-                    for (var i = 0; i < rawPeriods.length; i++)
-                      Builder(
-                        builder: (_) {
-                          final periodNo = i + 1;
-                          final isCurrent =
-                              livePeriod.isClassActive && periodNo == currentPeriod;
-                          final rowText =
-                              _formatPeriodRow(rawPeriods[i], periodNo);
-                          final accent = _subjectAccentColor(rowText);
-                          final slot = periodSlots[periodNo];
-                          return Container(
-                            margin: const EdgeInsets.only(bottom: 8),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 12,
-                            ),
-                            decoration: BoxDecoration(
-                              color: isCurrent
-                                  ? BodockSurfaceTokens.accentSoft
-                                  : BodockSurfaceTokens.surfaceAlt,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: isCurrent
-                                    ? BodockSurfaceTokens.accent
-                                    : BodockSurfaceTokens.outline,
-                                width: isCurrent ? 1.5 : 1,
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 4,
-                                  height: 36,
-                                  decoration: BoxDecoration(
+                Builder(
+                  builder: (_) {
+                    final indexedDaily = _indexPeriodsByNumber(rawPeriods);
+                    final maxDailyPeriod = indexedDaily.keys.isEmpty
+                        ? rawPeriods.length
+                        : indexedDaily.keys.reduce((a, b) => a > b ? a : b).clamp(1, 10);
+                    return Column(
+                      key: const Key('bodock_timetable_daily_list'),
+                      children: [
+                        for (var periodNo = 1; periodNo <= maxDailyPeriod; periodNo++)
+                          Builder(
+                            builder: (_) {
+                              final rawEntry = indexedDaily[periodNo];
+                              final cell = _extractTimetableCell(rawEntry);
+                              final isCurrent =
+                                  livePeriod.isClassActive && periodNo == currentPeriod;
+                              final accent = cell.isFree
+                                  ? BodockSurfaceTokens.outline
+                                  : _subjectAccentColor(cell.subject);
+                              final slot = periodSlots[periodNo];
+                              return Container(
+                                key: Key('bodock_timetable_daily_row_$periodNo'),
+                                margin: const EdgeInsets.only(bottom: 8),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 11,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isCurrent
+                                      ? BodockSurfaceTokens.accentSoft
+                                      : (cell.isFree
+                                          ? BodockSurfaceTokens.surface
+                                          : BodockSurfaceTokens.surfaceAlt),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
                                     color: isCurrent
                                         ? BodockSurfaceTokens.accent
-                                        : accent,
-                                    borderRadius: BorderRadius.circular(4),
+                                        : BodockSurfaceTokens.outline,
+                                    width: isCurrent ? 1.5 : 1,
                                   ),
                                 ),
-                                const SizedBox(width: 10),
-                                CircleAvatar(
-                                  radius: 15,
-                                  backgroundColor: isCurrent
-                                      ? BodockSurfaceTokens.accent
-                                      : BodockSurfaceTokens.outline,
-                                  child: Text(
-                                    '$periodNo',
-                                    style: TextStyle(
-                                      color: isCurrent
-                                          ? BodockSurfaceTokens.onAccent
-                                          : BodockSurfaceTokens.textPrimary,
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w800,
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 4,
+                                      height: 38,
+                                      decoration: BoxDecoration(
+                                        color: isCurrent
+                                            ? BodockSurfaceTokens.accent
+                                            : accent,
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
                                     ),
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        rowText,
-                                        style: const TextStyle(
-                                          color:
-                                              BodockSurfaceTokens.textPrimary,
-                                          fontSize: 14.5,
-                                          fontWeight: FontWeight.w700,
+                                    const SizedBox(width: 10),
+                                    CircleAvatar(
+                                      radius: 15,
+                                      backgroundColor: isCurrent
+                                          ? BodockSurfaceTokens.accent
+                                          : BodockSurfaceTokens.outline,
+                                      child: Text(
+                                        '$periodNo',
+                                        style: TextStyle(
+                                          color: isCurrent
+                                              ? BodockSurfaceTokens.onAccent
+                                              : BodockSurfaceTokens.textPrimary,
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w800,
                                         ),
                                       ),
-                                      if (slot != null)
-                                        Text(
-                                          '${slot.startText} ~ ${slot.endText}',
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Flexible(
+                                                child: Text(
+                                                  cell.isFree
+                                                      ? '$periodNo교시 공강'
+                                                      : cell.subject,
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    color: cell.isFree
+                                                        ? BodockSurfaceTokens.textSecondary
+                                                        : BodockSurfaceTokens.textPrimary,
+                                                    fontSize: 14.5,
+                                                    fontWeight: cell.isFree
+                                                        ? FontWeight.w600
+                                                        : FontWeight.w800,
+                                                  ),
+                                                ),
+                                              ),
+                                              if (!cell.isFree && cell.teacher.isNotEmpty) ...[
+                                                const SizedBox(width: 8),
+                                                Container(
+                                                  padding: const EdgeInsets.symmetric(
+                                                    horizontal: 7,
+                                                    vertical: 2,
+                                                  ),
+                                                  decoration: BoxDecoration(
+                                                    color: BodockSurfaceTokens.surface,
+                                                    borderRadius: BorderRadius.circular(999),
+                                                    border: Border.all(
+                                                      color: BodockSurfaceTokens.outline,
+                                                    ),
+                                                  ),
+                                                  child: Text(
+                                                    cell.teacher,
+                                                    maxLines: 1,
+                                                    overflow: TextOverflow.ellipsis,
+                                                    style: const TextStyle(
+                                                      color: BodockSurfaceTokens.textSecondary,
+                                                      fontSize: 11.5,
+                                                      fontWeight: FontWeight.w600,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                              if (!cell.isFree && cell.room.isNotEmpty) ...[
+                                                const SizedBox(width: 6),
+                                                Text(
+                                                  cell.room,
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    color: BodockSurfaceTokens.textSecondary,
+                                                    fontSize: 11.5,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                          if (slot != null) ...[
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              '${slot.startText} ~ ${slot.endText}',
+                                              style: const TextStyle(
+                                                color: BodockSurfaceTokens.textSecondary,
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                    if (isCurrent)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: BodockSurfaceTokens.accent
+                                              .withValues(alpha: 0.16),
+                                          borderRadius: BorderRadius.circular(999),
+                                        ),
+                                        child: Text(
+                                          livePeriod.remainingSeconds > 0
+                                              ? '진행 중 · ${livePeriod.remainingLabel}'
+                                              : '진행 중',
                                           style: const TextStyle(
-                                            color: BodockSurfaceTokens
-                                                .textSecondary,
+                                            color: BodockSurfaceTokens.accent,
                                             fontSize: 11.5,
-                                            fontWeight: FontWeight.w500,
+                                            fontWeight: FontWeight.w800,
                                           ),
                                         ),
-                                    ],
-                                  ),
-                                ),
-                                if (isCurrent)
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 4,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: BodockSurfaceTokens.accent
-                                          .withValues(alpha: 0.16),
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                    child: Text(
-                                      livePeriod.remainingSeconds > 0
-                                          ? '진행 중 · ${livePeriod.remainingLabel}'
-                                          : '진행 중',
-                                      style: const TextStyle(
-                                        color: BodockSurfaceTokens.accent,
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w800,
                                       ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-                  ],
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                      ],
+                    );
+                  },
                 ),
             ],
           ),
@@ -2935,6 +3004,66 @@ class _BodockIntegratedModuleViewState
         ],
       ],
     );
+  }
+
+  /// Indexes a raw period list by explicit `period` / `PERIO` number (1-based)
+  /// so free periods (`공강`) never shift subsequent classes upward.
+  Map<int, dynamic> _indexPeriodsByNumber(List<dynamic> list) {
+    final result = <int, dynamic>{};
+    for (var i = 0; i < list.length; i++) {
+      final item = list[i];
+      int? explicitPeriod;
+      if (item is Map) {
+        final rawP = item['period'] ?? item['PERIO'] ?? item['periodNo'];
+        if (rawP is num) {
+          explicitPeriod = rawP.toInt();
+        } else if (rawP != null) {
+          explicitPeriod = int.tryParse(rawP.toString().trim());
+        }
+      }
+      final slot = (explicitPeriod != null && explicitPeriod >= 1 && explicitPeriod <= 12)
+          ? explicitPeriod
+          : (i + 1);
+      result.putIfAbsent(slot, () => item);
+    }
+    return result;
+  }
+
+  ({String subject, String teacher, String room, bool isFree}) _extractTimetableCell(
+    dynamic raw,
+  ) {
+    if (raw == null) {
+      return (subject: '', teacher: '', room: '', isFree: true);
+    }
+    if (raw is Map) {
+      final subj = bodockSanitizeDisplayText(
+        (raw['subject'] ??
+                raw['ITRT_CNTNT'] ??
+                raw['name'] ??
+                raw['title'] ??
+                '')
+            .toString(),
+        fallback: '',
+      ).trim();
+      final teacher = bodockSanitizeDisplayText(
+        (raw['teacher'] ?? raw['teacherName'] ?? '').toString(),
+        fallback: '',
+      ).trim();
+      final room = bodockSanitizeDisplayText(
+        (raw['classroom'] ?? raw['room'] ?? raw['className'] ?? raw['classLabel'] ?? '')
+            .toString(),
+        fallback: '',
+      ).trim();
+      if (subj.isEmpty || subj == '-' || subj == '공강') {
+        return (subject: '', teacher: '', room: '', isFree: true);
+      }
+      return (subject: subj, teacher: teacher, room: room, isFree: false);
+    }
+    final s = bodockSanitizeDisplayText(raw.toString(), fallback: '').trim();
+    if (s.isEmpty || s == '-' || s == '공강') {
+      return (subject: '', teacher: '', room: '', isFree: true);
+    }
+    return (subject: s, teacher: '', room: '', isFree: false);
   }
 
   String _formatPeriodRow(dynamic row, int period) {
@@ -4251,15 +4380,16 @@ class _BodockIntegratedModuleViewState
               height: 26,
               child: CircularProgressIndicator(
                 strokeWidth: 2.5,
-                color: BodockColors.cyan,
+                color: BodockSurfaceTokens.accent,
               ),
             ),
             SizedBox(height: 12),
             Text(
               '컴시간 · NEIS 시간표를 불러오는 중입니다…',
               style: TextStyle(
-                color: BodockColors.textSecondary,
+                color: BodockSurfaceTokens.textSecondary,
                 fontSize: 13.5,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ],
@@ -4268,8 +4398,12 @@ class _BodockIntegratedModuleViewState
     );
   }
 
-  Widget _buildTimetableEmptyState({required bool isWeekly}) {
+  Widget _buildTimetableEmptyState({
+    required bool isWeekly,
+    String? errorMessage,
+  }) {
     final unconfigured = !_hasSchoolConfig;
+    final hasError = errorMessage != null && errorMessage.trim().isNotEmpty;
     return Padding(
       key: const Key('bodock_timetable_empty_state'),
       padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
@@ -4277,19 +4411,27 @@ class _BodockIntegratedModuleViewState
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
-              Icons.calendar_today_outlined,
+            Icon(
+              hasError
+                  ? Icons.cloud_off_rounded
+                  : Icons.calendar_today_outlined,
               size: 34,
-              color: BodockColors.textSecondary,
+              color: hasError
+                  ? BodockSurfaceTokens.warning
+                  : BodockSurfaceTokens.textSecondary,
             ),
             const SizedBox(height: 10),
             Text(
               unconfigured
                   ? '학교·학년·반이 설정되지 않았습니다'
-                  : (isWeekly ? '표시할 주간 시간표가 없습니다' : '오늘 등록된 수업이 없습니다'),
+                  : (hasError
+                      ? '시간표를 불러오지 못했습니다'
+                      : (isWeekly
+                          ? '표시할 주간 시간표가 없습니다'
+                          : '오늘 등록된 수업이 없습니다')),
               textAlign: TextAlign.center,
               style: const TextStyle(
-                color: BodockColors.textPrimary,
+                color: BodockSurfaceTokens.textPrimary,
                 fontSize: 15,
                 fontWeight: FontWeight.w700,
               ),
@@ -4298,10 +4440,12 @@ class _BodockIntegratedModuleViewState
             Text(
               unconfigured
                   ? '학교와 학년·반 정보를 먼저 설정한 뒤 새로고침을 눌러 시간표를 불러오세요.'
-                  : '주말·공휴일이거나 아직 학교 시간표가 등록되지 않았습니다.',
+                  : (hasError
+                      ? '네트워크 연결 또는 학교 시간표 서버 응답을 확인한 뒤 다시 시도해 주세요.'
+                      : '주말·공휴일이거나 아직 학교 시간표가 등록되지 않았습니다.'),
               textAlign: TextAlign.center,
               style: const TextStyle(
-                color: BodockColors.textSecondary,
+                color: BodockSurfaceTokens.textSecondary,
                 fontSize: 13,
               ),
             ),
@@ -4309,8 +4453,8 @@ class _BodockIntegratedModuleViewState
             OutlinedButton.icon(
               onPressed: _schoolDataLoading ? null : _refreshSchoolData,
               style: OutlinedButton.styleFrom(
-                foregroundColor: BodockColors.cyan,
-                side: const BorderSide(color: BodockColors.border),
+                foregroundColor: BodockSurfaceTokens.accent,
+                side: const BorderSide(color: BodockSurfaceTokens.outline),
               ),
               icon: const Icon(Icons.refresh_rounded, size: 16),
               label: const Text('다시 불러오기'),
@@ -6900,7 +7044,8 @@ class _BodockIntegratedModuleViewState
     }
 
     final hasAnyWeekly = columns.values.any((l) => l.isNotEmpty);
-    if (!hasAnyWeekly && todayPeriods.isNotEmpty) {
+    final isPartialTodayOnly = !hasAnyWeekly && todayPeriods.isNotEmpty;
+    if (isPartialTodayOnly) {
       final todayIdx = (currentWeekday - 1).clamp(0, 4);
       columns[todayIdx] = todayPeriods;
     }
@@ -6909,166 +7054,322 @@ class _BodockIntegratedModuleViewState
       if (isLoading || _schoolDataLoading) {
         return _buildTimetableLoadingState();
       }
-      return _buildTimetableEmptyState(isWeekly: true);
+      return _buildTimetableEmptyState(
+        isWeekly: true,
+        errorMessage: tt?['error']?.toString(),
+      );
     }
+
+    // Index every weekday by explicit period number so free periods never shift rows.
+    final Map<int, Map<int, dynamic>> indexedByDay = {
+      for (var d = 0; d < 5; d++) d: _indexPeriodsByNumber(columns[d]!),
+    };
 
     var maxPeriods = 6;
-    for (final list in columns.values) {
-      if (list.length > maxPeriods) maxPeriods = list.length;
-    }
-    if (maxPeriods > 8) maxPeriods = 8;
-
-    String cellText(dynamic raw) {
-      if (raw == null) return '-';
-      if (raw is Map) {
-        final subj = bodockSanitizeDisplayText(
-          (raw['subject'] ??
-                  raw['ITRT_CNTNT'] ??
-                  raw['name'] ??
-                  raw['title'] ??
-                  '')
-              .toString(),
-          fallback: '',
-        );
-        final teacher = bodockSanitizeDisplayText(
-          (raw['teacher'] ?? '').toString(),
-          fallback: '',
-        );
-        if (subj.isEmpty) return '-';
-        return teacher.isNotEmpty ? '$subj\n$teacher' : subj;
+    for (final dayMap in indexedByDay.values) {
+      for (final pKey in dayMap.keys) {
+        if (pKey > maxPeriods) maxPeriods = pKey;
       }
-      final s = bodockSanitizeDisplayText(raw.toString(), fallback: '');
-      return s.isEmpty ? '-' : s;
     }
+    if (maxPeriods > 10) maxPeriods = 10;
 
     final todayCol = currentWeekday >= 1 && currentWeekday <= 5
         ? currentWeekday - 1
         : -1;
 
-    return Table(
-      key: const Key('bodock_timetable_weekly_grid'),
-      border: TableBorder.all(
-        color: BodockColors.border,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      columnWidths: const {0: FixedColumnWidth(68)},
-      defaultVerticalAlignment: TableCellVerticalAlignment.middle,
-      children: [
-        TableRow(
-          decoration: const BoxDecoration(color: BodockColors.elevated),
-          children: [
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 10),
-              child: Text(
-                '교시',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: BodockColors.textSecondary,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 760;
+        final needsHorizontalScroll = constraints.maxWidth < 560;
+        final periodColWidth = compact ? 58.0 : 68.0;
+
+        final table = ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: Table(
+            key: const Key('bodock_timetable_weekly_grid'),
+            border: TableBorder.all(
+              color: BodockSurfaceTokens.outline,
+              borderRadius: BorderRadius.circular(12),
             ),
-            for (var d = 0; d < 5; d++)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      dayLabels[d],
+            columnWidths: {
+              0: FixedColumnWidth(periodColWidth),
+              1: const FlexColumnWidth(1),
+              2: const FlexColumnWidth(1),
+              3: const FlexColumnWidth(1),
+              4: const FlexColumnWidth(1),
+              5: const FlexColumnWidth(1),
+            },
+            defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+            children: [
+              TableRow(
+                decoration: const BoxDecoration(
+                  color: BodockSurfaceTokens.surfaceAlt,
+                ),
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+                    child: Text(
+                      '교시',
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        color: d == todayCol
-                            ? BodockColors.cyan
-                            : BodockColors.textPrimary,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
+                        color: BodockSurfaceTokens.textSecondary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
-                    if (weekMonday != null) ...[
-                      const SizedBox(height: 2),
-                      Builder(
-                        builder: (_) {
-                          final dayDate = weekMonday.add(Duration(days: d));
-                          return Text(
-                            '${dayDate.month}/${dayDate.day}',
+                  ),
+                  for (var d = 0; d < 5; d++)
+                    Container(
+                      color: d == todayCol
+                          ? BodockSurfaceTokens.accentSoft
+                          : null,
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 8,
+                        horizontal: 4,
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                dayLabels[d],
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: d == todayCol
+                                      ? BodockSurfaceTokens.accent
+                                      : BodockSurfaceTokens.textPrimary,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              if (d == todayCol) ...[
+                                const SizedBox(width: 4),
+                                Container(
+                                  width: 6,
+                                  height: 6,
+                                  decoration: const BoxDecoration(
+                                    color: BodockSurfaceTokens.accent,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                          if (weekMonday != null) ...[
+                            const SizedBox(height: 2),
+                            Builder(
+                              builder: (_) {
+                                final dayDate =
+                                    weekMonday.add(Duration(days: d));
+                                return Text(
+                                  '${dayDate.month}/${dayDate.day}',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: d == todayCol
+                                        ? BodockSurfaceTokens.accent
+                                        : BodockSurfaceTokens.textSecondary,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                );
+                              },
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+              for (var periodNo = 1; periodNo <= maxPeriods; periodNo++)
+                TableRow(
+                  children: [
+                    Container(
+                      color: periodNo == currentPeriod
+                          ? BodockSurfaceTokens.accentSoft
+                          : BodockSurfaceTokens.surface,
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 8,
+                        horizontal: 4,
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '$periodNo교시',
                             textAlign: TextAlign.center,
                             style: TextStyle(
-                              color: d == todayCol
-                                  ? BodockColors.cyan
-                                  : BodockColors.textSecondary,
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w600,
+                              color: periodNo == currentPeriod
+                                  ? BodockSurfaceTokens.accent
+                                  : BodockSurfaceTokens.textPrimary,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
                             ),
+                          ),
+                          if (periodSlots[periodNo] != null)
+                            Text(
+                              periodSlots[periodNo]!.startText,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: BodockSurfaceTokens.textSecondary,
+                                fontSize: 10,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    for (var d = 0; d < 5; d++)
+                      Builder(
+                        builder: (_) {
+                          final cell = _extractTimetableCell(
+                            indexedByDay[d]![periodNo],
+                          );
+                          final isActive =
+                              d == todayCol && periodNo == currentPeriod;
+                          final isTodayCol = d == todayCol;
+                          return Container(
+                            key: Key('bodock_timetable_cell_${d}_$periodNo'),
+                            constraints: BoxConstraints(
+                              minHeight: compact ? 50 : 56,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isActive
+                                  ? BodockSurfaceTokens.accentSoft
+                                  : (isTodayCol
+                                      ? BodockSurfaceTokens.accentSoft
+                                          .withValues(alpha: 0.35)
+                                      : BodockSurfaceTokens.surface),
+                              border: isActive
+                                  ? Border.all(
+                                      color: BodockSurfaceTokens.accent,
+                                      width: 1.5,
+                                    )
+                                  : null,
+                            ),
+                            padding: EdgeInsets.symmetric(
+                              horizontal: compact ? 5 : 8,
+                              vertical: compact ? 6 : 8,
+                            ),
+                            alignment: Alignment.center,
+                            child: cell.isFree
+                                ? const Text(
+                                    '-',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      color: BodockSurfaceTokens.textSecondary,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  )
+                                : Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Text(
+                                        cell.subject,
+                                        textAlign: TextAlign.center,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: isActive
+                                              ? BodockSurfaceTokens.accent
+                                              : BodockSurfaceTokens.textPrimary,
+                                          fontSize: compact ? 12 : 12.5,
+                                          fontWeight: FontWeight.w800,
+                                          height: 1.2,
+                                        ),
+                                      ),
+                                      if (cell.teacher.isNotEmpty) ...[
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          cell.teacher,
+                                          textAlign: TextAlign.center,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: isActive
+                                                ? BodockSurfaceTokens.accent
+                                                    .withValues(alpha: 0.85)
+                                                : BodockSurfaceTokens
+                                                    .textSecondary,
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w600,
+                                            height: 1.15,
+                                          ),
+                                        ),
+                                      ],
+                                      if (cell.room.isNotEmpty) ...[
+                                        const SizedBox(height: 1),
+                                        Text(
+                                          cell.room,
+                                          textAlign: TextAlign.center,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: BodockSurfaceTokens.textSecondary,
+                                            fontSize: 9.5,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
                           );
                         },
                       ),
-                    ],
                   ],
-                ),
-              ),
-          ],
-        ),
-        for (var p = 0; p < maxPeriods; p++)
-          TableRow(
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      '${p + 1}교시',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: (p + 1) == currentPeriod
-                            ? BodockSurfaceTokens.accent
-                            : BodockSurfaceTokens.textPrimary,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    if (periodSlots[p + 1] != null)
-                      Text(
-                        periodSlots[p + 1]!.startText,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: BodockSurfaceTokens.textSecondary,
-                          fontSize: 10,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              for (var d = 0; d < 5; d++)
-                Container(
-                  color: (d == todayCol && (p + 1) == currentPeriod)
-                      ? BodockColors.cyan.withValues(alpha: 0.14)
-                      : null,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 10,
-                  ),
-                  child: Text(
-                    p < columns[d]!.length ? cellText(columns[d]![p]) : '-',
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: (d == todayCol && (p + 1) == currentPeriod)
-                          ? BodockColors.cyan
-                          : BodockColors.textPrimary,
-                      fontSize: 12,
-                      fontWeight: (d == todayCol && (p + 1) == currentPeriod)
-                          ? FontWeight.w700
-                          : FontWeight.w500,
-                    ),
-                  ),
                 ),
             ],
           ),
-      ],
+        );
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (isPartialTodayOnly) ...[
+              Container(
+                key: const Key('bodock_timetable_partial_week_banner'),
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: BodockSurfaceTokens.surfaceAlt,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: BodockSurfaceTokens.outline),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(
+                      Icons.info_outline_rounded,
+                      size: 16,
+                      color: BodockSurfaceTokens.textSecondary,
+                    ),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '주간 전체 시간표를 불러오지 못해 오늘 시간표만 표시합니다.',
+                        style: TextStyle(
+                          color: BodockSurfaceTokens.textSecondary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            if (needsHorizontalScroll)
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: SizedBox(width: 560, child: table),
+              )
+            else
+              table,
+          ],
+        );
+      },
     );
   }
 

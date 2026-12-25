@@ -74,11 +74,18 @@ class HomeScreen extends StatefulWidget {
 
   /// Computes automatic classroom dashboard widgets to place on a fresh home
   /// workspace based on the first-party modules installed in [manager].
+  ///
+  /// Uses a balanced 15x9 landscape Bento grid (zero overlap, 100% fill = 135/135 cells)
+  /// verified at both 200% DPI (1368x912) and 1920x1080:
+  ///   Row 0..2: ClockDock (0,0 6x3) | TaskDock (6,0 5x3) | CloudDock (11,0 4x3)
+  ///   Row 3..8: TimetableDock (0,3 8x6) | EatDock (8,3 7x6)
   static List<
       ({
         String title,
         String url,
         String packageName,
+        int cellX,
+        int cellY,
         int spanX,
         int spanY,
         int minSpanX,
@@ -102,6 +109,8 @@ class HomeScreen extends StatefulWidget {
       String title,
       String url,
       String packageName,
+      int cellX,
+      int cellY,
       int spanX,
       int spanY,
       int minSpanX,
@@ -113,9 +122,11 @@ class HomeScreen extends StatefulWidget {
         title: 'ClockDock · 디지털 시계',
         url: 'widget://bodock_big_clock',
         packageName: 'bodock.module.mod-clock',
-        spanX: 4,
+        cellX: 0,
+        cellY: 0,
+        spanX: 6,
         spanY: 3,
-        minSpanX: 2,
+        minSpanX: 3,
         minSpanY: 2,
         colorValue: 0xFF3B82F6,
       ),
@@ -124,9 +135,11 @@ class HomeScreen extends StatefulWidget {
         title: 'TimetableDock · 오늘 시간표',
         url: 'widget://bodock_daily_timetable',
         packageName: 'bodock.module.mod-timetable',
-        spanX: 5,
-        spanY: 5,
-        minSpanX: 3,
+        cellX: 0,
+        cellY: 3,
+        spanX: 8,
+        spanY: 6,
+        minSpanX: 4,
         minSpanY: 3,
         colorValue: 0xFF6366F1,
       ),
@@ -135,9 +148,11 @@ class HomeScreen extends StatefulWidget {
         title: 'EatDock · 오늘 급식',
         url: 'widget://bodock_meal_today',
         packageName: 'bodock.module.mod-meal',
-        spanX: 4,
-        spanY: 5,
-        minSpanX: 3,
+        cellX: 8,
+        cellY: 3,
+        spanX: 7,
+        spanY: 6,
+        minSpanX: 4,
         minSpanY: 3,
         colorValue: 0xFFF59E0B,
       ),
@@ -146,9 +161,11 @@ class HomeScreen extends StatefulWidget {
         title: 'TaskDock · 수행평가',
         url: 'widget://bodock_assessment_list',
         packageName: 'bodock.module.mod-assessment',
-        spanX: 4,
+        cellX: 6,
+        cellY: 0,
+        spanX: 5,
         spanY: 3,
-        minSpanX: 2,
+        minSpanX: 3,
         minSpanY: 2,
         colorValue: 0xFFEC4899,
       ),
@@ -157,6 +174,8 @@ class HomeScreen extends StatefulWidget {
         title: 'CloudDock · 클라우드',
         url: 'widget://bodock_cloud_storage',
         packageName: 'bodock.module.mod-cloud',
+        cellX: 11,
+        cellY: 0,
         spanX: 4,
         spanY: 3,
         minSpanX: 3,
@@ -169,6 +188,8 @@ class HomeScreen extends StatefulWidget {
       String title,
       String url,
       String packageName,
+      int cellX,
+      int cellY,
       int spanX,
       int spanY,
       int minSpanX,
@@ -181,6 +202,8 @@ class HomeScreen extends StatefulWidget {
           title: rule.title,
           url: rule.url,
           packageName: rule.packageName,
+          cellX: rule.cellX,
+          cellY: rule.cellY,
           spanX: rule.spanX,
           spanY: rule.spanY,
           minSpanX: rule.minSpanX,
@@ -472,14 +495,25 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             .where((u) => u.isNotEmpty)
             .toSet();
         var seededAny = false;
+        final useExplicitBento = state.countX >= 15 && state.countY >= 9;
         for (final spec in autoWidgets) {
           if (existingUrls.contains(spec.url)) continue;
           final clampedSpanX = spec.spanX.clamp(1, state.countX);
           final clampedSpanY = spec.spanY.clamp(1, state.countY);
+          final targetCellX = useExplicitBento &&
+                  spec.cellX + clampedSpanX <= state.countX
+              ? spec.cellX
+              : -1;
+          final targetCellY = useExplicitBento &&
+                  spec.cellY + clampedSpanY <= state.countY
+              ? spec.cellY
+              : -1;
           state = await _engine.addItem(
             title: spec.title,
             itemType: AospFavorites.itemTypeAppWidget,
             screenId: state.screenOrder.isNotEmpty ? state.screenOrder.first : 0,
+            cellX: targetCellX,
+            cellY: targetCellY,
             spanX: clampedSpanX,
             spanY: clampedSpanY,
             minSpanX: spec.minSpanX.clamp(1, clampedSpanX),

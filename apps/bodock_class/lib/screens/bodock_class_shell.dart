@@ -394,9 +394,11 @@ class _BodockClassShellState extends State<BodockClassShell>
   }
 
   Future<void> _loadCustomizationAndWallpaperStyle() async {
-    await _customization.load();
-    final cachedRemote =
-        await RemoteWallpaperService.instance.getCachedDefaultWallpaperPath();
+    final results = await Future.wait<Object?>(<Future<Object?>>[
+      _customization.load(),
+      RemoteWallpaperService.instance.getCachedDefaultWallpaperPath(),
+    ]);
+    final cachedRemote = results[1] as String?;
     if (mounted && cachedRemote != null && cachedRemote.isNotEmpty) {
       setState(() {
         _remoteDefaultWallpaperPath = cachedRemote;
@@ -816,7 +818,7 @@ class _BodockClassShellState extends State<BodockClassShell>
       barrierColor: Colors.black54,
       builder: (storeCtx) {
         final size = MediaQuery.sizeOf(storeCtx);
-        final dialogW = (size.width * 0.92).clamp(320.0, 1140.0);
+        final dialogW = (size.width * 0.92).clamp(320.0, 1240.0);
         final dialogH = (size.height * 0.88).clamp(420.0, 820.0);
         return CallbackShortcuts(
           bindings: <ShortcutActivator, VoidCallback>{
@@ -853,8 +855,19 @@ class _BodockClassShellState extends State<BodockClassShell>
                             manager: _manager,
                             onClose: () => Navigator.of(storeCtx).maybePop(),
                             onOpenModule: (mod) {
-                              Navigator.of(storeCtx).maybePop();
-                              _openModule(mod);
+                              // R36: Launch target module before closing Store so a failed/unmapped
+                              // module (e.g. team-scoreboard) never vanishes Store to reveal NoiseDock.
+                              final canonicalId = BodockModuleIds.canonicalize(mod.id);
+                              final resolved = _manager.installedModules
+                                  .where((m) =>
+                                      BodockModuleIds.canonicalize(m.id) ==
+                                      canonicalId)
+                                  .firstOrNull ??
+                                  mod;
+                              _openModule(resolved);
+                              if (storeCtx.mounted) {
+                                Navigator.of(storeCtx).maybePop();
+                              }
                             },
                             onModuleInstalled: (_) async {
                               if (mounted) setState(() {});

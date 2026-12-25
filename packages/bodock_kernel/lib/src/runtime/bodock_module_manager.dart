@@ -671,7 +671,15 @@ class BodockModuleManager extends ChangeNotifier {
         );
       }
     } catch (_) {
-      // Fall through to plain-JSON / raw-HTML check below.
+      // BDK-R36-Z8: Never fall through to raw HTML/JSON parsing when input has ZIP magic.
+      if (bytes.length >= 4 &&
+          bytes[0] == 0x50 &&
+          bytes[1] == 0x4b &&
+          bytes[2] == 0x03 &&
+          bytes[3] == 0x04) {
+        return null;
+      }
+      // Fall through to plain-JSON / raw-HTML check below for non-ZIP payloads.
     }
     if (extractedHtml == null) {
       final asText = utf8.decode(bytes, allowMalformed: true).trim();
@@ -762,7 +770,14 @@ class BodockModuleManager extends ChangeNotifier {
           final decoded = jsonDecode(asText);
           if (decoded is Map && decoded['url'] != null) {
             final candidate = decoded['url'].toString().trim();
-            if (candidate.isNotEmpty && !isWebBdmArchiveUrl(candidate)) {
+            final parsedCandidate = Uri.tryParse(candidate);
+            final validScheme = parsedCandidate != null &&
+                (parsedCandidate.scheme == 'https' ||
+                    parsedCandidate.scheme == 'http') &&
+                parsedCandidate.host.isNotEmpty &&
+                parsedCandidate.userInfo.isEmpty &&
+                !candidate.contains('\x00');
+            if (validScheme && !isWebBdmArchiveUrl(candidate)) {
               runtimeUrl = candidate;
             }
           }
@@ -793,6 +808,10 @@ class BodockModuleManager extends ChangeNotifier {
   Future<bool> ensureWebViewHostSystemModuleOnce() async {
     if (isStandalone) return false;
     if (kIsWeb) return false;
+    // BDK-R36-16: Always register core Layer 1A system services even on upgraded
+    // installs where `webview` is already present (prevents files-core/pen-tools/scheduler
+    // from appearing uninstalled in Store).
+    _ensureCoreSystemServicesRegistered();
     if (_evcRuntime?.resolveInstalledModuleId('webview') != null) return true;
     if (_autoInstallRequiredSysModsInFlight != null) {
       await _autoInstallRequiredSysModsInFlight;
@@ -4201,6 +4220,7 @@ class BodockModuleManager extends ChangeNotifier {
           _classroomAuthIdentityKey = null;
           _sysRtdbAuthBlocked = false;
           _rtdbUnauthorizedPaths.clear();
+          _pendingRtdbWrites.clear();
           await _removeAuthSessionKv();
           await syscalls.kvRemove('sys-auth', 'class_drive_token');
           await syscalls.kvRemove('sys-auth', 'teacher_drive_token');
@@ -4379,9 +4399,15 @@ class BodockModuleManager extends ChangeNotifier {
             }
             if (status == 401 || status == 403 || status == 429 || status >= 500) {
               _enqueuePendingRtdbWrite(path, 'PUT', value);
-              if (status == 401 || status == 403) {
+              if (status == 401) {
                 _sysRtdbAuthBlocked = true;
                 _classroomAuthNeedsRelogin = true;
+                _safeNotifyListeners();
+              } else if (status == 403) {
+                final prefix = path.split('/').first.trim();
+                if (prefix.isNotEmpty) {
+                  _rtdbUnauthorizedPaths.add(prefix);
+                }
                 _safeNotifyListeners();
               } else {
                 connectivity.reportFailure(source: 'rtdb', statusCode: status);
@@ -5008,11 +5034,43 @@ class BodockModuleManager extends ChangeNotifier {
           if (rawKeyUrl.isEmpty || rawState is! Map) {
             return {'ok': false, 'error': 'Invalid TBP state payload'};
           }
-          final stateMap = Map<String, dynamic>.from(rawState);
+          final incomingMap = Map<String, dynamic>.from(rawState);
           final stateKeyHash = _tbpStateKeyHash(rawKeyUrl);
+          final tbpAccountScope = (_teacherId.trim().isNotEmpty
+                  ? _teacherId.trim()
+                  : _teacherEmail.trim().toLowerCase())
+              .replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+          final tbpKvKey = tbpAccountScope.isNotEmpty
+              ? 'tbp_state_${tbpAccountScope}_$stateKeyHash'
+              : 'tbp_state_$stateKeyHash';
           final stateFileName = 'bodock_tbp_state_v1_$stateKeyHash.json';
-          await syscalls.kvSet('sys-cloud', 'tbp_state_$stateKeyHash', stateMap);
-          final tokenForState = _cloudDriveToken?.trim();
+          // BDK-R36-C1: Merge disjoint hotspots/bookmarks with existing cached state instead of blind overwrite.
+          final existingKv = await syscalls.kvGet('sys-cloud', tbpKvKey);
+          final stateMap = Map<String, dynamic>.from(incomingMap);
+          if (existingKv is Map) {
+            final prevHotspots = existingKv['hotspots'];
+            final nextHotspots = stateMap['hotspots'];
+            if (prevHotspots is List && nextHotspots is List) {
+              final byId = <String, Map<String, dynamic>>{};
+              for (final h in prevHotspots.whereType<Map>()) {
+                final m = Map<String, dynamic>.from(h);
+                final id = (m['id'] ?? '').toString().trim();
+                if (id.isNotEmpty) byId[id] = m;
+              }
+              for (final h in nextHotspots.whereType<Map>()) {
+                final m = Map<String, dynamic>.from(h);
+                final id = (m['id'] ?? '').toString().trim();
+                if (id.isNotEmpty) byId[id] = m;
+              }
+              stateMap['hotspots'] = byId.values.toList(growable: false);
+            }
+          }
+          await syscalls.kvSet('sys-cloud', tbpKvKey, stateMap);
+          final tokenForState = (_cloudDriveToken?.trim().isNotEmpty == true
+                  ? _cloudDriveToken!.trim()
+                  : (_teacherDriveToken.trim().isNotEmpty
+                      ? _teacherDriveToken.trim()
+                      : null));
           String stateOrigin = 'local-kv';
           String stateDriveId = '';
           if (tokenForState != null && tokenForState.isNotEmpty) {
@@ -5022,9 +5080,12 @@ class BodockModuleManager extends ChangeNotifier {
                 fileName: stateFileName,
               );
               final stateBytes = utf8.encode(jsonEncode(stateMap));
-              if (existingId != null && existingId.isNotEmpty) {
-                final patchUri = Uri.parse(
-                  'https://www.googleapis.com/upload/drive/v3/files/$existingId?uploadType=media',
+              if (existingId != null &&
+                  RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(existingId)) {
+                final patchUri = Uri.https(
+                  'www.googleapis.com',
+                  '/upload/drive/v3/files/${Uri.encodeComponent(existingId)}',
+                  {'uploadType': 'media'},
                 );
                 final patchResp = await http
                     .patch(
@@ -5076,17 +5137,31 @@ class BodockModuleManager extends ChangeNotifier {
             return {'ok': false, 'error': 'storageKeyUrl is required'};
           }
           final loadHash = _tbpStateKeyHash(loadKeyUrl);
+          final loadScope = (_teacherId.trim().isNotEmpty
+                  ? _teacherId.trim()
+                  : _teacherEmail.trim().toLowerCase())
+              .replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+          final loadKvKey = loadScope.isNotEmpty
+              ? 'tbp_state_${loadScope}_$loadHash'
+              : 'tbp_state_$loadHash';
           final loadFileName = 'bodock_tbp_state_v1_$loadHash.json';
-          final tokenForLoad = _cloudDriveToken?.trim();
+          final tokenForLoad = (_cloudDriveToken?.trim().isNotEmpty == true
+                  ? _cloudDriveToken!.trim()
+                  : (_teacherDriveToken.trim().isNotEmpty
+                      ? _teacherDriveToken.trim()
+                      : null));
           if (tokenForLoad != null && tokenForLoad.isNotEmpty) {
             try {
               final driveFileId = await _findDriveAppDataFileByName(
                 accessToken: tokenForLoad,
                 fileName: loadFileName,
               );
-              if (driveFileId != null && driveFileId.isNotEmpty) {
-                final dlUri = Uri.parse(
-                  'https://www.googleapis.com/drive/v3/files/$driveFileId?alt=media',
+              if (driveFileId != null &&
+                  RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(driveFileId)) {
+                final dlUri = Uri.https(
+                  'www.googleapis.com',
+                  '/drive/v3/files/${Uri.encodeComponent(driveFileId)}',
+                  {'alt': 'media'},
                 );
                 final dlResp = await http
                     .get(
@@ -5098,7 +5173,7 @@ class BodockModuleManager extends ChangeNotifier {
                   final decoded = jsonDecode(utf8.decode(dlResp.bodyBytes));
                   if (decoded is Map) {
                     final map = Map<String, dynamic>.from(decoded);
-                    await syscalls.kvSet('sys-cloud', 'tbp_state_$loadHash', map);
+                    await syscalls.kvSet('sys-cloud', loadKvKey, map);
                     return {
                       'ok': true,
                       'origin': 'drive-appdata',
@@ -5111,8 +5186,7 @@ class BodockModuleManager extends ChangeNotifier {
               debugPrint('[BodockModuleManager] loadTbpState Drive fallback: $err');
             }
           }
-          final cachedState =
-              await syscalls.kvGet('sys-cloud', 'tbp_state_$loadHash');
+          final cachedState = await syscalls.kvGet('sys-cloud', loadKvKey);
           if (cachedState is Map) {
             return {
               'ok': true,
@@ -6742,6 +6816,18 @@ class BodockModuleManager extends ChangeNotifier {
   ) async {
     final grade = (params['grade'] as num?)?.toInt() ?? _grade;
     final classNo = (params['classNo'] as num?)?.toInt() ?? _classNo;
+    if (grade < 1 || grade > 12 || classNo < 1 || classNo > 60) {
+      return buildComciganFallbackPayload(
+        warning: '올바르지 않은 학년/반 설정입니다 (학년 1~12, 반 1~60).',
+        extra: {
+          'ok': false,
+          'errorCode': 'INVALID_GRADE_CLASS',
+          'grade': grade,
+          'classNo': classNo,
+          'origin': 'fallback',
+        },
+      );
+    }
     final offset = (params['offset'] as num?)?.toInt() ?? 0;
     final now = _currentNow();
     final forceRefresh = params['forceRefresh'] == true;
@@ -6975,8 +7061,12 @@ class BodockModuleManager extends ChangeNotifier {
           classNo: classNo,
         );
       }
-      if ((proxyRes == null || proxyRes['ok'] != true) &&
-          _schoolName.isNotEmpty) {
+      bool isFreshProxy(Map<String, dynamic>? res) =>
+          res != null &&
+          res['ok'] == true &&
+          res['fallback'] != true &&
+          res['degraded'] != true;
+      if (!isFreshProxy(proxyRes) && _schoolName.isNotEmpty) {
         proxyRes = await fetchComciganBySchool(
           region: _atptCode,
           schoolName: _schoolName,
@@ -6984,7 +7074,7 @@ class BodockModuleManager extends ChangeNotifier {
           classNo: classNo,
         );
       }
-      if (proxyRes != null && proxyRes['ok'] == true) {
+      if (isFreshProxy(proxyRes)) {
         final days = List<List<Map<String, dynamic>>>.generate(
           5,
           (d) => _parseComciganTimetable(
@@ -7001,7 +7091,7 @@ class BodockModuleManager extends ChangeNotifier {
         );
         if (periods.isNotEmpty) {
           final resolvedCode = _parseIntValue(
-            proxyRes['comciganCode'] ?? proxyRes['code'],
+            proxyRes?['comciganCode'] ?? proxyRes?['code'],
           );
           if (resolvedCode > 0 && _comciganCode == 0) {
             _comciganCode = resolvedCode;
@@ -7078,9 +7168,6 @@ class BodockModuleManager extends ChangeNotifier {
             warning: 'Comcigan/NEIS unavailable; using cached timetable.',
             cachedFallback: reconciled,
           );
-          if (isOwnCurrentTimetable) {
-            await _storeTimetableCache(fallbackCached);
-          }
           return fallbackCached;
         } else {
           await syscalls.kvRemove('sys-neis', cacheKey);
@@ -7106,9 +7193,6 @@ class BodockModuleManager extends ChangeNotifier {
                 'Comcigan/NEIS unavailable; using in-memory cached timetable.',
             cachedFallback: reconciledMem,
           );
-          if (!identical(reconciledMem, _cachedTodayTimetable)) {
-            await _storeTimetableCache(fallbackMem);
-          }
           return fallbackMem;
         }
       } else {
@@ -7149,7 +7233,7 @@ class BodockModuleManager extends ChangeNotifier {
     required String accessToken,
     required String fileName,
   }) async {
-    final escaped = fileName.replaceAll("'", r"'");
+    final escaped = fileName.replaceAll(r'\', r'\\').replaceAll("'", r"\'");
     final q = "name = '$escaped' and trashed = false";
     final uri = Uri.https('www.googleapis.com', '/drive/v3/files', {
       'spaces': 'appDataFolder',
@@ -7175,6 +7259,12 @@ class BodockModuleManager extends ChangeNotifier {
   /// ZIP Central Directory preflight guard (R35 BDK-R35-05):
   /// Validates EOCD, entry count, total uncompressed size, compression ratio,
   /// path traversal, and Unix symlink mode bits before inflating `.BDM` archives.
+  static final Set<String> _windowsReservedBaseNames = <String>{
+    'con', 'prn', 'aux', 'nul',
+    'com1', 'com2', 'com3', 'com4', 'com5', 'com6', 'com7', 'com8', 'com9',
+    'lpt1', 'lpt2', 'lpt3', 'lpt4', 'lpt5', 'lpt6', 'lpt7', 'lpt8', 'lpt9',
+  };
+
   static void preflightBdmZipCentralDirectory(
     List<int> bytes, {
     int maxEntries = 2000,
@@ -7184,20 +7274,6 @@ class BodockModuleManager extends ChangeNotifier {
     if (bytes.length < 22) {
       throw const FormatException('Invalid ZIP archive: too short');
     }
-    int eocdOffset = -1;
-    final searchStart = (bytes.length - 65557).clamp(0, bytes.length - 22);
-    for (var i = bytes.length - 22; i >= searchStart; i--) {
-      if (bytes[i] == 0x50 &&
-          bytes[i + 1] == 0x4b &&
-          bytes[i + 2] == 0x05 &&
-          bytes[i + 3] == 0x06) {
-        eocdOffset = i;
-        break;
-      }
-    }
-    if (eocdOffset < 0) {
-      throw const FormatException('Invalid ZIP archive: EOCD not found');
-    }
     int u16(int o) => bytes[o] | (bytes[o + 1] << 8);
     int u32(int o) =>
         bytes[o] |
@@ -7205,17 +7281,47 @@ class BodockModuleManager extends ChangeNotifier {
         (bytes[o + 2] << 16) |
         (bytes[o + 3] << 24);
 
+    int eocdOffset = -1;
+    final searchStart = (bytes.length - 65557).clamp(0, bytes.length - 22);
+    for (var i = bytes.length - 22; i >= searchStart; i--) {
+      if (bytes[i] == 0x50 &&
+          bytes[i + 1] == 0x4b &&
+          bytes[i + 2] == 0x05 &&
+          bytes[i + 3] == 0x06) {
+        final commentLen = u16(i + 20);
+        if (i + 22 + commentLen == bytes.length) {
+          eocdOffset = i;
+          break;
+        }
+      }
+    }
+    if (eocdOffset < 0) {
+      throw const FormatException('Invalid ZIP archive: EOCD not found or trailing data present');
+    }
+
+    final diskNum = u16(eocdOffset + 4);
+    final cdStartDisk = u16(eocdOffset + 6);
+    final diskEntries = u16(eocdOffset + 8);
     final totalEntries = u16(eocdOffset + 10);
     final cdSize = u32(eocdOffset + 12);
     final cdOffset = u32(eocdOffset + 16);
+
+    if (diskNum != 0 || cdStartDisk != 0 || diskEntries != totalEntries) {
+      throw const FormatException('Multi-disk ZIP archives are not supported');
+    }
+    if (totalEntries == 0xFFFF || cdSize == 0xFFFFFFFF || cdOffset == 0xFFFFFFFF) {
+      throw const FormatException('ZIP64 archives are not supported');
+    }
     if (totalEntries > maxEntries) {
       throw FormatException('ZIP exceeds max entries ($totalEntries > $maxEntries)');
     }
-    if (cdOffset + cdSize > bytes.length) {
+    if (cdOffset > eocdOffset || cdSize > eocdOffset - cdOffset) {
       throw const FormatException('Invalid ZIP Central Directory bounds');
     }
+
     var pos = cdOffset;
     var totalUncompressed = 0;
+    final seenLowerNames = <String>{};
     for (var idx = 0; idx < totalEntries; idx++) {
       if (pos + 46 > cdOffset + cdSize) {
         throw const FormatException('Truncated ZIP Central Directory entry');
@@ -7223,37 +7329,112 @@ class BodockModuleManager extends ChangeNotifier {
       if (u32(pos) != 0x02014b50) {
         throw const FormatException('Invalid ZIP Central Directory signature');
       }
+      final gpbf = u16(pos + 8);
+      final method = u16(pos + 10);
       final compSize = u32(pos + 20);
       final uncompSize = u32(pos + 24);
       final nameLen = u16(pos + 28);
       final extraLen = u16(pos + 30);
       final commentLen = u16(pos + 32);
       final extAttr = u32(pos + 38);
-      if (pos + 46 + nameLen > cdOffset + cdSize) {
-        throw const FormatException('Truncated ZIP entry filename');
+      final lfhOffset = u32(pos + 42);
+
+      if ((gpbf & 0x0001) != 0 || (gpbf & 0x0040) != 0 || method == 99) {
+        throw const FormatException('Encrypted ZIP entries are not supported');
       }
-      final name = utf8.decode(
-        bytes.sublist(pos + 46, pos + 46 + nameLen),
-        allowMalformed: true,
-      );
+      if (compSize == 0xFFFFFFFF || uncompSize == 0xFFFFFFFF || lfhOffset == 0xFFFFFFFF) {
+        throw const FormatException('ZIP64 entry sizes/offsets are not supported');
+      }
+      if (pos + 46 + nameLen + extraLen + commentLen > cdOffset + cdSize) {
+        throw const FormatException('Truncated ZIP entry metadata');
+      }
+      final nameBytes = bytes.sublist(pos + 46, pos + 46 + nameLen);
+      if (nameBytes.contains(0)) {
+        throw const FormatException('Unsafe ZIP entry path: null byte');
+      }
+      final String name;
+      try {
+        name = utf8.decode(nameBytes, allowMalformed: false);
+      } catch (_) {
+        throw const FormatException('Unsafe ZIP entry path: invalid UTF-8');
+      }
       if (name.startsWith('/') ||
           name.startsWith('\\') ||
-          name.contains('..') ||
-          name.contains('\x00')) {
+          RegExp(r'^[a-zA-Z]:').hasMatch(name)) {
         throw FormatException('Unsafe ZIP entry path: $name');
       }
+      final normalized = name.replaceAll('\\', '/');
+      final segments = normalized.split('/');
+      final canonicalParts = <String>[];
+      for (final seg in segments) {
+        if (seg.isEmpty || seg == '.') continue;
+        if (seg == '..' || seg.contains(':')) {
+          throw FormatException('Unsafe ZIP entry path: $name');
+        }
+        final trimmed = seg.replaceAll(RegExp(r'[. ]+$'), '');
+        final base = trimmed.split('.').first.toLowerCase();
+        if (_windowsReservedBaseNames.contains(base)) {
+          throw FormatException('Unsafe ZIP Windows reserved path: $name');
+        }
+        canonicalParts.add(seg);
+      }
+      final canonicalKey = canonicalParts.join('/').toLowerCase();
+      if (canonicalKey.isNotEmpty && !seenLowerNames.add(canonicalKey)) {
+        throw FormatException('Duplicate ZIP entry name rejected: $name');
+      }
+
       final unixMode = (extAttr >> 16) & 0xF000;
       if (unixMode == 0xA000) {
         throw FormatException('ZIP symlink entry rejected: $name');
       }
-      if (compSize > 0 && uncompSize > compSize * maxCompressionRatio) {
+      if (method == 0 && compSize != uncompSize) {
+        throw FormatException('ZIP STORE entry size mismatch: $name');
+      }
+      if (compSize == 0 && uncompSize > 0) {
+        throw FormatException('ZIP compression ratio limit exceeded: $name');
+      }
+      if (compSize > maxTotalUncompressedBytes ||
+          (compSize > 0 && uncompSize > compSize * maxCompressionRatio)) {
         throw FormatException('ZIP compression ratio limit exceeded: $name');
       }
       totalUncompressed += uncompSize;
       if (totalUncompressed > maxTotalUncompressedBytes) {
         throw const FormatException('ZIP uncompressed size limit exceeded');
       }
+
+      // BDK-R36-Z4: Verify Local File Header matches Central Directory when LFH is present
+      if (lfhOffset + 30 > cdOffset || u32(lfhOffset) != 0x04034b50) {
+        throw FormatException('Invalid ZIP Local File Header for: $name');
+      }
+      final lfhGpbf = u16(lfhOffset + 6);
+      final lfhMethod = u16(lfhOffset + 8);
+      final lfhCompSize = u32(lfhOffset + 18);
+      final lfhUncompSize = u32(lfhOffset + 22);
+      final lfhNameLen = u16(lfhOffset + 26);
+      final lfhExtraLen = u16(lfhOffset + 28);
+      if ((lfhGpbf & 0x0001) != 0 || (lfhGpbf & 0x0040) != 0) {
+        throw const FormatException('Encrypted ZIP LFH entry rejected');
+      }
+      if (lfhMethod != method || lfhNameLen != nameLen) {
+        throw FormatException('ZIP LFH/CD mismatch for: $name');
+      }
+      if (lfhOffset + 30 + lfhNameLen + lfhExtraLen > cdOffset) {
+        throw FormatException('Truncated ZIP LFH for: $name');
+      }
+      for (var k = 0; k < nameLen; k++) {
+        if (bytes[lfhOffset + 30 + k] != nameBytes[k]) {
+          throw FormatException('ZIP LFH/CD filename mismatch for: $name');
+        }
+      }
+      if ((lfhGpbf & 0x0008) == 0 &&
+          (lfhCompSize != compSize || lfhUncompSize != uncompSize)) {
+        throw FormatException('ZIP LFH/CD size mismatch for: $name');
+      }
+
       pos += 46 + nameLen + extraLen + commentLen;
+    }
+    if (pos != cdOffset + cdSize) {
+      throw const FormatException('Trailing unparsed bytes in ZIP Central Directory');
     }
   }
 
@@ -7511,6 +7692,7 @@ class BodockModuleManager extends ChangeNotifier {
     final divisor = sep >= 100 ? sep : 100;
 
     if (grid is List &&
+        grade >= 0 &&
         grade < grid.length &&
         grid[grade] is List) {
       final gradeList = grid[grade] as List<dynamic>;
@@ -7689,7 +7871,7 @@ class BodockModuleManager extends ChangeNotifier {
     return jsonDecode(resp.body) as Map<String, dynamic>;
   }
 
-  /// Fetches the Layer 1A System Module registry (`https://bdo.web.app/sysmod/registry.json`).
+  /// Fetches the Layer 1A System Module registry from [sysmodRegistryUrl].
   /// Falls back to an existing cached registry or locally installed sysmod
   /// manifests when offline so already-bootstrapped devices can still start.
   Future<BodockRegistry> fetchSysmodRegistry({bool force = false}) async {
@@ -7737,7 +7919,7 @@ class BodockModuleManager extends ChangeNotifier {
   }
 
   /// Fetches the public Bo-dock Store registry (primary: GitHub Raw `main`,
-  /// fallback: `bodock.web.app` -> [fallbackRegistryUrl] `hijiwho.github.io/Bodock-store`).
+  /// fallback: [storeRegistryUrl] -> [fallbackRegistryUrl] `hijiwho.github.io/Bodock-store`).
   Future<BodockRegistry> fetchRegistry({bool force = false}) async {
     if (isStandalone) {
       return _registry ??
@@ -7793,7 +7975,7 @@ class BodockModuleManager extends ChangeNotifier {
   }
 
   /// Downloads and installs all missing required Layer 1A system modules
-  /// from [sysmodRegistryUrl] (`https://bdo.web.app/sysmod/registry.json`).
+  /// from [sysmodRegistryUrl].
   /// Reports per-module progress via [onProgress] and throws on network failure.
   /// Executes a Frozen-Kernel Root Module bootstrap plan dynamically without
   /// requiring a host binary reinstall. Native Flutter OOBE (`oobe`) is
@@ -8278,6 +8460,16 @@ class BodockModuleManager extends ChangeNotifier {
               bytes[1] != BodockModuleCrypto.magic[1] ||
               bytes[2] != BodockModuleCrypto.magic[2] ||
               bytes[3] != BodockModuleCrypto.magic[3])) {
+        final trimmedHead = utf8.decode(
+          bytes.length > 64 ? bytes.sublist(0, 64) : bytes,
+          allowMalformed: true,
+        ).trimLeft();
+        if (trimmedHead.startsWith('{')) {
+          throw FormatException(
+            '평문 JSON 형식의 .web.BDM 패키지(${manifest.id})는 설치할 수 없습니다. '
+            'index.html과 manifest.json을 포함한 ZIP 기반 .web.BDM 또는 BDEC 암호화 패키지로 다시 패키징해 주세요. 기존 설치된 모듈은 유지됩니다.',
+          );
+        }
         throw FormatException(
           '유효한 .BDM 패키지 형식이 아닙니다 (BDEC 매직 헤더 불일치: ${manifest.id}). 기존 설치된 모듈은 유지됩니다.',
         );
@@ -8410,6 +8602,7 @@ class BodockModuleManager extends ChangeNotifier {
       }
     }
 
+    preflightBdmZipCentralDirectory(bytes);
     final archive = ZipDecoder().decodeBytes(bytes);
     if (kIsWeb) {
       final rawU8 = Uint8List.fromList(bytes);
@@ -8701,6 +8894,34 @@ class BodockModuleManager extends ChangeNotifier {
     String? sourceUrl,
   }) async {
     final rawBytes = bytes is Uint8List ? bytes : Uint8List.fromList(bytes);
+    final trimmedHead = utf8.decode(
+      rawBytes.length > 64 ? rawBytes.sublist(0, 64) : rawBytes,
+      allowMalformed: true,
+    ).trimLeft();
+    if (trimmedHead.startsWith('{')) {
+      throw FormatException(
+        '평문 JSON 형식의 .web.BDM 파일(${fileName ?? sourceUrl ?? '패키지'})은 직접 설치할 수 없습니다. '
+        'ZIP 아카이브(.web.BDM: index.html + manifest.json)로 패키징하거나, URL 설치 탭에서 웹 앱 주소를 직접 입력해 주세요.',
+      );
+    }
+    if (rawBytes.length >= 4 &&
+        rawBytes[0] == 0x42 &&
+        rawBytes[1] == 0x44 &&
+        rawBytes[2] == 0x45 &&
+        rawBytes[3] == 0x43) {
+      throw FormatException(
+        '암호화된 BDEC 패키지(${fileName ?? '파일'})는 서드파티 아카이브로 직접 열 수 없습니다. Bo-dock 스토어 카탈로그에서 설치해 주세요.',
+      );
+    }
+    try {
+      preflightBdmZipCentralDirectory(rawBytes);
+    } on FormatException catch (e) {
+      final msg = e.message.toLowerCase();
+      if (msg.contains('..') || msg.contains('path') || msg.contains('traversal') || msg.contains('unsafe')) {
+        throw StateError('Zip-slip blocked: ${e.message}');
+      }
+      rethrow;
+    }
     final archive = ZipDecoder().decodeBytes(rawBytes);
 
     ArchiveFile? manifestEntry;
