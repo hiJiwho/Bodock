@@ -331,7 +331,11 @@ class BodockAbSlotStore {
         _records[moduleId] = existing;
         try {
           await _persistIndex();
-        } catch (_) {}
+        } catch (rollbackErr) {
+          debugPrint(
+            '[BodockAbSlotStore] Failed to persist rollback index for $moduleId: $rollbackErr',
+          );
+        }
       }
       rethrow;
     }
@@ -380,7 +384,11 @@ class BodockAbSlotStore {
       if (existing != null) {
         try {
           await _persistIndex();
-        } catch (_) {}
+        } catch (rollbackErr) {
+          debugPrint(
+            '[BodockAbSlotStore] Failed to restore previous index for $moduleId: $rollbackErr',
+          );
+        }
       }
       rethrow;
     }
@@ -622,7 +630,11 @@ class BodockAbSlotStore {
           if (await tmp.exists()) {
             await tmp.delete();
           }
-        } catch (_) {}
+        } catch (e) {
+          debugPrint(
+            '[BodockAbSlotStore] Failed to remove temp byte file ${tmp.path}: $e',
+          );
+        }
       }
     }
   }
@@ -644,7 +656,11 @@ class BodockAbSlotStore {
           if (await tmp.exists()) {
             await tmp.delete();
           }
-        } catch (_) {}
+        } catch (e) {
+          debugPrint(
+            '[BodockAbSlotStore] Failed to remove temp string file ${tmp.path}: $e',
+          );
+        }
       }
     }
   }

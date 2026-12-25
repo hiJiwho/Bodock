@@ -411,7 +411,9 @@ class BodockSafePrefsGuard {
     } finally {
       try {
         if (tmpFile.existsSync()) tmpFile.deleteSync();
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[BodockSafePrefs] Failed to remove temp prefs file ${tmpFile.path}: $e');
+      }
     }
   }
 
@@ -453,7 +455,9 @@ class BodockSafePrefsGuard {
       } finally {
         try {
           if (await tmpFile.exists()) await tmpFile.delete();
-        } catch (_) {}
+        } catch (e) {
+          debugPrint('[BodockSafePrefs] Failed to remove temp prefs file ${tmpFile.path}: $e');
+        }
         if (identical(_writeChains[filePath], chain)) {
           _writeChains.remove(filePath);
         }

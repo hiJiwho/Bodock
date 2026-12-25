@@ -387,7 +387,9 @@ class BodockSyscalls {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.reload();
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockSyscalls] reloadStorage failed: $e');
+    }
   }
 
   Future<dynamic> kvGet(String namespace, String key) async {
