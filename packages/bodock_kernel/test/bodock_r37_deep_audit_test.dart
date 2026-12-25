@@ -162,28 +162,32 @@ void main() {
     testWidgets('Sp11 upgrade path via BodockModuleView (_delegateToWebViewSysMod) registers core services even when webview is already installed', (tester) async {
       final manager = BodockModuleManager(syscalls: BodockSyscalls());
       // Pre-seed only webview ('second-layer') in EVC runtime without calling loadLocalState or ensureWebViewHostSystemModuleOnce.
-      final tmpDir = await Directory.systemTemp.createTemp('bodock_r37_sp11_');
-      addTearDown(() async {
-        if (await tmpDir.exists()) await tmpDir.delete(recursive: true);
+      late Directory tmpDir;
+      late BodockEvcRuntime rt;
+      await tester.runAsync(() async {
+        tmpDir = await Directory.systemTemp.createTemp('bodock_r37_sp11_');
+        final abStore = BodockAbSlotStore(tmpDir);
+        await abStore.init();
+        final bridge = BodockRootBridge();
+        await bridge.init();
+        await abStore.silentAbUpdate(
+          moduleId: 'second-layer',
+          tier: 'system',
+          version: '2.0.0',
+          encryptedBytes: _buildMinimalZip({
+            'manifest.json': utf8.encode(jsonEncode({
+              'id': 'second-layer',
+              'name': 'Second-Layer',
+              'version': '2.0.0',
+              'tier': 'system',
+            })),
+          }),
+        );
+        rt = BodockEvcRuntime(abStore: abStore, bridge: bridge);
       });
-      final abStore = BodockAbSlotStore(tmpDir);
-      await abStore.init();
-      final bridge = BodockRootBridge();
-      await bridge.init();
-      await abStore.silentAbUpdate(
-        moduleId: 'second-layer',
-        tier: 'system',
-        version: '2.0.0',
-        encryptedBytes: _buildMinimalZip({
-          'manifest.json': utf8.encode(jsonEncode({
-            'id': 'second-layer',
-            'name': 'Second-Layer',
-            'version': '2.0.0',
-            'tier': 'system',
-          })),
-        }),
-      );
-      final rt = BodockEvcRuntime(abStore: abStore, bridge: bridge);
+      addTearDown(() {
+        if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
+      });
       expect(rt.resolveInstalledModuleId('webview'), isNotNull);
       expect(manager.installedServices.where((m) => m.id == 'timetable'), isEmpty);
 
@@ -210,7 +214,11 @@ void main() {
           ),
         ),
       );
-      await tester.pump(const Duration(milliseconds: 200));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        if (manager.installedServices.any((m) => m.id == 'timetable')) break;
+      }
 
       final serviceIds = manager.installedServices.map((m) => m.id).toSet();
       expect(serviceIds, containsAll(const [
