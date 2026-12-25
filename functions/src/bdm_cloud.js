@@ -1459,7 +1459,14 @@ async function handleClassSharedFiles(school, classId, url, env, authHeaders, co
         } else {
         const notesData = JSON.parse(notesText);
         if (notesData && typeof notesData === 'object') {
-          notes = (Array.isArray(notesData) ? notesData : Object.values(notesData)).filter(Boolean);
+          const rawList = Array.isArray(notesData)
+            ? notesData
+            : (Array.isArray(notesData.items)
+              ? notesData.items
+              : (notesData.items && typeof notesData.items === 'object'
+                ? Object.values(notesData.items)
+                : Object.values(notesData)));
+          notes = rawList.filter(Boolean);
           notesStatus = notes.length > 0 ? 'ok' : 'empty';
         } else {
           notesStatus = 'empty';

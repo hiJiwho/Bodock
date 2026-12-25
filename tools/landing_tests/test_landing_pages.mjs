@@ -14,7 +14,7 @@ for (const [name, html] of [['bodock', bodockHtml], ['codock', codockHtml]]) {
   assert.ok(html.includes('753210.xyz'), `${name}: must reference canonical 753210.xyz`);
 }
 
-assert.ok(bodockHtml.includes('Bo-dock'), 'bodock landing must mention Bo-dock');
+assert.ok(bodockHtml.includes('Bodock') || bodockHtml.includes('Bo-dock'), 'bodock landing must mention Bodock');
 assert.ok(codockHtml.includes('Codock'), 'codock landing must mention Codock');
 
 // --- Fix 1: apps/bodock_class/web/index.html ROUTES redirect guard & .firebaserc deduplication ---

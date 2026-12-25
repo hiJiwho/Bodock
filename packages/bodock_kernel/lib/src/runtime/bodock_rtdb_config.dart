@@ -4,7 +4,6 @@
 /// - `BodockModuleManager` (`sys-rtdb`, classroom alert polling/SSE, CloudDock QR)
 /// - `BodockTimetableAdjustmentService`, `BodockSpecialRoomService`,
 ///   `BodockMealVoteService` (`teacher_parity_service.dart`)
-/// - `TeacherConsoleConstants.rtdbBaseUrl` (`apps/bodock_teacher_web`)
 ///
 /// NOTE: Keep this value synchronized with the Firebase project where
 /// `database.rules.json` is deployed (see `docs/RTDB_RULES_DEPLOYMENT.md`).
@@ -20,6 +19,9 @@ const String kBodockFirebaseApiKey = String.fromEnvironment(
 
 /// Builds a Firebase RTDB REST URI for [path] under [baseUrl], appending
 /// `?auth=<idToken>` when [idToken] is non-empty.
+///
+/// R36 (BDK-R36-N7): Rejects path-traversal segments (`.` / `..`) and query/fragment
+/// injection (`?` / `#`) in [path].
 Uri buildBodockRtdbUri(
   String baseUrl,
   String path, {
@@ -27,6 +29,25 @@ Uri buildBodockRtdbUri(
 }) {
   final cleanBase = baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
   var cleanPath = path.trim().replaceAll(RegExp(r'^/+|/+$'), '');
+  if (cleanPath.contains('?') ||
+      cleanPath.contains('#') ||
+      cleanPath.contains('\\')) {
+    throw ArgumentError.value(
+      path,
+      'path',
+      'RTDB path must not contain ?, #, or backslashes',
+    );
+  }
+  final segments = cleanPath.split('/');
+  for (final seg in segments) {
+    if (seg == '.' || seg == '..') {
+      throw ArgumentError.value(
+        path,
+        'path',
+        'RTDB path must not contain traversal segments',
+      );
+    }
+  }
   if (!cleanPath.endsWith('.json')) {
     cleanPath = '$cleanPath.json';
   }

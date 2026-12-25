@@ -1218,8 +1218,13 @@ export default {
       if (path === '/api/comcigan/by-school') {
         const region = (url.searchParams.get('region') || '').trim().slice(0, MAX_QUERY_LEN);
         const school = (url.searchParams.get('school') || '').trim().slice(0, MAX_QUERY_LEN);
-        const grade = parsePositiveInt(url.searchParams.get('grade'), 1);
-        const classNo = parsePositiveInt(url.searchParams.get('class'), 1);
+        const rawGrade = url.searchParams.get('grade');
+        const rawClass = url.searchParams.get('class');
+        const grade = rawGrade === null || rawGrade === '' ? 1 : Number(rawGrade);
+        const classNo = rawClass === null || rawClass === '' ? 1 : Number(rawClass);
+        if (!Number.isInteger(grade) || grade < 1 || grade > 12 || !Number.isInteger(classNo) || classNo < 1 || classNo > 60) {
+          return buildFallbackResponse('학년·반 값이 올바르지 않습니다.', { errorCode: 'INVALID_GRADE_CLASS' });
+        }
         if (!school) {
           return buildFallbackResponse('school 파라미터가 필요합니다.');
         }
@@ -1256,8 +1261,13 @@ export default {
       if (path === '/api/comcigan/by-neis') {
         const office = (url.searchParams.get('office') || '').trim().slice(0, MAX_QUERY_LEN);
         const neisCode = (url.searchParams.get('neisCode') || url.searchParams.get('code') || '').trim().slice(0, MAX_QUERY_LEN);
-        const grade = parsePositiveInt(url.searchParams.get('grade'), 1);
-        const classNo = parsePositiveInt(url.searchParams.get('class'), 1);
+        const rawGrade = url.searchParams.get('grade');
+        const rawClass = url.searchParams.get('class');
+        const grade = rawGrade === null || rawGrade === '' ? 1 : Number(rawGrade);
+        const classNo = rawClass === null || rawClass === '' ? 1 : Number(rawClass);
+        if (!Number.isInteger(grade) || grade < 1 || grade > 12 || !Number.isInteger(classNo) || classNo < 1 || classNo > 60) {
+          return buildFallbackResponse('학년·반 값이 올바르지 않습니다.', { errorCode: 'INVALID_GRADE_CLASS' });
+        }
         if (!office || !neisCode) {
           return buildFallbackResponse('office 및 neisCode 파라미터가 필요합니다.');
         }

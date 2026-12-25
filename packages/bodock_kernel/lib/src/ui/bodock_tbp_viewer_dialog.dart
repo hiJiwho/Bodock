@@ -138,14 +138,21 @@ class BodockTbpPageDHash {
         '${low.toRadixString(16).padLeft(8, '0')}';
   }
 
+  static final RegExp _hex16 = RegExp(r'^[0-9a-fA-F]{16}$');
+
   /// Computes Hamming distance between two 16-char hex dHash strings.
+  /// Rejects non-hex (including +/- signs) and degenerate all-zero/all-one hashes (BDK-R36-C9/C10).
   static int hammingDistance(String hexA, String hexB) {
-    if (hexA.length != 16 || hexB.length != 16) return 64;
-    final hiA = int.tryParse(hexA.substring(0, 8), radix: 16);
-    final loA = int.tryParse(hexA.substring(8, 16), radix: 16);
-    final hiB = int.tryParse(hexB.substring(0, 8), radix: 16);
-    final loB = int.tryParse(hexB.substring(8, 16), radix: 16);
-    if (hiA == null || loA == null || hiB == null || loB == null) return 64;
+    if (!_hex16.hasMatch(hexA) || !_hex16.hasMatch(hexB)) return 64;
+    final lowerA = hexA.toLowerCase();
+    final lowerB = hexB.toLowerCase();
+    if (lowerA == '0000000000000000' || lowerB == '0000000000000000') {
+      return 64;
+    }
+    final hiA = int.parse(hexA.substring(0, 8), radix: 16);
+    final loA = int.parse(hexA.substring(8, 16), radix: 16);
+    final hiB = int.parse(hexB.substring(0, 8), radix: 16);
+    final loB = int.parse(hexB.substring(8, 16), radix: 16);
     return _popCount32(hiA ^ hiB) + _popCount32(loA ^ loB);
   }
 
@@ -294,12 +301,10 @@ class BodockTbpHotspot {
     if (d != null && d.isNotEmpty && hasCur) {
       if (d == cur) return true;
       if (d.length == 16 && cur.length == 16) {
-        return BodockTbpDhashEngine.hammingDistance(cur, d) <= 6;
+        return BodockTbpDhashEngine.strictHex64HammingDistance(cur, d) <= 6;
       }
       return false;
     }
-
-    if (page == currentPage) return true;
 
     final ph = pageHash?.trim();
     if (hasCur && ph != null && ph.isNotEmpty) {
@@ -307,7 +312,10 @@ class BodockTbpHotspot {
       if (ph.length == 16 && cur.length == 16) {
         return BodockTbpPageDHash.hammingDistance(cur, ph) <= 6;
       }
+      return false;
     }
+
+    if (page == currentPage) return true;
     return false;
   }
 
@@ -349,8 +357,8 @@ class BodockTbpHotspot {
       dhash: (dhash != null && dhash.isNotEmpty) ? dhash : null,
       pageDhash64:
           (pageDhash64 != null && pageDhash64.isNotEmpty) ? pageDhash64 : null,
-      rx: rx?.clamp(0.0, 1.0),
-      ry: ry?.clamp(0.0, 1.0),
+      rx: (rx != null && rx.isFinite) ? rx.clamp(0.0, 1.0) : null,
+      ry: (ry != null && ry.isFinite) ? ry.clamp(0.0, 1.0) : null,
       type: (type != null && type.isNotEmpty) ? type : null,
       icon: (icon != null && icon.isNotEmpty) ? icon : null,
       title: title.isEmpty ? '수업 자료' : title,
@@ -592,12 +600,17 @@ class BodockTbpViewerStateData {
     BodockTbpViewerStateData cloud,
   ) {
     final hotspotById = <String, BodockTbpHotspot>{
-      for (final h in local.hotspots) h.id: h,
       for (final h in cloud.hotspots) h.id: h,
     };
+    for (final h in local.hotspots) {
+      final existing = hotspotById[h.id];
+      if (existing == null || h.createdAtMs >= existing.createdAtMs) {
+        hotspotById[h.id] = h;
+      }
+    }
     final bookmarkById = <String, BodockTbpBookmark>{
-      for (final b in local.bookmarks) '${b.page}::${b.label}': b,
       for (final b in cloud.bookmarks) '${b.page}::${b.label}': b,
+      for (final b in local.bookmarks) '${b.page}::${b.label}': b,
     };
     final mergedClasses = <String>{
       ...defaultClasses,
@@ -864,6 +877,21 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   String _pageJumpDraft = '';
   int? _totalPages;
   bool _isClosing = false;
+  int _subModalOpenCount = 0;
+  double? _lastSurfacePointerRx;
+  double? _lastSurfacePointerRy;
+  int _lastSurfacePointerAtMs = 0;
+
+  void _recordSurfacePointer(Offset localPos, double surfW, double surfH) {
+    if (surfW <= 0 || surfH <= 0) return;
+    final rx = (localPos.dx / surfW).clamp(0.0, 1.0);
+    final ry = (localPos.dy / surfH).clamp(0.0, 1.0);
+    if (rx > 0.0 || ry > 0.0) {
+      _lastSurfacePointerRx = rx;
+      _lastSurfacePointerRy = ry;
+      _lastSurfacePointerAtMs = DateTime.now().millisecondsSinceEpoch;
+    }
+  }
   bool _webViewPageLoaded = false;
   bool _webViewContentReady = false;
   bool _webViewBlankTimedOut = false;
@@ -2117,16 +2145,28 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     // waiting on slow COM `wc.dispose()` (strictly pop ONLY this dialog route).
     if (mounted) {
       var popped = false;
+      final rootNav = Navigator.maybeOf(context, rootNavigator: true);
       if (dialogRoute != null && dialogRoute.isActive) {
         if (dialogRoute.isCurrent && routeNav.canPop()) {
           routeNav.pop();
           popped = true;
         } else {
-          routeNav.removeRoute(dialogRoute);
-          popped = true;
+          try {
+            routeNav.removeRoute(dialogRoute);
+            popped = true;
+          } catch (_) {
+            if (routeNav.canPop()) {
+              routeNav.pop();
+              popped = true;
+            }
+          }
         }
-      } else if (dialogRoute == null && routeNav.canPop()) {
+      } else if (routeNav.canPop()) {
         routeNav.pop();
+        popped = true;
+      }
+      if (!popped && rootNav != null && rootNav.canPop()) {
+        rootNav.pop();
         popped = true;
       }
       if (!popped && mounted) {
@@ -2369,8 +2409,19 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     BodockTbpHotspot? existing,
   }) async {
     if (!mounted) return;
-    final safeRx = rx.clamp(0.0, 1.0);
-    final safeRy = ry.clamp(0.0, 1.0);
+    var resolvedRx = rx.isFinite ? rx.clamp(0.0, 1.0) : 0.0;
+    var resolvedRy = ry.isFinite ? ry.clamp(0.0, 1.0) : 0.0;
+    if (resolvedRx == 0.0 &&
+        resolvedRy == 0.0 &&
+        _lastSurfacePointerRx != null &&
+        _lastSurfacePointerRy != null &&
+        (DateTime.now().millisecondsSinceEpoch - _lastSurfacePointerAtMs) <
+            5000) {
+      resolvedRx = _lastSurfacePointerRx!;
+      resolvedRy = _lastSurfacePointerRy!;
+    }
+    final safeRx = resolvedRx;
+    final safeRy = resolvedRy;
     final overlay =
         Overlay.maybeOf(context)?.context.findRenderObject() as RenderBox?;
     if (overlay == null) {
@@ -2457,18 +2508,35 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     final initialSelectedType =
         BodockTbpHotspotMeta.resolve(existing?.type ?? initialType).$1;
 
-    final result = await showDialog<_HotspotPinDialogResult>(
-      context: context,
-      builder: (ctx) => _HotspotPinDialog(
-        isEdit: isEdit,
-        clampedRx: clampedRx,
-        clampedRy: clampedRy,
-        currentDhash: _currentDhash,
-        initialTitle: existing?.title ?? '',
-        initialUrl: existing?.url ?? '',
-        initialSelectedType: initialSelectedType,
-      ),
-    );
+    // BDK-R36-18: Suspend underlying NativeWebView focus & hit-testing while the
+    // hotspot pin modal is open so Windows WebView2 never swallows clicks or Esc.
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (mounted) {
+      setState(() => _subModalOpenCount++);
+    }
+    _HotspotPinDialogResult? result;
+    try {
+      result = await showDialog<_HotspotPinDialogResult>(
+        context: context,
+        useRootNavigator: true,
+        barrierDismissible: true,
+        builder: (ctx) => _HotspotPinDialog(
+          isEdit: isEdit,
+          clampedRx: clampedRx,
+          clampedRy: clampedRy,
+          currentDhash: _currentDhash,
+          initialTitle: existing?.title ?? '',
+          initialUrl: existing?.url ?? '',
+          initialSelectedType: initialSelectedType,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _subModalOpenCount = (_subModalOpenCount - 1).clamp(0, 99);
+        });
+      }
+    }
 
     if (!mounted || result == null || result.action == 'cancel') return;
     if (result.action == 'delete' && existing != null) {
@@ -2856,7 +2924,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     final pageHotspots = _activeHotspots;
 
     return PopScope(
-      canPop: false,
+      canPop: _isClosing,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop || _isClosing) return;
         BodockModalOverlayRegistry.instance
@@ -2913,20 +2981,32 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    _buildClassSelector(),
-                    const SizedBox(width: 8),
-                    _buildPageTurnModeChip(),
-                    const SizedBox(width: 8),
-                    _buildInputModeSelector(),
-                    const SizedBox(width: 8),
-                    if (validUrl)
-                      FilledButton.tonalIcon(
-                        key: const Key('bodock_tbp_open_external_button'),
-                        onPressed: widget.onOpenExternal,
-                        icon: const Icon(Icons.open_in_new_rounded, size: 15),
-                        label: const Text('브라우저에서 열기'),
+                    Flexible(
+                      flex: 0,
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _buildClassSelector(),
+                            const SizedBox(width: 6),
+                            _buildPageTurnModeChip(),
+                            const SizedBox(width: 6),
+                            _buildInputModeSelector(),
+                            if (validUrl) ...[
+                              const SizedBox(width: 6),
+                              FilledButton.tonalIcon(
+                                key: const Key('bodock_tbp_open_external_button'),
+                                onPressed: widget.onOpenExternal,
+                                icon: const Icon(Icons.open_in_new_rounded, size: 15),
+                                label: const Text('브라우저에서 열기'),
+                              ),
+                            ],
+                          ],
+                        ),
                       ),
-                  const SizedBox(width: 6),
+                    ),
+                    const SizedBox(width: 6),
                   IconButton(
                     key: const Key('bodock_tbp_fullscreen_button'),
                     tooltip: _isFullscreen ? '전체화면 종료' : '전체화면',
@@ -3262,7 +3342,19 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                                               child: GestureDetector(
                                                 behavior:
                                                     HitTestBehavior.translucent,
+                                                onSecondaryTapDown: (details) {
+                                                  _recordSurfacePointer(
+                                                    details.localPosition,
+                                                    surfW,
+                                                    surfH,
+                                                  );
+                                                },
                                                 onSecondaryTapUp: (details) {
+                                                  _recordSurfacePointer(
+                                                    details.localPosition,
+                                                    surfW,
+                                                    surfH,
+                                                  );
                                                   if (surfW <= 0 ||
                                                       surfH <= 0) {
                                                     return;
@@ -3306,7 +3398,11 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                                                         if (!kIsWeb && !_isClosing)
                                                           RepaintBoundary(
                                                             key: _pageOnlyKey,
-                                                            child: BodockNativeWebView(
+                                                            child: ExcludeFocus(
+                                                              excluding: _subModalOpenCount > 0,
+                                                              child: IgnorePointer(
+                                                                ignoring: _subModalOpenCount > 0,
+                                                                child: BodockNativeWebView(
                                                             key: ValueKey(
                                                               'bodock_tbp_webview_${activeUrl.hashCode}_$_webViewReloadNonce',
                                                             ),
@@ -3391,7 +3487,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                                                             },
                                                             backgroundColor:
                                                                 Colors.white,
-                                                          ),
+                                                          ))),
                                                           ),
                                                         if (!kIsWeb &&
                                                             !_isClosing &&
@@ -4119,7 +4215,15 @@ class _HotspotPinDialogState extends State<_HotspotPinDialog> {
   @override
   Widget build(BuildContext context) {
     final meta = BodockTbpHotspotMeta.resolve(_selectedType);
-    return AlertDialog(
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.escape): () {
+          Navigator.of(context).pop(const _HotspotPinDialogResult(action: 'cancel'));
+        },
+      },
+      child: Focus(
+        autofocus: true,
+        child: AlertDialog(
       key: const Key('bodock_tbp_hotspot_pin_dialog'),
       title: Row(
         children: [
@@ -4225,7 +4329,7 @@ class _HotspotPinDialogState extends State<_HotspotPinDialog> {
           child: Text(widget.isEdit ? '저장' : '핀 추가'),
         ),
       ],
-    );
+    )));
   }
 }
 

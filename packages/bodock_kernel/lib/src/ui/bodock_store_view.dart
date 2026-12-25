@@ -4,7 +4,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter/services.dart';
 
 import '../evc/bodock_bdm_spec.dart' show BodockModKind;
 import '../models/bodock_module.dart';
@@ -721,23 +721,148 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          SnackBar(
-            content: Text('${isUpdate ? '업데이트' : '설치'} 실패: $e'),
-            backgroundColor: BodockSurfaceTokens.danger,
-            behavior: SnackBarBehavior.floating,
-            persist: false,
-            action: SnackBarAction(
-              label: '재시도',
-              textColor: Colors.white,
-              onPressed: () => _installOrUpdate(module, isUpdate: isUpdate),
-            ),
-          ),
+        await _showBdmInstallErrorDialog(
+          moduleName: module.name,
+          isUpdate: isUpdate,
+          error: e,
+          onRetry: () => _installOrUpdate(module, isUpdate: isUpdate),
         );
       }
     } finally {
       if (mounted) setState(() => _busyIds.remove(module.id));
     }
+  }
+
+
+  Future<void> _showBdmInstallErrorDialog({
+    required String moduleName,
+    required bool isUpdate,
+    required Object error,
+    VoidCallback? onRetry,
+  }) async {
+    final raw = error.toString();
+    final isPlainJson = raw.contains('평문 JSON') ||
+        (raw.contains('FormatException') && raw.contains('.web.BDM'));
+    final isBdecMismatch = raw.contains('BDEC') || raw.contains('매직 헤더');
+    final isShaMismatch = raw.contains('SHA-256');
+    final cause = isPlainJson
+        ? '평문 JSON 형식의 .web.BDM 패키지이거나 올바른 ZIP 아카이브 구조가 아닙니다.'
+        : (isBdecMismatch
+            ? '암호화(.BDM BDEC) 헤더가 손상되었거나 지원하지 않는 패키지 형식입니다.'
+            : (isShaMismatch
+                ? '패키지 무결성(SHA-256 해시) 검증에 실패했습니다.'
+                : '패키지 다운로드 또는 설치 검증 중 오류가 발생했습니다.'));
+    final steps = isPlainJson
+        ? <String>[
+            '1. index.html과 manifest.json이 포함된 ZIP 기반 .web.BDM으로 다시 패키징해 주세요.',
+            '2. 외부 웹 앱 URL만 등록하려면 스토어 상단 [외부 모듈 설치] → [URL 설치] 탭을 이용해 주세요.',
+            '3. 기존에 설치된 모듈은 안전하게 유지됩니다.',
+          ]
+        : <String>[
+            '1. 네트워크 연결 상태와 스토어 카탈로그 새로고침을 확인해 주세요.',
+            '2. 문제가 반복되면 아래 진단 내용을 복사해 관리자에게 전달해 주세요.',
+            '3. 기존에 설치된 모듈은 변경되지 않고 유지됩니다.',
+          ];
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (dialogCtx) => AlertDialog(
+        key: const Key('bodock_store_bdm_error_dialog'),
+        icon: const Icon(
+          Icons.error_outline_rounded,
+          color: BodockSurfaceTokens.danger,
+          size: 30,
+        ),
+        title: Text(
+          '$moduleName ${isUpdate ? '업데이트' : '설치'} 실패',
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+        ),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '원인: $cause',
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: BodockSurfaceTokens.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  '해결 방법',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: BodockSurfaceTokens.accent,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                for (final step in steps)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(
+                      step,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: BodockSurfaceTokens.textSecondary,
+                        height: 1.45,
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: BodockSurfaceTokens.surfaceAlt,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: BodockSurfaceTokens.outline),
+                  ),
+                  child: SelectableText(
+                    raw,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontFamily: 'monospace',
+                      color: BodockSurfaceTokens.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton.icon(
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: '$moduleName: $raw'));
+              ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                const SnackBar(content: Text('진단 오류 내용을 복사했습니다.')),
+              );
+            },
+            icon: const Icon(Icons.copy_rounded, size: 15),
+            label: const Text('오류 복사'),
+          ),
+          if (onRetry != null)
+            TextButton(
+              onPressed: () {
+                Navigator.of(dialogCtx).pop();
+                onRetry();
+              },
+              child: const Text('다시 시도'),
+            ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(),
+            child: const Text('확인'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _updateAll({List<BodockModuleManifest>? targets}) async {
@@ -963,7 +1088,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         backgroundColor: BodockSurfaceTokens.surfaceAlt,
         selectedColor: BodockSurfaceTokens.accentSoft,
         side: const BorderSide(color: BodockSurfaceTokens.outline),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         labelStyle: BodockTextStyles.label.copyWith(
           color: BodockSurfaceTokens.textPrimary,
           fontWeight: FontWeight.w600,
@@ -1295,11 +1420,10 @@ class _BodockStoreViewState extends State<BodockStoreView> {
               if (_filter != 'updates_sysmod')
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
-                  child: SingleChildScrollView(
+                  child: LayoutBuilder(
                     key: const Key('bodock_store_purpose_tags_row'),
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
+                    builder: (context, constraints) {
+                      final chips = <Widget>[
                         FilterChip(
                           key: const Key('bodock_store_tag_chip_all'),
                           label: const Text(
@@ -1313,8 +1437,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                           materialTapTargetSize:
                               MaterialTapTargetSize.shrinkWrap,
                         ),
-                        for (final tag in BodockStoreCuration.purposeTags) ...[
-                          const SizedBox(width: 6),
+                        for (final tag in BodockStoreCuration.purposeTags)
                           FilterChip(
                             key: Key('bodock_store_tag_chip_${tag.id}'),
                             avatar: Icon(
@@ -1342,9 +1465,26 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                             materialTapTargetSize:
                                 MaterialTapTargetSize.shrinkWrap,
                           ),
-                        ],
-                      ],
-                    ),
+                      ];
+                      if (constraints.maxWidth >= 600) {
+                        return Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: chips,
+                        );
+                      }
+                      return SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            for (var i = 0; i < chips.length; i++) ...[
+                              if (i > 0) const SizedBox(width: 6),
+                              chips[i],
+                            ],
+                          ],
+                        ),
+                      );
+                    },
                   ),
                 ),
               if (_filter != 'updates_sysmod')
@@ -1662,12 +1802,33 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     );
   }
 
+  Set<String> _computeQuickExploreShownIds(
+    List<BodockModuleManifest> visibleCatalog,
+  ) {
+    final byCanonical = <String, BodockModuleManifest>{};
+    for (final m in visibleCatalog) {
+      byCanonical.putIfAbsent(BodockStoreCuration.normalizeId(m.id), () => m);
+    }
+    final shownIds = <String>{};
+    for (final sec in BodockStoreCuration.quickExploreSections) {
+      final matchedIds = <String>[];
+      for (final id in sec.moduleIds) {
+        if (shownIds.contains(id)) continue;
+        if (byCanonical.containsKey(id)) matchedIds.add(id);
+      }
+      if (matchedIds.length >= 2) {
+        shownIds.addAll(matchedIds);
+      }
+    }
+    return shownIds;
+  }
+
   Widget _buildQuickExploreSection(List<BodockModuleManifest> visibleCatalog) {
     final byCanonical = <String, BodockModuleManifest>{};
     for (final m in visibleCatalog) {
       byCanonical.putIfAbsent(BodockStoreCuration.normalizeId(m.id), () => m);
     }
-
+    final shownIds = <String>{};
     final activeSections = <({
       BodockStoreQuickSection section,
       List<BodockModuleManifest> modules,
@@ -1675,10 +1836,14 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     for (final sec in BodockStoreCuration.quickExploreSections) {
       final matched = <BodockModuleManifest>[];
       for (final id in sec.moduleIds) {
+        if (shownIds.contains(id)) continue;
         final mod = byCanonical[id];
         if (mod != null) matched.add(mod);
       }
       if (matched.length >= 2) {
+        for (final m in matched) {
+          shownIds.add(BodockStoreCuration.normalizeId(m.id));
+        }
         activeSections.add((section: sec, modules: matched));
       }
     }
@@ -1723,11 +1888,11 @@ class _BodockStoreViewState extends State<BodockStoreView> {
           ),
           const SizedBox(height: 6),
           SizedBox(
-            height: 92,
+            height: 112,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: entry.modules.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              separatorBuilder: (_, _) => const SizedBox(width: 10),
               itemBuilder: (context, idx) {
                 final mod = entry.modules[idx];
                 final displayName =
@@ -1744,8 +1909,8 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                     }
                   },
                   child: Container(
-                    width: 176,
-                    padding: const EdgeInsets.all(10),
+                    width: 248,
+                    padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
                       color: BodockSurfaceTokens.surface,
                       borderRadius: BorderRadius.circular(12),
@@ -1765,41 +1930,46 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
-                                  fontSize: 12.5,
+                                  fontSize: 13,
                                   fontWeight: FontWeight.w700,
                                   color: BodockSurfaceTokens.textPrimary,
                                 ),
                               ),
                             ),
-                          ],
-                        ),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Expanded(
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: BodockSurfaceTokens.accentSoft,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
                               child: Text(
-                                bodockDisplayDescription(
-                                  mod.id,
-                                  fallback: mod.description,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                                isInstalled ? '열기' : '설치',
                                 style: const TextStyle(
                                   fontSize: 11,
-                                  color: BodockSurfaceTokens.textSecondary,
+                                  fontWeight: FontWeight.w700,
+                                  color: BodockSurfaceTokens.accent,
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 4),
-                            Text(
-                              isInstalled ? '열기' : '설치',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: BodockSurfaceTokens.accent,
-                              ),
-                            ),
                           ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          bodockDisplayDescription(
+                            mod.id,
+                            fallback: mod.description,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            height: 1.35,
+                            color: BodockSurfaceTokens.textSecondary,
+                          ),
                         ),
                       ],
                     ),
@@ -1853,9 +2023,12 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       );
     }
     if (_filter != 'all') {
-      labels.add(_filter == 'sysmod'
-          ? '시스템'
-          : (_filter == 'firstmod' ? '기본 모듈' : '서드파티'));
+      labels.add(switch (_filter) {
+        'sysmod' => '시스템',
+        'firstmod' => '기본 모듈',
+        'second' || 'secondmod' => '세컨드파티',
+        _ => '서드파티',
+      });
     }
     return labels;
   }
@@ -1994,8 +2167,48 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       );
     }
 
+    final isWideViewport = MediaQuery.sizeOf(context).width >= 600;
     final showQuickExplore =
-        _filter == 'all' && !hasQuery && !hasActiveTag && filtered.length >= 3;
+        isWideViewport && _filter == 'all' && !hasQuery && !hasActiveTag && filtered.length >= 3;
+    bool hasPendingUpgrade(BodockModuleManifest m) {
+      final normId = BodockStoreCuration.normalizeId(m.id);
+      if (widget.manager.availableUpdates.any(
+        (u) => BodockStoreCuration.normalizeId(u.id) == normId,
+      )) {
+        return true;
+      }
+      for (final inst in widget.manager.installedModules) {
+        if (BodockStoreCuration.normalizeId(inst.id) == normId &&
+            _compareVersions(m.version, inst.version) > 0) {
+          return true;
+        }
+      }
+      return false;
+    }
+    final installedCanonSet = widget.manager.installedModules
+        .map((m) => BodockStoreCuration.normalizeId(m.id))
+        .toSet();
+    final quickExplorePool = showQuickExplore
+        ? baseVisible
+            .where(
+              (m) =>
+                  !hasPendingUpgrade(m) &&
+                  !installedCanonSet.contains(BodockStoreCuration.normalizeId(m.id)),
+            )
+            .toList(growable: false)
+        : const <BodockModuleManifest>[];
+    final quickExploreShownIds = showQuickExplore
+        ? _computeQuickExploreShownIds(quickExplorePool)
+        : const <String>{};
+    final catalogItems = showQuickExplore && quickExploreShownIds.isNotEmpty
+        ? filtered
+            .where(
+              (m) => !quickExploreShownIds.contains(
+                BodockStoreCuration.normalizeId(m.id),
+              ),
+            )
+            .toList(growable: false)
+        : filtered;
     final headerCount = showQuickExplore ? 2 : 1;
 
     return CallbackShortcuts(
@@ -2025,7 +2238,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
             physics: const AlwaysScrollableScrollPhysics(),
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             padding: const EdgeInsets.all(16),
-            itemCount: filtered.length + headerCount,
+            itemCount: catalogItems.length + headerCount,
             separatorBuilder: (_, _) => const SizedBox(height: 10),
             itemBuilder: (context, index) {
               if (index == 0) {
@@ -2072,7 +2285,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
               if (showQuickExplore && index == 1) {
                 return _buildQuickExploreSection(baseVisible);
               }
-              return _buildModuleCard(filtered[index - headerCount]);
+              return _buildModuleCard(catalogItems[index - headerCount]);
             },
           ),
         ),

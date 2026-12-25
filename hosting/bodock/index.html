@@ -4,7 +4,7 @@
   <link rel="icon" href="/favicon.ico" />
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Bo-dock — 차세대 스마트 스쿨 마이크로커널 OS</title>
+  <title>Bodock — 차세대 스마트 스쿨 마이크로커널 OS</title>
 <style>
     @font-face {
       font-family: 'SiwonhanSeolreim';
@@ -89,6 +89,20 @@
   <style>
     html.embed-mode .nav { display: none !important; }
   </style>
+  <style>
+    .sdk-guide-card { margin-top: 20px; border-color: rgba(0, 245, 212, 0.28); }
+    .sdk-guide-card p { font-size: 14px; color: var(--text-sub); line-height: 1.7; }
+    .sdk-guide-card code { color: var(--teal); }
+    .sdk-copy-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
+    .sdk-url-box {
+      padding: 10px 14px; border-radius: 12px; font-size: 13px;
+      background: rgba(255, 255, 255, 0.06); border: 1px solid var(--card-border);
+      color: var(--teal); word-break: break-all;
+    }
+    .sdk-copy-btn { padding: 10px 16px; font-size: 13.5px; border: none; cursor: pointer; }
+    .sdk-copy-btn.is-copied { background: #10B981; color: #051014; }
+    .sdk-copy-status { font-size: 12.5px; color: var(--teal); min-height: 1em; }
+  </style>
   <script>
     (function(){var q=new URLSearchParams(location.search);if(q.get('embed')==='1'||q.get('chrome')==='0')document.documentElement.classList.add('embed-mode');})();
   </script>
@@ -96,7 +110,7 @@
 <body>
   <div class="wrap">
     <nav class="nav">
-      <div class="brand">Bo-<span>dock</span></div>
+      <div class="brand">Bo<span>dock</span></div>
       <div class="nav-links">
         <a class="btn btn-ghost" href="https://fast.bodock.753210.xyz/">웹 런처</a>
         <a class="btn btn-ghost" href="https://bodock.753210.xyz/store/registry.json" target="_blank" rel="noopener noreferrer">모듈 스토어</a>
@@ -142,6 +156,18 @@
       </div>
     </section>
 
+    <section id="sdk-guide" class="card sdk-guide-card" aria-labelledby="sdk-guide-heading">
+      <h2 id="sdk-guide-heading">🧩 코독에서 직접 모듈 만들기</h2>
+      <p>
+        코독에서 직접 모듈 만들기: <strong><code>+ 확장(SDK) 추가</code></strong>에 아래 GitHub URL(<code id="sdkRepoUrl">https://github.com/hiJiwho/bodock-sdk</code>)을 붙여 넣으면 <strong><code>Bodock SDK</code></strong>를 쓸 수 있습니다!
+      </p>
+      <div class="sdk-copy-row">
+        <code class="sdk-url-box">https://github.com/hiJiwho/bodock-sdk</code>
+        <button id="copySdkUrlBtn" class="btn btn-teal sdk-copy-btn" type="button" aria-label="Bodock SDK GitHub URL 복사">SDK URL 복사</button>
+        <span id="copySdkUrlStatus" class="sdk-copy-status" role="status" aria-live="polite"></span>
+      </div>
+    </section>
+
     <section id="downloads" class="dl-section" aria-labelledby="bodock-downloads-heading">
       <div class="dl-head">
         <h2 id="bodock-downloads-heading">Bodock <span>다운로드</span></h2>
@@ -178,5 +204,62 @@
 
     <footer>bodock.753210.xyz · fast.bodock.753210.xyz · bdm.753210.xyz · Open Source by hiJiwho</footer>
   </div>
+  <script>
+    (function () {
+      var btn = document.getElementById('copySdkUrlBtn');
+      var codeEl = document.getElementById('sdkRepoUrl');
+      var statusEl = document.getElementById('copySdkUrlStatus');
+      if (!btn || !codeEl) return;
+      var url = codeEl.textContent.trim();
+      var defaultLabel = btn.textContent;
+      var resetTimer = null;
+
+      function setCopied(ok) {
+        if (resetTimer) clearTimeout(resetTimer);
+        if (ok) {
+          btn.textContent = '복사됨 ✓';
+          btn.classList.add('is-copied');
+          if (statusEl) statusEl.textContent = 'SDK GitHub URL이 클립보드에 복사되었습니다.';
+        } else {
+          btn.textContent = '복사 실패';
+          btn.classList.remove('is-copied');
+          if (statusEl) statusEl.textContent = '자동 복사에 실패했습니다. URL을 직접 선택해 복사해 주세요.';
+        }
+        resetTimer = setTimeout(function () {
+          btn.textContent = defaultLabel;
+          btn.classList.remove('is-copied');
+          if (statusEl) statusEl.textContent = '';
+        }, 2000);
+      }
+
+      function fallbackCopy(text) {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.top = '-9999px';
+        ta.style.left = '-9999px';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        ta.setSelectionRange(0, text.length);
+        var ok = false;
+        try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+        document.body.removeChild(ta);
+        return ok;
+      }
+
+      btn.addEventListener('click', function () {
+        if (navigator.clipboard && window.isSecureContext && typeof navigator.clipboard.writeText === 'function') {
+          navigator.clipboard.writeText(url).then(
+            function () { setCopied(true); },
+            function () { setCopied(fallbackCopy(url)); }
+          );
+        } else {
+          setCopied(fallbackCopy(url));
+        }
+      });
+    })();
+  </script>
 </body>
 </html>

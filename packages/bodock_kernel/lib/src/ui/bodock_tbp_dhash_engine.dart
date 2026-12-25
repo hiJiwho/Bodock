@@ -72,16 +72,33 @@ class BodockTbpDhashEngine {
   ///   distance (`0..64`).
   /// - For other equal-length strings, computes character-level Hamming distance.
   /// - For different lengths, returns `9999` (matching Boardest `bst_tbp`).
+  static final RegExp _hex16Pattern = RegExp(r'^[0-9a-fA-F]{16}$');
+
+  static bool isValidPerceptualHex64(String value) {
+    if (!_hex16Pattern.hasMatch(value)) return false;
+    final lower = value.toLowerCase();
+    return lower != '0000000000000000' && lower != 'ffffffffffffffff';
+  }
+
+  /// Strict 64-bit hex perceptual Hamming distance (BDK-R36-C8/C9/C10).
+  /// Returns 64 if either string is not a valid non-degenerate 16-char hex hash.
+  static int strictHex64HammingDistance(String a, String b) {
+    if (!isValidPerceptualHex64(a) || !isValidPerceptualHex64(b)) return 64;
+    final hiA = int.parse(a.substring(0, 8), radix: 16);
+    final loA = int.parse(a.substring(8, 16), radix: 16);
+    final hiB = int.parse(b.substring(0, 8), radix: 16);
+    final loB = int.parse(b.substring(8, 16), radix: 16);
+    return _popCount32(hiA ^ hiB) + _popCount32(loA ^ loB);
+  }
+
   static int hammingDistance(String a, String b) {
     if (a.length != b.length) return 9999;
-    if (a.length == 16) {
-      final hiA = int.tryParse(a.substring(0, 8), radix: 16);
-      final loA = int.tryParse(a.substring(8, 16), radix: 16);
-      final hiB = int.tryParse(b.substring(0, 8), radix: 16);
-      final loB = int.tryParse(b.substring(8, 16), radix: 16);
-      if (hiA != null && loA != null && hiB != null && loB != null) {
-        return _popCount32(hiA ^ hiB) + _popCount32(loA ^ loB);
-      }
+    if (_hex16Pattern.hasMatch(a) && _hex16Pattern.hasMatch(b)) {
+      final hiA = int.parse(a.substring(0, 8), radix: 16);
+      final loA = int.parse(a.substring(8, 16), radix: 16);
+      final hiB = int.parse(b.substring(0, 8), radix: 16);
+      final loB = int.parse(b.substring(8, 16), radix: 16);
+      return _popCount32(hiA ^ hiB) + _popCount32(loA ^ loB);
     }
     var dist = 0;
     for (var i = 0; i < a.length; i++) {
@@ -307,9 +324,7 @@ class BodockTbpDhashEngine {
         doc.addEventListener('keydown', interceptNavKey, true);
         doc.addEventListener('keyup', interceptNavKey, true);
 
-        doc.addEventListener('contextmenu', function(e) {
-          e.preventDefault();
-          e.stopPropagation();
+        function frameOffsets() {
           var ox = 0, oy = 0, w = win;
           try {
             while (w && w !== window) {
@@ -321,10 +336,35 @@ class BodockTbpDhashEngine {
               w = w.parent;
             }
           } catch (err) { console.debug('[tbp-dhash] skipped:', err); }
-          var vw = (window.__bstGetRealW ? window.__bstGetRealW() : window.innerWidth) || 1536;
-          var vh = (window.__bstGetRealH ? window.__bstGetRealH() : window.innerHeight) || 864;
-          var cx = (e.clientX || 0) + ox;
-          var cy = (e.clientY || 0) + oy;
+          return { ox: ox, oy: oy };
+        }
+        function recordPointer(ev) {
+          if (!ev) return;
+          var px = Number(ev.clientX);
+          var py = Number(ev.clientY);
+          if (Number.isFinite(px) && Number.isFinite(py) && (px > 0 || py > 0)) {
+            var off = frameOffsets();
+            window.__bstLastPointer = { x: px + off.ox, y: py + off.oy, ts: Date.now() };
+          }
+        }
+        doc.addEventListener('pointerdown', recordPointer, true);
+        doc.addEventListener('mousedown', recordPointer, true);
+        doc.addEventListener('pointermove', recordPointer, true);
+
+        doc.addEventListener('contextmenu', function(e) {
+          e.preventDefault();
+          e.stopPropagation();
+          var off = frameOffsets();
+          var vw = window.innerWidth || (document.documentElement && document.documentElement.clientWidth) || (window.__bstGetRealW ? window.__bstGetRealW() : 0) || 1536;
+          var vh = window.innerHeight || (document.documentElement && document.documentElement.clientHeight) || (window.__bstGetRealH ? window.__bstGetRealH() : 0) || 864;
+          var rawX = Number(e.clientX);
+          var rawY = Number(e.clientY);
+          var cx = (Number.isFinite(rawX) ? rawX : 0) + off.ox;
+          var cy = (Number.isFinite(rawY) ? rawY : 0) + off.oy;
+          if (cx <= 0 && cy <= 0 && window.__bstLastPointer && (Date.now() - window.__bstLastPointer.ts) < 5000) {
+            cx = window.__bstLastPointer.x;
+            cy = window.__bstLastPointer.y;
+          }
           postToFlutter({
             type: 'hotspotContext',
             rx: Math.max(0, Math.min(1, cx / vw)),

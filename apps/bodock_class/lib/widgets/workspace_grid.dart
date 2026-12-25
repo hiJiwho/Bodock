@@ -758,7 +758,15 @@ class _WorkspaceGridState extends State<WorkspaceGrid> {
           },
         );
       }
-      return card;
+      // R36 Bento gutter: comfortable breathing room between adjacent widgets
+      // (12px total visual gutter @ 1368x912 200% DPI, ~16px @ 1920x1080).
+      final widgetGutter = item.isPinnedSmartspace
+          ? 0.0
+          : (4.0 * scale).clamp(3.0, 6.0);
+      return Padding(
+        padding: EdgeInsets.all(widgetGutter),
+        child: card,
+      );
     }
 
     final drawablePadding = (_isFineGrid
