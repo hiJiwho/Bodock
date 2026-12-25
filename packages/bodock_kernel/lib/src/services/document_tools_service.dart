@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Represents a single normalized stroke on a PDF document page (`.file.pen` compatible).
@@ -128,7 +129,9 @@ class BodockPdfAnnotatorService {
         if (await tmp.exists()) {
           await tmp.delete();
         }
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[BodockPdfAnnotation] Failed to delete temp sidecar ${tmp.path}: $e');
+      }
       rethrow;
     }
     return file;
@@ -286,7 +289,9 @@ try {
     $command
     Write-Output "OK"
   }
-} catch {}
+} catch {
+  Write-Verbose ("PowerPoint COM command failed: " + \$_.Exception.Message)
+}
 ''';
     try {
       final res = await _runProcess(
@@ -365,15 +370,21 @@ class BodockDocumentConverter {
     if (_isWindows) {
       final escapedIn = hwpPath.replaceAll("'", "''");
       final escapedOut = expectedPdf.replaceAll("'", "''");
-      final comScript = '''
+    final comScript = '''
+\$hwp = \$null
 try {
   \$hwp = New-Object -ComObject HWPFrame.HwpObject
   \$hwp.RegisterModule("FilePathCheckDLL", "FilePathCheckerModule") | Out-Null
   \$hwp.Open('$escapedIn') | Out-Null
   \$hwp.SaveAs('$escapedOut', 'PDF') | Out-Null
-  \$hwp.Quit()
   Write-Output "OK"
-} catch {}
+} catch {
+  Write-Verbose ("HWP COM conversion failed: " + \$_.Exception.Message)
+} finally {
+  if (\$hwp -ne \$null) {
+    try { \$hwp.Quit() } catch { Write-Verbose ("HWP Quit failed: " + \$_.Exception.Message) }
+  }
+}
 ''';
       try {
         final res = await _runProcess(
@@ -392,7 +403,9 @@ try {
             await File(expectedPdf).exists()) {
           return expectedPdf;
         }
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[BodockDocumentConverter] HWP COM fallback failed: $e');
+      }
     }
 
     // 2. Fallback to LibreOffice headless (`soffice`).
@@ -404,7 +417,9 @@ try {
       if (res.exitCode == 0 && await File(expectedPdf).exists()) {
         return expectedPdf;
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockDocumentConverter] soffice conversion failed: $e');
+    }
 
     return null;
   }
@@ -433,7 +448,9 @@ class BodockTextbookCoverService {
           (k, v) => MapEntry(k.toString(), v.toString()),
         );
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockTextbookCoverService] loadAll failed: $e');
+    }
     return {};
   }
 

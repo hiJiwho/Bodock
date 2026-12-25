@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show debugPrint;
+
 import '../ui/bodock_tbp_package_stub.dart' show BodockTbpPackageInfo;
 import 'bodock_tbp_storage_stub.dart'
     if (dart.library.io) 'bodock_tbp_storage_io.dart';
@@ -158,7 +160,9 @@ class BodockTbpStorageService {
           return Map<String, dynamic>.from(decoded);
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockTbpStorage] Failed to decode metadata JSON: $e');
+    }
     return null;
   }
 

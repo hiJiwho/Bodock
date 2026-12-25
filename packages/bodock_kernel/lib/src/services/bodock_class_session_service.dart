@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:http/http.dart' as http;
 
 import '../runtime/bodock_domains.dart';
@@ -375,7 +376,9 @@ class BodockClassSessionService {
       if (oldCode.isNotEmpty && oldCode != joinCode) {
         await _delete('class_session_codes/$oldCode', authToken: authToken);
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockClassSession] Failed to delete old joinCode: $e');
+    }
     final cleanTitle = title.trim().isEmpty ? '실시간 학급 참여' : title.trim();
     final cleanQuestion = _clip(question, maxQuestionLength);
     final resolvedOptions = (options == null || options.isEmpty)
@@ -500,7 +503,9 @@ class BodockClassSessionService {
           'class_session_codes/$oldCode',
           authToken: authToken,
         );
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[BodockClassSession] Failed to cleanup expired joinCode: $e');
+      }
     }
 
     return session.copyWith(
