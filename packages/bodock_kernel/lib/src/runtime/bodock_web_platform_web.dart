@@ -885,8 +885,9 @@ class _BodockWebIframeHostState extends State<_BodockWebIframeHost> {
           ..style.height = '100%'
           ..style.backgroundColor = '#0A0D14'
           ..allowFullscreen = true
-          ..allow =
-              'accelerometer; autoplay; clipboard-read; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen; microphone; camera';
+          ..allow = sandboxed
+              ? 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen'
+              : 'accelerometer; autoplay; clipboard-read; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen; microphone; camera';
         if (sandboxed) {
           iframe.setAttribute('sandbox', kBodockWebBdmSandboxPolicy);
         }
@@ -1100,7 +1101,7 @@ class _BodockWebSrcdocHostState extends State<_BodockWebSrcdocHost> {
           ..style.border = 'none'
           ..style.width = '100%'
           ..style.height = '100%'
-          ..allow = 'clipboard-read; clipboard-write; microphone; camera';
+          ..allow = 'clipboard-write';
         _iframe = iframe;
         _registeredSrcdocIframes[_safeViewId] = iframe;
         return iframe;
@@ -1136,6 +1137,7 @@ class _BodockWebSrcdocHostState extends State<_BodockWebSrcdocHost> {
   @override
   void dispose() {
     _msgSub?.cancel();
+    _registeredSrcdocIframes.remove(_safeViewId);
     super.dispose();
   }
 

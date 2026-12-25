@@ -65,7 +65,12 @@ class BoardestLegacyMigrationLoader {
       final legacyKey = entry.key;
       final targetKey = entry.value;
       if (!allKeys.contains(legacyKey)) continue;
-      if (prefs.containsKey(targetKey)) continue;
+      if (prefs.containsKey(targetKey)) {
+        if (legacyKey == 'auth_refresh_token') {
+          await prefs.remove(legacyKey);
+        }
+        continue;
+      }
 
       final raw = prefs.get(legacyKey);
       if (raw is String && raw.trim().isNotEmpty) {
@@ -94,9 +99,7 @@ class BoardestLegacyMigrationLoader {
       if (!key.startsWith('auth_') && !key.startsWith('bst_')) continue;
       if (_directStringMappings.containsKey(key)) continue;
       if (sensitiveKeyPattern.hasMatch(key)) {
-        if (key.startsWith('auth_')) {
-          await prefs.remove(key);
-        }
+        await prefs.remove(key);
         continue;
       }
       final target = 'bodock_migrated_$key';

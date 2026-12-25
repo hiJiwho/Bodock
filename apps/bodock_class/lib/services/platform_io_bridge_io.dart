@@ -15,7 +15,7 @@ class _IoJvmEngineProcess implements JvmEngineProcess {
     Duration rpcTimeout = const Duration(seconds: 5),
   }) : _rpcTimeout = rpcTimeout {
     _stdoutSub = _process.stdout
-        .transform(utf8.decoder)
+        .transform(const Utf8Decoder(allowMalformed: true))
         .transform(const LineSplitter())
         .listen(
       (line) {
@@ -26,14 +26,19 @@ class _IoJvmEngineProcess implements JvmEngineProcess {
           }
         }
       },
+      onError: (Object error, StackTrace _) {
+        _failPendingReplies(error);
+      },
       onDone: () {
         _failPendingReplies(StateError('JVM engine terminated'));
       },
     );
+    _stderrSub = _process.stderr.listen((_) {}, onError: (_) {});
   }
 
   final Process _process;
   final Duration _rpcTimeout;
+  StreamSubscription<List<int>>? _stderrSub;
   StreamSubscription<String>? _stdoutSub;
   final Queue<Completer<String>> _pendingReplies = Queue<Completer<String>>();
   Future<void> _rpcMutex = Future<void>.value();
@@ -65,6 +70,8 @@ class _IoJvmEngineProcess implements JvmEngineProcess {
         return await completer.future.timeout(_rpcTimeout);
       } on TimeoutException {
         _pendingReplies.remove(completer);
+        _disposed = true;
+        _process.kill();
         rethrow;
       } catch (_) {
         _pendingReplies.remove(completer);
@@ -80,7 +87,12 @@ class _IoJvmEngineProcess implements JvmEngineProcess {
     _disposed = true;
     await _stdoutSub?.cancel();
     _stdoutSub = null;
+    await _stderrSub?.cancel();
+    _stderrSub = null;
     _failPendingReplies(StateError('JVM engine disposed'));
+    try {
+      await _process.stdin.close();
+    } catch (_) {}
     _process.kill();
   }
 }

@@ -8,7 +8,7 @@
     "node": "20"
   },
   "scripts": {
-    "test": "node --test test/bdm_cloud.test.mjs test/comcigan.test.mjs test/comcigan_cache_rl.test.mjs test/cloud_auth.test.mjs test/http_adapter.test.mjs test/round28_deep_audit.test.mjs"
+    "test": "node --test test/bdm_cloud.test.mjs test/comcigan.test.mjs test/comcigan_cache_rl.test.mjs test/cloud_auth.test.mjs test/http_adapter.test.mjs test/round28_deep_audit.test.mjs test/round29_cloud_auth.test.mjs test/round30_deep_audit.test.mjs test/round31_deep_audit.test.mjs"
   },
   "dependencies": {
     "firebase-functions": "^5.1.1"

@@ -102,6 +102,8 @@
     .fallback-box h3 { font-size: 14px; color: var(--orange); margin-bottom: 6px; }
     .fallback-box p { font-size: 12px; color: var(--text-sub); margin-bottom: 10px; line-height: 1.5; }
     .hidden { display: none !important; }
+    .login-desc { font-size: 13px; color: var(--text-sub); line-height: 1.6; margin-bottom: 18px; text-align: center; }
+    .flex-1 { flex: 1; }
   </style>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
@@ -170,7 +172,7 @@
 
     <!-- Login Panel -->
     <section id="loginPanel">
-      <p id="loginDesc" style="font-size:13px; color:var(--text-sub); line-height:1.6; margin-bottom:18px; text-align:center;">
+      <p id="loginDesc" class="login-desc">
         이미 가입된 Google 교사 계정으로 로그인합니다.<br />
         Drive · 시간표 · 급식 호출 · 학급 쪽지가 자동 연동됩니다.
       </p>
@@ -199,8 +201,8 @@
       </label>
 
       <div id="homeroomFields" class="row hidden">
-        <div style="flex:1;"><label for="suGrade">담당 학년</label><input id="suGrade" placeholder="예: 3" /></div>
-        <div style="flex:1;"><label for="suClassNo">담당 반</label><input id="suClassNo" placeholder="예: 2" /></div>
+        <div class="flex-1"><label for="suGrade">담당 학년</label><input id="suGrade" placeholder="예: 3" /></div>
+        <div class="flex-1"><label for="suClassNo">담당 반</label><input id="suClassNo" placeholder="예: 2" /></div>
       </div>
 
       <button id="btnGoogleSignup" class="btn btn-purple" type="button">G Google 계정으로 교사 회원가입</button>
@@ -361,7 +363,8 @@
     let target = params.get('target') || (restoredPending && restoredPending.target) || 'web';
     let port = params.get('port') || (restoredPending && restoredPending.port) || '1217';
     let redirect = initialRedirect;
-    let oauthState = sanitizeOAuthState(params.get('state')) || sanitizeOAuthState(restoredPending && restoredPending.state) || '';
+    const isFreshLoginInitiation = params.has('redirect') || params.has('app') || params.has('target');
+    let oauthState = sanitizeOAuthState(params.get('state')) || (!isFreshLoginInitiation ? sanitizeOAuthState(restoredPending && restoredPending.state) : '') || '';
 
     // Tabs
     const tabLogin = document.getElementById('tabLogin');
@@ -672,7 +675,7 @@
             classNo: payload.classNo || '',
           };
           if (activeState) postPayload.state = activeState;
-          window.opener.postMessage(postPayload, isAllowedRedirectOrigin(activeRedirect) || 'https://teach.753210.xyz');
+          window.opener.postMessage(postPayload, isAllowedRedirectOrigin(activeRedirect) || 'https://fast.bodock.753210.xyz');
           statusEl.textContent = `${payload.name} (${payload.email}) 로그인 완료! 창을 닫습니다...`;
           setTimeout(() => { try { window.close(); } catch (err) { console.debug('[bodock-login] window.close skipped:', err); } }, 400);
           return;

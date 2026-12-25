@@ -398,10 +398,24 @@ export function validateModuleDir(moduleDir) {
         errors.push('Field "widget.refreshSec" must be a non-negative number.');
       }
       if (w.enabled === true && typeof w.entry === 'string' && w.entry.trim().length > 0) {
-        const wFileOnly = w.entry.split('?')[0];
-        const wEntryPath = path.join(absDir, wFileOnly);
-        if (!fs.existsSync(wEntryPath)) {
-          errors.push(`Widget entry file not found: ${wFileOnly}`);
+        const wFileOnly = w.entry.split('?')[0].split('#')[0];
+        if (wFileOnly.includes('\0') || path.isAbsolute(wFileOnly)) {
+          errors.push(`Widget entry path is unsafe: ${wFileOnly}`);
+        } else {
+          const wEntryPath = path.resolve(absDir, wFileOnly);
+          const relCheck = path.relative(absDir, wEntryPath);
+          if (relCheck.startsWith('..') || path.isAbsolute(relCheck)) {
+            errors.push(`Widget entry escapes module directory: ${wFileOnly}`);
+          } else if (!fs.existsSync(wEntryPath)) {
+            errors.push(`Widget entry file not found: ${wFileOnly}`);
+          } else {
+            const realRoot = fs.realpathSync(absDir);
+            const realEntry = fs.realpathSync(wEntryPath);
+            const realRel = path.relative(realRoot, realEntry);
+            if (realRel.startsWith('..') || path.isAbsolute(realRel) || !fs.statSync(realEntry).isFile()) {
+              errors.push(`Widget entry must be a regular file inside module directory: ${wFileOnly}`);
+            }
+          }
         }
       }
     }
@@ -436,10 +450,24 @@ export function validateModuleDir(moduleDir) {
           }
         }
         if (typeof item.entry === 'string' && item.entry.trim().length > 0) {
-          const wFileOnly = item.entry.split('?')[0];
-          const wEntryPath = path.join(absDir, wFileOnly);
-          if (!fs.existsSync(wEntryPath)) {
-            errors.push(`Widget "${item.id || '?'}": entry file not found: ${wFileOnly}`);
+          const wFileOnly = item.entry.split('?')[0].split('#')[0];
+          if (wFileOnly.includes('\0') || path.isAbsolute(wFileOnly)) {
+            errors.push(`Widget "${item.id || '?'}": entry path is unsafe: ${wFileOnly}`);
+          } else {
+            const wEntryPath = path.resolve(absDir, wFileOnly);
+            const relCheck = path.relative(absDir, wEntryPath);
+            if (relCheck.startsWith('..') || path.isAbsolute(relCheck)) {
+              errors.push(`Widget "${item.id || '?'}": entry escapes module directory: ${wFileOnly}`);
+            } else if (!fs.existsSync(wEntryPath)) {
+              errors.push(`Widget "${item.id || '?'}": entry file not found: ${wFileOnly}`);
+            } else {
+              const realRoot = fs.realpathSync(absDir);
+              const realEntry = fs.realpathSync(wEntryPath);
+              const realRel = path.relative(realRoot, realEntry);
+              if (realRel.startsWith('..') || path.isAbsolute(realRel) || !fs.statSync(realEntry).isFile()) {
+                errors.push(`Widget "${item.id || '?'}": entry must be a regular file inside module directory: ${wFileOnly}`);
+              }
+            }
           }
         }
       }
@@ -595,8 +623,10 @@ function cmdDev(positionals, flags) {
     }
 
     if (reqUrl.pathname === '/__bodock_widget') {
-      const sx = Math.max(1, Math.min(6, Number(reqUrl.searchParams.get('spanX') || 2)));
-      const sy = Math.max(1, Math.min(6, Number(reqUrl.searchParams.get('spanY') || 2)));
+      const rawSx = Number(reqUrl.searchParams.get('spanX') || 2);
+      const rawSy = Number(reqUrl.searchParams.get('spanY') || 2);
+      const sx = Number.isFinite(rawSx) ? Math.max(1, Math.min(6, Math.trunc(rawSx))) : 2;
+      const sy = Number.isFinite(rawSy) ? Math.max(1, Math.min(6, Math.trunc(rawSy))) : 2;
       const themeMode = reqUrl.searchParams.get('theme') === 'light' ? 'light' : 'dark';
       const requestedWidgetId = reqUrl.searchParams.get('widget') || (widgetList[0]?.id || 'default');
       const matchedWidget = widgetList.find((w) => w.id === requestedWidgetId);
@@ -886,6 +916,10 @@ export function cmdPack(positionals, flags) {
 
   const zipBuf = buildStoreZip(files);
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  if (fs.existsSync(outPath) && fs.lstatSync(outPath).isSymbolicLink()) {
+    console.error(`Error: Refusing to overwrite symbolic link: ${outPath}`);
+    process.exit(1);
+  }
   fs.writeFileSync(outPath, zipBuf);
 
   const sha256 = crypto.createHash('sha256').update(zipBuf).digest('hex');

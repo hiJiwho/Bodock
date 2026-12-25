@@ -185,7 +185,7 @@ $out | Sort-Object name | ConvertTo-Json -Compress
         return true;
       }
       if (Platform.isMacOS) {
-        await Process.start('open', ['-a', trimmed]);
+        await Process.start('open', ['-a', trimmed], runInShell: false, mode: ProcessStartMode.detached);
         return true;
       }
     } catch (_) {}

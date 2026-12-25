@@ -2387,8 +2387,10 @@ class BodockModuleManager extends ChangeNotifier {
     connectivity.removeOnRecoveredListener(_onConnectivityRecovered);
     connectivity.dispose();
     if (_ownsEvcRuntime) {
-      final ownedBridge = _evcRuntime?.bridge;
+      final ownedRuntime = _evcRuntime;
+      final ownedBridge = ownedRuntime?.bridge;
       _ownsEvcRuntime = false;
+      ownedRuntime?.dispose();
       if (ownedBridge != null) {
         unawaited(ownedBridge.dispose());
       }
@@ -3155,11 +3157,35 @@ class BodockModuleManager extends ChangeNotifier {
       }
 
       final completer = Completer<BodockTeacherAuthResult>();
+      final boundPort = server.port;
       final sub = server.listen((HttpRequest req) async {
-        req.response.headers.set('Access-Control-Allow-Origin', '*');
+        final reqHost = (req.headers.value(HttpHeaders.hostHeader) ?? '').trim().toLowerCase();
+        final validLoopbackHost = reqHost == '127.0.0.1:$boundPort' ||
+            reqHost == 'localhost:$boundPort';
+        final reqOrigin = (req.headers.value('origin') ?? '').trim();
+        final allowedLoopbackOrigin = reqOrigin.isEmpty ||
+            reqOrigin == 'https://login.bodock.753210.xyz' ||
+            reqOrigin == 'https://bodock-login.web.app' ||
+            reqOrigin == 'http://127.0.0.1:$boundPort' ||
+            reqOrigin == 'http://localhost:$boundPort';
+        if (!validLoopbackHost || !allowedLoopbackOrigin) {
+          req.response
+            ..statusCode = HttpStatus.forbidden
+            ..headers.set('X-Content-Type-Options', 'nosniff')
+            ..headers.set('Cache-Control', 'no-store');
+          await req.response.close();
+          return;
+        }
+        if (reqOrigin.isNotEmpty) {
+          req.response.headers.set('Access-Control-Allow-Origin', reqOrigin);
+          req.response.headers.set('Vary', 'Origin');
+        }
         req.response.headers
             .set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-        req.response.headers.set('Access-Control-Allow-Headers', '*');
+        req.response.headers
+            .set('Access-Control-Allow-Headers', 'Content-Type');
+        req.response.headers.set('X-Content-Type-Options', 'nosniff');
+        req.response.headers.set('Cache-Control', 'no-store');
 
         if (req.method.toUpperCase() == 'OPTIONS') {
           req.response.statusCode = HttpStatus.noContent;
@@ -3412,8 +3438,8 @@ class BodockModuleManager extends ChangeNotifier {
           return true;
         } catch (_) {
           await Process.start(
-            'cmd',
-            ['/c', 'start', '', url],
+            'rundll32.exe',
+            ['url.dll,FileProtocolHandler', url],
             runInShell: false,
             mode: ProcessStartMode.detached,
           );
@@ -8102,7 +8128,7 @@ class BodockModuleManager extends ChangeNotifier {
       Directory? backupDir;
       if (await modDir.exists()) {
         backupDir = Directory(
-          '${root.path}${Platform.pathSeparator}.backup_${manifest.id}_$ts',
+          '${root.path}${Platform.pathSeparator}.backup_${safeModuleId}_$ts',
         );
         await modDir.rename(backupDir.path);
       }
@@ -8371,8 +8397,7 @@ class BodockModuleManager extends ChangeNotifier {
     final safeId = parsedManifest.id.trim();
     if (safeId.isEmpty ||
         safeId == 'unknown' ||
-        safeId.contains('/') ||
-        safeId.contains('\\') ||
+        !RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$').hasMatch(safeId) ||
         safeId.contains('..')) {
       throw FormatException('유효하지 않은 모듈 ID입니다: ${parsedManifest.id}');
     }
@@ -10149,7 +10174,9 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     String? pickedPath;
     try {
       if (Platform.isWindows) {
-        final safeTitle = dialogTitle.replaceAll('"', '');
+        final safeTitle = dialogTitle
+            .replaceAll(RegExp(r'[\x00-\x1F\x7F]'), ' ')
+            .replaceAll("'", "''");
         final result = await Process.run('powershell', [
           '-NoProfile',
           '-STA',
@@ -10157,7 +10184,7 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
           'Add-Type -AssemblyName System.Windows.Forms; '
               '\$d = New-Object System.Windows.Forms.OpenFileDialog; '
               '\$d.Filter = "All Files (*.*)|*.*"; '
-              '\$d.Title = "$safeTitle"; '
+              "\$d.Title = '$safeTitle'; "
               'if (\$d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write(\$d.FileName) }',
         ]);
         if (result.exitCode == 0) {
@@ -10165,10 +10192,13 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
           if (out.isNotEmpty) pickedPath = out;
         }
       } else if (Platform.isMacOS) {
-        final safeTitle = dialogTitle.replaceAll('"', '');
+        final safeTitle = dialogTitle
+            .replaceAll(RegExp(r'[\x00-\x1F\x7F]'), ' ');
         final result = await Process.run('osascript', [
           '-e',
-          'POSIX path of (choose file with prompt "$safeTitle")',
+          'on run argv\nPOSIX path of (choose file with prompt (item 1 of argv))\nend run',
+          '--',
+          safeTitle,
         ]);
         if (result.exitCode == 0) {
           final out = result.stdout.toString().trim();
@@ -10290,8 +10320,8 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     try {
       if (Platform.isWindows) {
         await Process.start(
-          'cmd',
-          ['/c', 'start', '', localPath],
+          'explorer.exe',
+          [localPath],
           runInShell: false,
           mode: ProcessStartMode.detached,
         );

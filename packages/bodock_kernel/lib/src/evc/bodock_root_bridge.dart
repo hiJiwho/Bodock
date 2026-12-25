@@ -357,6 +357,7 @@ class BodockRootBridge {
       'https://hijiwho.github.io/Bodock-store/registry.json';
 
   final http.Client _httpClient;
+  final bool _ownsHttpClient;
   final Map<String, BodockRootIpcHandler> _ipcHandlers = {};
   final Map<String, List<BodockEventCallback>> _eventListeners = {};
   final Map<int, HttpServer> _loopbackServers = {};
@@ -404,6 +405,7 @@ class BodockRootBridge {
     this.onOpenDeepLink,
     this.onToast,
   })  : _httpClient = httpClient ?? http.Client(),
+        _ownsHttpClient = httpClient == null,
         capabilities = Map<String, bool>.unmodifiable(
           capabilities ?? hostMode.defaultCapabilities,
         );
@@ -1045,8 +1047,9 @@ class BodockRootBridge {
       }
       if (Platform.isWindows) {
         await Process.start(
-          'cmd',
-          ['/c', 'start', '', sanitized],
+          'rundll32.exe',
+          ['url.dll,FileProtocolHandler', sanitized],
+          runInShell: false,
           mode: ProcessStartMode.detached,
         );
         return true;
@@ -1266,18 +1269,42 @@ class BodockRootBridge {
     _loopbackServers[actualPort] = server;
     unawaited(() async {
       await for (final req in server) {
-        final query = Map<String, String>.from(req.uri.queryParameters);
-        onCallback({
-          'method': req.method,
-          'path': req.uri.path,
-          'query': query,
-          'url': req.uri.toString(),
-        });
-        req.response
-          ..statusCode = HttpStatus.ok
-          ..headers.contentType = ContentType.html
-          ..write(htmlResponse);
-        await req.response.close();
+        try {
+          final host = (req.headers.value(HttpHeaders.hostHeader) ?? '').trim().toLowerCase();
+          final validHost = host == '127.0.0.1:$actualPort' || host == 'localhost:$actualPort';
+          final origin = (req.headers.value('origin') ?? '').trim().toLowerCase();
+          final badOrigin = origin.isNotEmpty &&
+              (origin == 'null' ||
+                  (!origin.startsWith('http://127.0.0.1:') &&
+                      !origin.startsWith('http://localhost:') &&
+                      !origin.startsWith('https://login.bodock.753210.xyz')));
+          if (!validHost || badOrigin) {
+            req.response
+              ..statusCode = HttpStatus.forbidden
+              ..headers.set('X-Content-Type-Options', 'nosniff')
+              ..headers.set('Cache-Control', 'no-store');
+            await req.response.close();
+            continue;
+          }
+          final query = Map<String, String>.from(req.uri.queryParameters);
+          onCallback({
+            'method': req.method,
+            'path': req.uri.path,
+            'query': query,
+            'url': req.uri.toString(),
+          });
+          req.response
+            ..statusCode = HttpStatus.ok
+            ..headers.set('X-Content-Type-Options', 'nosniff')
+            ..headers.set('Cache-Control', 'no-store')
+            ..headers.contentType = ContentType.html
+            ..write(htmlResponse);
+          await req.response.close();
+        } catch (e) {
+          try {
+            await req.response.close();
+          } catch (_) {}
+        }
       }
     }());
     return actualPort;
@@ -1749,5 +1776,8 @@ class BodockRootBridge {
       await s.close(force: true);
     }
     _loopbackServers.clear();
+    if (_ownsHttpClient) {
+      _httpClient.close();
+    }
   }
 }

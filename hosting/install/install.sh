@@ -132,10 +132,13 @@ def confirm_origin_consent(origin: str) -> bool:
         try:
             if sys.platform == "darwin":
                 script = (
-                    f'display dialog "Allow {origin} to connect to local Bo-dock installer bridge?" '
-                    'buttons {"Deny", "Allow"} default button "Allow" with title "Bo-dock Installer Consent"'
+                    'on run argv\n'
+                    'set reqOrigin to item 1 of argv\n'
+                    'display dialog ("Allow " & reqOrigin & " to connect to local Bo-dock installer bridge?") '
+                    'buttons {"Deny", "Allow"} default button "Allow" with title "Bo-dock Installer Consent"\n'
+                    'end run'
                 )
-                res = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=60)
+                res = subprocess.run(["osascript", "-e", script, "--", origin], capture_output=True, text=True, timeout=60)
                 approved = res.returncode == 0 and "Allow" in (res.stdout or "")
         except Exception:
             approved = False

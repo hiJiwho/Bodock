@@ -1165,14 +1165,16 @@ class DefaultBodockFsApi extends BodockFsApi {
 
   @override
   Future<bool> exists(String path) async {
-    final type = await FileSystemEntity.type(path);
+    final type = await FileSystemEntity.type(path, followLinks: false);
     return type != FileSystemEntityType.notFound;
   }
 
   @override
   Future<void> delete(String path) async {
-    final type = await FileSystemEntity.type(path);
-    if (type == FileSystemEntityType.file) {
+    final type = await FileSystemEntity.type(path, followLinks: false);
+    if (type == FileSystemEntityType.link) {
+      await Link(path).delete();
+    } else if (type == FileSystemEntityType.file) {
       await File(path).delete();
     } else if (type == FileSystemEntityType.directory) {
       await Directory(path).delete(recursive: true);
@@ -1263,8 +1265,12 @@ class DefaultBodockZipApi extends BodockZipApi {
       final nameLen = view.getUint16(pos + 28, Endian.little);
       final extraLen = view.getUint16(pos + 30, Endian.little);
       final commentLen = view.getUint16(pos + 32, Endian.little);
+      final extAttr = view.getUint32(pos + 38, Endian.little);
       if (pos + 46 + nameLen + extraLen + commentLen > cdEnd) {
         throw const FormatException('Truncated ZIP Central Directory entry');
+      }
+      if (((extAttr >> 16) & 0xF000) == 0xA000) {
+        throw const FormatException('ZIP symlink entries are not allowed');
       }
       if (uncomp == 0xFFFFFFFF || uncomp > maxEntryBytes) {
         throw FormatException(
@@ -1331,10 +1337,24 @@ class DefaultBodockZipApi extends BodockZipApi {
 
   @override
   Future<Uint8List> createBytes(Map<String, Uint8List> files) async {
+    if (files.length > maxEntries) {
+      throw FormatException('ZIP archive exceeds maxEntries ($maxEntries)');
+    }
+    var totalBytes = 0;
     final archive = Archive();
     for (final entry in files.entries) {
+      final safeName = validateSafeEntryPath(entry.key);
+      if (entry.value.length > maxEntryBytes) {
+        throw FormatException(
+          'ZIP entry "$safeName" exceeds maxEntryBytes ($maxEntryBytes)',
+        );
+      }
+      totalBytes += entry.value.length;
+      if (totalBytes > maxTotalBytes) {
+        throw FormatException('ZIP archive exceeds maxTotalBytes ($maxTotalBytes)');
+      }
       archive.addFile(
-        ArchiveFile(entry.key, entry.value.length, entry.value),
+        ArchiveFile(safeName, entry.value.length, entry.value),
       );
     }
     final encoded = ZipEncoder().encode(archive);
@@ -1394,6 +1414,12 @@ class DefaultBodockCryptoApi extends BodockCryptoApi {
     int periodSeconds = 30,
     int? timestampMs,
   }) {
+    if (digits < 1 || digits > 10) {
+      throw ArgumentError.value(digits, 'digits', 'Must be between 1 and 10');
+    }
+    if (periodSeconds < 1) {
+      throw ArgumentError.value(periodSeconds, 'periodSeconds', 'Must be >= 1');
+    }
     final nowMs = timestampMs ?? DateTime.now().millisecondsSinceEpoch;
     final counter = (nowMs ~/ 1000) ~/ periodSeconds;
     final counterBytes = Uint8List(8);
@@ -1422,9 +1448,13 @@ class DefaultBodockCryptoApi extends BodockCryptoApi {
     int window = 1,
     int? timestampMs,
   }) {
+    if (digits < 1 || digits > 10 || periodSeconds < 1 || window < 0) {
+      return false;
+    }
     final clean = code.trim();
     if (clean.length != digits) return false;
     final baseMs = timestampMs ?? DateTime.now().millisecondsSinceEpoch;
+    var matched = false;
     for (var step = -window; step <= window; step++) {
       final candidate = generateTotp(
         secret: secret,
@@ -1432,9 +1462,15 @@ class DefaultBodockCryptoApi extends BodockCryptoApi {
         periodSeconds: periodSeconds,
         timestampMs: baseMs + step * periodSeconds * 1000,
       );
-      if (candidate == clean) return true;
+      if (candidate.length == clean.length) {
+        var diff = 0;
+        for (var i = 0; i < clean.length; i++) {
+          diff |= candidate.codeUnitAt(i) ^ clean.codeUnitAt(i);
+        }
+        if (diff == 0) matched = true;
+      }
     }
-    return false;
+    return matched;
   }
 
   static Uint8List _decodeBase32OrUtf8(String input) {
@@ -1572,17 +1608,26 @@ class DefaultBodockOsApi extends BodockOsApi {
     _loopbackServers[actualPort] = server;
     unawaited(() async {
       await for (final req in server) {
-        onCallback({
-          'method': req.method,
-          'path': req.uri.path,
-          'query': Map<String, String>.from(req.uri.queryParameters),
-          'url': req.uri.toString(),
-        });
-        req.response
-          ..statusCode = HttpStatus.ok
-          ..headers.contentType = ContentType.html
-          ..write(htmlResponse);
-        await req.response.close();
+        try {
+          onCallback({
+            'method': req.method,
+            'path': req.uri.path,
+            'query': Map<String, String>.from(req.uri.queryParameters),
+            'url': req.uri.toString(),
+          });
+          req.response
+            ..statusCode = HttpStatus.ok
+            ..headers.set('X-Content-Type-Options', 'nosniff')
+            ..headers.set('Cache-Control', 'no-store')
+            ..headers.contentType = ContentType.html
+            ..write(htmlResponse);
+          await req.response.close();
+        } catch (_) {
+          try {
+            req.response.statusCode = HttpStatus.internalServerError;
+            await req.response.close();
+          } catch (_) {}
+        }
       }
     }());
     return actualPort;

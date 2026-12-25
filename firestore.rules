@@ -16,7 +16,7 @@ service cloud.firestore {
       return isClassroomEmail() &&
         schoolId is string &&
         schoolId.size() > 0 &&
-        request.auth.token.email.endsWith('@' + schoolId.lower() + '.bodock.local');
+        request.auth.token.email.lower().endsWith('@' + schoolId.lower() + '.bodock.local');
     }
     function isResourceOwner(data) {
       return signedIn() && data != null && (
@@ -28,6 +28,11 @@ service cloud.firestore {
           data.get('teacherEmail', '') == request.auth.token.email
         ))
       );
+    }
+    function ownerFieldsUnchanged() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+        'uid', 'ownerUid', 'userId', 'email', 'teacherEmail'
+      ]);
     }
 
     match /users/{userId} {
@@ -46,7 +51,7 @@ service cloud.firestore {
     match /teachers_cloud/{uid} {
       allow read: if isOwner(uid) || isAdmin() || (resource != null && isResourceOwner(resource.data));
       allow create: if isOwner(uid) || isAdmin();
-      allow update: if isOwner(uid) || isAdmin() || (isResourceOwner(resource.data) && isResourceOwner(request.resource.data));
+      allow update: if isOwner(uid) || isAdmin() || (isResourceOwner(resource.data) && isResourceOwner(request.resource.data) && ownerFieldsUnchanged());
       allow delete: if isOwner(uid) || isAdmin() || isResourceOwner(resource.data);
     }
     match /teachers_cloud/{uid}/{document=**} {
@@ -64,8 +69,8 @@ service cloud.firestore {
     match /personalAuthKeys/{tokenId} {
       allow get: if isAdmin() || isOwner(tokenId) || (resource != null && isResourceOwner(resource.data));
       allow list: if isAdmin();
-      allow create: if isAdmin() || (isOwner(tokenId) && isResourceOwner(request.resource.data));
-      allow update: if isAdmin() || (isOwner(tokenId) && isResourceOwner(resource.data) && isResourceOwner(request.resource.data));
+      allow create: if isAdmin() || (isOwner(tokenId) && !isClassroomEmail() && isResourceOwner(request.resource.data));
+      allow update: if isAdmin() || (isOwner(tokenId) && !isClassroomEmail() && isResourceOwner(resource.data) && isResourceOwner(request.resource.data) && ownerFieldsUnchanged());
       allow delete: if isAdmin() || isOwner(tokenId) || isResourceOwner(resource.data);
     }
     match /control_configs/{schoolId} {
@@ -107,7 +112,7 @@ service cloud.firestore {
     match /classrooms/{id} {
       allow read: if isAdmin() || (resource != null && (isResourceOwner(resource.data) || classroomMatchesSchool(resource.data.get('schoolCode', ''))));
       allow create: if isAdmin() || isResourceOwner(request.resource.data) || classroomMatchesSchool(request.resource.data.get('schoolCode', ''));
-      allow update: if isAdmin() || (isResourceOwner(resource.data) && isResourceOwner(request.resource.data)) || (classroomMatchesSchool(resource.data.get('schoolCode', '')) && classroomMatchesSchool(request.resource.data.get('schoolCode', '')));
+      allow update: if isAdmin() || (isResourceOwner(resource.data) && isResourceOwner(request.resource.data) && ownerFieldsUnchanged()) || (classroomMatchesSchool(resource.data.get('schoolCode', '')) && classroomMatchesSchool(request.resource.data.get('schoolCode', '')));
       allow delete: if isAdmin() || isResourceOwner(resource.data);
     }
     match /teacher_lesson_states/{id} {
@@ -119,7 +124,7 @@ service cloud.firestore {
     match /cloud_connections/{uid} {
       allow read: if isOwner(uid) || isAdmin() || (resource != null && isResourceOwner(resource.data));
       allow create: if isOwner(uid) || isAdmin();
-      allow update: if isOwner(uid) || isAdmin() || (isResourceOwner(resource.data) && isResourceOwner(request.resource.data));
+      allow update: if isOwner(uid) || isAdmin() || (isResourceOwner(resource.data) && isResourceOwner(request.resource.data) && ownerFieldsUnchanged());
       allow delete: if isOwner(uid) || isAdmin() || isResourceOwner(resource.data);
     }
     match /cloud_connections/{uid}/{document=**} {
@@ -140,11 +145,11 @@ service cloud.firestore {
     match /eat_calls/{id} {
       allow read: if isAdmin() || (resource != null && (isResourceOwner(resource.data) || classroomMatchesSchool(resource.data.get('schoolCode', ''))));
       allow create: if isAdmin() || isResourceOwner(request.resource.data) || classroomMatchesSchool(request.resource.data.get('schoolCode', ''));
-      allow update: if isAdmin() || (isResourceOwner(resource.data) && isResourceOwner(request.resource.data)) || (classroomMatchesSchool(resource.data.get('schoolCode', '')) && classroomMatchesSchool(request.resource.data.get('schoolCode', '')));
+      allow update: if isAdmin() || (isResourceOwner(resource.data) && isResourceOwner(request.resource.data) && ownerFieldsUnchanged()) || (classroomMatchesSchool(resource.data.get('schoolCode', '')) && classroomMatchesSchool(request.resource.data.get('schoolCode', '')));
       allow delete: if isAdmin() || isResourceOwner(resource.data);
     }
     match /audit_logs/{id} {
-      allow create: if signedIn() && request.resource.data.keys().size() <= 16 && ('uid' in request.resource.data) && request.resource.data.uid == request.auth.uid;
+      allow create: if signedIn() && request.resource.data.keys().size() <= 16 && ('uid' in request.resource.data) && request.resource.data.uid == request.auth.uid && (!('createdAt' in request.resource.data) || request.resource.data.createdAt == request.time);
       allow read: if isAdmin();
       allow update, delete: if false;
     }

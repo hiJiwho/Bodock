@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'bodock_error_sanitizer.dart';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show debugPrint;
@@ -553,11 +554,24 @@ class BodockDriveWriteService {
           }
         }
       } catch (e) {
-        debugPrint('[BodockDriveWriteService] Direct Google token refresh failed: $e');
+        debugPrint('[BodockDriveWriteService] Direct Google token refresh failed: ${BodockErrorSanitizer.sanitize(e)}');
       }
     }
 
     if (oauthWorkerUrl.isNotEmpty) {
+      final workerUri = Uri.tryParse(oauthWorkerUrl);
+      final isLocalDev = workerUri != null &&
+          workerUri.scheme == 'http' &&
+          (workerUri.host == 'localhost' ||
+              workerUri.host == '127.0.0.1' ||
+              workerUri.host == '::1');
+      final isSafeWorkerUri = workerUri != null &&
+          workerUri.host.isNotEmpty &&
+          workerUri.userInfo.isEmpty &&
+          (workerUri.scheme == 'https' || isLocalDev);
+      if (!isSafeWorkerUri) {
+        return null;
+      }
       try {
         final payload = <String, dynamic>{
           'refreshToken': token,
@@ -567,7 +581,7 @@ class BodockDriveWriteService {
         };
         final resp = await _client
             .post(
-              Uri.parse(oauthWorkerUrl),
+              workerUri,
               headers: {
                 'Content-Type': 'application/json',
                 'Origin': BodockDomains.portalBaseUrl,
@@ -592,7 +606,7 @@ class BodockDriveWriteService {
           }
         }
       } catch (e) {
-        debugPrint('[BodockDriveWriteService] OAuth worker token refresh failed: $e');
+        debugPrint('[BodockDriveWriteService] OAuth worker token refresh failed: ${BodockErrorSanitizer.sanitize(e)}');
       }
     }
     return null;

@@ -40,7 +40,7 @@ class BodockHttpOverrides extends HttpOverrides {
       client.findProxy = (uri) => _resolveProxyDirective(uri, proxy);
     }
 
-    if (allowBadCertificates) {
+    if (kDebugMode && allowBadCertificates) {
       client.badCertificateCallback =
           (X509Certificate cert, String host, int port) => true;
     }
@@ -384,8 +384,13 @@ class BodockKernelUpdateService {
       final downloads = data['downloads'] as Map<String, dynamic>? ?? const {};
       final editionMap =
           downloads[edition] as Map<String, dynamic>? ?? const {};
-      final url =
+      final rawUrl =
           (editionMap[osKey] ?? BodockDomains.portalBaseUrl).toString();
+      final parsedUrl = Uri.tryParse(rawUrl);
+      if (parsedUrl == null || !isAllowedUpdateUri(parsedUrl)) {
+        return null;
+      }
+      final url = rawUrl;
       final sha256Root = data['sha256'] as Map<String, dynamic>? ?? const {};
       final sha256Edition =
           sha256Root[edition] as Map<String, dynamic>? ?? const {};

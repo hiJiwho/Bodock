@@ -60,7 +60,12 @@ export function isAllowedOrigin(origin, env = {}) {
   if (!origin || typeof origin !== 'string') return false;
   const normalized = origin.trim().toLowerCase();
   if (!normalized) return false;
-  if (LOCAL_DEV_ORIGIN_RE.test(normalized)) return true;
+  const localMatch = /^https?:\/\/(localhost|127\.0\.0\.1|127\.0\.0\.2)(?::(\d{1,5}))?$/i.exec(normalized);
+  if (localMatch) {
+    if (!localMatch[2]) return true;
+    const port = Number(localMatch[2]);
+    return port >= 1 && port <= 65535;
+  }
 
   const customList = typeof env?.ALLOWED_ORIGINS === 'string' && env.ALLOWED_ORIGINS.trim()
     ? env.ALLOWED_ORIGINS.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)
@@ -525,7 +530,7 @@ async function mapDriveError(resp, corsHeaders) {
       'Google OAuth access token is expired or invalid.',
       401,
       corsHeaders,
-      { upstreamStatus: 401, upstreamMessage, ...(upstreamReason ? { upstreamReason } : {}) }
+      { upstreamStatus: 401, ...(upstreamReason ? { upstreamReason } : {}) }
     );
   }
   if (resp.status === 403) {
@@ -537,7 +542,7 @@ async function mapDriveError(resp, corsHeaders) {
         'Google Drive storage quota exceeded.',
         403,
         corsHeaders,
-        { upstreamStatus: 403, upstreamMessage, upstreamReason }
+        { upstreamStatus: 403, upstreamReason }
       );
     }
     if (rateReasons.has(upstreamReason)) {
@@ -547,7 +552,7 @@ async function mapDriveError(resp, corsHeaders) {
         'Google Drive API rate limit exceeded. Please retry after backoff.',
         429,
         corsHeaders,
-        { upstreamStatus: 403, upstreamMessage, upstreamReason, retryAfter },
+        { upstreamStatus: 403, upstreamReason, retryAfter },
         { 'Retry-After': String(retryAfter) }
       );
     }
@@ -556,7 +561,7 @@ async function mapDriveError(resp, corsHeaders) {
       'Insufficient Google Drive permissions (ensure drive.appdata scope is granted).',
       403,
       corsHeaders,
-      { upstreamStatus: 403, upstreamMessage, ...(upstreamReason ? { upstreamReason } : {}) }
+      { upstreamStatus: 403, ...(upstreamReason ? { upstreamReason } : {}) }
     );
   }
   if (resp.status === 404) {
@@ -565,7 +570,7 @@ async function mapDriveError(resp, corsHeaders) {
       'Requested BDM Cloud file was not found.',
       404,
       corsHeaders,
-      { upstreamStatus: 404, upstreamMessage, ...(upstreamReason ? { upstreamReason } : {}) }
+      { upstreamStatus: 404, ...(upstreamReason ? { upstreamReason } : {}) }
     );
   }
   if (resp.status === 429) {
@@ -575,7 +580,7 @@ async function mapDriveError(resp, corsHeaders) {
       'Google Drive API rate limit exceeded. Please retry later.',
       429,
       corsHeaders,
-      { upstreamStatus: 429, upstreamMessage, retryAfter },
+      { upstreamStatus: 429, retryAfter },
       { 'Retry-After': String(retryAfter) }
     );
   }
@@ -624,24 +629,25 @@ export function clearBdmCloudRateLimit() {
 }
 
 function resolveBdmClientKey(request) {
+  const socketIp = (request.headers?.get?.('x-bodock-socket-ip') || '').trim();
+  if (socketIp) return socketIp.slice(0, 128);
   const xff = (request.headers?.get?.('x-forwarded-for') || '').trim();
   if (xff) {
     const parts = xff.split(',').map((s) => s.trim()).filter(Boolean);
-    if (parts.length > 0) return parts[parts.length - 1];
+    if (parts.length > 0) return parts[parts.length - 1].slice(0, 128);
   }
-  const socketIp = (request.headers?.get?.('x-bodock-socket-ip') || '').trim();
-  if (socketIp) return socketIp;
   return 'unknown';
 }
 
 function checkBdmRateLimit(clientKey, nowMs, { windowMs = BDM_RATE_LIMIT_WINDOW_MS, maxRequests = BDM_RATE_LIMIT_MAX } = {}) {
   if (maxRequests <= 0) return { allowed: true, retryAfterSec: 0 };
-  let bucket = bdmRateLimitBuckets.get(clientKey);
+  const key = String(clientKey || 'unknown').slice(0, 128);
+  let bucket = bdmRateLimitBuckets.get(key);
   if (bucket && nowMs < bucket.resetAt) {
-    bdmRateLimitBuckets.delete(clientKey);
-    bdmRateLimitBuckets.set(clientKey, bucket);
+    bdmRateLimitBuckets.delete(key);
+    bdmRateLimitBuckets.set(key, bucket);
   } else {
-    if (bucket) bdmRateLimitBuckets.delete(clientKey);
+    if (bucket) bdmRateLimitBuckets.delete(key);
     if (bdmRateLimitBuckets.size >= BDM_MAX_RATE_LIMIT_CLIENTS) {
       for (const [k, b] of bdmRateLimitBuckets.entries()) {
         if (nowMs >= b.resetAt) bdmRateLimitBuckets.delete(k);
@@ -652,7 +658,7 @@ function checkBdmRateLimit(clientKey, nowMs, { windowMs = BDM_RATE_LIMIT_WINDOW_
       }
     }
     bucket = { count: 0, resetAt: nowMs + windowMs };
-    bdmRateLimitBuckets.set(clientKey, bucket);
+    bdmRateLimitBuckets.set(key, bucket);
   }
   bucket.count += 1;
   if (bucket.count > maxRequests) {
@@ -818,7 +824,7 @@ export function createBdmCloudHandler({ fetchImpl, timeoutMs = DEFAULT_UPSTREAM_
 
         return errorResponse('NOT_FOUND', `Unknown endpoint: ${pathname}`, 404, corsHeaders);
       } catch (err) {
-        console.error('[bdm_cloud] upstream error:', err);
+        console.error('[bdm_cloud] upstream error:', { name: err?.name || 'Error', code: err?.code || null, message: String(err?.message || '').slice(0, 200) });
         if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
           return errorResponse(
             'GATEWAY_TIMEOUT',
@@ -864,8 +870,8 @@ async function handleListFiles(url, authHeaders, corsHeaders, doFetch) {
   }
 
   const kindFilter = (url.searchParams.get('kind') || 'all').trim().toLowerCase();
-  const nameQuery = (url.searchParams.get('q') || '').trim();
-  const pageToken = (url.searchParams.get('pageToken') || '').trim();
+  const nameQuery = (url.searchParams.get('q') || '').trim().slice(0, 256);
+  const pageToken = (url.searchParams.get('pageToken') || '').trim().slice(0, 1024);
 
   const clauses = ['trashed=false'];
   if (nameQuery) {
@@ -993,6 +999,16 @@ async function handleUploadFile(request, authHeaders, corsHeaders, doFetch) {
   let appProperties = undefined;
   let contentBytes = null;
 
+  const rawContentLen = Number(request.headers?.get?.('content-length') || '0');
+  if (Number.isFinite(rawContentLen) && rawContentLen > MAX_UPLOAD_BYTES + 262144) {
+    return errorResponse(
+      'PAYLOAD_TOO_LARGE',
+      `File exceeds maximum allowed size (${MAX_UPLOAD_BYTES} bytes).`,
+      413,
+      corsHeaders
+    );
+  }
+
   if (contentType.includes('multipart/form-data')) {
     let form;
     try {
@@ -1044,13 +1060,27 @@ async function handleUploadFile(request, authHeaders, corsHeaders, doFetch) {
     fileName = sanitizeFileName(typeof body.name === 'string' ? body.name : '');
     mimeType = sanitizeMimeType(typeof body.mimeType === 'string' ? body.mimeType : 'application/octet-stream');
     if (typeof body.description === 'string' && body.description.trim()) {
-      description = body.description.trim();
+      description = body.description.trim().slice(0, 4096);
     }
     if (body.appProperties !== undefined) {
       if (!body.appProperties || typeof body.appProperties !== 'object' || Array.isArray(body.appProperties)) {
         return errorResponse('BAD_REQUEST', 'appProperties must be a JSON object.', 400, corsHeaders);
       }
-      appProperties = body.appProperties;
+      const entries = Object.entries(body.appProperties);
+      if (entries.length > 30) {
+        return errorResponse('BAD_REQUEST', 'appProperties cannot exceed 30 entries.', 400, corsHeaders);
+      }
+      const cleanProps = Object.create(null);
+      for (const [k, v] of entries) {
+        if (k === '__proto__' || k === 'constructor' || k === 'prototype') {
+          return errorResponse('BAD_REQUEST', 'Invalid key in appProperties.', 400, corsHeaders);
+        }
+        if (typeof v !== 'string') {
+          return errorResponse('BAD_REQUEST', 'appProperties values must be strings.', 400, corsHeaders);
+        }
+        cleanProps[k.slice(0, 124)] = v.slice(0, 124);
+      }
+      appProperties = { ...cleanProps };
     }
     const encoding = String(body.encoding || 'utf8').trim().toLowerCase();
     const rawContent = body.content;
@@ -1261,6 +1291,7 @@ async function handleListTbpLinks(url, authHeaders, corsHeaders, doFetch) {
                 tbp = parseTbpDescriptor(text, enriched.name);
               }
             } else {
+              await mediaResp.body?.cancel?.().catch(() => {});
               warnings.push({ fileId: enriched.id, reason: `HTTP ${mediaResp.status}` });
             }
           } catch (err) {
@@ -1354,6 +1385,7 @@ async function handleClassSharedFiles(school, classId, url, env, authHeaders, co
           notesStatus = 'empty';
         }
       } else {
+        await notesResp.body?.cancel?.().catch(() => {});
         notesStatus = 'error';
         partialFailure = true;
       }
