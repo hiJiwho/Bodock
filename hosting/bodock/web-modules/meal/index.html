@@ -325,9 +325,18 @@
         };
 
         showStatus('info', grade + '학년 ' + classNum + '반 급식 호출을 전송하는 중...');
+        const fetchWithTimeout = async (targetUrl, opts = {}, timeoutMs = 10000) => {
+          const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+          const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+          try {
+            return await fetch(targetUrl, ctrl ? { ...opts, signal: ctrl.signal } : opts);
+          } finally {
+            if (timer !== null) clearTimeout(timer);
+          }
+        };
         try {
           const url = withAuth(RTDB_BASE + '/eat_calls/' + encodeURIComponent(docId) + '.json');
-          const resp = await fetch(url, {
+          const resp = await fetchWithTimeout(url, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload),
@@ -361,7 +370,14 @@
         try {
           const url = 'https://open.neis.go.kr/hub/mealServiceDietInfo?Type=json&ATPT_OFCDC_SC_CODE=' +
             encodeURIComponent(atpt) + '&SD_SCHUL_CODE=' + encodeURIComponent(schul) + '&MLSV_YMD=' + ymd;
-          const resp = await fetch(url);
+          const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+          const timer = ctrl ? setTimeout(() => ctrl.abort(), 10000) : null;
+          let resp;
+          try {
+            resp = await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
+          } finally {
+            if (timer !== null) clearTimeout(timer);
+          }
           if (!resp.ok) {
             $('mealMeta').textContent = 'NEIS 급식 조회에 실패했습니다 (HTTP ' + resp.status + ').';
             return;

@@ -1305,10 +1305,20 @@
       countdownTimer = setInterval(tick, 1000);
     }
 
+    async function fetchWithTimeout(url, opts = {}, timeoutMs = 10000) {
+      const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+      try {
+        return await fetch(url, ctrl ? { ...opts, signal: ctrl.signal } : opts);
+      } finally {
+        if (timer !== null) clearTimeout(timer);
+      }
+    }
+
     async function hydrateRtdbSession(isManualRetry = false) {
       if (!sessionKey) return;
       try {
-        const res = await fetch(await buildRtdbSessionUrl(sessionKey), {
+        const res = await fetchWithTimeout(await buildRtdbSessionUrl(sessionKey), {
           cache: "no-store"
         });
         if (!res.ok) {
@@ -1471,7 +1481,9 @@
           const idToken = await auth.currentUser.getIdToken();
           if (idToken) authQuery = `?auth=${encodeURIComponent(idToken)}`;
         }
-      } catch (_) {}
+      } catch (err) {
+        console.warn("[clouddock-connect] Failed to get ID token for RTDB URL:", err);
+      }
       return `${RTDB_BASE}/${encodeURIComponent(targetKey)}.json${authQuery}`;
     }
 
@@ -1481,7 +1493,7 @@
     }
 
     async function writeRtdbSession(targetKey, payload) {
-      const res = await fetch(await buildRtdbSessionUrl(targetKey), {
+      const res = await fetchWithTimeout(await buildRtdbSessionUrl(targetKey), {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
