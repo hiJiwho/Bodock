@@ -1,8 +1,8 @@
 /*!
- * Bo-dock Third-Party Module SDK v2.0.0
+ * Bodock Third-Party Module SDK v2.0.0
  * 4-Tier Public WebView Sandbox API with automatic Local Dev Mock Mode.
  * Zero-dependency UMD/global SDK.
- * Copyright (c) 2026 Bo-dock Project. MIT License.
+ * Copyright (c) 2026 Bodock Project. MIT License.
  */
 (function (root, factory) {
   var sdk = factory(root);
@@ -668,7 +668,7 @@
         }
         return {
           schoolId: res.schoolId != null ? String(res.schoolId) : '',
-          schoolName: res.schoolName != null ? String(res.schoolName) : 'Bo-dock 스마트 스쿨',
+          schoolName: res.schoolName != null ? String(res.schoolName) : 'Bodock 스마트 스쿨',
           grade: typeof res.grade === 'number' ? res.grade : Number(res.grade || 1),
           classNo: typeof res.classNo === 'number' ? res.classNo : Number(res.classNo || 1),
           mode: res.mode != null ? String(res.mode) : (res.role != null ? String(res.role) : 'classroom'),

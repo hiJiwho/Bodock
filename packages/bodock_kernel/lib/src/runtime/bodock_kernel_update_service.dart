@@ -236,7 +236,7 @@ class BodockKernelUpdateInfo {
 /// `https://api.github.com/repos/hiJiwho/Bodock-releases/releases/latest`
 /// (with fallback to `/releases/tags/latest`), downloads the platform asset,
 /// and launches the OS-specific updater.
-/// Global Bo-dock pre-beta application & microkernel display version.
+/// Global Bodock pre-beta application & microkernel display version.
 const String kBodockAppVersion = '0.9.7';
 
 class BodockKernelUpdateService {
@@ -273,7 +273,7 @@ class BodockKernelUpdateService {
   };
 
   /// Validates that an update download URI uses HTTPS, has no userinfo, and
-  /// targets an explicitly allowed Bo-dock / GitHub Releases host.
+  /// targets an explicitly allowed Bodock / GitHub Releases host.
   static final RegExp _sha256HexRe = RegExp(r'^[0-9a-fA-F]{64}$');
 
   /// Normalizes a SHA-256 digest string (optionally prefixed with `sha256:`),
@@ -402,7 +402,7 @@ class BodockKernelUpdateService {
         latestVersion: latestVersion,
         buildNumber: latestBuild,
         releaseNotes:
-            (data['releaseNotes'] ?? '새 Bo-dock 커널 업데이트가 있습니다.').toString(),
+            (data['releaseNotes'] ?? '새 Bodock 커널 업데이트가 있습니다.').toString(),
         downloadUrl: url,
         publishedAt: data['publishedAt']?.toString(),
         sha256: resolvedSha256,
@@ -452,7 +452,7 @@ class BodockKernelUpdateService {
       final tagName = (data['tag_name'] ?? '').toString();
       final releaseName = (data['name'] ?? tagName).toString();
       final publishedAt = (data['published_at'] ?? '').toString();
-      final body = (data['body'] ?? '새 Bo-dock 커널 릴리즈가 있습니다.').toString();
+      final body = (data['body'] ?? '새 Bodock 커널 릴리즈가 있습니다.').toString();
 
       final extractedVersion =
           _extractSemver(tagName) ?? _extractSemver(releaseName);
@@ -534,7 +534,7 @@ class BodockKernelUpdateService {
                 ? 'latest (${publishedAt.substring(0, 10)})'
                 : 'latest'),
         buildNumber: currentBuildNumber + 1,
-        releaseNotes: body.trim().isNotEmpty ? body.trim() : '새 Bo-dock 커널 업데이트가 있습니다.',
+        releaseNotes: body.trim().isNotEmpty ? body.trim() : '새 Bodock 커널 업데이트가 있습니다.',
         downloadUrl: downloadUrl,
         publishedAt: publishedAt.isNotEmpty ? publishedAt : null,
         assetName: assetName,

@@ -43,7 +43,7 @@ class PresetItemSpec {
   final String? iconBase64;
   final int colorValue;
 
-  /// Canonical Bo-dock module ID required for this item (e.g. `'clock'`,
+  /// Canonical Bodock module ID required for this item (e.g. `'clock'`,
   /// `'timetable'`, `'meal'`, `'pendock'`, `'pomodoro-timer'`).
   /// When non-null, uninstalled modules are skipped cleanly on apply.
   final String? requiredModuleId;
@@ -121,7 +121,7 @@ class PresetItemSpec {
     return null;
   }
 
-  /// Normalizes any Bo-dock module ID (`mod-meal`, `eatdock`, `meal`, etc.)
+  /// Normalizes any Bodock module ID (`mod-meal`, `eatdock`, `meal`, etc.)
   /// to a single canonical identifier matching [BodockStoreCuration.normalizeId].
   static String normalizePresetModuleId(String rawId) =>
       BodockStoreCuration.normalizeId(rawId);
@@ -608,7 +608,7 @@ class ClassroomRoutinePreset {
       ],
       hotseatItems: <PresetItemSpec>[
         PresetItemSpec(
-          title: 'Bo-dock 스토어',
+          title: 'Bodock 스토어',
           itemType: AospFavorites.itemTypeApplication,
           container: AospFavorites.containerHotseat,
           rank: 0,
@@ -782,7 +782,7 @@ class ClassroomRoutinePreset {
           requiredModuleId: 'video',
         ),
         PresetItemSpec(
-          title: 'Bo-dock 스토어',
+          title: 'Bodock 스토어',
           itemType: AospFavorites.itemTypeApplication,
           container: AospFavorites.containerHotseat,
           rank: 3,
@@ -922,7 +922,7 @@ class ClassroomRoutinePreset {
           requiredModuleId: 'pendock',
         ),
         PresetItemSpec(
-          title: 'Bo-dock 스토어',
+          title: 'Bodock 스토어',
           itemType: AospFavorites.itemTypeApplication,
           container: AospFavorites.containerHotseat,
           rank: 3,
@@ -1053,7 +1053,7 @@ class ClassroomRoutinePreset {
           requiredModuleId: 'assessment',
         ),
         PresetItemSpec(
-          title: 'Bo-dock 스토어',
+          title: 'Bodock 스토어',
           itemType: AospFavorites.itemTypeApplication,
           container: AospFavorites.containerHotseat,
           rank: 2,
@@ -1169,7 +1169,7 @@ class ClassroomRoutinePreset {
           requiredModuleId: 'memo',
         ),
         PresetItemSpec(
-          title: 'Bo-dock 스토어',
+          title: 'Bodock 스토어',
           itemType: AospFavorites.itemTypeApplication,
           container: AospFavorites.containerHotseat,
           rank: 2,

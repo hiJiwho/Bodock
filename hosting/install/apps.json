@@ -18,8 +18,8 @@
   "apps": [
     {
       "id": "bodock",
-      "name": "Bo-dock",
-      "tagline": "수업·모듈 실행을 위한 Bo-dock 런처",
+      "name": "Bodock",
+      "tagline": "수업·모듈 실행을 위한 Bodock 런처",
       "description": "Windows, macOS 데스크톱 런처 및 Android APK를 설치합니다.",
       "supportedOs": [
         "windows",
@@ -35,7 +35,7 @@
           "installDir": "%LOCALAPPDATA%\\Programs\\Bo-dock",
           "installSubDir": "Bo-dock",
           "bundleName": "launcher3_app.exe",
-          "shortcutName": "Bo-dock",
+          "shortcutName": "Bodock",
           "launcherUrl": "https://github.com/hiJiwho/Bodock-releases/releases/latest/download/BoDock-Install.exe"
         },
         "macos": {
@@ -57,7 +57,7 @@
     {
       "id": "codock",
       "name": "Codock Studio",
-      "tagline": "Bo-dock 모듈 제작·개발 스튜디오",
+      "tagline": "Bodock 모듈 제작·개발 스튜디오",
       "description": "Windows 및 macOS 전용 모듈 개발 스튜디오입니다. (Android 미지원)",
       "supportedOs": [
         "windows",

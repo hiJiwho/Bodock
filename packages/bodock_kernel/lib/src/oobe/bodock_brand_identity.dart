@@ -11,8 +11,8 @@ import '../runtime/bodock_domains.dart';
 /// module overrides it.
 class BodockBrandIdentity {
   const BodockBrandIdentity({
-    this.appName = 'Bo-dock',
-    this.shortName = 'Bo-dock',
+    this.appName = 'Bodock',
+    this.shortName = 'Bodock',
     this.tagline = '교실·전자칠판·학교 현장을 위한 모듈형 플랫폼',
     this.logoUrl = BodockDomains.brandLogoUrl,
     this.accentColorHex = '#22D3EE',

@@ -13,9 +13,9 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  group('AllAppsDrawer — 시스템 앱 / Bo-dock 모듈 / Windows 앱 탭 분리', () {
+  group('AllAppsDrawer — 시스템 앱 / Bodock 모듈 / Windows 앱 탭 분리', () {
     testWidgets(
-      '시스템 모듈은 시스템 앱 탭에만 나오고 Bo-dock 모듈 탭에는 나오지 않는다',
+      '시스템 모듈은 시스템 앱 탭에만 나오고 Bodock 모듈 탭에는 나오지 않는다',
       (tester) async {
         final manager = BodockModuleManager();
         addTearDown(manager.dispose);
@@ -41,7 +41,7 @@ void main() {
         const apps = <LauncherItem>[
           LauncherItem(
             id: 1,
-            title: 'Bo-dock 스토어',
+            title: 'Bodock 스토어',
             itemType: AospFavorites.itemTypeApplication,
             packageName: 'bodock.module.sys-store',
             url: 'bodock://sys-store',
@@ -87,28 +87,28 @@ void main() {
 
         // OS 앱이 없으므로 Windows 앱 탭은 노출되지 않음
         expect(find.text('전체'), findsOneWidget);
-        expect(find.text('Bo-dock 모듈'), findsOneWidget);
+        expect(find.text('Bodock 모듈'), findsOneWidget);
         expect(find.text('시스템 앱'), findsOneWidget);
         expect(find.text('Windows 앱'), findsNothing);
 
         // 전체 탭: 모든 모듈 노출
-        expect(find.text('Bo-dock 스토어'), findsOneWidget);
+        expect(find.text('Bodock 스토어'), findsOneWidget);
         expect(find.text('커스텀 시스템 모듈'), findsOneWidget);
         expect(find.text('ClockDock'), findsOneWidget);
         expect(find.text('QuizMaster'), findsOneWidget);
 
-        // Bo-dock 모듈 탭: 시스템 모듈 제외, 일반(퍼스트/서드파티) 모듈만 노출
-        await tester.tap(find.text('Bo-dock 모듈'));
+        // Bodock 모듈 탭: 시스템 모듈 제외, 일반(퍼스트/서드파티) 모듈만 노출
+        await tester.tap(find.text('Bodock 모듈'));
         await tester.pump();
         expect(find.text('ClockDock'), findsOneWidget);
         expect(find.text('QuizMaster'), findsOneWidget);
-        expect(find.text('Bo-dock 스토어'), findsNothing);
+        expect(find.text('Bodock 스토어'), findsNothing);
         expect(find.text('커스텀 시스템 모듈'), findsNothing);
 
-        // 시스템 앱 탭: Bo-dock 시스템 모듈만 노출
+        // 시스템 앱 탭: Bodock 시스템 모듈만 노출
         await tester.tap(find.text('시스템 앱'));
         await tester.pump();
-        expect(find.text('Bo-dock 스토어'), findsOneWidget);
+        expect(find.text('Bodock 스토어'), findsOneWidget);
         expect(find.text('커스텀 시스템 모듈'), findsOneWidget);
         expect(find.text('ClockDock'), findsNothing);
         expect(find.text('QuizMaster'), findsNothing);
@@ -124,7 +124,7 @@ void main() {
         const apps = <LauncherItem>[
           LauncherItem(
             id: 1,
-            title: 'Bo-dock 스토어',
+            title: 'Bodock 스토어',
             itemType: AospFavorites.itemTypeApplication,
             packageName: 'bodock.module.sys-store',
             url: 'bodock://sys-store',
@@ -174,22 +174,22 @@ void main() {
 
         expect(find.text('Windows 앱'), findsOneWidget);
 
-        // 시스템 앱 탭: Bo-dock 시스템 모듈만 나오고 OS 앱은 나오지 않음
+        // 시스템 앱 탭: Bodock 시스템 모듈만 나오고 OS 앱은 나오지 않음
         await tester.tap(find.text('시스템 앱'));
         await tester.pump();
-        expect(find.text('Bo-dock 스토어'), findsOneWidget);
+        expect(find.text('Bodock 스토어'), findsOneWidget);
         expect(find.text('ClockDock'), findsNothing);
         expect(find.text('Calculator'), findsNothing);
         expect(find.text('Chrome'), findsNothing);
         expect(find.text('Excel'), findsNothing);
 
-        // Windows 앱 탭: OS 앱만 나오고 Bo-dock 모듈/시스템 모듈은 나오지 않음
+        // Windows 앱 탭: OS 앱만 나오고 Bodock 모듈/시스템 모듈은 나오지 않음
         await tester.tap(find.text('Windows 앱'));
         await tester.pump();
         expect(find.text('Calculator'), findsOneWidget);
         expect(find.text('Chrome'), findsOneWidget);
         expect(find.text('Excel'), findsOneWidget);
-        expect(find.text('Bo-dock 스토어'), findsNothing);
+        expect(find.text('Bodock 스토어'), findsNothing);
         expect(find.text('ClockDock'), findsNothing);
       },
     );

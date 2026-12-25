@@ -18,7 +18,7 @@ import '../theme/bodock_accessibility_theme.dart';
 import '../theme/bodock_design_system.dart';
 import 'bodock_module_launcher.dart';
 
-/// Bo-dock Module Store & Central Update Manager — used in unified Bo-dock.
+/// Bodock Module Store & Central Update Manager — used in unified Bodock.
 /// Manages System (Layer 1A), First-Party (Layer 1B), and Second-Party / Third-Party (Layer 2) modules:
 /// role-based filtering, one-tap install (including 2nd-party URL-only modules and sideloading),
 /// semantic-version update detection, batch "Update All", and launch.
@@ -355,7 +355,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       case 'os':
         return (
           label: '다른 모듈 실행',
-          description: '설치된 다른 Bo-dock 모듈이나 창을 엽니다.',
+          description: '설치된 다른 Bodock 모듈이나 창을 엽니다.',
           icon: Icons.open_in_new_rounded,
         );
       case 'ipc':
@@ -367,7 +367,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
       case 'theme':
         return (
           label: '테마 정보 참조',
-          description: '현재 적용된 Bo-dock 화면 테마 정보를 읽습니다.',
+          description: '현재 적용된 Bodock 화면 테마 정보를 읽습니다.',
           icon: Icons.palette_outlined,
         );
       default:
@@ -742,31 +742,10 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     required Object error,
     VoidCallback? onRetry,
   }) async {
-    final raw = error.toString();
-    final isPlainJson = raw.contains('평문 JSON') ||
-        (raw.contains('FormatException') &&
-            raw.contains('.web.BDM') &&
-            raw.contains('ZIP'));
-    final isBdecMismatch = raw.contains('BDEC') || raw.contains('매직 헤더');
-    final isShaMismatch = raw.contains('SHA-256');
-    final cause = isPlainJson
-        ? '평문 JSON 형식의 .web.BDM 패키지이거나 올바른 ZIP 아카이브 구조가 아닙니다.'
-        : (isBdecMismatch
-            ? '암호화(.BDM BDEC) 헤더가 손상되었거나 지원하지 않는 패키지 형식입니다.'
-            : (isShaMismatch
-                ? '패키지 무결성(SHA-256 해시) 검증에 실패했습니다.'
-                : '패키지 다운로드 또는 설치 검증 중 오류가 발생했습니다.'));
-    final steps = isPlainJson
-        ? <String>[
-            '1. index.html과 manifest.json이 포함된 ZIP 기반 .web.BDM으로 다시 패키징해 주세요.',
-            '2. 외부 웹 앱 URL만 등록하려면 스토어 상단 [외부 모듈 설치] → [URL 설치] 탭을 이용해 주세요.',
-            '3. 기존에 설치된 모듈은 안전하게 유지됩니다.',
-          ]
-        : <String>[
-            '1. 네트워크 연결 상태와 스토어 카탈로그 새로고침을 확인해 주세요.',
-            '2. 문제가 반복되면 아래 진단 내용을 복사해 관리자에게 전달해 주세요.',
-            '3. 기존에 설치된 모듈은 변경되지 않고 유지됩니다.',
-          ];
+    final diag = diagnoseBdmInstallError(error);
+    final raw = diag.raw;
+    final cause = diag.cause;
+    final steps = diag.steps;
 
     await showDialog<void>(
       context: context,
@@ -1217,7 +1196,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             const Text(
-                              'Bo-dock 스토어',
+                              'Bodock 스토어',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -2404,7 +2383,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         ),
         const SizedBox(height: 4),
         const Text(
-          'Layer 1A 시스템 모듈은 삭제할 수 없으며, Bo-dock 스토어를 통해서만 최신 버전으로 업데이트됩니다.',
+          'Layer 1A 시스템 모듈은 삭제할 수 없으며, Bodock 스토어를 통해서만 최신 버전으로 업데이트됩니다.',
           style: TextStyle(fontSize: 12, color: BodockSurfaceTokens.textSecondary),
         ),
         const SizedBox(height: 10),
@@ -2765,6 +2744,7 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
   String _mode = 'url'; // 'url' | 'file'
   bool _submitting = false;
   String? _dialogError;
+  BodockBdmInstallDiagnostic? _dialogDiagnostic;
   BodockPickedFile? _pickedFile;
 
   bool get _canUseFilePicker =>
@@ -2787,6 +2767,7 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
         _pickedFile = picked;
         _inputController.text = picked.name;
         _dialogError = null;
+        _dialogDiagnostic = null;
       });
     } catch (e) {
       if (mounted) {
@@ -2818,6 +2799,7 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
     setState(() {
       _submitting = true;
       _dialogError = null;
+      _dialogDiagnostic = null;
     });
     try {
       final BodockModuleManifest mod;
@@ -2842,7 +2824,11 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
       if (mounted) {
         setState(() {
           _submitting = false;
-          _dialogError = '설치 실패: $e';
+          _dialogError = null;
+          _dialogDiagnostic = diagnoseBdmInstallError(
+            e,
+            fromThirdPartyDialog: true,
+          );
         });
       }
     }
@@ -3266,7 +3252,121 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
                               ],
                             ),
                           ),
-                          if (_dialogError case final errorText?) ...[
+                          if (_dialogDiagnostic case final diag?) ...[
+                            const SizedBox(height: 12),
+                            Container(
+                              key: const Key('bodock_thirdparty_error_card'),
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: BodockSurfaceTokens.danger
+                                    .withValues(alpha: 0.06),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: BodockSurfaceTokens.danger
+                                      .withValues(alpha: 0.35),
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Icon(
+                                        Icons.error_outline_rounded,
+                                        color: BodockSurfaceTokens.danger,
+                                        size: 18,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          '원인: ${diag.cause}',
+                                          style: const TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w700,
+                                            color:
+                                                BodockSurfaceTokens.textPrimary,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  const Text(
+                                    '해결 방법',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: BodockSurfaceTokens.accent,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  for (final step in diag.steps)
+                                    Padding(
+                                      padding: const EdgeInsets.only(bottom: 3),
+                                      child: Text(
+                                        step,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color:
+                                              BodockSurfaceTokens.textSecondary,
+                                          height: 1.4,
+                                        ),
+                                      ),
+                                    ),
+                                  const SizedBox(height: 8),
+                                  Container(
+                                    width: double.infinity,
+                                    padding: const EdgeInsets.all(8),
+                                    decoration: BoxDecoration(
+                                      color: BodockSurfaceTokens.surfaceAlt,
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(
+                                        color: BodockSurfaceTokens.outline,
+                                      ),
+                                    ),
+                                    child: SelectableText(
+                                      diag.raw,
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontFamily: 'monospace',
+                                        color:
+                                            BodockSurfaceTokens.textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Align(
+                                    alignment: Alignment.centerRight,
+                                    child: TextButton.icon(
+                                      key: const Key(
+                                        'bodock_thirdparty_error_copy_button',
+                                      ),
+                                      onPressed: () {
+                                        Clipboard.setData(
+                                          ClipboardData(text: diag.raw),
+                                        );
+                                        ScaffoldMessenger.maybeOf(context)
+                                            ?.showSnackBar(
+                                          const SnackBar(
+                                            content: Text('진단 오류 내용을 복사했습니다.'),
+                                          ),
+                                        );
+                                      },
+                                      icon: const Icon(
+                                        Icons.copy_rounded,
+                                        size: 14,
+                                      ),
+                                      label: const Text('오류 복사'),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ] else if (_dialogError case final errorText?) ...[
                             const SizedBox(height: 10),
                             Text(
                               errorText,
@@ -3336,4 +3436,144 @@ class _ThirdPartyInstallDialogState extends State<_ThirdPartyInstallDialog> {
       ),
     );
   }
+}
+
+/// Classification of `.BDM` / `.web.BDM` installation failures shared between
+/// the store catalog error dialog and the third-party install dialog (BDK-R38-03).
+enum BodockBdmErrorKind {
+  plainJson,
+  invalidZip,
+  bdecHeader,
+  shaMismatch,
+  networkOrHttp,
+  unknown,
+}
+
+/// Structured user-facing diagnostic for `.BDM` / `.web.BDM` install failures.
+class BodockBdmInstallDiagnostic {
+  const BodockBdmInstallDiagnostic({
+    required this.kind,
+    required this.cause,
+    required this.steps,
+    required this.raw,
+  });
+
+  final BodockBdmErrorKind kind;
+  final String cause;
+  final List<String> steps;
+  final String raw;
+}
+
+/// Classifies an install error into a clear Korean cause and actionable steps.
+BodockBdmInstallDiagnostic diagnoseBdmInstallError(
+  Object error, {
+  bool fromThirdPartyDialog = false,
+}) {
+  final raw = error.toString();
+  final lower = raw.toLowerCase();
+
+  final isPlainJson = raw.contains('평문 JSON') ||
+      (raw.contains('FormatException') &&
+          raw.contains('.web.BDM') &&
+          raw.contains('ZIP'));
+  final isBdecHeader = raw.contains('BDEC') || raw.contains('매직 헤더');
+  final isShaMismatch = raw.contains('SHA-256');
+  final isInvalidZip = raw.contains('Invalid ZIP') ||
+      raw.contains('EOCD') ||
+      raw.contains('ZIP64') ||
+      raw.contains('Multi-disk ZIP') ||
+      raw.contains('Zip-slip') ||
+      raw.contains('manifest.json') ||
+      raw.contains('비어 있는 패키지') ||
+      lower.contains('archiveexception');
+  final isNetworkOrHttp = raw.contains('HttpException') ||
+      RegExp(r'HTTP\s+[45]\d{2}').hasMatch(raw) ||
+      raw.contains('text/html') ||
+      raw.contains('HTML 페이지') ||
+      raw.contains('SocketException') ||
+      raw.contains('TimeoutException') ||
+      raw.contains('ClientException') ||
+      raw.contains('Failed host lookup');
+
+  if (isPlainJson) {
+    return BodockBdmInstallDiagnostic(
+      kind: BodockBdmErrorKind.plainJson,
+      cause: '평문 JSON 형식의 .web.BDM 패키지입니다. ZIP 아카이브 구조가 필요합니다.',
+      steps: [
+        '1. index.html과 manifest.json이 포함된 ZIP 기반 .web.BDM으로 다시 패키징해 주세요.',
+        fromThirdPartyDialog
+            ? '2. 외부 웹 앱 URL만 등록하려면 위 [URL 설치] 탭에 웹 앱 주소를 직접 입력해 주세요.'
+            : '2. 외부 웹 앱 URL만 등록하려면 스토어 상단 [서드파티 설치] → [서드파티 모듈 설치] → [URL 설치] 탭을 이용해 주세요.',
+        '3. 기존에 설치된 모듈은 안전하게 유지됩니다.',
+      ],
+      raw: raw,
+    );
+  }
+  if (isBdecHeader) {
+    final isThirdPartyEncrypted = raw.contains('서드파티 아카이브로 직접 열 수 없습니다');
+    return BodockBdmInstallDiagnostic(
+      kind: BodockBdmErrorKind.bdecHeader,
+      cause: isThirdPartyEncrypted
+          ? '암호화된 BDEC(.BDM) 패키지는 서드파티 직접 설치로 열 수 없습니다.'
+          : '암호화(.BDM BDEC) 헤더가 손상되었거나 지원하지 않는 패키지 형식입니다.',
+      steps: isThirdPartyEncrypted
+          ? const [
+              '1. 공식·암호화 BDEC 패키지는 Bodock 스토어 카탈로그에서 설치해 주세요.',
+              '2. 직접 제작한 웹 모듈은 index.html과 manifest.json을 포함한 ZIP 기반 .web.BDM으로 패키징해 주세요.',
+              '3. 기존에 설치된 모듈은 안전하게 유지됩니다.',
+            ]
+          : const [
+              '1. 스토어 카탈로그를 새로고침한 뒤 다시 설치해 주세요.',
+              '2. 문제가 반복되면 오류 복사로 진단 내용을 관리자에게 전달해 주세요.',
+              '3. 기존에 설치된 모듈은 변경되지 않고 유지됩니다.',
+            ],
+      raw: raw,
+    );
+  }
+  if (isShaMismatch) {
+    return BodockBdmInstallDiagnostic(
+      kind: BodockBdmErrorKind.shaMismatch,
+      cause: '패키지 무결성(SHA-256 해시) 검증에 실패했습니다.',
+      steps: const [
+        '1. 파일이 다운로드 중 손상되었거나 레지스트리 해시와 일치하지 않습니다.',
+        '2. 다시 다운로드하거나 스토어 카탈로그 새로고침 후 재시도해 주세요.',
+        '3. 문제가 계속되면 오류 복사로 관리자에게 전달해 주세요.',
+      ],
+      raw: raw,
+    );
+  }
+  if (isInvalidZip) {
+    return BodockBdmInstallDiagnostic(
+      kind: BodockBdmErrorKind.invalidZip,
+      cause: '유효한 ZIP 아카이브(.web.BDM)가 아니거나 패키지 구조(manifest.json 등)에 문제가 있습니다.',
+      steps: const [
+        '1. 표준 ZIP 형식(ZIP64/분할 압축/코멘트 제외)으로 다시 압축하고 manifest.json과 index.html을 포함해 주세요.',
+        '2. 경로 탈출(../)이나 중첩 .zip 파일이 포함되지 않았는지 확인해 주세요.',
+        '3. 기존에 설치된 모듈은 안전하게 유지됩니다.',
+      ],
+      raw: raw,
+    );
+  }
+  if (isNetworkOrHttp) {
+    return BodockBdmInstallDiagnostic(
+      kind: BodockBdmErrorKind.networkOrHttp,
+      cause: '네트워크 연결 오류 또는 서버 응답(HTTP/HTML) 문제로 패키지를 가져오지 못했습니다.',
+      steps: const [
+        '1. 네트워크 연결 상태와 입력한 URL(로그인/404/HTML 페이지 여부)을 확인해 주세요.',
+        '2. 잠시 후 다시 시도하거나 로컬 .web.BDM 파일 설치를 이용해 주세요.',
+        '3. 기존에 설치된 모듈은 안전하게 유지됩니다.',
+      ],
+      raw: raw,
+    );
+  }
+  return BodockBdmInstallDiagnostic(
+    kind: BodockBdmErrorKind.unknown,
+    cause: '패키지 다운로드 또는 설치 검증 중 오류가 발생했습니다.',
+    steps: const [
+      '1. 네트워크 연결 상태와 스토어 카탈로그 새로고침을 확인해 주세요.',
+      '2. 문제가 반복되면 아래 진단 내용을 복사해 관리자에게 전달해 주세요.',
+      '3. 기존에 설치된 모듈은 변경되지 않고 유지됩니다.',
+    ],
+    raw: raw,
+  );
 }

@@ -1,6 +1,6 @@
 {
   "id": "ext-starter-rfw",
-  "name": "Bo-dock RFW Starter",
+  "name": "Bodock RFW Starter",
   "version": "0.7.0.0",
   "layer": "secondmod",
   "category": "tools",
@@ -23,7 +23,7 @@
     "student"
   ],
   "developer": {
-    "name": "Bo-dock Developer",
+    "name": "Bodock Developer",
     "github": "@bodock-dev"
   },
   "presentation": "modal"

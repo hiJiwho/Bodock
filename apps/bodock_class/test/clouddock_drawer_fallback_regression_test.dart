@@ -19,7 +19,7 @@ void main() {
     final items = <LauncherItem>[
       const LauncherItem(
         id: -100000,
-        title: 'Bo-dock 스토어',
+        title: 'Bodock 스토어',
         itemType: AospFavorites.itemTypeApplication,
         packageName: 'bodock.module.sys-store',
         url: 'bodock://sys-store',
@@ -133,12 +133,12 @@ void main() {
         expect(find.text('CloudDock'), findsOneWidget);
         expect(find.textContaining('해당하는 앱이 없습니다'), findsNothing);
 
-        // Clear search and verify 시스템 앱 tab still shows Bo-dock 스토어 cleanly.
+        // Clear search and verify 시스템 앱 tab still shows Bodock 스토어 cleanly.
         await tester.enterText(searchField, '');
         await tester.pumpAndSettle();
         await tester.tap(find.text('시스템 앱'));
         await tester.pumpAndSettle();
-        expect(find.text('Bo-dock 스토어'), findsOneWidget);
+        expect(find.text('Bodock 스토어'), findsOneWidget);
       },
     );
 
@@ -253,8 +253,8 @@ void main() {
         expect(find.text('CloudDock'), findsOneWidget);
         expect(find.textContaining('DriveManager'), findsNothing);
 
-        // Bo-dock 모듈 tab single-click switch shows CloudDock.
-        await tester.tap(find.text('Bo-dock 모듈'));
+        // Bodock 모듈 tab single-click switch shows CloudDock.
+        await tester.tap(find.text('Bodock 모듈'));
         await tester.pumpAndSettle();
         expect(find.text('CloudDock'), findsOneWidget);
 

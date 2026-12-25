@@ -2562,7 +2562,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   }
 
   /// Authentic AOSP PageIndicatorDots + tappable All Apps Drawer handle pill
-  /// so desktop mouse users can open `[전체 | Bo-dock 모듈 | 시스템 앱]` with
+  /// so desktop mouse users can open `[전체 | Bodock 모듈 | 시스템 앱]` with
   /// a single click while touch swipe-up remains active.
   Widget _buildPageIndicatorDots(
     int pageCount, {
@@ -2651,7 +2651,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: verticalHitSlop),
               child: Tooltip(
-                message: '앱 서랍 열기 (전체 · Bo-dock 모듈 · 시스템 앱)',
+                message: '앱 서랍 열기 (전체 · Bodock 모듈 · 시스템 앱)',
                 child: Semantics(
                   label: '앱 서랍 열기',
                   button: true,

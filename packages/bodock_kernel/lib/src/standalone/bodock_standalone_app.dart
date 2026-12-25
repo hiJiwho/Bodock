@@ -73,7 +73,7 @@ String bodockFormatStandaloneDiagnostics({
 }) {
   final ts = (timestamp ?? DateTime.now()).toUtc().toIso8601String();
   final lines = <String>[
-    '=== Bo-dock Standalone Diagnostics ===',
+    '=== Bodock Standalone Diagnostics ===',
     'Timestamp: $ts',
     if (code != null && code.trim().isNotEmpty) 'ErrorCode: ${code.trim()}',
     'Title: $title',
@@ -582,7 +582,7 @@ class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
         _errorDetail = _StandaloneErrorDetail(
           title: 'Standalone 단독 실행이 지원되지 않는 모듈입니다',
           message:
-              '${e.eligibility.reason}\n이 모듈은 전체 Bo-dock 런처 환경에서 실행해 주세요.',
+              '${e.eligibility.reason}\n이 모듈은 전체 Bodock 런처 환경에서 실행해 주세요.',
           code: 'E_STANDALONE_UNSUPPORTED',
         );
       });
@@ -642,7 +642,7 @@ class _BodockStandaloneAppState extends State<BodockStandaloneApp> {
   @override
   Widget build(BuildContext context) {
     final resolvedTitle =
-        widget.title ?? _mount?.manifest.name ?? 'Bo-dock Standalone';
+        widget.title ?? _mount?.manifest.name ?? 'Bodock Standalone';
     final effectiveDarkTheme = widget.darkTheme ??
         widget.theme ??
         bodockThemeData().copyWith(

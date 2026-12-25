@@ -1,5 +1,5 @@
 /**
- * Bo-dock Third-Party Module SDK v2.0.0 — TypeScript Definitions
+ * Bodock Third-Party Module SDK v2.0.0 — TypeScript Definitions
  * 4-Tier Public WebView Sandbox API (webview.sys.BDM)
  */
 
@@ -37,7 +37,7 @@ export interface BodockWidgetSpec {
 export interface BodockWidgetItem {
   /** Unique widget identifier within this module (e.g. "mini", "default"). */
   id: string;
-  /** Display name shown in the Bo-dock widget picker. */
+  /** Display name shown in the Bodock widget picker. */
   name: string;
   /** Widget entry path, optionally with query params (e.g. "widget.html" or "index.html?widget=mini"). */
   entry?: string;
@@ -69,7 +69,7 @@ export interface BodockDeveloper {
 export interface BodockManifest {
   /** Unique prefix-free kebab-case module identifier (e.g. "classroom-poll"). */
   id: string;
-  /** Human-readable display name shown in Bo-dock Store and launcher. */
+  /** Human-readable display name shown in Bodock Store and launcher. */
   name: string;
   /** Semantic version string (e.g. "1.0.0"). */
   version: string;
@@ -91,7 +91,7 @@ export interface BodockManifest {
   accentColor?: string;
   /** Requested public permissions (e.g. ["storage", "theme", "toast", "school"]). */
   permissions: BodockThirdPartyPermission[] | string[];
-  /** Supported Bo-dock runtime modes. */
+  /** Supported Bodock runtime modes. */
   modes?: BodockMode[];
   /** Author / developer metadata. */
   developer: BodockDeveloper | string;
@@ -223,11 +223,11 @@ export interface BodockTheme {
 export interface BodockSDK {
   /** SDK semantic version ("2.0.0"). */
   readonly version: string;
-  /** True when running inside Bo-dock webview.sys.BDM; false in Local Dev Mock Mode. */
+  /** True when running inside Bodock webview.sys.BDM; false in Local Dev Mock Mode. */
   readonly isNative: boolean;
 
   school: {
-    /** Fetches the active Bo-dock school & classroom profile. Requires permission: "school". */
+    /** Fetches the active Bodock school & classroom profile. Requires permission: "school". */
     getProfile(): Promise<SchoolProfile>;
   };
 
@@ -262,7 +262,7 @@ export interface BodockSDK {
   };
 
   theme: {
-    /** Returns the active Bo-dock theme palette. Safe permission: "theme". */
+    /** Returns the active Bodock theme palette. Safe permission: "theme". */
     get(): Promise<BodockTheme>;
   };
 
@@ -281,7 +281,7 @@ export interface BodockSDK {
   widget: {
     /** Active widget identifier from ?widget=<id> (defaults to "default"). */
     readonly id: string;
-    /** True when rendered inside a Bo-dock Home Screen Widget slot (or ?bodock_mode=widget). */
+    /** True when rendered inside a Bodock Home Screen Widget slot (or ?bodock_mode=widget). */
     readonly isWidgetMode: boolean;
     /** Returns the current widget grid span and responsive sizeClass. */
     getSize(): BodockWidgetSize;

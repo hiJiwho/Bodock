@@ -68,7 +68,7 @@ void main() {
         _bodockAppItem(1, 'clock', 'ClockDock 교실 시계 아주 긴 모듈 이름 테스트'),
         _bodockAppItem(2, 'eat', 'EatDock 오늘의 급식'),
         _bodockAppItem(3, 'community.timer.pro', '서드파티 수업 타이머 프로'),
-        _bodockAppItem(4, 'store', 'Bo-dock 스토어'),
+        _bodockAppItem(4, 'store', 'Bodock 스토어'),
       ];
 
   group('Track F-1 Mobile Responsive Regression Tests (360-480px)', () {
@@ -140,7 +140,7 @@ void main() {
           expect(backSize.height, greaterThanOrEqualTo(44.0));
 
           // Category tabs must all be visible & tappable inside 360px
-          await tester.tap(find.text('Bo-dock 모듈'));
+          await tester.tap(find.text('Bodock 모듈'));
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
 

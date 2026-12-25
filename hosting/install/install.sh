@@ -134,8 +134,8 @@ def confirm_origin_consent(origin: str) -> bool:
                 script = (
                     'on run argv\n'
                     'set reqOrigin to item 1 of argv\n'
-                    'display dialog ("Allow " & reqOrigin & " to connect to local Bo-dock installer bridge?") '
-                    'buttons {"Deny", "Allow"} default button "Allow" with title "Bo-dock Installer Consent"\n'
+                    'display dialog ("Allow " & reqOrigin & " to connect to local Bodock installer bridge?") '
+                    'buttons {"Deny", "Allow"} default button "Allow" with title "Bodock Installer Consent"\n'
                     'end run'
                 )
                 res = subprocess.run(["osascript", "-e", script, "--", origin], capture_output=True, text=True, timeout=60)
@@ -790,7 +790,7 @@ def serve_bridge(port: int) -> int:
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Bo-dock / Codock macOS local installer agent")
+    parser = argparse.ArgumentParser(description="Bodock / Codock macOS local installer agent")
     parser.add_argument("--app", help="Comma-separated app ids for CLI mode (bodock,codock)")
     parser.add_argument("--yes", "-y", action="store_true", help="Skip interactive confirmation")
     parser.add_argument("--no-launch", action="store_true", help="Do not launch installed apps")

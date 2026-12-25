@@ -44,7 +44,7 @@ class BodockFloatingWindowEntry {
 }
 
 /// Controller managing draggable, resizable Boardest-style floating widget windows
-/// over the Bo-dock launcher workspace.
+/// over the Bodock launcher workspace.
 class BodockFloatingWindowController extends ChangeNotifier {
   final List<BodockFloatingWindowEntry> _windows = [];
 
@@ -254,7 +254,7 @@ class _FloatingModuleWindow extends StatelessWidget {
   }
 }
 
-/// Shared draggable/resizable Bo-dock module window chrome reused by both
+/// Shared draggable/resizable Bodock module window chrome reused by both
 /// floating overlay windows and centered desktop in-app windows.
 class BodockModuleWindow extends StatelessWidget {
   const BodockModuleWindow({
@@ -939,7 +939,7 @@ abstract final class BodockPopupModal {
   }
 }
 
-/// Shared launcher dispatching Bo-dock modules to [BodockPopupModal],
+/// Shared launcher dispatching Bodock modules to [BodockPopupModal],
 /// [BodockFloatingWindowController], or full-screen [MaterialPageRoute].
 abstract final class BodockModuleLauncher {
   /// Canonicalizes legacy duplicate module IDs via [BodockModuleIds.canonicalize]
@@ -1197,7 +1197,7 @@ abstract final class BodockModuleLauncher {
           );
           final subtitle = targetModule.description.isNotEmpty
               ? targetModule.description
-              : 'Bo-dock 모듈';
+              : 'Bodock 모듈';
 
           void handleRouteEscape() {
             if (BodockModalOverlayRegistry.instance.isEscapeBlocked) return;

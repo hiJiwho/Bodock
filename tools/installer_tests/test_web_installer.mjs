@@ -269,7 +269,7 @@ test('controller handles manifest load error, install error, and fallback downlo
   assert.ok(fallbacksAndroid[0].downloadUrl.endsWith('.apk'));
 });
 
-test('panel-unsupported includes Codock Web Studio and Bo-dock Android APK fallback links, and app.js uses natural Korean/OS casing', () => {
+test('panel-unsupported includes Codock Web Studio and Bodock Android APK fallback links, and app.js uses natural Korean/OS casing', () => {
   const indexHtml = fs.readFileSync(path.join(installDir, 'index.html'), 'utf8');
   const panelMatch = indexHtml.match(/<section id="panel-unsupported"[\s\S]*?<\/section>/);
   assert.ok(panelMatch, 'hosting/install/index.html must contain #panel-unsupported');
@@ -288,8 +288,8 @@ test('panel-unsupported includes Codock Web Studio and Bo-dock Android APK fallb
     'Codock Studio는 현재 선택한 Android 환경을 지원하지 않습니다.',
   );
   assert.equal(
-    App.formatUnsupportedAppMessage('Bo-dock', 'android'),
-    'Bo-dock은 현재 선택한 Android 환경을 지원하지 않습니다.',
+    App.formatUnsupportedAppMessage('Bodock', 'android'),
+    'Bodock은 현재 선택한 Android 환경을 지원하지 않습니다.',
   );
 });
 
@@ -307,9 +307,9 @@ test('hosting/install includes compact modal wrapper for connected local bridge 
 
 test('QA-D: boot() sets h1 textContent and document.title based on codock-only vs default selection', async () => {
   assert.equal(App.resolveInstallerTitle(['codock']), 'Codock 통합 인스톨러');
-  assert.equal(App.resolveInstallerTitle(['bodock']), 'Bo-dock 통합 인스톨러');
-  assert.equal(App.resolveInstallerTitle(['bodock', 'codock']), 'Bo-dock 통합 인스톨러');
-  assert.equal(App.resolveInstallerTitle([]), 'Bo-dock 통합 인스톨러');
+  assert.equal(App.resolveInstallerTitle(['bodock']), 'Bodock 통합 인스톨러');
+  assert.equal(App.resolveInstallerTitle(['bodock', 'codock']), 'Bodock 통합 인스톨러');
+  assert.equal(App.resolveInstallerTitle([]), 'Bodock 통합 인스톨러');
 
   const cases = [
     {
@@ -325,12 +325,12 @@ test('QA-D: boot() sets h1 textContent and document.title based on codock-only v
     {
       hostname: 'windows.bodock.install.753210.xyz',
       search: '',
-      expected: 'Bo-dock 통합 인스톨러',
+      expected: 'Bodock 통합 인스톨러',
     },
     {
       hostname: 'install.753210.xyz',
       search: '?app=bodock,codock',
-      expected: 'Bo-dock 통합 인스톨러',
+      expected: 'Bodock 통합 인스톨러',
     },
   ];
 

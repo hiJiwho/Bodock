@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "com.bodock" "\0"
-            VALUE "FileDescription", "Bo-dock Standalone" "\0"
+            VALUE "FileDescription", "Bodock Standalone" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "bodock_standalone" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 Bo-dock. All rights reserved." "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 Bodock. All rights reserved." "\0"
             VALUE "OriginalFilename", "bodock_standalone.exe" "\0"
-            VALUE "ProductName", "Bo-dock Standalone" "\0"
+            VALUE "ProductName", "Bodock Standalone" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

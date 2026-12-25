@@ -6,7 +6,7 @@ import 'bodock_backup_io_stub.dart'
     if (dart.library.io) 'bodock_backup_io_io.dart'
     as backup_io;
 
-/// Result of exporting local Bo-dock classroom/teacher data to JSON and CSV.
+/// Result of exporting local Bodock classroom/teacher data to JSON and CSV.
 class BodockBackupSnapshot {
   const BodockBackupSnapshot({
     required this.schemaVersion,
@@ -106,7 +106,7 @@ class BodockBackupExportService {
   static Future<BodockBackupSnapshot> buildSnapshot({
     SharedPreferences? prefs,
     DateTime? now,
-    String appLabel = 'Bo-dock',
+    String appLabel = 'Bodock',
   }) async {
     final sp = prefs ?? await SharedPreferences.getInstance();
     final timestamp = (now ?? DateTime.now()).toUtc().toIso8601String();

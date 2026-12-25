@@ -96,7 +96,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
   final ScrollController _scrollController = ScrollController();
 
   String _query = '';
-  int _drawerCategory = 0; // 0=전체, 1=Bo-dock 모듈, 2=시스템 앱, 3=Windows 앱
+  int _drawerCategory = 0; // 0=전체, 1=Bodock 모듈, 2=시스템 앱, 3=Windows 앱
   bool _isScrubbingFastScroll = false;
   bool _showFastScrollPopup = false;
   String? _scrubLetter;
@@ -187,7 +187,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
     return false;
   }
 
-  /// Extracts the pure, version-agnostic, canonical Bo-dock `module.id` from a [LauncherItem].
+  /// Extracts the pure, version-agnostic, canonical Bodock `module.id` from a [LauncherItem].
   /// Returns `null` for OS system apps (Windows `win:`/`WIN:`, macOS `mac:`, Android packages, `.exe`/`.lnk`/backslash paths).
   String? _extractRawBodockModuleId(LauncherItem item) {
     if (_isOsSystemApp(item)) {
@@ -316,8 +316,8 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
     return false;
   }
 
-  /// Returns `true` when [modId] / [manifest] refers to a Bo-dock system module
-  /// (e.g. Bo-dock 스토어, `resolvedTier == BodockTier.system`, or canonical ID in
+  /// Returns `true` when [modId] / [manifest] refers to a Bodock system module
+  /// (e.g. Bodock 스토어, `resolvedTier == BodockTier.system`, or canonical ID in
   /// [BodockModuleIds.systemModules]).
   bool _isBodockSystemModule(
     String modId,
@@ -834,7 +834,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
                           label: FittedBox(
                             fit: BoxFit.scaleDown,
                             child: Text(
-                              'Bo-dock 모듈',
+                              'Bodock 모듈',
                               maxLines: 1,
                               softWrap: false,
                             ),
@@ -895,8 +895,8 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
                                       _query.trim().isNotEmpty
                                           ? '"$_query"에 해당하는 앱이 없습니다'
                                           : switch (effectiveCategory) {
-                                              1 => '설치된 Bo-dock 모듈이 없습니다.',
-                                              2 => '설치된 Bo-dock 시스템 앱이 없습니다.',
+                                              1 => '설치된 Bodock 모듈이 없습니다.',
+                                              2 => '설치된 Bodock 시스템 앱이 없습니다.',
                                               3 => '표시할 Windows 앱이 없습니다.',
                                               _ => '표시할 앱이 없습니다.',
                                             },
@@ -988,7 +988,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
                                         if (officialBodockItems.isNotEmpty) ...[
                                           SliverToBoxAdapter(
                                             child: _buildModuleSectionHeader(
-                                              title: '공식 Bo-dock 모듈',
+                                              title: '공식 Bodock 모듈',
                                               count: officialBodockItems.length,
                                               icon: Icons.verified_rounded,
                                               accentColor:
@@ -1266,7 +1266,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
         widget.onLaunch(
           const LauncherItem(
             id: -9000,
-            title: 'Bo-dock 스토어',
+            title: 'Bodock 스토어',
             itemType: AospFavorites.itemTypeApplication,
             packageName: 'bodock.module.sys-store',
             url: 'bodock://sys-store',
@@ -1306,7 +1306,7 @@ class _AllAppsDrawerState extends State<AllAppsDrawer> {
                 child: Text(
                   thirdPartyCount > 0
                       ? '설치된 모듈 $totalModules개 · 서드파티 $thirdPartyCount개'
-                      : '설치된 Bo-dock 모듈 $totalModules개',
+                      : '설치된 Bodock 모듈 $totalModules개',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(

@@ -21,7 +21,7 @@ $HostHeaderPattern = '\A(127\.0\.0\.1|localhost):54321\z'
 
 $AppCatalog = @{
     'bodock' = @{
-        DisplayName = 'Bo-dock'
+        DisplayName = 'Bodock'
         InstallDir  = 'Bo-dock'
         ExeNames    = @('launcher3_app.exe', 'Bo-dock.exe', 'bodock.exe')
     }
@@ -87,10 +87,10 @@ function Confirm-OriginConsent {
     $approved = $false
     try {
         Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
-        $msg = "Allow installer web page (" + $Origin + ") to connect to local Bo-dock installer bridge?"
+        $msg = "Allow installer web page (" + $Origin + ") to connect to local Bodock installer bridge?"
         $res = [System.Windows.Forms.MessageBox]::Show(
             $msg,
-            'Bo-dock Local Installer Consent',
+            'Bodock Local Installer Consent',
             [System.Windows.Forms.MessageBoxButtons]::YesNo,
             [System.Windows.Forms.MessageBoxIcon]::Question
         )

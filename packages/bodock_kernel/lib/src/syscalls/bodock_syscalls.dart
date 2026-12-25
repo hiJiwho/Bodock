@@ -28,7 +28,7 @@ class BodockKvChange {
   final bool removed;
 }
 
-/// Bo-dock Layer 0 Primitive Syscalls:
+/// Bodock Layer 0 Primitive Syscalls:
 ///   1. sys.net (CORS-free HTTP fetch)
 ///   2. sys.fs  (Sandboxed KV storage)
 ///   3. sys.os  (Module launch / OS integration hook)
@@ -175,7 +175,7 @@ class BodockSyscalls {
       }
     }
 
-    throw StateError('Bo-dock IPC service not registered: $serviceId');
+    throw StateError('Bodock IPC service not registered: $serviceId');
   }
 
   /// Returns `true` when a `.sys.BDM` IPC result represents an error envelope,

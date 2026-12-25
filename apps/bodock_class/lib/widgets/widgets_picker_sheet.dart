@@ -87,7 +87,7 @@ class _AospWidgetAppGroup {
 }
 
 /// Authentic AOSP `WidgetsFullSheet` (`res/layout/widgets_full_sheet.xml`,
-/// `widgets_bottom_sheet.xml`, `widget_cell.xml`) with Bo-dock live school
+/// `widgets_bottom_sheet.xml`, `widget_cell.xml`) with Bodock live school
 /// widgets and optional Android System AppWidget picker section.
 class WidgetsPickerSheet extends StatefulWidget {
   const WidgetsPickerSheet({
@@ -135,7 +135,7 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
           minSpanX: 2,
           minSpanY: 2,
           colorValue: 0xFF818CF8,
-          description: 'Bo-dock 세로형 1~7교시 시간표 · 현재 교시 코발트 하이라이트',
+          description: 'Bodock 세로형 1~7교시 시간표 · 현재 교시 코발트 하이라이트',
         ),
         _AospWidgetTemplate(
           id: 'bodock_current_class',
@@ -166,7 +166,7 @@ class _WidgetsPickerSheetState extends State<WidgetsPickerSheet> {
           minSpanX: 2,
           minSpanY: 2,
           colorValue: 0xFF22D3EE,
-          description: 'Bo-dock 초대형 디지털 시계 · 날짜 · 남은 수업 카운트다운 & 진행률 바',
+          description: 'Bodock 초대형 디지털 시계 · 날짜 · 남은 수업 카운트다운 & 진행률 바',
         ),
         _AospWidgetTemplate(
           id: 'bodock_remaining_time',

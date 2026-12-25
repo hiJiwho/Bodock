@@ -1188,7 +1188,7 @@ class BodockTextbookLookupService {
         '<text x="30" y="64" fill="#22D3EE" font-family="sans-serif" font-size="14" font-weight="bold">${entry.schoolLevel} · ${entry.publisher}</text>'
         '<text x="30" y="132" fill="#FFFFFF" font-family="sans-serif" font-size="28" font-weight="bold">${entry.subject}</text>'
         '<text x="30" y="172" fill="#E2E8F0" font-family="sans-serif" font-size="16">${entry.title}</text>'
-        '<text x="30" y="276" fill="rgba(255,255,255,0.7)" font-family="sans-serif" font-size="12">Bo-dock Textbook Cover</text>'
+        '<text x="30" y="276" fill="rgba(255,255,255,0.7)" font-family="sans-serif" font-size="12">Bodock Textbook Cover</text>'
         '</svg>';
     return 'data:image/svg+xml;base64,${base64Encode(utf8.encode(svg))}';
   }

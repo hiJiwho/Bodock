@@ -349,7 +349,7 @@ class _StudentHomeState extends State<StudentHome> {
     ];
     return Scaffold(
       appBar: AppBar(
-          title: const Text('Bo-dock 학생'),
+          title: const Text('Bodock 학생'),
           backgroundColor: BoardestTokens.navBg),
       body: IndexedStack(index: _tab, children: pages),
       bottomNavigationBar: NavigationBar(

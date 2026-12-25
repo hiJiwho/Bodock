@@ -305,7 +305,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
 
     if (rt == null) {
       // System modules are pure Dart / API-only (no external *.sys.mod web/iframe).
-      // First-party & store modules run natively inside Bo-dock.
+      // First-party & store modules run natively inside Bodock.
       final sysWebUrl = isSysModule ? widget.module.resolveWebModuleUrl() : '';
       final Widget resolvedWebWidget = isSysModule
           ? (sysWebUrl.isEmpty
@@ -640,7 +640,7 @@ class _BodockModuleViewState extends State<BodockModuleView> {
         ? '컴시간·나이스 실시간 주간/오늘 시간표'
         : (widget.module.description.trim().isNotEmpty
             ? widget.module.description
-            : 'Bo-dock 시스템 모듈');
+            : 'Bodock 시스템 모듈');
 
     final canMaximize = kIsWeb && bodockWebSupportsFullscreen();
     return BodockCustomTitleBar(

@@ -1,5 +1,5 @@
 name: bodock_module_sdk
-description: Internal Dart SDK for Bo-dock System (*.sys.BDM) and First-Party (*.flutter.BDM) modules.
+description: Internal Dart SDK for Bodock System (*.sys.BDM) and First-Party (*.flutter.BDM) modules.
 version: 2.0.0
 publish_to: none
 

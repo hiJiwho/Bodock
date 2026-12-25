@@ -20,7 +20,7 @@ import 'bodock_tbp_close_diag_stub.dart'
 import 'bodock_custom_title_bar.dart';
 import 'bodock_module_launcher.dart';
 
-/// Lightweight standalone shell for rendering a single Bo-dock module in its
+/// Lightweight standalone shell for rendering a single Bodock module in its
 /// own real OS window (launched via `launcher3_app.exe --module=<id> --bare=1`).
 ///
 /// - Skips launcher home, OOBE, and Store bootstrap completely.
@@ -51,7 +51,7 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
   late final BodockModuleManager _manager;
   late final bool _ownsManager;
   BodockModuleManifest? _module;
-  String _windowTitle = 'Bo-dock';
+  String _windowTitle = 'Bodock';
   bool _loading = true;
   bool _closing = false;
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
@@ -193,7 +193,7 @@ class _BodockModuleSubWindowAppState extends State<BodockModuleSubWindowApp>
           unawaited(
             BodockNativeWindowLauncher.launch(
               moduleId: 'store',
-              title: 'Bo-dock Store',
+              title: 'Bodock Store',
               role: _manager.userRole,
             ),
           );

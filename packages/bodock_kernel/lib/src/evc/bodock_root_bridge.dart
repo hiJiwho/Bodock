@@ -18,7 +18,7 @@ import '../services/bodock_url_policy.dart';
 import 'bodock_module_crypto.dart';
 import '../standalone/bodock_host_api.dart';
 
-/// Operating mode of Bo-dock Root, cleanly separating Teacher vs Classroom environments.
+/// Operating mode of Bodock Root, cleanly separating Teacher vs Classroom environments.
 enum BodockOperatingMode {
   classroom,
   teacher,
@@ -44,7 +44,7 @@ typedef BodockLaunchProcessRunner = Future<Map<String, dynamic>> Function(
   bool detached,
 );
 
-/// Thrown when a module violates the Bo-dock 4-tier permission policy.
+/// Thrown when a module violates the Bodock 4-tier permission policy.
 class BodockPermissionException implements Exception {
   final BodockTier callerTier;
   final String callerModuleId;
@@ -1576,7 +1576,7 @@ class BodockRootBridge {
     int port = 0,
     required void Function(Map<String, dynamic> request) onCallback,
     String htmlResponse =
-        '<html><head><meta charset="utf-8"></head><body><h3>Bo-dock 인증이 완료되었습니다. 이 탭을 닫아도 됩니다.</h3></body></html>',
+        '<html><head><meta charset="utf-8"></head><body><h3>Bodock 인증이 완료되었습니다. 이 탭을 닫아도 됩니다.</h3></body></html>',
     BodockTier callerTier = BodockTier.system,
     String callerModuleId = 'root',
   }) async {
@@ -2028,7 +2028,7 @@ class BodockRootBridge {
           final port = await startLoopbackCallbackServer(
             port: (params['port'] as num?)?.toInt() ?? 0,
             htmlResponse: params['htmlResponse']?.toString() ??
-                '<html><head><meta charset="utf-8"></head><body><h3>Bo-dock 인증이 완료되었습니다.</h3></body></html>',
+                '<html><head><meta charset="utf-8"></head><body><h3>Bodock 인증이 완료되었습니다.</h3></body></html>',
             onCallback: (req) => emitEvent(eventChannel, jsonEncode(req)),
             callerTier: callerTier,
             callerModuleId: callerModuleId,

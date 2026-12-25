@@ -187,7 +187,7 @@ void main() {
       expect(find.text('알림 배지'), findsOneWidget);
       expect(find.text('홈 화면 격자'), findsOneWidget);
       expect(find.text('배경화면 및 스타일'), findsOneWidget);
-      expect(find.text('Bo-dock 런처 정보'), findsOneWidget);
+      expect(find.text('Bodock 런처 정보'), findsOneWidget);
       expect(find.text('Home settings'), findsNothing);
       expect(find.text('About Launcher3'), findsNothing);
     });

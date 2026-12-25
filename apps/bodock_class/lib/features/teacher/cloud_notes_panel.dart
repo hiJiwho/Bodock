@@ -151,6 +151,8 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
   Map<String, String> _tombstones = {};
   bool _loading = true;
   bool _retrying = false;
+  bool _saveInFlight = false;
+  bool _pendingSave = false;
   int _loadGeneration = 0;
   String _activeRoomKey = '';
   _CloudNotesSyncStatus _syncStatus = _CloudNotesSyncStatus.synced;
@@ -197,6 +199,8 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
         _syncStatus = _CloudNotesSyncStatus.synced;
         _syncMessage = null;
         _lastFailureWasSave = false;
+        _retrying = false;
+        _pendingSave = false;
       });
     } else {
       _notes = [];
@@ -205,6 +209,8 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
       _syncStatus = _CloudNotesSyncStatus.synced;
       _syncMessage = null;
       _lastFailureWasSave = false;
+      _retrying = false;
+      _pendingSave = false;
     }
     _load();
   }
@@ -253,6 +259,9 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
     try {
       prefs = await SharedPreferences.getInstance();
     } catch (_) {}
+    if (!mounted || gen != _loadGeneration || roomKey != _activeRoomKey) {
+      return;
+    }
 
     if (prefs != null) {
       // Isolated try/catch so corrupted notes JSON never drops local tombstones.
@@ -377,8 +386,26 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
   }
 
   Future<void> _save() async {
-    // BDK-R37-02: Snapshot roomKey, generation, and state before any async await
-    // so room switch / logout never cross-writes another room's cache or RTDB node.
+    // BDK-R38-02: Coalesce overlapping saves so rapid mutations never issue
+    // out-of-order prefs/RTDB writes that overwrite newer notes with stale ones.
+    if (_saveInFlight) {
+      _pendingSave = true;
+      return;
+    }
+    _saveInFlight = true;
+    try {
+      do {
+        _pendingSave = false;
+        await _performSaveOnce();
+      } while (_pendingSave && mounted);
+    } finally {
+      _saveInFlight = false;
+    }
+  }
+
+  Future<void> _performSaveOnce() async {
+    // BDK-R37-02 / BDK-R38-02: Snapshot roomKey, generation, and state before
+    // any async await so room switch / logout never cross-writes another room.
     final roomKey = _activeRoomKey;
     final gen = _loadGeneration;
     final notesSnapshot =
@@ -395,17 +422,27 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
         _scopedTombstoneKey(roomKey),
         jsonEncode(tombstonesSnapshot),
       );
+      if (!mounted || gen != _loadGeneration || roomKey != _activeRoomKey) {
+        return;
+      }
       if (roomKey.isNotEmpty && widget.manager.syscalls.hasService('sys-rtdb')) {
+        final Object? payload = (notesSnapshot.isEmpty && tombstonesSnapshot.isEmpty)
+            ? null
+            : {
+                'items': notesSnapshot,
+                if (tombstonesSnapshot.isNotEmpty)
+                  'tombstones': tombstonesSnapshot,
+                'updatedAt': CloudNotesPanel.nextMonotonicUtcIso(
+                  notes: notesSnapshot,
+                  tombstones: tombstonesSnapshot,
+                ),
+              };
         final res = await widget.manager.syscalls.ipcCall(
           'sys-rtdb',
           'set',
           {
             'path': 'cloud_notes/$roomKey',
-            'value': {
-              'items': notesSnapshot,
-              if (tombstonesSnapshot.isNotEmpty) 'tombstones': tombstonesSnapshot,
-              'updatedAt': DateTime.now().toUtc().toIso8601String(),
-            },
+            'value': payload,
           },
         );
         if (!mounted || gen != _loadGeneration || roomKey != _activeRoomKey) {
@@ -431,7 +468,7 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
               _syncMessage = '클라우드 동기화 실패 (HTTP ${res['status'] ?? 'error'})';
             }
           });
-          ScaffoldMessenger.of(context).showSnackBar(
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
             SnackBar(content: Text(_syncMessage!)),
           );
           return;
@@ -451,7 +488,7 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
         _syncMessage = '클라우드 메모 저장 중 오류가 발생했습니다. 다시 시도해 주세요.';
         _lastFailureWasSave = true;
       });
-      ScaffoldMessenger.of(context).showSnackBar(
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         const SnackBar(
           content: Text('클라우드 메모 저장 중 오류가 발생했습니다. 다시 시도해 주세요.'),
         ),
@@ -461,6 +498,8 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
 
   Future<void> _retrySync() async {
     if (_retrying) return;
+    final roomKey = _activeRoomKey;
+    final gen = _loadGeneration;
     setState(() => _retrying = true);
     try {
       if (_lastFailureWasSave) {
@@ -469,7 +508,7 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
         await _load();
       }
     } finally {
-      if (mounted) {
+      if (mounted && roomKey == _activeRoomKey && gen == _loadGeneration) {
         setState(() => _retrying = false);
       }
     }
@@ -480,7 +519,7 @@ class _CloudNotesPanelState extends State<CloudNotesPanel> {
     final body = _bodyCtrl.text.trim();
     if (title.isEmpty && body.isEmpty) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
           const SnackBar(content: Text('제목이나 내용을 입력한 뒤 저장해 주세요.')),
         );
       }

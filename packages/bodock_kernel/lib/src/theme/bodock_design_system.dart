@@ -3,8 +3,8 @@ import 'package:flutter/material.dart';
 import '../evc/bodock_bdm_spec.dart' show BodockModuleIds;
 import 'bodock_accessibility_theme.dart';
 
-/// Bo-dock Design System — Obsidian Carbon + Electric Cobalt / Cyan / Indigo.
-/// Distinct visual identity engineered specifically for Bo-dock microkernel apps.
+/// Bodock Design System — Obsidian Carbon + Electric Cobalt / Cyan / Indigo.
+/// Distinct visual identity engineered specifically for Bodock microkernel apps.
 abstract final class BodockColors {
   static const Color background = Color(0xFF0A0D14);
   static const Color surface = Color(0xFF111726);
@@ -128,7 +128,7 @@ abstract final class BodockTextStyles {
   );
 }
 
-/// Returns the shared Material 3 ThemeData for Bo-dock kernel screens.
+/// Returns the shared Material 3 ThemeData for Bodock kernel screens.
 ThemeData bodockThemeData({
   bool highContrast = false,
   bool boldText = false,
@@ -158,7 +158,7 @@ ThemeData bodockThemeData({
   );
 }
 
-/// Brand specification for every Bo-dock module and system plugin.
+/// Brand specification for every Bodock module and system plugin.
 class BodockPluginBrand {
   const BodockPluginBrand({
     required this.id,
@@ -311,7 +311,7 @@ class BodockPluginBrand {
     'sys-pdf': BodockPluginBrand(
       id: 'sys-pdf',
       displayName: 'PDF 판서 뷰어',
-      tagline: 'Bo-dock 시스템 PDF 판서 뷰어',
+      tagline: 'Bodock 시스템 PDF 판서 뷰어',
       gradientStart: Color(0xFFEF4444),
       gradientEnd: Color(0xFFB91C1C),
       icon: Icons.picture_as_pdf_rounded,
@@ -320,7 +320,7 @@ class BodockPluginBrand {
     'pdf-pen': BodockPluginBrand(
       id: 'pdf-pen',
       displayName: 'PDF 판서 (구버전)',
-      tagline: 'Bo-dock 시스템 PDF 판서 뷰어',
+      tagline: 'Bodock 시스템 PDF 판서 뷰어',
       gradientStart: Color(0xFFEF4444),
       gradientEnd: Color(0xFFB91C1C),
       icon: Icons.picture_as_pdf_rounded,
@@ -364,7 +364,7 @@ class BodockPluginBrand {
     ),
     'sys-store': BodockPluginBrand(
       id: 'sys-store',
-      displayName: 'Bo-dock 스토어',
+      displayName: 'Bodock 스토어',
       tagline: '모듈 스토어 & 자동 업데이트',
       gradientStart: Color(0xFF3B82F6),
       gradientEnd: Color(0xFF22D3EE),
@@ -418,7 +418,7 @@ class BodockPluginBrand {
     ),
     'store': BodockPluginBrand(
       id: 'store',
-      displayName: 'Bo-dock 스토어',
+      displayName: 'Bodock 스토어',
       tagline: '모듈 스토어 & 자동 업데이트',
       gradientStart: Color(0xFF0EA5E9),
       gradientEnd: Color(0xFF2563EB),
@@ -570,7 +570,7 @@ class BodockPluginBrand {
       return BodockPluginBrand(
         id: moduleId,
         displayName: fallbackName ?? moduleId,
-        tagline: 'Bo-dock 시스템 플러그인',
+        tagline: 'Bodock 시스템 플러그인',
         gradientStart: BodockColors.primaryDeep,
         gradientEnd: BodockColors.indigo,
         icon: Icons.settings_suggest_rounded,
@@ -585,7 +585,7 @@ class BodockPluginBrand {
       return BodockPluginBrand(
         id: moduleId,
         displayName: fallbackName ?? moduleId,
-        tagline: 'Bo-dock 웹 컨테이너 모듈',
+        tagline: 'Bodock 웹 컨테이너 모듈',
         gradientStart: const Color(0xFF6366F1),
         gradientEnd: const Color(0xFF4F46E5),
         icon: Icons.language_rounded,
@@ -610,7 +610,7 @@ class BodockPluginBrand {
     return BodockPluginBrand(
       id: moduleId,
       displayName: fallbackName ?? moduleId,
-      tagline: 'Bo-dock 모듈',
+      tagline: 'Bodock 모듈',
       gradientStart: pair.$1,
       gradientEnd: pair.$2,
       icon: Icons.widgets_rounded,
@@ -618,7 +618,7 @@ class BodockPluginBrand {
   }
 }
 
-/// Returns the canonical Bo-dock display name for [moduleId].
+/// Returns the canonical Bodock display name for [moduleId].
 String bodockDisplayName(String moduleId, {String? fallback}) {
   final normalized = moduleId.trim().toLowerCase();
   BodockPluginBrand? brand = BodockPluginBrand.registry[normalized];
@@ -646,7 +646,7 @@ String bodockDisplayName(String moduleId, {String? fallback}) {
   return moduleId;
 }
 
-/// Distinctive Bo-dock colorful gradient squircle logo with crisp vector icon
+/// Distinctive Bodock colorful gradient squircle logo with crisp vector icon
 /// and optional plugin badge (PDF / TBP / PPT / HWP / WEB).
 class BodockPluginLogo extends StatelessWidget {
   const BodockPluginLogo({
@@ -734,7 +734,7 @@ class BodockPluginLogo extends StatelessWidget {
   }
 }
 
-/// Crisp Bo-dock top bar used across every module view with explicit Back button,
+/// Crisp Bodock top bar used across every module view with explicit Back button,
 /// branded [BodockPluginLogo], module title/subtitle, and trailing actions.
 class BodockModuleHeader extends StatelessWidget {
   const BodockModuleHeader({

@@ -115,7 +115,7 @@ void main() {
         find.byKey(const Key('bodock_standalone_copy_diagnostics_button')),
       );
       await tester.pumpAndSettle();
-      expect(copiedReport, contains('=== Bo-dock Standalone Diagnostics ==='));
+      expect(copiedReport, contains('=== Bodock Standalone Diagnostics ==='));
       expect(copiedReport, contains(BodockBdmPackageErrorCodes.missingManifest));
       expect(copiedReport, contains('Source: broken.web.BDM'));
 

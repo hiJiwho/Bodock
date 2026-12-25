@@ -1,11 +1,11 @@
 {
   "id": "starter-url",
-  "name": "Bo-dock URL Module",
+  "name": "Bodock URL Module",
   "version": "1.0.0",
   "tier": "third",
   "format": "web.BDM",
   "category": "web",
-  "description": "외부 HTTPS 웹 앱을 Bo-dock 샌드박스 웹뷰로 실행하는 URL 모듈",
+  "description": "외부 HTTPS 웹 앱을 Bodock 샌드박스 웹뷰로 실행하는 URL 모듈",
   "url": "https://example.com",
   "icon": "language",
   "accentColor": "#06B6D4",
@@ -15,7 +15,7 @@
     "teacher"
   ],
   "developer": {
-    "name": "Bo-dock Developer",
+    "name": "Bodock Developer",
     "github": "@bodock-dev"
   },
   "presentation": "fullScreen"
