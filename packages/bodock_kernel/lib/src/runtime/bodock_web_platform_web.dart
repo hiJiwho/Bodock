@@ -6,6 +6,7 @@ import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
 import 'dart:ui_web' as ui_web;
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/widgets.dart';
 
 import '../models/bodock_module.dart';
@@ -20,6 +21,8 @@ import '../standalone/bodock_host_api.dart';
 export 'bodock_picked_file.dart';
 
 final Set<String> _registeredViews = <String>{};
+final Map<String, html.IFrameElement> _registeredSrcdocIframes =
+    <String, html.IFrameElement>{};
 const String _kWebModStoragePrefix = 'bodock_web_bdm_pkg_v1:';
 const String _kWebModIndexKey = 'bodock_web_bdm_index_v1';
 const String _kWebOAuthSessionKey = 'bodock_web_oauth_session_v1';
@@ -77,7 +80,9 @@ String? bodockWebPopupModuleId() {
 void bodockWebCloseWindow() {
   try {
     html.window.close();
-  } catch (_) {}
+  } catch (e) {
+    debugPrint('[BodockWebPlatform] window.close failed: $e');
+  }
 }
 
 /// Returns `true` when the browser Fullscreen API is available.
@@ -160,7 +165,9 @@ bool bodockWebOpenModulePopup({
     final screenH = html.window.screen?.height ?? 900;
     left = ((screenW - width) ~/ 2).clamp(0, screenW);
     top = ((screenH - height) ~/ 2).clamp(0, screenH);
-  } catch (_) {}
+  } catch (e) {
+    debugPrint('[BodockWebPlatform] failed to compute popup bounds: $e');
+  }
 
   html.WindowBase? popup;
   try {
@@ -203,7 +210,9 @@ bool bodockWebOpenModulePopup({
         }
       }
     }
-  } catch (_) {}
+  } catch (e) {
+    debugPrint('[BodockWebPlatform] failed to render popup splash: $e');
+  }
 
   final targetUrl = bodockWebModulePopupUrl(
     moduleId,
@@ -219,7 +228,9 @@ bool bodockWebOpenModulePopup({
   } catch (_) {
     try {
       activePopup.location.href = targetUrl;
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockWebPlatform] popup navigation fallback failed: $e');
+    }
   }
 
   _popupPollTimers.remove(safeId)?.cancel();
@@ -303,7 +314,9 @@ Future<Map<String, String>?> bodockWebStartGoogleOAuth(
         });
         try {
           activePopup.close();
-        } catch (_) {}
+        } catch (e) {
+          debugPrint('[BodockWebPlatform] OAuth popup close failed: $e');
+        }
         finish(result);
       }
     }
@@ -314,7 +327,9 @@ Future<Map<String, String>?> bodockWebStartGoogleOAuth(
       if (activePopup.closed == true) {
         finish(const {'error': 'Google 로그인 창이 닫혔습니다. 다시 시도해 주세요.'});
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockWebPlatform] OAuth popup poll error: $e');
+    }
   });
 
   try {
@@ -400,7 +415,9 @@ Map<String, String>? bodockWebConsumeOAuthCallbackParams() {
         ...result,
         'savedAt': DateTime.now().millisecondsSinceEpoch,
       });
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockWebPlatform] failed to persist OAuth session: $e');
+    }
 
     const oauthKeys = <String>{
       'token',
@@ -520,7 +537,9 @@ Future<JSObject?> _openBdmCacheDb() {
               _kIdbStoreName.toJS,
             );
           }
-        } catch (_) {}
+        } catch (e) {
+          debugPrint('[BodockWebPlatform] IDB upgrade failed: $e');
+        }
       }).toJS;
       final db = await _idbRequestToFuture(req);
       return (db != null && db.isA<JSObject>()) ? db as JSObject : null;
@@ -590,7 +609,9 @@ Future<void> _idbDelete(String key) async {
     );
     final req = store.callMethod<JSObject>('delete'.toJS, key.toJS);
     await _idbRequestToFuture(req);
-  } catch (_) {}
+  } catch (e) {
+    debugPrint('[BodockWebPlatform] IDB delete failed for $key: $e');
+  }
 }
 
 Future<List<String>> _idbListKeys() async {
@@ -629,7 +650,9 @@ int _estimateModLocalStorageBytes() {
         total += (html.window.localStorage[key] ?? '').length;
       }
     }
-  } catch (_) {}
+  } catch (e) {
+    debugPrint('[BodockWebPlatform] failed to estimate localStorage size: $e');
+  }
   return total;
 }
 
@@ -666,7 +689,9 @@ Future<bool> bodockWebSaveModulePackage(String moduleId, String payload) async {
           html.window.localStorage[key] = _kWebModMemMarker;
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockWebPlatform] failed to write module package marker: $e');
+    }
     return true;
   }
 }
@@ -689,7 +714,9 @@ Future<String?> bodockWebLoadModulePackage(String moduleId) async {
       _memModPackages[moduleId] = ls;
       return ls;
     }
-  } catch (_) {}
+  } catch (e) {
+    debugPrint('[BodockWebPlatform] failed to load module package $moduleId: $e');
+  }
   return null;
 }
 
@@ -704,7 +731,9 @@ Future<void> bodockWebDeleteModulePackage(String moduleId) async {
         .where((e) => e.isNotEmpty && e != moduleId)
         .toSet();
     html.window.localStorage[_kWebModIndexKey] = existing.join(',');
-  } catch (_) {}
+  } catch (e) {
+    debugPrint('[BodockWebPlatform] failed to update module index: $e');
+  }
 }
 
 /// Lists all module IDs stored in memory, IndexedDB, or `localStorage`.
@@ -717,7 +746,9 @@ Future<List<String>> bodockWebListStoredModuleIds() async {
         ids.add(key.substring(_kWebModStoragePrefix.length));
       }
     }
-  } catch (_) {}
+  } catch (e) {
+    debugPrint('[BodockWebPlatform] failed to list stored module ids: $e');
+  }
   return ids.toList()..sort();
 }
 
@@ -764,7 +795,9 @@ void bodockWebScrubQueryParams(Iterable<String> paramNames) {
     if (nextUri.toString() != currentUri.toString()) {
       html.window.history.replaceState(null, '', nextUri.toString());
     }
-  } catch (_) {}
+  } catch (e) {
+    debugPrint('[BodockWebPlatform] failed to scrub URL query params: $e');
+  }
 }
 
 /// No-op test hook on Flutter Web.
@@ -776,7 +809,9 @@ void bodockWebRevokeObjectUrl(String? url) {
   if (!trimmed.startsWith('blob:')) return;
   try {
     html.Url.revokeObjectUrl(trimmed);
-  } catch (_) {}
+  } catch (e) {
+    debugPrint('[BodockWebPlatform] revokeObjectUrl failed: $e');
+  }
 }
 
 /// Embeds a live module directly inside the Flutter Web Launcher3 window via HtmlElementView.
@@ -905,7 +940,9 @@ void bodockWebBroadcastStorageKey(String key) {
   try {
     html.window.localStorage['bodock_sync_ping_$key'] =
         DateTime.now().microsecondsSinceEpoch.toString();
-  } catch (_) {}
+  } catch (e) {
+    debugPrint('[BodockWebPlatform] failed to emit sync ping for $key: $e');
+  }
 }
 
 const String _bodockCloudSessionChannelName = 'bodock-cloud-session';
@@ -920,7 +957,9 @@ Map<String, dynamic>? _decodeCloudSessionMessage(dynamic raw) {
     } else if (raw is Map) {
       return raw.map((k, v) => MapEntry(k.toString(), v));
     }
-  } catch (_) {}
+  } catch (e) {
+    debugPrint('[BodockWebPlatform] failed to decode CloudSession message: $e');
+  }
   return null;
 }
 
@@ -941,7 +980,9 @@ void Function() bodockWebListenCloudSession(
         onMessage(parsed);
       }
     });
-  } catch (_) {}
+  } catch (e) {
+    debugPrint('[BodockWebPlatform] BroadcastChannel listen failed: $e');
+  }
 
   try {
     final expectedOrigin = html.window.location.origin;
@@ -952,18 +993,26 @@ void Function() bodockWebListenCloudSession(
         onMessage(parsed);
       }
     });
-  } catch (_) {}
+  } catch (e) {
+    debugPrint('[BodockWebPlatform] window message listen failed: $e');
+  }
 
   return () {
     try {
       channelSub?.cancel();
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockWebPlatform] channelSub cancel failed: $e');
+    }
     try {
       channel?.close();
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockWebPlatform] channel close failed: $e');
+    }
     try {
       windowSub?.cancel();
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockWebPlatform] windowSub cancel failed: $e');
+    }
   };
 }
 
@@ -979,14 +1028,18 @@ void bodockWebBroadcastCloudSession(Map<String, dynamic> payload) {
     final channel = html.BroadcastChannel(_bodockCloudSessionChannelName);
     channel.postMessage(encoded);
     channel.close();
-  } catch (_) {}
+  } catch (e) {
+    debugPrint('[BodockWebPlatform] BroadcastChannel post failed: $e');
+  }
   try {
     final opener = html.window.opener;
     final origin = html.window.location.origin;
     if (opener != null && origin.isNotEmpty) {
       opener.postMessage(encoded, origin);
     }
-  } catch (_) {}
+  } catch (e) {
+    debugPrint('[BodockWebPlatform] opener postMessage failed: $e');
+  }
 }
 
 /// No-op on Flutter Web (test-only helper on stub).
@@ -1049,12 +1102,14 @@ class _BodockWebSrcdocHostState extends State<_BodockWebSrcdocHost> {
           ..style.height = '100%'
           ..allow = 'clipboard-read; clipboard-write; microphone; camera';
         _iframe = iframe;
+        _registeredSrcdocIframes[_safeViewId] = iframe;
         return iframe;
       });
     }
     _msgSub = html.window.onMessage.listen((event) {
-      final targetWindow = _iframe?.contentWindow;
-      if (targetWindow != null && event.source != targetWindow) {
+      final targetWindow =
+          (_iframe ?? _registeredSrcdocIframes[_safeViewId])?.contentWindow;
+      if (targetWindow == null || event.source != targetWindow) {
         return;
       }
       final validated = bodockValidateHostBridgeMessage(event.data);
@@ -1236,5 +1291,7 @@ Future<void> bodockWebTriggerSsoLogout() async {
     if (promise != null && promise.isA<JSPromise>()) {
       await (promise as JSPromise<JSAny?>).toDart;
     }
-  } catch (_) {}
+  } catch (e) {
+    debugPrint('[BodockWebPlatform] SSO triggerLogout failed: $e');
+  }
 }
