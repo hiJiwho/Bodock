@@ -378,11 +378,13 @@
           const valid = raw.filter(id => typeof id === 'string' && id.trim().length > 0);
           if (valid.length) return valid;
         }
-      } catch (_) {}
+      } catch (err) {
+        console.debug('[boteach] Failed to load pinned modules:', err);
+      }
       return [...DEFAULT_PINNED];
     }
     function savePinned() {
-      try { localStorage.setItem(PINNED_KEY, JSON.stringify(pinnedIds)); } catch (_) {}
+      try { localStorage.setItem(PINNED_KEY, JSON.stringify(pinnedIds)); } catch (err) { console.debug('[boteach] Failed to save pinned modules:', err); }
     }
     function loadAssessments() {
       try {
@@ -391,14 +393,16 @@
           const valid = raw.filter(a => a && typeof a === 'object' && !Array.isArray(a) && a.id && a.title);
           if (valid.length) return valid;
         }
-      } catch (_) {}
+      } catch (err) {
+        console.debug('[boteach] Failed to load assessments:', err);
+      }
       return [
         { id: 'a1', subject: '수학', title: '함수 그래프 탐구 보고서', target: '1-1', due: '2026-12-15' },
         { id: 'a2', subject: '정보', title: '알고리즘 순서도 설계', target: '전 학급', due: '2026-12-18' }
       ];
     }
     function saveAssessments() {
-      try { localStorage.setItem(ASSESS_KEY, JSON.stringify(assessments)); } catch (_) {}
+      try { localStorage.setItem(ASSESS_KEY, JSON.stringify(assessments)); } catch (err) { console.debug('[boteach] Failed to save assessments:', err); }
     }
 
     function isTeacherOnly(m) {

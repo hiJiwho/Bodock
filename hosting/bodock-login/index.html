@@ -255,7 +255,9 @@
           if (parsed && (!parsed.ts || Date.now() - parsed.ts < PENDING_TTL_MS)) {
             return parsed;
           }
-        } catch {}
+        } catch (err) {
+          console.debug('[bodock-login] Failed to read pending OAuth state:', err);
+        }
       }
       return null;
     }
@@ -331,13 +333,13 @@
 
     function savePendingState(meta) {
       const payload = JSON.stringify({ app: isCodockApp ? 'codock' : 'bodock', ...meta, ts: Date.now() });
-      try { sessionStorage.setItem(PENDING_OAUTH_KEY, payload); } catch {}
-      try { localStorage.setItem(PENDING_OAUTH_KEY, payload); } catch {}
+      try { sessionStorage.setItem(PENDING_OAUTH_KEY, payload); } catch (err) { console.debug('[bodock-login] sessionStorage save failed:', err); }
+      try { localStorage.setItem(PENDING_OAUTH_KEY, payload); } catch (err) { console.debug('[bodock-login] localStorage save failed:', err); }
     }
 
     function clearPendingState() {
-      try { sessionStorage.removeItem(PENDING_OAUTH_KEY); } catch {}
-      try { localStorage.removeItem(PENDING_OAUTH_KEY); } catch {}
+      try { sessionStorage.removeItem(PENDING_OAUTH_KEY); } catch (err) { console.debug('[bodock-login] sessionStorage clear failed:', err); }
+      try { localStorage.removeItem(PENDING_OAUTH_KEY); } catch (err) { console.debug('[bodock-login] localStorage clear failed:', err); }
     }
 
     let target = params.get('target') || (restoredPending && restoredPending.target) || 'web';
@@ -466,7 +468,9 @@
         if (host === 'codock.753210.xyz' || host === 'edit.codock.753210.xyz' || host === 'codock-by-jiwho.web.app' || host.endsWith('.codock.753210.xyz')) {
           return true;
         }
-      } catch {}
+      } catch (err) {
+        console.debug('[bodock-login] Invalid redirect URL in isAppDataOnlyRequest:', err);
+      }
       return false;
     }
 
@@ -595,9 +599,11 @@
             classNo: payload.classNo || '',
           }, isAllowedRedirectOrigin(activeRedirect) || 'https://teach.753210.xyz');
           statusEl.textContent = `${payload.name} (${payload.email}) 로그인 완료! 창을 닫습니다...`;
-          setTimeout(() => { try { window.close(); } catch {} }, 400);
+          setTimeout(() => { try { window.close(); } catch (err) { console.debug('[bodock-login] window.close skipped:', err); } }, 400);
           return;
-        } catch {}
+        } catch (err) {
+          console.debug('[bodock-login] popup postMessage failed, falling back to redirect:', err);
+        }
       }
 
       // Same-window redirect back to teach.753210.xyz / fast.bodock.753210.xyz / redirect URL.

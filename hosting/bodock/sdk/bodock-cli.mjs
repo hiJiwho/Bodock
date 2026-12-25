@@ -536,7 +536,9 @@ function cmdDev(positionals, flags) {
       if (m.entry) entryFile = m.entry;
       if (m.widget && m.widget.enabled && m.widget.entry) widgetEntryFile = m.widget.entry;
       if (Array.isArray(m.widgets)) widgetList = m.widgets;
-    } catch (_) {}
+    } catch (err) {
+      console.debug('[bodock-cli] Failed to parse manifest:', err && err.message ? err.message : err);
+    }
   }
 
   function buildWidgetPreviewSrc(rawEntry, widgetId, sx, sy, themeMode) {
