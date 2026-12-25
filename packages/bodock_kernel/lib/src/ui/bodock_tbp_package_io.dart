@@ -562,21 +562,21 @@ Future<BodockTbpDownloadResult> handleTbpDownloadRequestImpl({
           error: '다운로드 파일 크기 상한을 초과했습니다',
         );
       }
-      final builder = BytesBuilder(copy: false);
-      var totalRead = 0;
-      await for (final chunk in streamed.stream.timeout(timeout)) {
-        totalRead += chunk.length;
-        if (totalRead > maxDownloadBytes) {
-          return BodockTbpDownloadResult(
-            status: BodockTbpDownloadStatus.failed,
-            filename: safeFilename,
-            url: downloadUrl,
-            error: '다운로드 파일 크기 상한을 초과했습니다',
-          );
-        }
-        builder.add(chunk);
+      final Uint8List bodyBytes;
+      try {
+        bodyBytes = await _readBoundedTbpStream(
+          streamed.stream,
+          maxBytes: maxDownloadBytes,
+          timeout: timeout,
+        );
+      } on _TbpDownloadSizeExceededException {
+        return BodockTbpDownloadResult(
+          status: BodockTbpDownloadStatus.failed,
+          filename: safeFilename,
+          url: downloadUrl,
+          error: '다운로드 파일 크기 상한을 초과했습니다',
+        );
       }
-      final bodyBytes = builder.takeBytes();
       if (bodyBytes.isEmpty) {
         return BodockTbpDownloadResult(
           status: BodockTbpDownloadStatus.failed,
@@ -650,4 +650,50 @@ Future<List<int>?> readLocalTbpFileBytesImpl(String filePath) async {
   } catch (_) {
     return null;
   }
+}
+
+class _TbpDownloadSizeExceededException implements Exception {
+  const _TbpDownloadSizeExceededException();
+}
+
+Future<Uint8List> _readBoundedTbpStream(
+  Stream<List<int>> stream, {
+  required int maxBytes,
+  required Duration timeout,
+}) {
+  final completer = Completer<Uint8List>();
+  final builder = BytesBuilder(copy: false);
+  var totalRead = 0;
+  late StreamSubscription<List<int>> sub;
+  sub = stream.listen(
+    (chunk) {
+      totalRead += chunk.length;
+      if (totalRead > maxBytes) {
+        unawaited(sub.cancel());
+        if (!completer.isCompleted) {
+          completer.completeError(const _TbpDownloadSizeExceededException());
+        }
+        return;
+      }
+      builder.add(chunk);
+    },
+    onDone: () {
+      if (!completer.isCompleted) {
+        completer.complete(builder.takeBytes());
+      }
+    },
+    onError: (Object err, StackTrace st) {
+      if (!completer.isCompleted) {
+        completer.completeError(err, st);
+      }
+    },
+    cancelOnError: true,
+  );
+  return completer.future.timeout(
+    timeout,
+    onTimeout: () {
+      unawaited(sub.cancel());
+      throw TimeoutException('Download timed out', timeout);
+    },
+  );
 }
