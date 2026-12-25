@@ -406,7 +406,9 @@ class BodockModuleManager extends ChangeNotifier {
       if (decoded is Map) {
         params = Map<String, dynamic>.from(decoded);
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockModuleManager] _handleEvcFallbackIpc payload decode error ($channel): $e');
+    }
 
     final parts = channel.split('.');
     final service = parts.isNotEmpty ? parts.first.toLowerCase() : '';
@@ -995,7 +997,9 @@ class BodockModuleManager extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_cacheTodayTimetablePrefKey);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockModuleManager] _clearTimetableDiskCache error: $e');
+    }
   }
 
   static const String _cacheTodayTimetablePrefKey =
@@ -2083,7 +2087,9 @@ class BodockModuleManager extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       if (_lowSpecMode != enabled) return;
       await prefs.setBool(_lowSpecModePrefKey, enabled);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockModuleManager] Failed to persist lowSpecMode: $e');
+    }
   }
 
   static DateTime? _extractCacheUpdatedAt(Map<String, dynamic>? payload) {

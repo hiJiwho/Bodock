@@ -352,11 +352,19 @@
         try {
           const url = withAuth(RTDB_BASE + '/messages/' + encodeURIComponent(school) + '/' +
             encodeURIComponent(targetClass) + '/latest.json');
-          const resp = await fetch(url, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload),
-          });
+          const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+          const timer = ctrl ? setTimeout(() => ctrl.abort(), 10000) : null;
+          let resp;
+          try {
+            resp = await fetch(url, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+              ...(ctrl ? { signal: ctrl.signal } : {}),
+            });
+          } finally {
+            if (timer !== null) clearTimeout(timer);
+          }
           if (!resp.ok) {
             if (resp.status === 401 || resp.status === 403) {
               showStatus('err', '인증 필요 (HTTP ' + resp.status + '). 상단 [교사 로그인]으로 인증 후 다시 시도해 주세요.');

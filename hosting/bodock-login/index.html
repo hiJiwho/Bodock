@@ -124,18 +124,33 @@
       };
       localStorage.setItem('bodock_sso_session_v1', JSON.stringify(record));
       document.cookie = 'bodock_sso=1; Domain=.753210.xyz; Path=/; Max-Age=3300; Secure; SameSite=Lax';
-    } catch (_) {}
+    } catch (err) {
+      console.warn('[bodock-login] Failed to persist SSO session:', err);
+    }
   }
   function clearCrossSubdomainSso() {
-    try { localStorage.removeItem('bodock_sso_session_v1'); } catch (_) {}
-    try { document.cookie = 'bodock_sso=; Domain=.753210.xyz; Path=/; Max-Age=0; Secure; SameSite=Lax'; } catch (_) {}
+    try { localStorage.removeItem('bodock_sso_session_v1'); } catch (err) { console.warn('[bodock-login] Failed to clear SSO localStorage:', err); }
+    try { document.cookie = 'bodock_sso=; Domain=.753210.xyz; Path=/; Max-Age=0; Secure; SameSite=Lax'; } catch (err) { console.warn('[bodock-login] Failed to clear SSO cookie:', err); }
     try {
       if (typeof BroadcastChannel === 'function') {
         var ch = new BroadcastChannel('bodock-sso-v1');
         ch.postMessage({ type: 'BODOCK_SSO_LOGOUT', ts: Date.now() });
         ch.close();
       }
-    } catch (_) {}
+    } catch (err) {
+      console.warn('[bodock-login] Failed to broadcast SSO logout:', err);
+    }
+  }
+  async function fetchWithTimeout(url, opts, timeoutMs) {
+    var ms = typeof timeoutMs === 'number' ? timeoutMs : 10000;
+    var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, ms) : null;
+    try {
+      var merged = ctrl ? Object.assign({}, opts || {}, { signal: ctrl.signal }) : (opts || {});
+      return await fetch(url, merged);
+    } finally {
+      if (timer !== null) clearTimeout(timer);
+    }
   }
 
     (function(){var q=new URLSearchParams(location.search);if(q.get('embed')==='1'||q.get('chrome')==='0')document.documentElement.classList.add('embed-mode');if(q.get('action')==='logout'){clearCrossSubdomainSso();}})();
@@ -392,7 +407,10 @@
       statusEl.style.color = '#00F5D4';
       statusEl.textContent = 'NEIS에서 학교를 검색하는 중...';
       try {
-        const res = await fetch(`https://open.neis.go.kr/hub/schoolInfo?Type=json&SCHUL_NM=${encodeURIComponent(q)}`);
+        const res = await fetchWithTimeout(`https://open.neis.go.kr/hub/schoolInfo?Type=json&SCHUL_NM=${encodeURIComponent(q)}`);
+        if (!res.ok) {
+          throw new Error(`NEIS HTTP ${res.status}`);
+        }
         const data = await res.json();
         const rows = data?.schoolInfo?.[1]?.row || [];
         if (rows.length === 0) {
@@ -618,7 +636,9 @@
         if (result.user && typeof result.user.getIdToken === 'function') {
           firebaseIdToken = await result.user.getIdToken();
         }
-      } catch {}
+      } catch (err) {
+        console.warn('[bodock-login] Failed to get Firebase ID token:', err);
+      }
       const idToken = firebaseIdToken || (credential && credential.idToken) || '';
       const uid = result.user.uid;
       const isSignup = Boolean(meta && meta.isSignup);
@@ -634,23 +654,37 @@
       const authQuery = firebaseIdToken ? `?auth=${encodeURIComponent(firebaseIdToken)}` : '';
 
       if (isSignup) {
-        await fetch(`${RTDB_BASE}/bodock_teachers/${encodeURIComponent(uid)}.json${authQuery}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ uid, teacherId, name, email, schoolId, schoolName, isHomeroom, grade, classNo, createdAt: Date.now() }),
-        }).catch(() => {});
+        try {
+          const putRes = await fetchWithTimeout(`${RTDB_BASE}/bodock_teachers/${encodeURIComponent(uid)}.json${authQuery}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ uid, teacherId, name, email, schoolId, schoolName, isHomeroom, grade, classNo, createdAt: Date.now() }),
+          });
+          if (!putRes.ok) {
+            console.warn('[bodock-login] Signup profile write failed:', putRes.status);
+          }
+        } catch (err) {
+          console.warn('[bodock-login] Signup profile write error:', err);
+        }
       } else {
         try {
-          const prof = await fetch(`${RTDB_BASE}/bodock_teachers/${encodeURIComponent(uid)}.json${authQuery}`).then(r => r.json());
-          if (prof) {
-            if (prof.schoolId) schoolId = prof.schoolId;
-            if (prof.schoolName) schoolName = prof.schoolName;
-            if (prof.teacherId) teacherId = prof.teacherId;
-            if (prof.isHomeroom !== undefined) isHomeroom = Boolean(prof.isHomeroom);
-            if (prof.grade) grade = String(prof.grade);
-            if (prof.classNo) classNo = String(prof.classNo);
+          const profRes = await fetchWithTimeout(`${RTDB_BASE}/bodock_teachers/${encodeURIComponent(uid)}.json${authQuery}`);
+          if (!profRes.ok) {
+            console.warn('[bodock-login] Profile fetch failed:', profRes.status);
+          } else {
+            const prof = await profRes.json();
+            if (prof) {
+              if (prof.schoolId) schoolId = prof.schoolId;
+              if (prof.schoolName) schoolName = prof.schoolName;
+              if (prof.teacherId) teacherId = prof.teacherId;
+              if (prof.isHomeroom !== undefined) isHomeroom = Boolean(prof.isHomeroom);
+              if (prof.grade) grade = String(prof.grade);
+              if (prof.classNo) classNo = String(prof.classNo);
+            }
           }
-        } catch {}
+        } catch (err) {
+          console.warn('[bodock-login] Profile fetch error:', err);
+        }
       }
 
       persistCrossSubdomainSso({
