@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import vm from 'node:vm';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -110,4 +111,126 @@ test('BDK-R30-07: Cross-regression guards across class web, SSO, SDK CLI, and in
   const installApp = fs.readFileSync(path.join(repoRoot, 'hosting/install/app.js'), 'utf8');
   assert.match(installApp, /function safeHttpsUrl\(/);
   assert.match(installApp, /itemObj\.sha256 = plat\.sha256\.trim\(\)\.toLowerCase\(\)/);
+});
+
+test('BDK-R30-10: bodock-login echoes validated OAuth state in savePendingState, popup postMessage, and redirect hash (and stays backward-compatible without state)', async () => {
+  const loginHtml = fs.readFileSync(path.join(repoRoot, 'hosting/bodock-login/index.html'), 'utf8');
+  assert.match(loginHtml, /function sanitizeOAuthState\(raw\)/);
+  assert.match(loginHtml, /let oauthState = sanitizeOAuthState\(params\.get\('state'\)\)/);
+  assert.match(loginHtml, /if \(activeState\) postPayload\.state = activeState;/);
+  assert.match(loginHtml, /if \(activeState\) hashParams\.set\('state', activeState\);/);
+
+  // Extract inline script functions and execute behavioral checks in a lightweight VM harness
+  const fnSanitize = loginHtml.match(/function sanitizeOAuthState\(raw\) \{[\s\S]*?\n    \}/)[0];
+  const fnSave = loginHtml.match(/function savePendingState\(meta\) \{[\s\S]*?\n    \}/)[0];
+  const fnAllowed = loginHtml.match(/function isAllowedRedirectOrigin\(rawUrl\) \{[\s\S]*?\n    \}/)[0];
+  const fnComplete = loginHtml.match(/async function completeRedirect\(payload, destOverride\) \{[\s\S]*?\n    \}/)[0];
+
+  function createHarness({ initialState = '', hasOpener = false } = {}) {
+    const ss = new Map();
+    const ls = new Map();
+    const posted = [];
+    let replacedUrl = null;
+    const ctx = {
+      URL,
+      URLSearchParams,
+      Date,
+      JSON,
+      Boolean,
+      String,
+      Number,
+      Set,
+      console,
+      setTimeout: () => 0,
+      clearTimeout: () => {},
+      PENDING_OAUTH_KEY: 'bodock_pending_oauth_v1',
+      isCodockApp: true,
+      target: 'web',
+      port: '1217',
+      redirect: 'https://edit.codock.753210.xyz/',
+      oauthState: initialState,
+      statusEl: { style: {}, textContent: '' },
+      sessionStorage: { setItem: (k, v) => ss.set(k, v), getItem: (k) => ss.get(k) ?? null },
+      localStorage: { setItem: (k, v) => ls.set(k, v), getItem: (k) => ls.get(k) ?? null },
+      window: {
+        opener: hasOpener
+          ? { closed: false, postMessage: (data, origin) => posted.push({ data, origin }) }
+          : null,
+        close: () => {},
+      },
+      location: { replace: (u) => { replacedUrl = u; } },
+      showAppFallback: () => {},
+    };
+    vm.createContext(ctx);
+    vm.runInContext(`${fnSanitize}\n${fnSave}\n${fnAllowed}\n${fnComplete}`, ctx);
+    return { ctx, ss, ls, posted, getReplacedUrl: () => replacedUrl };
+  }
+
+  // Case A: sanitizeOAuthState accepts valid tokens and rejects control chars / overlong strings
+  const h0 = createHarness();
+  assert.equal(h0.ctx.sanitizeOAuthState('codock_nonce_Ab12-._~'), 'codock_nonce_Ab12-._~');
+  assert.equal(h0.ctx.sanitizeOAuthState('bad\r\nstate'), '');
+  assert.equal(h0.ctx.sanitizeOAuthState('bad\x00state'), '');
+  assert.equal(h0.ctx.sanitizeOAuthState('a'.repeat(257)), '');
+  assert.equal(h0.ctx.sanitizeOAuthState(null), '');
+
+  // Case B: WITH valid state — savePendingState, popup postMessage, and redirect hash all echo state
+  const hPopup = createHarness({ initialState: 'codock_state_xyz123', hasOpener: true });
+  hPopup.ctx.savePendingState({ target: 'web', redirect: 'https://edit.codock.753210.xyz/' });
+  const savedPending = JSON.parse(hPopup.ss.get('bodock_pending_oauth_v1'));
+  assert.equal(savedPending.state, 'codock_state_xyz123');
+
+  await hPopup.ctx.completeRedirect({
+    token: 'tok-1',
+    idToken: 'id-1',
+    name: 'Kim',
+    email: 'kim@example.com',
+    redirect: 'https://edit.codock.753210.xyz/',
+    state: 'codock_state_xyz123',
+  });
+  assert.equal(hPopup.posted.length, 1);
+  assert.equal(hPopup.posted[0].origin, 'https://edit.codock.753210.xyz');
+  assert.equal(hPopup.posted[0].data.state, 'codock_state_xyz123');
+  assert.equal(hPopup.posted[0].data.token, 'tok-1');
+
+  const hRedirect = createHarness({ initialState: 'codock_state_xyz123', hasOpener: false });
+  await hRedirect.ctx.completeRedirect({
+    token: 'tok-2',
+    idToken: 'id-2',
+    name: 'Kim',
+    email: 'kim@example.com',
+    redirect: 'https://edit.codock.753210.xyz/',
+    state: 'codock_state_xyz123',
+  });
+  const redirUrl = new URL(hRedirect.getReplacedUrl());
+  const redirHash = new URLSearchParams(redirUrl.hash.replace(/^#/, ''));
+  assert.equal(redirHash.get('state'), 'codock_state_xyz123');
+  assert.equal(redirHash.get('token'), 'tok-2');
+
+  // Case C: WITHOUT state (legacy callers) — state omitted cleanly in pending, popup, and redirect hash
+  const hLegacyPopup = createHarness({ initialState: '', hasOpener: true });
+  hLegacyPopup.ctx.savePendingState({ target: 'web', redirect: 'https://fast.bodock.753210.xyz/' });
+  const savedLegacy = JSON.parse(hLegacyPopup.ss.get('bodock_pending_oauth_v1'));
+  assert.equal('state' in savedLegacy, false);
+
+  await hLegacyPopup.ctx.completeRedirect({
+    token: 'tok-3',
+    name: 'Lee',
+    email: 'lee@example.com',
+    redirect: 'https://fast.bodock.753210.xyz/',
+  });
+  assert.equal(hLegacyPopup.posted.length, 1);
+  assert.equal('state' in hLegacyPopup.posted[0].data, false);
+  assert.equal(hLegacyPopup.posted[0].data.token, 'tok-3');
+
+  const hLegacyRedirect = createHarness({ initialState: '', hasOpener: false });
+  await hLegacyRedirect.ctx.completeRedirect({
+    token: 'tok-4',
+    name: 'Lee',
+    email: 'lee@example.com',
+    redirect: 'https://fast.bodock.753210.xyz/',
+  });
+  const legacyRedirHash = new URLSearchParams(new URL(hLegacyRedirect.getReplacedUrl()).hash.replace(/^#/, ''));
+  assert.equal(legacyRedirHash.has('state'), false);
+  assert.equal(legacyRedirHash.get('token'), 'tok-4');
 });

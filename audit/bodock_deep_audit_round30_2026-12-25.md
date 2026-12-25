@@ -8,7 +8,7 @@
 
 ---
 
-## 1. 핵심 조치 요약 (Finding ID: `BDK-R30-01` ~ `BDK-R30-09`)
+## 1. 핵심 조치 요약 (Finding ID: `BDK-R30-01` ~ `BDK-R30-10`)
 
 | ID | 심각도 | 영역 | 핵심 발견 및 조치 내용 | 상태 |
 |---|---|---|---|---|
@@ -21,6 +21,7 @@
 | **BDK-R30-07** | **Medium** | 호스팅·클래스웹·SDK 교차 회귀 | `apps/bodock_class/web/index.html` 선행 슬래시 정규화 및 `url.origin === allowedOrigin` 오픈 리다이렉트 방지. `hosting/bodock-login/sso-client.js` `triggerLogout` 타임아웃 `Number.isFinite && > 0` 검증. `hosting/bodock-login/index.html` 루프백 리퍼러 자동 로그아웃 방지(확인 버튼 요구) 및 `.finally()` 상태 갱신. `sdk/bodock-sdk/bodock-cli.mjs`(및 `hosting/bodock/sdk/bodock-cli.mjs` 미러) `cmdDev` `X-Content-Type-Options: nosniff` 추가 및 `validateModuleDir` 엔트리 심볼릭 링크 탈출/`isFile()` 검증. `hosting/install/app.js` 모든 `href` 할당에 `safeHttpsUrl()` 적용. `hosting/install/install.ps1` 스테이징 디렉터리를 `$installParent` 하위로 이동(동일 볼륨 원자적 `Move-Item`), `install.sh` 연쇄 심볼릭 링크 부모 경로 차단, `ProcessCleanupHelper.cs` 광범위 `modulePath == null && nameMatch` 프로세스 종료 폴백 제거. | **조치 완료** |
 | **BDK-R30-08** | **Medium** | 커널·모듈 SDK·앱 교차 회귀 | `bodock_module_manager.dart` 웹 모듈 패키지 저장 전 64-hex `manifest.sha256` 선검증(write-before-verify 순서 역전 해소). `bodock_module_sdk.dart` `extractBytes`/`listEntries` ZIP 중앙 디렉터리 프리플라이트 검증 추가. `remote_wallpaper_service.dart` `followRedirects = false` + 수동 5-hop 허용목록 검증. `platform_io_bridge_io.dart` 제어문자/따옴표/공백 차단 및 macOS `open --`. `bodock_local_html_host_io.dart` 실제 `server.port` 바인딩 및 `Origin: null` 거부. `bodock_evc_runtime.dart` `webview.loadUrl` `userInfo.isEmpty`/`about:blank` 한정. `bodock_tbp_package_io.dart` Windows 예약어·대소문자 무시·심볼릭 링크 차단. `bodock_bdm_package_reader.dart` 잘린 CD 엔트리 예외 처리. `bodock_root_bridge.dart` 쓰기 전 `isLinkSync` 검사. `bodock_error_sanitizer.dart` `Cookie`/`Set-Cookie` 마스킹. `bodock_sub_window_args.dart` 비허용 `--url=` 폐기. | **조치 완료** |
 | **BDK-R30-09** | **Info (Read-Only)** | `Build & Deploy Web Sites` 실패 분석 | 아래 섹션 2에 읽기 전용 근본 원인 및 잔여 관찰 사항 정리 완료(`deploy-web.yml` 및 Firebase 설정 무수정). | **분석 완료 (읽기 전용)** |
+| **BDK-R30-10** | **High** | Codock Drive OAuth `state` 에코 | `hosting/bodock-login/index.html`에 `sanitizeOAuthState()`(최대 256자, 제어문자 차단) 도입 후 초기 URL `state` 파싱, `savePendingState`/`collectOAuthMeta` 보존, 팝업 `postMessage` 및 리다이렉트 해시 파라미터 `state` 에코 지원(`state` 미전달 기존 호출 100% 하위호환). 변경된 인라인 `<script>` SHA-256 해시를 `hosting/bodock-login/_headers` CSP에 동기화. | **조치 완료** |
 
 ---
 

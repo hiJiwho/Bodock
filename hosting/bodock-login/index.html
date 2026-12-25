@@ -246,6 +246,15 @@
     ]);
     const params = new URLSearchParams(location.search);
 
+    function sanitizeOAuthState(raw) {
+      if (typeof raw !== 'string') return '';
+      const trimmed = raw.trim();
+      if (!trimmed || trimmed.length > 256 || /[\x00-\x1F\x7F]/.test(trimmed)) {
+        return '';
+      }
+      return trimmed;
+    }
+
     function loadPendingState() {
       for (const store of [sessionStorage, localStorage]) {
         try {
@@ -332,7 +341,14 @@
     }
 
     function savePendingState(meta) {
-      const payload = JSON.stringify({ app: isCodockApp ? 'codock' : 'bodock', ...meta, ts: Date.now() });
+      const safeState = sanitizeOAuthState((meta && meta.state) || oauthState);
+      const pendingObj = { app: isCodockApp ? 'codock' : 'bodock', ...meta, ts: Date.now() };
+      if (safeState) {
+        pendingObj.state = safeState;
+      } else {
+        delete pendingObj.state;
+      }
+      const payload = JSON.stringify(pendingObj);
       try { sessionStorage.setItem(PENDING_OAUTH_KEY, payload); } catch (err) { console.debug('[bodock-login] sessionStorage save failed:', err); }
       try { localStorage.setItem(PENDING_OAUTH_KEY, payload); } catch (err) { console.debug('[bodock-login] localStorage save failed:', err); }
     }
@@ -345,6 +361,7 @@
     let target = params.get('target') || (restoredPending && restoredPending.target) || 'web';
     let port = params.get('port') || (restoredPending && restoredPending.port) || '1217';
     let redirect = initialRedirect;
+    let oauthState = sanitizeOAuthState(params.get('state')) || sanitizeOAuthState(restoredPending && restoredPending.state) || '';
 
     // Tabs
     const tabLogin = document.getElementById('tabLogin');
@@ -631,11 +648,13 @@
         return;
       }
 
+      const activeState = sanitizeOAuthState((payload && payload.state) || oauthState);
+
       // If opened as a popup from teach.753210.xyz, fast.bodock.753210.xyz, or edit.codock.753210.xyz,
       // deliver the real Google OAuth payload directly via postMessage and close the popup.
       if (window.opener && !window.opener.closed) {
         try {
-          window.opener.postMessage({
+          const postPayload = {
             type: 'bodock-oauth-result',
             auth: 'success',
             token: payload.token,
@@ -651,7 +670,9 @@
             isHomeroom: Boolean(payload.isHomeroom),
             grade: payload.grade || '',
             classNo: payload.classNo || '',
-          }, isAllowedRedirectOrigin(activeRedirect) || 'https://teach.753210.xyz');
+          };
+          if (activeState) postPayload.state = activeState;
+          window.opener.postMessage(postPayload, isAllowedRedirectOrigin(activeRedirect) || 'https://teach.753210.xyz');
           statusEl.textContent = `${payload.name} (${payload.email}) 로그인 완료! 창을 닫습니다...`;
           setTimeout(() => { try { window.close(); } catch (err) { console.debug('[bodock-login] window.close skipped:', err); } }, 400);
           return;
@@ -679,6 +700,7 @@
       if (payload.isHomeroom) hashParams.set('isHomeroom', '1');
       if (payload.grade) hashParams.set('grade', String(payload.grade));
       if (payload.classNo) hashParams.set('classNo', String(payload.classNo));
+      if (activeState) hashParams.set('state', activeState);
       dest.hash = hashParams.toString();
       location.replace(dest.toString());
     }
@@ -770,6 +792,7 @@
         target: (meta && meta.target) || target,
         port: (meta && meta.port) || port,
         redirect: (meta && meta.redirect) || redirect,
+        state: sanitizeOAuthState((meta && meta.state) || oauthState),
       });
     }
 
@@ -786,6 +809,7 @@
         target,
         port,
         redirect,
+        ...(oauthState ? { state: oauthState } : {}),
       };
       if (isSignup) {
         if (!selectedSchool) {
@@ -884,7 +908,7 @@
       try {
         const result = await firebase.auth().getRedirectResult();
         if (result && result.user) {
-          await finalizeAuthResult(result, pending || { isSignup: false, target, port, redirect });
+          await finalizeAuthResult(result, pending || { isSignup: false, target, port, redirect, ...(oauthState ? { state: oauthState } : {}) });
           return;
         }
         // Chrome third-party cookie / storage partitioning can cause getRedirectResult()
