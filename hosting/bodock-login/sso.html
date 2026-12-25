@@ -58,6 +58,7 @@
       var parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object') return null;
       if (parsed.expiresAt && Number(parsed.expiresAt) > 0 && Date.now() >= Number(parsed.expiresAt)) {
+        try { window.localStorage.removeItem(STORAGE_KEY); } catch (rmErr) { console.debug('[bodock-sso] Failed to remove expired session:', rmErr); }
         return null;
       }
       return {
@@ -69,7 +70,8 @@
         expiresAt: parsed.expiresAt || 0,
         updatedAt: parsed.updatedAt || 0
       };
-    } catch (_) {
+    } catch (err) {
+      console.debug('[bodock-sso] Failed to read session:', err);
       return null;
     }
   }
