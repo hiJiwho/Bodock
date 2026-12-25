@@ -1117,7 +1117,7 @@ async function handleUploadFile(request, authHeaders, corsHeaders, doFetch) {
         return errorResponse('BAD_REQUEST', 'Invalid base64 content.', 400, corsHeaders);
       }
     } else if (encoding === 'utf8') {
-      if (rawContent.length > MAX_UPLOAD_BYTES) {
+      if (Buffer.byteLength(rawContent, 'utf8') > MAX_UPLOAD_BYTES) {
         return errorResponse(
           'PAYLOAD_TOO_LARGE',
           `File exceeds maximum upload size of ${MAX_UPLOAD_BYTES} bytes.`,

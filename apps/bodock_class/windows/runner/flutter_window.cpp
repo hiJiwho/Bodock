@@ -40,13 +40,16 @@ int ClampInt(int v, int lo, int hi) {
 }
 
 std::wstring Utf8ToWide(const std::string& utf8) {
-  if (utf8.empty()) return std::wstring();
+  if (utf8.empty() || utf8.size() > 65536) return std::wstring();
   int needed = MultiByteToWideChar(
-      CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), nullptr, 0);
+      CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(),
+      static_cast<int>(utf8.size()), nullptr, 0);
   if (needed <= 0) return std::wstring();
   std::wstring wide(static_cast<size_t>(needed), L'\0');
-  MultiByteToWideChar(
-      CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), &wide[0], needed);
+  int written = MultiByteToWideChar(
+      CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(),
+      static_cast<int>(utf8.size()), &wide[0], needed);
+  if (written <= 0) return std::wstring();
   return wide;
 }
 
@@ -172,8 +175,10 @@ void ClampAndCenterSubWindow(HWND hwnd, double logical_width,
 
   int work_w = mi.rcWork.right - mi.rcWork.left;
   int work_h = mi.rcWork.bottom - mi.rcWork.top;
+  if (work_w <= 0 || work_h <= 0) return;
   int max_w = static_cast<int>(std::floor(work_w * 0.90));
   int max_h = static_cast<int>(std::floor(work_h * 0.90));
+  if (max_w <= 0 || max_h <= 0) return;
   int min_w = MinInt(static_cast<int>(std::lround(kSubWindowMinLogicalWidth * scale)), max_w);
   int min_h = MinInt(static_cast<int>(std::lround(kSubWindowMinLogicalHeight * scale)), max_h);
 

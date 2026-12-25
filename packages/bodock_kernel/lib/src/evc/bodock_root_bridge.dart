@@ -571,13 +571,86 @@ class BodockRootBridge {
       }
       final safeTimeout = Duration(seconds: timeoutSeconds.clamp(1, 120));
       final deadline = DateTime.now().add(safeTimeout);
-      final req = http.Request(method.toUpperCase(), uri);
-      if (headers != null) req.headers.addAll(headers);
-      if (body != null && body.isNotEmpty) req.body = body;
-      final streamed = await _httpClient.send(req).timeout(safeTimeout);
+      const maxRedirects = 5;
+      var currentUri = uri;
+      var currentMethod = method.toUpperCase();
+      final currentHeaders = <String, String>{...?headers};
+      String? currentBody = (body != null && body.isNotEmpty) ? body : null;
+      http.StreamedResponse? streamed;
+      for (var hop = 0; hop <= maxRedirects; hop++) {
+        final hopRemaining = deadline.difference(DateTime.now());
+        if (hopRemaining <= Duration.zero) {
+          throw TimeoutException('Request timed out');
+        }
+        final req = http.Request(currentMethod, currentUri)
+          ..followRedirects = false
+          ..maxRedirects = 0;
+        req.headers.addAll(currentHeaders);
+        if (currentBody != null) req.body = currentBody;
+        final candidate = await _httpClient.send(req).timeout(hopRemaining);
+        final loc = candidate.headers['location']?.trim();
+        if (candidate.statusCode >= 300 &&
+            candidate.statusCode < 400 &&
+            loc != null &&
+            loc.isNotEmpty) {
+          final sub = candidate.stream.listen((_) {}, onError: (_) {});
+          unawaited(sub.cancel().catchError((_) {}));
+          if (hop == maxRedirects) {
+            return {
+              'ok': false,
+              'status': 0,
+              'error': 'Too many redirects',
+              'body': '',
+            };
+          }
+          final nextUri = currentUri.resolve(loc);
+          final nextScheme = nextUri.scheme.toLowerCase();
+          if ((nextScheme != 'http' && nextScheme != 'https') ||
+              (currentUri.scheme.toLowerCase() == 'https' &&
+                  nextScheme != 'https') ||
+              nextUri.host.isEmpty ||
+              nextUri.userInfo.isNotEmpty) {
+            return {
+              'ok': false,
+              'status': 0,
+              'error': 'Disallowed redirect target',
+              'body': '',
+            };
+          }
+          final sameOrigin =
+              nextScheme == currentUri.scheme.toLowerCase() &&
+              nextUri.host.toLowerCase() == currentUri.host.toLowerCase() &&
+              nextUri.port == currentUri.port;
+          if (!sameOrigin) {
+            currentHeaders.removeWhere((k, _) {
+              final kl = k.toLowerCase();
+              return kl == 'authorization' || kl == 'cookie';
+            });
+          }
+          if (candidate.statusCode == 303 ||
+              ((candidate.statusCode == 301 || candidate.statusCode == 302) &&
+                  currentMethod == 'POST')) {
+            currentMethod = 'GET';
+            currentBody = null;
+          }
+          currentUri = nextUri;
+          continue;
+        }
+        streamed = candidate;
+        break;
+      }
+      if (streamed == null) {
+        return {
+          'ok': false,
+          'status': 0,
+          'error': 'No response received',
+          'body': '',
+        };
+      }
       final declared = streamed.contentLength;
       if (declared != null && declared > maxResponseBytes) {
-        unawaited(streamed.stream.drain<void>().catchError((_) {}));
+        final sub = streamed.stream.listen((_) {}, onError: (_) {});
+        unawaited(sub.cancel().catchError((_) {}));
         return {
           'ok': false,
           'status': 0,
@@ -861,7 +934,7 @@ class BodockRootBridge {
     if (destDir != null && !kIsWeb) {
       final dir = Directory(destDir);
       await dir.create(recursive: true);
-      canonicalDest = dir.absolute.path;
+      canonicalDest = dir.resolveSymbolicLinksSync();
     }
 
     var totalBytes = 0;
@@ -889,6 +962,16 @@ class BodockRootBridge {
           }
           final outFile = File(resolvedOut);
           await outFile.parent.create(recursive: true);
+          final resolvedParent = outFile.parent.resolveSymbolicLinksSync();
+          final resolvedParentWithSep =
+              resolvedParent.endsWith(Platform.pathSeparator)
+                  ? resolvedParent
+                  : '$resolvedParent${Platform.pathSeparator}';
+          if (!resolvedParentWithSep.startsWith(rootPrefix)) {
+            throw FormatException(
+              'ZIP entry parent escapes destination via symlink: ${entry.name}',
+            );
+          }
           await outFile.writeAsBytes(data, flush: true);
         }
       }
@@ -1016,11 +1099,21 @@ class BodockRootBridge {
       if (pos + 46 + nameLen + extraLen + commentLen > cdEnd) {
         throw const FormatException('Truncated ZIP central directory entry');
       }
+      if (nameLen > 0) {
+        final rawEntryName = utf8.decode(
+          Uint8List.sublistView(bytes, pos + 46, pos + 46 + nameLen),
+          allowMalformed: true,
+        );
+        _validateRootZipEntryPath(rawEntryName);
+      }
       parsed++;
       if (parsed > maxEntries) {
         throw FormatException('ZIP entry count exceeds limit ($maxEntries)');
       }
       pos += 46 + nameLen + extraLen + commentLen;
+    }
+    if (parsed != totalEntries) {
+      throw const FormatException('ZIP central directory entry count mismatch');
     }
   }
 
@@ -1457,46 +1550,82 @@ class BodockRootBridge {
     final actualPort = server.port;
     _loopbackServers[actualPort] = server;
     unawaited(() async {
-      await for (final req in server) {
-        try {
-          final host = (req.headers.value(HttpHeaders.hostHeader) ?? '').trim().toLowerCase();
-          final validHost = host == '127.0.0.1:$actualPort' || host == 'localhost:$actualPort';
-          final origin = (req.headers.value('origin') ?? '').trim().toLowerCase();
-          final portalOrigin = BodockDomains.loginPortalBaseUrl.trim().toLowerCase();
-          final badOrigin = origin.isNotEmpty &&
-              (origin == 'null' ||
-                  (origin != 'http://127.0.0.1:$actualPort' &&
-                      origin != 'http://localhost:$actualPort' &&
-                      origin != portalOrigin));
-          if (!validHost || badOrigin) {
-            req.response
-              ..statusCode = HttpStatus.forbidden
-              ..headers.set('X-Content-Type-Options', 'nosniff')
-              ..headers.set('Cache-Control', 'no-store');
-            await req.response.close();
-            continue;
-          }
-          final query = Map<String, String>.from(req.uri.queryParameters);
-          onCallback({
-            'method': req.method,
-            'path': req.uri.path,
-            'query': query,
-            'url': req.uri.toString(),
-          });
-          req.response
-            ..statusCode = HttpStatus.ok
-            ..headers.set('X-Content-Type-Options', 'nosniff')
-            ..headers.set('Cache-Control', 'no-store')
-            ..headers.contentType = ContentType.html
-            ..write(htmlResponse);
-          await req.response.close();
-        } catch (e) {
-          debugPrint('[BodockRootBridge] loopback callback error: $e');
+      const loopbackCsp =
+          "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'";
+      try {
+        await for (final req in server) {
           try {
+            final host = (req.headers.value(HttpHeaders.hostHeader) ?? '').trim().toLowerCase();
+            final validHost = host == '127.0.0.1:$actualPort' || host == 'localhost:$actualPort';
+            final origin = (req.headers.value('origin') ?? '').trim().toLowerCase();
+            final portalOrigin = BodockDomains.loginPortalBaseUrl.trim().toLowerCase();
+            final badOrigin = origin.isNotEmpty &&
+                (origin == 'null' ||
+                    (origin != 'http://127.0.0.1:$actualPort' &&
+                        origin != 'http://localhost:$actualPort' &&
+                        origin != portalOrigin));
+            if (!validHost || badOrigin) {
+              req.response
+                ..statusCode = HttpStatus.forbidden
+                ..headers.set('X-Content-Type-Options', 'nosniff')
+                ..headers.set('Cache-Control', 'no-store')
+                ..headers.set('Content-Security-Policy', loopbackCsp);
+              await req.response.close();
+              continue;
+            }
+            if (req.method.toUpperCase() != 'GET') {
+              req.response
+                ..statusCode = HttpStatus.methodNotAllowed
+                ..headers.set('Allow', 'GET')
+                ..headers.set('X-Content-Type-Options', 'nosniff')
+                ..headers.set('Cache-Control', 'no-store')
+                ..headers.set('Content-Security-Policy', loopbackCsp);
+              await req.response.close();
+              continue;
+            }
+            if (req.uri.path == '/favicon.ico') {
+              req.response
+                ..statusCode = HttpStatus.noContent
+                ..headers.set('X-Content-Type-Options', 'nosniff')
+                ..headers.set('Cache-Control', 'no-store');
+              await req.response.close();
+              continue;
+            }
+            final query = Map<String, String>.from(req.uri.queryParameters);
+            onCallback({
+              'method': req.method,
+              'path': req.uri.path,
+              'query': query,
+              'url': req.uri.toString(),
+            });
+            req.response
+              ..statusCode = HttpStatus.ok
+              ..headers.set('X-Content-Type-Options', 'nosniff')
+              ..headers.set('Cache-Control', 'no-store')
+              ..headers.set('Content-Security-Policy', loopbackCsp)
+              ..headers.contentType = ContentType.html
+              ..write(htmlResponse);
             await req.response.close();
-          } catch (closeErr) {
-            debugPrint('[BodockRootBridge] loopback response close failed: $closeErr');
+          } catch (e) {
+            debugPrint(
+              '[BodockRootBridge] loopback callback error: ${BodockErrorSanitizer.sanitize(e)}',
+            );
+            try {
+              await req.response.close();
+            } catch (closeErr) {
+              debugPrint(
+                '[BodockRootBridge] loopback response close failed: ${BodockErrorSanitizer.sanitize(closeErr)}',
+              );
+            }
           }
+        }
+      } catch (e) {
+        debugPrint(
+          '[BodockRootBridge] loopback server stream error: ${BodockErrorSanitizer.sanitize(e)}',
+        );
+      } finally {
+        if (identical(_loopbackServers[actualPort], server)) {
+          _loopbackServers.remove(actualPort);
         }
       }
     }());

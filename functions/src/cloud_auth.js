@@ -267,12 +267,46 @@ export function createCloudAuthHandler(fetchImpl = fetch, options = {}) {
       if (Number.isFinite(declaredLen) && declaredLen > MAX_AUTH_BODY_BYTES) {
         return json({ ok: false, error: 'PAYLOAD_TOO_LARGE' }, 413, tokenHeaders);
       }
+      let rawText;
+      try {
+        if (request.body && typeof request.body.getReader === 'function') {
+          const reader = request.body.getReader();
+          const chunks = [];
+          let totalBytes = 0;
+          try {
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              if (!value) continue;
+              const u8 = value instanceof Uint8Array ? value : new Uint8Array(value);
+              totalBytes += u8.byteLength;
+              if (totalBytes > MAX_AUTH_BODY_BYTES) {
+                await reader.cancel().catch(() => {});
+                return json({ ok: false, error: 'PAYLOAD_TOO_LARGE' }, 413, tokenHeaders);
+              }
+              chunks.push(u8);
+            }
+          } finally {
+            try { reader.releaseLock(); } catch {}
+          }
+          const combined = new Uint8Array(totalBytes);
+          let offset = 0;
+          for (const chunk of chunks) {
+            combined.set(chunk, offset);
+            offset += chunk.byteLength;
+          }
+          rawText = new TextDecoder('utf-8').decode(combined);
+        } else {
+          rawText = await request.text();
+          if (new TextEncoder().encode(rawText).byteLength > MAX_AUTH_BODY_BYTES) {
+            return json({ ok: false, error: 'PAYLOAD_TOO_LARGE' }, 413, tokenHeaders);
+          }
+        }
+      } catch {
+        return json({ ok: false, error: 'Invalid JSON body' }, 400, tokenHeaders);
+      }
       let body;
       try {
-        const rawText = await request.text();
-        if (new TextEncoder().encode(rawText).byteLength > MAX_AUTH_BODY_BYTES) {
-          return json({ ok: false, error: 'PAYLOAD_TOO_LARGE' }, 413, tokenHeaders);
-        }
         body = JSON.parse(rawText);
       } catch {
         return json({ ok: false, error: 'Invalid JSON body' }, 400, tokenHeaders);

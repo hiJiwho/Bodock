@@ -61,9 +61,9 @@ void main() {
     test('teacher_profiles restricts read and write to owner or admin (BDK-R4-01)', () {
       final block = _extractMatchBlock(rules, 'match /teacher_profiles/{uid}');
       expect(block, contains('allow read: if isOwner(uid) || isAdmin();'));
-      expect(block, contains('allow create: if isAdmin() || (isOwner(uid) && noPrivilegedFields(request.resource.data));'));
-      expect(block, contains('allow update: if isAdmin() || (isOwner(uid) && privilegedFieldsUnchanged());'));
-      expect(block, contains('allow delete: if isOwner(uid) || isAdmin();'));
+      expect(block, contains('allow create: if isAdmin() || (isOwner(uid) && !isClassroomEmail() && noPrivilegedFields(request.resource.data));'));
+      expect(block, contains('allow update: if isAdmin() || (isOwner(uid) && !isClassroomEmail() && privilegedFieldsUnchanged());'));
+      expect(block, contains('allow delete: if isAdmin() || (isOwner(uid) && !isClassroomEmail());'));
       expect(block, isNot(contains('allow read: if signedIn();')));
     });
 

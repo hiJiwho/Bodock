@@ -330,13 +330,13 @@ def validate_zip_safety(zip_path: Path) -> None:
                     raise InstallError(
                         f"Symlink escapes extraction root: {name!r} -> {link_target!r}", 400, "zip_slip"
                     )
-                symlink_paths.add(norm_entry)
+                symlink_paths.add(norm_entry.lower())
 
         if symlink_paths:
             for ep in entry_paths:
                 parts = ep.split("/")
                 for idx in range(1, len(parts)):
-                    prefix = "/".join(parts[:idx])
+                    prefix = "/".join(parts[:idx]).lower()
                     if prefix in symlink_paths:
                         raise InstallError(
                             f"Zip entry traverses symlink parent {prefix!r}: {ep!r}", 400, "zip_slip"
@@ -373,6 +373,8 @@ def extract_zip(zip_path: Path, extract_dir: Path) -> None:
     root_real = os.path.realpath(str(extract_dir))
     with zipfile.ZipFile(zip_path, "r") as zf:
         for info in zf.infolist():
+            if _is_zip_symlink(info):
+                raise InstallError(f"Symlink entry rejected in Python fallback: {info.filename!r}", 400, "zip_slip")
             name = info.filename
             if not name or name.endswith("/"):
                 (extract_dir / name).mkdir(parents=True, exist_ok=True)
@@ -460,7 +462,9 @@ def install_bundle(src_app: Path, dest_root: Path) -> Path:
         else:
             os.replace(staging_app, dest_app)
     except Exception as exc:
-        if staging_app.exists():
+        if staging_app.is_symlink():
+            staging_app.unlink(missing_ok=True)
+        elif staging_app.exists():
             shutil.rmtree(staging_app, ignore_errors=True)
         raise InstallError(f"Failed to install bundle to {dest_app}: {exc}", 500, "install_failed") from exc
 

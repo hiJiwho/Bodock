@@ -11,12 +11,17 @@ Future<bool> registerWindowsUrlProtocols({
   if (!(isWindowsOverride ?? Platform.isWindows)) return false;
   final exe = (executablePath ?? Platform.resolvedExecutable)
       .trim()
-      .replaceAll('"', '');
+      .replaceAll(RegExp(r'[\x00-\x1F\x7F"]'), '');
   if (exe.isEmpty) return false;
 
+  final validSchemeRe = RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]{0,63}$');
   final runner = commandRunner ?? Process.run;
   var allOk = true;
   for (final scheme in schemes) {
+    if (!validSchemeRe.hasMatch(scheme)) {
+      allOk = false;
+      continue;
+    }
     final baseKey = r'HKCU\Software\Classes\' + scheme;
     final cmdKey = baseKey + r'\shell\open\command';
     try {

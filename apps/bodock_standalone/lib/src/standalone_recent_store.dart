@@ -262,7 +262,7 @@ class StandaloneRecentStore {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(prefsKey);
     } catch (e) {
-      debugPrint('[BodockStandalone] Failed to clear recent BDMs: $e');
+      debugPrint('[BodockStandalone] Failed to clear recent BDMs: ${BodockErrorSanitizer.sanitize(e)}');
     }
   }
 
@@ -274,7 +274,7 @@ class StandaloneRecentStore {
         jsonEncode(entries.map((e) => e.toJson()).toList(growable: false)),
       );
     } catch (e) {
-      debugPrint('[BodockStandalone] Failed to save recent BDMs: $e');
+      debugPrint('[BodockStandalone] Failed to save recent BDMs: ${BodockErrorSanitizer.sanitize(e)}');
     }
   }
 }

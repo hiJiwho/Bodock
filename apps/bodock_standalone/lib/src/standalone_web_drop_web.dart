@@ -39,7 +39,7 @@ VoidCallback bodockStandaloneAttachWebDrop({
     try {
       event.dataTransfer.dropEffect = 'copy';
     } catch (e) {
-      debugPrint('[BodockStandalone] Failed to set drag dropEffect: $e');
+      debugPrint('[BodockStandalone] Failed to set drag dropEffect: ${BodockErrorSanitizer.sanitize(e)}');
     }
   });
 
@@ -96,7 +96,7 @@ VoidCallback bodockStandaloneAttachWebDrop({
       try {
         reader.abort();
       } catch (e) {
-        debugPrint('[BodockStandalone] FileReader abort error: $e');
+        debugPrint('[BodockStandalone] FileReader abort error: ${BodockErrorSanitizer.sanitize(e)}');
       }
     };
 

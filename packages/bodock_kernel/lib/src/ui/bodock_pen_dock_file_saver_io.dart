@@ -43,6 +43,9 @@ Future<String> saveBodockPenExportFileToDir({
     try {
       await tmp.rename(file.path);
     } on FileSystemException {
+      if (FileSystemEntity.isLinkSync(file.path)) {
+        throw const FileSystemException('Refusing to overwrite symlink target');
+      }
       await tmp.copy(file.path);
     }
   } finally {

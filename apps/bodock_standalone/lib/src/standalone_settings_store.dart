@@ -1,3 +1,4 @@
+import 'package:bodock_kernel/bodock_kernel.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -63,7 +64,7 @@ class StandaloneSettingsStore {
       }
       return StandaloneSettings.fromJson(jsonDecode(raw));
     } catch (e) {
-      debugPrint('[StandaloneSettingsStore] Failed to load settings: $e');
+      debugPrint('[StandaloneSettingsStore] Failed to load settings: ${BodockErrorSanitizer.sanitize(e)}');
       return const StandaloneSettings();
     }
   }
@@ -73,7 +74,7 @@ class StandaloneSettingsStore {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(prefsKey, jsonEncode(settings.toJson()));
     } catch (e) {
-      debugPrint('[StandaloneSettingsStore] Failed to save settings: $e');
+      debugPrint('[StandaloneSettingsStore] Failed to save settings: ${BodockErrorSanitizer.sanitize(e)}');
     }
   }
 }

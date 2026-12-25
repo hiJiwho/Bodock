@@ -617,7 +617,21 @@ function cmdDev(positionals, flags) {
   }
 
   const server = http.createServer((req, res) => {
-    const reqUrl = new URL(req.url || '/', `http://${host}:${port}`);
+    const hostHdr = String(req.headers.host || '').trim().toLowerCase();
+    const expectedHost = `${String(host).toLowerCase()}:${port}`;
+    if (hostHdr && hostHdr !== expectedHost && hostHdr !== `127.0.0.1:${port}` && hostHdr !== `localhost:${port}`) {
+      res.writeHead(403, { 'X-Content-Type-Options': 'nosniff' });
+      res.end('Forbidden');
+      return;
+    }
+    let reqUrl;
+    try {
+      reqUrl = new URL(req.url || '/', `http://${host}:${port}`);
+    } catch {
+      res.writeHead(400, { 'X-Content-Type-Options': 'nosniff' });
+      res.end('Bad Request');
+      return;
+    }
     if (reqUrl.pathname === '/__bodock_reload') {
       res.writeHead(200, {
         'Content-Type': 'text/event-stream',

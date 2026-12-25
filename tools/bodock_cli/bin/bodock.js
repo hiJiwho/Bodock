@@ -56,6 +56,9 @@ function validateManifest(manifest, moduleDir) {
     if (realEntry !== realRoot && !realEntry.startsWith(realRoot + path.sep)) {
       throw new Error(`Entry path escapes module directory: ${manifest.entry}`);
     }
+    if (!fs.statSync(realEntry).isFile()) {
+      throw new Error(`Entry path must be a regular file: ${manifest.entry}`);
+    }
   }
 }
 
@@ -333,7 +336,25 @@ function cmdDev(moduleDir, flags) {
   const port = Number(flags.port || 8787);
   const realRoot = fs.realpathSync(absDir);
   const server = http.createServer((req, res) => {
-    const reqPath = (req.url || '/').split('?')[0];
+    const hostHdr = String(req.headers.host || '').trim().toLowerCase();
+    if (hostHdr && hostHdr !== `127.0.0.1:${port}` && hostHdr !== `localhost:${port}`) {
+      res.writeHead(403, { 'X-Content-Type-Options': 'nosniff' });
+      res.end('Forbidden');
+      return;
+    }
+    let reqPath;
+    try {
+      reqPath = decodeURIComponent((req.url || '/').split('?')[0]);
+    } catch {
+      res.writeHead(400);
+      res.end('Bad Request');
+      return;
+    }
+    if (reqPath.includes('\0')) {
+      res.writeHead(400);
+      res.end('Bad Request');
+      return;
+    }
     const target = path.resolve(absDir, '.' + (reqPath === '/' ? '/manifest.json' : reqPath));
     const rel = path.relative(absDir, target);
     if (rel.startsWith('..') || path.isAbsolute(rel) || !fs.existsSync(target) || fs.statSync(target).isDirectory()) {
@@ -357,7 +378,11 @@ function cmdDev(moduleDir, flags) {
           : ext === '.html'
             ? 'text/html; charset=utf-8'
             : 'text/plain; charset=utf-8';
-    res.writeHead(200, { 'Content-Type': mime, 'Access-Control-Allow-Origin': '*' });
+    res.writeHead(200, {
+      'Content-Type': mime,
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'no-store',
+    });
     fs.createReadStream(target).pipe(res);
   });
   server.listen(port, '127.0.0.1', () => {

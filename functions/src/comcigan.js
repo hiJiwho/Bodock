@@ -222,16 +222,53 @@ export function matchesTeacherName(candidateRaw, queryRaw) {
 export function deobfAll(src) {
   if (!src || typeof src !== 'string') return '';
   if (src.length > 512_000 || !src.includes('(0,eval)(s);})')) return src;
+  const PREFIX = '(function(a,k){';
+  const MID = '(0,eval)(s);})(';
   let cur = src;
   for (let pass = 0; pass < 4; pass++) {
-    if (!cur.includes('(0,eval)(s);})')) break;
-    const re = /\(function\(a,k\)\{[\s\S]*?\(0,eval\)\(s\);\}\)\((\[\[[\s\S]*?\]\]),\s*(\d+)\);/g;
+    if (!cur.includes(MID)) break;
     let changed = false;
-    cur = cur.replace(re, (_, arrStr, kStr) => {
+    let out = '';
+    let pos = 0;
+    let ops = 0;
+    while (pos < cur.length && ops < 128) {
+      const midIdx = cur.indexOf(MID, pos);
+      if (midIdx < 0) {
+        out += cur.slice(pos);
+        break;
+      }
+      const startIdx = cur.lastIndexOf(PREFIX, midIdx);
+      if (startIdx < pos) {
+        out += cur.slice(pos, midIdx + MID.length);
+        pos = midIdx + MID.length;
+        continue;
+      }
+      const arrStart = midIdx + MID.length;
+      if (!cur.startsWith('[[', arrStart)) {
+        out += cur.slice(pos, midIdx + MID.length);
+        pos = midIdx + MID.length;
+        continue;
+      }
+      const arrEndMarker = cur.indexOf(']]', arrStart + 2);
+      if (arrEndMarker < 0) {
+        out += cur.slice(pos);
+        pos = cur.length;
+        break;
+      }
+      const arrEnd = arrEndMarker + 2;
+      const tail = cur.slice(arrEnd, Math.min(cur.length, arrEnd + 32));
+      const kMatch = tail.match(/^,\s*(\d+)\);/);
+      if (!kMatch) {
+        out += cur.slice(pos, arrEnd);
+        pos = arrEnd;
+        continue;
+      }
+      out += cur.slice(pos, startIdx);
+      const arrStr = cur.slice(arrStart, arrEnd);
+      const k = Number(kMatch[1]);
       try {
         changed = true;
         const arr = JSON.parse(arrStr);
-        const k = Number(kStr);
         let s = '';
         for (let i = 0; i < arr.length; i++) {
           if (arr[i][0]) {
@@ -243,11 +280,15 @@ export function deobfAll(src) {
             s += String.fromCharCode(parseInt(b.substr(j, 4), 16) ^ ((k + (j / 4) * 13) & 255));
           }
         }
-        return s;
+        out += s;
       } catch {
-        return '';
+        // Ignore malformed deobfuscation blocks safely.
       }
-    });
+      pos = arrEnd + kMatch[0].length;
+      ops++;
+    }
+    if (pos < cur.length) out += cur.slice(pos);
+    cur = out;
     if (!changed) break;
   }
   return cur;
@@ -337,6 +378,42 @@ export async function decryptComciPayload(rawText, aesHexKey) {
   }
 }
 
+async function readResponseBytesCapped(res, maxBytes) {
+  if (res.body && typeof res.body.getReader === 'function') {
+    const reader = res.body.getReader();
+    const chunks = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value) continue;
+        const u8 = value instanceof Uint8Array ? value : new Uint8Array(value);
+        total += u8.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {});
+          throw new Error(`Upstream response exceeded ${maxBytes} bytes`);
+        }
+        chunks.push(u8);
+      }
+    } finally {
+      try { reader.releaseLock(); } catch {}
+    }
+    const merged = new Uint8Array(total);
+    let offset = 0;
+    for (const c of chunks) {
+      merged.set(c, offset);
+      offset += c.byteLength;
+    }
+    return merged;
+  }
+  const ab = await res.arrayBuffer();
+  if (ab.byteLength > maxBytes) {
+    throw new Error(`Upstream response exceeded ${maxBytes} bytes`);
+  }
+  return new Uint8Array(ab);
+}
+
 async function fetchWithTimeout(url, options = {}, timeoutMs = UPSTREAM_TIMEOUT_MS) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -356,7 +433,7 @@ async function bootstrapComciSession() {
   const res = await fetchWithTimeout('http://comci.net:4082/st', {
     headers: { 'User-Agent': 'Mozilla/5.0' },
   });
-  const html = safeDecodeEucKr(await res.arrayBuffer());
+  const html = safeDecodeEucKr((await readResponseBytesCapped(res, 512 * 1024)).buffer);
   if (!html) {
     throw new Error('Empty Comcigan bootstrap HTML');
   }

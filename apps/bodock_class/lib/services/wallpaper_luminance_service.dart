@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -137,7 +138,16 @@ class WallpaperLuminanceService {
     ui.Codec? codec;
     ui.Image? image;
     try {
-      final bytes = await file.readAsBytes();
+      final builder = BytesBuilder(copy: false);
+      var readTotal = 0;
+      await for (final chunk in file.openRead()) {
+        readTotal += chunk.length;
+        if (readTotal > maxWallpaperAnalyzeBytes) {
+          return WallpaperAdaptiveStyle.darkDefault;
+        }
+        builder.add(chunk);
+      }
+      final bytes = builder.takeBytes();
       if (bytes.isEmpty) return WallpaperAdaptiveStyle.darkDefault;
 
       codec = await ui.instantiateImageCodec(

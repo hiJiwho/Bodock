@@ -166,7 +166,25 @@ if ($hasZip) {
         if (-not (Test-Path -LiteralPath $parent)) {
           New-Item -ItemType Directory -Path $parent -Force | Out-Null
         }
-        [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $targetPath, $true)
+        $inStream = $entry.Open()
+        $outStream = [System.IO.File]::Open($targetPath, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+        try {
+          $buf = New-Object byte[] 65536
+          $entryActualBytes = [int64]0
+          while (($read = $inStream.Read($buf, 0, $buf.Length)) -gt 0) {
+            $entryActualBytes += $read
+            if (($totalUncompressedBytes - [int64]$entry.Length + $entryActualBytes) -gt $maxUncompressedBytes) {
+              throw "StandaloneZip actual decompressed size exceeds limit ($maxUncompressedBytes bytes)"
+            }
+            $outStream.Write($buf, 0, $read)
+          }
+          if ($entryActualBytes -gt [int64]$entry.Length) {
+            $totalUncompressedBytes += ($entryActualBytes - [int64]$entry.Length)
+          }
+        } finally {
+          $outStream.Dispose()
+          $inStream.Dispose()
+        }
       }
     }
   } finally {

@@ -25,6 +25,9 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+      - name: Analyze bodock_module_sdk
+        working-directory: packages/bodock_module_sdk
+        run: flutter pub get && dart analyze
       - name: Analyze bodock_kernel
         working-directory: packages/bodock_kernel
         run: flutter pub get && dart analyze
@@ -40,6 +43,9 @@ jobs:
       - name: Analyze bodock_standalone
         working-directory: apps/bodock_standalone
         run: flutter pub get && dart analyze
+      - name: Test bodock_module_sdk (full suite)
+        working-directory: packages/bodock_module_sdk
+        run: flutter test --timeout 90s
       - name: Test bodock_kernel (full suite)
         working-directory: packages/bodock_kernel
         run: flutter test --timeout 90s
@@ -73,6 +79,10 @@ jobs:
           node --test tools/installer_tests/test_round30_csp_and_regressions.mjs
           node --test tools/installer_tests/test_round31_stage2_csp_and_regressions.mjs
           node --test tools/installer_tests/test_round32_deep_audit.mjs
+          node --test tools/installer_tests/test_round33_deep_audit.mjs
+          node --test tools/sso_tests/test_sso_bridge.mjs
+          node --test tools/landing_tests/test_landing_pages.mjs
+          npm --prefix functions test
           python3 -m unittest -v tools/installer_tests/test_local_bridge_and_static.py
 
   build-android:

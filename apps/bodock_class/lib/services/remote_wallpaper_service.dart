@@ -66,15 +66,20 @@ class RemoteWallpaperService {
       final savedPath = prefs.getString(_prefCachedPath)?.trim();
       if (savedPath != null && savedPath.isNotEmpty) {
         final cacheDir = await _resolveCacheDirectory(create: false);
-        if (cacheDir != null) {
+        if (cacheDir != null && await cacheDir.exists()) {
           final savedFile = File(savedPath);
-          final canonicalRoot = cacheDir.absolute.path.replaceAll('\\', '/');
-          final prefix = canonicalRoot.endsWith('/') ? canonicalRoot : '$canonicalRoot/';
-          final canonicalSaved = savedFile.absolute.path.replaceAll('\\', '/');
-          if (canonicalSaved.startsWith(prefix) &&
-              !FileSystemEntity.isLinkSync(savedFile.path) &&
-              await _isValidCachedFile(savedFile)) {
-            return savedFile.path;
+          if (!FileSystemEntity.isLinkSync(savedFile.path) &&
+              await savedFile.exists()) {
+            final canonicalRoot =
+                cacheDir.resolveSymbolicLinksSync().replaceAll('\\', '/');
+            final prefix =
+                canonicalRoot.endsWith('/') ? canonicalRoot : '$canonicalRoot/';
+            final canonicalSaved =
+                savedFile.resolveSymbolicLinksSync().replaceAll('\\', '/');
+            if (canonicalSaved.startsWith(prefix) &&
+                await _isValidCachedFile(savedFile)) {
+              return canonicalSaved;
+            }
           }
         }
       }
@@ -347,11 +352,17 @@ class RemoteWallpaperService {
     try {
       await tempFile.writeAsBytes(bytes, flush: true);
 
+      if (FileSystemEntity.isLinkSync(targetPath)) {
+        throw const FileSystemException('Refusing to overwrite symlink target');
+      }
       try {
         await tempFile.rename(targetPath);
       } on FileSystemException {
         // Windows rename can fail if target exists or is briefly locked;
         // overwrite via copy without deleting the existing valid wallpaper first.
+        if (FileSystemEntity.isLinkSync(targetPath)) {
+          throw const FileSystemException('Refusing to overwrite symlink target');
+        }
         await tempFile.copy(targetPath);
       }
 
@@ -473,7 +484,12 @@ class RemoteWallpaperService {
     void finish(Uint8List? value) {
       if (completer.isCompleted) return;
       timer?.cancel();
-      unawaited(sub?.cancel());
+      timer = null;
+      final activeSub = sub;
+      sub = null;
+      if (activeSub != null) {
+        unawaited(activeSub.cancel().catchError((_) {}));
+      }
       completer.complete(value);
     }
 

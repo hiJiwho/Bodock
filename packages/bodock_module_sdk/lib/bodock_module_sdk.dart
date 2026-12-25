@@ -1134,21 +1134,91 @@ class DefaultBodockNetApi extends BodockNetApi {
       }
       final safeTimeout = Duration(seconds: timeoutSeconds.clamp(1, 120));
       final deadline = DateTime.now().add(safeTimeout);
-      final req = http.Request(method.toUpperCase(), uri);
-      if (headers != null) req.headers.addAll(headers);
-      if (body is Uint8List) {
-        req.bodyBytes = body;
-      } else if (body is List<int>) {
-        req.bodyBytes = body;
-      } else if (body is String && body.isNotEmpty) {
-        req.body = body;
-      } else if (body != null) {
-        req.body = jsonEncode(body);
+      const maxRedirects = 5;
+      var currentUri = uri;
+      var currentMethod = method.toUpperCase();
+      final currentHeaders = <String, String>{...?headers};
+      Object? currentBody = body;
+      http.StreamedResponse? streamed;
+      for (var hop = 0; hop <= maxRedirects; hop++) {
+        final hopRemaining = deadline.difference(DateTime.now());
+        if (hopRemaining <= Duration.zero) {
+          throw TimeoutException('Request timed out');
+        }
+        final req = http.Request(currentMethod, currentUri)
+          ..followRedirects = false
+          ..maxRedirects = 0;
+        req.headers.addAll(currentHeaders);
+        if (currentBody is Uint8List) {
+          req.bodyBytes = currentBody;
+        } else if (currentBody is List<int>) {
+          req.bodyBytes = currentBody;
+        } else if (currentBody is String && currentBody.isNotEmpty) {
+          req.body = currentBody;
+        } else if (currentBody != null) {
+          req.body = jsonEncode(currentBody);
+        }
+        final candidate = await _client.send(req).timeout(hopRemaining);
+        final loc = candidate.headers['location']?.trim();
+        if (candidate.statusCode >= 300 &&
+            candidate.statusCode < 400 &&
+            loc != null &&
+            loc.isNotEmpty) {
+          final sub = candidate.stream.listen((_) {}, onError: (_) {});
+          unawaited(sub.cancel().catchError((_) {}));
+          if (hop == maxRedirects) {
+            return const BodockHttpResponse(
+              ok: false,
+              status: 0,
+              error: 'Too many redirects',
+            );
+          }
+          final nextUri = currentUri.resolve(loc);
+          final nextScheme = nextUri.scheme.toLowerCase();
+          if ((nextScheme != 'http' && nextScheme != 'https') ||
+              (currentUri.scheme.toLowerCase() == 'https' &&
+                  nextScheme != 'https') ||
+              nextUri.host.isEmpty ||
+              nextUri.userInfo.isNotEmpty) {
+            return const BodockHttpResponse(
+              ok: false,
+              status: 0,
+              error: 'Disallowed redirect target',
+            );
+          }
+          final sameOrigin =
+              nextScheme == currentUri.scheme.toLowerCase() &&
+              nextUri.host.toLowerCase() == currentUri.host.toLowerCase() &&
+              nextUri.port == currentUri.port;
+          if (!sameOrigin) {
+            currentHeaders.removeWhere((k, _) {
+              final kl = k.toLowerCase();
+              return kl == 'authorization' || kl == 'cookie';
+            });
+          }
+          if (candidate.statusCode == 303 ||
+              ((candidate.statusCode == 301 || candidate.statusCode == 302) &&
+                  currentMethod == 'POST')) {
+            currentMethod = 'GET';
+            currentBody = null;
+          }
+          currentUri = nextUri;
+          continue;
+        }
+        streamed = candidate;
+        break;
       }
-      final streamed = await _client.send(req).timeout(safeTimeout);
+      if (streamed == null) {
+        return const BodockHttpResponse(
+          ok: false,
+          status: 0,
+          error: 'No response received',
+        );
+      }
       final declared = streamed.contentLength;
       if (declared != null && declared > maxResponseBytes) {
-        unawaited(streamed.stream.drain<void>().catchError((_) {}));
+        final sub = streamed.stream.listen((_) {}, onError: (_) {});
+        unawaited(sub.cancel().catchError((_) {}));
         return BodockHttpResponse(
           ok: false,
           status: 0,
@@ -1700,42 +1770,71 @@ class DefaultBodockOsApi extends BodockOsApi {
     final actualPort = server.port;
     _loopbackServers[actualPort] = server;
     unawaited(() async {
-      await for (final req in server) {
-        try {
-          final host = (req.headers.value(HttpHeaders.hostHeader) ?? '').trim().toLowerCase();
-          final validHost = host == '127.0.0.1:$actualPort' || host == 'localhost:$actualPort';
-          final origin = (req.headers.value('origin') ?? '').trim().toLowerCase();
-          final badOrigin = origin.isNotEmpty &&
-              (origin == 'null' ||
-                  (origin != 'http://127.0.0.1:$actualPort' &&
-                      origin != 'http://localhost:$actualPort' &&
-                      origin != 'https://login.bodock.753210.xyz'));
-          if (!validHost || badOrigin) {
-            req.response
-              ..statusCode = HttpStatus.forbidden
-              ..headers.set('X-Content-Type-Options', 'nosniff')
-              ..headers.set('Cache-Control', 'no-store');
-            await req.response.close();
-            continue;
-          }
-          onCallback({
-            'method': req.method,
-            'path': req.uri.path,
-            'query': Map<String, String>.from(req.uri.queryParameters),
-            'url': req.uri.toString(),
-          });
-          req.response
-            ..statusCode = HttpStatus.ok
-            ..headers.set('X-Content-Type-Options', 'nosniff')
-            ..headers.set('Cache-Control', 'no-store')
-            ..headers.contentType = ContentType.html
-            ..write(htmlResponse);
-          await req.response.close();
-        } catch (_) {
+      const loopbackCsp =
+          "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'";
+      try {
+        await for (final req in server) {
           try {
-            req.response.statusCode = HttpStatus.internalServerError;
+            final host = (req.headers.value(HttpHeaders.hostHeader) ?? '').trim().toLowerCase();
+            final validHost = host == '127.0.0.1:$actualPort' || host == 'localhost:$actualPort';
+            final origin = (req.headers.value('origin') ?? '').trim().toLowerCase();
+            final badOrigin = origin.isNotEmpty &&
+                (origin == 'null' ||
+                    (origin != 'http://127.0.0.1:$actualPort' &&
+                        origin != 'http://localhost:$actualPort' &&
+                        origin != 'https://login.bodock.753210.xyz'));
+            if (!validHost || badOrigin) {
+              req.response
+                ..statusCode = HttpStatus.forbidden
+                ..headers.set('X-Content-Type-Options', 'nosniff')
+                ..headers.set('Cache-Control', 'no-store')
+                ..headers.set('Content-Security-Policy', loopbackCsp);
+              await req.response.close();
+              continue;
+            }
+            if (req.method.toUpperCase() != 'GET') {
+              req.response
+                ..statusCode = HttpStatus.methodNotAllowed
+                ..headers.set('Allow', 'GET')
+                ..headers.set('X-Content-Type-Options', 'nosniff')
+                ..headers.set('Cache-Control', 'no-store')
+                ..headers.set('Content-Security-Policy', loopbackCsp);
+              await req.response.close();
+              continue;
+            }
+            if (req.uri.path == '/favicon.ico') {
+              req.response
+                ..statusCode = HttpStatus.noContent
+                ..headers.set('X-Content-Type-Options', 'nosniff')
+                ..headers.set('Cache-Control', 'no-store');
+              await req.response.close();
+              continue;
+            }
+            onCallback({
+              'method': req.method,
+              'path': req.uri.path,
+              'query': Map<String, String>.from(req.uri.queryParameters),
+              'url': req.uri.toString(),
+            });
+            req.response
+              ..statusCode = HttpStatus.ok
+              ..headers.set('X-Content-Type-Options', 'nosniff')
+              ..headers.set('Cache-Control', 'no-store')
+              ..headers.set('Content-Security-Policy', loopbackCsp)
+              ..headers.contentType = ContentType.html
+              ..write(htmlResponse);
             await req.response.close();
-          } catch (_) {}
+          } catch (_) {
+            try {
+              req.response.statusCode = HttpStatus.internalServerError;
+              await req.response.close();
+            } catch (_) {}
+          }
+        }
+      } catch (_) {
+      } finally {
+        if (identical(_loopbackServers[actualPort], server)) {
+          _loopbackServers.remove(actualPort);
         }
       }
     }());
