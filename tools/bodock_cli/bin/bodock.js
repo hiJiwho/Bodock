@@ -173,6 +173,12 @@ function packModule(moduleDir, outDir) {
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
   validateManifest(manifest, absDir);
 
+  if (!/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(String(manifest.id || '')) || String(manifest.id).includes('..')) {
+    throw new Error(`Unsafe manifest.id: ${manifest.id}`);
+  }
+  if (!/^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$/.test(String(manifest.version || ''))) {
+    throw new Error(`Unsafe manifest.version: ${manifest.version}`);
+  }
   fs.mkdirSync(outDir, { recursive: true });
   const bundleName = `${manifest.id}-${manifest.version}.bodock`;
   const bundlePath = path.join(outDir, bundleName);
@@ -309,10 +315,19 @@ function cmdRegistry(distDirs, flags) {
 function cmdDev(moduleDir, flags) {
   const absDir = path.resolve(moduleDir || '.');
   const port = Number(flags.port || 8787);
+  const realRoot = fs.realpathSync(absDir);
   const server = http.createServer((req, res) => {
     const reqPath = (req.url || '/').split('?')[0];
-    const target = path.join(absDir, reqPath === '/' ? 'manifest.json' : reqPath);
-    if (!target.startsWith(absDir) || !fs.existsSync(target) || fs.statSync(target).isDirectory()) {
+    const target = path.resolve(absDir, '.' + (reqPath === '/' ? '/manifest.json' : reqPath));
+    const rel = path.relative(absDir, target);
+    if (rel.startsWith('..') || path.isAbsolute(rel) || !fs.existsSync(target) || fs.statSync(target).isDirectory()) {
+      res.writeHead(404);
+      res.end('Not found');
+      return;
+    }
+    const realTarget = fs.realpathSync(target);
+    const realRel = path.relative(realRoot, realTarget);
+    if (realRel.startsWith('..') || path.isAbsolute(realRel)) {
       res.writeHead(404);
       res.end('Not found');
       return;

@@ -342,14 +342,23 @@ export function decodeBase64ToBytes(base64, { maxBytes } = {}) {
  * - replaces path separators (/ and \\) and traversal segments (..)
  * - preserves Korean and other Unicode characters
  */
+export function isValidDriveFileId(fileId) {
+  return (
+    typeof fileId === 'string' &&
+    DRIVE_FILE_ID_RE.test(fileId) &&
+    fileId !== '.' &&
+    fileId !== '..'
+  );
+}
+
 export function sanitizeFileName(raw) {
   if (typeof raw !== 'string') return '';
-  let name = raw.replace(/[\u0000-\u001F\u007F]/g, '').trim();
+  let name = raw.replace(/[\u0000-\u001F\u007F\u202A-\u202E\u2066-\u2069]/g, '').trim();
   if (!name) return '';
   name = name.replace(/[\\/]+/g, '_');
   name = name.replace(/\.\./g, '_');
   name = name.replace(/^\.+$/, '');
-  return name.trim();
+  return name.trim().slice(0, 255);
 }
 
 /**
@@ -695,7 +704,7 @@ export function createBdmCloudHandler({ fetchImpl, timeoutMs = DEFAULT_UPSTREAM_
           } catch {
             return errorResponse('BAD_REQUEST', 'Malformed percent-encoding in file ID.', 400, corsHeaders);
           }
-          if (!DRIVE_FILE_ID_RE.test(fileId)) {
+          if (!isValidDriveFileId(fileId)) {
             return errorResponse('BAD_REQUEST', 'Invalid file ID format.', 400, corsHeaders);
           }
           return await handleGetFile(fileId, url, authHeaders, corsHeaders, doFetch);
@@ -746,13 +755,14 @@ export function createBdmCloudHandler({ fetchImpl, timeoutMs = DEFAULT_UPSTREAM_
 
         return errorResponse('NOT_FOUND', `Unknown endpoint: ${pathname}`, 404, corsHeaders);
       } catch (err) {
+        console.error('[bdm_cloud] upstream error:', err);
         if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
           return errorResponse(
             'GATEWAY_TIMEOUT',
             'Upstream storage request timed out.',
             504,
             corsHeaders,
-            { reason: err instanceof Error ? err.message : String(err), retryAfter: 5 },
+            { reason: 'upstream_timeout', retryAfter: 5 },
             { 'Retry-After': '5' }
           );
         }
@@ -761,7 +771,7 @@ export function createBdmCloudHandler({ fetchImpl, timeoutMs = DEFAULT_UPSTREAM_
           'Failed to communicate with upstream storage service.',
           502,
           corsHeaders,
-          { reason: err instanceof Error ? err.message : String(err) }
+          { reason: 'upstream_request_failed' }
         );
       }
     },
@@ -999,6 +1009,14 @@ async function handleUploadFile(request, authHeaders, corsHeaders, doFetch) {
         return errorResponse('BAD_REQUEST', 'Invalid base64 content.', 400, corsHeaders);
       }
     } else if (encoding === 'utf8') {
+      if (rawContent.length > MAX_UPLOAD_BYTES) {
+        return errorResponse(
+          'PAYLOAD_TOO_LARGE',
+          `File exceeds maximum upload size of ${MAX_UPLOAD_BYTES} bytes.`,
+          413,
+          corsHeaders
+        );
+      }
       contentBytes = new TextEncoder().encode(rawContent);
     } else {
       return errorResponse('BAD_REQUEST', 'Unsupported encoding. Use "utf8" or "base64".', 400, corsHeaders);
@@ -1020,7 +1038,7 @@ async function handleUploadFile(request, authHeaders, corsHeaders, doFetch) {
   const reqUrl = new URL(request.url);
   const onConflict = (reqUrl.searchParams.get('onConflict') || 'allow').trim().toLowerCase();
   let existingFileId = (reqUrl.searchParams.get('fileId') || '').trim();
-  if (existingFileId && !DRIVE_FILE_ID_RE.test(existingFileId)) {
+  if (existingFileId && !isValidDriveFileId(existingFileId)) {
     return errorResponse('BAD_REQUEST', 'Invalid fileId query parameter.', 400, corsHeaders);
   }
 

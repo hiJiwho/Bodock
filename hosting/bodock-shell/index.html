@@ -25,12 +25,18 @@
       };
 
       var host = location.hostname.toLowerCase();
-      var rule = ROUTES[host] || { origin: 'https://bodock.753210.xyz' };
-      var pathname = location.pathname || '/';
+      var rule = Object.prototype.hasOwnProperty.call(ROUTES, host)
+        ? ROUTES[host]
+        : { origin: 'https://bodock.753210.xyz' };
+      var pathname = '/' + String(location.pathname || '/').replace(/^\/+/, '');
       if (rule.pathPrefix && pathname !== '/' && !/^\/(mod|sys|class|teacher|student|store)(\/|$)/.test(pathname)) {
         pathname = rule.pathPrefix + (pathname.charAt(0) === '/' ? pathname : '/' + pathname);
       }
-      var url = new URL(pathname, rule.origin);
+      var allowedOrigin = new URL(rule.origin).origin;
+      var url = new URL(pathname, allowedOrigin);
+      if (url.origin !== allowedOrigin) {
+        url = new URL('/', allowedOrigin);
+      }
       var params = new URLSearchParams(location.search);
       if (rule.defaultRole && !params.has('role')) {
         params.set('role', rule.defaultRole);

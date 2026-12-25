@@ -641,6 +641,9 @@
           renderPrompt(prompt);
         } catch (err) {
           if (epoch !== state.sessionEpoch) return;
+          if (err && (err.status === 401 || err.status === 403 || err.status === 404)) {
+            stopPolling();
+          }
           setFeedback(sessionFeedback, formatRtdbError(err, '연결 상태를 다시 확인하는 중입니다...'), true);
         } finally {
           state.pollInFlight = false;

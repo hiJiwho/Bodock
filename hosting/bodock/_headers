@@ -6,7 +6,7 @@
 /web-modules/*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
-  Content-Security-Policy: frame-ancestors 'self' https://*.753210.xyz https://*.web.app
+  Content-Security-Policy: frame-ancestors 'self' https://*.753210.xyz https://bodock.web.app https://bodock-teacher.web.app https://bodock-by-jiwho.web.app https://bodock-login.web.app https://bdo.web.app https://bdm.web.app https://bodock-admin.web.app
 
 /store/*
   Access-Control-Allow-Origin: *

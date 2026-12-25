@@ -741,7 +741,7 @@
             '<li>연결이 감지되면 이 페이지가 자동으로 설치 옵션 화면으로 전환됩니다.</li>';
           el.winExeWrap.classList.remove('hidden');
           const selectedWinApps = getSupportedSelectedApps(state.manifest, 'windows', state.selectedApps);
-          const singleWinApp = selectedWinApps.length === 1 ? selectedWinApps[0] : null;
+          const singleWinApp = selectedWinApps.length === 1 ? getAppMeta(state.manifest, selectedWinApps[0]) : null;
           const resolvedWinLauncherUrl =
             (singleWinApp && singleWinApp.platforms && singleWinApp.platforms.windows && singleWinApp.platforms.windows.launcherUrl) ||
             (singleWinApp && singleWinApp.id === 'codock' && site.windowsCodockLauncherUrl) ||

@@ -437,7 +437,7 @@
         FALLBACK_CATALOG.forEach(m => merged.set(m.id, { ...m }));
         remoteMods.forEach(rm => {
           if (!rm || typeof rm !== 'object' || !rm.id || typeof rm.id !== 'string') return;
-          if ((rm.tier || '').toLowerCase() === 'system' || (rm.layer || '').toLowerCase() === 'sysmod') return;
+          if (String(rm.tier || '').toLowerCase() === 'system' || String(rm.layer || '').toLowerCase() === 'sysmod') return;
           const roles = Array.isArray(rm.roles) ? rm.roles : ['teacher', 'class'];
           const modes = Array.isArray(rm.modes) ? rm.modes : ['classroom', 'teacher'];
           if (!roles.includes('teacher') && !modes.includes('teacher')) return;
@@ -505,7 +505,7 @@
       }
       otpRemain = 60;
       updateOtpDom();
-      addLog('6자리 Stegano OTP 발급: ' + currentOtp);
+      addLog('6자리 Stegano OTP 발급 완료 (60초 유효)');
       clearInterval(otpTimer);
       otpTimer = setInterval(() => {
         otpRemain--;
@@ -532,7 +532,7 @@
         return;
       }
       navigator.clipboard.writeText(currentOtp)
-        .then(() => addLog('OTP 클립보드 복사: ' + currentOtp))
+        .then(() => addLog('OTP 클립보드 복사 완료'))
         .catch(() => addLog('클립보드 복사 실패 (브라우저 권한 확인 필요)'));
     }
 

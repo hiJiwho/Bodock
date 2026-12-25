@@ -8031,13 +8031,23 @@ class BodockModuleManager extends ChangeNotifier {
       return branded;
     }
 
+    final safeModuleId = manifest.id.trim();
+    if (safeModuleId.isEmpty ||
+        safeModuleId.contains('..') ||
+        !RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$').hasMatch(safeModuleId)) {
+      throw StateError('Invalid module id in manifest: ${manifest.id}');
+    }
     final root = await _modulesRootDir();
     final modDir =
-        Directory('${root.path}${Platform.pathSeparator}${manifest.id}');
+        Directory('${root.path}${Platform.pathSeparator}$safeModuleId');
     final ts = DateTime.now().microsecondsSinceEpoch;
     final stagingDir = Directory(
-      '${root.path}${Platform.pathSeparator}.staging_${manifest.id}_$ts',
+      '${root.path}${Platform.pathSeparator}.staging_${safeModuleId}_$ts',
     );
+    if (!_isPathWithin(root.path, modDir.path) ||
+        !_isPathWithin(root.path, stagingDir.path)) {
+      throw StateError('Module install path escapes modules root: $safeModuleId');
+    }
     await stagingDir.create(recursive: true);
 
     try {

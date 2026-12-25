@@ -355,7 +355,13 @@ class BodockSyscalls {
     String? body,
     Duration timeout = const Duration(seconds: 15),
   }) async {
-    final uri = Uri.parse(url);
+    final uri = Uri.tryParse(url);
+    if (uri == null ||
+        !uri.hasScheme ||
+        (uri.scheme != 'http' && uri.scheme != 'https') ||
+        uri.host.isEmpty) {
+      throw ArgumentError.value(url, 'url', 'Only http/https URLs with a valid host are allowed');
+    }
     final req = http.Request(method.toUpperCase(), uri);
     if (headers != null) req.headers.addAll(headers);
     if (body != null) req.body = body;
