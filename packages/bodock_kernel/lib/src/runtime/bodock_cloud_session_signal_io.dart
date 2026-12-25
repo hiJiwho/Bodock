@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 
 /// Lightweight cross-process signal file on Windows so the HOME CloudDock
 /// widget reflects OTP/QR approval or disconnect happening in a separate
@@ -121,14 +121,17 @@ class BodockCloudSessionSignal {
         final copyFn = copyOverride ?? (src, dst) => File(src).copy(dst);
         await copyFn(tmp.path, path);
       }
-    } catch (_) {
+    } catch (e) {
+      debugPrint('[BodockCloudSessionSignal] write failed: $e');
     } finally {
       if (!renamed && tmp != null) {
         try {
           if (await tmp.exists()) {
             await tmp.delete();
           }
-        } catch (_) {}
+        } catch (e) {
+          debugPrint('[BodockCloudSessionSignal] temp delete failed: $e');
+        }
       }
     }
   }
@@ -147,7 +150,9 @@ class BodockCloudSessionSignal {
       if (decoded is Map) {
         return decoded.map((k, v) => MapEntry(k.toString(), v));
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockCloudSessionSignal] read failed: $e');
+    }
     return null;
   }
 

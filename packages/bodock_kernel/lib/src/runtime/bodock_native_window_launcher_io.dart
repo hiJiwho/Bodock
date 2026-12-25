@@ -196,7 +196,9 @@ class BodockNativeWindowLauncher {
             (_) {},
           ),
         );
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[BodockNativeWindowLauncher] exitCode watch unavailable for pid=$pid: $e');
+      }
 
       debugPrint(
         '[BodockNativeWindowLauncher] Launched native sub-window for '
@@ -314,7 +316,9 @@ class BodockNativeWindowLauncher {
             .invokeMethod<bool>('isProcessAlive', pid)
             .timeout(isProcessAliveTimeout);
         if (alive != null) return alive;
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[BodockNativeWindowLauncher] isProcessAlive($pid) failed: $e');
+      }
       return true;
     }
     // POSIX (macOS/Linux): sending signal 0 is not exposed in dart:io,
@@ -330,7 +334,9 @@ class BodockNativeWindowLauncher {
     if (!Platform.isWindows) return;
     try {
       await _windowChannel.invokeMethod<void>('setWindowTitle', title);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockNativeWindowLauncher] setWindowTitle failed: $e');
+    }
   }
 
   /// Resizes the current native sub-window (clamped in runner to min 960×640, max 90% screen).
@@ -344,7 +350,9 @@ class BodockNativeWindowLauncher {
         'setWindowSize',
         <String, double>{'width': width, 'height': height},
       );
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockNativeWindowLauncher] setWindowSize failed: $e');
+    }
   }
 
   /// Reads the current native OS window size in logical pixels, if supported.
@@ -392,7 +400,9 @@ class BodockNativeWindowLauncher {
     if (!Platform.isWindows) return;
     try {
       await _windowChannel.invokeMethod<bool>('startDrag');
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockNativeWindowLauncher] startDrag failed: $e');
+    }
   }
 
   /// Closes the current native OS window via the `closeWindow` channel method.
@@ -405,7 +415,9 @@ class BodockNativeWindowLauncher {
       try {
         final result = await _windowChannel.invokeMethod<bool>('closeWindow');
         return result ?? true;
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[BodockNativeWindowLauncher] closeWindow failed: $e');
+      }
     }
     final customExit = exitOverride;
     if (customExit != null) {
@@ -451,7 +463,9 @@ class BodockNativeWindowLauncher {
     if (!Platform.isWindows) return;
     try {
       await _windowChannel.invokeMethod<void>('restoreHomeFocus');
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockNativeWindowLauncher] restoreHomeFocus failed: $e');
+    }
   }
 
   /// Resets internal state and test hooks.

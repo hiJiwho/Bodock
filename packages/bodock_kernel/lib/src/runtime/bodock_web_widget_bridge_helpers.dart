@@ -87,7 +87,9 @@ String bodockInjectWebWidgetHtmlPrelude({
           params: params || {}
         }, '*');
       }
-    } catch (_) {}
+    } catch (err) {
+      console.debug('[bodock-bridge] postToHost failed:', err);
+    }
   }
 
   var resizeListeners = [];
@@ -104,7 +106,7 @@ String bodockInjectWebWidgetHtmlPrelude({
         height: Number(d.height || window.innerHeight || 0)
       };
       for (var i = 0; i < resizeListeners.length; i++) {
-        try { resizeListeners[i](currentSize); } catch (_) {}
+        try { resizeListeners[i](currentSize); } catch (err) { console.debug('[bodock-bridge] resize listener error:', err); }
       }
     }
   });
@@ -146,14 +148,33 @@ String bodockInjectWebWidgetHtmlPrelude({
   }
   sdk.kv = Object.assign({
     get: function(k){ try { var v = safeStorage.getItem(prefix + k); return Promise.resolve(v == null ? null : JSON.parse(v)); } catch (_) { return Promise.resolve(null); } },
-    set: function(k, v){ try { safeStorage.setItem(prefix + k, JSON.stringify(v)); } catch (_) {} return Promise.resolve(true); },
-    remove: function(k){ try { safeStorage.removeItem(prefix + k); } catch (_) {} return Promise.resolve(true); }
+    set: function(k, v){ try { safeStorage.setItem(prefix + k, JSON.stringify(v)); } catch (err) { console.debug('[bodock-bridge] kv.set failed:', err); } return Promise.resolve(true); },
+    remove: function(k){ try { safeStorage.removeItem(prefix + k); } catch (err) { console.debug('[bodock-bridge] kv.remove failed:', err); } return Promise.resolve(true); }
   }, sdk.kv || {});
   sdk.storage = Object.assign({
     get: function(k){ return sdk.kv.get(k); },
     set: function(k, v){ return sdk.kv.set(k, v); },
     remove: function(k){ return sdk.kv.remove(k); },
-    clear: function(){ try { safeStorage.clear(); } catch (_) {} return Promise.resolve(true); }
+    clear: function(){
+      try {
+        if (typeof safeStorage.length === 'number' && typeof safeStorage.key === 'function') {
+          var toRemove = [];
+          for (var i = 0; i < safeStorage.length; i++) {
+            var key = safeStorage.key(i);
+            if (key && key.indexOf(prefix) === 0) toRemove.push(key);
+          }
+          for (var j = 0; j < toRemove.length; j++) safeStorage.removeItem(toRemove[j]);
+        } else {
+          var memKeys = Object.keys(memStore);
+          for (var m = 0; m < memKeys.length; m++) {
+            if (memKeys[m].indexOf(prefix) === 0) delete memStore[memKeys[m]];
+          }
+        }
+      } catch (err) {
+        console.debug('[bodock-bridge] storage.clear failed:', err);
+      }
+      return Promise.resolve(true);
+    }
   }, sdk.storage || {});
   sdk.theme = Object.assign({
     get: function(){ return Promise.resolve({ mode: 'dark' }); }
