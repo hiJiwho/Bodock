@@ -7237,7 +7237,7 @@ class BodockModuleManager extends ChangeNotifier {
         allowMalformed: true,
       );
       if (name.startsWith('/') ||
-          name.startsWith(r'') ||
+          name.startsWith(r'\') ||
           name.contains('..') ||
           name.contains('\x00')) {
         throw FormatException('Unsafe ZIP entry path: $name');
@@ -7267,7 +7267,6 @@ class BodockModuleManager extends ChangeNotifier {
       ('pen-tools', '판서 도구 코어', '전자칠판 오버레이 판서 엔진'),
       ('tbp-viewer', 'TBP 교안 뷰어', '스마트 교과서 TBP 뷰어 및 핫스팟 엔진'),
       ('office-overlay', '오피스 오버레이', 'PPT/HWP 문서 오버레이 연동 서비스'),
-      ('oobe', '초기 설정 마법사', 'Bodock 학교·학급 초기 설정 서비스'),
     ];
     for (final svc in coreServices) {
       final hasAny = _installed.values.any(

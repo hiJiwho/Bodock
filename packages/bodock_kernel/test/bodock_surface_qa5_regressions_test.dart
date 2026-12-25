@@ -200,7 +200,8 @@ void main() {
       expect(html, contains('buildCanonicalLoginUrl'));
       expect(html, contains('domainFallbackBox'));
       expect(html, contains("nextParams.set('fb_redirect', '1')"));
-      expect(html, contains("code !== 'auth/unauthorized-domain'"));
+      expect(html, contains("code === 'auth/unauthorized-domain'"));
+      expect(html, isNot(contains('signInWithRedirect(')));
       expect(BodockDomains.loginPortalFallbackUrl, 'https://login.bodock.753210.xyz');
     });
   });
