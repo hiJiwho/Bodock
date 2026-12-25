@@ -134,22 +134,44 @@ class RemoteWallpaperService {
         }
 
         try {
-          final request = await client.getUrl(uri).timeout(timeout);
-          request.headers.set(HttpHeaders.acceptHeader, 'image/*,*/*;q=0.8');
+          var currentUri = uri;
+          HttpClientResponse? response;
+          for (var hop = 0; hop <= 5; hop++) {
+            if (!isAllowedWallpaperUri(currentUri)) {
+              response = null;
+              break;
+            }
+            final request = await client.getUrl(currentUri).timeout(timeout);
+            request.followRedirects = false;
+            request.headers.set(HttpHeaders.acceptHeader, 'image/*,*/*;q=0.8');
 
-          if (existingCachedPath != null && cachedUrl == url) {
-            if (cachedEtag != null && cachedEtag.isNotEmpty) {
-              request.headers.set(HttpHeaders.ifNoneMatchHeader, cachedEtag);
+            if (hop == 0 && existingCachedPath != null && cachedUrl == url) {
+              if (cachedEtag != null && cachedEtag.isNotEmpty) {
+                request.headers.set(HttpHeaders.ifNoneMatchHeader, cachedEtag);
+              }
+              if (cachedLastModified != null && cachedLastModified.isNotEmpty) {
+                request.headers.set(
+                  HttpHeaders.ifModifiedSinceHeader,
+                  cachedLastModified,
+                );
+              }
             }
-            if (cachedLastModified != null && cachedLastModified.isNotEmpty) {
-              request.headers.set(
-                HttpHeaders.ifModifiedSinceHeader,
-                cachedLastModified,
-              );
+
+            final resp = await request.close().timeout(timeout);
+            if (resp.statusCode >= 300 && resp.statusCode < 400) {
+              final loc = resp.headers.value(HttpHeaders.locationHeader);
+              await resp.drain<void>().timeout(timeout);
+              if (loc == null || loc.trim().isEmpty || hop == 5) {
+                response = null;
+                break;
+              }
+              currentUri = currentUri.resolve(loc.trim());
+              continue;
             }
+            response = resp;
+            break;
           }
-
-          final response = await request.close().timeout(timeout);
+          if (response == null) continue;
 
           if (response.statusCode == HttpStatus.notModified &&
               existingCachedPath != null) {

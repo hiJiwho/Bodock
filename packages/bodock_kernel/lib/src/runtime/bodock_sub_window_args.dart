@@ -108,16 +108,22 @@ class BodockSubWindowArgs {
       }
     }
 
-    if (moduleId == null || moduleId.isEmpty) {
+    final cleanModuleId = moduleId == null ? '' : _sanitizeCliValue(moduleId);
+    if (cleanModuleId.isEmpty) {
       return null;
     }
+    final cleanRole = role == null ? '' : _sanitizeCliValue(role);
+    final cleanTitle = title == null ? '' : _sanitizeCliValue(title);
+    final cleanUrl = url == null ? '' : _sanitizeCliValue(url);
+    final safeUrl =
+        (cleanUrl.isNotEmpty && _isAllowedSubWindowUrl(cleanUrl)) ? cleanUrl : null;
 
     return BodockSubWindowArgs(
-      moduleId: moduleId,
-      role: (role == null || role.isEmpty) ? null : role,
+      moduleId: cleanModuleId,
+      role: cleanRole.isEmpty ? null : cleanRole,
       bare: bare,
-      title: (title == null || title.isEmpty) ? null : title,
-      url: (url == null || url.isEmpty) ? null : url,
+      title: cleanTitle.isEmpty ? null : cleanTitle,
+      url: safeUrl,
     );
   }
 

@@ -859,6 +859,20 @@ class BodockModuleManager extends ChangeNotifier {
         );
       }
       bytes = resp.bodyBytes;
+      final expectedSha = manifest.sha256?.trim();
+      if (expectedSha != null && expectedSha.isNotEmpty) {
+        if (!RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(expectedSha)) {
+          throw StateError(
+            '모듈(${manifest.id}) 무결성(SHA-256) 형식이 올바르지 않습니다.',
+          );
+        }
+        final actualSha = BodockModuleCrypto.sha256Hex(bytes);
+        if (actualSha.toLowerCase() != expectedSha.toLowerCase()) {
+          throw StateError(
+            '모듈(${manifest.id}) 무결성(SHA-256) 검증에 실패했습니다 (예상 $expectedSha, 실제 $actualSha).',
+          );
+        }
+      }
       final extractedHtml =
           isPlainZipWebBdmBytes(manifest, bytes) || kIsWeb
               ? extractInlineHtmlFromWebBdmBytes(
@@ -885,15 +899,20 @@ class BodockModuleManager extends ChangeNotifier {
           }),
         );
       }
-    }
-
-    final expectedSha = manifest.sha256?.trim();
-    if (expectedSha != null && expectedSha.isNotEmpty) {
-      final actualSha = BodockModuleCrypto.sha256Hex(bytes);
-      if (actualSha.toLowerCase() != expectedSha.toLowerCase()) {
-        throw StateError(
-          '모듈(${manifest.id}) 무결성(SHA-256) 검증에 실패했습니다 (예상 $expectedSha, 실제 $actualSha).',
-        );
+    } else {
+      final expectedSha = manifest.sha256?.trim();
+      if (expectedSha != null && expectedSha.isNotEmpty) {
+        if (!RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(expectedSha)) {
+          throw StateError(
+            '모듈(${manifest.id}) 무결성(SHA-256) 형식이 올바르지 않습니다.',
+          );
+        }
+        final actualSha = BodockModuleCrypto.sha256Hex(bytes);
+        if (actualSha.toLowerCase() != expectedSha.toLowerCase()) {
+          throw StateError(
+            '모듈(${manifest.id}) 무결성(SHA-256) 검증에 실패했습니다 (예상 $expectedSha, 실제 $actualSha).',
+          );
+        }
       }
     }
 
@@ -4140,6 +4159,10 @@ class BodockModuleManager extends ChangeNotifier {
           _sysRtdbAuthBlocked = false;
           _rtdbUnauthorizedPaths.clear();
           await _removeAuthSessionKv();
+          await syscalls.kvRemove('sys-auth', 'class_drive_token');
+          await syscalls.kvRemove('sys-auth', 'teacher_drive_token');
+          _cloudOtpSessionKey = null;
+          _cloudSessionId = null;
           await _persistProfile();
           notifyListeners();
           return {'ok': true, 'authenticated': false};

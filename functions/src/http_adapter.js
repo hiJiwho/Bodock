@@ -18,11 +18,16 @@ export function adaptFetchHandler(handler, envProvider = () => process.env) {
       const headers = new Headers();
       for (const [key, value] of Object.entries(req.headers || {})) {
         if (value === undefined) continue;
+        if (key.toLowerCase() === 'x-bodock-socket-ip') continue;
         if (Array.isArray(value)) {
           for (const v of value) headers.append(key, String(v));
         } else {
           headers.set(key, String(value));
         }
+      }
+      const socketIp = String(req.ip || req.socket?.remoteAddress || '').trim();
+      if (socketIp) {
+        headers.set('x-bodock-socket-ip', socketIp);
       }
 
       const method = (req.method || 'GET').toUpperCase();

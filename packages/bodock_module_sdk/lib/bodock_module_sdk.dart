@@ -1218,6 +1218,73 @@ class DefaultBodockZipApi extends BodockZipApi {
     return cleanSegments.join('/');
   }
 
+  void _preflightZipCentralDirectory(Uint8List bytes) {
+    if (bytes.length < 22) {
+      throw const FormatException('Invalid ZIP: missing EOCD');
+    }
+    final view = ByteData.sublistView(bytes);
+    final minOff = bytes.length > 65557 ? bytes.length - 65557 : 0;
+    var eocd = -1;
+    for (var i = bytes.length - 22; i >= minOff; i--) {
+      if (view.getUint32(i, Endian.little) == 0x06054b50) {
+        final commentLen = view.getUint16(i + 20, Endian.little);
+        if (i + 22 + commentLen == bytes.length) {
+          eocd = i;
+          break;
+        }
+      }
+    }
+    if (eocd < 0) {
+      throw const FormatException('Invalid ZIP: EOCD not found');
+    }
+    final totalEntries = view.getUint16(eocd + 10, Endian.little);
+    final cdSize = view.getUint32(eocd + 12, Endian.little);
+    final cdOffset = view.getUint32(eocd + 16, Endian.little);
+    if (totalEntries == 0xFFFF ||
+        cdSize == 0xFFFFFFFF ||
+        cdOffset == 0xFFFFFFFF) {
+      throw const FormatException('ZIP64 archives are not supported');
+    }
+    if (totalEntries > maxEntries) {
+      throw FormatException('ZIP archive exceeds maxEntries ($maxEntries)');
+    }
+    if (cdOffset + cdSize > eocd) {
+      throw const FormatException('Invalid ZIP: Central Directory out of bounds');
+    }
+    var pos = cdOffset;
+    final cdEnd = cdOffset + cdSize;
+    var totalUncompressed = 0;
+    var parsed = 0;
+    while (pos + 46 <= cdEnd) {
+      if (view.getUint32(pos, Endian.little) != 0x02014b50) {
+        throw const FormatException('Corrupt ZIP Central Directory header');
+      }
+      final uncomp = view.getUint32(pos + 24, Endian.little);
+      final nameLen = view.getUint16(pos + 28, Endian.little);
+      final extraLen = view.getUint16(pos + 30, Endian.little);
+      final commentLen = view.getUint16(pos + 32, Endian.little);
+      if (pos + 46 + nameLen + extraLen + commentLen > cdEnd) {
+        throw const FormatException('Truncated ZIP Central Directory entry');
+      }
+      if (uncomp == 0xFFFFFFFF || uncomp > maxEntryBytes) {
+        throw FormatException(
+          'ZIP entry exceeds maxEntryBytes ($maxEntryBytes)',
+        );
+      }
+      totalUncompressed += uncomp;
+      if (totalUncompressed > maxTotalBytes) {
+        throw FormatException(
+          'ZIP archive exceeds maxTotalBytes ($maxTotalBytes)',
+        );
+      }
+      parsed++;
+      pos += 46 + nameLen + extraLen + commentLen;
+    }
+    if (parsed != totalEntries) {
+      throw const FormatException('ZIP Central Directory entry count mismatch');
+    }
+  }
+
   @override
   Future<Map<String, Uint8List>> extractBytes(Uint8List zipBytes) async {
     if (zipBytes.length > maxArchiveBytes) {
@@ -1225,6 +1292,7 @@ class DefaultBodockZipApi extends BodockZipApi {
         'ZIP archive exceeds maxArchiveBytes ($maxArchiveBytes)',
       );
     }
+    _preflightZipCentralDirectory(zipBytes);
     final archive = ZipDecoder().decodeBytes(zipBytes);
     final result = <String, Uint8List>{};
     var entryCount = 0;
@@ -1280,6 +1348,7 @@ class DefaultBodockZipApi extends BodockZipApi {
         'ZIP archive exceeds maxArchiveBytes ($maxArchiveBytes)',
       );
     }
+    _preflightZipCentralDirectory(zipBytes);
     final archive = ZipDecoder().decodeBytes(zipBytes);
     final entries = <String>[];
     for (final e in archive) {

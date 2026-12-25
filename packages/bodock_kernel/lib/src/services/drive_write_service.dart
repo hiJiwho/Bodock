@@ -568,7 +568,10 @@ class BodockDriveWriteService {
         final resp = await _client
             .post(
               Uri.parse(oauthWorkerUrl),
-              headers: {'Content-Type': 'application/json'},
+              headers: {
+                'Content-Type': 'application/json',
+                'Origin': 'https://bodock.753210.xyz',
+              },
               body: jsonEncode(payload),
             )
             .timeout(const Duration(seconds: 12));

@@ -40,26 +40,29 @@ function resolveClientKey(request) {
     const parts = xff.split(',').map((s) => s.trim()).filter(Boolean);
     if (parts.length > 0) return parts[parts.length - 1];
   }
-  return (
-    request.headers?.get?.('cf-connecting-ip') ||
-    request.headers?.get?.('x-real-ip') ||
-    'unknown'
-  ).trim() || 'unknown';
+  const socketIp = (request.headers?.get?.('x-bodock-socket-ip') || '').trim();
+  if (socketIp) return socketIp;
+  return 'unknown';
 }
 
 function checkCloudAuthRateLimit(clientKey, nowMs, { windowMs = DEFAULT_RATE_LIMIT_WINDOW_MS, maxRequests = DEFAULT_RATE_LIMIT_MAX } = {}) {
   if (maxRequests <= 0) return { allowed: true, retryAfterSec: 0 };
-  if (rateLimitBuckets.size >= MAX_RATE_LIMIT_CLIENTS) {
-    for (const [k, b] of rateLimitBuckets.entries()) {
-      if (nowMs >= b.resetAt) rateLimitBuckets.delete(k);
-    }
-    if (rateLimitBuckets.size >= MAX_RATE_LIMIT_CLIENTS) {
-      const oldestKey = rateLimitBuckets.keys().next().value;
-      if (oldestKey !== undefined) rateLimitBuckets.delete(oldestKey);
-    }
-  }
   let bucket = rateLimitBuckets.get(clientKey);
-  if (!bucket || nowMs >= bucket.resetAt) {
+  if (bucket && nowMs < bucket.resetAt) {
+    // Refresh insertion order for active clients (LRU) without triggering eviction.
+    rateLimitBuckets.delete(clientKey);
+    rateLimitBuckets.set(clientKey, bucket);
+  } else {
+    if (bucket) rateLimitBuckets.delete(clientKey);
+    if (rateLimitBuckets.size >= MAX_RATE_LIMIT_CLIENTS) {
+      for (const [k, b] of rateLimitBuckets.entries()) {
+        if (nowMs >= b.resetAt) rateLimitBuckets.delete(k);
+      }
+      if (rateLimitBuckets.size >= MAX_RATE_LIMIT_CLIENTS) {
+        const oldestKey = rateLimitBuckets.keys().next().value;
+        if (oldestKey !== undefined) rateLimitBuckets.delete(oldestKey);
+      }
+    }
     bucket = { count: 0, resetAt: nowMs + windowMs };
     rateLimitBuckets.set(clientKey, bucket);
   }

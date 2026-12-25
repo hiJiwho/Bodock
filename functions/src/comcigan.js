@@ -77,24 +77,30 @@ export function resolveClientKey(request) {
     const parts = fwd.split(',').map((s) => s.trim()).filter(Boolean);
     if (parts.length > 0) return parts[parts.length - 1];
   }
+  const socketIp = (request.headers.get('x-bodock-socket-ip') || '').trim();
+  if (socketIp) return socketIp;
   return 'unknown';
 }
 
 export function checkComciRateLimit(clientKey, nowMs = Date.now()) {
   const key = String(clientKey || 'unknown').slice(0, 128);
-  if (rateLimitBuckets.size >= MAX_RATE_LIMIT_CLIENTS) {
-    for (const [k, b] of rateLimitBuckets.entries()) {
-      if (nowMs - b.windowStart >= RATE_LIMIT_WINDOW_MS) {
-        rateLimitBuckets.delete(k);
+  let bucket = rateLimitBuckets.get(key);
+  if (bucket && nowMs - bucket.windowStart < RATE_LIMIT_WINDOW_MS) {
+    rateLimitBuckets.delete(key);
+    rateLimitBuckets.set(key, bucket);
+  } else {
+    if (bucket) rateLimitBuckets.delete(key);
+    if (rateLimitBuckets.size >= MAX_RATE_LIMIT_CLIENTS) {
+      for (const [k, b] of rateLimitBuckets.entries()) {
+        if (nowMs - b.windowStart >= RATE_LIMIT_WINDOW_MS) {
+          rateLimitBuckets.delete(k);
+        }
+      }
+      if (rateLimitBuckets.size >= MAX_RATE_LIMIT_CLIENTS) {
+        const oldest = rateLimitBuckets.keys().next().value;
+        if (oldest !== undefined) rateLimitBuckets.delete(oldest);
       }
     }
-    if (rateLimitBuckets.size >= MAX_RATE_LIMIT_CLIENTS) {
-      const oldest = rateLimitBuckets.keys().next().value;
-      if (oldest !== undefined) rateLimitBuckets.delete(oldest);
-    }
-  }
-  let bucket = rateLimitBuckets.get(key);
-  if (!bucket || nowMs - bucket.windowStart >= RATE_LIMIT_WINDOW_MS) {
     bucket = { windowStart: nowMs, count: 0 };
     rateLimitBuckets.set(key, bucket);
   }
@@ -115,7 +121,10 @@ export function sanitizeFallbackWarning(err) {
 const DAY_NAMES = ['월', '화', '수', '목', '금'];
 
 function jsonResp(data, status = 200) {
-  return new Response(JSON.stringify(data), { status, headers: CORS });
+  const headers = (status >= 400 || data?.fallback === true)
+    ? { ...CORS, 'Cache-Control': 'no-store' }
+    : CORS;
+  return new Response(JSON.stringify(data), { status, headers });
 }
 
 export function buildFallbackPayload(warning, extra = {}) {
@@ -1143,6 +1152,9 @@ export default {
         const classNo = parsePositiveInt(url.searchParams.get('class'), 1);
         if (!office || !neisCode) {
           return buildFallbackResponse('office 및 neisCode 파라미터가 필요합니다.');
+        }
+        if (!/^[A-Za-z0-9]{1,8}$/.test(office) || !/^[0-9]{1,16}$/.test(neisCode)) {
+          return buildFallbackResponse('office 또는 neisCode 형식이 올바르지 않습니다.');
         }
         try {
           const nRes = await fetchWithTimeout(

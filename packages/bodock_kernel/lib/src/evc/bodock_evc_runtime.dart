@@ -1065,10 +1065,13 @@ class BodockEvcRuntime {
           final targetUrl = (params['url']?.toString() ?? '').trim();
           final parsedTarget = Uri.tryParse(targetUrl);
           final targetScheme = parsedTarget?.scheme.toLowerCase() ?? '';
-          if (parsedTarget == null ||
-              (targetScheme != 'http' &&
-                  targetScheme != 'https' &&
-                  targetScheme != 'about')) {
+          final isAllowedHttp =
+              (targetScheme == 'http' || targetScheme == 'https') &&
+                  parsedTarget != null &&
+                  parsedTarget.host.trim().isNotEmpty &&
+                  parsedTarget.userInfo.isEmpty;
+          final isAboutBlank = targetUrl.toLowerCase() == 'about:blank';
+          if (!isAllowedHttp && !isAboutBlank) {
             return jsonEncode({
               'ok': false,
               'error': 'Disallowed webview.loadUrl scheme',

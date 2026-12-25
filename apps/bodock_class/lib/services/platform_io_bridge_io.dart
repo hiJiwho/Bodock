@@ -183,7 +183,7 @@ class _IoPlatformBridge extends PlatformIoBridge {
     final trimmed = rawUrl.trim();
     if (trimmed.isEmpty ||
         trimmed.startsWith('-') ||
-        RegExp(r'[\x00-\x1F\x7F]').hasMatch(trimmed)) {
+        RegExp(r'[\x00-\x1F\x7F\s"`<>]').hasMatch(trimmed)) {
       return false;
     }
     final uri = Uri.tryParse(trimmed);
@@ -209,7 +209,7 @@ class _IoPlatformBridge extends PlatformIoBridge {
     try {
       if (Platform.isMacOS) {
         final result =
-            await runner('open', [trimmed]).timeout(externalUrlTimeout);
+            await runner('open', ['--', trimmed]).timeout(externalUrlTimeout);
         return result.exitCode == 0;
       }
       if (Platform.isWindows) {

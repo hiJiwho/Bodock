@@ -583,10 +583,10 @@ async function mapDriveError(resp, corsHeaders) {
     const retryAfter = parseRetryAfterSeconds(resp.headers?.get?.('Retry-After'), 5);
     return errorResponse(
       'SERVICE_UNAVAILABLE',
-      upstreamMessage,
+      'Google Drive service is temporarily unavailable.',
       503,
       corsHeaders,
-      { upstreamStatus: 503, upstreamMessage, retryAfter },
+      { upstreamStatus: 503, retryAfter },
       { 'Retry-After': String(retryAfter) }
     );
   }
@@ -594,19 +594,19 @@ async function mapDriveError(resp, corsHeaders) {
     const retryAfter = parseRetryAfterSeconds(resp.headers?.get?.('Retry-After'), 5);
     return errorResponse(
       'GATEWAY_TIMEOUT',
-      upstreamMessage,
+      'Google Drive request timed out.',
       504,
       corsHeaders,
-      { upstreamStatus: 504, upstreamMessage, retryAfter },
+      { upstreamStatus: 504, retryAfter },
       { 'Retry-After': String(retryAfter) }
     );
   }
   return errorResponse(
     'UPSTREAM_ERROR',
-    upstreamMessage,
+    'Upstream Google Drive API request failed.',
     502,
     corsHeaders,
-    { upstreamStatus: resp.status, upstreamMessage }
+    { upstreamStatus: resp.status }
   );
 }
 
@@ -614,9 +614,59 @@ async function mapDriveError(resp, corsHeaders) {
  * Factory creating the BDM Cloud Worker fetch handler with injectable `fetchImpl`
  * for zero-network unit tests.
  */
-export function createBdmCloudHandler({ fetchImpl, timeoutMs = DEFAULT_UPSTREAM_TIMEOUT_MS } = {}) {
+const BDM_RATE_LIMIT_WINDOW_MS = 60_000;
+const BDM_RATE_LIMIT_MAX = 120;
+const BDM_MAX_RATE_LIMIT_CLIENTS = 1000;
+const bdmRateLimitBuckets = new Map();
+
+export function clearBdmCloudRateLimit() {
+  bdmRateLimitBuckets.clear();
+}
+
+function resolveBdmClientKey(request) {
+  const xff = (request.headers?.get?.('x-forwarded-for') || '').trim();
+  if (xff) {
+    const parts = xff.split(',').map((s) => s.trim()).filter(Boolean);
+    if (parts.length > 0) return parts[parts.length - 1];
+  }
+  const socketIp = (request.headers?.get?.('x-bodock-socket-ip') || '').trim();
+  if (socketIp) return socketIp;
+  return 'unknown';
+}
+
+function checkBdmRateLimit(clientKey, nowMs, { windowMs = BDM_RATE_LIMIT_WINDOW_MS, maxRequests = BDM_RATE_LIMIT_MAX } = {}) {
+  if (maxRequests <= 0) return { allowed: true, retryAfterSec: 0 };
+  let bucket = bdmRateLimitBuckets.get(clientKey);
+  if (bucket && nowMs < bucket.resetAt) {
+    bdmRateLimitBuckets.delete(clientKey);
+    bdmRateLimitBuckets.set(clientKey, bucket);
+  } else {
+    if (bucket) bdmRateLimitBuckets.delete(clientKey);
+    if (bdmRateLimitBuckets.size >= BDM_MAX_RATE_LIMIT_CLIENTS) {
+      for (const [k, b] of bdmRateLimitBuckets.entries()) {
+        if (nowMs >= b.resetAt) bdmRateLimitBuckets.delete(k);
+      }
+      if (bdmRateLimitBuckets.size >= BDM_MAX_RATE_LIMIT_CLIENTS) {
+        const oldestKey = bdmRateLimitBuckets.keys().next().value;
+        if (oldestKey !== undefined) bdmRateLimitBuckets.delete(oldestKey);
+      }
+    }
+    bucket = { count: 0, resetAt: nowMs + windowMs };
+    bdmRateLimitBuckets.set(clientKey, bucket);
+  }
+  bucket.count += 1;
+  if (bucket.count > maxRequests) {
+    const retryAfterSec = Math.max(1, Math.ceil((bucket.resetAt - nowMs) / 1000));
+    return { allowed: false, retryAfterSec };
+  }
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+export function createBdmCloudHandler({ fetchImpl, timeoutMs = DEFAULT_UPSTREAM_TIMEOUT_MS, rateLimit, now } = {}) {
   const rawFetch = (...args) => (fetchImpl || globalThis.fetch)(...args);
   const doFetch = (url, init = {}) => fetchWithTimeout(rawFetch, url, init, timeoutMs);
+  const nowFn = typeof now === 'function' ? now : () => Date.now();
+  const rateLimitCfg = rateLimit || {};
 
   return {
     async fetch(request, env = {}) {
@@ -647,6 +697,19 @@ export function createBdmCloudHandler({ fetchImpl, timeoutMs = DEFAULT_UPSTREAM_
           },
           200,
           corsHeaders
+        );
+      }
+
+      // 2.5 Per-IP rate limit on authenticated endpoints
+      const rl = checkBdmRateLimit(resolveBdmClientKey(request), nowFn(), rateLimitCfg);
+      if (!rl.allowed) {
+        return errorResponse(
+          'RATE_LIMITED',
+          'Too many requests. Please retry later.',
+          429,
+          corsHeaders,
+          { retryAfter: rl.retryAfterSec },
+          { 'Retry-After': String(rl.retryAfterSec) }
         );
       }
 

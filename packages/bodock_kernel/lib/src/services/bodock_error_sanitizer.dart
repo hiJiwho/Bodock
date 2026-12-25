@@ -15,8 +15,13 @@ class BodockErrorSanitizer {
     caseSensitive: false,
   );
 
+  static final RegExp _cookieHeaderPattern = RegExp(
+    r'(\b(?:set-cookie|cookie)\s*:\s*)([^\r\n]+)',
+    caseSensitive: false,
+  );
+
   static final RegExp _headerSecretPattern = RegExp(
-    r'(\b(?:x-api-key|x-goog-api-key|x-auth-token|proxy-authorization|authorization|set-cookie|cookie)\s*:\s*)(?!Bearer\b|Basic\b|Token\b|Digest\b)([^\s,;\r\n"\x27\)\}]+)',
+    r'(\b(?:x-api-key|x-goog-api-key|x-auth-token|proxy-authorization|authorization)\s*:\s*)(?!Bearer\b|Basic\b|Token\b|Digest\b)([^\s,;\r\n"\x27\)\}]+)',
     caseSensitive: false,
   );
 
@@ -42,6 +47,7 @@ class BodockErrorSanitizer {
     text = text.replaceAllMapped(_urlCredentialsPattern, (m) => '${m[1]}***@');
     text = text.replaceAllMapped(_querySecretPattern, (m) => '${m[1]}***');
     text = text.replaceAllMapped(_bearerPattern, (m) => '${m[1]}***');
+    text = text.replaceAllMapped(_cookieHeaderPattern, (m) => '${m[1]}***');
     text = text.replaceAllMapped(_headerSecretPattern, (m) => '${m[1]}***');
     text = text.replaceAllMapped(
       _jsonSecretPattern,

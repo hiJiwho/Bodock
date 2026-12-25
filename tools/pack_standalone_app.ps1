@@ -139,9 +139,22 @@ if ($hasZip) {
   }
   Add-Type -AssemblyName System.IO.Compression.FileSystem
   $fullDest = $resolvedOutputDir.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+  $maxZipEntries = 4096
+  $maxUncompressedBytes = 524288000L
+  $totalUncompressedBytes = 0L
   $zip = [System.IO.Compression.ZipFile]::OpenRead($resolvedStandaloneZip)
   try {
+    if ($zip.Entries.Count -gt $maxZipEntries) {
+      throw "StandaloneZip exceeds maximum allowed entry count ($maxZipEntries)"
+    }
     foreach ($entry in $zip.Entries) {
+      if ((($entry.ExternalAttributes -shr 16) -band 0xF000) -eq 0xA000) {
+        throw "Symlink entry rejected in StandaloneZip: $($entry.FullName)"
+      }
+      $totalUncompressedBytes += [int64]$entry.Length
+      if ($totalUncompressedBytes -gt $maxUncompressedBytes) {
+        throw "StandaloneZip exceeds maximum allowed uncompressed size ($maxUncompressedBytes bytes)"
+      }
       $targetPath = [System.IO.Path]::GetFullPath((Join-Path $resolvedOutputDir $entry.FullName))
       if (-not $targetPath.StartsWith($fullDest, [System.StringComparison]::OrdinalIgnoreCase)) {
         throw "Unsafe ZIP entry path: $($entry.FullName)"
@@ -186,7 +199,9 @@ if (-not [string]::IsNullOrWhiteSpace($ModuleId)) {
 }
 $manifestPath = Join-Path $resolvedOutputDir "standalone_bundle.json"
 $bundleJson = $bundleMeta | ConvertTo-Json -Depth 4
-[System.IO.File]::WriteAllText($manifestPath, $bundleJson, [System.Text.UTF8Encoding]::new($false))
+$tmpManifestPath = $manifestPath + ".tmp." + ([Guid]::NewGuid().ToString("N"))
+[System.IO.File]::WriteAllText($tmpManifestPath, $bundleJson, [System.Text.UTF8Encoding]::new($false))
+Move-Item -LiteralPath $tmpManifestPath -Destination $manifestPath -Force
 
 Write-Host "Packed standalone Windows app: $resolvedOutputDir"
 Write-Host "  - Executable : $exePath"

@@ -357,6 +357,14 @@ export function validateModuleDir(moduleDir) {
       errors.push(`Entry path escapes module directory: ${manifest.entry}`);
     } else if (!fs.existsSync(entryResolved)) {
       errors.push(`Entry file not found: ${manifest.entry}`);
+    } else {
+      const realBase = fs.realpathSync(absDir);
+      const realEntry = fs.realpathSync(entryResolved);
+      if (!(realEntry === realBase || realEntry.startsWith(realBase + path.sep))) {
+        errors.push(`Entry symlink escapes module directory: ${manifest.entry}`);
+      } else if (!fs.statSync(realEntry).isFile()) {
+        errors.push(`Entry path must be a regular file: ${manifest.entry}`);
+      }
     }
   }
 
@@ -607,7 +615,7 @@ function cmdDev(positionals, flags) {
 iframe{width:${wPx}px;height:${hPx}px;border:1px solid #3B82F6;border-radius:18px;box-shadow:0 16px 40px rgba(0,0,0,0.5);background:#111726;}</style></head>
 <body><div class="bar"><a href="/">Full App</a>${widgetPicker}<a href="/__bodock_widget?widget=${encodeURIComponent(requestedWidgetId)}&spanX=1&spanY=1&theme=${themeMode}">1x1</a><a href="/__bodock_widget?widget=${encodeURIComponent(requestedWidgetId)}&spanX=2&spanY=1&theme=${themeMode}">2x1</a><a href="/__bodock_widget?widget=${encodeURIComponent(requestedWidgetId)}&spanX=2&spanY=2&theme=${themeMode}">2x2</a><a href="/__bodock_widget?widget=${encodeURIComponent(requestedWidgetId)}&spanX=4&spanY=2&theme=${themeMode}">4x2</a><a href="/__bodock_widget?widget=${encodeURIComponent(requestedWidgetId)}&spanX=${sx}&spanY=${sy}&theme=${nextTheme}">Theme: ${themeMode}</a></div>
 <iframe src="${escHtml(frameSrc)}"></iframe>${HOT_RELOAD_SNIPPET}</body></html>`;
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
       res.end(previewHtml);
       return;
     }
@@ -616,12 +624,12 @@ iframe{width:${wPx}px;height:${hPx}px;border:1px solid #3B82F6;border-radius:18p
     try {
       relPath = decodeURIComponent(reqUrl.pathname);
     } catch {
-      res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
       res.end('400 Bad Request');
       return;
     }
     if (relPath.includes('\0')) {
-      res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
       res.end('400 Bad Request');
       return;
     }
@@ -634,7 +642,7 @@ iframe{width:${wPx}px;height:${hPx}px;border:1px solid #3B82F6;border-radius:18p
     let filePath = path.resolve(absDir, trimmedRel);
     let isSdkFallback = false;
     if (!(filePath === absDir || filePath.startsWith(absDir + path.sep))) {
-      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
       res.end('403 Forbidden');
       return;
     }
@@ -647,14 +655,14 @@ iframe{width:${wPx}px;height:${hPx}px;border:1px solid #3B82F6;border-radius:18p
     if (!isSdkFallback && fs.existsSync(filePath)) {
       const realFile = fs.realpathSync(filePath);
       if (!(realFile === resolvedBase || realFile.startsWith(resolvedBase + path.sep))) {
-        res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
         res.end('403 Forbidden');
         return;
       }
     }
 
     if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
       res.end(`404 Not Found: ${relPath}`);
       return;
     }
@@ -670,12 +678,12 @@ iframe{width:${wPx}px;height:${hPx}px;border:1px solid #3B82F6;border-radius:18p
       } else {
         html += HOT_RELOAD_SNIPPET;
       }
-      res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'no-store' });
+      res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
       res.end(html);
       return;
     }
 
-    res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'no-store' });
+    res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
     res.end(raw);
   });
 

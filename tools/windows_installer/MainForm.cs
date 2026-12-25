@@ -414,7 +414,8 @@ internal sealed class MainForm : Form
                     item.DownloadUrl!,
                     options,
                     (appId, msg) => PostMessage(new { type = "progress", app = appId, message = msg }),
-                    CancellationToken.None);
+                    CancellationToken.None,
+                    item.Sha256);
 
                 results.Add(result);
             }

@@ -112,15 +112,31 @@ def compute_counts(modules: list[dict]) -> dict[str, int]:
     }
 
 
+def _atomic_write_text(path: Path, content: str) -> None:
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
 def main() -> None:
     for path in V3_REGISTRIES:
         data = json.loads(path.read_text(encoding="utf-8"))
         cleaned, removed = reconcile_modules(data.get("modules", []))
         data["modules"] = cleaned
         data["counts"] = compute_counts(cleaned)
-        path.write_text(
+        _atomic_write_text(
+            path,
             json.dumps(data, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
         )
         print(
             f"[v3] {path.relative_to(ROOT)}: "
@@ -130,9 +146,9 @@ def main() -> None:
     sys_data = json.loads(SYSMOD_REGISTRY.read_text(encoding="utf-8"))
     cleaned_sys, removed_sys = reconcile_modules(sys_data.get("modules", []))
     sys_data["modules"] = cleaned_sys
-    SYSMOD_REGISTRY.write_text(
+    _atomic_write_text(
+        SYSMOD_REGISTRY,
         json.dumps(sys_data, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
     )
     print(
         f"[sysmod] {SYSMOD_REGISTRY.relative_to(ROOT)}: "

@@ -85,7 +85,7 @@
   }
 
   function triggerLogout(timeoutMs) {
-    var ms = typeof timeoutMs === 'number' ? timeoutMs : 3500;
+    var ms = (typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) && timeoutMs > 0) ? timeoutMs : 3500;
     try {
       document.cookie = 'bodock_sso=; Domain=.753210.xyz; Path=/; Max-Age=0; Secure; SameSite=Lax';
     } catch (err) {

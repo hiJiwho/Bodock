@@ -24,6 +24,9 @@ internal sealed class WebInstallAppItem
 
     [JsonPropertyName("downloadUrl")]
     public string? DownloadUrl { get; set; }
+
+    [JsonPropertyName("sha256")]
+    public string? Sha256 { get; set; }
 }
 
 internal sealed class WebInstallOptions

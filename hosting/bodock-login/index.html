@@ -544,22 +544,34 @@
       const q = new URLSearchParams(location.search);
       if (q.get('action') !== 'logout') return;
       const refOrigin = document.referrer ? isAllowedRedirectOrigin(document.referrer) : null;
-      const isTrustedLogoutReferrer = Boolean(
-        document.referrer && (refOrigin || document.referrer.startsWith(location.origin + '/'))
+      const isLoopbackReferrer = Boolean(
+        refOrigin && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(refOrigin)
       );
-      const performLogout = () => {
-        clearCrossSubdomainSso();
-        try {
-          firebase.auth().signOut().catch((err) => {
-            console.warn('[bodock-login] Firebase signOut failed:', err);
-          });
-        } catch (err) {
-          console.warn('[bodock-login] Firebase signOut unavailable:', err);
-        }
+      const isTrustedLogoutReferrer = Boolean(
+        document.referrer && !isLoopbackReferrer && (refOrigin || document.referrer.startsWith(location.origin + '/'))
+      );
+      const showLoggedOut = () => {
         if (statusEl) {
           statusEl.style.color = '#00F5D4';
           statusEl.textContent = '로그아웃되었습니다.';
         }
+      };
+      const performLogout = () => {
+        clearCrossSubdomainSso();
+        try {
+          const signOutPromise = firebase.auth().signOut();
+          if (signOutPromise && typeof signOutPromise.finally === 'function') {
+            signOutPromise
+              .catch((err) => {
+                console.warn('[bodock-login] Firebase signOut failed:', err);
+              })
+              .finally(showLoggedOut);
+            return;
+          }
+        } catch (err) {
+          console.warn('[bodock-login] Firebase signOut unavailable:', err);
+        }
+        showLoggedOut();
       };
       if (isTrustedLogoutReferrer) {
         performLogout();
