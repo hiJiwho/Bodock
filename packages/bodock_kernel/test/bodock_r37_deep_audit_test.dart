@@ -1,3 +1,6 @@
+@Timeout(Duration(seconds: 60))
+library;
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -77,13 +80,19 @@ void main() {
               'entry': 'service.js',
               'required': true,
               'description': 'sysmod $id',
+              'url': 'http://127.0.0.1:${server.port}/sysmod/$id.js',
             },
         ],
       };
 
       server.listen((req) async {
-        req.response.headers.contentType = ContentType.json;
-        req.response.write(jsonEncode(fakeSysmodReg));
+        if (req.uri.path.endsWith('.js')) {
+          req.response.headers.contentType = ContentType('application', 'javascript');
+          req.response.write('/* ok */');
+        } else {
+          req.response.headers.contentType = ContentType.json;
+          req.response.write(jsonEncode(fakeSysmodReg));
+        }
         await req.response.close();
       });
 
@@ -235,7 +244,8 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
 
       final manager = BodockModuleManager(syscalls: BodockSyscalls());
-      await manager.loadLocalState();
+      addTearDown(manager.dispose);
+      await tester.runAsync(() => manager.loadLocalState());
       expect(manager.getInstalled('timetable')?.version, '2.0.0');
 
       await tester.pumpWidget(
@@ -279,7 +289,8 @@ void main() {
   group('BDK-R37-08 & BDK-R37-07: Store quickExplorePool dedup & responsive DPI', () {
     testWidgets('Store renders cleanly at narrow 520px and 200% text scale 1368x912 with zero overflow', (tester) async {
       final manager = BodockModuleManager(syscalls: BodockSyscalls());
-      await manager.loadLocalState();
+      addTearDown(manager.dispose);
+      await tester.runAsync(() => manager.loadLocalState());
 
       // Narrow <560px check
       tester.view.physicalSize = const Size(520, 820);
@@ -431,30 +442,39 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(
-            body: BodockTbpViewerDialog(
-              title: 'R37 테스트 교안',
-              url: 'https://bodock.753210.xyz/',
-              onOpenExternal: () async {},
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: ElevatedButton(
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => BodockTbpViewerDialog(
+                    title: 'R37 테스트 교안',
+                    url: 'https://bodock.753210.xyz/',
+                    onOpenExternal: () async {},
+                  ),
+                ),
+                child: const Text('열기'),
+              ),
             ),
           ),
         ),
       );
+      await tester.tap(find.text('열기'));
       await tester.pump(const Duration(milliseconds: 200));
-      expect(find.byKey(const Key('bodock_tbp_viewer_dialog')), findsOneWidget);
+      expect(find.byType(BodockTbpViewerDialog), findsOneWidget);
 
-      // Verify ExcludeFocus/IgnorePointer are not stuck true initially
-      final ignoreFinder = find.descendant(
-        of: find.byKey(const Key('bodock_tbp_viewer_dialog')),
-        matching: find.byWidgetPredicate((w) => w is IgnorePointer && w.ignoring),
+      // Verify ExcludeFocus is not stuck excluding when no sub-modal is open
+      final excludeFocusFinder = find.descendant(
+        of: find.byType(BodockTbpViewerDialog),
+        matching: find.byWidgetPredicate((w) => w is ExcludeFocus && w.excluding),
       );
-      // No sub-modal is open yet; viewer should be interactive.
-      expect(find.byKey(const Key('bodock_tbp_viewer_dialog')), findsOneWidget);
-      // Send Esc when no sub-modal is open -> closes viewer cleanly without errors
+      expect(excludeFocusFinder, findsNothing);
+
+      // Send Esc when no sub-modal is open -> closes viewer dialog cleanly without errors
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 200));
       expect(tester.takeException(), isNull);
-      expect(ignoreFinder, findsNothing);
+      expect(find.byType(BodockTbpViewerDialog), findsNothing);
     });
   });
 

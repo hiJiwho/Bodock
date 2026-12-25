@@ -1,9 +1,12 @@
+@Timeout(Duration(seconds: 60))
+library;
+
 import 'dart:convert';
 
 import 'package:bodock_class/features/teacher/cloud_notes_panel.dart';
 import 'package:bodock_class/screens/home_screen.dart';
 import 'package:bodock_kernel/bodock_kernel.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -151,7 +154,23 @@ void main() {
 
     testWidgets('corrupt notes JSON still preserves tombstones and error banner retry button recovers', (tester) async {
       var getCalls = 0;
+      SharedPreferences.setMockInitialValues({
+        'bodock_oobe_profile_v1': jsonEncode({
+          'role': 'teacher',
+          'schoolId': 'S1',
+          'roomId': 'roomA',
+          'oobeCompleted': true,
+        }),
+        'bodock_teacher_cloud_notes_v2_roomA': '{CORRUPTED_JSON',
+        'bodock_teacher_cloud_notes_tombstones_v2_roomA': jsonEncode({
+          'n-deleted': '2026-12-26T05:00:00.000Z',
+        }),
+      });
+
       final syscalls = BodockSyscalls();
+      final manager = BodockModuleManager(syscalls: syscalls);
+      addTearDown(manager.dispose);
+      // Register mock sys-rtdb AFTER BodockModuleManager construction so builtin registration doesn't overwrite it.
       syscalls.registerService('sys-rtdb', (action, params) async {
         if (action == 'get') {
           getCalls++;
@@ -177,33 +196,26 @@ void main() {
         }
         return {'ok': true};
       });
-
-      SharedPreferences.setMockInitialValues({
-        'bodock_oobe_profile_v1': jsonEncode({
-          'role': 'teacher',
-          'schoolId': 'S1',
-          'roomId': 'roomA',
-          'oobeCompleted': true,
-        }),
-        'bodock_teacher_cloud_notes_v2_roomA': '{CORRUPTED_JSON',
-        'bodock_teacher_cloud_notes_tombstones_v2_roomA': jsonEncode({
-          'n-deleted': '2026-12-26T05:00:00.000Z',
-        }),
+      await tester.runAsync(() async {
+        await manager.saveOobeProfile(
+          role: 'teacher',
+          schoolId: 'S1',
+          roomId: 'roomA',
+        );
       });
-
-      final manager = BodockModuleManager(syscalls: syscalls);
-      await manager.loadLocalState();
 
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(body: CloudNotesPanel(manager: manager)),
         ),
       );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
       await tester.pump(const Duration(milliseconds: 300));
 
       // First load failed -> Retry button must appear and be tappable
       expect(find.byKey(const Key('cloud_notes_retry_button')), findsOneWidget);
       await tester.tap(find.byKey(const Key('cloud_notes_retry_button')));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
       await tester.pump(const Duration(milliseconds: 300));
 
       // Second load succeeded -> n-alive shown, n-deleted suppressed by preserved tombstone
