@@ -547,7 +547,7 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
       if (!mounted) return;
       setState(() {
         _picking = false;
-        _pickerError = 'BDM 파일을 불러오지 못했습니다: $e';
+        _pickerError = 'BDM 파일을 불러오지 못했습니다: ${BodockErrorSanitizer.sanitize(e)}';
       });
     }
   }
@@ -827,7 +827,7 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
         baseUri: widget.launchConfig.browserUri,
       );
     } catch (e) {
-      debugPrint('[BodockStandalone] Failed to parse remote BDM URI: $e');
+      debugPrint('[BodockStandalone] Failed to parse remote BDM URI: ${BodockErrorSanitizer.sanitize(e)}');
     }
     final originLabel = parsed?.origin ?? remoteUrl;
 

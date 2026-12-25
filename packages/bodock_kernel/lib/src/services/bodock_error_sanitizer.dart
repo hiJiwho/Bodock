@@ -6,8 +6,30 @@ class BodockErrorSanitizer {
   BodockErrorSanitizer._();
 
   static final RegExp _querySecretPattern = RegExp(
-    r'''(\b(?:auth|key|api[_-]?key|client[_-]?secret|session[_-]?token|id[_-]?token|refresh[_-]?token|access[_-]?token|private[_-]?key|code[_-]?verifier|token|password|secret)=)([^&\s"'\)\}]+)''',
+    r'''(\b(?:auth|key|api[_-]?key|apiKey|client[_-]?secret|clientSecret|session[_-]?token|sessionToken|id[_-]?token|idToken|refresh[_-]?token|refreshToken|access[_-]?token|accessToken|private[_-]?key|privateKey|code[_-]?verifier|codeVerifier|token|password|secret)=)([^&#;\s,"'\)\}]+)''',
     caseSensitive: false,
+  );
+
+  static final RegExp _urlEncodedSecretPattern = RegExp(
+    r'''(\b(?:auth|key|api[_-]?key|apiKey|client[_-]?secret|clientSecret|session[_-]?token|sessionToken|id[_-]?token|idToken|refresh[_-]?token|refreshToken|access[_-]?token|accessToken|private[_-]?key|privateKey|code[_-]?verifier|codeVerifier|token|password|secret)%3D)((?:(?!%26)[^&\s"'\)\}])+)''',
+    caseSensitive: false,
+  );
+
+  static final RegExp _mapSecretPattern = RegExp(
+    r'''(\b(?:idToken|id_token|refreshToken|refresh_token|accessToken|access_token|sessionToken|session_token|clientSecret|client_secret|privateKey|private_key|codeVerifier|code_verifier|apiKey|api_key|password|secret)\s*:\s*)(?!\*\*\*)([^\s,}\]"']+)''',
+    caseSensitive: false,
+  );
+
+  static final RegExp _jwtPattern = RegExp(
+    r'\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b',
+  );
+
+  static final RegExp _googleApiKeyPattern = RegExp(
+    r'\bAIza[0-9A-Za-z_-]{35}\b',
+  );
+
+  static final RegExp _googleOAuthTokenPattern = RegExp(
+    r'(?:\bya29\.[A-Za-z0-9._-]{16,}|1//[A-Za-z0-9._-]{16,})',
   );
 
   static final RegExp _bearerPattern = RegExp(
@@ -46,6 +68,7 @@ class BodockErrorSanitizer {
     var text = value.toString();
     text = text.replaceAllMapped(_urlCredentialsPattern, (m) => '${m[1]}***@');
     text = text.replaceAllMapped(_querySecretPattern, (m) => '${m[1]}***');
+    text = text.replaceAllMapped(_urlEncodedSecretPattern, (m) => '${m[1]}***');
     text = text.replaceAllMapped(_bearerPattern, (m) => '${m[1]}***');
     text = text.replaceAllMapped(_cookieHeaderPattern, (m) => '${m[1]}***');
     text = text.replaceAllMapped(_headerSecretPattern, (m) => '${m[1]}***');
@@ -53,6 +76,10 @@ class BodockErrorSanitizer {
       _jsonSecretPattern,
       (m) => '${m[1]}***${m[3]}',
     );
+    text = text.replaceAllMapped(_mapSecretPattern, (m) => '${m[1]}***');
+    text = text.replaceAll(_jwtPattern, '<jwt-redacted>');
+    text = text.replaceAll(_googleApiKeyPattern, '<api-key-redacted>');
+    text = text.replaceAll(_googleOAuthTokenPattern, '<oauth-token-redacted>');
     text = text.replaceAll(_emailPattern, '<email>');
     return text;
   }

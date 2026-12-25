@@ -69,6 +69,9 @@ jobs:
             Write-Host "PowerShell AST parse OK: hosting/install/install.ps1"
           '
           node --test tools/installer_tests/test_web_installer.mjs
+          node --test tools/installer_tests/test_round29_sdk_and_hosting.mjs
+          node --test tools/installer_tests/test_round30_csp_and_regressions.mjs
+          node --test tools/installer_tests/test_round31_stage2_csp_and_regressions.mjs
           python3 -m unittest -v tools/installer_tests/test_local_bridge_and_static.py
 
   build-android:
@@ -347,7 +350,7 @@ jobs:
           rm -f all-assets/SHA256SUMS.txt all-assets/release-manifest.json
           (
             cd all-assets
-            LC_ALL=C find . -maxdepth 1 -type f ! -name 'SHA256SUMS.txt' ! -name 'release-manifest.json' -printf '%f\n' | sort | xargs -r sha256sum > SHA256SUMS.txt
+            LC_ALL=C find . -maxdepth 1 -type f ! -name 'SHA256SUMS.txt' ! -name 'release-manifest.json' -printf '%f\0' | LC_ALL=C sort -z | xargs -0 -r sha256sum > SHA256SUMS.txt
             sha256sum -c SHA256SUMS.txt
           )
           python3 - <<'PY'

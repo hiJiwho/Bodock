@@ -48,7 +48,7 @@
   X-Frame-Options: SAMEORIGIN
   Strict-Transport-Security: max-age=31536000; includeSubDomains
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' http://127.0.0.1:54321 http://localhost:54321 https://install.753210.xyz https://android.bodock.install.753210.xyz https://github.com https://api.github.com; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' http://127.0.0.1:54321 http://localhost:54321 https://install.753210.xyz https://android.bodock.install.753210.xyz https://github.com https://api.github.com; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; script-src-attr 'none'
 
 /
   Content-Type: text/html; charset=utf-8
@@ -58,4 +58,4 @@
   X-Frame-Options: SAMEORIGIN
   Strict-Transport-Security: max-age=31536000; includeSubDomains
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' http://127.0.0.1:54321 http://localhost:54321 https://install.753210.xyz https://android.bodock.install.753210.xyz https://github.com https://api.github.com; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' http://127.0.0.1:54321 http://localhost:54321 https://install.753210.xyz https://android.bodock.install.753210.xyz https://github.com https://api.github.com; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; script-src-attr 'none'

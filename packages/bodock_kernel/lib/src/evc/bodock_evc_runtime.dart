@@ -317,7 +317,14 @@ class BodockEvalPlugin implements EvalPlugin {
           callerModuleId,
           controllerId,
         );
-        final initialUrl = _readString(r, s, c, 1);
+        final rawInitialUrl = _readString(r, s, c, 1).trim();
+        final initialUri = rawInitialUrl.isEmpty ? null : Uri.tryParse(rawInitialUrl);
+        final isSafeInitialUrl = initialUri != null &&
+            (rawInitialUrl == 'about:blank' ||
+                ((initialUri.scheme == 'http' || initialUri.scheme == 'https') &&
+                    initialUri.host.isNotEmpty &&
+                    initialUri.userInfo.isEmpty));
+        final initialUrl = isSafeInitialUrl ? rawInitialUrl : '';
         final initialHtml = _readString(r, s, c, 2);
         final jsChannel = _readString(
           r,
@@ -685,7 +692,33 @@ class BodockEvcRuntime {
     for (final alias in BodockModuleIds.aliasesFor(moduleId)) {
       _loadedRuntimes.remove(alias);
       abStore.markIdle(alias);
+      final prefix = '$alias::';
+      final wvKeys = _webViewControllers.keys
+          .where((k) => k.startsWith(prefix))
+          .toList(growable: false);
+      for (final k in wvKeys) {
+        _webViewControllers.remove(k)?.dispose();
+      }
+      final penKeys = _penControllers.keys
+          .where((k) => k.startsWith(prefix))
+          .toList(growable: false);
+      for (final k in penKeys) {
+        _penControllers.remove(k)?.dispose();
+      }
     }
+  }
+
+  /// Disposes all managed WebView and pen controllers held by this runtime.
+  void dispose() {
+    for (final ctrl in _webViewControllers.values) {
+      ctrl.dispose();
+    }
+    _webViewControllers.clear();
+    for (final ctrl in _penControllers.values) {
+      ctrl.dispose();
+    }
+    _penControllers.clear();
+    _loadedRuntimes.clear();
   }
 
   /// Loads and caches the active slot `.BDM` runtime for [moduleId].

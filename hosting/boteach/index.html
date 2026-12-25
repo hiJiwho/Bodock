@@ -220,8 +220,8 @@
       <h1>교실은 Bo-dock, 선생님은 <span class="grad">Bo-teach</span></h1>
       <p>웹 레지스트리(<code>registry.json</code> v3)와 연동되는 모듈형 교사 허브. 필요한 교사 전용·공통 모듈만 독에 고정하고 38:62 워크스페이스에서 OTP, 급식 호출, 교실 쪽지, 수행평가, Drive 교안·PC 동기화, 시간표·급식을 즉시 제어하세요.</p>
       <div class="actions">
-        <button class="btn btn-primary" onclick="openCatalogView()"><span class="material-icons-round" style="font-size:18px">apps</span>전체 모듈 탐색</button>
-        <button class="btn btn-ghost" onclick="loadRegistry(true)"><span class="material-icons-round" style="font-size:18px">refresh</span>레지스트리 새로고침</button>
+        <button class="btn btn-primary" data-action="open-catalog"><span class="material-icons-round" style="font-size:18px">apps</span>전체 모듈 탐색</button>
+        <button class="btn btn-ghost" data-action="reload-registry"><span class="material-icons-round" style="font-size:18px">refresh</span>레지스트리 새로고침</button>
         <a class="btn btn-ghost" href="#download"><span class="material-icons-round" style="font-size:18px">download</span>Windows · macOS · Android</a>
       </div>
     </section>
@@ -232,7 +232,7 @@
         <div class="card">
           <div class="card-head">
             <h3><span class="material-icons-round" style="color:var(--indigo);font-size:19px">push_pin</span>고정된 교사 모듈 (<span id="pinnedCount">0</span>)</h3>
-            <button class="btn btn-ghost btn-sm" onclick="openCatalogView()">+ 모듈 추가</button>
+            <button class="btn btn-ghost btn-sm" data-action="open-catalog">+ 모듈 추가</button>
           </div>
           <div class="pinned-wrap" id="pinnedDock"></div>
         </div>
@@ -244,8 +244,8 @@
           </div>
           <div class="otp-box" id="otpBox">- - - - - -</div>
           <div class="row">
-            <button class="btn btn-primary" style="flex:1;justify-content:center" onclick="issueOtp()">60초 OTP 발급</button>
-            <button class="btn btn-ghost" onclick="copyOtp()">복사</button>
+            <button class="btn btn-primary" style="flex:1;justify-content:center" data-action="issue-otp">60초 OTP 발급</button>
+            <button class="btn btn-ghost" data-action="copy-otp">복사</button>
           </div>
         </div>
 
@@ -259,8 +259,8 @@
           </div>
           <input id="quickMsgInput" class="field" placeholder="급식 호출 문구 또는 교실 쪽지 입력...">
           <div class="row">
-            <button class="btn btn-amber" style="flex:1;justify-content:center" onclick="sendQuickAction('급식 호출')">급식 호출</button>
-            <button class="btn btn-ghost" style="flex:1;justify-content:center" onclick="sendQuickAction('교실 쪽지')">쪽지 전송</button>
+            <button class="btn btn-amber" style="flex:1;justify-content:center" data-action="quick-action" data-kind="급식 호출">급식 호출</button>
+            <button class="btn btn-ghost" style="flex:1;justify-content:center" data-action="quick-action" data-kind="교실 쪽지">쪽지 전송</button>
           </div>
           <ul class="log-list" id="logList"></ul>
         </div>
@@ -589,7 +589,7 @@
         const m = findModule(activeView);
         tabs.push(`<button class="tab-btn active" data-action="select-module" data-module-id="${escapeHtml(m.id)}">${escapeHtml(m.name)} (임시)</button>`);
       }
-      tabs.push(`<button class="tab-btn ${activeView === '__catalog__' ? 'active' : ''}" onclick="openCatalogView()">
+      tabs.push(`<button class="tab-btn ${activeView === '__catalog__' ? 'active' : ''}" data-action="open-catalog">
         <span class="material-icons-round" style="font-size:15px;color:var(--emerald)">apps</span>전체 모듈 (${catalog.length})
       </button>`);
       el.innerHTML = tabs.join('');
@@ -606,9 +606,9 @@
             <strong>전체 모듈 레지스트리 (교사 전용 · 공통)</strong>
           </div>
           <div class="row">
-            <button class="chip ${catalogFilter === 'all' ? 'active' : ''}" onclick="setCatalogFilter('all')">전체</button>
-            <button class="chip ${catalogFilter === 'teacher' ? 'active' : ''}" onclick="setCatalogFilter('teacher')">교사 전용</button>
-            <button class="chip ${catalogFilter === 'shared' ? 'active' : ''}" onclick="setCatalogFilter('shared')">공통 모듈</button>
+            <button class="chip ${catalogFilter === 'all' ? 'active' : ''}" data-action="set-catalog-filter" data-filter="all">전체</button>
+            <button class="chip ${catalogFilter === 'teacher' ? 'active' : ''}" data-action="set-catalog-filter" data-filter="teacher">교사 전용</button>
+            <button class="chip ${catalogFilter === 'shared' ? 'active' : ''}" data-action="set-catalog-filter" data-filter="shared">공통 모듈</button>
           </div>`;
 
         const q = catalogQuery.trim().toLowerCase();
@@ -695,14 +695,14 @@
               <h4 style="margin-bottom:8px">6자리 Stegano OTP 실시간 발급</h4>
               <div class="otp-box" id="stageOtpValue">${currentOtp ? currentOtp.split('').join(' ') : '- - - - - -'}</div>
               <div class="row">
-                <button class="btn btn-primary" style="flex:1;justify-content:center" onclick="issueOtp()">새 OTP 발급</button>
-                <button class="btn btn-ghost" onclick="copyOtp()">복사</button>
+                <button class="btn btn-primary" style="flex:1;justify-content:center" data-action="issue-otp">새 OTP 발급</button>
+                <button class="btn btn-ghost" data-action="copy-otp">복사</button>
               </div>
             </div>
             <div class="sub-card">
               <h4 style="margin-bottom:8px">1초 QR · Passkey 클라우드 승인</h4>
               <p style="font-size:0.82rem;color:var(--muted);margin-bottom:12px">교실 Bo-dock CloudDock 화면의 QR 또는 6자리 코드를 승인하면 Zero-Persistence로 교안이 즉시 연결됩니다.</p>
-              <button class="btn btn-ghost" onclick="addLog('Passkey 클라우드 세션 승인 완료 (Zero-Persistence)')">현재 교실 세션 승인</button>
+              <button class="btn btn-ghost" data-action="add-log" data-msg="Passkey 클라우드 세션 승인 완료 (Zero-Persistence)">현재 교실 세션 승인</button>
             </div>
           </div>`;
       }
@@ -712,14 +712,14 @@
           <div class="sub-card" style="margin-bottom:12px">
             <h4 style="margin-bottom:10px">급식 호출 빠른 프리셋 브로드캐스트</h4>
             <div class="row" style="margin-bottom:10px">
-              <button class="chip" onclick="sendQuickAction('급식 호출','1학년 급식실로 이동해 주세요!','1학년')">1학년 호출</button>
-              <button class="chip" onclick="sendQuickAction('급식 호출','2학년 급식실로 이동해 주세요!','2학년')">2학년 호출</button>
-              <button class="chip" onclick="sendQuickAction('급식 호출','3학년 급식실로 이동해 주세요!','3학년')">3학년 호출</button>
-              <button class="chip" onclick="sendQuickAction('급식 호출','전 학급 급식 시작합니다!','ALL')">전 학급 호출</button>
+              <button class="chip" data-action="quick-action" data-kind="급식 호출" data-msg="1학년 급식실로 이동해 주세요!" data-target="1학년">1학년 호출</button>
+              <button class="chip" data-action="quick-action" data-kind="급식 호출" data-msg="2학년 급식실로 이동해 주세요!" data-target="2학년">2학년 호출</button>
+              <button class="chip" data-action="quick-action" data-kind="급식 호출" data-msg="3학년 급식실로 이동해 주세요!" data-target="3학년">3학년 호출</button>
+              <button class="chip" data-action="quick-action" data-kind="급식 호출" data-msg="전 학급 급식 시작합니다!" data-target="ALL">전 학급 호출</button>
             </div>
             <div class="row">
               <input id="mealStageInput" class="field" style="flex:1;margin:0" placeholder="직접 입력 (예: 2학년 3반부터 순서대로 이동하세요)">
-              <button class="btn btn-amber" onclick="sendQuickAction('급식 호출', document.getElementById('mealStageInput').value)">즉시 발송</button>
+              <button class="btn btn-amber" data-action="send-meal-stage">즉시 발송</button>
             </div>
           </div>`;
       }
@@ -729,12 +729,12 @@
           <div class="sub-card">
             <h4 style="margin-bottom:10px">교실 전자칠판 긴급 · 일반 쪽지</h4>
             <div class="row" style="margin-bottom:10px">
-              <button class="chip" onclick="sendQuickAction('긴급 공지','5교시 이동수업: 과학실로 모이세요.','ALL')">이동수업 안내</button>
-              <button class="chip" onclick="sendQuickAction('교실 쪽지','종례 시간까지 과제 제출해 주세요.','ALL')">과제 제출 알림</button>
-              <button class="chip" onclick="sendQuickAction('긴급 공지','담임 선생님 교무실 호출입니다.','1-1')">교무실 호출</button>
+              <button class="chip" data-action="quick-action" data-kind="긴급 공지" data-msg="5교시 이동수업: 과학실로 모이세요." data-target="ALL">이동수업 안내</button>
+              <button class="chip" data-action="quick-action" data-kind="교실 쪽지" data-msg="종례 시간까지 과제 제출해 주세요." data-target="ALL">과제 제출 알림</button>
+              <button class="chip" data-action="quick-action" data-kind="긴급 공지" data-msg="담임 선생님 교무실 호출입니다." data-target="1-1">교무실 호출</button>
             </div>
             <textarea id="msgStageInput" class="field" rows="3" placeholder="교실 전자칠판 팝업으로 띄울 메시지를 입력하세요..."></textarea>
-            <button class="btn btn-primary" onclick="sendQuickAction('교실 쪽지', document.getElementById('msgStageInput').value); document.getElementById('msgStageInput').value=''">교실 쪽지 발송</button>
+            <button class="btn btn-primary" data-action="send-msg-stage">교실 쪽지 발송</button>
           </div>`;
       }
 
@@ -768,7 +768,7 @@
               <input id="assessSubj" class="field" style="width:96px;margin:0" value="공통" placeholder="과목">
               <input id="assessTitle" class="field" style="flex:1;margin:0" placeholder="수행평가 제목 · 제출 안내">
               <input id="assessDue" class="field" type="date" style="width:146px;margin:0" value="2026-12-20">
-              <button class="btn btn-primary" onclick="addAssessment()">출제</button>
+              <button class="btn btn-primary" data-action="add-assessment">출제</button>
             </div>
           </div>
           ${assessments.map(a => `
@@ -807,7 +807,7 @@
           <div class="sub-card">
             <div class="row" style="justify-content:space-between;margin-bottom:10px">
               <h4>PC 폴더 ↔ Google Drive 자동 미러링</h4>
-              <button class="btn btn-primary btn-sm" onclick="addLog('PC 폴더 ↔ Google Drive 수동 동기화 완료')">지금 동기화</button>
+              <button class="btn btn-primary btn-sm" data-action="add-log" data-msg="PC 폴더 ↔ Google Drive 수동 동기화 완료">지금 동기화</button>
             </div>
             ${syncFolders.map(s => `
               <div class="list-item" style="margin-bottom:6px">
@@ -887,37 +887,61 @@
       updateOtpDom();
     }
 
-    const workspaceEl = document.getElementById('workspace');
-    if (workspaceEl) {
-      workspaceEl.addEventListener('click', (ev) => {
-        const stopEl = ev.target.closest('[data-stop-prop]');
-        if (stopEl) {
-          ev.stopPropagation();
-          return;
-        }
-        const actionEl = ev.target.closest('[data-action]');
-        if (!actionEl) return;
-        const action = actionEl.dataset.action;
-        if (action === 'toggle-pin') {
-          togglePin(actionEl.dataset.moduleId, ev);
-        } else if (action === 'select-module') {
-          selectModule(actionEl.dataset.moduleId);
-        } else if (action === 'remove-assessment') {
-          removeAssessment(actionEl.dataset.assessmentId);
-        } else if (action === 'set-monitor-grade') {
-          monitorGrade = actionEl.dataset.grade;
-          renderStage();
-        } else if (action === 'set-drive-folder') {
-          driveFolder = actionEl.dataset.value;
-          renderStage();
-        } else if (action === 'set-drive-ext') {
-          driveExt = actionEl.dataset.value;
-          renderStage();
-        } else if (action === 'quick-action') {
-          sendQuickAction(actionEl.dataset.kind, actionEl.dataset.msg, actionEl.dataset.target);
-        }
-      });
+    function handleDelegatedClick(ev) {
+      const stopEl = ev.target.closest('[data-stop-prop]');
+      if (stopEl) {
+        ev.stopPropagation();
+        return;
+      }
+      const actionEl = ev.target.closest('[data-action]');
+      if (!actionEl) return;
+      const action = actionEl.dataset.action;
+      if (action === 'open-catalog') {
+        openCatalogView();
+      } else if (action === 'reload-registry') {
+        loadRegistry(true);
+      } else if (action === 'issue-otp') {
+        issueOtp();
+      } else if (action === 'copy-otp') {
+        copyOtp();
+      } else if (action === 'set-catalog-filter') {
+        setCatalogFilter(actionEl.dataset.filter);
+      } else if (action === 'add-log') {
+        addLog(actionEl.dataset.msg || '');
+      } else if (action === 'send-meal-stage') {
+        const input = document.getElementById('mealStageInput');
+        sendQuickAction('급식 호출', input ? input.value : '');
+      } else if (action === 'send-msg-stage') {
+        const input = document.getElementById('msgStageInput');
+        sendQuickAction('교실 쪽지', input ? input.value : '');
+        if (input) input.value = '';
+      } else if (action === 'add-assessment') {
+        addAssessment();
+      } else if (action === 'toggle-pin') {
+        togglePin(actionEl.dataset.moduleId, ev);
+      } else if (action === 'select-module') {
+        selectModule(actionEl.dataset.moduleId);
+      } else if (action === 'remove-assessment') {
+        removeAssessment(actionEl.dataset.assessmentId);
+      } else if (action === 'set-monitor-grade') {
+        monitorGrade = actionEl.dataset.grade;
+        renderStage();
+      } else if (action === 'set-drive-folder') {
+        driveFolder = actionEl.dataset.value;
+        renderStage();
+      } else if (action === 'set-drive-ext') {
+        driveExt = actionEl.dataset.value;
+        renderStage();
+      } else if (action === 'quick-action') {
+        sendQuickAction(actionEl.dataset.kind, actionEl.dataset.msg, actionEl.dataset.target);
+      }
     }
+
+    workspaceEl.addEventListener('click', handleDelegatedClick);
+    document.addEventListener('click', (ev) => {
+      if (workspaceEl && workspaceEl.contains(ev.target)) return;
+      handleDelegatedClick(ev);
+    });
 
     renderAll();
     loadRegistry(false);

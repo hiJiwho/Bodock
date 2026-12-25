@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../services/bodock_error_sanitizer.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -339,8 +340,10 @@ Future<BodockTbpPackageInfo?> resolveTbpPackageInfoImpl(
             continue;
           }
           final safeRelative = rawName.replaceAll('\\', '/');
+          final relSegments = safeRelative.split('/');
           if (safeRelative.startsWith('/') ||
-              safeRelative.split('/').contains('..')) {
+              relSegments.contains('..') ||
+              relSegments.any((seg) => seg.isNotEmpty && _tbpWindowsReservedNameRe.hasMatch(seg))) {
             continue;
           }
           final outPath = _joinPath(extractDir.path, safeRelative);
@@ -500,25 +503,58 @@ Future<BodockTbpDownloadResult> handleTbpDownloadRequestImpl({
     final httpClient = client ?? http.Client();
     File? tmpFile;
     try {
-      final response = await httpClient.get(uri).timeout(timeout);
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        return BodockTbpDownloadResult(
-          status: BodockTbpDownloadStatus.failed,
-          filename: safeFilename,
-          url: downloadUrl,
-          error: 'HTTP ${response.statusCode}',
-        );
-      }
       const maxDownloadBytes = 100 * 1024 * 1024;
-      if (response.bodyBytes.isEmpty) {
+      const maxRedirects = 5;
+      var currentUri = uri;
+      http.StreamedResponse? streamed;
+      for (var hop = 0; hop <= maxRedirects; hop++) {
+        final req = http.Request('GET', currentUri)
+          ..followRedirects = false;
+        final candidate = await httpClient.send(req).timeout(timeout);
+        if (candidate.statusCode >= 300 &&
+            candidate.statusCode < 400 &&
+            candidate.headers['location'] != null) {
+          final loc = candidate.headers['location']!.trim();
+          await candidate.stream.drain<void>().catchError((_) {});
+          final nextUri = currentUri.resolve(loc);
+          if ((nextUri.scheme != 'https' && nextUri.scheme != 'http') ||
+              nextUri.host.isEmpty ||
+              nextUri.userInfo.isNotEmpty) {
+            return BodockTbpDownloadResult(
+              status: BodockTbpDownloadStatus.failed,
+              filename: safeFilename,
+              url: downloadUrl,
+              error: '허용되지 않은 리다이렉트 대상입니다',
+            );
+          }
+          currentUri = nextUri;
+          if (hop == maxRedirects) {
+            return BodockTbpDownloadResult(
+              status: BodockTbpDownloadStatus.failed,
+              filename: safeFilename,
+              url: downloadUrl,
+              error: '리다이렉트 횟수 상한을 초과했습니다',
+            );
+          }
+          continue;
+        }
+        streamed = candidate;
+        break;
+      }
+      if (streamed == null || streamed.statusCode < 200 || streamed.statusCode >= 300) {
+        if (streamed != null) {
+          await streamed.stream.drain<void>().catchError((_) {});
+        }
         return BodockTbpDownloadResult(
           status: BodockTbpDownloadStatus.failed,
           filename: safeFilename,
           url: downloadUrl,
-          error: '다운로드 응답이 비어 있습니다',
+          error: 'HTTP ${streamed?.statusCode ?? 0}',
         );
       }
-      if (response.bodyBytes.length > maxDownloadBytes) {
+      final declaredLength = streamed.contentLength;
+      if (declaredLength != null && declaredLength > maxDownloadBytes) {
+        await streamed.stream.drain<void>().catchError((_) {});
         return BodockTbpDownloadResult(
           status: BodockTbpDownloadStatus.failed,
           filename: safeFilename,
@@ -526,12 +562,35 @@ Future<BodockTbpDownloadResult> handleTbpDownloadRequestImpl({
           error: '다운로드 파일 크기 상한을 초과했습니다',
         );
       }
+      final Uint8List bodyBytes;
+      try {
+        bodyBytes = await _readBoundedTbpStream(
+          streamed.stream,
+          maxBytes: maxDownloadBytes,
+          timeout: timeout,
+        );
+      } on _TbpDownloadSizeExceededException {
+        return BodockTbpDownloadResult(
+          status: BodockTbpDownloadStatus.failed,
+          filename: safeFilename,
+          url: downloadUrl,
+          error: '다운로드 파일 크기 상한을 초과했습니다',
+        );
+      }
+      if (bodyBytes.isEmpty) {
+        return BodockTbpDownloadResult(
+          status: BodockTbpDownloadStatus.failed,
+          filename: safeFilename,
+          url: downloadUrl,
+          error: '다운로드 응답이 비어 있습니다',
+        );
+      }
       if (!saveDir.existsSync()) {
         saveDir.createSync(recursive: true);
       }
       final seq = ++_tbpDownloadTempSeq;
       tmpFile = File('${targetFile.path}.$pid.$seq.tmp');
-      tmpFile.writeAsBytesSync(response.bodyBytes, flush: true);
+      tmpFile.writeAsBytesSync(bodyBytes, flush: true);
       try {
         tmpFile.renameSync(targetFile.path);
       } on FileSystemException {
@@ -556,7 +615,7 @@ Future<BodockTbpDownloadResult> handleTbpDownloadRequestImpl({
         status: BodockTbpDownloadStatus.failed,
         filename: safeFilename,
         url: downloadUrl,
-        error: e.toString(),
+        error: BodockErrorSanitizer.sanitize(e),
       );
     } finally {
       if (tmpFile != null && tmpFile.existsSync()) {
@@ -591,4 +650,50 @@ Future<List<int>?> readLocalTbpFileBytesImpl(String filePath) async {
   } catch (_) {
     return null;
   }
+}
+
+class _TbpDownloadSizeExceededException implements Exception {
+  const _TbpDownloadSizeExceededException();
+}
+
+Future<Uint8List> _readBoundedTbpStream(
+  Stream<List<int>> stream, {
+  required int maxBytes,
+  required Duration timeout,
+}) {
+  final completer = Completer<Uint8List>();
+  final builder = BytesBuilder(copy: false);
+  var totalRead = 0;
+  late StreamSubscription<List<int>> sub;
+  sub = stream.listen(
+    (chunk) {
+      totalRead += chunk.length;
+      if (totalRead > maxBytes) {
+        unawaited(sub.cancel());
+        if (!completer.isCompleted) {
+          completer.completeError(const _TbpDownloadSizeExceededException());
+        }
+        return;
+      }
+      builder.add(chunk);
+    },
+    onDone: () {
+      if (!completer.isCompleted) {
+        completer.complete(builder.takeBytes());
+      }
+    },
+    onError: (Object err, StackTrace st) {
+      if (!completer.isCompleted) {
+        completer.completeError(err, st);
+      }
+    },
+    cancelOnError: true,
+  );
+  return completer.future.timeout(
+    timeout,
+    onTimeout: () {
+      unawaited(sub.cancel());
+      throw TimeoutException('Download timed out', timeout);
+    },
+  );
 }

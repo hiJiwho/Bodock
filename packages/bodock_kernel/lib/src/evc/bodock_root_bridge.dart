@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'bodock_bdm_spec.dart';
+import '../runtime/bodock_domains.dart';
 import '../services/bodock_url_policy.dart';
 import 'bodock_module_crypto.dart';
 import '../standalone/bodock_host_api.dart';
@@ -357,6 +358,7 @@ class BodockRootBridge {
       'https://hijiwho.github.io/Bodock-store/registry.json';
 
   final http.Client _httpClient;
+  final bool _ownsHttpClient;
   final Map<String, BodockRootIpcHandler> _ipcHandlers = {};
   final Map<String, List<BodockEventCallback>> _eventListeners = {};
   final Map<int, HttpServer> _loopbackServers = {};
@@ -404,6 +406,7 @@ class BodockRootBridge {
     this.onOpenDeepLink,
     this.onToast,
   })  : _httpClient = httpClient ?? http.Client(),
+        _ownsHttpClient = httpClient == null,
         capabilities = Map<String, bool>.unmodifiable(
           capabilities ?? hostMode.defaultCapabilities,
         );
@@ -1045,8 +1048,9 @@ class BodockRootBridge {
       }
       if (Platform.isWindows) {
         await Process.start(
-          'cmd',
-          ['/c', 'start', '', sanitized],
+          'rundll32.exe',
+          ['url.dll,FileProtocolHandler', sanitized],
+          runInShell: false,
           mode: ProcessStartMode.detached,
         );
         return true;
@@ -1266,18 +1270,45 @@ class BodockRootBridge {
     _loopbackServers[actualPort] = server;
     unawaited(() async {
       await for (final req in server) {
-        final query = Map<String, String>.from(req.uri.queryParameters);
-        onCallback({
-          'method': req.method,
-          'path': req.uri.path,
-          'query': query,
-          'url': req.uri.toString(),
-        });
-        req.response
-          ..statusCode = HttpStatus.ok
-          ..headers.contentType = ContentType.html
-          ..write(htmlResponse);
-        await req.response.close();
+        try {
+          final host = (req.headers.value(HttpHeaders.hostHeader) ?? '').trim().toLowerCase();
+          final validHost = host == '127.0.0.1:$actualPort' || host == 'localhost:$actualPort';
+          final origin = (req.headers.value('origin') ?? '').trim().toLowerCase();
+          final badOrigin = origin.isNotEmpty &&
+              (origin == 'null' ||
+                  (!origin.startsWith('http://127.0.0.1:') &&
+                      !origin.startsWith('http://localhost:') &&
+                      !origin.startsWith(BodockDomains.loginPortalBaseUrl)));
+          if (!validHost || badOrigin) {
+            req.response
+              ..statusCode = HttpStatus.forbidden
+              ..headers.set('X-Content-Type-Options', 'nosniff')
+              ..headers.set('Cache-Control', 'no-store');
+            await req.response.close();
+            continue;
+          }
+          final query = Map<String, String>.from(req.uri.queryParameters);
+          onCallback({
+            'method': req.method,
+            'path': req.uri.path,
+            'query': query,
+            'url': req.uri.toString(),
+          });
+          req.response
+            ..statusCode = HttpStatus.ok
+            ..headers.set('X-Content-Type-Options', 'nosniff')
+            ..headers.set('Cache-Control', 'no-store')
+            ..headers.contentType = ContentType.html
+            ..write(htmlResponse);
+          await req.response.close();
+        } catch (e) {
+          debugPrint('[BodockRootBridge] loopback callback error: $e');
+          try {
+            await req.response.close();
+          } catch (closeErr) {
+            debugPrint('[BodockRootBridge] loopback response close failed: $closeErr');
+          }
+        }
       }
     }());
     return actualPort;
@@ -1749,5 +1780,8 @@ class BodockRootBridge {
       await s.close(force: true);
     }
     _loopbackServers.clear();
+    if (_ownsHttpClient) {
+      _httpClient.close();
+    }
   }
 }

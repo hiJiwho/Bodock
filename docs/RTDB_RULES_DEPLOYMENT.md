@@ -23,7 +23,7 @@ Bo-dock 커널(`kBodockDefaultRtdbBaseUrl`), 교사 웹 콘솔(`TeacherConsoleCo
 라이브 `jiwhosboardest-default-rtdb`에 `class_tasks` 경로가 누락되어 TaskDock 실시간 학급 공유가 실패하지만, 아직 모든 현장 클라이언트가 9-2(`?auth=<idToken>`)로 전환되지 않았을 때 사용합니다.
 
 1. Firebase Console(`jiwhosboardest` → Realtime Database → 규칙)에서 현행 라이브 규칙을 백업·추출해 `database.jiwhosboardest.json`으로 저장합니다.
-2. 기존 레거시 키(`eat_calls`, `demo_active_devices`, `meal_votes`, `cloud_pair_sessions`, `passkey`, `passkey_pairs`, `assessments`, `school_notices`, `meal_calls`, `messages`)는 그대로 두고, `rules` 하위에 아래 `class_tasks` 블록만 병합합니다(`database.rules.json` 180~188행과 동일):
+2. 기존 레거시 키(`eat_calls`, `demo_active_devices`, `meal_votes`, `cloud_pair_sessions`, `passkey`, `passkey_pairs`, `assessments`, `school_notices`, `meal_calls`, `messages`)는 그대로 두고, `rules` 하위에 아래 `class_tasks` 블록만 병합합니다(`database.rules.json`의 `class_tasks` 레거시 무인증 폴백 예시(현재 배포본은 `auth != null` + 학교 바인딩 적용)):
    ```json
    "class_tasks": {
      "$school": {

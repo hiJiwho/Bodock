@@ -35,25 +35,26 @@ export function clearCloudAuthRateLimit() {
 }
 
 function resolveClientKey(request) {
+  const socketIp = (request.headers?.get?.('x-bodock-socket-ip') || '').trim();
+  if (socketIp) return socketIp.slice(0, 128);
   const xff = (request.headers?.get?.('x-forwarded-for') || '').trim();
   if (xff) {
     const parts = xff.split(',').map((s) => s.trim()).filter(Boolean);
-    if (parts.length > 0) return parts[parts.length - 1];
+    if (parts.length > 0) return parts[parts.length - 1].slice(0, 128);
   }
-  const socketIp = (request.headers?.get?.('x-bodock-socket-ip') || '').trim();
-  if (socketIp) return socketIp;
   return 'unknown';
 }
 
 function checkCloudAuthRateLimit(clientKey, nowMs, { windowMs = DEFAULT_RATE_LIMIT_WINDOW_MS, maxRequests = DEFAULT_RATE_LIMIT_MAX } = {}) {
   if (maxRequests <= 0) return { allowed: true, retryAfterSec: 0 };
-  let bucket = rateLimitBuckets.get(clientKey);
+  const key = String(clientKey || 'unknown').slice(0, 128);
+  let bucket = rateLimitBuckets.get(key);
   if (bucket && nowMs < bucket.resetAt) {
     // Refresh insertion order for active clients (LRU) without triggering eviction.
-    rateLimitBuckets.delete(clientKey);
-    rateLimitBuckets.set(clientKey, bucket);
+    rateLimitBuckets.delete(key);
+    rateLimitBuckets.set(key, bucket);
   } else {
-    if (bucket) rateLimitBuckets.delete(clientKey);
+    if (bucket) rateLimitBuckets.delete(key);
     if (rateLimitBuckets.size >= MAX_RATE_LIMIT_CLIENTS) {
       for (const [k, b] of rateLimitBuckets.entries()) {
         if (nowMs >= b.resetAt) rateLimitBuckets.delete(k);
@@ -64,7 +65,7 @@ function checkCloudAuthRateLimit(clientKey, nowMs, { windowMs = DEFAULT_RATE_LIM
       }
     }
     bucket = { count: 0, resetAt: nowMs + windowMs };
-    rateLimitBuckets.set(clientKey, bucket);
+    rateLimitBuckets.set(key, bucket);
   }
   bucket.count += 1;
   if (bucket.count > maxRequests) {

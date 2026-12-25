@@ -72,13 +72,13 @@ function writeTtlCache(cache, key, value, maxEntries = MAX_DATA_CACHE_ENTRIES) {
 }
 
 export function resolveClientKey(request) {
+  const socketIp = (request.headers.get('x-bodock-socket-ip') || '').trim();
+  if (socketIp) return socketIp.slice(0, 128);
   const fwd = request.headers.get('x-forwarded-for') || '';
   if (fwd.trim()) {
     const parts = fwd.split(',').map((s) => s.trim()).filter(Boolean);
-    if (parts.length > 0) return parts[parts.length - 1];
+    if (parts.length > 0) return parts[parts.length - 1].slice(0, 128);
   }
-  const socketIp = (request.headers.get('x-bodock-socket-ip') || '').trim();
-  if (socketIp) return socketIp;
   return 'unknown';
 }
 
@@ -221,8 +221,10 @@ export function matchesTeacherName(candidateRaw, queryRaw) {
 
 export function deobfAll(src) {
   if (!src || typeof src !== 'string') return '';
+  if (src.length > 512_000 || !src.includes('(0,eval)(s);})')) return src;
   let cur = src;
   for (let pass = 0; pass < 4; pass++) {
+    if (!cur.includes('(0,eval)(s);})')) break;
     const re = /\(function\(a,k\)\{[\s\S]*?\(0,eval\)\(s\);\}\)\((\[\[[\s\S]*?\]\]),\s*(\d+)\);/g;
     let changed = false;
     cur = cur.replace(re, (_, arrStr, kStr) => {
@@ -341,6 +343,7 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = UPSTREAM_TIMEOUT_
   try {
     const res = await fetch(url, { ...options, signal: controller.signal });
     if (!res || !res.ok) {
+      await res?.body?.cancel?.().catch(() => {});
       throw new Error(`Upstream HTTP ${res ? res.status : 'NO_RESPONSE'} from ${url}`);
     }
     return res;

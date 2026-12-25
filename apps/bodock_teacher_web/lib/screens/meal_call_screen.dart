@@ -106,7 +106,7 @@ class _MealCallScreenState extends State<MealCallScreen> {
       schoolCode: widget.session.enableRemoteSync
           ? widget.session.normalizedSchoolCode
           : null,
-      idToken: widget.session.rtdbAuthToken,
+      idToken: widget.session.activeRtdbAuthToken,
       httpClient: widget.httpClient,
     );
     if (!mounted) return;

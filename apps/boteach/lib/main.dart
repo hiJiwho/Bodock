@@ -16,12 +16,10 @@ String? parseBoteachModuleArg(List<String> args) {
       if (parsed != null && parsed.isNotEmpty) return parsed;
     }
     if (arg.startsWith('--module=')) {
-      final value = arg.substring('--module='.length).trim();
-      return value.isEmpty ? null : value;
+      return _sanitizeBoteachModuleId(arg.substring('--module='.length));
     }
     if (arg == '--module' && i + 1 < args.length) {
-      final value = args[i + 1].trim();
-      return value.isEmpty ? null : value;
+      return _sanitizeBoteachModuleId(args[i + 1]);
     }
   }
   return null;
@@ -36,24 +34,40 @@ String? parseBoteachDeepLink(String rawUri) {
 
   final queryModule = uri.queryParameters['module']?.trim();
   if (queryModule != null && queryModule.isNotEmpty) {
-    return BodockModuleIds.canonicalize(queryModule);
+    return _sanitizeBoteachModuleId(queryModule);
   }
 
   final host = uri.host.trim().toLowerCase();
   final segments = uri.pathSegments.where((s) => s.trim().isNotEmpty).toList();
   if (host == 'module' || host == 'open' || host == 'launch') {
     if (segments.isNotEmpty) {
-      return BodockModuleIds.canonicalize(segments.first);
+      return _sanitizeBoteachModuleId(segments.first);
     }
     return null;
   }
   if (host.isNotEmpty) {
-    return BodockModuleIds.canonicalize(host);
+    return _sanitizeBoteachModuleId(host);
   }
   if (segments.isNotEmpty) {
-    return BodockModuleIds.canonicalize(segments.first);
+    return _sanitizeBoteachModuleId(segments.first);
   }
   return null;
+}
+
+String? _sanitizeBoteachModuleId(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty ||
+      trimmed.contains('\u0000') ||
+      trimmed.contains('..') ||
+      trimmed.contains('/') ||
+      trimmed.contains('\\')) {
+    return null;
+  }
+  final canonical = BodockModuleIds.canonicalize(trimmed);
+  if (!RegExp(r'^[a-z0-9][a-z0-9._-]{0,63}$').hasMatch(canonical)) {
+    return null;
+  }
+  return canonical;
 }
 
 void main(List<String> args) {
@@ -565,15 +579,21 @@ class _BoteachWorkspaceScreenState extends State<BoteachWorkspaceScreen> {
   }
 
   Future<void> _bootstrap() async {
-    await _manager.loadLocalState();
-    if (_manager.userRole != 'teacher') {
-      await _manager.saveOobeProfile(
-        role: 'teacher',
-        schoolId: _manager.schoolId,
-        schoolName: _manager.schoolName,
-        grade: _manager.grade,
-        classNo: _manager.classNo,
-      );
+    try {
+      await _manager.loadLocalState();
+      if (!mounted) return;
+      if (_manager.userRole != 'teacher') {
+        await _manager.saveOobeProfile(
+          role: 'teacher',
+          schoolId: _manager.schoolId,
+          schoolName: _manager.schoolName,
+          grade: _manager.grade,
+          classNo: _manager.classNo,
+        );
+      }
+    } catch (e) {
+      debugPrint('[BoTeach] Bootstrap failed: ${BodockErrorSanitizer.sanitize(e)}');
+      return;
     }
 
     final prefs = await SharedPreferences.getInstance();
@@ -854,9 +874,14 @@ class _BoteachWorkspaceScreenState extends State<BoteachWorkspaceScreen> {
     _activateModuleInStage(module.canonicalId);
   }
 
+  static final Random _secureRandom = Random.secure();
+  bool _issuingOtp = false;
+
   // Quick-control actions (Live 60s OTP, Meal Call, Class Message)
   Future<void> _issueOtp() async {
-    final totp = (1000 + Random().nextInt(9000)).toString();
+    if (_issuingOtp) return;
+    _issuingOtp = true;
+    final totp = (1000 + _secureRandom.nextInt(9000)).toString();
     String? code;
     try {
       final res = await _manager.syscalls.ipcCall('sys-auth', 'encodeOtp', {
@@ -869,6 +894,8 @@ class _BoteachWorkspaceScreenState extends State<BoteachWorkspaceScreen> {
     } catch (e) {
       _showToast('OTP 발급 실패: ${BodockErrorSanitizer.sanitize(e)}');
       return;
+    } finally {
+      _issuingOtp = false;
     }
     final resolvedCode = code;
     if (resolvedCode == null || resolvedCode.isEmpty) {
@@ -881,7 +908,7 @@ class _BoteachWorkspaceScreenState extends State<BoteachWorkspaceScreen> {
     setState(() {
       _otpCode = resolvedCode;
       _otpRemainingSec = 60;
-      _pushLog('6자리 Stegano OTP 발급: $resolvedCode (60초 유효)');
+      _pushLog('6자리 Stegano OTP 발급 완료 (60초 유효)');
     });
     _otpTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) {
@@ -1409,7 +1436,7 @@ class _BoteachWorkspaceScreenState extends State<BoteachWorkspaceScreen> {
                     onPressed: _otpRemainingSec > 0
                         ? () {
                             Clipboard.setData(ClipboardData(text: _otpCode));
-                            _showToast('OTP 복사됨: $_otpCode');
+                            _showToast('OTP가 클립보드에 복사되었습니다.');
                           }
                         : null,
                     icon: const Icon(Icons.copy_rounded, size: 15),

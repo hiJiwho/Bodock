@@ -21,6 +21,7 @@ on:
       - 'functions/**'
       - 'tools/sso_tests/**'
       - 'tools/landing_tests/**'
+      - 'tools/installer_tests/**'
       - 'firebase.json'
       - '.firebaserc'
       - '.github/workflows/deploy-web.yml'
@@ -61,18 +62,20 @@ jobs:
         with:
           node-version: 22
 
-      - name: Test Firebase Functions (BDM Cloud, Comcigan, Cloud Auth)
+      - name: Test Firebase Functions (full suite)
         working-directory: Bodock/functions
         run: |
-          node --test test/bdm_cloud.test.mjs
-          node --test test/comcigan.test.mjs
-          node --test test/cloud_auth.test.mjs
+          test -f test/bdm_cloud.test.mjs
+          node --test test/*.test.mjs
 
-      - name: Test Cross-Subdomain SSO Bridge & Landing Pages
+      - name: Test Cross-Subdomain SSO Bridge, Landing Pages & Hosting/CSP Regressions
         working-directory: Bodock
         run: |
           node --test tools/sso_tests/test_sso_bridge.mjs
           node --test tools/landing_tests/test_landing_pages.mjs
+          node --test tools/installer_tests/test_round29_sdk_and_hosting.mjs
+          node --test tools/installer_tests/test_round30_csp_and_regressions.mjs
+          node --test tools/installer_tests/test_round31_stage2_csp_and_regressions.mjs
 
       - name: Build Bo-dock Web (fast.bodock.753210.xyz & teach.753210.xyz)
         working-directory: Bodock/apps/bodock_class

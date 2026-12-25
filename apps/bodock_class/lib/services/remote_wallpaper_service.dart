@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -63,9 +64,17 @@ class RemoteWallpaperService {
       final prefs = await SharedPreferences.getInstance();
       final savedPath = prefs.getString(_prefCachedPath)?.trim();
       if (savedPath != null && savedPath.isNotEmpty) {
-        final savedFile = File(savedPath);
-        if (await _isValidCachedFile(savedFile)) {
-          return savedFile.path;
+        final cacheDir = await _resolveCacheDirectory(create: false);
+        if (cacheDir != null) {
+          final savedFile = File(savedPath);
+          final canonicalRoot = cacheDir.absolute.path.replaceAll('\\', '/');
+          final prefix = canonicalRoot.endsWith('/') ? canonicalRoot : '$canonicalRoot/';
+          final canonicalSaved = savedFile.absolute.path.replaceAll('\\', '/');
+          if (canonicalSaved.startsWith(prefix) &&
+              !FileSystemEntity.isLinkSync(savedFile.path) &&
+              await _isValidCachedFile(savedFile)) {
+            return savedFile.path;
+          }
         }
       }
     } catch (_) {
@@ -188,11 +197,13 @@ class RemoteWallpaperService {
             await response.drain<void>().timeout(timeout);
             continue;
           }
-          final bytes =
-              await consolidateHttpClientResponseBytes(response).timeout(
-            timeout,
+          final bytes = await _readBoundedResponseBytes(
+            response,
+            maxBytes: _maxWallpaperBytes,
+            timeout: timeout,
           );
-          if (bytes.length < _minValidImageBytes ||
+          if (bytes == null ||
+              bytes.length < _minValidImageBytes ||
               bytes.length > _maxWallpaperBytes) {
             continue;
           }
@@ -260,13 +271,20 @@ class RemoteWallpaperService {
     final manifestUri = Uri.parse(kManifestUrl);
     try {
       final request = await client.getUrl(manifestUri).timeout(timeout);
+      request.followRedirects = false;
+      request.maxRedirects = 0;
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       final response = await request.close().timeout(timeout);
       if (response.statusCode == HttpStatus.ok) {
-        final body = await response
-            .transform(utf8.decoder)
-            .join()
-            .timeout(timeout);
+        final rawBytes = await _readBoundedResponseBytes(
+          response,
+          maxBytes: 64 * 1024,
+          timeout: timeout,
+        );
+        if (rawBytes == null) {
+          throw const FormatException('Manifest response exceeds 64 KiB limit');
+        }
+        final body = utf8.decode(rawBytes, allowMalformed: true);
         final decoded = jsonDecode(body);
         if (decoded is Map) {
           final defaultWallpaper = decoded['defaultWallpaper'];
@@ -438,5 +456,22 @@ class RemoteWallpaperService {
     } catch (_) {
       // Ignore if image cache / PaintingBinding is unavailable.
     }
+  }
+
+  static Future<Uint8List?> _readBoundedResponseBytes(
+    HttpClientResponse response, {
+    required int maxBytes,
+    required Duration timeout,
+  }) async {
+    final builder = BytesBuilder(copy: false);
+    var total = 0;
+    await for (final chunk in response.timeout(timeout)) {
+      total += chunk.length;
+      if (total > maxBytes) {
+        return null;
+      }
+      builder.add(chunk);
+    }
+    return builder.takeBytes();
   }
 }

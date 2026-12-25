@@ -25,6 +25,7 @@ VoidCallback bodockStandaloneAttachWebDrop({
 }) {
   var dragDepth = 0;
 
+  void Function()? cancelActiveRead;
   final dragEnterSub = html.window.onDragEnter.listen((html.MouseEvent event) {
     event.preventDefault();
     dragDepth++;
@@ -69,6 +70,7 @@ VoidCallback bodockStandaloneAttachWebDrop({
       return;
     }
 
+    cancelActiveRead?.call();
     final reader = html.FileReader();
     var settled = false;
     StreamSubscription<html.ProgressEvent>? errorSub;
@@ -78,11 +80,25 @@ VoidCallback bodockStandaloneAttachWebDrop({
     void settle(void Function() callback) {
       if (settled) return;
       settled = true;
+      cancelActiveRead = null;
       unawaited(errorSub?.cancel());
       unawaited(abortSub?.cancel());
       unawaited(loadEndSub?.cancel());
       callback();
     }
+    cancelActiveRead = () {
+      if (settled) return;
+      settled = true;
+      cancelActiveRead = null;
+      unawaited(errorSub?.cancel());
+      unawaited(abortSub?.cancel());
+      unawaited(loadEndSub?.cancel());
+      try {
+        reader.abort();
+      } catch (e) {
+        debugPrint('[BodockStandalone] FileReader abort error: $e');
+      }
+    };
 
     errorSub = reader.onError.listen((_) {
       settle(() => onDropError('드롭한 BDM 파일을 읽지 못했습니다.'));
@@ -116,6 +132,7 @@ VoidCallback bodockStandaloneAttachWebDrop({
   });
 
   return () {
+    cancelActiveRead?.call();
     unawaited(dragEnterSub.cancel());
     unawaited(dragOverSub.cancel());
     unawaited(dragLeaveSub.cancel());

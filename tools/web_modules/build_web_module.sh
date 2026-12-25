@@ -77,6 +77,7 @@ mkdir -p "$out"; cp -R build/web/. "$out/"
 cat > "$out/_headers" <<'HD'
 /*
   Cache-Control: public, max-age=300
+  X-Content-Type-Options: nosniff
 /canvaskit/*
   Cache-Control: public, max-age=31536000, immutable
 HD

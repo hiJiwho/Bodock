@@ -11,7 +11,11 @@ export function adaptFetchHandler(handler, envProvider = () => process.env) {
       const rawProto = (req.headers['x-forwarded-proto'] || req.protocol || 'https').toString().split(',')[0].trim().toLowerCase();
       const proto = rawProto === 'http' ? 'http' : 'https';
       const rawHost = (req.headers['x-forwarded-host'] || req.headers.host || 'bodock.753210.xyz').toString().split(',')[0].trim();
-      const host = /^[A-Za-z0-9.-]+(:\d{1,5})?$/.test(rawHost) ? rawHost : 'bodock.753210.xyz';
+      const hostMatch = /^([A-Za-z0-9.-]+)(?::(\d{1,5}))?$/.exec(rawHost);
+      const hostPort = hostMatch && hostMatch[2] ? Number(hostMatch[2]) : null;
+      const host = hostMatch && (hostPort === null || (hostPort >= 1 && hostPort <= 65535))
+        ? rawHost
+        : 'bodock.753210.xyz';
       const pathAndQuery = (req.originalUrl || req.url || '/').toString();
       const url = `${proto}://${host}${pathAndQuery.startsWith('/') ? pathAndQuery : '/' + pathAndQuery}`;
 
@@ -73,11 +77,22 @@ export function adaptFetchHandler(handler, envProvider = () => process.env) {
       const arrayBuffer = await fetchResponse.arrayBuffer();
       res.send(Buffer.from(arrayBuffer));
     } catch (err) {
-      console.error('[http_adapter] Unhandled error:', err);
       if (res.headersSent) {
+        if (err?.code !== 'ERR_STREAM_PREMATURE_CLOSE') {
+          console.error('[http_adapter] Stream error after headersSent:', {
+            name: err?.name || 'Error',
+            code: err?.code || null,
+            message: String(err?.message || '').slice(0, 200),
+          });
+        }
         if (typeof res.end === 'function') res.end();
         return;
       }
+      console.error('[http_adapter] Unhandled error:', {
+        name: err?.name || 'Error',
+        code: err?.code || null,
+        message: String(err?.message || '').slice(0, 200),
+      });
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.status(500).json({

@@ -131,11 +131,21 @@ class BodockBdmPackageReader {
         message: 'BDM ZIP 항목에 절대 경로는 허용되지 않습니다: $rawName',
       );
     }
+    final windowsReserved = RegExp(
+      r'^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$',
+      caseSensitive: false,
+    );
     for (final segment in normalized.split('/')) {
       if (segment == '..') {
         throw BodockBdmPackageException(
           code: BodockBdmPackageErrorCodes.unsafeEntryPath,
           message: 'BDM ZIP 항목에 상위 디렉터리 이동(..) 경로는 허용되지 않습니다: $rawName',
+        );
+      }
+      if (segment.isNotEmpty && windowsReserved.hasMatch(segment)) {
+        throw BodockBdmPackageException(
+          code: BodockBdmPackageErrorCodes.unsafeEntryPath,
+          message: 'BDM ZIP 항목에 Windows 예약 장치명은 허용되지 않습니다: $rawName',
         );
       }
     }
