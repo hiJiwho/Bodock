@@ -16,7 +16,7 @@ class BodockErrorSanitizer {
   );
 
   static final RegExp _cookieHeaderPattern = RegExp(
-    r'(\b(?:set-cookie|cookie)\s*:\s*)([^\r\n]+)',
+    r'(\b(?:set-cookie|cookie)\s*:\s*)((?:(?!;\s*(?:[A-Za-z0-9_-]+\s*:|\S+\?))[^\r\n])+)',
     caseSensitive: false,
   );
 

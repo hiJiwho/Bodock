@@ -46,7 +46,9 @@ not-a-valid-line
       final parsed = BodockKernelUpdateService.parseSha256Sums(content);
       expect(parsed['bodock-launcher-windows.zip'], digest1);
       expect(parsed['bodock-launcher-macos.zip'], digest2);
-      expect(parsed.length, 2);
+      expect(parsed['./bodock-launcher-macos.zip'], digest2);
+      expect(parsed.containsKey('not-a-valid-line'), isFalse);
+      expect(parsed.length, 3);
     });
 
     test('downloadAndInstall fails closed when sha256 is missing', () async {
@@ -111,7 +113,7 @@ not-a-valid-line
             tempDirOverride: tmpDir,
             enforceSha256: true,
           ),
-          throwsA(isA<FormatException>()),
+          throwsA(isA<StateError>()),
         );
       } finally {
         if (tmpDir.existsSync()) {
@@ -124,7 +126,7 @@ not-a-valid-line
       final root = _repoRoot();
       final src = File('${root.path}/packages/bodock_kernel/lib/src/runtime/bodock_kernel_update_service.dart')
           .readAsStringSync();
-      expect(src, contains('Get-FileHash -LiteralPath \$zipPath -Algorithm SHA256'));
+      expect(src, contains(r'Get-FileHash -LiteralPath \$zipPath -Algorithm SHA256'));
       expect(src, contains(r'$maxEntries = 4096'));
       expect(src, contains(r'$maxTotalBytes = 536870912'));
     });
@@ -136,7 +138,8 @@ not-a-valid-line
       final src = File('${root.path}/packages/bodock_kernel/lib/src/services/boardest_migration_loader.dart')
           .readAsStringSync();
       expect(src, contains('passkey|totp|otp|pin|refresh|jwt|auth_?code|bearer|pair'));
-      expect(src, contains("prefs.remove('auth_refresh_token')"));
+      expect(src, contains("legacyKey == 'auth_refresh_token'"));
+      expect(src, contains('await prefs.remove(legacyKey)'));
     });
 
     test('database.rules.json requires email_verified and blocks .bodock.local on passkey paths', () {
@@ -146,7 +149,7 @@ not-a-valid-line
       expect(parsed['rules'], isA<Map<String, dynamic>>());
       expect(raw, contains('auth.token.email_verified == true'));
       expect(raw, contains("newData.child('ownerUid').val() == data.child('ownerUid').val()"));
-      expect(raw, contains("newData.child('meta').child('teacherUid').val() == data.child('meta').child('teacherUid').val()"));
+      expect(raw, contains("newData.child('meta/teacherUid').val() == data.child('meta/teacherUid').val()"));
     });
 
     test('firestore.rules broadens classroom email matcher and binds audit_logs uid', () {
@@ -174,7 +177,8 @@ not-a-valid-line
       final sanitized = BodockErrorSanitizer.sanitize(raw);
       expect(sanitized, isNot(contains('secret123')));
       expect(sanitized, isNot(contains('session=xyz')));
-      expect(sanitized, contains('[REDACTED]'));
+      expect(sanitized, contains('Cookie: ***'));
+      expect(sanitized, contains('Set-Cookie: ***'));
     });
 
     test('BodockSubWindowArgs.tryParse drops disallowed URLs', () {

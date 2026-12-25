@@ -570,7 +570,7 @@ class BodockDriveWriteService {
               Uri.parse(oauthWorkerUrl),
               headers: {
                 'Content-Type': 'application/json',
-                'Origin': 'https://bodock.753210.xyz',
+                'Origin': BodockDomains.portalBaseUrl,
               },
               body: jsonEncode(payload),
             )
