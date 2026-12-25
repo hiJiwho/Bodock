@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/widgets.dart';
 
 import '../models/bodock_native_modules.dart';
@@ -222,7 +223,9 @@ void bodockWebBroadcastCloudSession(Map<String, dynamic> payload) {
   for (final listener in snapshot) {
     try {
       listener(Map<String, dynamic>.from(payload));
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[BodockWebPlatformStub] CloudSession listener failed: $e');
+    }
   }
 }
 

@@ -294,7 +294,9 @@ class _BodockModuleViewState extends State<BodockModuleView> {
               return;
             }
           }
-        } catch (_) {}
+        } catch (e) {
+          debugPrint('[BodockModuleView] Failed to mount BDM web html for $rawSysId: $e');
+        }
       }
     }
 
@@ -1220,7 +1222,7 @@ class BodockDesktopWebWidgetHost extends StatefulWidget {
         spanY: Number(ev.detail.spanY || _currentSize.spanY || 2)
       };
       for (var i = 0; i < _resizeListeners.length; i++) {
-        try { _resizeListeners[i](Object.assign({}, _currentSize)); } catch (_) {}
+        try { _resizeListeners[i](Object.assign({}, _currentSize)); } catch (err) { console.debug('[bodock-bridge] resize listener error:', err); }
       }
     }
   });
