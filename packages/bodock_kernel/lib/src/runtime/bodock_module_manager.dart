@@ -8918,7 +8918,7 @@ class BodockModuleManager extends ChangeNotifier {
     } on FormatException catch (e) {
       final msg = e.message.toLowerCase();
       if (msg.contains('..') || msg.contains('path') || msg.contains('traversal') || msg.contains('unsafe')) {
-        throw StateError(e.message);
+        throw StateError('Zip-slip blocked: ${e.message}');
       }
       rethrow;
     }

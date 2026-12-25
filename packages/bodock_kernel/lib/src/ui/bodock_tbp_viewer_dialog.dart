@@ -2145,7 +2145,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     // waiting on slow COM `wc.dispose()` (strictly pop ONLY this dialog route).
     if (mounted) {
       var popped = false;
-      final rootNav = Navigator.maybeOf(context, rootNavigator: true);
+      final fallbackNav = Navigator.maybeOf(context, rootNavigator: true);
       if (dialogRoute != null && dialogRoute.isActive) {
         if (dialogRoute.isCurrent && routeNav.canPop()) {
           routeNav.pop();
@@ -2165,8 +2165,8 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
         routeNav.pop();
         popped = true;
       }
-      if (!popped && rootNav != null && rootNav.canPop()) {
-        rootNav.pop();
+      if (!popped && fallbackNav != null && fallbackNav.canPop()) {
+        fallbackNav.pop();
         popped = true;
       }
       if (!popped && mounted) {
@@ -2924,7 +2924,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     final pageHotspots = _activeHotspots;
 
     return PopScope(
-      canPop: _isClosing,
+      canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop || _isClosing) return;
         BodockModalOverlayRegistry.instance
