@@ -689,7 +689,9 @@ class BodockModuleManager extends ChangeNotifier {
               extractedHtml = candidate.toString();
             }
           }
-        } catch (_) {}
+        } catch (err) {
+          debugPrint('[BodockModuleManager] suppressed error: $err');
+        }
       } else if (asText.contains('<html') || asText.contains('<!DOCTYPE')) {
         extractedHtml = asText;
       }
@@ -765,7 +767,9 @@ class BodockModuleManager extends ChangeNotifier {
             }
           }
         }
-      } catch (_) {}
+      } catch (err) {
+        debugPrint('[BodockModuleManager] suppressed error: $err');
+      }
     }
     final payload = <String, Object?>{
       'id': manifest.id,
@@ -832,7 +836,9 @@ class BodockModuleManager extends ChangeNotifier {
           if (parsed is Map && parsed['base64'] is String) {
             bytes = Uint8List.fromList(base64Decode(parsed['base64'] as String));
           }
-        } catch (_) {}
+        } catch (err) {
+          debugPrint('[BodockModuleManager] suppressed error: $err');
+        }
       }
     }
 
@@ -1729,7 +1735,9 @@ class BodockModuleManager extends ChangeNotifier {
     if (prev != null) {
       try {
         await prev;
-      } catch (_) {}
+      } catch (err) {
+        debugPrint('[BodockModuleManager] suppressed error: $err');
+      }
     }
     try {
       return await action();
@@ -2181,10 +2189,14 @@ class BodockModuleManager extends ChangeNotifier {
     }
     try {
       await syscalls.kvSet('sys-school', 'user_role', _userRole);
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockModuleManager] suppressed error: $err');
+    }
     try {
       await _persistProfile();
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockModuleManager] suppressed error: $err');
+    }
     notifyListeners();
   }
   String get schoolId => _schoolId;
@@ -3029,7 +3041,9 @@ class BodockModuleManager extends ChangeNotifier {
           if (code > 0) return code;
         }
       }
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockModuleManager] suppressed error: $err');
+    }
     return 0;
   }
 
@@ -3239,7 +3253,9 @@ class BodockModuleManager extends ChangeNotifier {
     } finally {
       try {
         await server?.close(force: true);
-      } catch (_) {}
+      } catch (err) {
+        debugPrint('[BodockModuleManager] suppressed error: $err');
+      }
     }
   }
 
@@ -3401,7 +3417,9 @@ class BodockModuleManager extends ChangeNotifier {
         await Process.start('xdg-open', [url], mode: ProcessStartMode.detached);
         return true;
       }
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockModuleManager] suppressed error: $err');
+    }
     return false;
   }
 
@@ -3767,7 +3785,9 @@ class BodockModuleManager extends ChangeNotifier {
           for (final m in BodockModuleManifest.decodeList(raw)) {
             _installed[m.id] = m;
           }
-        } catch (_) {}
+        } catch (err) {
+          debugPrint('[BodockModuleManager] suppressed error: $err');
+        }
       }
       final rawIcons = prefs.getString(_customIconsPrefKey);
       if (rawIcons != null && rawIcons.isNotEmpty) {
@@ -3776,7 +3796,9 @@ class BodockModuleManager extends ChangeNotifier {
           decoded.forEach((k, v) {
             if (v is String) _customIconPaths[k] = v;
           });
-        } catch (_) {}
+        } catch (err) {
+          debugPrint('[BodockModuleManager] suppressed error: $err');
+        }
       }
       final rawOobe = prefs.getString(_oobeProfilePrefKey);
       if (rawOobe != null && rawOobe.isNotEmpty) {
@@ -3809,7 +3831,9 @@ class BodockModuleManager extends ChangeNotifier {
           _teacherId = decoded['teacherId']?.toString() ?? '';
           _schoolCode = decoded['schoolCode']?.toString() ?? '';
           _oobeCompleted = decoded['oobeCompleted'] == true;
-        } catch (_) {}
+        } catch (err) {
+          debugPrint('[BodockModuleManager] suppressed error: $err');
+        }
       }
 
       final loadedTimetable =
@@ -3858,7 +3882,9 @@ class BodockModuleManager extends ChangeNotifier {
           for (final m in BodockModuleManifest.decodeList(raw)) {
             _installed[m.id] = m;
           }
-        } catch (_) {}
+        } catch (err) {
+          debugPrint('[BodockModuleManager] suppressed error: $err');
+        }
       }
       final rawIcons = prefs.getString(_customIconsPrefKey);
       if (rawIcons != null && rawIcons.isNotEmpty) {
@@ -3867,7 +3893,9 @@ class BodockModuleManager extends ChangeNotifier {
           decoded.forEach((k, v) {
             if (v is String) _customIconPaths[k] = v;
           });
-        } catch (_) {}
+        } catch (err) {
+          debugPrint('[BodockModuleManager] suppressed error: $err');
+        }
       }
       final rawOobe = prefs.getString(_oobeProfilePrefKey);
       if (rawOobe != null && rawOobe.isNotEmpty) {
@@ -3905,7 +3933,9 @@ class BodockModuleManager extends ChangeNotifier {
             _sysSchoolProfileKvKey,
             _buildProfilePayload(),
           );
-        } catch (_) {}
+        } catch (err) {
+          debugPrint('[BodockModuleManager] suppressed error: $err');
+        }
       }
 
       final loadedTimetable =
@@ -3975,7 +4005,9 @@ class BodockModuleManager extends ChangeNotifier {
     try {
       final decoded = jsonDecode(raw);
       if (decoded is Map<String, dynamic>) return decoded;
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockModuleManager] suppressed error: $err');
+    }
     return null;
   }
 
@@ -4169,7 +4201,9 @@ class BodockModuleManager extends ChangeNotifier {
                   }),
                 )
                 .timeout(const Duration(seconds: 6));
-          } catch (_) {}
+          } catch (err) {
+            debugPrint('[BodockModuleManager] suppressed error: $err');
+          }
           return pairData;
         case 'pollQrPairSession':
           final sid = params['sessionId']?.toString() ?? '';
@@ -4179,7 +4213,9 @@ class BodockModuleManager extends ChangeNotifier {
                 .timeout(const Duration(seconds: 6));
             final d = jsonDecode(r.body);
             if (d is Map) return {...d, 'sessionId': sid};
-          } catch (_) {}
+          } catch (err) {
+            debugPrint('[BodockModuleManager] suppressed error: $err');
+          }
           return {'sessionId': sid, 'status': 'pending'};
         default:
           return {'authenticated': isTeacherSignedIn, 'service': 'sys-auth'};
@@ -4237,7 +4273,9 @@ class BodockModuleManager extends ChangeNotifier {
                 });
                 return data;
               }
-            } catch (_) {}
+            } catch (err) {
+              debugPrint('[BodockModuleManager] suppressed error: $err');
+            }
           }
           final cached = await syscalls.kvGet('sys-rtdb', cacheKey);
           return cached is Map ? cached['data'] : null;
@@ -4821,7 +4859,9 @@ class BodockModuleManager extends ChangeNotifier {
                 ensured.add({'id': 'local_$name', 'name': name});
               }
               return {'ok': true, 'folders': ensured, 'origin': 'drive'};
-            } catch (_) {}
+            } catch (err) {
+              debugPrint('[BodockModuleManager] suppressed error: $err');
+            }
           }
           return {
             'ok': true,
@@ -4993,7 +5033,9 @@ class BodockModuleManager extends ChangeNotifier {
                     headers: {'Authorization': 'Bearer $accessToken'},
                   )
                   .timeout(const Duration(seconds: 8));
-            } catch (_) {}
+            } catch (err) {
+              debugPrint('[BodockModuleManager] suppressed error: $err');
+            }
           }
           return {'ok': true, 'id': deleteId};
         case 'listSavedTbpLinks':
@@ -6314,7 +6356,9 @@ class BodockModuleManager extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.reload();
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockModuleManager] suppressed error: $err');
+    }
     syscalls.notifyKvExternalChange('mod-memo', 'notes_v1');
   }
 
@@ -6653,7 +6697,9 @@ class BodockModuleManager extends ChangeNotifier {
             return result;
           }
         }
-      } catch (_) {}
+      } catch (err) {
+        debugPrint('[BodockModuleManager] suppressed error: $err');
+      }
     }
 
     // 2. SECONDARY FALLBACK: Comcigan Cloudflare Worker proxy
@@ -6720,7 +6766,9 @@ class BodockModuleManager extends ChangeNotifier {
             return result;
           }
         }
-      } catch (_) {}
+      } catch (err) {
+        debugPrint('[BodockModuleManager] suppressed error: $err');
+      }
     }
 
     // 3. FINAL FALLBACK: Official NEIS Timetable API (hisTimetable / misTimetable / elsTimetable)
@@ -6784,7 +6832,9 @@ class BodockModuleManager extends ChangeNotifier {
           await syscalls.kvRemove('sys-neis', cacheKey);
         }
       }
-    } on Object catch (_) {}
+    } on Object catch (err) {
+      debugPrint('[BodockModuleManager] suppressed error: $err');
+    }
 
     if (isOwnCurrentTimetable && _cachedTodayTimetable != null) {
       final reconciledMem =
@@ -8030,7 +8080,9 @@ class BodockModuleManager extends ChangeNotifier {
         if (backupDir != null && await backupDir.exists() && !await modDir.exists()) {
           try {
             await backupDir.rename(modDir.path);
-          } catch (_) {}
+          } catch (err) {
+            debugPrint('[BodockModuleManager] suppressed error: $err');
+          }
         }
         rethrow;
       }
@@ -8038,13 +8090,17 @@ class BodockModuleManager extends ChangeNotifier {
       if (backupDir != null && await backupDir.exists()) {
         try {
           await backupDir.delete(recursive: true);
-        } catch (_) {}
+        } catch (err) {
+          debugPrint('[BodockModuleManager] suppressed error: $err');
+        }
       }
     } catch (_) {
       if (await stagingDir.exists()) {
         try {
           await stagingDir.delete(recursive: true);
-        } catch (_) {}
+        } catch (err) {
+          debugPrint('[BodockModuleManager] suppressed error: $err');
+        }
       }
       rethrow;
     }
@@ -8417,7 +8473,9 @@ class BodockModuleManager extends ChangeNotifier {
             !await modDir.exists()) {
           try {
             await backupDir.rename(modDir.path);
-          } catch (_) {}
+          } catch (err) {
+            debugPrint('[BodockModuleManager] suppressed error: $err');
+          }
         }
         rethrow;
       }
@@ -8425,13 +8483,17 @@ class BodockModuleManager extends ChangeNotifier {
       if (backupDir != null && await backupDir.exists()) {
         try {
           await backupDir.delete(recursive: true);
-        } catch (_) {}
+        } catch (err) {
+          debugPrint('[BodockModuleManager] suppressed error: $err');
+        }
       }
     } catch (_) {
       if (await stagingDir.exists()) {
         try {
           await stagingDir.delete(recursive: true);
-        } catch (_) {}
+        } catch (err) {
+          debugPrint('[BodockModuleManager] suppressed error: $err');
+        }
       }
       rethrow;
     }
@@ -8710,7 +8772,9 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
         _cloudDriveToken = classTok;
         return classTok;
       }
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockModuleManager] suppressed error: $err');
+    }
 
     if (_teacherDriveToken.isNotEmpty) {
       _cloudDriveToken = _teacherDriveToken;
@@ -8738,7 +8802,9 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
       if (res is Map && res['code'] != null) {
         return res['code'].toString();
       }
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockModuleManager] suppressed error: $err');
+    }
     return '${cid.padLeft(2, '0')}$totp';
   }
 
@@ -8895,7 +8961,9 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
       await http
           .delete(_cloudRtdbSessionUri(sessionId))
           .timeout(const Duration(seconds: 4));
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockModuleManager] suppressed error: $err');
+    }
   }
 
   static String _clampRtdbString(String value, int maxLen) {
@@ -9641,7 +9709,9 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
           if (decoded is Map && decoded['cloudId'] != null) {
             cid = decoded['cloudId'].toString();
           }
-        } catch (_) {}
+        } catch (err) {
+          debugPrint('[BodockModuleManager] suppressed error: $err');
+        }
       }
       if (cid.isEmpty) cid = 'OTP';
 
@@ -10022,7 +10092,9 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
             map['url'] = body;
           }
         }
-      } catch (_) {}
+      } catch (err) {
+        debugPrint('[BodockModuleManager] suppressed error: $err');
+      }
     }
 
     return parsed;
@@ -10211,7 +10283,9 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
       if (Platform.isAndroid) {
         return false;
       }
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockModuleManager] suppressed error: $err');
+    }
     return false;
   }
 
@@ -10262,7 +10336,9 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
             'localPath': candidate,
           };
         }
-      } catch (_) {}
+      } catch (err) {
+        debugPrint('[BodockModuleManager] suppressed error: $err');
+      }
     }
 
     final candidate = nonEmptyCandidates.first;
@@ -10348,7 +10424,9 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
       _classroomTaskTombstones
         ..clear()
         ..addAll(tombstones);
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockModuleManager] suppressed error: $err');
+    }
   }
 
   Future<void> _persistLocalClassroomTasksToKv() async {
@@ -10359,7 +10437,9 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
         'tombstones',
         _classroomTaskTombstones,
       );
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockModuleManager] suppressed error: $err');
+    }
   }
 
   /// Loads TaskDock items from local KV and (when classroom identity is
@@ -11296,7 +11376,9 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
           );
         });
       }
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockModuleManager] suppressed error: $err');
+    }
 
     _dismissedClassroomAlertIds.add(alert.id);
     if (_activeClassroomAlert?.id == alert.id) {
@@ -11395,7 +11477,9 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
             resp.body != 'null') {
           return jsonDecode(resp.body);
         }
-      } catch (_) {}
+      } catch (err) {
+        debugPrint('[BodockModuleManager] suppressed error: $err');
+      }
       return null;
     }
 
@@ -11705,7 +11789,9 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
             code,
             weekOffset: offset,
           );
-        } on Object catch (_) {}
+        } on Object catch (err) {
+          debugPrint('[BodockModuleManager] suppressed error: $err');
+        }
       }
 
       if (rawComcigan == null && code > 0) {
@@ -11729,7 +11815,9 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
               }
             }
           }
-        } on Object catch (_) {}
+        } on Object catch (err) {
+          debugPrint('[BodockModuleManager] suppressed error: $err');
+        }
       }
 
       if (rawComcigan == null) {
@@ -12132,7 +12220,9 @@ class _DirectComciganClient {
           final decoded = sb.toString();
           decodedBlocks.add(decoded);
           nextLayer.writeln(decoded);
-        } catch (_) {}
+        } catch (err) {
+          debugPrint('[BodockModuleManager] suppressed error: $err');
+        }
       }
       current = nextLayer.toString();
     }
@@ -12177,7 +12267,9 @@ class _DirectComciganClient {
         if (match != null) {
           resolvedUri = Uri.parse(_defaultUrl).resolve(match.group(1)!);
         }
-      } catch (_) {}
+      } catch (err) {
+        debugPrint('[BodockModuleManager] suppressed error: $err');
+      }
 
       _baseUrl = '${resolvedUri.scheme}://${resolvedUri.host}:${resolvedUri.port}';
 
@@ -12379,7 +12471,9 @@ class _DirectComciganClient {
           }
           if (fallbackCode != null) return fallbackCode;
         }
-      } catch (_) {}
+      } catch (err) {
+        debugPrint('[BodockModuleManager] suppressed error: $err');
+      }
     }
     return 0;
   }
@@ -12424,7 +12518,9 @@ class _DirectComciganClient {
             return normalized;
           }
         }
-      } on Object catch (_) {}
+      } on Object catch (err) {
+        debugPrint('[BodockModuleManager] suppressed error: $err');
+      }
     }
     return null;
   }
@@ -12651,7 +12747,9 @@ class _DirectComciganClient {
       if (raw is String) {
         return int.tryParse(raw.replaceAll('>', '').trim()) ?? 0;
       }
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockModuleManager] suppressed error: $err');
+    }
     return 0;
   }
 
@@ -12672,7 +12770,9 @@ class _DirectComciganClient {
       if (raw is String) {
         return int.tryParse(raw.replaceAll('>', '').trim()) ?? 0;
       }
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockModuleManager] suppressed error: $err');
+    }
     return 0;
   }
 
@@ -12692,7 +12792,9 @@ class _DirectComciganClient {
       final dayData = classData[weekday];
       if (dayData is! List || period >= dayData.length) return null;
       return dayData[period]?.toString();
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[BodockModuleManager] suppressed error: $err');
+    }
     return null;
   }
 }
