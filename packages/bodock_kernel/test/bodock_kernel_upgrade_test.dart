@@ -26,7 +26,7 @@ void main() {
   });
 
   group('Required Layer 1A system modules & built-in IPC services', () {
-    test('defines all 8 active required Layer 1A system modules matching sysmod registry', () {
+    test('defines all 9 active required Layer 1A system modules including timetable', () {
       expect(
         BodockModuleManager.requiredSystemModuleIds,
         containsAll([
@@ -38,9 +38,10 @@ void main() {
           'sys-school',
           'sys-pdf',
           'second-layer',
+          'timetable',
         ]),
       );
-      expect(BodockModuleManager.requiredSystemModuleIds.length, 8);
+      expect(BodockModuleManager.requiredSystemModuleIds.length, 9);
     });
 
     test('registers all 10 system IPC services including sys-hwp immediately', () async {

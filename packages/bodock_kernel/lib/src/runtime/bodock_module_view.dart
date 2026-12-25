@@ -140,6 +140,9 @@ class _BodockModuleViewState extends State<BodockModuleView> {
     required String widgetEntry,
     bool allowNativeWebViewFallback = false,
   }) async {
+    // BDK-R37-01 (Sp11): Always ensure core Layer 1A system services (files-core,
+    // pen-tools, scheduler, timetable, etc.) even when `webview` is already installed.
+    widget.manager.ensureCoreSystemServicesRegistered();
     String? webviewSysId = rt?.resolveInstalledModuleId('webview');
     if (!kIsWeb &&
         allowNativeWebViewFallback &&

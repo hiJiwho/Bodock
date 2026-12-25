@@ -675,8 +675,9 @@ class BodockModuleManager extends ChangeNotifier {
       if (bytes.length >= 4 &&
           bytes[0] == 0x50 &&
           bytes[1] == 0x4b &&
-          bytes[2] == 0x03 &&
-          bytes[3] == 0x04) {
+          ((bytes[2] == 0x03 && bytes[3] == 0x04) ||
+              (bytes[2] == 0x05 && bytes[3] == 0x06) ||
+              (bytes[2] == 0x07 && bytes[3] == 0x08))) {
         return null;
       }
       // Fall through to plain-JSON / raw-HTML check below for non-ZIP payloads.
@@ -808,10 +809,10 @@ class BodockModuleManager extends ChangeNotifier {
   Future<bool> ensureWebViewHostSystemModuleOnce() async {
     if (isStandalone) return false;
     if (kIsWeb) return false;
-    // BDK-R36-16: Always register core Layer 1A system services even on upgraded
-    // installs where `webview` is already present (prevents files-core/pen-tools/scheduler
-    // from appearing uninstalled in Store).
-    _ensureCoreSystemServicesRegistered();
+    // BDK-R36-16 / BDK-R37-01: Always register core Layer 1A system services (including
+    // `timetable`) even on upgraded installs where `webview` is already present so Store
+    // and Bento 8x6 TimetableDock stay consistent without overwriting existing installs.
+    ensureCoreSystemServicesRegistered();
     if (_evcRuntime?.resolveInstalledModuleId('webview') != null) return true;
     if (_autoInstallRequiredSysModsInFlight != null) {
       await _autoInstallRequiredSysModsInFlight;
@@ -1282,13 +1283,14 @@ class BodockModuleManager extends ChangeNotifier {
     required String schoolCode,
     required int grade,
     required int classNo,
+    int offset = 0,
   }) async {
     try {
       final uri = Uri.parse(
         '$_comciganBaseUrl/api/comcigan/by-neis'
         '?office=${Uri.encodeQueryComponent(officeCode)}'
         '&neisCode=${Uri.encodeQueryComponent(schoolCode)}'
-        '&grade=$grade&class=$classNo',
+        '&grade=$grade&class=$classNo&offset=$offset',
       );
       final resp = await _comciganHttpGet(uri);
       if (resp.statusCode >= 200 && resp.statusCode < 300) {
@@ -1323,13 +1325,14 @@ class BodockModuleManager extends ChangeNotifier {
     required String schoolName,
     required int grade,
     required int classNo,
+    int offset = 0,
   }) async {
     try {
       final uri = Uri.parse(
         '$_comciganBaseUrl/api/comcigan/by-school'
         '?region=${Uri.encodeQueryComponent(region)}'
         '&school=${Uri.encodeQueryComponent(schoolName)}'
-        '&grade=$grade&class=$classNo',
+        '&grade=$grade&class=$classNo&offset=$offset',
       );
       final resp = await _comciganHttpGet(uri);
       if (resp.statusCode >= 200 && resp.statusCode < 300) {
@@ -1435,6 +1438,7 @@ class BodockModuleManager extends ChangeNotifier {
     'sys-school',
     'sys-pdf',
     'second-layer',
+    'timetable',
   ];
 
   /// Built-in Bo-dock first-party & system module catalog ensuring split modules
@@ -1945,11 +1949,12 @@ class BodockModuleManager extends ChangeNotifier {
       return 0;
     }
     _flushingPendingRtdbWrites = true;
+    final authGenAtStart = _classroomAuthGeneration;
     var flushed = 0;
     try {
       final snapshot = Map<String, Map<String, dynamic>>.from(_pendingRtdbWrites);
       for (final entry in snapshot.entries) {
-        if (_disposed) break;
+        if (_disposed || authGenAtStart != _classroomAuthGeneration) break;
         final path = entry.key;
         final op = entry.value;
         final method = (op['method'] ?? 'PUT').toString();
@@ -2016,7 +2021,12 @@ class BodockModuleManager extends ChangeNotifier {
           }
         } catch (e) {
           connectivity.reportFailure(source: 'rtdb', error: e);
-          // Keep in queue for next recovery attempt.
+          final attempts = ((op['attempts'] as num?)?.toInt() ?? 0) + 1;
+          op['attempts'] = attempts;
+          if (attempts >= _maxPendingRtdbAttempts &&
+              identical(_pendingRtdbWrites[path], op)) {
+            _pendingRtdbWrites.remove(path);
+          }
         }
       }
     } finally {
@@ -2038,6 +2048,7 @@ class BodockModuleManager extends ChangeNotifier {
     _sysRtdbAuthBlocked = false;
     _rtdbAuthErrorLogged = false;
     _rtdbUnauthorizedPaths.clear();
+    _pendingRtdbWrites.clear();
     _lastClassroomCheckInAt = null;
     _seenLatestMessageSlots.clear();
     if (clearAlerts) {
@@ -2324,14 +2335,12 @@ class BodockModuleManager extends ChangeNotifier {
         weekday: expectedWeekday,
         isWeekend: isWeekend,
       );
-      if (resliced.isNotEmpty) {
-        return <String, dynamic>{
-          ...cached,
-          'weekday': expectedWeekday,
-          'isWeekend': isWeekend,
-          'periods': resliced,
-        };
-      }
+      return <String, dynamic>{
+        ...cached,
+        'weekday': expectedWeekday,
+        'isWeekend': isWeekend,
+        'periods': resliced,
+      };
     }
     return cached;
   }
@@ -2441,8 +2450,13 @@ class BodockModuleManager extends ChangeNotifier {
     }
   }
 
-  bool get hasAllRequiredSystemModules =>
-      requiredSystemModuleIds.every(_installed.containsKey);
+  bool get hasAllRequiredSystemModules => requiredSystemModuleIds.every((id) {
+        if (_installed.containsKey(id)) return true;
+        final canonical = BodockModuleIds.canonicalize(id);
+        return _installed.values.any(
+          (m) => BodockModuleIds.canonicalize(m.id) == canonical,
+        );
+      });
 
   List<BodockModuleManifest> get installedModules =>
       _installed.values.toList()..sort((a, b) => a.id.compareTo(b.id));
@@ -3870,6 +3884,9 @@ class BodockModuleManager extends ChangeNotifier {
           debugPrint('[BodockModuleManager] suppressed error: $err');
         }
       }
+      if (!isStandalone) {
+        _ensureCoreSystemServicesRegistered();
+      }
       final rawIcons = prefs.getString(_customIconsPrefKey);
       if (rawIcons != null && rawIcons.isNotEmpty) {
         try {
@@ -3966,6 +3983,9 @@ class BodockModuleManager extends ChangeNotifier {
         } catch (err) {
           debugPrint('[BodockModuleManager] suppressed error: $err');
         }
+      }
+      if (!isStandalone) {
+        _ensureCoreSystemServicesRegistered();
       }
       final rawIcons = prefs.getString(_customIconsPrefKey);
       if (rawIcons != null && rawIcons.isNotEmpty) {
@@ -4398,7 +4418,9 @@ class BodockModuleManager extends ChangeNotifier {
               return {'ok': true, 'status': status};
             }
             if (status == 401 || status == 403 || status == 429 || status >= 500) {
-              _enqueuePendingRtdbWrite(path, 'PUT', value);
+              if (status != 403) {
+                _enqueuePendingRtdbWrite(path, 'PUT', value);
+              }
               if (status == 401) {
                 _sysRtdbAuthBlocked = true;
                 _classroomAuthNeedsRelogin = true;
@@ -7059,6 +7081,7 @@ class BodockModuleManager extends ChangeNotifier {
           schoolCode: schoolCode,
           grade: grade,
           classNo: classNo,
+          offset: offset,
         );
       }
       bool isFreshProxy(Map<String, dynamic>? res) =>
@@ -7072,6 +7095,7 @@ class BodockModuleManager extends ChangeNotifier {
           schoolName: _schoolName,
           grade: grade,
           classNo: classNo,
+          offset: offset,
         );
       }
       if (isFreshProxy(proxyRes)) {
@@ -7281,6 +7305,21 @@ class BodockModuleManager extends ChangeNotifier {
         (bytes[o + 2] << 16) |
         (bytes[o + 3] << 24);
 
+    bool hasZip64ExtraField(int start, int length) {
+      var cursor = start;
+      final end = start + length;
+      while (cursor + 4 <= end) {
+        final headerId = u16(cursor);
+        final dataSize = u16(cursor + 2);
+        if (headerId == 0x0001) return true;
+        if (cursor + 4 + dataSize > end) {
+          throw const FormatException('Malformed ZIP extra field');
+        }
+        cursor += 4 + dataSize;
+      }
+      return false;
+    }
+
     int eocdOffset = -1;
     final searchStart = (bytes.length - 65557).clamp(0, bytes.length - 22);
     for (var i = bytes.length - 22; i >= searchStart; i--) {
@@ -7297,6 +7336,12 @@ class BodockModuleManager extends ChangeNotifier {
     }
     if (eocdOffset < 0) {
       throw const FormatException('Invalid ZIP archive: EOCD not found or trailing data present');
+    }
+    if (u16(eocdOffset + 20) != 0) {
+      throw const FormatException('ZIP EOCD comments are not supported');
+    }
+    if (eocdOffset >= 20 && u32(eocdOffset - 20) == 0x07064b50) {
+      throw const FormatException('ZIP64 EOCD locator is not supported');
     }
 
     final diskNum = u16(eocdOffset + 4);
@@ -7315,13 +7360,14 @@ class BodockModuleManager extends ChangeNotifier {
     if (totalEntries > maxEntries) {
       throw FormatException('ZIP exceeds max entries ($totalEntries > $maxEntries)');
     }
-    if (cdOffset > eocdOffset || cdSize > eocdOffset - cdOffset) {
+    if (cdOffset > eocdOffset || cdSize != eocdOffset - cdOffset) {
       throw const FormatException('Invalid ZIP Central Directory bounds');
     }
 
     var pos = cdOffset;
     var totalUncompressed = 0;
     final seenLowerNames = <String>{};
+    final entrySpans = <(int start, int end)>[];
     for (var idx = 0; idx < totalEntries; idx++) {
       if (pos + 46 > cdOffset + cdSize) {
         throw const FormatException('Truncated ZIP Central Directory entry');
@@ -7331,6 +7377,7 @@ class BodockModuleManager extends ChangeNotifier {
       }
       final gpbf = u16(pos + 8);
       final method = u16(pos + 10);
+      final crc32 = u32(pos + 16);
       final compSize = u32(pos + 20);
       final uncompSize = u32(pos + 24);
       final nameLen = u16(pos + 28);
@@ -7342,11 +7389,17 @@ class BodockModuleManager extends ChangeNotifier {
       if ((gpbf & 0x0001) != 0 || (gpbf & 0x0040) != 0 || method == 99) {
         throw const FormatException('Encrypted ZIP entries are not supported');
       }
+      if (method != 0 && method != 8) {
+        throw FormatException('Unsupported ZIP compression method: $method');
+      }
       if (compSize == 0xFFFFFFFF || uncompSize == 0xFFFFFFFF || lfhOffset == 0xFFFFFFFF) {
         throw const FormatException('ZIP64 entry sizes/offsets are not supported');
       }
       if (pos + 46 + nameLen + extraLen + commentLen > cdOffset + cdSize) {
         throw const FormatException('Truncated ZIP entry metadata');
+      }
+      if (hasZip64ExtraField(pos + 46 + nameLen, extraLen)) {
+        throw const FormatException('ZIP64 extra field is not supported');
       }
       final nameBytes = bytes.sublist(pos + 46, pos + 46 + nameLen);
       if (nameBytes.contains(0)) {
@@ -7357,6 +7410,9 @@ class BodockModuleManager extends ChangeNotifier {
         name = utf8.decode(nameBytes, allowMalformed: false);
       } catch (_) {
         throw const FormatException('Unsafe ZIP entry path: invalid UTF-8');
+      }
+      if (RegExp(r'[\x01-\x1f\x7f\u202a-\u202e\u2066-\u2069]').hasMatch(name)) {
+        throw FormatException('Unsafe ZIP entry path: control/bidi character in $name');
       }
       if (name.startsWith('/') ||
           name.startsWith('\\') ||
@@ -7372,15 +7428,25 @@ class BodockModuleManager extends ChangeNotifier {
           throw FormatException('Unsafe ZIP entry path: $name');
         }
         final trimmed = seg.replaceAll(RegExp(r'[. ]+$'), '');
+        if (trimmed != seg) {
+          throw FormatException('Unsafe ZIP entry path: trailing dot/space in $name');
+        }
         final base = trimmed.split('.').first.toLowerCase();
         if (_windowsReservedBaseNames.contains(base)) {
           throw FormatException('Unsafe ZIP Windows reserved path: $name');
         }
-        canonicalParts.add(seg);
+        canonicalParts.add(trimmed);
       }
       final canonicalKey = canonicalParts.join('/').toLowerCase();
-      if (canonicalKey.isNotEmpty && !seenLowerNames.add(canonicalKey)) {
-        throw FormatException('Duplicate ZIP entry name rejected: $name');
+      if (canonicalKey.isNotEmpty) {
+        if (canonicalKey.endsWith('.zip') ||
+            canonicalKey.endsWith('.bdm') ||
+            canonicalKey.endsWith('.bodock')) {
+          throw FormatException('Nested archive entry rejected in ZIP: $name');
+        }
+        if (!seenLowerNames.add(canonicalKey)) {
+          throw FormatException('Duplicate ZIP entry name rejected: $name');
+        }
       }
 
       final unixMode = (extAttr >> 16) & 0xF000;
@@ -7402,12 +7468,13 @@ class BodockModuleManager extends ChangeNotifier {
         throw const FormatException('ZIP uncompressed size limit exceeded');
       }
 
-      // BDK-R36-Z4: Verify Local File Header matches Central Directory when LFH is present
+      // BDK-R36-Z4 / BDK-R37-04: Verify Local File Header matches Central Directory
       if (lfhOffset + 30 > cdOffset || u32(lfhOffset) != 0x04034b50) {
         throw FormatException('Invalid ZIP Local File Header for: $name');
       }
       final lfhGpbf = u16(lfhOffset + 6);
       final lfhMethod = u16(lfhOffset + 8);
+      final lfhCrc32 = u32(lfhOffset + 14);
       final lfhCompSize = u32(lfhOffset + 18);
       final lfhUncompSize = u32(lfhOffset + 22);
       final lfhNameLen = u16(lfhOffset + 26);
@@ -7415,32 +7482,73 @@ class BodockModuleManager extends ChangeNotifier {
       if ((lfhGpbf & 0x0001) != 0 || (lfhGpbf & 0x0040) != 0) {
         throw const FormatException('Encrypted ZIP LFH entry rejected');
       }
-      if (lfhMethod != method || lfhNameLen != nameLen) {
+      if (lfhGpbf != gpbf || lfhMethod != method || lfhNameLen != nameLen) {
         throw FormatException('ZIP LFH/CD mismatch for: $name');
       }
-      if (lfhOffset + 30 + lfhNameLen + lfhExtraLen > cdOffset) {
+      if (lfhCompSize == 0xFFFFFFFF || lfhUncompSize == 0xFFFFFFFF) {
+        throw const FormatException('ZIP64 LFH sizes are not supported');
+      }
+      final lfhDataStart = lfhOffset + 30 + lfhNameLen + lfhExtraLen;
+      if (lfhDataStart > cdOffset || lfhDataStart + compSize > cdOffset) {
         throw FormatException('Truncated ZIP LFH for: $name');
+      }
+      if (hasZip64ExtraField(lfhOffset + 30 + lfhNameLen, lfhExtraLen)) {
+        throw const FormatException('ZIP64 LFH extra field is not supported');
       }
       for (var k = 0; k < nameLen; k++) {
         if (bytes[lfhOffset + 30 + k] != nameBytes[k]) {
           throw FormatException('ZIP LFH/CD filename mismatch for: $name');
         }
       }
-      if ((lfhGpbf & 0x0008) == 0 &&
-          (lfhCompSize != compSize || lfhUncompSize != uncompSize)) {
-        throw FormatException('ZIP LFH/CD size mismatch for: $name');
+      if ((lfhGpbf & 0x0008) == 0) {
+        if (lfhCompSize != compSize ||
+            lfhUncompSize != uncompSize ||
+            lfhCrc32 != crc32) {
+          throw FormatException('ZIP LFH/CD size or CRC mismatch for: $name');
+        }
+      } else {
+        if (lfhCompSize != 0 || lfhUncompSize != 0) {
+          throw FormatException('ZIP data descriptor LFH must declare zero sizes: $name');
+        }
       }
+      entrySpans.add((lfhOffset, lfhDataStart + compSize));
 
       pos += 46 + nameLen + extraLen + commentLen;
     }
     if (pos != cdOffset + cdSize) {
       throw const FormatException('Trailing unparsed bytes in ZIP Central Directory');
     }
+    if (entrySpans.isNotEmpty) {
+      entrySpans.sort((a, b) => a.$1.compareTo(b.$1));
+      if (entrySpans.first.$1 != 0) {
+        throw const FormatException('Invalid ZIP archive: unexpected data before first entry');
+      }
+      for (var i = 1; i < entrySpans.length; i++) {
+        if (entrySpans[i].$1 < entrySpans[i - 1].$2) {
+          throw const FormatException('Overlapping ZIP entry ranges rejected');
+        }
+      }
+    }
   }
 
-  /// Ensures all canonical Layer 1A system services are registered as installed
-  /// so clean installs never display core system services as "미설치" in Store (R35 L).
-  void _ensureCoreSystemServicesRegistered() {
+  /// Public idempotent entrypoint to guarantee core Layer 1A system services
+  /// (`files-core`, `pen-tools`, `scheduler`, `class-messaging`, `tbp-viewer`,
+  /// `office-overlay`, `timetable`) are registered regardless of whether
+  /// `webview` (`second-layer`) is already installed (BDK-R37-01 / Sp11).
+  bool ensureCoreSystemServicesRegistered() {
+    if (isStandalone) return false;
+    final added = _ensureCoreSystemServicesRegistered();
+    if (added) {
+      _safeNotifyListeners();
+    }
+    return added;
+  }
+
+  /// Ensures all canonical Layer 1A system services (including `timetable`) are
+  /// registered as installed so clean installs and upgrades never display core
+  /// system services as "미설치" in Store or omit TimetableDock from Bento (R35/R37).
+  /// Returns `true` if at least one missing core service was registered.
+  bool _ensureCoreSystemServicesRegistered() {
     const coreServices = <(String id, String name, String desc)>[
       ('class-messaging', '교실 메시징 서비스', '실시간 학급 메시지 및 공지 전송 서비스'),
       ('files-core', '파일 코어', '로컬·클라우드 수업 파일 입출력 코어'),
@@ -7448,7 +7556,9 @@ class BodockModuleManager extends ChangeNotifier {
       ('pen-tools', '판서 도구 코어', '전자칠판 오버레이 판서 엔진'),
       ('tbp-viewer', 'TBP 교안 뷰어', '스마트 교과서 TBP 뷰어 및 핫스팟 엔진'),
       ('office-overlay', '오피스 오버레이', 'PPT/HWP 문서 오버레이 연동 서비스'),
+      ('timetable', '컴시간 시간표', '컴시간 · 나이스 실시간 주간/오늘 시간표 서비스'),
     ];
+    var addedAny = false;
     for (final svc in coreServices) {
       final hasAny = _installed.values.any(
         (m) => BodockModuleIds.canonicalize(m.id) == svc.$1,
@@ -7465,8 +7575,10 @@ class BodockModuleManager extends ChangeNotifier {
           ui: const BodockUiSpec(),
           roles: const ['class', 'teacher'],
         );
+        addedAny = true;
       }
     }
+    return addedAny;
   }
 
   Future<void> _storeTimetableCache(Map<String, dynamic> result) async {
@@ -7704,8 +7816,17 @@ class BodockModuleManager extends ChangeNotifier {
           for (var p = 1; p < dayList.length; p++) {
             final code = _parseIntValue(dayList[p]);
             if (code <= 0) continue;
-            final teacherIdx = code ~/ divisor;
-            final subjectIdx = code % divisor;
+            final int teacherIdx;
+            final int subjectIdx;
+            if (divisor >= 1000) {
+              // Matches functions/src/comcigan.js decodeCellIndices for sep=1000:
+              // [group?] * 1_000_000 + subjectIdx * 1000 + teacherIdx
+              subjectIdx = (code ~/ divisor) % divisor;
+              teacherIdx = code % divisor;
+            } else {
+              teacherIdx = code ~/ divisor;
+              subjectIdx = code % divisor;
+            }
             final subject = (subjectIdx > 0 && subjectIdx < subjects.length)
                 ? subjects[subjectIdx].trim()
                 : '';
@@ -8073,6 +8194,7 @@ class BodockModuleManager extends ChangeNotifier {
     try {
       sysReg = await fetchSysmodRegistry(force: true);
     } catch (e) {
+      _ensureCoreSystemServicesRegistered();
       if (hasAllRequiredSystemModules) {
         onProgress?.call(
           '오프라인 모드: 설치된 필수 시스템 모듈로 시작합니다 (${requiredSystemModuleIds.length}/${requiredSystemModuleIds.length})',
@@ -8463,7 +8585,7 @@ class BodockModuleManager extends ChangeNotifier {
         final trimmedHead = utf8.decode(
           bytes.length > 64 ? bytes.sublist(0, 64) : bytes,
           allowMalformed: true,
-        ).trimLeft();
+        ).replaceFirst(RegExp(r'^\uFEFF+'), '').trimLeft();
         if (trimmedHead.startsWith('{')) {
           throw FormatException(
             '평문 JSON 형식의 .web.BDM 패키지(${manifest.id})는 설치할 수 없습니다. '
@@ -8897,7 +9019,7 @@ class BodockModuleManager extends ChangeNotifier {
     final trimmedHead = utf8.decode(
       rawBytes.length > 64 ? rawBytes.sublist(0, 64) : rawBytes,
       allowMalformed: true,
-    ).trimLeft();
+    ).replaceFirst(RegExp(r'^\uFEFF+'), '').trimLeft();
     if (trimmedHead.startsWith('{')) {
       throw FormatException(
         '평문 JSON 형식의 .web.BDM 파일(${fileName ?? sourceUrl ?? '패키지'})은 직접 설치할 수 없습니다. '

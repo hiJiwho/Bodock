@@ -945,6 +945,9 @@ function resolveCellNumber(dayArr, fallbackDayArr, periodIdx) {
 
 export function parseTimetableGrid(tt, grade, classNo, xorKey = '') {
   if (!tt || typeof tt !== 'object') return null;
+  if (!Number.isInteger(grade) || grade < 1 || !Number.isInteger(classNo) || classNo < 1) {
+    return null;
+  }
   const sep = Number(tt['분리'] || 1000);
   const { subjects, teachers, primaryGrid, fallbackGrid, updatedAt } = resolveComciganStructure(
     tt,
@@ -1082,9 +1085,31 @@ async function fetchComciganTimetable(schoolCode, grade, classNo, weekOffset = 0
 
 
 function parsePositiveInt(raw, fallback = 0) {
-  if (raw === null || raw === undefined || String(raw).trim() === '') return fallback;
-  const n = Number(raw);
+  if (raw === null || raw === undefined) return fallback;
+  const trimmed = String(raw).trim();
+  if (trimmed === '') return fallback;
+  if (!/^[0-9]+$/.test(trimmed)) return fallback;
+  const n = Number(trimmed);
   return Number.isInteger(n) && n > 0 ? n : fallback;
+}
+
+function parseBoundedIntParam(raw, { defaultVal, min, max }) {
+  if (raw === null || raw === undefined) return defaultVal;
+  const trimmed = String(raw).trim();
+  if (trimmed === '') return defaultVal;
+  if (!/^[0-9]+$/.test(trimmed)) return null;
+  const n = Number(trimmed);
+  if (!Number.isInteger(n) || n < min || n > max) return null;
+  return n;
+}
+
+function parseWeekOffsetParam(raw) {
+  if (raw === null || raw === undefined) return 0;
+  const trimmed = String(raw).trim();
+  if (trimmed === '') return 0;
+  if (!/^[+-]?[0-9]+$/.test(trimmed)) return 0;
+  const n = Number(trimmed);
+  return Number.isInteger(n) ? Math.max(-2, Math.min(12, n)) : 0;
 }
 
 export default {
@@ -1152,10 +1177,12 @@ export default {
 
       if (path === '/api/comcigan/timetable' || path === '/api/comcigan/lookup') {
         const code = parsePositiveInt(url.searchParams.get('code'), 0);
-        const grade = parsePositiveInt(url.searchParams.get('grade'), 1);
-        const classNo = parsePositiveInt(url.searchParams.get('class'), 1);
-        const rawOffset = Number(url.searchParams.get('offset') || 0);
-        const offset = Number.isInteger(rawOffset) ? Math.max(-2, Math.min(12, rawOffset)) : 0;
+        const grade = parseBoundedIntParam(url.searchParams.get('grade'), { defaultVal: 1, min: 1, max: 12 });
+        const classNo = parseBoundedIntParam(url.searchParams.get('class'), { defaultVal: 1, min: 1, max: 60 });
+        const offset = parseWeekOffsetParam(url.searchParams.get('offset'));
+        if (grade === null || classNo === null) {
+          return buildFallbackResponse('학년·반 값이 올바르지 않습니다.', { errorCode: 'INVALID_GRADE_CLASS' });
+        }
         if (!code) {
           return buildFallbackResponse('유효한 code(컴시간 학교코드) 양의 정수 파라미터가 필요합니다.');
         }
@@ -1218,11 +1245,10 @@ export default {
       if (path === '/api/comcigan/by-school') {
         const region = (url.searchParams.get('region') || '').trim().slice(0, MAX_QUERY_LEN);
         const school = (url.searchParams.get('school') || '').trim().slice(0, MAX_QUERY_LEN);
-        const rawGrade = url.searchParams.get('grade');
-        const rawClass = url.searchParams.get('class');
-        const grade = rawGrade === null || rawGrade === '' ? 1 : Number(rawGrade);
-        const classNo = rawClass === null || rawClass === '' ? 1 : Number(rawClass);
-        if (!Number.isInteger(grade) || grade < 1 || grade > 12 || !Number.isInteger(classNo) || classNo < 1 || classNo > 60) {
+        const grade = parseBoundedIntParam(url.searchParams.get('grade'), { defaultVal: 1, min: 1, max: 12 });
+        const classNo = parseBoundedIntParam(url.searchParams.get('class'), { defaultVal: 1, min: 1, max: 60 });
+        const offset = parseWeekOffsetParam(url.searchParams.get('offset'));
+        if (grade === null || classNo === null || grade < 1 || grade > 12 || classNo < 1 || classNo > 60) {
           return buildFallbackResponse('학년·반 값이 올바르지 않습니다.', { errorCode: 'INVALID_GRADE_CLASS' });
         }
         if (!school) {
@@ -1240,7 +1266,7 @@ export default {
             : candidates;
           const matched = filtered.length > 0 ? filtered : candidates;
           if (matched.length === 1) {
-            const tt = await fetchComciganTimetable(matched[0].code, grade, classNo);
+            const tt = await fetchComciganTimetable(matched[0].code, grade, classNo, offset);
             return jsonResp({ ...tt, matchedSchool: matched[0] }, 200);
           }
           return buildFallbackResponse(
@@ -1261,11 +1287,10 @@ export default {
       if (path === '/api/comcigan/by-neis') {
         const office = (url.searchParams.get('office') || '').trim().slice(0, MAX_QUERY_LEN);
         const neisCode = (url.searchParams.get('neisCode') || url.searchParams.get('code') || '').trim().slice(0, MAX_QUERY_LEN);
-        const rawGrade = url.searchParams.get('grade');
-        const rawClass = url.searchParams.get('class');
-        const grade = rawGrade === null || rawGrade === '' ? 1 : Number(rawGrade);
-        const classNo = rawClass === null || rawClass === '' ? 1 : Number(rawClass);
-        if (!Number.isInteger(grade) || grade < 1 || grade > 12 || !Number.isInteger(classNo) || classNo < 1 || classNo > 60) {
+        const grade = parseBoundedIntParam(url.searchParams.get('grade'), { defaultVal: 1, min: 1, max: 12 });
+        const classNo = parseBoundedIntParam(url.searchParams.get('class'), { defaultVal: 1, min: 1, max: 60 });
+        const offset = parseWeekOffsetParam(url.searchParams.get('offset'));
+        if (grade === null || classNo === null || grade < 1 || grade > 12 || classNo < 1 || classNo > 60) {
           return buildFallbackResponse('학년·반 값이 올바르지 않습니다.', { errorCode: 'INVALID_GRADE_CLASS' });
         }
         if (!office || !neisCode) {
@@ -1294,7 +1319,7 @@ export default {
             ? candidates.filter((c) => String(c?.region || '').includes(regionShort))
             : candidates;
           if (matched.length === 1) {
-            const tt = await fetchComciganTimetable(matched[0].code, grade, classNo);
+            const tt = await fetchComciganTimetable(matched[0].code, grade, classNo, offset);
             return jsonResp({ ...tt, neis: { office, neisCode, region, school }, matchedSchool: matched[0] }, 200);
           }
           return buildFallbackResponse('NEIS 학교 정보로 컴시간 단일 매칭에 실패했습니다.', {

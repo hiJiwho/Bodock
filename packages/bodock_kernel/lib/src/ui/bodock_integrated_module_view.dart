@@ -204,6 +204,7 @@ class _BodockIntegratedModuleViewState
   int _roomNoticesLoadGen = 0;
   int _localMessagesLoadGen = 0;
   final Map<int, Map<String, dynamic>> _extraTimetablesByWeekOffset = {};
+  final Map<int, String> _offsetTimetableErrors = {};
   bool _loadingOffsetTimetable = false;
   bool _schoolDataLoading = false;
   static const int _minMealDayOffset = -7;
@@ -727,16 +728,28 @@ class _BodockIntegratedModuleViewState
       if (mounted && seq == _timetableFetchSeq) {
         final isDegraded =
             fetched['fallback'] == true || fetched['degraded'] == true;
+        final errText = _extractTimetableErrorMessage(fetched);
         setState(() {
-          if (nextOffset != 0 && !isDegraded) {
-            _extraTimetablesByWeekOffset[nextOffset] = fetched;
+          if (nextOffset != 0) {
+            if (!isDegraded) {
+              _extraTimetablesByWeekOffset[nextOffset] = fetched;
+              _offsetTimetableErrors.remove(nextOffset);
+            } else if (errText != null && errText.isNotEmpty) {
+              _offsetTimetableErrors[nextOffset] = errText;
+            }
           }
           _loadingOffsetTimetable = false;
         });
       }
     } catch (_) {
       if (mounted && seq == _timetableFetchSeq) {
-        setState(() => _loadingOffsetTimetable = false);
+        setState(() {
+          if (nextOffset != 0) {
+            _offsetTimetableErrors[nextOffset] =
+                '시간표를 불러오지 못했습니다. 다시 시도해 주세요.';
+          }
+          _loadingOffsetTimetable = false;
+        });
       }
     }
   }
@@ -2290,7 +2303,7 @@ class _BodockIntegratedModuleViewState
 
     final currentPeriod = livePeriod.isClassActive ? livePeriod.period : -1;
 
-    final ttErrorRaw = tt?['error']?.toString();
+    final ttErrorRaw = _extractTimetableErrorMessage(tt);
     final hasRawJsonPeriod = rawPeriods.any(
       (p) => p is String && bodockLooksLikeRawJson(p),
     );
@@ -4396,6 +4409,21 @@ class _BodockIntegratedModuleViewState
         ),
       ),
     );
+  }
+
+  /// Extracts an error/degraded warning string from a timetable payload so
+  /// fallback responses (`fallback: true` / `degraded: true` + `warning`) render
+  /// the error state rather than a misleading holiday empty state (BDK-R37-05).
+  static String? _extractTimetableErrorMessage(Map<String, dynamic>? tt) {
+    if (tt == null) return null;
+    final directErr = tt['error']?.toString().trim();
+    if (directErr != null && directErr.isNotEmpty) return directErr;
+    if (tt['fallback'] == true || tt['degraded'] == true) {
+      final warning = tt['warning']?.toString().trim();
+      if (warning != null && warning.isNotEmpty) return warning;
+      return '시간표를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.';
+    }
+    return null;
   }
 
   Widget _buildTimetableEmptyState({
@@ -7050,13 +7078,20 @@ class _BodockIntegratedModuleViewState
       columns[todayIdx] = todayPeriods;
     }
 
-    if (!columns.values.any((l) => l.isNotEmpty)) {
+    final hasAnyScheduledClass = columns.values.any(
+      (dayList) => dayList.any((entry) => !_extractTimetableCell(entry).isFree),
+    );
+    if (!hasAnyScheduledClass) {
       if (isLoading || _schoolDataLoading) {
         return _buildTimetableLoadingState();
       }
+      final errMsg = _extractTimetableErrorMessage(tt) ??
+          (_timetableWeekOffset != 0
+              ? _offsetTimetableErrors[_timetableWeekOffset]
+              : null);
       return _buildTimetableEmptyState(
         isWeekly: true,
-        errorMessage: tt?['error']?.toString(),
+        errorMessage: errMsg,
       );
     }
 

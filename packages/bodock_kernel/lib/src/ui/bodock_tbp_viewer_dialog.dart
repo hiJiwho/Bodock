@@ -1069,6 +1069,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
 
   @override
   void dispose() {
+    _subModalOpenCount = 0;
     _longPressTimer?.cancel();
     _laserFadeTimer?.cancel();
     _feedbackTimer?.cancel();
@@ -1463,10 +1464,34 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     _showFeedback('🏫 [$_selectedClass] 학급 판서로 전환 (핫스팟 유지)');
   }
 
+  /// BDK-R37-03: Scoped sub-modal counter helper with per-call acquisition guard.
+  /// Guarantees `_subModalOpenCount` never leaks on exceptions, cancel, barrier
+  /// dismiss, nested/concurrent modals, or external unmount/dispose.
+  Future<T?> _withSubModal<T>(Future<T?> Function() open) async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    var acquired = false;
+    if (mounted) {
+      acquired = true;
+      setState(() => _subModalOpenCount++);
+    }
+    try {
+      return await open();
+    } finally {
+      if (acquired && _subModalOpenCount > 0) {
+        _subModalOpenCount--;
+        if (mounted) {
+          setState(() {});
+        }
+      }
+    }
+  }
+
   Future<void> _promptNewClass() async {
-    final created = await showDialog<String>(
-      context: context,
-      builder: (_) => const _NewClassDialog(),
+    final created = await _withSubModal(
+      () => showDialog<String>(
+        context: context,
+        builder: (_) => const _NewClassDialog(),
+      ),
     );
     if (created != null && created.isNotEmpty && mounted) {
       await _switchClass(created);
@@ -1872,7 +1897,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
 
   void _onWebViewJsMessage(String raw) {
     if (raw.contains('bodock_tbp_escape')) {
-      if (_isClosing) return;
+      if (_isClosing || _subModalOpenCount > 0) return;
       unawaited(_handleClosePressed(source: 'webview_js_escape'));
       return;
     }
@@ -2508,17 +2533,12 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     final initialSelectedType =
         BodockTbpHotspotMeta.resolve(existing?.type ?? initialType).$1;
 
-    // BDK-R36-18: Suspend underlying NativeWebView focus & hit-testing while the
-    // hotspot pin modal is open so Windows WebView2 never swallows clicks or Esc.
-    FocusManager.instance.primaryFocus?.unfocus();
-    if (mounted) {
-      setState(() => _subModalOpenCount++);
-    }
-    _HotspotPinDialogResult? result;
-    try {
-      result = await showDialog<_HotspotPinDialogResult>(
+    // BDK-R36-18 / BDK-R37-03: Suspend underlying NativeWebView focus & hit-testing
+    // via `_withSubModal` (with local navigator so external pop never orphans modal).
+    final result = await _withSubModal(
+      () => showDialog<_HotspotPinDialogResult>(
         context: context,
-        useRootNavigator: true,
+        useRootNavigator: false,
         barrierDismissible: true,
         builder: (ctx) => _HotspotPinDialog(
           isEdit: isEdit,
@@ -2529,14 +2549,8 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
           initialUrl: existing?.url ?? '',
           initialSelectedType: initialSelectedType,
         ),
-      );
-    } finally {
-      if (mounted) {
-        setState(() {
-          _subModalOpenCount = (_subModalOpenCount - 1).clamp(0, 99);
-        });
-      }
-    }
+      ),
+    );
 
     if (!mounted || result == null || result.action == 'cancel') return;
     if (result.action == 'delete' && existing != null) {
@@ -2586,9 +2600,10 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   }
 
   Future<void> _showHotspotsDialog() async {
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => _HotspotsListDialog(
+    await _withSubModal(
+      () => showDialog<void>(
+        context: context,
+        builder: (ctx) => _HotspotsListDialog(
         currentPage: _currentPage,
         currentDhash: _currentDhash,
         getActiveHotspots: () => _activeHotspots,
@@ -2620,6 +2635,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
           });
           await _saveCurrentState();
         },
+      ),
       ),
     );
   }
@@ -2721,6 +2737,10 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
 
   KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
     if (event.logicalKey == LogicalKeyboardKey.escape) {
+      if (_subModalOpenCount > 0) {
+        BodockModalOverlayRegistry.instance.noteBlockedEscape();
+        return KeyEventResult.handled;
+      }
       // Consume every Esc phase (KeyDown/KeyRepeat/KeyUp) while the TBP viewer
       // dialog is mounted so Esc never bubbles to the CloudDock sub-window.
       if (event is KeyDownEvent && !_isClosing) {
@@ -2926,7 +2946,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop || _isClosing) return;
+        if (didPop || _isClosing || _subModalOpenCount > 0) return;
         BodockModalOverlayRegistry.instance
             .blackoutEscape(duration: const Duration(seconds: 2));
         unawaited(_handleClosePressed(source: 'pop_scope'));
@@ -4218,7 +4238,11 @@ class _HotspotPinDialogState extends State<_HotspotPinDialog> {
     return CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
         const SingleActivator(LogicalKeyboardKey.escape): () {
-          Navigator.of(context).pop(const _HotspotPinDialogResult(action: 'cancel'));
+          if (ModalRoute.of(context)?.isCurrent == true &&
+              Navigator.of(context).canPop()) {
+            Navigator.of(context)
+                .pop(const _HotspotPinDialogResult(action: 'cancel'));
+          }
         },
       },
       child: Focus(

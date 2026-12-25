@@ -473,19 +473,19 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Row(
+                                  Wrap(
+                                    spacing: 6,
+                                    runSpacing: 4,
+                                    crossAxisAlignment: WrapCrossAlignment.center,
                                     children: [
-                                      Expanded(
-                                        child: Text(
-                                          info.label,
-                                          style: const TextStyle(
-                                            color: BodockSurfaceTokens.textPrimary,
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w700,
-                                          ),
+                                      Text(
+                                        info.label,
+                                        style: const TextStyle(
+                                          color: BodockSurfaceTokens.textPrimary,
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
                                         ),
                                       ),
-                                      const SizedBox(width: 6),
                                       Container(
                                         padding: const EdgeInsets.symmetric(
                                           horizontal: 6,
@@ -501,6 +501,8 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                                         ),
                                         child: Text(
                                           perm,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
                                           style: const TextStyle(
                                             color: BodockSurfaceTokens.accent,
                                             fontSize: 10.5,
@@ -742,7 +744,9 @@ class _BodockStoreViewState extends State<BodockStoreView> {
   }) async {
     final raw = error.toString();
     final isPlainJson = raw.contains('평문 JSON') ||
-        (raw.contains('FormatException') && raw.contains('.web.BDM'));
+        (raw.contains('FormatException') &&
+            raw.contains('.web.BDM') &&
+            raw.contains('ZIP'));
     final isBdecMismatch = raw.contains('BDEC') || raw.contains('매직 헤더');
     final isShaMismatch = raw.contains('SHA-256');
     final cause = isPlainJson
@@ -1238,7 +1242,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                       const SizedBox(width: 8),
                       LayoutBuilder(
                         builder: (context, _) {
-                          final narrow = MediaQuery.sizeOf(context).width < 460;
+                          final narrow = MediaQuery.sizeOf(context).width < 560;
                           if (narrow) {
                             return IconButton(
                               tooltip: '서드파티 설치',
@@ -1657,9 +1661,25 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                 Padding(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                  child: Text(
-                    _error!,
-                    style: const TextStyle(color: BodockSurfaceTokens.warning, fontWeight: FontWeight.w600),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _error!,
+                          style: const TextStyle(
+                            color: BodockSurfaceTokens.warning,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      TextButton.icon(
+                        key: const Key('bodock_store_error_retry_button'),
+                        onPressed: _loading ? null : _refresh,
+                        icon: const Icon(Icons.refresh_rounded, size: 16),
+                        label: const Text('다시 시도'),
+                      ),
+                    ],
                   ),
                 ),
                       ],
@@ -1888,7 +1908,9 @@ class _BodockStoreViewState extends State<BodockStoreView> {
           ),
           const SizedBox(height: 6),
           SizedBox(
-            height: 112,
+            height: (112.0 *
+                    MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.5))
+                .roundToDouble(),
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: entry.modules.length,
@@ -2283,7 +2305,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
                 );
               }
               if (showQuickExplore && index == 1) {
-                return _buildQuickExploreSection(baseVisible);
+                return _buildQuickExploreSection(quickExplorePool);
               }
               return _buildModuleCard(catalogItems[index - headerCount]);
             },
@@ -2366,9 +2388,17 @@ class _BodockStoreViewState extends State<BodockStoreView> {
               color: BodockSurfaceTokens.accent,
             ),
             const SizedBox(width: 6),
-            Text(
-              '설치된 시스템 모듈 (${systemModules.length}개)',
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: BodockSurfaceTokens.textPrimary),
+            Expanded(
+              child: Text(
+                '설치된 시스템 모듈 (${systemModules.length}개)',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                  color: BodockSurfaceTokens.textPrimary,
+                ),
+              ),
             ),
           ],
         ),
@@ -2405,8 +2435,7 @@ class _BodockStoreViewState extends State<BodockStoreView> {
     bool forceSystemStatus = false,
   }) {
     final installed = _findInstalledModule(mod);
-    final isBuiltInSystem = BodockModuleIds.isSystemModule(mod.id);
-    final isInstalled = installed != null || isBuiltInSystem;
+    final isInstalled = installed != null;
     final pendingUpdate = _findPendingUpdate(mod);
     final targetRemote = pendingUpdate ?? mod;
     final installedVersion = installed?.version ?? mod.version;
@@ -2446,15 +2475,79 @@ class _BodockStoreViewState extends State<BodockStoreView> {
         borderRadius: BorderRadius.circular(14),
         side: const BorderSide(color: BodockSurfaceTokens.outline),
       ),
-      child: ListTile(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isNarrowCard = constraints.maxWidth < 520;
+          final titleWidget = Text(
+            '$displayName  ($versionLabel)',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: BodockSurfaceTokens.textPrimary,
+              fontWeight: FontWeight.w700,
+            ),
+          );
+          final trailingWidget = busy
+              ? const SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : _buildTrailingActions(
+                  mod: targetRemote,
+                  installed: installed,
+                  hasUpdate: hasUpdate,
+                );
+          if (isNarrowCard) {
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      BodockPluginLogo(moduleId: mod.id, size: 40),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            titleWidget,
+                            const SizedBox(height: 3),
+                            Text(
+                              forceSystemStatus && isInstalled && !hasUpdate
+                                  ? '최신 버전 유지 중 · ${bodockDisplayDescription(mod.id, fallback: mod.description)}'
+                                  : bodockDisplayDescription(
+                                      mod.id,
+                                      fallback: mod.description,
+                                    ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: BodockSurfaceTokens.textSecondary,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: trailingWidget,
+                  ),
+                ],
+              ),
+            );
+          }
+          return ListTile(
         leading: BodockPluginLogo(moduleId: mod.id, size: 42),
-        title: Text(
-          '$displayName  ($versionLabel)',
-          style: const TextStyle(
-            color: BodockSurfaceTokens.textPrimary,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
+        title: titleWidget,
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -2533,17 +2626,9 @@ class _BodockStoreViewState extends State<BodockStoreView> {
             ],
           ],
         ),
-        trailing: busy
-            ? const SizedBox(
-                width: 24,
-                height: 24,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : _buildTrailingActions(
-                mod: targetRemote,
-                installed: installed,
-                hasUpdate: hasUpdate,
-              ),
+        trailing: trailingWidget,
+      );
+        },
       ),
     );
   }
