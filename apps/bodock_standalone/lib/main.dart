@@ -524,10 +524,14 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
         });
         return;
       }
-      if (picked.bytes.isEmpty) {
+      final pickValidationError = bodockValidateDroppedBdmFile(
+        fileName: picked.name,
+        sizeBytes: picked.bytes.length,
+      );
+      if (pickValidationError != null) {
         setState(() {
           _picking = false;
-          _pickerError = '선택한 BDM 파일이 비어 있습니다.';
+          _pickerError = pickValidationError;
         });
         return;
       }

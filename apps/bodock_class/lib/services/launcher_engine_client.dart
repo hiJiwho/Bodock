@@ -106,9 +106,19 @@ class LauncherEngineClient {
 
     if (enableProcessSpawn && !kIsWeb && _ioBridge.isDesktop) {
       JvmEngineProcess? started;
+      var timedOutOrFailed = false;
+      final startFuture = _ioBridge.startJvmEngine();
+      unawaited(
+        startFuture.then((proc) {
+          if (timedOutOrFailed && proc != null) {
+            unawaited(proc.dispose());
+          }
+        }, onError: (_) {}),
+      );
       try {
-        started = await _ioBridge.startJvmEngine().timeout(_connectTimeout);
+        started = await startFuture.timeout(_connectTimeout);
       } catch (_) {
+        timedOutOrFailed = true;
         started = null;
       }
       if (started != null) {

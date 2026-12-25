@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <cmath>
+#include <limits>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -477,7 +478,8 @@ bool FlutterWindow::OnCreate() {
                 else if (auto wi = std::get_if<int>(&w_it->second)) w = static_cast<double>(*wi);
                 if (auto hd = std::get_if<double>(&h_it->second)) h = *hd;
                 else if (auto hi = std::get_if<int>(&h_it->second)) h = static_cast<double>(*hi);
-                if (w > 0.0 && h > 0.0) {
+                if (std::isfinite(w) && std::isfinite(h) &&
+                    w > 0.0 && h > 0.0 && w <= 16384.0 && h <= 16384.0) {
                   ClampAndCenterSubWindow(hwnd, w, h);
                 }
               }
@@ -540,14 +542,14 @@ bool FlutterWindow::OnCreate() {
           int pid = 0;
           if (call.arguments()) {
             if (auto v = std::get_if<int>(call.arguments())) pid = *v;
-            else if (auto v64 = std::get_if<int64_t>(call.arguments())) pid = static_cast<int>(*v64);
+            else if (auto v64 = std::get_if<int64_t>(call.arguments())) { if (*v64 >= 1 && *v64 <= static_cast<int64_t>(std::numeric_limits<int>::max())) pid = static_cast<int>(*v64); }
           }
           result->Success(flutter::EncodableValue(IsProcessAliveWin32(pid)));
         } else if (call.method_name() == "focusProcessWindow") {
           int pid = 0;
           if (call.arguments()) {
             if (auto v = std::get_if<int>(call.arguments())) pid = *v;
-            else if (auto v64 = std::get_if<int64_t>(call.arguments())) pid = static_cast<int>(*v64);
+            else if (auto v64 = std::get_if<int64_t>(call.arguments())) { if (*v64 >= 1 && *v64 <= static_cast<int64_t>(std::numeric_limits<int>::max())) pid = static_cast<int>(*v64); }
           }
           result->Success(flutter::EncodableValue(FocusProcessWindowWin32(pid)));
         } else if (call.method_name() == "restoreHomeFocus") {

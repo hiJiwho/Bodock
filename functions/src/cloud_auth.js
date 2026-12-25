@@ -262,9 +262,18 @@ export function createCloudAuthHandler(fetchImpl = fetch, options = {}) {
         );
       }
 
+      const MAX_AUTH_BODY_BYTES = 16 * 1024;
+      const declaredLen = Number(request.headers.get('content-length') || '0');
+      if (Number.isFinite(declaredLen) && declaredLen > MAX_AUTH_BODY_BYTES) {
+        return json({ ok: false, error: 'PAYLOAD_TOO_LARGE' }, 413, tokenHeaders);
+      }
       let body;
       try {
-        body = await request.json();
+        const rawText = await request.text();
+        if (new TextEncoder().encode(rawText).byteLength > MAX_AUTH_BODY_BYTES) {
+          return json({ ok: false, error: 'PAYLOAD_TOO_LARGE' }, 413, tokenHeaders);
+        }
+        body = JSON.parse(rawText);
       } catch {
         return json({ ok: false, error: 'Invalid JSON body' }, 400, tokenHeaders);
       }

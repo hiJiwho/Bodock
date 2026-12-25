@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:io';
@@ -89,7 +90,7 @@ class RemoteWallpaperService {
         final candidate = File(
           '${dir.path}${Platform.pathSeparator}$_cacheFilePrefix.$ext',
         );
-        if (await _isValidCachedFile(candidate)) {
+        if (!FileSystemEntity.isLinkSync(candidate.path) && await _isValidCachedFile(candidate)) {
           return candidate.path;
         }
       }
@@ -462,16 +463,38 @@ class RemoteWallpaperService {
     HttpClientResponse response, {
     required int maxBytes,
     required Duration timeout,
-  }) async {
+  }) {
+    final completer = Completer<Uint8List?>();
     final builder = BytesBuilder(copy: false);
     var total = 0;
-    await for (final chunk in response.timeout(timeout)) {
-      total += chunk.length;
-      if (total > maxBytes) {
-        return null;
-      }
-      builder.add(chunk);
+    StreamSubscription<List<int>>? sub;
+    Timer? timer;
+
+    void finish(Uint8List? value) {
+      if (completer.isCompleted) return;
+      timer?.cancel();
+      unawaited(sub?.cancel());
+      completer.complete(value);
     }
-    return builder.takeBytes();
+
+    timer = Timer(timeout, () => finish(null));
+    sub = response.listen(
+      (chunk) {
+        total += chunk.length;
+        if (total > maxBytes) {
+          finish(null);
+          return;
+        }
+        builder.add(chunk);
+      },
+      onError: (_) => finish(null),
+      onDone: () {
+        if (completer.isCompleted) return;
+        timer?.cancel();
+        completer.complete(builder.takeBytes());
+      },
+      cancelOnError: true,
+    );
+    return completer.future;
   }
 }

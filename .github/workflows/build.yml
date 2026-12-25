@@ -72,6 +72,7 @@ jobs:
           node --test tools/installer_tests/test_round29_sdk_and_hosting.mjs
           node --test tools/installer_tests/test_round30_csp_and_regressions.mjs
           node --test tools/installer_tests/test_round31_stage2_csp_and_regressions.mjs
+          node --test tools/installer_tests/test_round32_deep_audit.mjs
           python3 -m unittest -v tools/installer_tests/test_local_bridge_and_static.py
 
   build-android:

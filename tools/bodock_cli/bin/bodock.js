@@ -47,9 +47,14 @@ function validateManifest(manifest, moduleDir) {
     throw new Error(`Invalid layer "${manifest.layer}". Expected one of: ${validLayers.join(', ')}`);
   }
   if (manifest.layer !== 'secondmod' || !manifest.entry.startsWith('http')) {
-    const entryPath = path.join(moduleDir, manifest.entry);
+    const realRoot = fs.realpathSync(moduleDir);
+    const entryPath = path.resolve(realRoot, manifest.entry);
     if (!fs.existsSync(entryPath)) {
       throw new Error(`Entry file not found: ${entryPath}`);
+    }
+    const realEntry = fs.realpathSync(entryPath);
+    if (realEntry !== realRoot && !realEntry.startsWith(realRoot + path.sep)) {
+      throw new Error(`Entry path escapes module directory: ${manifest.entry}`);
     }
   }
 }
@@ -57,6 +62,10 @@ function validateManifest(manifest, moduleDir) {
 function cmdInit(id, flags) {
   if (!id) {
     console.error('Usage: bodock init <module-id> [--type=sysmod|firstmod|secondmod]');
+    process.exit(1);
+  }
+  if (!/^[a-z0-9][a-z0-9-]{1,63}$/.test(String(id))) {
+    console.error(`Invalid module id "${id}". Must match /^[a-z0-9][a-z0-9-]{1,63}$/`);
     process.exit(1);
   }
   const type = flags.type || 'firstmod';
@@ -189,12 +198,19 @@ function packModule(moduleDir, outDir) {
     '-c',
     `import os, sys, zipfile
 src, dst = sys.argv[1], sys.argv[2]
+real_src = os.path.realpath(src)
 with zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED) as zf:
-    for root, _, files in os.walk(src):
+    for root, dirs, files in os.walk(src, followlinks=False):
+        dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(root, d))]
         for f in sorted(files):
             if f.startswith('.') or f.endswith('.bodock'):
                 continue
             full = os.path.join(root, f)
+            if os.path.islink(full):
+                continue
+            real_full = os.path.realpath(full)
+            if not (real_full == real_src or real_full.startswith(real_src + os.sep)):
+                continue
             rel = os.path.relpath(full, src)
             zf.write(full, rel)
 `,

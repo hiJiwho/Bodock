@@ -11,7 +11,7 @@ export function adaptFetchHandler(handler, envProvider = () => process.env) {
       const rawProto = (req.headers['x-forwarded-proto'] || req.protocol || 'https').toString().split(',')[0].trim().toLowerCase();
       const proto = rawProto === 'http' ? 'http' : 'https';
       const rawHost = (req.headers['x-forwarded-host'] || req.headers.host || 'bodock.753210.xyz').toString().split(',')[0].trim();
-      const hostMatch = /^([A-Za-z0-9.-]+)(?::(\d{1,5}))?$/.exec(rawHost);
+      const hostMatch = /^((?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(?:\.(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?))*)(?::(\d{1,5}))?$/.exec(rawHost);
       const hostPort = hostMatch && hostMatch[2] ? Number(hostMatch[2]) : null;
       const host = hostMatch && (hostPort === null || (hostPort >= 1 && hostPort <= 65535))
         ? rawHost

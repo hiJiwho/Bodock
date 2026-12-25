@@ -1032,19 +1032,34 @@ async function handleUploadFile(request, authHeaders, corsHeaders, doFetch) {
     mimeType = sanitizeMimeType(String(form.get('mimeType') || uploaded.type || 'application/octet-stream'));
     const descField = form.get('description');
     if (typeof descField === 'string' && descField.trim()) {
-      description = descField.trim();
+      description = descField.trim().slice(0, 4096);
     }
     const appPropsField = form.get('appProperties');
     if (typeof appPropsField === 'string' && appPropsField.trim()) {
+      let parsedProps;
       try {
-        const parsedProps = JSON.parse(appPropsField);
-        if (!parsedProps || typeof parsedProps !== 'object' || Array.isArray(parsedProps)) {
-          return errorResponse('BAD_REQUEST', 'appProperties must be valid JSON object.', 400, corsHeaders);
-        }
-        appProperties = parsedProps;
+        parsedProps = JSON.parse(appPropsField);
       } catch {
         return errorResponse('BAD_REQUEST', 'appProperties must be valid JSON object.', 400, corsHeaders);
       }
+      if (!parsedProps || typeof parsedProps !== 'object' || Array.isArray(parsedProps)) {
+        return errorResponse('BAD_REQUEST', 'appProperties must be valid JSON object.', 400, corsHeaders);
+      }
+      const entries = Object.entries(parsedProps);
+      if (entries.length > 30) {
+        return errorResponse('BAD_REQUEST', 'appProperties cannot exceed 30 entries.', 400, corsHeaders);
+      }
+      const cleanProps = Object.create(null);
+      for (const [k, v] of entries) {
+        if (k === '__proto__' || k === 'constructor' || k === 'prototype') {
+          return errorResponse('BAD_REQUEST', 'Invalid key in appProperties.', 400, corsHeaders);
+        }
+        if (typeof v !== 'string') {
+          return errorResponse('BAD_REQUEST', 'appProperties values must be strings.', 400, corsHeaders);
+        }
+        cleanProps[k.slice(0, 124)] = v.slice(0, 124);
+      }
+      appProperties = { ...cleanProps };
     }
     contentBytes = new Uint8Array(await uploaded.arrayBuffer());
   } else {

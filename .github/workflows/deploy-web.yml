@@ -36,6 +36,7 @@ concurrency:
 jobs:
   deploy-firebase:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -76,6 +77,7 @@ jobs:
           node --test tools/installer_tests/test_round29_sdk_and_hosting.mjs
           node --test tools/installer_tests/test_round30_csp_and_regressions.mjs
           node --test tools/installer_tests/test_round31_stage2_csp_and_regressions.mjs
+          node --test tools/installer_tests/test_round32_deep_audit.mjs
 
       - name: Build Bo-dock Web (fast.bodock.753210.xyz & teach.753210.xyz)
         working-directory: Bodock/apps/bodock_class

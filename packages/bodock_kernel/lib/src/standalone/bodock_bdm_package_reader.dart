@@ -100,7 +100,8 @@ class BodockBdmPackageReader {
     final scheme = parsed?.scheme.toLowerCase() ?? '';
     if (parsed == null ||
         (scheme != 'http' && scheme != 'https') ||
-        parsed.host.isEmpty) {
+        parsed.host.isEmpty ||
+        parsed.userInfo.isNotEmpty) {
       throw BodockBdmPackageException(
         code: BodockBdmPackageErrorCodes.invalidUrl,
         message: 'manifest.url은 http 또는 https 스킴만 허용합니다: $trimmed',
@@ -136,13 +137,14 @@ class BodockBdmPackageReader {
       caseSensitive: false,
     );
     for (final segment in normalized.split('/')) {
-      if (segment == '..') {
+      if (segment == '..' || segment.contains(':')) {
         throw BodockBdmPackageException(
           code: BodockBdmPackageErrorCodes.unsafeEntryPath,
-          message: 'BDM ZIP 항목에 상위 디렉터리 이동(..) 경로는 허용되지 않습니다: $rawName',
+          message: 'BDM ZIP 항목에 허용되지 않은 경로 세그먼트가 포함되어 있습니다: $rawName',
         );
       }
-      if (segment.isNotEmpty && windowsReserved.hasMatch(segment)) {
+      final trimmedSeg = segment.replaceFirst(RegExp(r'[. ]+$'), '');
+      if (trimmedSeg.isNotEmpty && windowsReserved.hasMatch(trimmedSeg)) {
         throw BodockBdmPackageException(
           code: BodockBdmPackageErrorCodes.unsafeEntryPath,
           message: 'BDM ZIP 항목에 Windows 예약 장치명은 허용되지 않습니다: $rawName',

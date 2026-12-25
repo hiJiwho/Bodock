@@ -6,12 +6,12 @@ class BodockErrorSanitizer {
   BodockErrorSanitizer._();
 
   static final RegExp _querySecretPattern = RegExp(
-    r'''(\b(?:auth|key|api[_-]?key|apiKey|client[_-]?secret|clientSecret|session[_-]?token|sessionToken|id[_-]?token|idToken|refresh[_-]?token|refreshToken|access[_-]?token|accessToken|private[_-]?key|privateKey|code[_-]?verifier|codeVerifier|token|password|secret)=)([^&#;\s,"'\)\}]+)''',
+    r'''(\b(?:auth|key|api[_-]?key|apiKey|client[_-]?secret|clientSecret|session[_-]?token|sessionToken|id[_-]?token|idToken|refresh[_-]?token|refreshToken|access[_-]?token|accessToken|oauth[_-]?token|oauthToken|firebase[_-]?token|firebaseToken|custom[_-]?token|customToken|auth[_-]?token|authToken|csrf[_-]?token|csrfToken|private[_-]?key|privateKey|code[_-]?verifier|codeVerifier|token|password|secret)=)([^&#;\s,"'\)\}]+)''',
     caseSensitive: false,
   );
 
   static final RegExp _urlEncodedSecretPattern = RegExp(
-    r'''(\b(?:auth|key|api[_-]?key|apiKey|client[_-]?secret|clientSecret|session[_-]?token|sessionToken|id[_-]?token|idToken|refresh[_-]?token|refreshToken|access[_-]?token|accessToken|private[_-]?key|privateKey|code[_-]?verifier|codeVerifier|token|password|secret)%3D)((?:(?!%26)[^&\s"'\)\}])+)''',
+    r'''(\b(?:auth|key|api[_-]?key|apiKey|client[_-]?secret|clientSecret|session[_-]?token|sessionToken|id[_-]?token|idToken|refresh[_-]?token|refreshToken|access[_-]?token|accessToken|oauth[_-]?token|oauthToken|firebase[_-]?token|firebaseToken|custom[_-]?token|customToken|auth[_-]?token|authToken|csrf[_-]?token|csrfToken|private[_-]?key|privateKey|code[_-]?verifier|codeVerifier|token|password|secret)%3D)((?:(?!%26)[^&\s"'\)\}])+)''',
     caseSensitive: false,
   );
 
@@ -53,7 +53,7 @@ class BodockErrorSanitizer {
   );
 
   static final RegExp _jsonSecretPattern = RegExp(
-    r'("(?:idToken|id_token|refreshToken|refresh_token|accessToken|access_token|sessionToken|session_token|clientSecret|client_secret|privateKey|private_key|codeVerifier|code_verifier|cookie|authorization|password|apiKey|api_key|secret)"\s*:\s*")([^"]+)(")',
+    r'("(?:idToken|id_token|refreshToken|refresh_token|accessToken|access_token|oauthToken|oauth_token|firebaseToken|firebase_token|customToken|custom_token|authToken|auth_token|csrfToken|csrf_token|sessionToken|session_token|clientSecret|client_secret|privateKey|private_key|codeVerifier|code_verifier|x-api-key|cookie|authorization|password|apiKey|api_key|secret)"\s*:\s*")((?:\\.|[^"\\])+)(")',
     caseSensitive: false,
   );
 
@@ -63,9 +63,14 @@ class BodockErrorSanitizer {
 
   /// Returns a sanitized string with tokens, keys, passwords, URL credentials,
   /// and emails replaced with redaction placeholders.
+  static const int _maxSanitizeInputLength = 16384;
+
   static String sanitize(Object? value) {
     if (value == null) return '';
     var text = value.toString();
+    if (text.length > _maxSanitizeInputLength) {
+      text = '${text.substring(0, _maxSanitizeInputLength)}…<truncated>';
+    }
     text = text.replaceAllMapped(_urlCredentialsPattern, (m) => '${m[1]}***@');
     text = text.replaceAllMapped(_querySecretPattern, (m) => '${m[1]}***');
     text = text.replaceAllMapped(_urlEncodedSecretPattern, (m) => '${m[1]}***');
