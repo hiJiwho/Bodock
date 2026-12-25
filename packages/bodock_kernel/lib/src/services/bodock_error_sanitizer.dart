@@ -113,7 +113,7 @@ class BodockErrorSanitizer {
 /// Installs global Flutter framework and platform async error handlers that
 /// sanitize sensitive data before logging and prevent unhandled async crashes
 /// from terminating the app.
-void installBodockGlobalErrorHandlers({String appTag = 'Bo-dock'}) {
+void installBodockGlobalErrorHandlers({String appTag = 'Bodock'}) {
   final previousFlutterError = FlutterError.onError;
   FlutterError.onError = (FlutterErrorDetails details) {
     final safeMsg = BodockErrorSanitizer.sanitize(details.exceptionAsString());

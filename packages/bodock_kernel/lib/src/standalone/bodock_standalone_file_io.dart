@@ -94,7 +94,7 @@ String _sanitizePickerTitle(String title) {
               '\$owner.Width = 1; \$owner.Height = 1; '
               '\$owner.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen; '
               '\$d = New-Object System.Windows.Forms.OpenFileDialog; '
-              "\$d.Filter = 'Bo-dock Module (*.BDM;*.flutter.BDM;*.web.BDM)|*.BDM;*.bdm|All Files (*.*)|*.*'; "
+              "\$d.Filter = 'Bodock Module (*.BDM;*.flutter.BDM;*.web.BDM)|*.BDM;*.bdm|All Files (*.*)|*.*'; "
               "\$d.Title = '$safeTitle'; "
               'try { '
               '\$owner.Show(); \$owner.Activate(); '
@@ -119,7 +119,7 @@ String _sanitizePickerTitle(String title) {
           '--file-selection',
           '--modal',
           '--title=$safeTitle',
-          '--file-filter=Bo-dock Module (*.BDM) | *.BDM *.bdm *.flutter.BDM *.web.BDM',
+          '--file-filter=Bodock Module (*.BDM) | *.BDM *.bdm *.flutter.BDM *.web.BDM',
           '--file-filter=All Files | *',
         ],
       );

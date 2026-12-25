@@ -549,7 +549,7 @@ abstract class BodockOsApi {
     int port = 0,
     required BodockLoopbackCallback onCallback,
     String htmlResponse =
-        '<html><head><meta charset="utf-8"></head><body><h3>Bo-dock 인증이 완료되었습니다. 이 탭을 닫아도 됩니다.</h3></body></html>',
+        '<html><head><meta charset="utf-8"></head><body><h3>Bodock 인증이 완료되었습니다. 이 탭을 닫아도 됩니다.</h3></body></html>',
   });
 
   Future<void> stopLoopback(int port);
@@ -880,7 +880,7 @@ class BodockWidgetContext {
   }
 }
 
-/// Reusable dark-glass Bo-dock Home Screen Widget Card container.
+/// Reusable dark-glass Bodock Home Screen Widget Card container.
 class BodockWidgetCard extends StatelessWidget {
   final String title;
   final IconData icon;
@@ -967,7 +967,7 @@ abstract class BodockModuleSlotApi {
 // 4. Unified Module Context
 // =============================================================================
 
-/// Entry-point context passed to System and First-Party Bo-dock modules.
+/// Entry-point context passed to System and First-Party Bodock modules.
 class BodockModuleContext {
   final String moduleId;
   final BodockTier tier;
@@ -1801,7 +1801,7 @@ class DefaultBodockOsApi extends BodockOsApi {
     int port = 0,
     required BodockLoopbackCallback onCallback,
     String htmlResponse =
-        '<html><head><meta charset="utf-8"></head><body><h3>Bo-dock 인증이 완료되었습니다. 이 탭을 닫아도 됩니다.</h3></body></html>',
+        '<html><head><meta charset="utf-8"></head><body><h3>Bodock 인증이 완료되었습니다. 이 탭을 닫아도 됩니다.</h3></body></html>',
   }) async {
     if (kIsWeb) return 0;
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, port);

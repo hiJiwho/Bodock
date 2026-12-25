@@ -83,7 +83,7 @@
     if (code >= 0xac00 && code <= 0xd7a3) {
       return (code - 0xac00) % 28 !== 0 ? '은' : '는';
     }
-    // Common ASCII/English endings (e.g., Codock Studio -> 는, Bo-dock -> 은)
+    // Common ASCII/English endings (e.g., Codock Studio -> 는, Bodock -> 은)
     const lower = lastChar.toLowerCase();
     if ('aeiouyrw'.includes(lower)) return '는';
     if (/[a-z0-9]/.test(lower)) return '은';
@@ -102,7 +102,7 @@
       Array.isArray(selectedApps) &&
       selectedApps.length === 1 &&
       String(selectedApps[0] || '').toLowerCase() === 'codock';
-    return isCodockOnly ? 'Codock 통합 인스톨러' : 'Bo-dock 통합 인스톨러';
+    return isCodockOnly ? 'Codock 통합 인스톨러' : 'Bodock 통합 인스톨러';
   }
 
   function safeHttpsUrl(rawUrl) {
@@ -724,14 +724,14 @@
       } else if (state.phase === STATES.UNSUPPORTED) {
         el.panelUnsupported.classList.remove('hidden');
         el.panelUnsupportedText.textContent =
-          '선택한 앱은 현재 OS를 지원하지 않습니다. (Codock Studio는 Windows · macOS 전용이며, Android는 Bo-dock만 지원합니다.)';
+          '선택한 앱은 현재 OS를 지원하지 않습니다. (Codock Studio는 Windows · macOS 전용이며, Android는 Bodock만 지원합니다.)';
       } else if (state.phase === STATES.ANDROID_DOWNLOAD) {
         el.panelAndroid.classList.remove('hidden');
         const bodock = getAppMeta(state.manifest, 'bodock');
         const apk = bodock && bodock.platforms && bodock.platforms.android;
         if (apk && apk.downloadUrl) {
           el.androidDownloadBtn.href = safeHttpsUrl(apk.downloadUrl);
-          el.androidDownloadBtn.textContent = `Bo-dock Android APK 다운로드 (${apk.fileName})`;
+          el.androidDownloadBtn.textContent = `Bodock Android APK 다운로드 (${apk.fileName})`;
         }
         if (bodock && bodock.releasePageUrl) {
           el.androidReleaseLink.href = safeHttpsUrl(bodock.releasePageUrl);

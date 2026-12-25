@@ -64,7 +64,7 @@ void main() {
         );
         await tester.pump();
 
-        await tester.tap(find.text('Bo-dock 모듈'));
+        await tester.tap(find.text('Bodock 모듈'));
         await tester.pump();
 
         // ClockDock
@@ -88,7 +88,7 @@ void main() {
     );
 
     testWidgets(
-      '(b) Windows/macOS/Android system apps (win:, WIN:, C:\\...\\app.exe, notepad.lnk, etc.) NEVER appear in Bo-dock 모듈 tab',
+      '(b) Windows/macOS/Android system apps (win:, WIN:, C:\\...\\app.exe, notepad.lnk, etc.) NEVER appear in Bodock 모듈 tab',
       (tester) async {
         final manager = BodockModuleManager();
 
@@ -162,11 +162,11 @@ void main() {
         );
         await tester.pump();
 
-        // Switch to "Bo-dock 모듈" tab
-        await tester.tap(find.text('Bo-dock 모듈'));
+        // Switch to "Bodock 모듈" tab
+        await tester.tap(find.text('Bodock 모듈'));
         await tester.pump();
 
-        // Official Bo-dock module appears
+        // Official Bodock module appears
         expect(find.text('ClockDock'), findsOneWidget);
 
         // ZERO OS system apps may appear
@@ -178,7 +178,7 @@ void main() {
         expect(find.text('Android Settings'), findsNothing);
         expect(find.text('Sneaky Backslash URL'), findsNothing);
 
-        // Switch to "시스템 앱" tab — Bo-dock system modules only; OS apps & regular modules must NOT appear
+        // Switch to "시스템 앱" tab — Bodock system modules only; OS apps & regular modules must NOT appear
         await tester.tap(find.text('시스템 앱'));
         await tester.pump();
         expect(find.text('ClockDock'), findsNothing);
@@ -190,7 +190,7 @@ void main() {
         expect(find.text('Android Settings'), findsNothing);
         expect(find.text('Sneaky Backslash URL'), findsNothing);
 
-        // Switch to "Windows 앱" tab — OS installed apps appear there, Bo-dock module does not
+        // Switch to "Windows 앱" tab — OS installed apps appear there, Bodock module does not
         await tester.tap(find.text('Windows 앱'));
         await tester.pump();
         expect(find.text('ClockDock'), findsNothing);
@@ -244,19 +244,19 @@ void main() {
         );
         await tester.pump();
 
-        // Switch to "Bo-dock 모듈" tab
-        await tester.tap(find.text('Bo-dock 모듈'));
+        // Switch to "Bodock 모듈" tab
+        await tester.tap(find.text('Bodock 모듈'));
         await tester.pump();
 
         // Separate official and 3rd-party sections
-        expect(find.text('공식 Bo-dock 모듈'), findsOneWidget);
+        expect(find.text('공식 Bodock 모듈'), findsOneWidget);
         expect(find.text('서드파티 모듈'), findsOneWidget);
 
         // 3rd-party badge shown on QuizMaster
         expect(find.text('서드파티'), findsOneWidget);
         expect(find.text('QuizMaster'), findsOneWidget);
 
-        // Quick "+ 서드파티 모듈 설치" chip/button in Bo-dock 모듈 tab header
+        // Quick "+ 서드파티 모듈 설치" chip/button in Bodock 모듈 tab header
         final installChip = find.byKey(
           const Key('all_apps_install_third_party_button'),
         );

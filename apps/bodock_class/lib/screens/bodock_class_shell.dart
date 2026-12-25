@@ -23,7 +23,7 @@ import '../theme/boardest_theme.dart';
 import '../utils/responsive.dart';
 import 'home_screen.dart';
 
-/// Top-level Bo-dock Launcher shell:
+/// Top-level Bodock Launcher shell:
 /// - Bootstraps Layer 1A System Modules + Layer 1B First-Party Modules
 /// - Hosts the AOSP Launcher3 HomeScreen with ultra-fine 15×9 / 9×15 grid
 /// - Dispatches modules via [BodockModuleLauncher] (popup modals vs full-screen)
@@ -34,7 +34,7 @@ class BodockClassShell extends StatefulWidget {
 
   final String? initialDeepLink;
 
-  /// Collects user-visible Bo-dock drawer modules for [manager], keeping legacy
+  /// Collects user-visible Bodock drawer modules for [manager], keeping legacy
   /// raw IDs (such as `DriveManager`) hidden while ensuring a CloudDock entry
   /// point always exists even before store modules are updated.
   @visibleForTesting
@@ -651,7 +651,7 @@ class _BodockClassShellState extends State<BodockClassShell>
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-              '최신 Bo-dock 커널(v${BodockKernelUpdateService.currentVersion})을 사용 중입니다.',
+              '최신 Bodock 커널(v${BodockKernelUpdateService.currentVersion})을 사용 중입니다.',
             ),
           ),
         );
@@ -664,7 +664,7 @@ class _BodockClassShellState extends State<BodockClassShell>
         MaterialBanner(
           backgroundColor: const Color(0xFF1E293B),
           content: Text(
-            'Bo-dock 커널 업데이트 (v${info.latestVersion})가 있습니다.',
+            'Bodock 커널 업데이트 (v${info.latestVersion})가 있습니다.',
             style: const TextStyle(color: Colors.white),
           ),
           actions: [
@@ -693,7 +693,7 @@ class _BodockClassShellState extends State<BodockClassShell>
         String statusText = info.releaseNotes;
         return StatefulBuilder(
           builder: (ctx, setDlgState) => AlertDialog(
-            title: Text('Bo-dock 커널 업데이트 (v${info.latestVersion})'),
+            title: Text('Bodock 커널 업데이트 (v${info.latestVersion})'),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1429,7 +1429,7 @@ class _BodockClassShellState extends State<BodockClassShell>
     await showGeneralDialog<void>(
       context: context,
       barrierDismissible: true,
-      barrierLabel: 'Bo-dock 설정 닫기',
+      barrierLabel: 'Bodock 설정 닫기',
       barrierColor: Colors.black.withValues(alpha: 0.62),
       transitionDuration: bodockMotionDuration(context, const Duration(milliseconds: 180)),
       pageBuilder: (ctx, _, _) => StatefulBuilder(
@@ -1502,7 +1502,7 @@ class _BodockClassShellState extends State<BodockClassShell>
                                     const SizedBox(width: 4),
                                     const Expanded(
                                       child: Text(
-                                        'Bo-dock 설정',
+                                        'Bodock 설정',
                                         style: TextStyle(
                                           color: Colors.white,
                                           fontSize: 18,
@@ -1792,7 +1792,7 @@ class _BodockClassShellState extends State<BodockClassShell>
                                             color: Color(0xFF22D3EE),
                                           ),
                                           title: const Text(
-                                            'Bo-dock 스토어 열기',
+                                            'Bodock 스토어 열기',
                                             style:
                                                 TextStyle(color: Colors.white),
                                           ),
@@ -1923,7 +1923,7 @@ class _BodockClassShellState extends State<BodockClassShell>
                                                   color: Colors.white),
                                             ),
                                             subtitle: const Text(
-                                              '부팅 시 Bo-dock 자동 실행',
+                                              '부팅 시 Bodock 자동 실행',
                                               style: TextStyle(
                                                 color: Color(0xFF94A3B8),
                                                 fontSize: 12.5,
@@ -2007,7 +2007,7 @@ class _BodockClassShellState extends State<BodockClassShell>
                                             color: Color(0xFF34D399),
                                           ),
                                           title: const Text(
-                                            'Bo-dock 커널 업데이트 확인',
+                                            'Bodock 커널 업데이트 확인',
                                             style:
                                                 TextStyle(color: Colors.white),
                                           ),
@@ -2068,7 +2068,7 @@ class _BodockClassShellState extends State<BodockClassShell>
   List<BodockModuleManifest> _collectDrawerModules() =>
       collectDrawerModulesForManager(_manager);
 
-  /// Collects user-visible Bo-dock drawer modules for [manager], keeping legacy
+  /// Collects user-visible Bodock drawer modules for [manager], keeping legacy
   /// raw IDs (such as `DriveManager`) hidden while ensuring a CloudDock entry
   /// point always exists even before store modules are updated.
   @visibleForTesting
@@ -2160,9 +2160,9 @@ class _BodockClassShellState extends State<BodockClassShell>
     final entries = <_QuickLauncherEntry>[
       const _QuickLauncherEntry(
         moduleId: 'sys-store',
-        title: 'Bo-dock 스토어',
-        rawName: 'Bo-dock Store',
-        developer: 'Bo-dock',
+        title: 'Bodock 스토어',
+        rawName: 'Bodock Store',
+        developer: 'Bodock',
         version: '',
         isThirdParty: false,
         iconData: Icons.storefront_rounded,
@@ -2193,7 +2193,7 @@ class _BodockClassShellState extends State<BodockClassShell>
     final items = <LauncherItem>[
       LauncherItem(
         id: id--,
-        title: 'Bo-dock 스토어',
+        title: 'Bodock 스토어',
         itemType: AospFavorites.itemTypeApplication,
         packageName: 'bodock.module.sys-store',
         url: 'bodock://sys-store',
@@ -3197,7 +3197,7 @@ class _BodockClassShellState extends State<BodockClassShell>
       return BodockBootstrapScreen(
         manager: _manager,
         presetId: _manager.userRole,
-        title: 'Bo-dock',
+        title: 'Bodock',
         onReady: () {
           if (!mounted) return;
           setState(() => _ready = true);

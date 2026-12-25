@@ -73,7 +73,7 @@ void main() {
           'category': 'thirdparty',
           'description': 'Interactive quiz plugin',
           'permissions': ['kv', 'toast', 'net'],
-          'developer': 'Bo-dock Community Lab',
+          'developer': 'Bodock Community Lab',
           'website': 'https://plugins.bodock.dev/quiz',
           'minKernelVersion': '7.1.0',
         };
@@ -87,7 +87,7 @@ void main() {
         expect(manifest.isThirdParty, isTrue);
         expect(manifest.isService, isFalse);
         expect(manifest.permissions, ['kv', 'toast', 'net']);
-        expect(manifest.developer, 'Bo-dock Community Lab');
+        expect(manifest.developer, 'Bodock Community Lab');
         expect(manifest.website, 'https://plugins.bodock.dev/quiz');
         expect(manifest.minKernelVersion, '7.1.0');
       },

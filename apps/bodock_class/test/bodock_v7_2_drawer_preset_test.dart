@@ -16,7 +16,7 @@ void main() {
 
   group('AllAppsDrawer v0.7.2.0 fixes (filter, dedup PenDock, Windows launch)', () {
     testWidgets(
-      'keeps system apps out of Bo-dock tab, removes duplicate PenDock, and opens ClockDock/EatDock after dismiss',
+      'keeps system apps out of Bodock tab, removes duplicate PenDock, and opens ClockDock/EatDock after dismiss',
       (tester) async {
         final manager = BodockModuleManager();
         final openedModules = <String>[];
@@ -60,7 +60,7 @@ void main() {
             packageName: 'bodock:sys-auth',
             url: 'bodock://sys-auth',
           ),
-          // Windows OS system app (must NOT leak into Bo-dock tab)
+          // Windows OS system app (must NOT leak into Bodock tab)
           const LauncherItem(
             id: 6,
             title: '메모장',
@@ -87,8 +87,8 @@ void main() {
         );
         await tester.pump();
 
-        // Switch to "Bo-dock 모듈" filter tab
-        await tester.tap(find.text('Bo-dock 모듈'));
+        // Switch to "Bodock 모듈" filter tab
+        await tester.tap(find.text('Bodock 모듈'));
         await tester.pump();
 
         // System app "메모장" and internal "Auth Service" must not appear
@@ -117,7 +117,7 @@ void main() {
 
   group('Boardest Class Dashboard Preset & Floating Widget Host', () {
     test(
-      'default first-install workspace starts clean with zero pre-placed home widgets and Bo-dock Store in hotseat',
+      'default first-install workspace starts clean with zero pre-placed home widgets and Bodock Store in hotseat',
       () async {
         final client = LauncherEngineClient(enableProcessSpawn: false);
         final state = await client.connect();

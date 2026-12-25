@@ -5,7 +5,7 @@
   "display": "standalone",
   "background_color": "#0175C2",
   "theme_color": "#0175C2",
-  "description": "Bo-dock 교실 전자칠판 스마트 런처",
+  "description": "Bodock 교실 전자칠판 스마트 런처",
   "orientation": "portrait-primary",
   "prefer_related_applications": false,
   "icons": [

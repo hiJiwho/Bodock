@@ -283,7 +283,7 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
                 BorderRadius.circular(AospThemeTokens.dialogCornerRadius),
           ),
           title: Text(
-            'Bo-dock 런처 정보',
+            'Bodock 런처 정보',
             style: TextStyle(color: _settings.onSurface),
           ),
           content: SingleChildScrollView(
@@ -479,7 +479,7 @@ class _HomeSettingsScreenState extends State<HomeSettingsScreen> {
                       // 8. About Launcher3 (verbatim commit 2663cf0 + backend info)
                       _buildTapPreference(
                         key: const Key('pref_about_launcher3'),
-                        title: 'Bo-dock 런처 정보',
+                        title: 'Bodock 런처 정보',
                         summary:
                             'AOSP 커밋 2663cf0 · ${widget.backend.label}',
                         summaryKey: const Key('engine_backend_badge'),

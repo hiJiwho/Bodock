@@ -8,8 +8,8 @@ import '../services/bodock_customization_service.dart';
 import '../services/windows_desktop_shell_service.dart';
 import '../utils/responsive.dart';
 
-/// Bo-dock Class App Drawer with explicit separation between
-/// [Bo-dock 모듈] and [시스템 앱], plus per-item photo/label customization.
+/// Bodock Class App Drawer with explicit separation between
+/// [Bodock 모듈] and [시스템 앱], plus per-item photo/label customization.
 class BodockDrawerSheet extends StatefulWidget {
   const BodockDrawerSheet({
     super.key,
@@ -31,7 +31,7 @@ class BodockDrawerSheet extends StatefulWidget {
 }
 
 class _BodockDrawerSheetState extends State<BodockDrawerSheet> {
-  int _tabIndex = 0; // 0 = Bo-dock 모듈, 1 = 시스템 앱
+  int _tabIndex = 0; // 0 = Bodock 모듈, 1 = 시스템 앱
   String _query = '';
 
   Future<void> _showCustomizeDialog(String targetId, String defaultLabel) async {
@@ -115,7 +115,7 @@ class _BodockDrawerSheetState extends State<BodockDrawerSheet> {
                             value: 0,
                             icon: isCompact ? null : const Icon(Icons.extension),
                             label: Text(
-                              'Bo-dock 모듈 (${modules.length})',
+                              'Bodock 모듈 (${modules.length})',
                               maxLines: 1,
                               softWrap: false,
                               overflow: TextOverflow.ellipsis,
@@ -139,7 +139,7 @@ class _BodockDrawerSheetState extends State<BodockDrawerSheet> {
                     ),
                     const SizedBox(width: 8),
                     IconButton.filledTonal(
-                      tooltip: 'Bo-dock 스토어',
+                      tooltip: 'Bodock 스토어',
                       icon: const Icon(Icons.storefront),
                       onPressed: () {
                         Navigator.pop(context);
@@ -153,7 +153,7 @@ class _BodockDrawerSheetState extends State<BodockDrawerSheet> {
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                 child: TextField(
                   decoration: InputDecoration(
-                    hintText: _tabIndex == 0 ? 'Bo-dock 모듈 검색...' : '시스템 앱 검색...',
+                    hintText: _tabIndex == 0 ? 'Bodock 모듈 검색...' : '시스템 앱 검색...',
                     prefixIcon: const Icon(Icons.search),
                     filled: true,
                     fillColor: const Color(0xFF1E293B),
@@ -189,7 +189,7 @@ class _BodockDrawerSheetState extends State<BodockDrawerSheet> {
             mainAxisSize: MainAxisSize.min,
             children: [
               const Text(
-                '설치된 Bo-dock 모듈이 없습니다.',
+                '설치된 Bodock 모듈이 없습니다.',
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 12),
@@ -202,7 +202,7 @@ class _BodockDrawerSheetState extends State<BodockDrawerSheet> {
                   widget.onOpenStore();
                 },
                 icon: const Icon(Icons.storefront),
-                label: const Text('Bo-dock 스토어에서 설치'),
+                label: const Text('Bodock 스토어에서 설치'),
               ),
             ],
           ),
@@ -244,7 +244,7 @@ class _BodockDrawerSheetState extends State<BodockDrawerSheet> {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Bo-dock 스토어',
+                  'Bodock 스토어',
                   maxLines: 2,
                   textAlign: TextAlign.center,
                   overflow: TextOverflow.ellipsis,

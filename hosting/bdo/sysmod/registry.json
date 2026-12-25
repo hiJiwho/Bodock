@@ -39,7 +39,7 @@
     },
     {
       "id": "sys-auth",
-      "name": "Bo-dock 3원화 인증 서비스",
+      "name": "Bodock 3원화 인증 서비스",
       "version": "2.0.0",
       "layer": "sysmod",
       "description": "Web QR 1초 승인, Boardest 6자리 Steganography OTP, Google OAuth 2.0 PKCE & Passkey 세션 관리",
@@ -63,7 +63,7 @@
     },
     {
       "id": "sys-drive",
-      "name": "Bo-dock Google Drive 교안 서비스",
+      "name": "Bodock Google Drive 교안 서비스",
       "version": "2.0.0",
       "layer": "sysmod",
       "description": "Google Drive bst-save(수업 교안), bst-pen(학급별 판서), bst-textbookpro(TBP 교과서) 통합 동기화 서비스",
@@ -87,7 +87,7 @@
     },
     {
       "id": "sys-neis",
-      "name": "Bo-dock 학교 정보(NEIS·컴시간) 서비스",
+      "name": "Bodock 학교 정보(NEIS·컴시간) 서비스",
       "version": "2.0.0",
       "layer": "sysmod",
       "description": "나이스 급식·학사일정 API 및 컴시간 시간표 조회 + 로컬 캐시 우선 서비스",
@@ -135,7 +135,7 @@
     },
     {
       "id": "sys-rtdb",
-      "name": "Bo-dock Firebase RTDB 서비스",
+      "name": "Bodock Firebase RTDB 서비스",
       "version": "2.0.0",
       "layer": "sysmod",
       "description": "Firebase Zero-Waste 원칙 기반 실시간 통신(1회 출석 신고, 24시간 온라인 판별, 급식 호출, 쪽지, 수행평가)",
@@ -183,7 +183,7 @@
     },
     {
       "id": "sys-store",
-      "name": "Bo-dock 스토어 서비스",
+      "name": "Bodock 스토어 서비스",
       "version": "2.0.0",
       "layer": "sysmod",
       "description": "모듈 레지스트리 조회, 버전 비교, 무음 핫스왑 다운로드 및 설치 관리 서비스",
@@ -210,7 +210,7 @@
     },
     {
       "id": "oobe",
-      "name": "Bo-dock OOBE 설정",
+      "name": "Bodock OOBE 설정",
       "version": "1.0.0",
       "tier": "system",
       "layer": "sysmod",

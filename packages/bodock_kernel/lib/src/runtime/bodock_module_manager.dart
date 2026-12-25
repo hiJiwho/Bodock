@@ -137,13 +137,13 @@ class BodockTeacherAuthResult {
       };
 }
 
-/// Bo-dock Layer 0 Hot-Swap Module Manager.
+/// Bodock Layer 0 Hot-Swap Module Manager.
 /// Downloads, verifies (SHA-256), unpacks, and updates `.bodock` bundles
 /// from both the Layer 1A system module registry (`https://bdo.web.app/sysmod/registry.json`)
 /// and the public store registry (`https://bodock.web.app/store/registry.json`,
 /// with fallback to `https://hijiwho.github.io/Bodock-store/registry.json`)
-/// without reinstalling the Bo-dock binary.
-/// Lightweight immutable alert pushed from Firebase RTDB to a classroom Bo-dock client
+/// without reinstalling the Bodock binary.
+/// Lightweight immutable alert pushed from Firebase RTDB to a classroom Bodock client
 /// (e.g. meal call or teacher message).
 class BodockClassroomAlert {
   const BodockClassroomAlert({
@@ -338,7 +338,7 @@ class BodockModuleManager extends ChangeNotifier {
   BodockHostApi? _hostApi;
   BodockHostApiDispatcher? _hostApiDispatcher;
 
-  /// Unified [BodockHostApi] adapter exposing Bo-dock Host services
+  /// Unified [BodockHostApi] adapter exposing Bodock Host services
   /// (school, timetable, cloud, TBP, PDF) under the same contract as
   /// [BodockStandaloneHostApi].
   BodockHostApi get hostApi => _hostApi ??=
@@ -1441,7 +1441,7 @@ class BodockModuleManager extends ChangeNotifier {
     'timetable',
   ];
 
-  /// Built-in Bo-dock first-party & system module catalog ensuring split modules
+  /// Built-in Bodock first-party & system module catalog ensuring split modules
   /// (ClockDock, TimetableDock, EatDock, CloudDock, TaskDock, PenDock, RandomDock,
   /// FilesDock, TeacherDock, StudentDock, sys-hwp) are always registered.
   static const List<BodockModuleManifest> builtInCatalogModules = [
@@ -1742,6 +1742,7 @@ class BodockModuleManager extends ChangeNotifier {
   int _classroomSseRetryCount = 0;
   bool _classroomAlertDesired = false;
   final Map<String, Future<void>> _inFlightModuleOps = {};
+  Future<void>? _persistInstalledChain;
 
   String? get classroomAuthIdToken => _classroomAuthIdToken;
   BodockClassroomAuthSession? get classroomAuthSession => _classroomAuthSession;
@@ -2116,7 +2117,7 @@ class BodockModuleManager extends ChangeNotifier {
 
   bool _lowSpecMode = false;
 
-  /// Whether Bo-dock low-spec / performance mode is enabled (persisted).
+  /// Whether Bodock low-spec / performance mode is enabled (persisted).
   bool get lowSpecMode => _lowSpecMode;
 
   /// Polling fallback interval for RTDB sync timers (SSE remains real-time).
@@ -2746,7 +2747,7 @@ class BodockModuleManager extends ChangeNotifier {
           layer: BodockLayer.sysmod,
           entry: 'logic.js',
           category: 'system',
-          description: 'Bo-dock 세컨드/서드파티 인앱 웹 컨테이너',
+          description: 'Bodock 세컨드/서드파티 인앱 웹 컨테이너',
           icon: 'language',
           accentColor: '#00F5D4',
         );
@@ -3103,7 +3104,7 @@ class BodockModuleManager extends ChangeNotifier {
     return 0;
   }
 
-  /// Launches Bo-dock Teacher Google OAuth (defaults to [BodockDomains.loginPortalBaseUrl];
+  /// Launches Bodock Teacher Google OAuth (defaults to [BodockDomains.loginPortalBaseUrl];
   /// callers such as `apps/bodock_class` may pass [BodockDomains.loginPortalFallbackUrl])
   /// with a local loopback callback server (`127.0.0.1:1217`, fallback ephemeral port),
   /// persists teacher credentials, and auto-runs [lookupSchoolById] when `schoolId` is returned.
@@ -3239,7 +3240,7 @@ class BodockModuleManager extends ChangeNotifier {
           req.response
             ..statusCode = HttpStatus.notFound
             ..headers.contentType = ContentType.text
-            ..write('Bo-dock OAuth listener active.');
+            ..write('Bodock OAuth listener active.');
           await req.response.close();
           return;
         }
@@ -3527,9 +3528,9 @@ class BodockModuleManager extends ChangeNotifier {
     final safeSchool = const HtmlEscape().convert(schoolName);
     final title = success ? 'Boardest 교사 로그인 완료' : '로그인 실패';
     final desc = success
-        ? '${safeTeacher.isNotEmpty ? '$safeTeacher 선생님, ' : ''}Bo-dock 연결이 완료되었습니다'
-            '${safeSchool.isNotEmpty ? ' ($safeSchool)' : ''}. 이 창을 닫고 Bo-dock으로 돌아가세요.'
-        : '교사 계정 인증에 실패했습니다. Bo-dock 앱에서 다시 시도해 주세요.';
+        ? '${safeTeacher.isNotEmpty ? '$safeTeacher 선생님, ' : ''}Bodock 연결이 완료되었습니다'
+            '${safeSchool.isNotEmpty ? ' ($safeSchool)' : ''}. 이 창을 닫고 Bodock으로 돌아가세요.'
+        : '교사 계정 인증에 실패했습니다. Bodock 앱에서 다시 시도해 주세요.';
     return '''
 <!doctype html>
 <html lang="ko">
@@ -3878,14 +3879,18 @@ class BodockModuleManager extends ChangeNotifier {
       if (raw != null && raw.isNotEmpty) {
         try {
           for (final m in BodockModuleManifest.decodeList(raw)) {
-            _installed[m.id] = m;
+            final existing = _installed[m.id];
+            if (existing == null || isNewerVersion(m.version, existing.version)) {
+              _installed[m.id] = m;
+            }
           }
         } catch (err) {
           debugPrint('[BodockModuleManager] suppressed error: $err');
         }
       }
-      if (!isStandalone && _ensureCoreSystemServicesRegistered()) {
-        await _persistInstalled();
+      if (!isStandalone) {
+        // Sub-window is read-only for global prefs keys: seed in memory only.
+        _ensureCoreSystemServicesRegistered();
       }
       final rawIcons = prefs.getString(_customIconsPrefKey);
       if (rawIcons != null && rawIcons.isNotEmpty) {
@@ -3978,7 +3983,10 @@ class BodockModuleManager extends ChangeNotifier {
       if (raw != null && raw.isNotEmpty) {
         try {
           for (final m in BodockModuleManifest.decodeList(raw)) {
-            _installed[m.id] = m;
+            final existing = _installed[m.id];
+            if (existing == null || isNewerVersion(m.version, existing.version)) {
+              _installed[m.id] = m;
+            }
           }
         } catch (err) {
           debugPrint('[BodockModuleManager] suppressed error: $err');
@@ -5609,13 +5617,13 @@ class BodockModuleManager extends ChangeNotifier {
               ...saved,
               'schoolName': (saved['schoolName']?.toString().isNotEmpty ?? false)
                   ? saved['schoolName']
-                  : (_schoolName.isNotEmpty ? _schoolName : 'Bo-dock 스마트 스쿨'),
+                  : (_schoolName.isNotEmpty ? _schoolName : 'Bodock 스마트 스쿨'),
             };
           }
           return {
             ..._buildProfilePayload(),
             'schoolName':
-                _schoolName.isNotEmpty ? _schoolName : 'Bo-dock 스마트 스쿨',
+                _schoolName.isNotEmpty ? _schoolName : 'Bodock 스마트 스쿨',
           };
         case 'getBellSchedule':
           return {
@@ -7583,6 +7591,9 @@ class BodockModuleManager extends ChangeNotifier {
         addedAny = true;
       }
     }
+    if (addedAny) {
+      _installedModulesVersion++;
+    }
     return addedAny;
   }
 
@@ -8044,7 +8055,7 @@ class BodockModuleManager extends ChangeNotifier {
     }
   }
 
-  /// Fetches the public Bo-dock Store registry (primary: GitHub Raw `main`,
+  /// Fetches the public Bodock Store registry (primary: GitHub Raw `main`,
   /// fallback: [storeRegistryUrl] -> [fallbackRegistryUrl] `hijiwho.github.io/Bodock-store`).
   Future<BodockRegistry> fetchRegistry({bool force = false}) async {
     if (isStandalone) {
@@ -8249,7 +8260,8 @@ class BodockModuleManager extends ChangeNotifier {
 
     final total = toInstall.length;
     if (total == 0) {
-      if (_ensureCoreSystemServicesRegistered()) {
+      final seeded = _ensureCoreSystemServicesRegistered();
+      if (seeded) {
         await _persistInstalled();
       }
       onProgress?.call(
@@ -8258,7 +8270,9 @@ class BodockModuleManager extends ChangeNotifier {
         orderedTargets.length,
         orderedTargets.length,
       );
-      notifyListeners();
+      if (seeded || _availableUpdates.isNotEmpty) {
+        _safeNotifyListeners();
+      }
       return;
     }
 
@@ -8946,6 +8960,13 @@ class BodockModuleManager extends ChangeNotifier {
           uri: uri,
         );
       }
+      final ct = (resp.headers['content-type'] ?? '').toLowerCase();
+      if (ct.contains('text/html')) {
+        throw HttpException(
+          '패키지 대신 HTML 페이지가 응답되었습니다 (content-type: $ct)',
+          uri: uri,
+        );
+      }
       return _extractAndInstallThirdPartyArchive(
         resp.bodyBytes,
         sourceUrl: trimmed,
@@ -9043,7 +9064,7 @@ class BodockModuleManager extends ChangeNotifier {
         rawBytes[2] == 0x45 &&
         rawBytes[3] == 0x43) {
       throw FormatException(
-        '암호화된 BDEC 패키지(${fileName ?? '파일'})는 서드파티 아카이브로 직접 열 수 없습니다. Bo-dock 스토어 카탈로그에서 설치해 주세요.',
+        '암호화된 BDEC 패키지(${fileName ?? '파일'})는 서드파티 아카이브로 직접 열 수 없습니다. Bodock 스토어 카탈로그에서 설치해 주세요.',
       );
     }
     try {
@@ -9355,7 +9376,7 @@ class BodockModuleManager extends ChangeNotifier {
         onProgress: (status, p, _, _) => onProgress?.call(status, p * 0.45),
       );
 
-      onProgress?.call('Bo-dock 스토어 레지스트리 연결 중...', 0.5);
+      onProgress?.call('Bodock 스토어 레지스트리 연결 중...', 0.5);
       final reg = await fetchRegistry(force: true);
       final preset = reg.presets[presetId];
       final targetIds = preset?.modules ?? reg.modules.map((m) => m.id).toList();
@@ -9375,7 +9396,7 @@ class BodockModuleManager extends ChangeNotifier {
           await installModule(remote);
         }
       }
-      onProgress?.call('Bo-dock 모듈 구성 완료!', 1.0);
+      onProgress?.call('Bodock 모듈 구성 완료!', 1.0);
     } catch (e) {
       // Offline-first: proceed with cached local modules if network is unavailable.
       onProgress?.call('오프라인 캐시 모드로 시작합니다.', 1.0);
@@ -12839,12 +12860,30 @@ widget root = BodockWebView(url: data.url, moduleId: data.targetModuleId);
     return stack;
   }
 
-  Future<void> _persistInstalled() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _installedPrefKey,
-      BodockModuleManifest.encodeList(_installed.values.toList()),
-    );
+  Future<void> _persistInstalled() {
+    final prev = _persistInstalledChain ?? Future<void>.value();
+    late final Future<void> current;
+    current = prev.catchError((_) {}).then((_) async {
+      final prefs = await BodockSafePrefsGuard.safeGetInstance();
+      if (prefs == null) {
+        debugPrint('[BodockModuleManager] _persistInstalled skipped: prefs unavailable');
+        return;
+      }
+      // Encode inside the serialized turn so the newest _installed snapshot wins.
+      final ok = await prefs.setString(
+        _installedPrefKey,
+        BodockModuleManifest.encodeList(_installed.values.toList()),
+      );
+      if (!ok) {
+        debugPrint('[BodockModuleManager] _persistInstalled returned false');
+      }
+    }).whenComplete(() {
+      if (identical(_persistInstalledChain, current)) {
+        _persistInstalledChain = null;
+      }
+    });
+    _persistInstalledChain = current;
+    return current;
   }
 }
 

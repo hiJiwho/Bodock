@@ -1,5 +1,5 @@
 name: bodock_standalone
-description: "Bo-dock Standalone Runner — Run any eligible .BDM module (e.g. TBP Viewer, PDF Viewer) directly with bodock_kernel only."
+description: "Bodock Standalone Runner — Run any eligible .BDM module (e.g. TBP Viewer, PDF Viewer) directly with bodock_kernel only."
 publish_to: 'none'
 version: 0.9.7+0
 

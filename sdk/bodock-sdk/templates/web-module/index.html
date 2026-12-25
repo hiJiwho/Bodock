@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>__MODULE_NAME__ · Bo-dock Module</title>
+  <title>__MODULE_NAME__ · Bodock Module</title>
   <script>
     window.__BODOCK_MODULE_ID__ = '__MODULE_ID__';
   </script>
@@ -294,7 +294,7 @@
         <div class="brand-icon">BD</div>
         <div>
           <h1 id="moduleTitle">__MODULE_NAME__</h1>
-          <p id="sdkSubtitle">Bo-dock Third-Party Web Module</p>
+          <p id="sdkSubtitle">Bodock Third-Party Web Module</p>
         </div>
       </div>
       <div id="runtimeBadge" class="badge">
@@ -389,13 +389,13 @@
         badge.className = 'badge ' + (sdk.isNative ? 'native' : 'mock');
         badge.innerHTML =
           '<span class="dot"></span><span>' +
-          (sdk.isNative ? 'Bo-dock Native' : 'Local Dev Mock') +
+          (sdk.isNative ? 'Bodock Native' : 'Local Dev Mock') +
           ' · SDK v' + sdk.version +
           '</span>';
 
         var titleEl = document.getElementById('moduleTitle');
         if (titleEl.textContent === '__MODULE_NAME__') {
-          titleEl.textContent = 'Bo-dock Web Starter';
+          titleEl.textContent = 'Bodock Web Starter';
         }
 
         async function loadProfile() {

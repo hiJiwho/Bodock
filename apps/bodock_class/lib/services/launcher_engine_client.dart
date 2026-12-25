@@ -607,7 +607,7 @@ class _FallbackWorkspaceMirror {
       _hotseat.addAll(const [
         LauncherItem(
           id: 14,
-          title: 'Bo-dock 스토어',
+          title: 'Bodock 스토어',
           itemType: AospFavorites.itemTypeApplication,
           container: AospFavorites.containerHotseat,
           screenId: 0,
@@ -650,7 +650,7 @@ class _FallbackWorkspaceMirror {
   /// Workspace items (seeded with PenDock shortcut card only when [seedDefaultSystemApps] is true).
   final List<LauncherItem> _items = [];
 
-  /// Hotseat dock items (seeded with Bo-dock Store & PenDock only when [seedDefaultSystemApps] is true).
+  /// Hotseat dock items (seeded with Bodock Store & PenDock only when [seedDefaultSystemApps] is true).
   final List<LauncherItem> _hotseat = [];
 
   EngineWorkspaceState restoreFromMap(

@@ -151,7 +151,7 @@ void main() {
     );
 
     testWidgets(
-      '2) OOBE role selection says Bo-dock and school registration uses 753210.xyz with Korean placeholder',
+      '2) OOBE role selection says Bodock and school registration uses 753210.xyz with Korean placeholder',
       (tester) async {
         tester.view.physicalSize = const Size(1280, 1000);
         tester.view.devicePixelRatio = 1.0;
@@ -167,14 +167,14 @@ void main() {
             home: BodockOobeFallback(
               manager: manager,
               presetId: 'class',
-              title: 'Bo-dock',
+              title: 'Bodock',
               onReady: () {},
             ),
           ),
         );
         await tester.pumpAndSettle();
 
-        expect(find.textContaining('Bo-dock 환경'), findsOneWidget);
+        expect(find.textContaining('Bodock 환경'), findsOneWidget);
         expect(find.textContaining('Boardest 환경'), findsNothing);
 
         // Advance to school registration

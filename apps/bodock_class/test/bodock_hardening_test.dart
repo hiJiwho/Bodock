@@ -31,7 +31,7 @@ void main() {
     ('4x2_std', Size(360, 200), 4, 2),
   ];
 
-  testWidgets('All 7 Bo-dock widgets render without overflow at all sizes',
+  testWidgets('All 7 Bodock widgets render without overflow at all sizes',
       (tester) async {
     final errors = <FlutterErrorDetails>[];
     final prevHandler = FlutterError.onError;
@@ -84,7 +84,7 @@ void main() {
     }
   });
 
-  testWidgets('WidgetsPickerSheet renders all Bo-dock widget previews cleanly',
+  testWidgets('WidgetsPickerSheet renders all Bodock widget previews cleanly',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -112,7 +112,7 @@ void main() {
     expect(find.text('CloudDock'), findsAtLeastNWidgets(1));
   });
 
-  test('WorkspacePersistenceService saves and restores Bo-dock widgets & icons',
+  test('WorkspacePersistenceService saves and restores Bodock widgets & icons',
       () async {
     SharedPreferences.setMockInitialValues({});
     final client1 = LauncherEngineClient(enableProcessSpawn: false);
@@ -195,7 +195,7 @@ void main() {
     final apps = [
       const LauncherItem(
         id: -1,
-        title: 'Bo-dock 스토어',
+        title: 'Bodock 스토어',
         itemType: AospFavorites.itemTypeApplication,
         packageName: 'bodock.module.sys-store',
         url: 'bodock://sys-store',
@@ -203,7 +203,7 @@ void main() {
       ),
       const LauncherItem(
         id: -2,
-        title: 'Bo-dock 급식',
+        title: 'Bodock 급식',
         itemType: AospFavorites.itemTypeApplication,
         packageName: 'bodock.module.mod-meal',
         url: 'bodock://mod-meal',
@@ -234,30 +234,30 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('전체'), findsOneWidget);
-    expect(find.text('Bo-dock 모듈'), findsOneWidget);
+    expect(find.text('Bodock 모듈'), findsOneWidget);
     expect(find.text('시스템 앱'), findsOneWidget);
     expect(find.text('Windows 앱'), findsOneWidget);
 
-    await tester.tap(find.text('Bo-dock 모듈'));
+    await tester.tap(find.text('Bodock 모듈'));
     await tester.pumpAndSettle();
-    expect(find.text('Bo-dock 급식'), findsOneWidget);
-    expect(find.text('Bo-dock 스토어'), findsNothing);
+    expect(find.text('Bodock 급식'), findsOneWidget);
+    expect(find.text('Bodock 스토어'), findsNothing);
     expect(find.text('Calculator'), findsNothing);
 
     await tester.tap(find.text('시스템 앱'));
     await tester.pumpAndSettle();
-    expect(find.text('Bo-dock 스토어'), findsOneWidget);
-    expect(find.text('Bo-dock 급식'), findsNothing);
+    expect(find.text('Bodock 스토어'), findsOneWidget);
+    expect(find.text('Bodock 급식'), findsNothing);
     expect(find.text('Calculator'), findsNothing);
 
     await tester.tap(find.text('Windows 앱'));
     await tester.pumpAndSettle();
     expect(find.text('Calculator'), findsOneWidget);
-    expect(find.text('Bo-dock 스토어'), findsNothing);
-    expect(find.text('Bo-dock 급식'), findsNothing);
+    expect(find.text('Bodock 스토어'), findsNothing);
+    expect(find.text('Bodock 급식'), findsNothing);
   });
 
-  testWidgets('Tapping Bo-dock big clock widget routes to mod-clock',
+  testWidgets('Tapping Bodock big clock widget routes to mod-clock',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
     String? openedModule;

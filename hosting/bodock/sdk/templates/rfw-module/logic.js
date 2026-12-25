@@ -1,4 +1,4 @@
-// Bo-dock Native RFW + JS Popup Module Starter
+// Bodock Native RFW + JS Popup Module Starter
 
 function getInitialState() {
   return {
@@ -7,7 +7,7 @@ function getInitialState() {
     mealSummary: '오늘의 급식 미리보기 대기 중',
     counter: 0,
     counterText: '0회',
-    statusText: '준비됨 · Bo-dock RFW v0.7.0.0'
+    statusText: '준비됨 · Bodock RFW v0.7.0.0'
   };
 }
 
@@ -56,7 +56,7 @@ async function onEvent(name, args, state, sys) {
       try {
         const profile = await sys.ipc.call('sys-school', 'getProfile', {});
         if (profile) {
-          schoolName = profile.schoolName || 'Bo-dock 스마트 스쿨';
+          schoolName = profile.schoolName || 'Bodock 스마트 스쿨';
           classLabel = `${profile.grade || 1}학년 ${profile.classNo || 1}반 · ${profile.role || 'class'}`;
         }
       } catch (err) {

@@ -189,7 +189,7 @@ bool bodockWebOpenModulePopup({
     if (activePopup is html.Window) {
       final doc = activePopup.document;
       if (doc is html.HtmlDocument) {
-        doc.title = 'Bo-dock · $title';
+        doc.title = 'Bodock · $title';
         final styleEl = html.StyleElement()
           ..text =
               'html,body{margin:0;height:100%;background:#0b1020;color:#f8fafc;'
@@ -205,7 +205,7 @@ bool bodockWebOpenModulePopup({
           body.children.clear();
           body.append(html.DivElement()..classes.add('spinner'));
           body.append(
-            html.ParagraphElement()..text = 'Bo-dock · $safeTitle 여는 중…',
+            html.ParagraphElement()..text = 'Bodock · $safeTitle 여는 중…',
           );
         }
       }
@@ -1040,7 +1040,7 @@ void bodockWebBroadcastCloudSession(Map<String, dynamic> payload) {
 void bodockWebResetCloudSessionBusForTest() {}
 
 /// Embeds raw HTML (e.g. a downloaded web .BDM module stored in browser storage)
-/// inside an iframe via `srcdoc`, injecting the Bo-dock widget prelude and
+/// inside an iframe via `srcdoc`, injecting the Bodock widget prelude and
 /// validating host `postMessage` bridge traffic.
 Widget bodockWebEmbedHtml(
   String htmlContent,

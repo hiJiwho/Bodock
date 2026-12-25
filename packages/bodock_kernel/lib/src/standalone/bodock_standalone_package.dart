@@ -487,7 +487,7 @@ class BodockStandaloneBdmSource {
       case 'pdf-viewer':
         return 'PDF 뷰어';
       default:
-        return canonicalId.isEmpty ? 'Bo-dock Standalone' : canonicalId;
+        return canonicalId.isEmpty ? 'Bodock Standalone' : canonicalId;
     }
   }
 

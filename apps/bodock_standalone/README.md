@@ -1,4 +1,4 @@
-# Bo-dock Standalone Runner (`apps/bodock_standalone`)
+# Bodock Standalone Runner (`apps/bodock_standalone`)
 
 시스템 모듈 등 호스트 의존 모듈(`store`, `auth`, `school`, `neis`, `cloud-core` 등)을 제외한 `.BDM` 모듈(예: `tbp-viewer`, `pdf-viewer`, 1st/2nd/3rd-party 모듈)을 **`.BDM` 파일 + `bodock_kernel`만 결합해 단독 Flutter 앱(Windows / Web)으로 실행**하는 경량 호스트 셸입니다.
 

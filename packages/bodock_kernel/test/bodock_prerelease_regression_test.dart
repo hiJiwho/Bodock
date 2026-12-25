@@ -400,7 +400,7 @@ void main() {
           home: BodockOobeFallback(
             manager: manager,
             presetId: 'class',
-            title: 'Bo-dock Class',
+            title: 'Bodock Class',
             onReady: () {},
           ),
         ),
@@ -408,7 +408,7 @@ void main() {
       for (var i = 0; i < 10; i++) {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
         await tester.pump();
-        if (find.text('Bo-dock 초기 설정 · STEP 1 / 3').evaluate().isNotEmpty) {
+        if (find.text('Bodock 초기 설정 · STEP 1 / 3').evaluate().isNotEmpty) {
           break;
         }
       }
@@ -417,13 +417,13 @@ void main() {
       HttpOverrides.global = prevOverrides;
 
       // STEP 1 / 3: Role selection
-      expect(find.text('Bo-dock 초기 설정 · STEP 1 / 3'), findsOneWidget);
+      expect(find.text('Bodock 초기 설정 · STEP 1 / 3'), findsOneWidget);
 
       // Advance to STEP 2 / 3: School registration
       await tester.tap(find.textContaining('모드로 계속'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
-      expect(find.text('Bo-dock 초기 설정 · STEP 2 / 3'), findsOneWidget);
+      expect(find.text('Bodock 초기 설정 · STEP 2 / 3'), findsOneWidget);
 
       await tester.ensureVisible(find.text('다음: 역할별 모듈 선택'));
       await tester.tap(find.text('다음: 역할별 모듈 선택'));
@@ -431,7 +431,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
-      expect(find.text('Bo-dock 초기 설정 · STEP 3 / 3'), findsOneWidget);
+      expect(find.text('Bodock 초기 설정 · STEP 3 / 3'), findsOneWidget);
       // Teacher-only module must NOT appear in classroom OOBE
       expect(find.textContaining('교사 통합 허브'), findsNothing);
       // Legacy DriveManager must NOT appear

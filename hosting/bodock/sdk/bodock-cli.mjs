@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Bo-dock Third-Party Module CLI (v2.0.0)
+ * Bodock Third-Party Module CLI (v2.0.0)
  * Zero-dependency Node.js 18+ CLI for scaffolding, validating, developing, and packing .web.BDM modules.
  *
  * Commands:
@@ -54,7 +54,7 @@ export function isForbiddenPermission(perm) {
 
 function printUsage() {
   console.log(`
-Bo-dock Module CLI v${SDK_VERSION} (4-Tier Third-Party Web SDK)
+Bodock Module CLI v${SDK_VERSION} (4-Tier Third-Party Web SDK)
 
 Usage:
   npx bodock-sdk init <id> [--type=html|url] [--name="My Module"] [--url="https://..."]
@@ -202,7 +202,7 @@ export function cmdInit(positionals, flags) {
       html = html
         .replace(/__MODULE_ID__/g, () => moduleId)
         .replace(/__MODULE_NAME__/g, () => safeDisplayName)
-        .replace(/<title>.*?<\/title>/, () => `<title>${safeDisplayName} · Bo-dock Module</title>`);
+        .replace(/<title>.*?<\/title>/, () => `<title>${safeDisplayName} · Bodock Module</title>`);
       fs.writeFileSync(indexPath, html, 'utf8');
     }
     const widgetPath = path.join(targetDir, 'widget.html');
@@ -215,7 +215,7 @@ export function cmdInit(positionals, flags) {
     }
   }
 
-  console.log(`\n[OK] Created Bo-dock Tier-3 (${type.toUpperCase()}) module at: ${targetDir}`);
+  console.log(`\n[OK] Created Bodock Tier-3 (${type.toUpperCase()}) module at: ${targetDir}`);
   console.log(`     id:   ${moduleId}`);
   console.log(`     name: ${displayName}`);
   console.log(`     tier: third (web.BDM)`);
@@ -772,7 +772,7 @@ iframe{width:${wPx}px;height:${hPx}px;border:1px solid #3B82F6;border-radius:18p
   }
 
   server.listen(port, host, () => {
-    console.log(`\n[Bo-dock Dev Server] v${SDK_VERSION} (Local Mock Mode + Hot Reload)`);
+    console.log(`\n[Bodock Dev Server] v${SDK_VERSION} (Local Mock Mode + Hot Reload)`);
     console.log(`  Serving: ${absDir}`);
     console.log(`  URL:     http://${host}:${port}/`);
     console.log(`  Press Ctrl+C to stop.\n`);

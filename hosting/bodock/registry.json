@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "platform": "Bo-dock Store",
+  "platform": "Bodock Store",
   "generatedAt": "2026-12-19T17:42:15.055Z",
   "storeUrl": "https://hijiwho.github.io/Bodock-store/",
   "portalUrl": "https://bodock.753210.xyz",
@@ -426,7 +426,7 @@
     {
       "id": "store",
       "package": "store",
-      "name": "Bo-dock 스토어",
+      "name": "Bodock 스토어",
       "description": "Schema v3 store catalog, semver comparison, silent background A/B update planner, and module installation UI.",
       "version": "2.0.0",
       "tier": "system",
@@ -1359,7 +1359,7 @@
       "icon": "scoreboard",
       "accentColor": "#F59E0B",
       "developer": {
-        "name": "Bo-dock Community",
+        "name": "Bodock Community",
         "github": "@hiJiwho"
       },
       "presentation": "modal",

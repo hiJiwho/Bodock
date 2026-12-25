@@ -712,7 +712,7 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
 
   Widget _buildSettingsScreen() {
     return MaterialApp(
-      title: widget.launchConfig.title ?? 'Bo-dock Standalone',
+      title: widget.launchConfig.title ?? 'Bodock Standalone',
       debugShowCheckedModeBanner: false,
       theme: _lightTheme(),
       darkTheme: _darkTheme(),
@@ -836,7 +836,7 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
     final originLabel = parsed?.origin ?? remoteUrl;
 
     return MaterialApp(
-      title: widget.launchConfig.title ?? 'Bo-dock Standalone',
+      title: widget.launchConfig.title ?? 'Bodock Standalone',
       debugShowCheckedModeBanner: false,
       theme: _lightTheme(),
       darkTheme: _darkTheme(),
@@ -848,7 +848,7 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
             children: [
               Icon(Icons.security_rounded, size: 20),
               SizedBox(width: 8),
-              Text('Bo-dock Standalone'),
+              Text('Bodock Standalone'),
             ],
           ),
         ),
@@ -1123,7 +1123,7 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
         bodockStandaloneSupportsWebDrop || widget.webDropRegistrar != null;
 
     return MaterialApp(
-      title: widget.launchConfig.title ?? 'Bo-dock Standalone',
+      title: widget.launchConfig.title ?? 'Bodock Standalone',
       debugShowCheckedModeBanner: false,
       theme: _lightTheme(),
       darkTheme: _darkTheme(),
@@ -1135,7 +1135,7 @@ class _BodockStandaloneRunnerAppState extends State<BodockStandaloneRunnerApp> {
             children: [
               Icon(Icons.apps_rounded, size: 20),
               SizedBox(width: 8),
-              Text('Bo-dock Standalone'),
+              Text('Bodock Standalone'),
             ],
           ),
           actions: [

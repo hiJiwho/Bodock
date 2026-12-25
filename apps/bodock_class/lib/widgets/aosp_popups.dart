@@ -74,7 +74,7 @@ Future<HomeOptionAction?> showHomeOptionsPopup(
         key: const Key('home_option_bodock_settings'),
         value: HomeOptionAction.bodockSettings,
         icon: Icons.tune_rounded,
-        label: 'Bo-dock 설정',
+        label: 'Bodock 설정',
         settings: settings,
       ),
       _aospPopupItem(

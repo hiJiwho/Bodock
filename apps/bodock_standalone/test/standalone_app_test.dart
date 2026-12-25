@@ -104,7 +104,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Bo-dock Standalone'), findsOneWidget);
+    expect(find.text('Bodock Standalone'), findsOneWidget);
     expect(
       find.text('BDM 패키지를 지정해 Standalone 앱으로 실행하세요.'),
       findsOneWidget,

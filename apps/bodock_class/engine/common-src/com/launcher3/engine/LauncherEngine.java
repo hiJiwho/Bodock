@@ -149,9 +149,9 @@ public class LauncherEngine {
      * res/xml/default_workspace_4x4.xml conventions.
      */
     private void seedDefaultWorkspace() {
-        // Row 0: Bo-dock Big Clock widget (4x2) — zero fake dummy apps
+        // Row 0: Bodock Big Clock widget (4x2) — zero fake dummy apps
         ItemInfo bigClock = new ItemInfo();
-        bigClock.title = "Bo-dock 큰 시계";
+        bigClock.title = "Bodock 큰 시계";
         bigClock.itemType = Favorites.ITEM_TYPE_CUSTOM_APPWIDGET;
         bigClock.packageName = "widget.bodock_big_clock";
         bigClock.url = "widget://bodock_big_clock";
@@ -162,8 +162,8 @@ public class LauncherEngine {
         bigClock.minSpanY = 1;
         addDesktopItem(bigClock, 0, 0, 0);
 
-        // Hotseat dock: Bo-dock Store
-        addHotseatApp("Bo-dock 스토어", "bodock.module.sys-store", "bodock://sys-store", 0xFF00C2A8, 0);
+        // Hotseat dock: Bodock Store
+        addHotseatApp("Bodock 스토어", "bodock.module.sys-store", "bodock://sys-store", 0xFF00C2A8, 0);
     }
 
     private ItemInfo makeApp(String title, String packageName, String url, int colorValue) {

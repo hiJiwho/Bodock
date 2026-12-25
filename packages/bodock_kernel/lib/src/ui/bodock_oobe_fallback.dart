@@ -20,7 +20,7 @@ enum _BootstrapStep {
 }
 
 /// First-boot Layer 0 bootstrap & Boardest-style OOBE screen
-/// (unified Bo-dock):
+/// (unified Bodock):
 ///
 /// 1. Auto-download & verify all required Layer 1A System Modules
 ///    from `https://bdo.web.app/sysmod/registry.json`.
@@ -59,7 +59,7 @@ class BodockOobeFallback extends StatefulWidget {
 
 class _BodockOobeFallbackState extends State<BodockOobeFallback> {
   _BootstrapStep _step = _BootstrapStep.loadingSystem;
-  String _status = 'Bo-dock 시스템 모듈(Layer 1A) 초기화 중...';
+  String _status = 'Bodock 시스템 모듈(Layer 1A) 초기화 중...';
   String? _subStatus;
   double _progress = 0.05;
   String? _error;
@@ -170,7 +170,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
         widget.manager.hasAllRequiredSystemModules) {
       if (mounted) {
         setState(() {
-          _status = 'Bo-dock 준비 중...';
+          _status = 'Bodock 준비 중...';
           _subStatus = null;
           _progress = 0.55;
         });
@@ -231,7 +231,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
     if (widget.manager.oobeCompleted) {
       if (mounted) {
         setState(() {
-          _status = 'Bo-dock 시작 준비 완료!';
+          _status = 'Bodock 시작 준비 완료!';
           _subStatus = null;
           _progress = 1.0;
         });
@@ -244,7 +244,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
     try {
       if (mounted) {
         setState(() {
-          _status = 'Bo-dock 스토어 카탈로그 불러오는 중...';
+          _status = 'Bodock 스토어 카탈로그 불러오는 중...';
           _subStatus = '역할별 공식 퍼스트파티 모듈 목록 확인 중...';
           _progress = 0.80;
         });
@@ -368,7 +368,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
     setState(() {
       _loggingInTeacher = true;
       _teacherAuthError = null;
-      _teacherAuthMessage = '브라우저에서 Bo-dock Google 교사 로그인을 완료해 주세요...';
+      _teacherAuthMessage = '브라우저에서 Bodock Google 교사 로그인을 완료해 주세요...';
       _schoolIdError = null;
     });
 
@@ -754,7 +754,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
                 ),
               ),
               child: Text(
-                'Bo-dock 초기 설정 · STEP $currentStep / $totalSteps',
+                'Bodock 초기 설정 · STEP $currentStep / $totalSteps',
                 style: const TextStyle(
                   color: BodockColors.cyan,
                   fontSize: 11,
@@ -820,7 +820,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
           step: _BootstrapStep.roleSelection,
           heading: '사용 역할을 선택해 주세요',
           subtitle:
-              '핵심 시스템 모듈(${BodockModuleManager.requiredSystemModuleIds.length}개)이 준비되었습니다. 선택한 역할에 맞는 Bo-dock 환경과 스토어 모듈을 구성합니다.',
+              '핵심 시스템 모듈(${BodockModuleManager.requiredSystemModuleIds.length}개)이 준비되었습니다. 선택한 역할에 맞는 Bodock 환경과 스토어 모듈을 구성합니다.',
         ),
         const SizedBox(height: 20),
         for (final role in roles) ...[
@@ -1065,7 +1065,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
                   label: Text(
                     _loggingInTeacher
                         ? 'Google 교사 로그인 대기 중...'
-                        : 'Google 계정으로 교사 로그인 (Bo-dock)',
+                        : 'Google 계정으로 교사 로그인 (Bodock)',
                     style: const TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 14,
@@ -1325,7 +1325,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
                           ),
                           SizedBox(width: 6),
                           Text(
-                            'NEIS · Bo-dock 학교 연동 완료',
+                            'NEIS · Bodock 학교 연동 완료',
                             style: TextStyle(
                               color: BodockColors.cyan,
                               fontSize: 12,

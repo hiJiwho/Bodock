@@ -62,7 +62,7 @@ void main() {
                 icon: const Icon(Icons.arrow_back_rounded),
                 onPressed: () => popped = true,
               ),
-              title: const Text('Bo-dock 스토어'),
+              title: const Text('Bodock 스토어'),
             ),
             body: BodockStoreView(
               manager: manager,

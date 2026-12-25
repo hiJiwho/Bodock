@@ -16,7 +16,7 @@ import '../theme/aosp_theme.dart';
 import '../utils/responsive.dart';
 
 /// Authentic Android 15 Material You AOSP widgets, Translucent Wallpaper-Aware
-/// Glass Bo-dock live school widgets, and native Android System AppWidget hosting.
+/// Glass Bodock live school widgets, and native Android System AppWidget hosting.
 class WebWidgetCard extends StatelessWidget {
   const WebWidgetCard({
     super.key,
@@ -779,7 +779,7 @@ class WebWidgetCard extends StatelessWidget {
             ? schedule.schoolName
             : (schedule.activePeriod != null
                 ? '${schedule.activePeriod}교시'
-                : 'Bo-dock');
+                : 'Bodock');
         break;
       case 'bodock_remaining_time':
         accent = const Color(0xFF38BDF8);
@@ -3680,7 +3680,7 @@ class _ResizeDotHandle extends StatelessWidget {
 }
 
 // =============================================================================
-// Wave 3B-2 Interactive & Fluid Bo-dock Home Widgets
+// Wave 3B-2 Interactive & Fluid Bodock Home Widgets
 // =============================================================================
 
 /// Interactive `RandomDock` (`bodock_random_picker`) Home Widget:

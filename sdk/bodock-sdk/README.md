@@ -1,10 +1,10 @@
-# Bo-dock Third-Party Module SDK (`bodock-sdk` v2.0.0)
+# Bodock Third-Party Module SDK (`bodock-sdk` v2.0.0)
 
-누구나 HTML5 웹 앱 또는 HTTPS URL 기반으로 Bo-dock **Tier 3 서드파티 모듈 (`.web.BDM`)** 을 제작·로컬 개발·검증·패키징할 수 있는 공식 NPM 패키지 및 제로 의존성 SDK입니다.
+누구나 HTML5 웹 앱 또는 HTTPS URL 기반으로 Bodock **Tier 3 서드파티 모듈 (`.web.BDM`)** 을 제작·로컬 개발·검증·패키징할 수 있는 공식 NPM 패키지 및 제로 의존성 SDK입니다.
 
 - **NPM 패키지**: `bodock-sdk` (`npx bodock-sdk ...`, `npm i bodock-sdk`)
 - **TypeScript 타입 정의**: `bodock-sdk.d.ts` (내장)
-- **Bo-dock Store PR 제출**: `https://github.com/hiJiwho/Bodock-store`
+- **Bodock Store PR 제출**: `https://github.com/hiJiwho/Bodock-store`
 
 ---
 
@@ -25,7 +25,7 @@ npx bodock-sdk init school-wiki --type=url --url="https://example.com" --name="�
 ```bash
 npx bodock-sdk dev ./classroom-poll --port=4173
 ```
-브라우저에서 `http://127.0.0.1:4173/` 를 열면 **Local Dev Mock Mode**가 자동 활성화되어, Bo-dock 앱 없이도 학교 프로필·급식·학사일정·시간표·KV·테마·토스트를 즉시 테스트할 수 있습니다. 파일을 저장하면 브라우저가 자동으로 새로고침됩니다.
+브라우저에서 `http://127.0.0.1:4173/` 를 열면 **Local Dev Mock Mode**가 자동 활성화되어, Bodock 앱 없이도 학교 프로필·급식·학사일정·시간표·KV·테마·토스트를 즉시 테스트할 수 있습니다. 파일을 저장하면 브라우저가 자동으로 새로고침됩니다.
 
 ### 3. 매니페스트 및 권한 검증 (`validate`)
 ```bash

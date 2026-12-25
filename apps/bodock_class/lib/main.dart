@@ -51,7 +51,7 @@ class BodockClassApp extends StatelessWidget {
   Widget build(BuildContext context) {
     final a11y = BodockAccessibilityFlags.of(context);
     return MaterialApp(
-      title: 'Bo-dock',
+      title: 'Bodock',
       debugShowCheckedModeBanner: false,
       scrollBehavior: const _AospScrollBehavior(),
       localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
@@ -90,7 +90,7 @@ class Launcher3App extends StatelessWidget {
       fontFamilyFallback: BoardestTokens.fontFamilyFallback,
     );
     return MaterialApp(
-      title: 'Bo-dock',
+      title: 'Bodock',
       debugShowCheckedModeBanner: false,
       scrollBehavior: const _AospScrollBehavior(),
       localizationsDelegates: const <LocalizationsDelegate<dynamic>>[

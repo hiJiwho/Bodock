@@ -1,7 +1,7 @@
 import '../evc/bodock_bdm_spec.dart';
 import '../models/bodock_module.dart';
 
-/// Result of evaluating whether a Bo-dock module can be detached and run
+/// Result of evaluating whether a Bodock module can be detached and run
 /// as a standalone app using only its `.BDM` package + `bodock_kernel`.
 class BodockStandaloneEligibility {
   const BodockStandaloneEligibility({
@@ -43,13 +43,13 @@ class BodockStandaloneUnsupportedModuleException implements Exception {
       'BodockStandaloneUnsupportedModuleException($moduleId): ${eligibility.reason}';
 }
 
-/// Policy defining which Bo-dock modules can be detached into standalone apps
+/// Policy defining which Bodock modules can be detached into standalone apps
 /// (`BDM` + `bodock_kernel`) versus which modules are strictly host-dependent
 /// OS infrastructure (`*.sys.BDM`).
 class BodockStandalonePolicy {
   BodockStandalonePolicy._();
 
-  /// Host-dependent system modules that implement Bo-dock OS core services
+  /// Host-dependent system modules that implement Bodock OS core services
   /// and cannot run detached as standalone user apps.
   static const Set<String> hostDependentSystemModules = <String>{
     'store',
@@ -138,7 +138,7 @@ class BodockStandalonePolicy {
         hostDependent: true,
         detachableViewer: false,
         reason:
-            '호스트 의존 시스템 모듈($canonical)은 Bo-dock 호스트 전용이므로 Standalone 앱으로 단독 실행할 수 없습니다.',
+            '호스트 의존 시스템 모듈($canonical)은 Bodock 호스트 전용이므로 Standalone 앱으로 단독 실행할 수 없습니다.',
       );
     }
 
