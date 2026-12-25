@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kPrimaryButton;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -614,7 +614,7 @@ class BodockTbpAnnotationStore {
           Map<String, dynamic>.from(decoded),
         );
       }
-    } catch (_) {}
+    } catch (err) { debugPrint('[BodockTbpViewer] suppressed error: $err'); }
     return const BodockTbpViewerStateData();
   }
 
@@ -622,7 +622,7 @@ class BodockTbpAnnotationStore {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(storageKeyForUrl(url), jsonEncode(data.toJson()));
-    } catch (_) {}
+    } catch (err) { debugPrint('[BodockTbpViewer] suppressed error: $err'); }
   }
 }
 
@@ -1238,7 +1238,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
               List<BodockPenStroke>.from(_penController.strokes);
           _lastStrokeCount = _penController.strokes.length;
           return;
-        } catch (_) {}
+        } catch (err) { debugPrint('[BodockTbpViewer] suppressed error: $err'); }
       }
       _penController.clear();
       _pageStrokesMemory[memKey] = <BodockPenStroke>[];
@@ -1602,7 +1602,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
       } else {
         _snapshotCurrentStrokesIntoMaps();
       }
-    } catch (_) {}
+    } catch (err) { debugPrint('[BodockTbpViewer] suppressed error: $err'); }
   }
 
   void _applyZoomFactorForWidth(double width) {
@@ -1635,7 +1635,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
           _pageStrokesMemory[_currentClassCacheKey] =
               List<BodockPenStroke>.from(_penController.strokes);
           _lastStrokeCount = _penController.strokes.length;
-        } catch (_) {} finally {
+        } catch (err) { debugPrint('[BodockTbpViewer] suppressed error: $err'); } finally {
           _isSwitchingPage = false;
         }
       }
@@ -1725,7 +1725,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     _lastReclaimFocusAt = now;
     try {
       await _webViewController.reclaimHostFocus();
-    } catch (_) {}
+    } catch (err) { debugPrint('[BodockTbpViewer] suppressed error: $err'); }
   }
 
   void _reclaimHostFocusThrottled() {
@@ -1747,7 +1747,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
                 .invokeMethod<void>('TextInput.show')
                 .catchError((_) {}),
           );
-        } catch (_) {}
+        } catch (err) { debugPrint('[BodockTbpViewer] suppressed error: $err'); }
       }
     }());
   }
@@ -1779,25 +1779,25 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
         window.chrome.webview.postMessage(payload);
         return;
       }
-    } catch (_) {}
+    } catch (err) { console.debug('[tbp-esc] skipped:', err); }
     try {
       if (window.BodockNativeChannel && window.BodockNativeChannel.postMessage) {
         window.BodockNativeChannel.postMessage(payload);
         return;
       }
-    } catch (_) {}
+    } catch (err) { console.debug('[tbp-esc] skipped:', err); }
     try {
       if (window.BodockBridge && window.BodockBridge.postMessage) {
         window.BodockBridge.postMessage(payload);
       }
-    } catch (_) {}
+    } catch (err) { console.debug('[tbp-esc] skipped:', err); }
   }
   function onEscKey(e) {
     if (e && (e.key === 'Escape' || e.keyCode === 27)) {
       try {
         e.preventDefault(); e.stopPropagation();
         if (e.stopImmediatePropagation) e.stopImmediatePropagation();
-      } catch (_) {}
+      } catch (err) { console.debug('[tbp-esc] skipped:', err); }
       if (e.type === 'keydown' && !e.repeat) {
         postEsc();
       }
@@ -1809,26 +1809,26 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
       if (f.contentWindow || f.contentDocument) {
         bindTarget(f.contentWindow, f.contentDocument);
       }
-    } catch (_) {}
+    } catch (err) { console.debug('[tbp-esc] skipped:', err); }
     if (!f.__bodockTbpEscLoadBound) {
       f.__bodockTbpEscLoadBound = true;
       try {
         f.addEventListener('load', function() {
-          try { bindTarget(f.contentWindow, f.contentDocument); } catch (_) {}
+          try { bindTarget(f.contentWindow, f.contentDocument); } catch (err) { console.debug('[tbp-esc] skipped:', err); }
         });
-      } catch (_) {}
+      } catch (err) { console.debug('[tbp-esc] skipped:', err); }
     }
   }
   function bindTarget(win, doc) {
     if (win && !win.__bodockTbpEscBound) {
       win.__bodockTbpEscBound = true;
-      try { win.addEventListener('keydown', onEscKey, true); } catch (_) {}
-      try { win.addEventListener('keyup', onEscKey, true); } catch (_) {}
+      try { win.addEventListener('keydown', onEscKey, true); } catch (err) { console.debug('[tbp-esc] skipped:', err); }
+      try { win.addEventListener('keyup', onEscKey, true); } catch (err) { console.debug('[tbp-esc] skipped:', err); }
     }
     if (doc && !doc.__bodockTbpEscBound) {
       doc.__bodockTbpEscBound = true;
-      try { doc.addEventListener('keydown', onEscKey, true); } catch (_) {}
-      try { doc.addEventListener('keyup', onEscKey, true); } catch (_) {}
+      try { doc.addEventListener('keydown', onEscKey, true); } catch (err) { console.debug('[tbp-esc] skipped:', err); }
+      try { doc.addEventListener('keyup', onEscKey, true); } catch (err) { console.debug('[tbp-esc] skipped:', err); }
     }
     if (!doc || !doc.querySelectorAll) return;
     try {
@@ -1836,7 +1836,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
       for (var i = 0; i < frames.length; i++) {
         bindFrame(frames[i]);
       }
-    } catch (_) {}
+    } catch (err) { console.debug('[tbp-esc] skipped:', err); }
     try {
       if (!doc.__bodockTbpEscObs && typeof MutationObserver !== 'undefined') {
         doc.__bodockTbpEscObs = true;
@@ -1863,7 +1863,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
           obs.observe(root, { childList: true, subtree: true });
         }
       }
-    } catch (_) {}
+    } catch (err) { console.debug('[tbp-esc] skipped:', err); }
   }
   window.__bodockTbpEscInstalled = true;
   bindTarget(window, document);
@@ -1873,7 +1873,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
   Future<void> _installWebViewEscapeBridge() async {
     try {
       await _webViewController.evaluateJavascript(webViewEscapeBridgeScript);
-    } catch (_) {}
+    } catch (err) { debugPrint('[BodockTbpViewer] suppressed error: $err'); }
   }
 
   bool get _shouldRunBlankScreenProbe =>
@@ -2021,7 +2021,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
       await _webViewController
           .detachWindowsForBackgroundDispose()
           .timeout(const Duration(milliseconds: 300));
-    } catch (_) {}
+    } catch (err) { debugPrint('[BodockTbpViewer] suppressed error: $err'); }
 
     try {
       await _saveCurrentState().timeout(const Duration(milliseconds: 250));
@@ -2067,7 +2067,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
     BodockTbpCloseDiag.log('TbpViewer._teardownAfterPop.start');
     try {
       await BodockNativeWebViewController.awaitPendingWindowsDispose();
-    } catch (_) {}
+    } catch (err) { debugPrint('[BodockTbpViewer] suppressed error: $err'); }
     BodockTbpCloseDiag.log('TbpViewer._teardownAfterPop.afterPendingDispose');
     try {
       await _webViewController
@@ -2080,7 +2080,7 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
       await _webViewController
           .reclaimHostFocus(blurDom: false)
           .timeout(const Duration(milliseconds: 300));
-    } catch (_) {}
+    } catch (err) { debugPrint('[BodockTbpViewer] suppressed error: $err'); }
     BodockTbpCloseDiag.log('TbpViewer._teardownAfterPop.done');
     // Brief safety margin after native teardown completes.
     BodockModalOverlayRegistry.instance
