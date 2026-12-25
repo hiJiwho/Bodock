@@ -7237,7 +7237,7 @@ class BodockModuleManager extends ChangeNotifier {
         allowMalformed: true,
       );
       if (name.startsWith('/') ||
-          name.startsWith(r'\') ||
+          name.startsWith('\\') ||
           name.contains('..') ||
           name.contains('\x00')) {
         throw FormatException('Unsafe ZIP entry path: $name');
