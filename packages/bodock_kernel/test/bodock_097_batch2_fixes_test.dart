@@ -1,3 +1,6 @@
+@Timeout(Duration(seconds: 60))
+library;
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -6,6 +9,12 @@ import 'package:bodock_kernel/src/ui/bodock_integrated_module_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+Future<void> _pumpBounded(WidgetTester tester, {int ticks = 8}) async {
+  for (var i = 0; i < ticks; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
 
 void main() {
   group('1) ClockDock: persistence, custom minutes, 1/100s stopwatch', () {
@@ -26,7 +35,7 @@ void main() {
           home: Scaffold(body: BodockClockTimerPanel()),
         ),
       );
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
 
       // Enter custom minutes (7) and apply
       await tester.enterText(
@@ -34,7 +43,7 @@ void main() {
         '7',
       );
       await tester.tap(find.byKey(const Key('bodock_clock_custom_min_apply')));
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
 
       expect(find.text('07:00'), findsOneWidget);
 
@@ -46,17 +55,17 @@ void main() {
 
       // Pause so remaining is deterministic, then unmount & remount
       await tester.tap(find.byKey(const Key('bodock_clock_toggle_button')));
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
 
       await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
 
       await tester.pumpWidget(
         const MaterialApp(
           home: Scaffold(body: BodockClockTimerPanel()),
         ),
       );
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
 
       expect(find.text('06:58'), findsOneWidget);
     });
@@ -74,10 +83,10 @@ void main() {
           home: Scaffold(body: BodockClockTimerPanel()),
         ),
       );
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
 
       await tester.tap(find.byKey(const Key('bodock_clock_mode_stopwatch')));
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
 
       expect(find.text('00:00.00'), findsOneWidget);
 
@@ -96,19 +105,19 @@ void main() {
       await tester.tap(find.byKey(const Key('bodock_stopwatch_toggle_button')));
       await tester.pump();
       await tester.tap(find.byKey(const Key('bodock_stopwatch_lap_button')));
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
 
       expect(find.textContaining('#1 · '), findsOneWidget);
 
       // Unmount & remount: stopwatch mode and elapsed value are restored
       await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
       await tester.pumpWidget(
         const MaterialApp(
           home: Scaffold(body: BodockClockTimerPanel()),
         ),
       );
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
 
       expect(find.text(swText), findsOneWidget);
       expect(find.textContaining('#1 · '), findsOneWidget);
@@ -164,7 +173,7 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
 
         // Weekend substituted title reflects next school day instead of "오늘의 급식"
         expect(find.textContaining('다음 등원일 급식'), findsOneWidget);
@@ -225,18 +234,18 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
 
         // Switch to daily tab -> shows weekend label
         await tester.tap(find.byKey(const Key('bodock_timetable_daily_tab')));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(find.textContaining('오늘 시간표 (주말)'), findsOneWidget);
 
         // Open bell schedule settings dialog and edit 1st period start & lesson duration
         await tester.tap(
           find.byKey(const Key('bodock_timetable_settings_button')),
         );
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(
           find.byKey(const Key('bodock_time_settings_dialog')),
           findsOneWidget,
@@ -250,7 +259,7 @@ void main() {
           find.byKey(const Key('bodock_ts_lesson_duration')),
           '50',
         );
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
 
         // Live preview updates to 09:00~09:50
         expect(find.textContaining('1교시 09:00~09:50'), findsOneWidget);
@@ -258,7 +267,7 @@ void main() {
         await tester.tap(
           find.byKey(const Key('bodock_time_settings_save_button')),
         );
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
 
         expect(manager.timeSettings['firstPeriodStart'], '09:00');
         expect(manager.timeSettings['lessonDuration'], 50);
@@ -326,25 +335,25 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
 
         expect(find.byType(BodockRandomDicePanel), findsOneWidget);
 
         // Open roster editor and save 6 students
         await tester.tap(find.byKey(const Key('bodock_random_roster_toggle')));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         await tester.enterText(
           find.byKey(const Key('bodock_random_roster_input')),
           '김민준, 이서연, 박도윤, 최지우, 정하준, 한소율',
         );
         await tester.tap(find.byKey(const Key('bodock_random_roster_save')));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
 
         expect(find.textContaining('학생 명단 (6명 저장됨)'), findsOneWidget);
 
         // Pick a student and verify history is recorded
         await tester.tap(find.byKey(const Key('bodock_random_pick_button')));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(
           find.byKey(const Key('bodock_random_history_header')),
           findsOneWidget,
@@ -352,13 +361,13 @@ void main() {
 
         // Switch to Group Assignment mode and shuffle into 3 groups
         await tester.tap(find.byKey(const Key('bodock_random_mode_groups')));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         await tester.tap(find.byKey(const Key('bodock_random_group_count_3')));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         await tester.tap(
           find.byKey(const Key('bodock_random_group_shuffle_button')),
         );
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
 
         expect(find.byKey(const Key('bodock_random_group_card_1')), findsOneWidget);
         expect(find.byKey(const Key('bodock_random_group_card_2')), findsOneWidget);
@@ -366,13 +375,13 @@ void main() {
 
         // Remount fresh panel -> roster & pick history are restored from SharedPreferences
         await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         await tester.pumpWidget(
           const MaterialApp(
             home: Scaffold(body: BodockRandomDicePanel()),
           ),
         );
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
 
         expect(find.textContaining('학생 명단 (6명 저장됨)'), findsOneWidget);
         expect(

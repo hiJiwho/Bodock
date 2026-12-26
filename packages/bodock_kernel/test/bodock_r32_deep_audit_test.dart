@@ -29,8 +29,9 @@ void main() {
         await resp2.drain<void>();
         expect(resp2.statusCode, HttpStatus.forbidden);
 
-        // Exact portal origin is accepted
-        final req3 = await client.getUrl(Uri.parse('http://127.0.0.1:$port/cb?code=3'));
+        // Exact portal origin with valid per-session callback nonce is accepted
+        final callbackUrl = bridge.loopbackCallbackUrlForPort(port)!;
+        final req3 = await client.getUrl(Uri.parse('$callbackUrl?code=3'));
         req3.headers.set('Origin', BodockDomains.loginPortalBaseUrl);
         final resp3 = await req3.close();
         await resp3.drain<void>();

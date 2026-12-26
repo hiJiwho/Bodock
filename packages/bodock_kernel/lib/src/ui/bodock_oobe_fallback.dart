@@ -485,6 +485,7 @@ class _BodockOobeFallbackState extends State<BodockOobeFallback> {
           _atptCode.isEmpty &&
           _comciganCode == 0) {
         final candidates = await widget.manager.lookupSchoolsByName(schoolId);
+        if (!mounted) return;
         if (candidates.length == 1) {
           final res = candidates.first;
           _lookupResult = res;

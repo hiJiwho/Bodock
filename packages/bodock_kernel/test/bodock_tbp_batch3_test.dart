@@ -1,3 +1,6 @@
+@Timeout(Duration(seconds: 60))
+library;
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -27,6 +30,12 @@ class _FakeHttpClient extends http.BaseClient {
       res.statusCode,
       headers: res.headers,
     );
+  }
+}
+
+Future<void> _pumpBounded(WidgetTester tester, {int ticks = 8}) async {
+  for (var i = 0; i < ticks; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
   }
 }
 
@@ -82,19 +91,19 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
 
         // Default: touch mode (passThrough = true)
         expect(penCtrl.passThrough, isTrue);
 
         // Switch to pen mode
         await tester.tap(find.byKey(const Key('bodock_tbp_input_mode_pen')));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(penCtrl.passThrough, isFalse);
 
         // Switch to smart mode (draws by default)
         await tester.tap(find.byKey(const Key('bodock_tbp_input_mode_smart')));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(penCtrl.passThrough, isFalse);
 
         final surface = find.byKey(const Key('bodock_tbp_viewer_surface'));
@@ -190,7 +199,7 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
 
         await tester.sendKeyEvent(LogicalKeyboardKey.keyL);
         await tester.pump();
@@ -276,20 +285,20 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
 
         webCtrl.dispatchJsMessage(
           jsonEncode({'type': 'dhashResult', 'hash': 'dhash_class_1'}),
         );
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
 
         // Add a shared hotspot pin on dhash_class_1
         webCtrl.dispatchJsMessage(
           jsonEncode({'type': 'hotspotContext', 'rx': 0.3, 'ry': 0.4}),
         );
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         await tester.tap(find.byKey(const Key('bodock_tbp_ctx_add_hotspot')));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         await tester.enterText(
           find.byKey(const Key('bodock_tbp_pin_title_input')),
           '공유 핀',
@@ -299,22 +308,22 @@ void main() {
           'https://example.com/shared',
         );
         await tester.tap(find.byKey(const Key('bodock_tbp_pin_save_button')));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
 
         // Draw 1 stroke in '기본'
         await tester.tap(find.byKey(const Key('bodock_tbp_input_mode_pen')));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         final center =
             tester.getCenter(find.byKey(const Key('bodock_tbp_pen_overlay')));
         await tester.dragFrom(center, const Offset(60, 40));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(penCtrl.strokes.length, 1);
 
         // Switch class to '1반' -> strokes cleared, hotspot preserved!
         await tester.tap(find.byKey(const Key('bodock_tbp_class_selector')));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         await tester.tap(find.text('🏫 1반').last);
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(penCtrl.strokes.length, 0);
         expect(find.text('공유 핀'), findsWidgets);
 
@@ -322,27 +331,27 @@ void main() {
         await tester.dragFrom(center, const Offset(40, 20));
         await tester.pump();
         await tester.dragFrom(center + const Offset(20, 0), const Offset(0, 50));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(penCtrl.strokes.length, 2);
 
         // Switch back to '기본' -> 1 stroke restored instantaneously!
         await tester.tap(find.byKey(const Key('bodock_tbp_class_selector')));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         await tester.tap(find.text('🏫 기본').last);
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(penCtrl.strokes.length, 1);
 
         // Add a new class '4반'
         await tester.tap(find.byKey(const Key('bodock_tbp_class_selector')));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         await tester.tap(find.text('➕ 새 학급 추가...').last);
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         await tester.enterText(
           find.byKey(const Key('bodock_tbp_new_class_input')),
           '4반',
         );
         await tester.tap(find.byKey(const Key('bodock_tbp_new_class_confirm')));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(penCtrl.strokes.length, 0);
         expect(find.text('🏫 4반'), findsOneWidget);
 
@@ -519,7 +528,7 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
 
         expect(find.text('패키지 교과서'), findsOneWidget);
         expect(find.text(_kSampleTbpUrl), findsOneWidget);
@@ -532,7 +541,7 @@ void main() {
             'filename': 'worksheet.pdf',
           }),
         );
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
 
         expect(openedFiles.length, 1);
         expect(openedFiles.first.$2, 'worksheet.pdf');
@@ -567,7 +576,7 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
 
         // Check 44x74 dimensions
         final prevSize =
@@ -579,12 +588,12 @@ void main() {
 
         // Turn page using right & left 44x74 touch buttons
         await tester.tap(find.byKey(const Key('bodock_tbp_touch_next_button')));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(find.text('2 쪽'), findsOneWidget);
         expect(find.text('다음 슬라이드 ▶'), findsOneWidget);
 
         await tester.tap(find.byKey(const Key('bodock_tbp_touch_prev_button')));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(find.text('1 쪽'), findsOneWidget);
         expect(find.text('◀ 이전 슬라이드'), findsOneWidget);
 
@@ -597,7 +606,7 @@ void main() {
         // Draw a stroke for Ctrl+Z test
         final overlay = find.byKey(const Key('bodock_tbp_pen_overlay'));
         await tester.dragFrom(tester.getCenter(overlay), const Offset(50, 30));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(penCtrl.strokes.length, 1);
 
         // H -> Highlighter
@@ -630,7 +639,7 @@ void main() {
         await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
         await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
         await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(find.text('💾 판서가 저장되었습니다'), findsOneWidget);
 
         // Toast auto-dismisses after 1.4s

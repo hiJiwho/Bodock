@@ -3651,7 +3651,7 @@ class BodockModuleManager extends ChangeNotifier {
 
         final q = req.uri.queryParameters;
         final returnedState = (q['state'] ?? '').trim();
-        if (returnedState != oauthState) {
+        if (!BodockRootBridge.constantTimeEquals(returnedState, oauthState)) {
           req.response
             ..statusCode = HttpStatus.forbidden
             ..headers.contentType = ContentType.text

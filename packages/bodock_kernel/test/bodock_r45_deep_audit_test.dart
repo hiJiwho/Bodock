@@ -80,7 +80,9 @@ Directory _findRepoRoot() {
   var dir = Directory.current.absolute;
   for (var i = 0; i < 8; i++) {
     if (Directory('${dir.path}/apps/bodock_class/lib').existsSync() &&
-        Directory('${dir.path}/packages/bodock_kernel/lib').existsSync()) {
+        Directory('${dir.path}/packages/bodock_kernel/lib').existsSync() &&
+        Directory('${dir.path}/packages/bodock_module_sdk/lib').existsSync() &&
+        Directory('${dir.path}/apps/bodock_standalone/lib').existsSync()) {
       return dir;
     }
     final parent = dir.parent;
@@ -101,6 +103,8 @@ void main() {
       for (final relRoot in const [
         'apps/bodock_class/lib',
         'packages/bodock_kernel/lib',
+        'packages/bodock_module_sdk/lib',
+        'apps/bodock_standalone/lib',
       ]) {
         final dir = Directory('${repoRoot.path}/$relRoot');
         expect(dir.existsSync(), isTrue, reason: 'Missing $relRoot');

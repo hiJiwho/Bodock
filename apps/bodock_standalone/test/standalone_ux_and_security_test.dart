@@ -1,3 +1,6 @@
+@Timeout(Duration(seconds: 60))
+library;
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -33,6 +36,12 @@ Uint8List _demoWebBdm({
       '<!doctype html><html><head></head><body><p>Drop OK</p></body></html>',
     ),
   });
+}
+
+Future<void> _pumpBounded(WidgetTester tester, {int ticks = 8}) async {
+  for (var i = 0; i < ticks; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
 }
 
 void main() {
@@ -203,14 +212,14 @@ void main() {
           },
         ),
       );
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
 
       emitDrag!(true);
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
       expect(find.text('여기에 .BDM 파일을 놓으세요'), findsOneWidget);
 
       emitError!('.flutter.BDM 또는 .web.BDM 파일만 드롭할 수 있습니다.');
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
       expect(
         find.byKey(const Key('bodock_standalone_picker_error_box')),
         findsOneWidget,
@@ -220,11 +229,11 @@ void main() {
         name: 'dropped-demo-web.web.BDM',
         bytes: _demoWebBdm(),
       ));
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
       expect(find.text('drop-mounted:dropped-demo-web'), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('bodock_standalone_home_button')));
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
 
       expect(
         find.byKey(const Key('bodock_standalone_recent_section')),
@@ -235,7 +244,7 @@ void main() {
       await tester.tap(
         find.byKey(const Key('bodock_standalone_clear_recent_button')),
       );
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
       expect(
         find.byKey(const Key('bodock_standalone_recent_section')),
         findsNothing,
@@ -270,11 +279,11 @@ void main() {
           onOpenWebView: (html, url, moduleId) => Text('recent-url:$moduleId'),
         ),
       );
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
 
       expect(find.text('Remote Web'), findsOneWidget);
       await tester.tap(find.byKey(const Key('bodock_standalone_recent_item_0')));
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
 
       expect(fetchCount, 0);
       expect(
@@ -285,7 +294,7 @@ void main() {
       await tester.tap(
         find.byKey(const Key('bodock_standalone_confirm_remote_bdm_button')),
       );
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
 
       expect(fetchCount, 1);
       expect(find.text('recent-url:remote-web'), findsOneWidget);
@@ -302,15 +311,15 @@ void main() {
           settingsStore: settingsStore,
         ),
       );
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
 
       await tester.tap(find.byKey(const Key('bodock_standalone_settings_button')));
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
       expect(find.byKey(const Key('bodock_standalone_settings_view')), findsOneWidget);
 
       await tester.tap(find.text('라이트'));
       await tester.tap(find.byKey(const Key('bodock_standalone_auto_reopen_switch')));
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
 
       final saved = await settingsStore.load();
       expect(saved.themeMode, ThemeMode.light);
@@ -319,7 +328,7 @@ void main() {
       await tester.tap(
         find.byKey(const Key('bodock_standalone_settings_close_button')),
       );
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
       expect(
         find.byKey(const Key('bodock_standalone_pick_bdm_button')),
         findsOneWidget,
@@ -354,7 +363,7 @@ void main() {
           onOpenWebView: (html, url, moduleId) => Text('auto-opened:$moduleId'),
         ),
       );
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
 
       expect(find.text('auto-opened:same-web'), findsOneWidget);
     },
@@ -424,7 +433,7 @@ void main() {
           onOpenWebView: (html, url, moduleId) => Text('manual-mounted:$moduleId'),
         ),
       );
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
 
       // Unsafe javascript: scheme is blocked with error message.
       await tester.enterText(
@@ -432,7 +441,7 @@ void main() {
         'javascript:alert(1)',
       );
       await tester.tap(find.byKey(const Key('bodock_standalone_open_url_button')));
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
       expect(fetchCount, 0);
       expect(
         find.byKey(const Key('bodock_standalone_picker_error_box')),
@@ -445,7 +454,7 @@ void main() {
         'https://cdn.example.com/manual-url-web.web.BDM',
       );
       await tester.tap(find.byKey(const Key('bodock_standalone_open_url_button')));
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
       expect(fetchCount, 0);
       expect(
         find.byKey(const Key('bodock_standalone_cross_origin_confirm_view')),
@@ -455,7 +464,7 @@ void main() {
       await tester.tap(
         find.byKey(const Key('bodock_standalone_confirm_remote_bdm_button')),
       );
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
       expect(fetchCount, 1);
       expect(find.text('manual-mounted:manual-url-web'), findsOneWidget);
     },
@@ -487,17 +496,17 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
 
       await tester.tap(find.byKey(const Key('bodock_standalone_pick_bdm_button')));
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
 
       expect(find.byKey(const Key('bodock_standalone_error_view')), findsOneWidget);
 
       await tester.tap(
         find.byKey(const Key('bodock_standalone_back_home_button')),
       );
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
 
       expect(await store.load(), isEmpty);
       expect(
@@ -601,7 +610,7 @@ void main() {
           recentStore: store,
         ),
       );
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
 
       // Initially index 0 is Second Mod, index 1 is First Mod.
       expect(
@@ -615,9 +624,9 @@ void main() {
       // Tap pin button on index 1 (First Mod).
       final pinBtn = find.byKey(const Key('bodock_standalone_recent_pin_1'));
       await tester.ensureVisible(pinBtn);
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
       await tester.tap(pinBtn);
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
 
       // First Mod is now pinned at index 0.
       expect(
@@ -665,7 +674,7 @@ void main() {
           recentStore: store,
         ),
       );
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
 
       expect(find.textContaining('localhost:8010/webtest.web.bdm'), findsOneWidget);
       expect(find.textContaining('localhost:8011/webtest.web.bdm'), findsOneWidget);

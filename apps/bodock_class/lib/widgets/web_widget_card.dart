@@ -3849,7 +3849,7 @@ class _BodockRandomPickerBodyState extends State<_BodockRandomPickerBody> {
 
   void _adjustMaxStudent(int delta) {
     if (widget.isResizing || _isSpinning) return;
-    final next = (_maxStudent + delta).clamp(1, 40);
+    final next = (_maxStudent + delta).clamp(1, 50);
     if (next == _maxStudent) return;
     setState(() {
       _maxStudent = next;
@@ -4727,7 +4727,7 @@ class _BodockCloudLiveBodyState extends State<_BodockCloudLiveBody> {
     if (m == null) {
       return _buildDisconnectedView(
         qrUrl: BodockDomains.cloudConnectPreviewQrUrl,
-        otp: '482917',
+        otp: '------',
         creatingQr: false,
         statusText: 'QR 스캔 또는 OTP 연결',
         onRefreshQr: () {},
@@ -5972,7 +5972,8 @@ class _BodockTeacherOtpBodyState extends State<_BodockTeacherOtpBody> {
   @override
   Widget build(BuildContext context) {
     final m = widget.manager;
-    final rawOtp = m != null ? (m.cloudOtp ?? '------') : '482917';
+    final rawOtp = m != null ? (m.cloudOtp ?? '------') : '------';
+    final hasLiveOtp = m != null && !rawOtp.contains('-');
     final displayOtp = rawOtp.length == 6
         ? '${rawOtp.substring(0, 3)} ${rawOtp.substring(3)}'
         : rawOtp;
@@ -6075,13 +6076,15 @@ class _BodockTeacherOtpBodyState extends State<_BodockTeacherOtpBody> {
                     Expanded(
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
-                        onTap: widget.isResizing ? null : () => _copyOtp(rawOtp),
+                        onTap: (widget.isResizing || !hasLiveOtp)
+                            ? null
+                            : () => _copyOtp(rawOtp),
                         child: Container(
                           decoration: BoxDecoration(
                             color: (_copied
                                     ? const Color(0xFF10B981)
                                     : widget.accent)
-                                .withValues(alpha: 0.22),
+                                .withValues(alpha: hasLiveOtp ? 0.22 : 0.08),
                             borderRadius: BorderRadius.circular(8),
                             border: Border.all(
                               color: (_copied

@@ -1,3 +1,7 @@
+@Timeout(Duration(seconds: 60))
+library;
+
+import 'dart:io';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -96,5 +100,105 @@ void main() {
     final rawPen = pen.exportJson(source: 'test.pdf');
     final pen2 = BodockSdkPenController()..importJson(rawPen);
     expect(pen2.strokes.length, 1);
+  });
+
+  group('BDK-R46-01 & BDK-R46-03: SDK empty-catch hygiene, tier gate & loopback nonce', () {
+    test('BodockKvApi.getJson handles corrupt JSON and EventApi.emit isolates listener errors', () async {
+      final kv = MemoryBodockKvApi();
+      await kv.set('broken', '{not-valid-json');
+      expect(await kv.getJson('broken'), isNull);
+
+      final events = DefaultBodockEventApi();
+      var secondCalled = false;
+      events.on('ping', (_) => throw StateError('boom'));
+      events.on('ping', (_) => secondCalled = true);
+      events.emit('ping', '{}');
+      expect(secondCalled, isTrue);
+    });
+
+    test('DefaultBodockOsApi enforces system tier for launchProcess and startLoopback', () async {
+      final thirdCtx = BodockModuleContext.standalone(
+        moduleId: 'third-party-mod',
+        tier: BodockTier.third,
+      );
+      final proc = await thirdCtx.os.launchProcess('echo', ['hi']);
+      expect(proc.ok, isFalse);
+      expect(proc.error, contains('system tier'));
+
+      expect(
+        () => thirdCtx.os.startLoopback(onCallback: (_) {}),
+        throwsA(isA<StateError>()),
+      );
+    });
+
+    test('DefaultBodockOsApi.startLoopbackSession enforces path nonce, Origin, Host, and Sec-Fetch', () async {
+      final os = DefaultBodockOsApi();
+      var callbacks = 0;
+      final session = await os.startLoopbackSession(
+        port: 0,
+        onCallback: (_) => callbacks++,
+      );
+      expect(session['ok'], isTrue);
+      final port = session['port'] as int;
+      final nonce = session['nonce'] as String;
+      final callbackUrl = session['callbackUrl'] as String;
+      expect(port, greaterThan(0));
+      expect(RegExp(r'^[a-f0-9]{32}$').hasMatch(nonce), isTrue);
+      expect(callbackUrl, equals('http://127.0.0.1:$port/callback/$nonce'));
+
+      final client = HttpClient();
+      try {
+        // Missing/wrong nonce -> 403
+        final badNonceReq = await client.getUrl(Uri.parse('http://127.0.0.1:$port/callback/deadbeef'));
+        final badNonceRes = await badNonceReq.close();
+        await badNonceRes.drain<void>();
+        expect(badNonceRes.statusCode, HttpStatus.forbidden);
+
+        // Arbitrary path -> 403
+        final arbitraryReq = await client.getUrl(Uri.parse('http://127.0.0.1:$port/x?code=ATTACKER'));
+        final arbitraryRes = await arbitraryReq.close();
+        await arbitraryRes.drain<void>();
+        expect(arbitraryRes.statusCode, HttpStatus.forbidden);
+
+        // Origin: null -> 403
+        final nullOriginReq = await client.getUrl(Uri.parse('$callbackUrl?code=1'));
+        nullOriginReq.headers.set('Origin', 'null');
+        final nullOriginRes = await nullOriginReq.close();
+        await nullOriginRes.drain<void>();
+        expect(nullOriginRes.statusCode, HttpStatus.forbidden);
+
+        // Sec-Fetch-Site: cross-site -> 403
+        final crossSiteReq = await client.getUrl(Uri.parse('$callbackUrl?code=2'));
+        crossSiteReq.headers.set('Sec-Fetch-Site', 'cross-site');
+        final crossSiteRes = await crossSiteReq.close();
+        await crossSiteRes.drain<void>();
+        expect(crossSiteRes.statusCode, HttpStatus.forbidden);
+
+        // Spoofed Host -> 403
+        final badHostReq = await client.getUrl(Uri.parse('$callbackUrl?code=3'));
+        badHostReq.headers.set(HttpHeaders.hostHeader, 'evil.example:$port');
+        final badHostRes = await badHostReq.close();
+        await badHostRes.drain<void>();
+        expect(badHostRes.statusCode, HttpStatus.forbidden);
+
+        // /favicon.ico -> 204
+        final favReq = await client.getUrl(Uri.parse('http://127.0.0.1:$port/favicon.ico'));
+        final favRes = await favReq.close();
+        await favRes.drain<void>();
+        expect(favRes.statusCode, HttpStatus.noContent);
+
+        expect(callbacks, 0);
+
+        // Valid callback URL -> 200 and callback fired exactly once
+        final okReq = await client.getUrl(Uri.parse('$callbackUrl?code=valid'));
+        final okRes = await okReq.close();
+        await okRes.drain<void>();
+        expect(okRes.statusCode, HttpStatus.ok);
+        expect(callbacks, 1);
+      } finally {
+        client.close(force: true);
+        await os.stopLoopback(port);
+      }
+    });
   });
 }

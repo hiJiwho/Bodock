@@ -411,7 +411,9 @@ abstract class BodockKvApi {
     try {
       final decoded = jsonDecode(raw);
       if (decoded is Map) return Map<String, dynamic>.from(decoded);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[ModuleSdk] BodockKvApi.getJson($key) decode failed: $e');
+    }
     return null;
   }
 
@@ -1023,7 +1025,7 @@ class BodockModuleContext {
     final fs = DefaultBodockFsApi();
     final zip = DefaultBodockZipApi();
     final crypto = DefaultBodockCryptoApi();
-    final os = DefaultBodockOsApi();
+    final os = DefaultBodockOsApi(callerTier: tier);
     final ipc = DefaultBodockIpcApi();
     final event = DefaultBodockEventApi();
     final penEngine = DefaultBodockPenEngineApi();
@@ -1698,7 +1700,50 @@ class DefaultBodockCryptoApi extends BodockCryptoApi {
 }
 
 class DefaultBodockOsApi extends BodockOsApi {
+  /// Default trusted login portal origin (kept aligned with
+  /// `BodockDomains.loginPortalBaseUrl` in `bodock_kernel`).
+  static const String defaultLoginPortalBaseUrl =
+      'https://login.bodock.753210.xyz';
+
+  DefaultBodockOsApi({
+    this.callerTier = BodockTier.system,
+    String loginPortalBaseUrl = defaultLoginPortalBaseUrl,
+  }) : loginPortalBaseUrl = loginPortalBaseUrl.trim().toLowerCase();
+
+  final BodockTier callerTier;
+  final String loginPortalBaseUrl;
   final Map<int, HttpServer> _loopbackServers = {};
+  final Map<int, String> _loopbackNonces = {};
+
+  /// Returns the active 128-bit hex callback nonce for a bound loopback [port].
+  String? loopbackNonceForPort(int port) => _loopbackNonces[port];
+
+  /// Returns the exact loopback callback URL (`http://127.0.0.1:<port>/callback/<nonce>`).
+  String? loopbackCallbackUrlForPort(int port) {
+    final nonce = _loopbackNonces[port];
+    if (nonce == null || nonce.isEmpty || port <= 0) return null;
+    return 'http://127.0.0.1:$port/callback/$nonce';
+  }
+
+  static String generateLoopbackNonce() {
+    final rng = Random.secure();
+    final sb = StringBuffer();
+    for (var i = 0; i < 16; i++) {
+      sb.write(rng.nextInt(256).toRadixString(16).padLeft(2, '0'));
+    }
+    return sb.toString();
+  }
+
+  static bool constantTimeEquals(String a, String b) {
+    final ab = utf8.encode(a);
+    final bb = utf8.encode(b);
+    if (ab.length != bb.length) return false;
+    var diff = 0;
+    for (var i = 0; i < ab.length; i++) {
+      diff |= ab[i] ^ bb[i];
+    }
+    return diff == 0;
+  }
 
   @override
   String platformName() {
@@ -1717,6 +1762,13 @@ class DefaultBodockOsApi extends BodockOsApi {
     List<String> arguments, {
     bool detached = false,
   }) async {
+    if (callerTier != BodockTier.system) {
+      return const BodockProcessResult(
+        ok: false,
+        exitCode: -1,
+        error: 'Capability denied: os.launchProcess requires system tier.',
+      );
+    }
     if (kIsWeb) {
       return const BodockProcessResult(
         ok: false,
@@ -1796,6 +1848,29 @@ class DefaultBodockOsApi extends BodockOsApi {
   Future<void> clipboardSet(String text) =>
       Clipboard.setData(ClipboardData(text: text));
 
+  /// Starts a loopback callback server and returns `{ok, port, nonce, callbackUrl}`.
+  Future<Map<String, dynamic>> startLoopbackSession({
+    int port = 0,
+    required BodockLoopbackCallback onCallback,
+    String htmlResponse =
+        '<html><head><meta charset="utf-8"></head><body><h3>Bodock 인증이 완료되었습니다. 이 탭을 닫아도 됩니다.</h3></body></html>',
+  }) async {
+    final actualPort = await startLoopback(
+      port: port,
+      onCallback: onCallback,
+      htmlResponse: htmlResponse,
+    );
+    final nonce = actualPort > 0 ? (_loopbackNonces[actualPort] ?? '') : '';
+    final callbackUrl =
+        actualPort > 0 && nonce.isNotEmpty ? 'http://127.0.0.1:$actualPort/callback/$nonce' : '';
+    return {
+      'ok': actualPort > 0,
+      'port': actualPort,
+      'nonce': nonce,
+      'callbackUrl': callbackUrl,
+    };
+  }
+
   @override
   Future<int> startLoopback({
     int port = 0,
@@ -1803,13 +1878,19 @@ class DefaultBodockOsApi extends BodockOsApi {
     String htmlResponse =
         '<html><head><meta charset="utf-8"></head><body><h3>Bodock 인증이 완료되었습니다. 이 탭을 닫아도 됩니다.</h3></body></html>',
   }) async {
+    if (callerTier != BodockTier.system) {
+      throw StateError('Capability denied: os.loopbackServer requires system tier.');
+    }
     if (kIsWeb) return 0;
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, port);
     final actualPort = server.port;
+    final nonce = generateLoopbackNonce();
     _loopbackServers[actualPort] = server;
+    _loopbackNonces[actualPort] = nonce;
     unawaited(() async {
       const loopbackCsp =
           "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'";
+      const callbackPrefix = '/callback/';
       try {
         await for (final req in server) {
           try {
@@ -1820,8 +1901,21 @@ class DefaultBodockOsApi extends BodockOsApi {
                 (origin == 'null' ||
                     (origin != 'http://127.0.0.1:$actualPort' &&
                         origin != 'http://localhost:$actualPort' &&
-                        origin != 'https://login.bodock.753210.xyz'));
-            if (!validHost || badOrigin) {
+                        origin != loginPortalBaseUrl));
+            final secFetchSite =
+                (req.headers.value('sec-fetch-site') ?? '').trim().toLowerCase();
+            final secFetchMode =
+                (req.headers.value('sec-fetch-mode') ?? '').trim().toLowerCase();
+            final badSecFetch = secFetchSite == 'cross-site' ||
+                (secFetchMode == 'navigate' &&
+                    secFetchSite.isNotEmpty &&
+                    secFetchSite != 'same-origin' &&
+                    secFetchSite != 'none');
+            if (!validHost || badOrigin || badSecFetch) {
+              debugPrint(
+                '[ModuleSdk] DefaultBodockOsApi.startLoopback rejected request '
+                '(validHost=$validHost, badOrigin=$badOrigin, badSecFetch=$badSecFetch)',
+              );
               req.response
                 ..statusCode = HttpStatus.forbidden
                 ..headers.set('X-Content-Type-Options', 'nosniff')
@@ -1848,6 +1942,25 @@ class DefaultBodockOsApi extends BodockOsApi {
               await req.response.close();
               continue;
             }
+            final path = req.uri.path;
+            final candidateNonce = path.startsWith(callbackPrefix)
+                ? path.substring(callbackPrefix.length)
+                : '';
+            final validNonce = candidateNonce.isNotEmpty &&
+                !candidateNonce.contains('/') &&
+                constantTimeEquals(candidateNonce, nonce);
+            if (!validNonce) {
+              debugPrint(
+                '[ModuleSdk] DefaultBodockOsApi.startLoopback rejected invalid path/nonce',
+              );
+              req.response
+                ..statusCode = HttpStatus.forbidden
+                ..headers.set('X-Content-Type-Options', 'nosniff')
+                ..headers.set('Cache-Control', 'no-store')
+                ..headers.set('Content-Security-Policy', loopbackCsp);
+              await req.response.close();
+              continue;
+            }
             onCallback({
               'method': req.method,
               'path': req.uri.path,
@@ -1862,17 +1975,24 @@ class DefaultBodockOsApi extends BodockOsApi {
               ..headers.contentType = ContentType.html
               ..write(htmlResponse);
             await req.response.close();
-          } catch (_) {
+          } catch (e) {
+            debugPrint('[ModuleSdk] DefaultBodockOsApi.startLoopback request failed: $e');
             try {
               req.response.statusCode = HttpStatus.internalServerError;
               await req.response.close();
-            } catch (_) {}
+            } catch (closeErr) {
+              debugPrint(
+                '[ModuleSdk] DefaultBodockOsApi.startLoopback error response close failed: $closeErr',
+              );
+            }
           }
         }
-      } catch (_) {
+      } catch (e) {
+        debugPrint('[ModuleSdk] DefaultBodockOsApi.startLoopback server loop ended: $e');
       } finally {
         if (identical(_loopbackServers[actualPort], server)) {
           _loopbackServers.remove(actualPort);
+          _loopbackNonces.remove(actualPort);
         }
       }
     }());
@@ -1881,7 +2001,11 @@ class DefaultBodockOsApi extends BodockOsApi {
 
   @override
   Future<void> stopLoopback(int port) async {
+    if (callerTier != BodockTier.system) {
+      throw StateError('Capability denied: os.loopbackServer requires system tier.');
+    }
     final server = _loopbackServers.remove(port);
+    _loopbackNonces.remove(port);
     await server?.close(force: true);
   }
 
@@ -1942,7 +2066,9 @@ class DefaultBodockEventApi extends BodockEventApi {
     for (final l in List<BodockEventListener>.from(list)) {
       try {
         l(payloadJson);
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[ModuleSdk] DefaultBodockEventApi.emit($eventName) listener failed: $e');
+      }
     }
   }
 }

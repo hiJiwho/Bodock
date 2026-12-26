@@ -478,6 +478,7 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
   }
 
   void _applyDocument(BodockPenDocument doc) {
+    if (!mounted) return;
     _isApplyingDocument = true;
     try {
       final normalized = doc.normalizedPanes;
@@ -831,6 +832,7 @@ class _BodockPenDockViewState extends State<BodockPenDockView> {
                             onPressed: () async {
                               final raw = newNameController.text;
                               await _saveAsNewSlot(raw);
+                              if (!mounted) return;
                               newNameController.clear();
                               await refreshDialog();
                             },

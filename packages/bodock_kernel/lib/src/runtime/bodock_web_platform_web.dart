@@ -29,7 +29,9 @@ const String _kWebOAuthSessionKey = 'bodock_web_oauth_session_v1';
 
 /// Navigates the current browser tab to [url] (used for real Web Google OAuth redirect).
 void bodockWebNavigate(String url) {
-  html.window.location.assign(url);
+  final sanitized = BodockUrlPolicy.sanitizeExternalUrl(url);
+  if (sanitized == null) return;
+  html.window.location.assign(sanitized);
 }
 
 final Map<String, Timer> _popupPollTimers = <String, Timer>{};
@@ -264,10 +266,15 @@ Future<Map<String, String>?> bodockWebStartGoogleOAuth(
 }) async {
   // R35 (BDK-R35-10): Always open Google OAuth in a popup so in-progress
   // signup/classroom state is never lost to a full-page redirect.
+  final parsedLogin = Uri.tryParse(loginUrl.trim());
+  if (parsedLogin == null ||
+      !BodockDomains.isTrustedLoginOrigin(parsedLogin.origin)) {
+    return const {'error': '허용되지 않은 로그인 URL입니다.'};
+  }
   html.WindowBase? popup;
   try {
     popup = html.window.open(
-      loginUrl,
+      parsedLogin.toString(),
       'bodock_google_oauth',
       'width=520,height=700,menubar=no,toolbar=no,location=yes,status=no',
     );
@@ -295,6 +302,7 @@ Future<Map<String, String>?> bodockWebStartGoogleOAuth(
 
   sub = html.window.onMessage.listen((html.MessageEvent event) {
     if (!BodockDomains.isTrustedLoginOrigin(event.origin)) return;
+    if (event.source != activePopup) return;
     final data = event.data;
     if (data is Map) {
       final type = data['type']?.toString() ?? '';

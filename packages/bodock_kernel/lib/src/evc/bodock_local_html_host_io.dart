@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show debugPrint;
 
@@ -39,12 +40,23 @@ class _IoHostedHtmlHandle implements BodockHostedHtmlHandle {
     }
     final tempDir = _tempDir;
     if (tempDir != null) {
-      try {
-        if (await tempDir.exists()) {
-          await tempDir.delete(recursive: true);
+      Object? lastError;
+      for (var attempt = 0; attempt < 3; attempt++) {
+        try {
+          if (await tempDir.exists()) {
+            await tempDir.delete(recursive: true);
+          }
+          lastError = null;
+          break;
+        } catch (e) {
+          lastError = e;
+          if (attempt < 2) {
+            await Future<void>.delayed(const Duration(milliseconds: 40));
+          }
         }
-      } catch (e) {
-        debugPrint('[BodockLocalHtmlHost] Failed to delete tempDir: $e');
+      }
+      if (lastError != null) {
+        debugPrint('[BodockLocalHtmlHost] Failed to delete tempDir: $lastError');
       }
     }
   }
@@ -61,12 +73,31 @@ class _IoBodockLocalHtmlHost implements BodockLocalHtmlHost {
     headers.set('referrer-policy', 'no-referrer');
   }
 
+  static String _generateSessionToken() {
+    final rng = math.Random.secure();
+    final sb = StringBuffer();
+    for (var i = 0; i < 16; i++) {
+      sb.write(rng.nextInt(256).toRadixString(16).padLeft(2, '0'));
+    }
+    return sb.toString();
+  }
+
+  static bool _constantTimeEquals(String a, String b) {
+    final ab = utf8.encode(a);
+    final bb = utf8.encode(b);
+    if (ab.length != bb.length) return false;
+    var diff = 0;
+    for (var i = 0; i < ab.length; i++) {
+      diff |= ab[i] ^ bb[i];
+    }
+    return diff == 0;
+  }
+
   static bool _isAllowedLoopbackHost(String? rawHost, {required int port}) {
     if (rawHost == null || rawHost.trim().isEmpty) return false;
     final lower = rawHost.trim().toLowerCase();
-    return lower == '127.0.0.1:$port' ||
-        lower == 'localhost:$port' ||
-        lower == '[::1]:$port';
+    // Bound strictly to InternetAddress.loopbackIPv4 (127.0.0.1); disallow IPv6 [::1].
+    return lower == '127.0.0.1:$port' || lower == 'localhost:$port';
   }
 
   static bool _isAllowedLoopbackOrigin(String? rawOrigin, {required int port}) {
@@ -79,12 +110,13 @@ class _IoBodockLocalHtmlHost implements BodockLocalHtmlHost {
     final effectivePort = uri.hasPort ? uri.port : -1;
     return uri.scheme.toLowerCase() == 'http' &&
         effectivePort == port &&
-        (host == '127.0.0.1' || host == 'localhost' || host == '::1');
+        (host == '127.0.0.1' || host == 'localhost');
   }
 
   @override
   Future<BodockHostedHtmlHandle> hostViaLoopbackHttp(String html) async {
     final bytes = utf8.encode(html);
+    final sessionToken = _generateSessionToken();
     HttpServer? server;
     try {
       server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -109,6 +141,13 @@ class _IoBodockLocalHtmlHost implements BodockLocalHtmlHost {
           }
           final path = request.uri.path;
           if (path == '/' || path == '/index.html') {
+            final reqToken = request.uri.queryParameters['t'] ?? '';
+            if (reqToken.isEmpty ||
+                !_constantTimeEquals(reqToken, sessionToken)) {
+              request.response.statusCode = HttpStatus.forbidden;
+              await request.response.close();
+              return;
+            }
             request.response.statusCode = HttpStatus.ok;
             request.response.headers.contentType = ContentType.html;
             request.response.headers.contentLength = bytes.length;
@@ -133,7 +172,7 @@ class _IoBodockLocalHtmlHost implements BodockLocalHtmlHost {
           }
         }
       });
-      final url = 'http://127.0.0.1:${server.port}/index.html';
+      final url = 'http://127.0.0.1:${server.port}/index.html?t=$sessionToken';
       return _IoHostedHtmlHandle(
         url: url,
         isLoopbackHttp: true,

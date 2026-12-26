@@ -171,7 +171,7 @@ class _BodockRandomDicePanelState extends State<BodockRandomDicePanel> {
         }
         if (decoded['diceValues'] is List) {
           final parsedDice = (decoded['diceValues'] as List)
-              .map((e) => (e as num?)?.toInt() ?? 1)
+              .map((e) => e is num ? e.toInt() : 1)
               .map((v) => v.clamp(1, 6))
               .toList();
           if (parsedDice.length == _diceCount) {

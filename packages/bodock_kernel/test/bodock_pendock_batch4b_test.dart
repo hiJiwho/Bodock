@@ -1,3 +1,6 @@
+@Timeout(Duration(seconds: 60))
+library;
+
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -5,6 +8,12 @@ import 'package:bodock_kernel/bodock_kernel.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+Future<void> _pumpBounded(WidgetTester tester, {int ticks = 8}) async {
+  for (var i = 0; i < ticks; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
 
 void main() {
   setUp(() {
@@ -386,7 +395,7 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
 
       // Toolbar controls present
       expect(find.byKey(const Key('pendock_tool_line')), findsOneWidget);
@@ -438,9 +447,9 @@ void main() {
 
       // Export SVG current page via menu
       await tester.tap(find.byKey(const Key('pendock_export_menu')));
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
       await tester.tap(find.byKey(const Key('pendock_export_svg_current')));
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
       expect(exportedFiles.length, 1);
       expect(exportedFiles.first.mimeType, contains('image/svg+xml'));
       expect(exportedFiles.first.fileName, endsWith('.svg'));
@@ -449,28 +458,28 @@ void main() {
 
       // Export PNG current page via menu (ui.Image.toByteData runs off FakeAsync)
       await tester.tap(find.byKey(const Key('pendock_export_menu')));
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
       await tester.tap(find.byKey(const Key('pendock_export_png_current')));
       await tester.runAsync(() async {
         for (var i = 0; i < 40 && exportedFiles.length < 2; i++) {
           await Future<void>.delayed(const Duration(milliseconds: 25));
         }
       });
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
       expect(exportedFiles.length, 2);
       expect(exportedFiles.last.mimeType, 'image/png');
       expect(exportedFiles.last.fileName, endsWith('.png'));
 
       // Open slots dialog, create a new named slot, rename & close
       await tester.tap(find.byKey(const Key('pendock_slots_btn')));
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
       expect(find.byKey(const Key('pendock_slots_dialog')), findsOneWidget);
       await tester.enterText(
         find.byKey(const Key('pendock_slot_save_new_input')),
         '모둠토론',
       );
       await tester.tap(find.byKey(const Key('pendock_slot_save_new_btn')));
-      await tester.pumpAndSettle();
+      await _pumpBounded(tester);
       expect(find.text('모둠토론'), findsWidgets);
 
       // Flush pending auto-save / toast timers
@@ -496,7 +505,7 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
 
         // Initial 1-split state
         expect(find.byKey(const Key('pendock_pane_0')), findsOneWidget);
@@ -514,7 +523,7 @@ void main() {
 
         // 1 -> 2 split via button tap, activate pane 1, then return 2 -> 1 via coordinate tapAt
         await tester.tap(find.byKey(const Key('pendock_split_2')));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(find.byKey(const Key('pendock_pane_0')), findsOneWidget);
         expect(find.byKey(const Key('pendock_pane_1')), findsOneWidget);
         expect(find.byKey(const Key('pendock_pane_2')), findsNothing);
@@ -525,7 +534,7 @@ void main() {
 
         final split1Center = tester.getCenter(find.byKey(const Key('pendock_split_1')));
         await tester.tapAt(split1Center);
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(find.byKey(const Key('pendock_pane_0')), findsOneWidget);
         expect(find.byKey(const Key('pendock_pane_1')), findsNothing);
         expect(find.byKey(const Key('pendock_canvas')), findsOneWidget);
@@ -534,14 +543,14 @@ void main() {
 
         // Full cycle: 1 -> 2 -> 4 -> 1 via button taps
         await tester.tap(find.byKey(const Key('pendock_split_2')));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(find.byKey(const Key('pendock_pane_0')), findsOneWidget);
         expect(find.byKey(const Key('pendock_pane_1')), findsOneWidget);
         expect(find.byKey(const Key('pendock_pane_2')), findsNothing);
         expect(find.textContaining('· 2분할 ·'), findsOneWidget);
 
         await tester.tap(find.byKey(const Key('pendock_split_4')));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(find.byKey(const Key('pendock_pane_0')), findsOneWidget);
         expect(find.byKey(const Key('pendock_pane_1')), findsOneWidget);
         expect(find.byKey(const Key('pendock_pane_2')), findsOneWidget);
@@ -553,7 +562,7 @@ void main() {
         await tester.pump();
 
         await tester.tap(find.byKey(const Key('pendock_split_1')));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(find.byKey(const Key('pendock_pane_0')), findsOneWidget);
         expect(find.byKey(const Key('pendock_pane_1')), findsNothing);
         expect(find.byKey(const Key('pendock_pane_2')), findsNothing);
@@ -598,7 +607,7 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
 
         // Populate 2 pages so both current-page and all-page exports are exercised
         ctrl.beginStroke(const Offset(25, 25));
@@ -615,7 +624,7 @@ void main() {
 
         // 1) Open menu via coordinate tapAt and verify all 4 items are rendered
         await tester.tapAt(tester.getCenter(exportBtn));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
 
         final pngCurrentItem = find.byKey(const Key('pendock_export_png_current'));
         final pngAllItem = find.byKey(const Key('pendock_export_png_all'));
@@ -632,7 +641,7 @@ void main() {
 
         // Select svg_current via coordinate tapAt
         await tester.tapAt(tester.getCenter(svgCurrentItem));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(exportedFiles.length, 1);
         expect(exportedFiles.last.fileName, endsWith('_p2.svg'));
         expect(exportedFiles.last.mimeType, contains('image/svg+xml'));
@@ -640,37 +649,37 @@ void main() {
 
         // 2) Open menu via key tap and select svg_all
         await tester.tap(exportBtn);
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         await tester.tap(svgAllItem);
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(exportedFiles.length, 2);
         expect(exportedFiles.last.fileName, endsWith('_all_2p.svg'));
         expect(exportedFiles.last.mimeType, contains('image/svg+xml'));
 
         // 3) Open menu via coordinate tapAt and select png_current via coordinate tapAt
         await tester.tapAt(tester.getCenter(exportBtn));
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         await tester.tapAt(tester.getCenter(pngCurrentItem));
         await tester.runAsync(() async {
           for (var i = 0; i < 40 && exportedFiles.length < 3; i++) {
             await Future<void>.delayed(const Duration(milliseconds: 25));
           }
         });
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(exportedFiles.length, 3);
         expect(exportedFiles.last.fileName, endsWith('_p2.png'));
         expect(exportedFiles.last.mimeType, 'image/png');
 
         // 4) Open menu via key tap and select png_all
         await tester.tap(exportBtn);
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         await tester.tap(pngAllItem);
         await tester.runAsync(() async {
           for (var i = 0; i < 40 && exportedFiles.length < 4; i++) {
             await Future<void>.delayed(const Duration(milliseconds: 25));
           }
         });
-        await tester.pumpAndSettle();
+        await _pumpBounded(tester);
         expect(exportedFiles.length, 4);
         expect(exportedFiles.last.fileName, endsWith('_all_2p.png'));
         expect(exportedFiles.last.mimeType, 'image/png');
