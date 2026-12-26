@@ -1996,11 +1996,10 @@ class _BodockTbpViewerDialogState extends State<BodockTbpViewerDialog> {
       return;
     }
     if (raw.contains('bodock_tbp_escape')) {
-      if (_isClosing) return;
       if (_subModalOpenCount > 0) {
         BodockModalOverlayRegistry.instance.noteBlockedEscape();
-        return;
       }
+      if (_isClosing || _subModalOpenCount > 0) return;
       unawaited(_handleClosePressed(source: 'webview_js_escape'));
       return;
     }
